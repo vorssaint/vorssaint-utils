@@ -24,7 +24,8 @@ extension RecorderComposer {
                          frameRate: Int,
                          duration: Double,
                          outputScale: CGFloat = 1,
-                         outputFormat: RecorderSupport.ExportFormat = .video) -> Plan? {
+                         outputFormat: RecorderSupport.ExportFormat = .video,
+                         windowMask: CGImage? = nil) -> Plan? {
         guard sourceSize.width > 0, sourceSize.height > 0, duration > 0 else { return nil }
 
         let style = document.resolvedBackdrop
@@ -225,11 +226,18 @@ extension RecorderComposer {
         let corner = hasBackdrop
             ? RecorderSupport.cardCorner(style.cornerRadius, cardSize: card.size)
             : 0
+        // Only a backdrop shows through a window's corners. Without one the
+        // video is a plain rectangle and the corners keep the master's black.
+        let windowMask = hasBackdrop ? windowMask : nil
         let plate = needsCanvas
-            ? backgroundPlate(style: style, canvas: canvas, card: card, corner: corner)
+            ? backgroundPlate(style: style, canvas: canvas, card: card, corner: corner,
+                              windowShape: windowMask)
             : nil
         let mask = (needsCanvas && plate != nil)
             ? cardMask(canvas: canvas, card: card, corner: corner)
+            : nil
+        let shape = mask != nil
+            ? windowShape(windowMask, sourceSize: RecorderSupport.evenSize(sourceSize))
             : nil
 
         return Plan(sourceSize: RecorderSupport.evenSize(sourceSize),
@@ -261,6 +269,7 @@ extension RecorderComposer {
                     showsClickRing: document.showsClickRing,
                     plate: plate,
                     mask: mask,
+                    windowShape: shape,
                     texts: texts,
                     textOpacity: textOpacity,
                     textCanvasSize: outputFormat == .gif ? fullCanvas : canvas,
@@ -279,7 +288,8 @@ extension RecorderComposer {
     private static func backgroundPlate(style: ScreenshotSupport.BackdropStyle,
                                         canvas: CGSize,
                                         card: CGRect,
-                                        corner: CGFloat) -> CIImage? {
+                                        corner: CGFloat,
+                                        windowShape: CGImage? = nil) -> CIImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil,
                                       width: Int(canvas.width),
@@ -309,11 +319,23 @@ extension RecorderComposer {
                               blur: min(canvas.height * 0.045, 90),
                               color: CGColor(gray: 0, alpha: 0.42))
             context.setFillColor(CGColor(gray: 0, alpha: 1))
-            context.addPath(CGPath(roundedRect: card,
-                                   cornerWidth: corner,
-                                   cornerHeight: corner,
-                                   transform: nil))
-            context.fillPath()
+            let cardPath = CGPath(roundedRect: card,
+                                  cornerWidth: corner,
+                                  cornerHeight: corner,
+                                  transform: nil)
+            if let windowShape {
+                // A recorded window casts the shadow in its own shape, so its
+                // rounded corners show the background instead of a black card.
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                context.addPath(cardPath)
+                context.clip()
+                context.clip(to: card, mask: windowShape)
+                context.fill(card)
+                context.endTransparencyLayer()
+            } else {
+                context.addPath(cardPath)
+                context.fillPath()
+            }
             context.restoreGState()
         }
         return context.makeImage().map { CIImage(cgImage: $0) }
@@ -393,6 +415,15 @@ extension RecorderComposer {
             kCGImageSourceThumbnailMaxPixelSize: 4096,
             kCGImageSourceCreateThumbnailWithTransform: true,
         ] as CFDictionary)
+    }
+
+    /// The recorded window's shape, stretched over the source the way the
+    /// recording itself was.
+    private static func windowShape(_ image: CGImage?, sourceSize: CGSize) -> CIImage? {
+        guard let image, image.width > 0, image.height > 0 else { return nil }
+        return CIImage(cgImage: image).transformed(by: CGAffineTransform(
+            scaleX: sourceSize.width / CGFloat(image.width),
+            y: sourceSize.height / CGFloat(image.height)))
     }
 
     /// White where the recording belongs, black everywhere else.

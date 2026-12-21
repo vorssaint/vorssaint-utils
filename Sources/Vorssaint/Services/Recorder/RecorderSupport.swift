@@ -5,6 +5,7 @@ import Accelerate
 import CoreGraphics
 import CoreMedia
 import Foundation
+import ImageIO
 
 /// Lets cancellation win while an asynchronous capture start is suspended.
 /// Stop waits for start to leave its await points before closing the writer,
@@ -689,8 +690,54 @@ enum RecorderSupport {
     static let takeVideoName = "take.mov"
     static let takePointerName = "pointer.bin"
     static let takeTypingName = "typing.json"
+    static let takeWindowMaskName = "window-mask.png"
     static let takeEditName = "edit.json"
     static let takeFolderPrefix = "Take-"
+
+    /// White where a recorded window draws, black in the rounded corners it
+    /// leaves transparent. The master fills those corners with black, so a
+    /// backdrop can only show through them by this shape. Partly transparent
+    /// pixels count three times over: a translucent sidebar is already
+    /// flattened in the master and stays inside the window, while the corner's
+    /// antialiased edge keeps most of its softness.
+    static func windowMask(fromAlphaOf image: CGImage) -> CGImage? {
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0,
+              let space = CGColorSpace(name: CGColorSpace.linearGray),
+              let rgba = CGColorSpace(name: CGColorSpace.sRGB),
+              let alpha = CGContext(data: nil, width: width, height: height,
+                                    bitsPerComponent: 8, bytesPerRow: 0, space: rgba,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let gray = CGContext(data: nil, width: width, height: height,
+                                   bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                   bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let alphaData = alpha.data, let grayData = gray.data else { return nil }
+        alpha.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let from = alphaData.assumingMemoryBound(to: UInt8.self)
+        let to = grayData.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<height {
+            let source = row * alpha.bytesPerRow
+            let target = row * gray.bytesPerRow
+            for column in 0..<width {
+                to[target + column] = UInt8(min(255, Int(from[source + column * 4 + 3]) * 3))
+            }
+        }
+        return gray.makeImage()
+    }
+
+    @discardableResult
+    static func writeWindowMask(_ mask: CGImage, to url: URL) -> Bool {
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString,
+                                                                1, nil) else { return false }
+        CGImageDestinationAddImage(destination, mask, nil)
+        return CGImageDestinationFinalize(destination)
+    }
+
+    static func loadWindowMask(at url: URL) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
 
     static func takeFolderName(id: UUID) -> String {
         takeFolderPrefix + id.uuidString

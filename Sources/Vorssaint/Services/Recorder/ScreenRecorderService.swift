@@ -294,6 +294,9 @@ private final class RecorderSession: NSObject, RecorderCaptureEngineDelegate, @u
         if written, let typingTrack, !typingTrack.isEmpty, let data = typingTrack.encoded() {
             try? data.write(to: take.typingURL, options: .atomic)
         }
+        if written, let mask = engine.windowMask {
+            RecorderSupport.writeWindowMask(mask, to: take.windowMaskURL)
+        }
         return written
     }
 
