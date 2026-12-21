@@ -3189,6 +3189,15 @@ enum NotchTests {
         }
         suite.expect(CameraPreviewLayout.videoSize(in: .zero) == .zero,
                      "an empty preview during layout has no negative video dimensions")
+        let enlargedWide = CameraPreviewLayout.enlargedSize(in: CGSize(width: 2560, height: 1440))
+        suite.expect(enlargedWide == CGSize(width: 1280, height: 960),
+                     "a wide screen enlarges the mirror until two thirds of its height are used")
+        let enlargedTall = CameraPreviewLayout.enlargedSize(in: CGSize(width: 900, height: 1600))
+        suite.expect(enlargedTall == CGSize(width: 600, height: 450),
+                     "a tall screen enlarges the mirror to two thirds of its width")
+        suite.expect(CameraPreviewLayout.enlargedSize(in: CGSize(width: 400, height: 300)) == CameraPreviewLayout.defaultSize
+                     && CameraPreviewLayout.enlargedSize(in: .zero) == CameraPreviewLayout.defaultSize,
+                     "a screen too small to gain anything keeps the usual mirror size")
         suite.expect(compact.contentSize(for: compact.sectionPickerSize(count: 0)).height == NotchLayout.emptyHeight
                && compact.contentSize(for: compact.sectionPickerSize(count: 1)).height == NotchLayout.sectionTileHeight,
                "an unmatched search keeps the recovery guidance's row and a match takes just its tiles, the search living in the header")
