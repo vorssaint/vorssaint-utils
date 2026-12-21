@@ -462,6 +462,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew가 %@을(를) 다운로드하고 설치합니다. 종속성도 설치될 수 있습니다.",
         homebrewConfirmUninstallTitle: "Homebrew로 제거할까요?",
         homebrewConfirmUninstallBodyFormat: "Homebrew가 %@을(를) 제거합니다. 설정 파일은 시스템에 남아 있을 수 있습니다.",
+        homebrewUninstallZap: "데이터와 함께 제거",
+        homebrewConfirmZapHint: "‘데이터와 함께 제거’는 설정, 캐시, 지원 파일도 삭제합니다. 이 파일은 같은 개발자의 다른 앱과 공유될 수 있습니다.",
         homebrewConfirmUpgradeTitle: "Homebrew로 업그레이드할까요?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew가 %@의 최신 버전을 다운로드해 적용합니다. 종속성도 업그레이드될 수 있습니다.",
         homebrewConfirmUpgradeAllTitle: "Homebrew의 모든 패키지를 업그레이드할까요?",

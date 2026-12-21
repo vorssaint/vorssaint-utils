@@ -461,6 +461,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew %@ paketini indirip yükleyecek. Bağımlılıklar da yüklenebilir.",
         homebrewConfirmUninstallTitle: "Homebrew ile kaldırılsın mı?",
         homebrewConfirmUninstallBodyFormat: "Homebrew %@ paketini kaldıracak. Yapılandırma dosyaları sistemde kalabilir.",
+        homebrewUninstallZap: "Kaldır ve verileri sil",
+        homebrewConfirmZapHint: "“Kaldır ve verileri sil” ayarları, önbellekleri ve destek dosyalarını da siler; bunlar aynı geliştiricinin diğer uygulamalarıyla paylaşılıyor olabilir.",
         homebrewConfirmUpgradeTitle: "Homebrew ile güncellensin mi?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew %@ paketinin en son sürümünü indirip uygulayacak. Bağımlılıklar da güncellenebilir.",
         homebrewConfirmUpgradeAllTitle: "Tümü Homebrew ile güncellensin mi?",

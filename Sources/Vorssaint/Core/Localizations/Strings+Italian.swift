@@ -461,6 +461,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew scaricherà e installerà %@. Potrebbero essere installate anche dipendenze.",
         homebrewConfirmUninstallTitle: "Disinstallare con Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew disinstallerà %@. I file di configurazione possono restare nel sistema.",
+        homebrewUninstallZap: "Disinstalla con i dati",
+        homebrewConfirmZapHint: "“Disinstalla con i dati” elimina anche impostazioni, cache e file di supporto, che possono essere condivisi con altre app dello stesso sviluppatore.",
         homebrewConfirmUpgradeTitle: "Aggiornare con Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew scaricherà e applicherà la versione più recente di %@. Potrebbero essere aggiornate anche dipendenze.",
         homebrewConfirmUpgradeAllTitle: "Aggiornare tutto con Homebrew?",

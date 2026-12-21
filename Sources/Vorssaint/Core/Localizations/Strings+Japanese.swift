@@ -461,6 +461,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew が %@ をダウンロードしてインストールします。依存関係もインストールされる場合があります。",
         homebrewConfirmUninstallTitle: "Homebrew でアンインストールしますか？",
         homebrewConfirmUninstallBodyFormat: "Homebrew が %@ をアンインストールします。設定ファイルがシステムに残る場合があります。",
+        homebrewUninstallZap: "データも含めてアンインストール",
+        homebrewConfirmZapHint: "「データも含めてアンインストール」は設定、キャッシュ、サポートファイルも削除します。これらは同じ開発元のほかのアプリと共有されている場合があります。",
         homebrewConfirmUpgradeTitle: "Homebrew で更新しますか？",
         homebrewConfirmUpgradeBodyFormat: "Homebrew が %@ の最新バージョンをダウンロードして適用します。依存関係も更新される場合があります。",
         homebrewConfirmUpgradeAllTitle: "Homebrew ですべて更新しますか？",
