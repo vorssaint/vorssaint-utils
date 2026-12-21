@@ -215,6 +215,7 @@ extension Strings {
         micManualRestoreChecked: "マイクを確認しました",
         micMuteMenuBarToggle: "機能がオンの間はメニューバーに表示",
         micMuteMenuBarCaption: "メニューバーの赤いマイクは、この機能がオンであることを示します。すべてのアプリで音声の取り込みが止まることを保証するものではありません。",
+        micMuteAtLaunchToggle: "Vorssaintを開いたときにマイクをミュート",
         pastePlainName: "プレーンテキストとしてペースト",
         pastePlainCaption: "コピーした内容を色・フォント・書式なしでペーストします。元の内容はクリップボードに残ります。",
         launcherName: "クイックパネル",
