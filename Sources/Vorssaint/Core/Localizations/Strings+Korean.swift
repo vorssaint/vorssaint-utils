@@ -648,6 +648,8 @@ extension Strings {
         preciseVolumeRollerEnable: "더 세밀한 볼륨 단계 사용",
         preciseVolumeRollerCaption: "볼륨 휠과 키를 더 작은 시스템 볼륨 단계로 바꿉니다.",
         preciseVolumeRollerTapFailed: "볼륨 키를 감지할 수 없습니다.",
+        mixerMenuBarIcon: "메뉴 막대에 사운드 아이콘 표시",
+        mixerMenuBarIconCaption: "음량을 따라 바뀌는 전용 아이콘에서 믹서를 엽니다.",
         soundOutputSwitcherTitle: "출력 전환",
         soundOutputSwitcherEnable: "단축키로 출력 전환",
         soundOutputSwitcherCaption: "출력을 선택하고 단축키로 다음 사용 가능한 출력으로 전환합니다.",

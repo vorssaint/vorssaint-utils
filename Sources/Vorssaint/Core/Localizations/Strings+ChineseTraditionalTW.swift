@@ -648,6 +648,8 @@ extension Strings {
         preciseVolumeRollerEnable: "使用更細的音量級距",
         preciseVolumeRollerCaption: "將音量滾輪和按鍵轉成更小的系統音量級距。",
         preciseVolumeRollerTapFailed: "無法監聽音量鍵。",
+        mixerMenuBarIcon: "在選單列顯示聲音圖示",
+        mixerMenuBarIconCaption: "從隨音量變化的獨立圖示開啟混音器。",
         soundOutputSwitcherTitle: "輸出切換器",
         soundOutputSwitcherEnable: "使用快速鍵切換輸出",
         soundOutputSwitcherCaption: "選擇輸出裝置，然後用快速鍵切換到下一個可用輸出。",
