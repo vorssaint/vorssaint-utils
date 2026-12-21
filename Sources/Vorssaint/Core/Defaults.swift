@@ -525,6 +525,7 @@ enum DefaultsKey {
     static let monitorAlertCPUTemperature = "monitorAlertCPUTemperature"
     static let monitorAlertBatteryTemperature = "monitorAlertBatteryTemperature"
     static let monitorAlertMemory = "monitorAlertMemory"
+    static let monitorAlertSwap = "monitorAlertSwap"
     static let monitorAlertDisk = "monitorAlertDisk"
     static let monitorAlertBattery = "monitorAlertBattery"
     static let monitorAlertCPUThreshold = "monitorAlertCPUThreshold"
@@ -532,6 +533,7 @@ enum DefaultsKey {
     static let monitorAlertBatteryTemperatureThreshold = "monitorAlertBatteryTemperatureThreshold"
     static let monitorAlertDiskFreePercent = "monitorAlertDiskFreePercent"
     static let monitorAlertBatteryPercent = "monitorAlertBatteryPercent"
+    static let monitorAlertSwapGB = "monitorAlertSwapGB"
     static let monitorAlertCooldownMinutes = "monitorAlertCooldownMinutes"
     // Menu panel layout — the order the major sections appear in and which are
     // collapsed, both comma-joined section ids (see PanelSectionID). Absent keys
@@ -1840,6 +1842,7 @@ enum Defaults {
         DefaultsKey.monitorAlertCPUTemperature: false,
         DefaultsKey.monitorAlertBatteryTemperature: false,
         DefaultsKey.monitorAlertMemory: false,
+        DefaultsKey.monitorAlertSwap: false,
         DefaultsKey.monitorAlertDisk: false,
         DefaultsKey.monitorAlertBattery: false,
         DefaultsKey.monitorAlertCPUThreshold: 90,
@@ -1847,6 +1850,7 @@ enum Defaults {
         DefaultsKey.monitorAlertBatteryTemperatureThreshold: 40,
         DefaultsKey.monitorAlertDiskFreePercent: 10,
         DefaultsKey.monitorAlertBatteryPercent: 15,
+        DefaultsKey.monitorAlertSwapGB: 4,
         DefaultsKey.monitorAlertCooldownMinutes: 15,
         DefaultsKey.mediaLastTool: MediaTool.videoCompressor.rawValue,
         DefaultsKey.mediaVideoStart: 0.0,

@@ -180,6 +180,14 @@ enum SettingsFeatureTests {
             query: "storage", items: directory(battery: true), isAvailable: { $0 != .monitorDisk })
             .first { $0.id == .monitor }?.suggestions.contains { $0.title == alerts.disk } != true,
                      "the disk alert is not offered while disk monitoring is off")
+        suite.expect(SettingsSearchSupport.groupedMatchingItems(
+            query: "swap", items: directory(battery: false), isAvailable: { _ in true })
+            .first { $0.id == .monitor }?.suggestions.contains { $0.title == alerts.swap } == true,
+                     "searching swap offers the Monitor swap alert")
+        suite.expect(SettingsSearchSupport.groupedMatchingItems(
+            query: "swap", items: directory(battery: false), isAvailable: { $0 != .monitorMemory })
+            .first { $0.id == .monitor }?.suggestions.contains { $0.title == alerts.swap } != true,
+                     "the swap alert is not offered while memory monitoring is off")
         // The pages a search opens when it offers `label`. Another page can
         // show a row of the same name, such as the island's own shortcut.
         func pages(of label: String, query: String? = nil, battery: Bool = true,
