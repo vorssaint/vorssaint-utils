@@ -134,8 +134,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                 self.sourceSize = RecorderSupport.videoGeometry(
                     naturalSize: naturalSize,
                     preferredTransform: preferredTransform).size
-                let rate = (try? await track.load(.nominalFrameRate)) ?? 60
-                self.sourceFrameRate = RecorderSupport.sanitizedFrameRate(Int(rate.rounded()))
+                self.sourceFrameRate = await RecorderCaptureRate.frameRate(of: track)
             }
             let audioTracks = await RecorderAudioSource.tracks(in: self.sourceAsset)
             self.audioSources = Set(audioTracks.keys)

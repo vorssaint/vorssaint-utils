@@ -41,6 +41,10 @@ enum QuickTogglesAlertTests {
         static let shared = NotchService()
         var presentationWindow: NSWindow?
     }
+    final class PanelInteractionState {
+        static let shared = PanelInteractionState()
+        var isPresentingPopoverModal = false
+    }
     final class Window: NSWindow {
         var simulatedVisible = true
         var keyReturns = 0
@@ -52,8 +56,10 @@ enum QuickTogglesAlertTests {
         static var response = NSApplication.ModalResponse.alertSecondButtonReturn
         static var beforeReturn: (() -> Void)?
         var modalLevels: [NSWindow.Level] = []
+        var heldPanel = false
         override func runModal() -> NSApplication.ModalResponse {
             Self.latest = self
+            heldPanel = PanelInteractionState.shared.isPresentingPopoverModal
             layout()
             for name in [NSWindow.didBecomeKeyNotification, NSApplication.didBecomeActiveNotification] {
                 window.level = .modalPanel
@@ -75,6 +81,7 @@ enum QuickTogglesAlertTests {
             Alert.latest = nil
             Alert.beforeReturn = nil
             NotchService.shared.presentationWindow = nil
+            PanelInteractionState.shared.isPresentingPopoverModal = false
             NSApp = Application()
             AppKit.NSApp.setActivationPolicy(policy)
         }
@@ -113,6 +120,8 @@ enum QuickTogglesAlertTests {
                        "only the primary confirmation allows emptying, never Cancel or an aborted dialog")
                 suite.expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"],
                        "Return confirms the alert and Escape cancels it")
+                suite.expect(alert.heldPanel && !PanelInteractionState.shared.isPresentingPopoverModal,
+                       "the menu panel waits behind the Trash confirmation and is released once it answers")
                 drainMainQueue()
                 alert.window.level = .modalPanel
                 NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: alert.window)
@@ -134,6 +143,11 @@ enum QuickTogglesAlertTests {
         drainMainQueue()
         suite.expect(island.keyReturns == 0, "a hidden island does not take focus when the confirmation closes")
         Alert.beforeReturn = nil
+        PanelInteractionState.shared.isPresentingPopoverModal = true
+        Host().emptyTrash()
+        suite.expect(PanelInteractionState.shared.isPresentingPopoverModal,
+               "a hold another confirmation already had outlives the Trash confirmation")
+        PanelInteractionState.shared.isPresentingPopoverModal = false
         for unavailable in [true, false] {
             Alert.latest = nil
             let host = Host()
