@@ -117,8 +117,14 @@ struct SwitcherItem: Identifiable, Equatable {
     /// `CGDisplayBounds` directly. `.zero` for an entry without a window.
     let frame: CGRect
 
-    /// The window whose thumbnail represents this entry.
-    var previewWindowID: CGWindowID? { windowID }
+    /// Set when the window belongs to a browser private/incognito session and
+    /// the user chose the icon-only presentation. Its title is already generic
+    /// and no thumbnail may be captured or drawn for it.
+    var isPrivateBrowserWindow = false
+
+    /// The window whose thumbnail represents this entry. A private browser
+    /// window has no preview: the browser icon stands in for it.
+    var previewWindowID: CGWindowID? { isPrivateBrowserWindow ? nil : windowID }
 
     /// Label shown under the thumbnail; untitled windows fall back to the app name.
     var displayTitle: String {
@@ -200,7 +206,8 @@ struct SwitcherItem: Identifiable, Equatable {
                      isMinimized: minimized,
                      isFullscreen: isFullscreen,
                      isOnHiddenSpace: isOnHiddenSpace,
-                     frame: frame)
+                     frame: frame,
+                     isPrivateBrowserWindow: isPrivateBrowserWindow)
     }
 
     func withHiddenSpaceState(_ hidden: Bool) -> SwitcherItem {
@@ -215,7 +222,8 @@ struct SwitcherItem: Identifiable, Equatable {
                      isMinimized: isMinimized,
                      isFullscreen: isFullscreen,
                      isOnHiddenSpace: hidden,
-                     frame: frame)
+                     frame: frame,
+                     isPrivateBrowserWindow: isPrivateBrowserWindow)
     }
 
     static func window(id: CGWindowID, title: String, appName: String, pid: pid_t,

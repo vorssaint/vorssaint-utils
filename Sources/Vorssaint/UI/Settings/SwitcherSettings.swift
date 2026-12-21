@@ -400,7 +400,10 @@ struct SwitcherSettings: View {
 /// own preview size and paused apps, while the minimal look is shared.
 struct WindowPreviewsCard: View {
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var browserPrivacy = BrowserPrivacyService.shared
     @AppStorage(DefaultsKey.minimalWindowPreviews) private var minimalPreviews = false
+    @AppStorage(DefaultsKey.privateBrowserWindowVisibility)
+    private var privateBrowserWindowVisibility = PrivateBrowserWindowVisibility.fallback.rawValue
     @AppStorage private var previewSize: String
     private let excludedAppsKey: String
 
@@ -424,6 +427,35 @@ struct WindowPreviewsCard: View {
             SettingsRow(symbol: "rectangle.dashed", title: l10n.s.minimalWindowPreviews,
                         caption: l10n.s.minimalWindowPreviewsCaption) {
                 Toggle(l10n.s.minimalWindowPreviews, isOn: $minimalPreviews).labelsHidden()
+            }
+            let privateBrowserText = FeatureStrings.privateBrowserWindows(l10n.language)
+            SettingsRow(symbol: "eye.slash", title: privateBrowserText.title,
+                        caption: privateBrowserText.caption) {
+                Picker(privateBrowserText.title, selection: $privateBrowserWindowVisibility) {
+                    Text(privateBrowserText.showNormally)
+                        .tag(PrivateBrowserWindowVisibility.showNormally.rawValue)
+                    Text(privateBrowserText.showIconOnly)
+                        .tag(PrivateBrowserWindowVisibility.showIconOnly.rawValue)
+                    Text(privateBrowserText.hideCompletely)
+                        .tag(PrivateBrowserWindowVisibility.hideCompletely.rawValue)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
+                .onChange(of: privateBrowserWindowVisibility) { _, _ in
+                    BrowserPrivacyService.shared.visibilityDidChange()
+                }
+            }
+            if privateBrowserWindowVisibility != PrivateBrowserWindowVisibility.showNormally.rawValue,
+               let action = browserPrivacy.permissionAction {
+                SettingsRow(symbol: "gearshape.2", title: privateBrowserText.permissionTitle,
+                            caption: privateBrowserText.permissionCaption) {
+                    Button(action == .denied ? privateBrowserText.openAutomationSettings
+                                             : privateBrowserText.grantAccess) {
+                        BrowserPrivacyService.shared.resolvePermissionAction()
+                    }
+                    .controlSize(.small)
+                }
             }
             WindowPreviewExclusionsList(key: excludedAppsKey)
         }

@@ -33,6 +33,21 @@ enum SwitcherWindowSelection {
         let windowlessMode = SwitcherWindowlessApps.mode(
             storedValue: defaults.string(forKey: DefaultsKey.switcherWindowlessApps),
             takeOverSystemShortcuts: defaults.bool(forKey: DefaultsKey.switcherTakeOverSystemShortcuts))
+        let rememberedVisibility = BrowserPrivacyCache.shared.currentVisibility
+        var remembered = remembered
+        var withheldPIDs = Set<pid_t>()
+        if rememberedVisibility != .showNormally {
+            let language = defaults.string(forKey: DefaultsKey.language)
+                .flatMap(AppLanguage.init(rawValue:)) ?? AppLanguage.systemDefault
+            let privateTitle = FeatureStrings.privateBrowserWindows(language).privateWindowTitle
+            let privacy = BrowserPrivacyCache.shared.sanitize(
+                remembered.items,
+                bundleIdentifiers: remembered.bundleIdentifiers,
+                visibility: rememberedVisibility,
+                privateTitle: privateTitle)
+            remembered.items = privacy.items
+            withheldPIDs = privacy.withheldPIDs
+        }
         let candidates = remembered.items.filter(\.isAppEntry).map {
             SwitcherAppCandidate(pid: $0.pid, bundleIdentifier: remembered.bundleIdentifiers[$0.pid])
         }
@@ -40,7 +55,7 @@ enum SwitcherWindowSelection {
             mode: windowlessMode,
             candidates: candidates,
             pidsWithWindows: Set(remembered.items.filter { !$0.isAppEntry }.map(\.pid)),
-            pidsWithWithheldWindows: [],
+            pidsWithWithheldWindows: withheldPIDs,
             desktopAppBundleIdentifier: Defaults.finderBundleIdentifier,
             appRules: rules))
         let currentSpaceOnly = defaults.bool(forKey: DefaultsKey.switcherCurrentSpaceOnly)
