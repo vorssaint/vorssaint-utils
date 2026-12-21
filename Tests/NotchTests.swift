@@ -1905,10 +1905,15 @@ enum NotchTests {
         let pinnedLong = baseNotch.compactMusicGeometry(lyricsTextWidth: 900)
         suite.expect(plainNotch == baseNotch.compactMusicGeometry && plainNotch.compactLyricsHeight == 0,
                "absent compact lyrics keep the hanging music strip unchanged")
+        let pinnedShortMulti = baseNotch.compactMusicGeometry(lyricsTextWidth: 40, lyricsLineCount: 3)
         suite.expect(pinnedShort.compactLyricsHeight == NotchCompactLyricsLayout.notchRowHeight
                && pinnedShort.compactActivitySize.height == baseNotch.stripHeight + NotchCompactLyricsLayout.notchRowHeight
-               && pinnedShort.compactActivitySize.width == plainNotch.compactActivitySize.width,
-               "short lyrics add only the lyric row without shrinking the music strip")
+               && pinnedShort.compactActivitySize.width >= plainNotch.compactActivitySize.width
+               && pinnedShort.compactActivityWingWidth >= pinnedShort.compactMusicArtworkInset + pinnedShort.compactMusicArtworkSide
+               && pinnedShort.compactActivityWingWidth >= pinnedShort.compactMusicBarsInset + NotchLayout.compactMusicBarsWidth
+               && pinnedShortMulti.compactActivityWingWidth >= pinnedShortMulti.compactMusicArtworkInset + pinnedShortMulti.compactMusicArtworkSide
+               && pinnedShortMulti.compactActivityWingWidth >= pinnedShortMulti.compactMusicBarsInset + NotchLayout.compactMusicBarsWidth,
+               "short lyrics widen enough for the taller top shoulders so cover and equalizer keep their margin")
         suite.expect(pinnedMedium.compactActivitySize.width > plainNotch.compactActivitySize.width
                && pinnedMedium.compactActivitySize.width <= NotchCompactLyricsLayout.maximumNotchWidth
                && pinnedLong.compactActivitySize.width <= NotchCompactLyricsLayout.maximumNotchWidth

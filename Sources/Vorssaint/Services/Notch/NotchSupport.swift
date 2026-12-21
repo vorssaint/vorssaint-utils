@@ -2621,13 +2621,19 @@ struct NotchGeometry: Equatable {
                                           NotchCompactLyricsLayout.notchHeight(forLines: lyricsLineCount))
         let targetHeight = compact.stripHeight + compact.compactLyricsHeight
         let inset = NotchLayout.shoulder(height: targetHeight) + NotchCompactLyricsLayout.horizontalPadding
+        // Growing vertically enlarges the top shoulders, so recalculate the
+        // minimum wing width after compactLyricsHeight is set to keep the cover
+        // and equalizer clear of the flared edges.
+        let tallWing = isNotched ? compact.compactMusicContentWing : 44
+        let minimumWidth = cameraWidth + tallWing * 2
         let desiredWidth = min(NotchCompactLyricsLayout.maximumNotchWidth,
-                               max(compact.musicStrip.width, (max(0, lyricsTextWidth) + inset * 2).rounded(.up)))
+                               max(compact.musicStrip.width, minimumWidth,
+                                   (max(0, lyricsTextWidth) + inset * 2).rounded(.up)))
         let room = compactSideRoom ?? 0
         let desiredWing = max(0, (desiredWidth - cameraWidth) / 2).rounded(.up)
         let baseWing = compact.compactSideRoom ?? 0
         if room.isFinite, room >= compact.minimumWing {
-            compact.compactSideRoom = min(max(baseWing, desiredWing), room)
+            compact.compactSideRoom = min(max(baseWing, tallWing, desiredWing), room)
         }
         return compact
     }
