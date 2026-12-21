@@ -503,7 +503,17 @@ enum WindowEnumerator {
                     list.items.removeLast()
                     list.items.append(previous)
                 }
-                list.items = SwitcherSupport.orderedForSession(list.items, currentID: previous.id)
+                if defaults.bool(forKey: DefaultsKey.switcherCurrentSpaceFirst), previous.isOnHiddenSpace {
+                    // With the current desktop first, a previous window elsewhere
+                    // leads the other desktops' windows, never those here.
+                    var items = list.items.filter { $0.id != previous.id }
+                    let elsewhere = items.firstIndex { $0.id != source.id && ($0.isOnHiddenSpace
+                        || (!primary.isEmpty && $0.isMinimizedForPlacement(treatHiddenAppsLikeMinimized: hiddenAsMinimized))) }
+                    items.insert(previous, at: elsewhere ?? items.endIndex)
+                    list.items = items
+                } else {
+                    list.items = SwitcherSupport.orderedForSession(list.items, currentID: previous.id)
+                }
                 list.items = SwitcherSupport.orderedForSession(list.items, currentID: source.id)
             } else if previousID != nil {
                 // With the source confirmed, keep the ordinary session order among surviving destinations.
@@ -1229,12 +1239,13 @@ enum WindowEnumerator {
             SwitcherSupport.itemsOnDisplay(filtered, displayBounds: $0.bounds, targetIndex: $0.targetIndex)
         } ?? filtered
         let groupedBackingWindows = groupByApp && preservingGroupedWindows ? scoped : []
-        // Current-desktop mode keeps fullscreen windows from other desktops.
-        // One of them stands in for its app only when the app has no window
-        // here, so picking the app never moves the user to another desktop.
+        // Current-desktop mode keeps fullscreen windows from other desktops,
+        // and current-desktop-first lists every desktop. A window elsewhere
+        // stands in for its app only when the app has no window here, so
+        // picking the app never moves the user to another desktop.
         func groupedByApp(_ items: [SwitcherItem]) -> [SwitcherItem] {
             SwitcherSupport.groupWindowsByApp(items, isOnHiddenSpace: { item in
-                guard currentSpaceOnly, let windowID = item.windowID else { return false }
+                guard currentSpaceOnly || currentSpaceFirst, let windowID = item.windowID else { return false }
                 return isOnHiddenSpace(windowID)
             })
         }

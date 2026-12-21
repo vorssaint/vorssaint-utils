@@ -230,8 +230,8 @@ enum SwitcherHoverSelectionTests {
         var items: [SwitcherItem]? = Inventory.sampleWindows
         var onReady: (([SwitcherItem]) -> Void)?
         var removedIDs: Set<String> = []
-        func readyForSession(currentSpaceOnly: Bool) -> Bool {
-            observed?.readyForSession(currentSpaceOnly: currentSpaceOnly) ?? true
+        func readyForSession(dependsOnSpace: Bool) -> Bool {
+            observed?.readyForSession(dependsOnSpace: dependsOnSpace) ?? true
         }
         func afterAnnouncedWindows(frontmostPID: pid_t, isPending: @escaping () -> Bool, resume: @escaping (Bool) -> Void) -> Bool {
             observed?.afterAnnouncedWindows(frontmostPID: frontmostPID, isPending: isPending, resume: resume) ?? false
@@ -372,6 +372,7 @@ enum SwitcherHoverSelectionTests {
         var isSearchPinned = false
         var searchPinEnabled = true
         var currentSpaceOnly = false
+        var currentSpaceFirst = false
         var usesIconRowLayout = false
         var iconRowModeEnabled: Bool { usesIconRowLayout && !simpleModeEnabled }
         var usesWindowRow = false
@@ -1770,11 +1771,12 @@ enum SwitcherHoverSelectionTests {
         }
         enum Opening: CaseIterable {
             case announced, warm, escape, otherDisplay, changedSpace, earlierScan
+            case changedSpaceFirst, warmChangedSpaceFirst
             case captured, publishedBeforeOpening, backgroundWindow, newerFocus, closedSourceDuringDelivery
             case observedFocus, observedBeforeNotice, escapeBeforeNotice, windowServerFocus, unlistedInspector, backgroundWithoutAX
             case unrelatedDiscoveryBeforeNotice, unrelatedDiscoveryAfterNotice
 
-            var announcesWindow: Bool { self != .warm && self != .unlistedInspector }
+            var announcesWindow: Bool { ![.warm, .warmChangedSpaceFirst, .unlistedInspector].contains(self) }
             var hasUnrelatedDiscovery: Bool { self == .unrelatedDiscoveryBeforeNotice || self == .unrelatedDiscoveryAfterNotice }
             var observesBeforeNotice: Bool { self == .observedBeforeNotice || self == .escapeBeforeNotice || hasUnrelatedDiscovery }
             var groupedOnly: Bool {
@@ -1868,6 +1870,7 @@ enum SwitcherHoverSelectionTests {
             defaults.values = [DefaultsKey.switcherSimpleMode: mode.simple, DefaultsKey.switcherMergeTabs: mode.grouped,
                                DefaultsKey.switcherIconRowMode: mode == .appIconRow]
             service.currentSpaceOnly = opening == .changedSpace
+            service.currentSpaceFirst = [.changedSpaceFirst, .warmChangedSpaceFirst].contains(opening)
             if opening == .otherDisplay { service.currentDisplayScope = .init(bounds: displays, targetIndex: 0) }
             service.windowInventory.observed = inventory
             inventory.onReady = service.windowInventory.onReady
@@ -1948,6 +1951,8 @@ enum SwitcherHoverSelectionTests {
                 service.frontAppReadQueue.drain()
                 Queue.advance(to: Queue.time)
             }
+            // The shortcut can arrive on a new Space before its notification.
+            if opening == .warmChangedSpaceFirst { SpaceWindowBridge.visibleSpaces = [2] }
             _ = service.route(type: .keyDown, event: key(CGKeyCode(shortcut.keyCode), flags: shortcut.modifiers.cgFlags))
             let generation = service.sessionStartGeneration
             if opening == .publishedBeforeOpening {
@@ -2099,6 +2104,14 @@ enum SwitcherHoverSelectionTests {
                              "\(label) cannot reopen the shortcut or write history again when the notice arrives")
                 continue
             }
+            if opening == .warmChangedSpaceFirst {
+                suite.expect(Activator.activated == before && service.routePendingSessionStart?.generation == generation,
+                             "\(mode) with the current desktop first waits for a Space change it was not yet told about")
+                deliverWork()
+                suite.expect(Activator.activated == before + [a.id] && !service.keyboardInputOwnership.isOwned,
+                             "\(mode) with the current desktop first switches once the new Space is scanned")
+                continue
+            }
             if opening == .warm {
                 suite.expect(Activator.activated == before + [a.id] && Activator.lastSourceWindowID == 2
                              && FrontAppEnumerator.reads.isEmpty && Desktop.WindowActivator.focusReads.isEmpty
@@ -2131,7 +2144,7 @@ enum SwitcherHoverSelectionTests {
                              "\(mode) leaves the ordinary background refresh scheduled after cancellation")
             }
             captureRefresh()
-            if opening == .changedSpace {
+            if opening == .changedSpace || opening == .changedSpaceFirst {
                 SpaceWindowBridge.visibleSpaces = [2]
                 Desktop.Events.shared.deliver?(.spacesChanged)
             }
@@ -2151,7 +2164,7 @@ enum SwitcherHoverSelectionTests {
                 FrontAppEnumerator.items.removeAll { $0.id == c.id }
             }
             Queue.advance(to: Queue.time)
-            if [.escape, .changedSpace, .newerFocus, .closedSourceDuringDelivery].contains(opening) {
+            if [.escape, .changedSpace, .changedSpaceFirst, .newerFocus, .closedSourceDuringDelivery].contains(opening) {
                 suite.expect(Activator.activated == before && service.recordedIDs.isEmpty && service.startedGenerations.isEmpty
                              && !service.keyboardInputOwnership.isOwned,
                              "\(mode) \(opening) ignores the late result and releases the keyboard")
