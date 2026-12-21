@@ -22,7 +22,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 ## Accessibility
 
-**Why it comes up.** macOS keeps control of keyboard and pointer input, along with the ability to read other apps' windows, behind the Accessibility permission.
+**Why it comes up.** macOS keeps control of keyboard and pointer input, along with the ability to read other apps' windows, behind the **Accessibility** permission (listed as **Device Control & Data Access** on macOS 27.0–27.2, and **System & App Protection Override** on macOS 27.3 and later).
 
 **What uses it.**
 
@@ -42,9 +42,10 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **If you say no.** These features stay off. Vorssaint sees the moment you grant the permission and brings them to life with no relaunch.
 
-**Optional.** Yes. macOS shows its prompt the first time a feature needs it, and you can also grant it later in System Settings, under Privacy and Security, Accessibility.
+**Optional.** Yes. How you grant it depends on your macOS version:
 
-**macOS 27 naming and flow.** macOS 27.0–27.2 lists the same permission as Device Control & Data Access. On macOS 27.3 and later it lives under Privacy and Security, System & App Protection Override. Requesting access there no longer shows the old prompt; Vorssaint calls the legacy request API so it appears under Recently Requested in the `+` menu. Click `+` and choose Vorssaint under Recently Requested, select it, click Override System Protections, click OK on all confirmation warnings, select Allow, and authenticate with Touch ID or a password. Full Disk Access uses the same manual add-and-override flow on those versions.
+* **macOS 27.2 and earlier:** macOS shows a system prompt the first time a feature needs it. You can also grant it later in **System Settings → Privacy & Security** under **Accessibility** (or **Device Control & Data Access** on macOS 27.0–27.2).
+* **macOS 27.3 and later:** macOS no longer shows the legacy prompt. Instead, requesting access registers Vorssaint in **System Settings → Privacy & Security → System & App Protection Override**. Open that pane, click **`+`**, select **Vorssaint** under **Recently Requested**, click **Override System Protections**, confirm the warnings, select **Allow**, and authenticate with Touch ID or your password.
 
 ## Screen Recording
 

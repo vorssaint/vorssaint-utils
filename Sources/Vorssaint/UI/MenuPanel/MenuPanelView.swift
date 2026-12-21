@@ -743,7 +743,7 @@ struct UtilitiesSection: View {
 
     private var cleaningCaption: String {
         cleaningNeedsAccessibility
-            ? "\(l10n.s.permissionRequired): \(l10n.s.accessibilityPermissionDisplayName)"
+            ? "\(l10n.s.permissionRequired): \(l10n.s.accessibilityPermissionDisplayName(l10n.language))"
             : l10n.s.cleaningPanelCaption
     }
 
@@ -1380,7 +1380,7 @@ struct QuickControlsSection: View {
 
     private var switcherCaption: String {
         guard switcherEnabled else { return l10n.s.switcherEnableCaption }
-        if !permissions.accessibility { return missingPermission(l10n.s.accessibilityPermissionDisplayName) }
+        if !permissions.accessibility { return missingPermission(l10n.s.accessibilityPermissionDisplayName(l10n.language)) }
         if switcherNeedsScreenRecording, !permissions.screenRecording {
             return missingPermission(l10n.s.permissionScreenRecording)
         }
@@ -1389,7 +1389,7 @@ struct QuickControlsSection: View {
 
     private var dockPreviewCaption: String {
         guard dockPreviewEnabled else { return l10n.s.dockPreviewEnableCaption }
-        if !permissions.accessibility { return missingPermission(l10n.s.accessibilityPermissionDisplayName) }
+        if !permissions.accessibility { return missingPermission(l10n.s.accessibilityPermissionDisplayName(l10n.language)) }
         if !permissions.screenRecording { return missingPermission(l10n.s.permissionScreenRecording) }
         switch dockPreview.blockedReason {
         case .dockUnavailable: return l10n.s.dockPreviewDockUnavailable
@@ -1770,7 +1770,7 @@ struct QuickControlsSection: View {
                 RadialMenuSupport.decodeProfiles(UserDefaults.standard.data(forKey: DefaultsKey.radialMenuProfiles)))
             PanelToggleRow(title: radialStrings.pageTitle,
                            caption: radialMenuEnabled && needsAccessibility && !permissions.accessibility
-                               ? missingPermission(l10n.s.accessibilityPermissionDisplayName)
+                               ? missingPermission(l10n.s.accessibilityPermissionDisplayName(l10n.language))
                                : radialStrings.panelCaption,
                            systemImage: "circle.grid.cross",
                            isOn: $radialMenuEnabled,
@@ -1904,7 +1904,7 @@ struct QuickControlsSection: View {
 
     private var middleClickCaption: String {
         guard middleClickEnabled else { return l10n.s.middleClickEnableCaption }
-        if !permissions.accessibility { return missingPermission(l10n.s.accessibilityPermissionDisplayName) }
+        if !permissions.accessibility { return missingPermission(l10n.s.accessibilityPermissionDisplayName(l10n.language)) }
         // Without a readable trackpad, turning off three-finger drag would not help yet.
         if middleClick.touchDeviceMissing { return l10n.s.middleClickNoTrackpad }
         if middleClick.systemDragGestureConflict { return l10n.s.middleClickDragConflict }
@@ -1944,7 +1944,7 @@ struct QuickControlsSection: View {
 
     private func caption(_ text: String, needsAccessibility: Bool) -> String {
         needsAccessibility && !permissions.accessibility
-            ? missingPermission(l10n.s.accessibilityPermissionDisplayName)
+            ? missingPermission(l10n.s.accessibilityPermissionDisplayName(l10n.language))
             : text
     }
 
@@ -1959,7 +1959,7 @@ struct QuickControlsSection: View {
 
     private var keyDebounceCaption: String {
         guard keyDebounceEnabled else { return l10n.s.keyDebounceCaption }
-        guard permissions.accessibility else { return missingPermission(l10n.s.accessibilityPermissionDisplayName) }
+        guard permissions.accessibility else { return missingPermission(l10n.s.accessibilityPermissionDisplayName(l10n.language)) }
         let window = Defaults.sanitizedKeyboardDebounceWindow(keyDebounceWindow)
         return "\(l10n.s.keyDebounceGlobalWindow): \(window) ms"
     }
@@ -3013,7 +3013,7 @@ struct KeepAwakeCard: View {
 
     private var mouseJiggleCaption: String {
         mouseJiggleNeedsAccessibility
-            ? "\(l10n.s.permissionRequired): \(l10n.s.accessibilityPermissionDisplayName)"
+            ? "\(l10n.s.permissionRequired): \(l10n.s.accessibilityPermissionDisplayName(l10n.language))"
             : l10n.s.keepAwakeMouseJiggleCaption
     }
 

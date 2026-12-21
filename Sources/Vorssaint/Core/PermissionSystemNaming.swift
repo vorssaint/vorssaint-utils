@@ -21,9 +21,6 @@ enum AccessibilityPermissionNaming {
         let stepToggle: String
     }
 
-    static let deviceControlDataAccessLabel = "Device Control & Data Access"
-    static let systemAppProtectionOverrideLabel = "System & App Protection Override"
-
     static func variant(for version: OperatingSystemVersion) -> Variant {
         if version.majorVersion < 27 { return .accessibility }
         if version.majorVersion == 27 && version.minorVersion < 3 {
@@ -32,13 +29,15 @@ enum AccessibilityPermissionNaming {
         return .systemAppProtectionOverride
     }
 
-    /// New system names are English for now, falling back to the existing
-    /// localized label on systems where the rename has not happened.
-    static func label(for version: OperatingSystemVersion, localizedLegacy: String) -> String {
+    /// Older systems keep their localized legacy label; macOS 27 uses the
+    /// localized names from the current string catalog.
+    static func label(for version: OperatingSystemVersion,
+                      localizedLegacy: String,
+                      guide: PermissionGuideStrings) -> String {
         switch variant(for: version) {
         case .accessibility: return localizedLegacy
-        case .deviceControlDataAccess: return deviceControlDataAccessLabel
-        case .systemAppProtectionOverride: return systemAppProtectionOverrideLabel
+        case .deviceControlDataAccess: return guide.deviceControl
+        case .systemAppProtectionOverride: return guide.appControl
         }
     }
 
@@ -52,29 +51,30 @@ enum AccessibilityPermissionNaming {
 
     /// Overrides the two instructions that name the destination or action.
     /// Everything else (title, waiting, granted, stale hint) stays localized.
-    static func guideOverride(for version: OperatingSystemVersion) -> GuideOverride? {
+    static func guideOverride(for version: OperatingSystemVersion,
+                              guide: PermissionGuideStrings) -> GuideOverride? {
         switch variant(for: version) {
         case .accessibility:
             return nil
         case .deviceControlDataAccess:
-            return GuideOverride(
-                stepOpen: "macOS opened System Settings to Privacy & Security › Device Control & Data Access.",
-                stepToggle: "Turn Vorssaint on in the Device Control & Data Access list.")
+            return GuideOverride(stepOpen: guide.deviceStepOpen,
+                                 stepToggle: guide.deviceStepToggle)
         case .systemAppProtectionOverride:
             // macOS 27.3+ uses the localized scoped-access guide
-            // (`PermissionGuideStrings.appControlPath` and `chooseApps`).
+            // (`PermissionGuideStrings.appControlPath` and `overrideProtections`).
             return nil
         }
     }
 
     /// Inline directions for permission rows and the Features portal. Legacy
     /// systems keep their existing localized copy and return nil here.
-    static func instruction(for version: OperatingSystemVersion) -> String? {
+    static func instruction(for version: OperatingSystemVersion,
+                            guide: PermissionGuideStrings) -> String? {
         switch variant(for: version) {
         case .accessibility:
             return nil
         case .deviceControlDataAccess:
-            return "Open System Settings › Privacy & Security › Device Control & Data Access and turn on Vorssaint."
+            return guide.deviceInstruction
         case .systemAppProtectionOverride:
             // Handled by the localized `appControlInstructions` on 27.3+.
             return nil
@@ -91,23 +91,25 @@ enum AccessibilityPermissionNaming {
         symbolName(for: currentVersion)
     }
 
-    static var currentGuideOverride: GuideOverride? {
-        guideOverride(for: currentVersion)
+    static func currentGuideOverride(guide: PermissionGuideStrings) -> GuideOverride? {
+        guideOverride(for: currentVersion, guide: guide)
     }
 
-    static var currentInstruction: String? {
-        instruction(for: currentVersion)
+    static func currentInstruction(guide: PermissionGuideStrings) -> String? {
+        instruction(for: currentVersion, guide: guide)
     }
 
-    static func currentLabel(localizedLegacy: String) -> String {
-        label(for: currentVersion, localizedLegacy: localizedLegacy)
+    static func currentLabel(localizedLegacy: String, guide: PermissionGuideStrings) -> String {
+        label(for: currentVersion, localizedLegacy: localizedLegacy, guide: guide)
     }
 }
 
 extension Strings {
     /// Localized name on macOS 26 and earlier; the renamed system settings
     /// term on macOS 27 and later.
-    var accessibilityPermissionDisplayName: String {
-        AccessibilityPermissionNaming.currentLabel(localizedLegacy: permissionAccessibility)
+    func accessibilityPermissionDisplayName(_ language: AppLanguage) -> String {
+        AccessibilityPermissionNaming.currentLabel(
+            localizedLegacy: permissionAccessibility,
+            guide: FeatureStrings.permissionGuide(language))
     }
 }

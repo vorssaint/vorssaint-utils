@@ -1078,7 +1078,7 @@ private struct PermissionPortalRow: View {
         switch permission {
         case .accessibility:
             return Permissions.supportsScopedAccess
-                ? guide.appControlInstructions : AccessibilityPermissionNaming.currentInstruction
+                ? guide.appControlInstructions : AccessibilityPermissionNaming.currentInstruction(guide: guide)
         case .fullDiskAccess:
             return Permissions.supportsScopedAccess ? guide.diskInstructions(hub) : nil
         default: return nil
@@ -1440,7 +1440,7 @@ extension AppPermission {
         case .accessibility:
             return Permissions.supportsScopedAccess
                 ? FeatureStrings.permissionGuide(L10n.shared.language).appControlTitle
-                : hub.accessibilityPermissionDisplayName
+                : hub.accessibilityPermissionDisplayName(L10n.shared.language)
         case .screenRecording: return hub.permScreenRecording
         case .fullDiskAccess: return hub.permFullDisk
         case .filesAndFolders: return hub.permFilesAndFolders

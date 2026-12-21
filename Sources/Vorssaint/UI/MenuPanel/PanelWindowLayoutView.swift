@@ -272,7 +272,8 @@ struct PanelWindowLayoutView: View {
         case .failure(.missingAccessibility): return text.missingPermission
         case .failure(.appAccessDenied(let name)):
             let guide = FeatureStrings.permissionGuide(l10n.language)
-            let path = Permissions.supportsScopedAccess ? guide.appControlPath : l10n.s.permissionAccessibility
+            let path = Permissions.supportsScopedAccess
+                ? guide.appControlPath : l10n.s.accessibilityPermissionDisplayName(l10n.language)
             return "\(name) · \(l10n.s.permissionRequired)\n\(path)"
         case .failure(.noWindow): return text.noWindow
         case .failure(.noRestore): return text.noRestore

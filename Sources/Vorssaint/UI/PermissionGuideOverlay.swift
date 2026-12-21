@@ -48,13 +48,13 @@ final class PermissionGuideOverlay {
         // 27.0-27.2 still use the list toggle under the renamed pane; 27.3+
         // use the scoped manual-add flow with localized appControl strings.
         let guideOverride = kind == .accessibility && !scoped
-            ? AccessibilityPermissionNaming.currentGuideOverride : nil
+            ? AccessibilityPermissionNaming.currentGuideOverride(guide: baseGuide) : nil
         let guide = baseGuide.applying(guideOverride)
         let steps = scoped
-            ? [guide.appControlPath, guide.chooseApps, guide.stepReturn]
+            ? [guide.appControlPath, guide.overrideProtections, guide.stepReturn]
             : baseGuide.steps(with: guideOverride)
         let permissionName = kind == .accessibility
-            ? (scoped ? guide.appControlTitle : L10n.shared.s.accessibilityPermissionDisplayName)
+            ? (scoped ? guide.appControlTitle : L10n.shared.s.accessibilityPermissionDisplayName(language))
             : L10n.shared.s.permissionScreenRecording
         let model = PermissionGuideModel()
         let view = PermissionGuideCard(guide: guide, steps: steps,
@@ -64,8 +64,8 @@ final class PermissionGuideOverlay {
                                        onRelaunch: { appDelegate()?.relaunchApp() }) { [weak self] in
             self?.dismiss()
         }
-        // Choosing allowed apps may take time. Never suggest resetting those
-        // choices based on the time spent in the new privacy pane.
+        // Granting the override may take time. Never suggest resetting it
+        // based on the time spent in the new privacy pane.
         if kind != .accessibility || !Permissions.supportsScopedAccess {
             let stale = DispatchWorkItem { model.stale = true }
             staleWork = stale
