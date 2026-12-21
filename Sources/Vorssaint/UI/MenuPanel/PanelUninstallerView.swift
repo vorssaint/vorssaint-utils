@@ -116,7 +116,7 @@ struct PanelUninstallerView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !permissions.fullDiskAccess {
+            if !permissions.fullDiskAccess, !permissions.diskAccessIsUnknown {
                 FullDiskAccessNote(compact: true)
             }
         }

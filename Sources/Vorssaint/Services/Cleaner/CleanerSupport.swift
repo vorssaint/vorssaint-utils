@@ -9,6 +9,8 @@ import Foundation
 final class CleanupPresentations {
     private var viewers: Set<UUID> = []
     var hasViewers: Bool { !viewers.isEmpty }
+    /// Reopening the same page is a new visit, even if the set of IDs ends up identical.
+    private(set) var visitCount: UInt64 = 0
 
     /// A scheduled pass can take the place of the first returning viewer.
     func dismissUnseenSuccess(_ dismissSuccess: () -> Void) {
@@ -17,7 +19,9 @@ final class CleanupPresentations {
 
     func update(_ id: UUID, visible: Bool, dismissSuccess: () -> Void) {
         if visible {
-            if viewers.insert(id).inserted && viewers.count == 1 { dismissSuccess() }
+            guard viewers.insert(id).inserted else { return }
+            visitCount &+= 1
+            if viewers.count == 1 { dismissSuccess() }
         } else if viewers.remove(id) != nil && viewers.isEmpty {
             dismissSuccess()
         }

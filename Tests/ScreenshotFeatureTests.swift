@@ -1925,6 +1925,7 @@ enum ScreenshotFeatureTests {
         try? FileManager.default.removeItem(at: copyRoot)
         copiedScreenshotChecks(suite)
         copiedScreenshotRetentionChecks(suite)
+        copiedScreenshotUpgradeChecks(suite)
 
         var counterList = [
             ScreenshotSupport.Annotation(tool: .counter, number: 1),
@@ -4372,6 +4373,55 @@ enum ScreenshotFeatureTests {
                 == [.screenshot, .colorPicker],
                "capture roles are reordered for display and other roles fall away")
         GlobalShortcut.refreshLayoutLabels()
+    }
+
+    private static func copiedScreenshotUpgradeChecks(_ suite: TestSuite) {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        do {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard let png = ScreenshotRenderer.pngData(from: ScreenshotCanvasSupportTests.image(width: 2, height: 2),
+                                                       scale: 1) else { throw CocoaError(.fileWriteUnknown) }
+            func oldCopy(_ name: String, data: Data? = nil) throws -> URL {
+                let file = root.appendingPathComponent(name)
+                try (data ?? png).write(to: file, options: .atomic)
+                try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                return file
+            }
+            let time = Date()
+            let names = Set(AppLanguage.allCases.map {
+                ScreenshotSupport.fileName(prefix: FeatureStrings.screenshot($0).fileNamePrefix, date: time)
+            })
+            let legacy = try names.map { try oldCopy($0) }
+            let base = ScreenshotSupport.fileName(prefix: "Screenshot", date: time)
+            func numbered(_ i: Int) -> String { String(base.dropLast(4)) + " \(i).png" }
+            let duplicate = try oldCopy(numbered(2))
+            let edited = try oldCopy(numbered(3))
+            let foreign = try oldCopy("User.png")
+            let invalid = try oldCopy(numbered(4), data: Data(repeating: 1, count: 128))
+            let truncated = try oldCopy(numbered(7), data: png.dropLast())
+            let publicCopy = try oldCopy(numbered(8))
+            try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: publicCopy.path)
+            let link = root.appendingPathComponent(numbered(5))
+            try fm.createSymbolicLink(at: link, withDestinationURL: foreign)
+            let shared = try oldCopy(numbered(6))
+            try fm.linkItem(at: shared, to: root.appendingPathComponent("elsewhere"))
+            let current = try ScreenshotSupport.copiedFile(data: png, name: base, directory: root)
+            func present(_ file: URL) -> Bool { fm.fileExists(atPath: file.path) }
+            ScreenshotSupport.pruneCopiedFiles(in: root, preserving: current)
+            suite.expect(legacy.allSatisfy(present) && present(duplicate), "migration respects the initial 24 hour window")
+            try Data("edited".utf8).write(to: edited)
+            let addedLater = try oldCopy(numbered(50))
+            let next = try ScreenshotSupport.copiedFile(data: png, name: base, directory: root)
+            ScreenshotSupport.pruneCopiedFiles(in: root, preserving: next, now: time.addingTimeInterval(25 * 3600))
+            suite.expect(!legacy.contains(where: present) && !present(duplicate) && !present(current) && present(next),
+                         "a later copy expires pre-index screenshots and numbered collisions in all app languages")
+            suite.expect([foreign, invalid, truncated, publicCopy, link, shared, edited, addedLater].allSatisfy(present),
+                         "migration ignores other names, malformed images, links, edits and unregistered later files")
+        } catch {
+            suite.expect(false, "legacy screenshot migration fixture failed: \(error)")
+        }
     }
 
     private static func copiedScreenshotRetentionChecks(_ suite: TestSuite) {

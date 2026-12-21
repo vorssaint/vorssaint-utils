@@ -40,6 +40,7 @@ enum MainHandledTapTests {
     static func run(_ suite: TestSuite) {
         suite.run("main handled tap answers") { checkAnswered(suite) }
         suite.run("main handled tap stall") { checkStall(suite) }
+        suite.run("cleaning lock during a stall") { checkCleaningStall(suite) }
         suite.run("main handled tap overrun") { checkOverrun(suite) }
         suite.run("main handled tap notices and retirement") { checkNoticesAndRetirement(suite) }
         suite.run("main handled tap port hand-back") { checkPortHandBack(suite) }
@@ -374,6 +375,75 @@ enum MainHandledTapTests {
                      "an event the handler takes is taken")
         suite.expect(seen == [.keyDown, .keyDown] && main.pending == 0,
                      "the handler sees each event once and nothing else is queued")
+    }
+
+    private static func checkCleaningStall(_ suite: TestSuite) {
+        guard let key = keyDown(),
+              let escape = CGEvent(keyboardEventSource: nil, virtualKey: 53, keyDown: true) else {
+            suite.expect(false, "the test could not create keyboard events")
+            return
+        }
+        let main = HeldMainThread()
+        let limits = MainThreadGate.Limits(start: 0.02, startAfterStall: 0.02, run: 0.02, caution: 10)
+        let relay = MainHandledTap.Relay(schedule: main.schedule, limits: limits)
+        let counter = CleaningUnlockCounter(requiredKeyCode: 53, threshold: 5, pressWindow: 6)
+        var unlocks = 0
+        let policy = CleaningStallPolicy(unlock: counter) { _ in unlocks += 1 }
+        let lock = MainHandledTap.Link(callback: { _, _, _, _ in nil }, userInfo: nil, stallPolicy: policy)
+        let normal = MainHandledTap.Link(callback: { _, _, _, _ in nil }, userInfo: nil)
+        func blocked(_ type: CGEventType, _ event: CGEvent) -> Bool {
+            relay.receive(lock, proxy: nil, type: type, event: event) == nil
+        }
+        suite.expect(blocked(.keyDown, key) && blocked(.keyUp, key) && blocked(.flagsChanged, key)
+                     && blocked(.scrollWheel, key) && blocked(CGEventType(rawValue: 14)!, key),
+                     "the first timeout and later skipped events cannot bypass a cleaning lock")
+        suite.expect(!blocked(.leftMouseDown, key) && !blocked(.leftMouseUp, key)
+                     && !blocked(.otherMouseDown, key) && !blocked(.otherMouseUp, key),
+                     "clicks still reach the unlock button")
+        main.drain()
+        suite.expect(same(relay.receive(normal, proxy: nil, type: .keyDown, event: key), key)
+                     && blocked(.keyDown, key), "only the cleaning lock consumes input during another tap's stall")
+        for _ in 0..<4 { _ = blocked(.keyDown, escape) }
+        escape.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+        _ = blocked(.keyDown, escape)
+        escape.setIntegerValueField(.keyboardEventAutorepeat, value: 0)
+        _ = blocked(.flagsChanged, key)
+        for _ in 0..<4 { _ = blocked(.keyDown, escape) }
+        suite.expect(unlocks == 0 && blocked(.keyDown, escape) && unlocks == 1 && !blocked(.keyDown, key),
+                     "the fifth distinct Escape unlocks even without the main thread")
+        main.drain()
+        let fresh = MainHandledTap.Link(callback: { _, _, _, _ in nil }, userInfo: nil,
+                                        stallPolicy: CleaningStallPolicy(unlock: counter) { _ in unlocks += 1 })
+        suite.expect(relay.receive(fresh, proxy: nil, type: .keyDown, event: key) == nil,
+                     "a new cleaning lock never inherits an emergency unlock")
+        fresh.retire()
+        suite.expect(same(relay.receive(fresh, proxy: nil, type: .keyDown, event: key), key),
+                     "a retired cleaning lock lets input through")
+        main.drain()
+        let source = (try? String(contentsOfFile: "Sources/Vorssaint/Services/CleaningMode/CleaningModeManager.swift",
+                                  encoding: .utf8)) ?? ""
+        suite.expect(source.contains("stallPolicy: policy") && source.contains("self.stallPolicy === policy"),
+                     "the installed cleaning tap owns its delay policy and ignores stale unlocks")
+
+        let slowMain = HeldMainThread()
+        let slowRelay = MainHandledTap.Relay(schedule: slowMain.schedule,
+                                              limits: .init(start: 5, run: 0.02))
+        let resume = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        let slow = MainHandledTap.Link(callback: { _, type, _, _ in
+            if type == .keyDown { _ = resume.wait(timeout: .now() + 5) }
+            return nil
+        }, userInfo: nil, stallPolicy: CleaningStallPolicy(unlock: counter) { _ in })
+        var consumed = false
+        Thread.detachNewThread {
+            consumed = slowRelay.receive(slow, proxy: nil, type: .keyDown, event: key) == nil
+            resume.signal()
+            finished.signal()
+        }
+        let started = slowMain.waitForPending(1)
+        slowMain.drain()
+        suite.expect(started && finished.wait(timeout: .now() + 5) == .success && consumed,
+                     "the lock also consumes a key when its handler starts but overruns the time limit")
     }
 
     private static func checkStall(_ suite: TestSuite) {

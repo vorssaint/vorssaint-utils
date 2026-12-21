@@ -215,22 +215,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         // If Accessibility is granted while the app is running (e.g. during
         // onboarding), bring the input features up without a relaunch.
-        Permissions.shared.$accessibility
+        Permissions.shared.$accessibilityScope
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                FeatureRuntime.shared.sync([
+                var features: [AppFeature] = [
                     .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
-                ])
+                ]
+                // Cleaning Mode owns these taps until it releases the lock.
+                if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
+                    features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
+                                          .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
+                }
+                FeatureRuntime.shared.sync(features)
             }
             .store(in: &cancellables)
 
-        // The Trash can only be watched once Full Disk Access is granted.
-        Permissions.shared.$fullDiskAccess
+        // Folder access can change without a change to Full Disk Access.
+        Permissions.shared.$diskAccess
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in FeatureRuntime.shared.sync([.uninstaller]) }
