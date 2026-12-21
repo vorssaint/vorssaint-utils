@@ -57,6 +57,7 @@ struct MonitorSettings: View {
                     groupHeading(l10n.s.monitorMenuBarSection, symbol: "menubar.rectangle")
                     menuBarCard
                     menuBarStyleCard
+                    systemMenuBarSpacingCard
                     groupHeading(l10n.s.monitorPanelSection, symbol: "macwindow")
                     panelCard
                     if AppFeature.fanControl.isAvailable {
@@ -165,6 +166,12 @@ struct MonitorSettings: View {
                     Toggle(l10n.s.monitorMenuBarReadingClicks, isOn: $readingClicks).labelsHidden()
                 }
             }
+        }
+    }
+
+    private var systemMenuBarSpacingCard: some View {
+        SettingsCard(title: SystemMenuBarSpacingStrings.localized(l10n.language).cardTitle) {
+            SystemMenuBarSpacingControl()
         }
     }
 
