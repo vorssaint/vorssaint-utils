@@ -523,7 +523,7 @@ enum SettingsDirectory {
                                                                 .autoClearOnScreenLock,
                                                              FeatureStrings.clipboardIgnoredApps(language)
                                                                 .listTitle]),
-                                        (.pastePlain, [s.pastePlainName]),
+                                        (.pastePlain, [s.pastePlainName, s.pastePlainRemoveLinksToggle]),
                                        ]),
                 SettingsDirectoryItem(page: .cutPaste,
                                        title: FeatureStrings.finderRename(language).pageTitle,

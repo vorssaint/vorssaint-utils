@@ -211,6 +211,7 @@ enum SettingsFeatureTests {
                           hiddenWithout: Set<AppFeature>?, needsBattery: Bool)] = [
             (FeatureStrings.screenshot(.enUS).scrollingAutoScrollToggle, .screenshot, [], [.screenshot], false),
             (Strings.enUS.uninstallerWatchTrashToggle, .uninstaller, [], [.uninstaller], false),
+            (Strings.enUS.pastePlainRemoveLinksToggle, .clipboard, [], [.pastePlain], false),
             (music.enableLyrics, .notch, [.notchLyrics], nil, false),
             (music.enableQueue, .notch, [.notchQueue], nil, false),
             (music.online, .notch, [], [.notchLyrics], false),
@@ -747,6 +748,14 @@ enum SettingsFeatureTests {
                 DefaultsKey.clipboardHistoryShowSourceAppIcons] as? Bool == value,
                 "the list source app icons choice survives a settings backup round trip: \(value)")
         }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.pastePlainRemoveLinks] as? Bool == false,
+               "paste as plain text keeps written web addresses by default")
+        let removeLinksBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
+            key == DefaultsKey.pastePlainRemoveLinks ? true : nil
+        }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: removeLinksBackup)?[
+            DefaultsKey.pastePlainRemoveLinks] as? Bool == true,
+            "the paste without links choice survives a settings backup round trip")
         suite.expect(backupKeys.contains(DefaultsKey.clipboardHistoryLayout),
                "the clipboard history layout travels with the settings backup")
         suite.expect(!backupKeys.contains(DefaultsKey.clipboardHistoryWindowWidth)

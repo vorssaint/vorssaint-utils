@@ -214,6 +214,8 @@ extension Strings {
         micMuteMenuBarCaption: "De rode microfoon in de menubalk geeft aan dat microfoondemping aanstaat. Dit garandeert niet dat alle apps stoppen met het opnemen van audio.",
         pastePlainName: "Plak als platte tekst",
         pastePlainCaption: "Plakt wat je hebt gekopieerd zonder kleuren, lettertypen of opmaak. Het origineel blijft op het klembord.",
+        pastePlainRemoveLinksToggle: "Verwijder links",
+        pastePlainRemoveLinksCaption: "Plakt alleen de zichtbare tekst van links en verwijdert webadressen die in de tekst staan. Een kopie die alleen een link is, wordt ongewijzigd geplakt.",
         launcherName: "Snelpaneel",
         launcherCaption: "Een zwevend paneel met je favoriete hulpmiddelen, overal op te roepen met een sneltoets.",
         launcherOpenNow: "Open snelpaneel",

@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "メニューバーの赤いマイクは、この機能がオンであることを示します。すべてのアプリで音声の取り込みが止まることを保証するものではありません。",
         pastePlainName: "プレーンテキストとしてペースト",
         pastePlainCaption: "コピーした内容を色・フォント・書式なしでペーストします。元の内容はクリップボードに残ります。",
+        pastePlainRemoveLinksToggle: "リンクを削除",
+        pastePlainRemoveLinksCaption: "リンクは表示されているテキストだけをペーストし、テキスト内のWebアドレスを削除します。リンクだけのコピーはそのままペーストされます。",
         launcherName: "クイックパネル",
         launcherCaption: "お気に入りのツールを集めたフローティングパネル。どこからでもショートカットで呼び出せます。",
         launcherOpenNow: "クイックパネルを開く",

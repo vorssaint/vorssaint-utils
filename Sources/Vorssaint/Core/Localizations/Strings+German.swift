@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "Das rote Mikrofon in der Menüleiste zeigt an, dass die Funktion aktiv ist. Es garantiert nicht, dass alle Apps die Audioaufnahme beenden.",
         pastePlainName: "Als reinen Text einsetzen",
         pastePlainCaption: "Setzt Kopiertes ohne Farben, Schriften oder Formatierung ein. Das Original bleibt in der Zwischenablage.",
+        pastePlainRemoveLinksToggle: "Links entfernen",
+        pastePlainRemoveLinksCaption: "Setzt nur den sichtbaren Text von Links ein und entfernt Webadressen, die im Text stehen. Eine Kopie, die nur aus einem Link besteht, wird unverändert eingesetzt.",
         launcherName: "Schnellpanel",
         launcherCaption: "Ein schwebendes Panel mit deinen Lieblingswerkzeugen, per Kurzbefehl von überall aufrufbar.",
         launcherOpenNow: "Schnellpanel öffnen",

@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "El micrófono rojo de la barra de menús indica que la función está activa. No garantiza que todas las apps dejen de captar audio.",
         pastePlainName: "Pegar como texto sin formato",
         pastePlainCaption: "Pega lo copiado sin colores, fuentes ni formato. El original se mantiene en el portapapeles.",
+        pastePlainRemoveLinksToggle: "Quitar enlaces",
+        pastePlainRemoveLinksCaption: "Pega solo el texto visible de los enlaces y quita las direcciones web escritas en el texto. Una copia que es solo un enlace se pega sin cambios.",
         launcherName: "Panel rápido",
         launcherCaption: "Un panel flotante con tus herramientas favoritas, invocado con un atajo desde cualquier lugar.",
         launcherOpenNow: "Abrir panel rápido",

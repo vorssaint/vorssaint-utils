@@ -218,6 +218,8 @@ extension Strings {
 
         pastePlainName: "일반 텍스트로 붙여넣기",
         pastePlainCaption: "색상, 글꼴, 서식 없이 복사한 내용을 붙여넣습니다. 원본은 클립보드에 유지됩니다.",
+        pastePlainRemoveLinksToggle: "링크 제거",
+        pastePlainRemoveLinksCaption: "링크는 보이는 텍스트만 붙여넣고 텍스트에 적힌 웹 주소를 제거합니다. 링크만 복사한 경우에는 그대로 붙여넣습니다.",
         launcherName: "빠른 패널",
         launcherCaption: "즐겨 쓰는 도구를 모아 둔 떠 있는 패널입니다. 어디서나 단축키로 열 수 있습니다.",
         launcherOpenNow: "빠른 패널 열기",

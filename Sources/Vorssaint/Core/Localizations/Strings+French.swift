@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "Le micro rouge dans la barre des menus indique que la fonction est active. Il ne garantit pas que toutes les apps cessent de capter le son.",
         pastePlainName: "Coller en texte brut",
         pastePlainCaption: "Colle ce qui a été copié sans couleurs, polices ni mise en forme. L’original reste dans le presse-papiers.",
+        pastePlainRemoveLinksToggle: "Supprimer les liens",
+        pastePlainRemoveLinksCaption: "Colle uniquement le texte visible des liens et supprime les adresses web écrites dans le texte. Une copie qui n’est qu’un lien est collée telle quelle.",
         launcherName: "Panneau rapide",
         launcherCaption: "Un panneau flottant avec vos outils préférés, appelé par un raccourci depuis n’importe où.",
         launcherOpenNow: "Ouvrir le panneau rapide",
