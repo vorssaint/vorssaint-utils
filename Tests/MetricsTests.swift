@@ -68,6 +68,8 @@ struct MetricsTests {
             ("media-layout", { MediaWorkspaceLayoutTests.run(suite) }),
             ("mixer", {
                 MixerRenderContinuityTests.run(suite)
+                MixerNativeUnitySafetyTests.run(suite)
+                SoftwareVolumeFormatTests.run(suite)
                 MixerNativeDragTests.run(suite)
                 MixerOutputAdjustmentContract.run(suite)
                 MixerHeadphonesDisconnectContract.run(suite)
@@ -76,6 +78,9 @@ struct MetricsTests {
                 MixerGainRampContract.run(suite)
                 SoundOutputSwitchContract.run(suite)
                 MixerUniversalRoutingContract.run(suite)
+                SoftwareVolumeStartupTests.run(suite)
+                SoftwareVolumeRecoveryTests.run(suite)
+                SoftwareVolumeBridgeLifecycleTests.run(suite)
                 AirPlayRingBufferContract.run(suite)
                 AirPlayRouteContract.run(suite)
                 AirPlayMixLimiterContract.run(suite)
