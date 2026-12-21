@@ -586,10 +586,12 @@ final class AgentUsageService: ObservableObject {
         }
         let now = Date()
         var changed = false
+        let reader: any AgentHarnessReader = provider == .antigravity
+            ? AntigravityReader(steps: AntigravityStepUsage(transcript: path)) : provider.reader
         let consume: (Data) -> Void = { [self] line in
             // Apply in log order while the chunk is alive instead of retaining
             // every parsed entry until a potentially multi-gigabyte file ends.
-            let entries = provider.reader.parse(line, state: &cursor.state, now: now)
+            let entries = reader.parse(line, state: &cursor.state, now: now)
             guard !entries.isEmpty else { return }
             changed = true
             let isSubagent = provider == .opencode && !cursor.state.parentSession.isEmpty

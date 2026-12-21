@@ -8,8 +8,11 @@ import SQLite3
 /// Reads Antigravity transcript logs. A user prompt opens a turn, replies
 /// and tool steps keep it active, and terminal planner responses or errors
 /// close the turn. Planner responses and checkpoints record measured token
-/// counts where available; older transcripts without tokens keep cost nil.
+/// counts where available; for older transcripts without them, a planner
+/// response's come from the conversation's database, or stay unknown.
 struct AntigravityReader: AgentHarnessReader {
+    var steps: AntigravityStepUsage? = nil
+
     var provider: AgentProvider { .antigravity }
 
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
@@ -65,7 +68,10 @@ struct AntigravityReader: AgentHarnessReader {
             }
 
             let step = json["step_index"] as? Int ?? 0
-            let tokens = antigravityTokens(json)
+            var tokens = antigravityTokens(json)
+            if tokens.total == 0, let index = json["step_index"] as? Int, let recorded = steps?.tokens(step: index) {
+                tokens = recorded
+            }
             let (billable, cost, savings) = pricedUsage(tokens: tokens, model: state.model)
             let record = AgentUsageRecord(
                 provider: .antigravity, date: date, model: state.model, project: state.project,

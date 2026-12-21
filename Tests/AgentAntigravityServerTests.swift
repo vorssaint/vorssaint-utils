@@ -50,6 +50,7 @@ enum AgentAntigravityServerTests {
         processRunner(suite)
         discovery(suite)
         workspaceLookup(suite)
+        stepUsage(suite)
         iconTemplate(suite)
     }
 
@@ -584,6 +585,93 @@ enum AgentAntigravityServerTests {
         } catch {
             suite.expect(false, "Antigravity workspace lookup fixture: \(error)")
         }
+    }
+
+    private static func stepUsage(_ suite: TestSuite) {
+        func varint(_ value: UInt64) -> [UInt8] {
+            value < 0x80 ? [UInt8(value)] : [UInt8(value & 0x7F) | 0x80] + varint(value >> 7)
+        }
+        func number(_ field: UInt64, _ value: UInt64) -> [UInt8] { varint(field << 3) + varint(value) }
+        func bytes(_ field: UInt64, _ value: [UInt8]) -> [UInt8] { varint(field << 3 | 2) + varint(UInt64(value.count)) + value }
+        func step(_ usage: [UInt8]) -> Data { Data(bytes(1, number(1, 1_787_000_000)) + bytes(9, usage) + number(3, 2)) }
+        let counters = number(1, 1298) + number(2, 2690) + number(3, 195) + number(5, 10_985) + number(6, 3)
+            + bytes(7, Array("example".utf8)) + number(9, 127) + number(10, 68)
+        let expected = AgentTokens(input: 2690, cacheRead: 10_985, output: 195)
+        func read(_ data: Data) -> AgentTokens? { AntigravityStepUsage.tokens(in: data) }
+        suite.expect(read(step(counters)) == expected, "a step's own counters are read")
+        let refused: [(String, Data)] = [
+            ("no counters", step(number(1, 1298))), ("no usage", Data(number(3, 2))), ("nothing", Data()),
+            ("a cut message", step(counters).dropLast(3)), ("two usages", step(counters) + step(counters)),
+            ("a repeated counter", step(counters + number(2, 1))), ("an unknown counter", step(counters + number(4, 7))),
+            ("an oversized counter", step(number(2, 1_000_000_001))), ("an overflowing counter", step(number(2, .max))),
+            ("a varint too long", step([0x10] + [UInt8](repeating: 0xFF, count: 10))),
+            ("a length past the end", Data([0x4A, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F])),
+            ("a counter that is not a number", step(bytes(2, [1]))),
+            ("an output its parts do not add up to", step(number(2, 10) + number(3, 5) + number(9, 1) + number(10, 1)))
+        ]
+        for (name, data) in refused { suite.expect(read(data) == nil, "\(name) leaves a step's usage unknown") }
+
+        let base = FileManager.default.temporaryDirectory.appending(path: "vorssaint-agy-steps-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let transcript = base.appending(path: "brain/conv-abc/.system_generated/logs/transcript.jsonl").path
+        let path = AntigravityStepUsage.databasePath(for: transcript)
+        suite.expect(path == base.appending(path: "conversations/conv-abc.db").path
+                        && AntigravityStepUsage.databasePath(for: "/tmp/other/transcript.jsonl") == nil,
+                     "a transcript names its conversation's database")
+        func response(_ index: Int, tokens: String = "") -> Data {
+            Data(#"{"step_index":\#(index),"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-08-27T10:00:0\#(index)Z"\#(tokens)}"#.utf8)
+        }
+        func usage(_ line: Data) -> AgentUsageRecord? {
+            var state = AgentLogState(session: "conv-abc")
+            let reader = AntigravityReader(steps: AntigravityStepUsage(transcript: transcript))
+            for case .usage(_, let record, _) in reader.parse(line, state: &state, now: Date()) { return record }
+            return nil
+        }
+        suite.expect(usage(response(1))?.tokens.total == 0, "a missing database leaves the usage unknown")
+        do {
+            try FileManager.default.createDirectory(at: base.appending(path: "conversations"), withIntermediateDirectories: true)
+        } catch {
+            suite.expect(false, "Antigravity step fixture: \(error)")
+            return
+        }
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        let blob = step(counters).map { String(format: "%02x", $0) }.joined()
+        // Left open in its write-ahead log, as while Antigravity runs.
+        guard let path, sqlite3_open_v2(path, &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK,
+              sqlite3_exec(database, """
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer NOT NULL, metadata blob);
+                INSERT INTO steps VALUES (1, 15, x'\(blob)'), (2, 14, x'\(blob)'), (3, 15, NULL);
+                """, nil, nil, nil) == SQLITE_OK else {
+            suite.expect(false, "the Antigravity step fixture creates a database")
+            return
+        }
+        suite.expect(usage(response(1))?.tokens == expected && usage(response(1))?.cost == nil,
+                     "a response without counters takes its own step's, and a model without a price stays unpriced")
+        suite.expect(usage(response(1, tokens: #","input_tokens":5,"output_tokens":6"#))?.tokens == AgentTokens(input: 5, output: 6),
+                     "a transcript's own counters come first")
+        suite.expect([2, 3, 4].allSatisfy { usage(response($0))?.tokens.total == 0 },
+                     "another kind of step, one without a description and a missing one stay unknown")
+
+        // The system's SQLite leaves the log behind; others remove it.
+        sqlite3_close(database)
+        database = nil
+        for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        suite.expect(!FileManager.default.fileExists(atPath: path + "-wal") && usage(response(1))?.tokens == expected
+                        && !FileManager.default.fileExists(atPath: path + "-wal"),
+                     "a finished conversation's closed database is read without leaving a file beside it")
+        do {
+            try FileManager.default.createDirectory(at: URL(fileURLWithPath: transcript).deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try (response(1) + Data("\n".utf8)).write(to: URL(fileURLWithPath: transcript))
+        } catch {
+            suite.expect(false, "Antigravity transcript fixture: \(error)")
+        }
+        let host = AgentUsageReadTests.Host()
+        host.watchedRoots = [AgentLogRoot(provider: .antigravity, url: base.appending(path: "brain", directoryHint: .isDirectory))]
+        host.read(transcript, provider: .antigravity)
+        suite.expect(host.store.records.map(\.tokens) == [expected], "reading a transcript looks up its missing counters")
     }
 
     private static func iconTemplate(_ suite: TestSuite) {
