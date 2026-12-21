@@ -118,6 +118,10 @@ enum FanControlResumeContract {
             } else { reply() }
         }
     }
+    enum BatteryControlService {
+        static var wantsHelper: Bool { false }
+    }
+
     class Fixture {
         enum AccessState { case notRegistered, requiresApproval, enabled, unavailable }
         final class Registration {
@@ -172,6 +176,7 @@ enum FanControlResumeContract {
         var requestGeneration = 0
         var requestInFlight: FanControlRequest?
         var panelIsVisible = false
+        var batteryRequestedReplacement = false
         var timer: Invalidating?
         var connection: Invalidating? {
             didSet { connection?.client = self }

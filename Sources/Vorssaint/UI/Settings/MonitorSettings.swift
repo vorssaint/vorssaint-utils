@@ -59,6 +59,9 @@ struct MonitorSettings: View {
                     menuBarStyleCard
                     groupHeading(l10n.s.monitorPanelSection, symbol: "macwindow")
                     panelCard
+                    if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
+                        BatteryControlCard()
+                    }
                     if AppFeature.fanControl.isAvailable {
                         fanControlCard
                             .settingsSectionAnchor(.fanControl, cornerRadius: 16)
