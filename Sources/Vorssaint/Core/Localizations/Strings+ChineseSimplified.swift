@@ -309,6 +309,7 @@ extension Strings {
         cutSomeFailed: "部分项目无法移动",
         cutMovingTitle: "正在移动…",
         cutMovingCountFormat: "%d / %d",
+        cutQueuedCountFormat: "+%d 个排队中",
 
         autoQuitName: "关闭时退出",
         autoQuitEnable: "App 最后一个窗口关闭时退出该 App",

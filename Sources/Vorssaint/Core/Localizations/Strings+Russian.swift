@@ -310,6 +310,7 @@ extension Strings {
         cutSomeFailed: "Некоторые элементы не удалось переместить",
         cutMovingTitle: "Перемещение…",
         cutMovingCountFormat: "%d из %d",
+        cutQueuedCountFormat: "+%d в очереди",
 
         autoQuitName: "Закрывать вместе с окном",
         autoQuitEnable: "Закрывать приложение, когда закрывается его последнее окно",

@@ -307,6 +307,7 @@ extension Strings {
         cutSomeFailed: "Sommige onderdelen konden niet worden verplaatst",
         cutMovingTitle: "Verplaatsen…",
         cutMovingCountFormat: "%d van %d",
+        cutQueuedCountFormat: "+%d in wachtrij",
 
         autoQuitName: "Stop bij sluiten",
         autoQuitEnable: "Stop een app wanneer het laatste venster sluit",
