@@ -107,7 +107,7 @@ struct MenuBarCalendarView: View {
             }
             ForEach(weekdaySymbols, id: \.self) { symbol in
                 Text(symbol)
-                    .font(.caption2.weight(.medium))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
             }
@@ -118,9 +118,9 @@ struct MenuBarCalendarView: View {
 
     private var monthGrid: some View {
         let days = NotchCalendarSupport.monthDays(containing: focus)
-        return VStack(spacing: 2) {
+        return VStack(spacing: 4) {
             ForEach(0..<6, id: \.self) { row in
-                HStack(spacing: 2) {
+                HStack(spacing: 4) {
                     if weekNumbers, days.count == 42 {
                         Text(String(NotchCalendarSupport.weekNumber(of: days[row * 7])))
                             .font(.caption2)
@@ -374,28 +374,38 @@ private struct MenuBarCalendarDayCell: View {
     private var isSelected: Bool { Calendar.current.isDate(day, inSameDayAs: selected) }
     private var isInMonth: Bool { Calendar.current.isDate(day, equalTo: focus, toGranularity: .month) }
 
+    /// A tile per day of the month, so the grid reads at a glance; days of
+    /// the neighbouring months stay bare and dimmed. Dots sit under the
+    /// number inside the tile, and turn white on the selected day's fill.
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 3) {
             Text(day, format: .dateTime.day())
-                .font(.caption.weight(isToday ? .bold : .regular))
+                .font(.system(size: 13, weight: isToday || isSelected ? .bold : .medium))
+                .monospacedDigit()
                 .foregroundStyle(isSelected ? Color.white
-                                 : (isInMonth ? Color.primary : Color.secondary))
-                .frame(width: 24, height: 24)
-                .background {
-                    if isSelected {
-                        Circle().fill(Color.accentColor)
-                    } else if isToday {
-                        Circle().stroke(Color.accentColor, lineWidth: 1)
-                    }
-                }
-            HStack(spacing: 2) {
+                                 : (isInMonth ? Color.primary : Color.secondary.opacity(0.7)))
+            HStack(spacing: 2.5) {
                 ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
-                    Circle().fill(color.color).frame(width: 3.5, height: 3.5)
+                    Circle()
+                        .fill(isSelected ? Color.white : color.color)
+                        .frame(width: 5, height: 5)
                 }
             }
-            .frame(height: 4)
+            .frame(height: 5)
         }
         .frame(maxWidth: .infinity)
+        .frame(height: 38)
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isSelected ? Color.accentColor
+                      : (isInMonth ? Color.primary.opacity(0.06) : Color.clear))
+        }
+        .overlay {
+            if isToday && !isSelected {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 1.5)
+            }
+        }
         .contentShape(Rectangle())
     }
 }
