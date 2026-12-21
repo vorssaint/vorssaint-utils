@@ -5487,6 +5487,14 @@ enum SwitcherModelFeatureTests {
                                                          modifierMask: 3,
                                                          isEnabled: false),
                "a disabled item is left alone so the fallback paste still runs")
+        suite.expect(!QuickToolsSupport.allowsNativeMatchStylePaste(bundleIdentifier: "com.apple.finder"),
+               "Finder's ⌥⇧⌘V Paste Exactly item is never pressed as match-style paste")
+        suite.expect(!QuickToolsSupport.allowsNativeMatchStylePaste(bundleIdentifier: "COM.APPLE.FINDER"),
+               "Finder bundle check is case-insensitive")
+        suite.expect(QuickToolsSupport.allowsNativeMatchStylePaste(bundleIdentifier: "com.apple.TextEdit"),
+               "other apps still use their native matching-style paste item")
+        suite.expect(QuickToolsSupport.allowsNativeMatchStylePaste(bundleIdentifier: nil),
+               "an app with no bundle identifier still checks for a native matching-style item")
 
         // Launcher grid: 8 items in 3 columns (rows of 3, 3, 2).
         suite.expect(QuickToolsSupport.gridIndex(after: 0, count: 8, columns: 3, direction: .right) == 1,

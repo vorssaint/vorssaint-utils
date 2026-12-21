@@ -71,8 +71,10 @@ enum PastePlainTests {
         let hotkey = Hotkey()
         var hasNativeMatchStyle = false
         var nativeAttempts = 0
+        var frontmostBundleID: String? = "com.apple.TextEdit"
         func AXIsProcessTrusted() -> Bool { true }
         func syncWithPreferences() { hotkey.registered = true }
+        func frontmostBundleIdentifier() -> String? { frontmostBundleID }
         func pressNativeMatchStyleItem() -> Bool {
             nativeAttempts += 1
             return hasNativeMatchStyle
@@ -190,6 +192,26 @@ enum PastePlainTests {
         suite.expect(native.nativeAttempts == 1 && transient.originalPastes == 0
                      && transient.pastedText == nil && native.hotkey.registered,
                      "text still prefers the destination's native matching-style command")
+
+        for finderID in ["com.apple.finder", "COM.APPLE.FINDER"] {
+            let finder = service([.string: Data("20261216_test.jpg".utf8)])
+            finder.frontmostBundleID = finderID
+            finder.hasNativeMatchStyle = true
+            finder.performPastePlain()
+            suite.expect(finder.nativeAttempts == 0
+                         && transient.pastedText == "20261216_test.jpg"
+                         && transient.originalPastes == 0
+                         && transient.registeredDuringPost == false
+                         && finder.hotkey.registered,
+                         "\(finderID): Finder skips its ⌥⇧⌘V Paste Exactly menu item and falls back to plain transient paste")
+        }
+        let unknownBundle = service([.string: Data("hello".utf8)])
+        unknownBundle.frontmostBundleID = nil
+        unknownBundle.hasNativeMatchStyle = true
+        unknownBundle.performPastePlain()
+        suite.expect(unknownBundle.nativeAttempts == 1 && transient.pastedText == nil
+                     && transient.originalPastes == 0,
+                     "an app without a bundle identifier still uses its native matching-style command")
 
         let custom = service([.png: Data([0, 1])])
         GlobalShortcut.standardPaste = false

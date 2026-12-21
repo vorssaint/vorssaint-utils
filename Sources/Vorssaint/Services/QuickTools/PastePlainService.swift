@@ -66,7 +66,9 @@ final class PastePlainService: ObservableObject {
         // later pastes, and held modifier keys don't matter to a menu
         // press. The strip-and-restore dance below stays as the fallback
         // for every app without that command.
-        if plain != nil, pressNativeMatchStyleItem() { return }
+        if plain != nil,
+           QuickToolsSupport.allowsNativeMatchStylePaste(bundleIdentifier: frontmostBundleIdentifier()),
+           pressNativeMatchStyleItem() { return }
 
         var releasedHotkey = false
         let willPostShortcut = { [weak self] in
@@ -108,6 +110,10 @@ final class PastePlainService: ObservableObject {
     /// relaunch (the pid changes) — menus rarely grow the item mid-run, and
     /// the synthesized fallback covers it if they do.
     private var noMatchStyleItem: [pid_t: Bool] = [:]
+
+    private func frontmostBundleIdentifier() -> String? {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    }
 
     private func pressNativeMatchStyleItem() -> Bool {
         guard let app = NSWorkspace.shared.frontmostApplication else { return false }
