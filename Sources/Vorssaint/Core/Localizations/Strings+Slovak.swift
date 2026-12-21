@@ -828,6 +828,7 @@ extension Strings {
         diskNoDisks: "Nenašli sa žiadne pripojené disky.",
 
         powerSection: "Napájanie",
+        powerKeepAwakeTitle: "Nedovolí Macu zaspať",
         powerSystem: "Systém",
         powerAdapter: "Adaptér",
         powerBattery: "Batéria",

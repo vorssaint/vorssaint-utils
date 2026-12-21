@@ -828,6 +828,7 @@ extension Strings {
         diskNoDisks: "Keine eingebundenen Laufwerke gefunden.",
 
         powerSection: "Energie",
+        powerKeepAwakeTitle: "Hält den Mac wach",
         powerSystem: "System",
         powerAdapter: "Netzteil",
         powerBattery: "Batterie",

@@ -21,6 +21,10 @@ struct MonitorAlertsControls: View {
     @AppStorage(DefaultsKey.monitorAlertDiskFreePercent) private var alertDiskFreePercent = 10
     @AppStorage(DefaultsKey.monitorAlertBatteryPercent) private var alertBatteryPercent = 15
     @AppStorage(DefaultsKey.monitorAlertCooldownMinutes) private var alertCooldown = 15
+    @AppStorage(DefaultsKey.monitorAlertAppCPU) private var alertAppCPU = false
+    @AppStorage(DefaultsKey.monitorAlertAppCPUThresholdTenths) private var alertAppCPUThresholdTenths = 10
+    @AppStorage(DefaultsKey.monitorAlertAppCPUDurationMinutes) private var alertAppCPUDurationMinutes = 5
+    @State private var appCPUIgnoreList: [String] = []
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
 
     private var text: MonitorAlertFeatureStrings {
@@ -29,6 +33,15 @@ struct MonitorAlertsControls: View {
 
     private var selectedTemperatureUnit: TemperatureUnit {
         TemperatureUnit(rawValue: temperatureUnit) ?? .celsius
+    }
+
+    private func formattedCores(_ tenths: Int) -> String {
+        String(format: "%.1f", locale: MetricFormat.locale, Double(tenths) / 10)
+    }
+
+    private func saveAppCPUIgnoreList() {
+        UserDefaults.standard.set(appCPUIgnoreList,
+                                  forKey: DefaultsKey.monitorAlertAppCPUIgnoreList)
     }
 
     private func formattedTemperature(_ celsius: Int) -> String {
@@ -46,6 +59,8 @@ struct MonitorAlertsControls: View {
             }
         }
         .onAppear {
+            appCPUIgnoreList = Defaults.sanitizedBundleIdentifierList(
+                UserDefaults.standard.stringArray(forKey: DefaultsKey.monitorAlertAppCPUIgnoreList) ?? [])
             sanitizeAlertValues()
             refreshNotificationStatus()
         }
@@ -61,6 +76,9 @@ struct MonitorAlertsControls: View {
         .onChange(of: alertDiskFreePercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertBatteryPercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertCooldown) { _, _ in sanitizeAlertValues() }
+        .onChange(of: alertAppCPU) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
+        .onChange(of: alertAppCPUThresholdTenths) { _, _ in sanitizeAlertValues() }
+        .onChange(of: alertAppCPUDurationMinutes) { _, _ in sanitizeAlertValues() }
     }
 
     private var tiles: some View {
@@ -73,6 +91,7 @@ struct MonitorAlertsControls: View {
                     alertToken(text.cpuTemperature, symbol: "thermometer.medium", isOn: $alertCPUTemperature,
                                limit: .init(label: text.cpuTemperatureThreshold, value: $alertCPUTemperatureThreshold,
                                             range: 70...105, step: 5, formatValue: formattedTemperature))
+                    alertToken(text.appCPU, symbol: "cpu.badge", isOn: $alertAppCPU, limit: nil)
                 }
                 if AppFeature.monitorMemory.isAvailable {
                     alertToken(text.memory, symbol: "memorychip", isOn: $alertMemory, limit: nil)
@@ -93,6 +112,26 @@ struct MonitorAlertsControls: View {
                 }
             }
             .monitorTokenGroup()
+            if alertAppCPU, AppFeature.monitorCPU.isAvailable {
+                Stepper("\(text.appCPUThreshold) \(formattedCores(alertAppCPUThresholdTenths))",
+                        value: $alertAppCPUThresholdTenths, in: 5...80, step: 5)
+                Stepper("\(text.appCPUDuration) \(alertAppCPUDurationMinutes)",
+                        value: $alertAppCPUDurationMinutes, in: 1...30, step: 1)
+                AppBundleList(title: text.appCPUIgnore,
+                              caption: text.appCPUIgnoreCaption,
+                              addTitle: l10n.s.autoQuitAddApp,
+                              removeLabel: l10n.s.actionRemove,
+                              bundleIDs: appCPUIgnoreList,
+                              reachesEveryApp: true,
+                              onAdd: { bundleID in
+                                  appCPUIgnoreList = Defaults.sanitizedBundleIdentifierList(appCPUIgnoreList + [bundleID])
+                                  saveAppCPUIgnoreList()
+                              },
+                              onRemove: { bundleID in
+                                  appCPUIgnoreList.removeAll { $0 == bundleID }
+                                  saveAppCPUIgnoreList()
+                              })
+            }
             SettingsRow(symbol: "bell.badge", title: text.cooldown) {
                 cooldownPicker
                     .labelsHidden()
@@ -155,6 +194,13 @@ struct MonitorAlertsControls: View {
                             value: $alertCPUThreshold,
                             in: 50...100,
                             step: 5)
+                }
+                Toggle(text.appCPU, isOn: $alertAppCPU)
+                if alertAppCPU {
+                    Stepper("\(text.appCPUThreshold) \(formattedCores(alertAppCPUThresholdTenths))",
+                            value: $alertAppCPUThresholdTenths, in: 5...80, step: 5)
+                    Stepper("\(text.appCPUDuration) \(alertAppCPUDurationMinutes)",
+                            value: $alertAppCPUDurationMinutes, in: 1...30, step: 1)
                 }
                 Toggle(text.cpuTemperature, isOn: $alertCPUTemperature)
                 if alertCPUTemperature {
@@ -239,5 +285,7 @@ struct MonitorAlertsControls: View {
         alertDiskFreePercent = Defaults.sanitizedPercent(alertDiskFreePercent, fallback: 10, range: 5...30)
         alertBatteryPercent = Defaults.sanitizedPercent(alertBatteryPercent, fallback: 15, range: 5...50)
         alertCooldown = Defaults.sanitizedMonitorAlertCooldown(alertCooldown)
+        alertAppCPUThresholdTenths = min(max(alertAppCPUThresholdTenths, 5), 80)
+        alertAppCPUDurationMinutes = min(max(alertAppCPUDurationMinutes, 1), 30)
     }
 }

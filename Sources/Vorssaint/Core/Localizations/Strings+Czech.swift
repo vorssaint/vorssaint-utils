@@ -827,6 +827,7 @@ extension Strings {
         diskNoDisks: "Nebyly nalezeny žádné připojené disky.",
 
         powerSection: "Napájení",
+        powerKeepAwakeTitle: "Udržuje Mac vzhůru",
         powerSystem: "Systém",
         powerAdapter: "Adaptér",
         powerBattery: "Baterie",
