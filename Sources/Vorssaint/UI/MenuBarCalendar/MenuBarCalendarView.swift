@@ -17,6 +17,12 @@ struct MenuBarCalendarView: View {
     /// The agenda's natural height, measured, so the panel grows to fit the
     /// day and scrolls only when the screen cannot hold it.
     @State private var agendaHeight: CGFloat = 0
+    /// The event whose card shows over the panel, the agenda rows' frames
+    /// to place it by, and the pending show while the pointer settles.
+    @State private var hoverCard: NotchCalendarEvent?
+    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var hoverCardHeight: CGFloat = 0
+    @State private var hoverTask: Task<Void, Never>?
 
     private var text: MenuBarCalendarStrings { FeatureStrings.menuBarCalendar(l10n.language) }
     private var calendarText: NotchCalendarStrings { FeatureStrings.notchCalendar(l10n.language) }
@@ -61,6 +67,59 @@ struct MenuBarCalendarView: View {
             Divider()
             footer
         }
+        .coordinateSpace(name: Self.panelSpace)
+        .onPreferenceChange(AgendaRowFramesKey.self) { rowFrames = $0 }
+        .overlay(alignment: .topLeading) { hoverCardOverlay }
+        .onChange(of: selectedDay) { _, _ in hideHoverCard() }
+    }
+
+    private static let panelSpace = "menuBarCalendarPanel"
+
+    /// Drawn inside the panel, above the hovered row, rather than in a
+    /// window of its own: a second popover over a transient one flickers as
+    /// hover moves between them and can close the panel early.
+    @ViewBuilder
+    private var hoverCardOverlay: some View {
+        if let event = hoverCard, let row = rowFrames[event.id] {
+            MenuBarCalendarEventCard(event: event, time: timeText(event),
+                                     untitled: calendarText.untitled)
+                .frame(width: 322)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: HoverCardHeightKey.self,
+                                               value: proxy.size.height)
+                    }
+                }
+                .onPreferenceChange(HoverCardHeightKey.self) { hoverCardHeight = $0 }
+                .offset(x: 14, y: max(8, row.minY - hoverCardHeight - 6))
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// The card waits for the pointer to settle, then follows it from row
+    /// to row at once while it is up.
+    private func hover(_ event: NotchCalendarEvent, inside: Bool) {
+        hoverTask?.cancel()
+        guard inside else {
+            if hoverCard?.id == event.id { hideHoverCard() }
+            return
+        }
+        if hoverCard != nil {
+            hoverCard = event
+            return
+        }
+        hoverTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.12)) { hoverCard = event }
+        }
+    }
+
+    private func hideHoverCard() {
+        hoverTask?.cancel()
+        withAnimation(.easeOut(duration: 0.1)) { hoverCard = nil }
     }
 
     private var header: some View {
@@ -216,9 +275,17 @@ struct MenuBarCalendarView: View {
             .padding(.vertical, 2.5)
             .contentShape(Rectangle())
             .modifier(AgendaRowHover())
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: AgendaRowFramesKey.self,
+                        value: [event.id: proxy.frame(in: .named(Self.panelSpace))])
+                }
+            }
         }
         .buttonStyle(.plain)
-        .help(eventDetail(event))
+        .onHover { hover(event, inside: $0) }
+        .accessibilityHint(eventDetail(event))
     }
 
     private func eventDetail(_ event: NotchCalendarEvent) -> String {
@@ -373,6 +440,68 @@ private struct AgendaRowHover: ViewModifier {
             .background(Color.primary.opacity(hovered ? 0.08 : 0),
                         in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .onHover { hovered = $0 }
+    }
+}
+
+/// The hovered event's detail: calendar color, title, time range, calendar
+/// and location, on the panel's own material.
+private struct MenuBarCalendarEventCard: View {
+    let event: NotchCalendarEvent
+    let time: String
+    let untitled: String
+
+    /// The color bar is drawn behind the text column so it takes the
+    /// column's height: a bare shape is flexible and would stretch the card
+    /// to the whole height the panel's overlay offers.
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(event.title.isEmpty ? untitled : event.title)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(3)
+            Label(time, systemImage: "clock")
+            if !event.calendar.isEmpty {
+                Label(event.calendar, systemImage: "calendar")
+                    .lineLimit(1)
+            }
+            if !event.location.isEmpty {
+                Label(event.location, systemImage: "mappin.and.ellipse")
+                    .lineLimit(2)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 14)
+        .background(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(event.color.color)
+                .frame(width: 4)
+        }
+        .padding(10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+        }
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct AgendaRowFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+private struct HoverCardHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
