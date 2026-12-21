@@ -29,6 +29,7 @@ Choose which apps show Dock previews, paste plain text from Clipboard History an
 - The volume mixer uses less CPU during playback when you’ve adjusted an app’s volume. Thanks to @yunusornek.
 - The Music app blocker is now called “Stop media keys from opening Music”. Its description explains why wireless headphones can still open Music. Thanks to @Golubb, @messiosd-lang and @milchi03.
 - In the recording editor, Balanced and Small file favor faster exports on supported Macs. The quality menu explains when these settings apply and how Small file reduces the video dimensions.
+- On macOS 27.3, Permissions shows when Vorssaint can control only selected apps and explains where to manage app and folder access.
 - The microphone and system audio prompts and the permissions guide now explain audio-only recordings, streaming and sharing.
 - Cleaner leaves device support files unchecked by default and skips automatic cleanup of build data while Xcode is open. Thanks to @signingoff-dubey.
 - If you open Cleaner during a scheduled scan and stay on the page, you can review the results before cleanup.
