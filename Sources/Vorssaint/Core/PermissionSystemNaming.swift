@@ -87,10 +87,6 @@ enum AccessibilityPermissionNaming {
         ProcessInfo.processInfo.operatingSystemVersion
     }
 
-    static var currentVariant: Variant {
-        variant(for: currentVersion)
-    }
-
     static var currentSymbolName: String {
         symbolName(for: currentVersion)
     }

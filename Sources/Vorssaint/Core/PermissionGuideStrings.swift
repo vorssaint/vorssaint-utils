@@ -94,7 +94,8 @@ extension PermissionGuideStrings {
     }
 
     /// The numbered steps shown on the card. Legacy systems keep the three
-    /// localized steps; macOS 27 overrides add the manual approval steps.
+    /// localized steps; macOS 27.0–27.2 overrides only replace stepOpen and
+    /// stepToggle, while 27.3+ keeps the localized steps unchanged.
     func steps(with override: AccessibilityPermissionNaming.GuideOverride?) -> [String] {
         guard let override else { return [stepOpen, stepToggle, stepReturn] }
         return [override.stepOpen, override.stepToggle, stepReturn]
