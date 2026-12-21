@@ -590,6 +590,7 @@ def main():
           + "final class Service: Fixture {\n"
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
               "    private static func restorationDisplayFingerprint(",
+              "    private static func orderedDisplayRows(",
               "    private func recordDiscoveredTopology(", "    private func retryIncompleteScan(",
               "    private func rebuild(",
               "    private func displaysWillSleep(", "    private func step(", "    private func commitStep(",
