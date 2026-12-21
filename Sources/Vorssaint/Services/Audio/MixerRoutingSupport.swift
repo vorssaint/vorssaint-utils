@@ -97,6 +97,78 @@ final class AtomicFloatBox {
     }
 }
 
+/// One engine's IO across the silences of its app.
+///
+/// A tap's aggregate waits for the first tapped sound before it starts, but
+/// nothing stops it again: its callback keeps running for as long as the app
+/// stays open, which shows the system audio indicator and keeps the Mac awake
+/// with nothing playing (issue #3790). Stopping and starting the device puts
+/// it back to waiting, with the tap still in place for the next sound.
+///
+/// Both calls can wait on the HAL, so they run on this object's own queue.
+final class MixerTapIO {
+    private let queue = DispatchQueue(label: "com.vorssaint.utils.mixer.io", qos: .userInitiated)
+    private var callbackCount: Int64 = 0
+    private var restarted: Int32 = 0
+    private var stopped: Int32 = 0
+
+    /// Every callback counts, including one that found no tap buffer: an IO
+    /// that is running at all is what must not outlast the sound.
+    var callbacks: UInt64 { UInt64(bitPattern: OSAtomicAdd64Barrier(0, &callbackCount)) }
+    private var isStopped: Bool { OSAtomicAdd32Barrier(0, &stopped) != 0 }
+
+    /// Called first by the IO callback. True for the first one after a
+    /// restart, when nothing kept from before the silence may be played.
+    func beginCallback() -> Bool {
+        _ = OSAtomicIncrement64Barrier(&callbackCount)
+        return OSAtomicCompareAndSwap32Barrier(1, 0, &restarted)
+    }
+
+    /// The engine can be stopped at any point in here, from another thread
+    /// that does not wait. Whichever of the two comes last stops the device.
+    func rearm(stop: @escaping () -> Void, start: @escaping () -> Bool, onFailure: @escaping () -> Void) {
+        queue.async { [self] in
+            guard !isStopped else { return }
+            stop()
+            _ = OSAtomicCompareAndSwap32Barrier(0, 1, &restarted)
+            guard !isStopped else { return }
+            let started = start()
+            if isStopped {
+                stop()
+            } else if !started {
+                onFailure()
+            }
+        }
+    }
+
+    /// Called before the engine stops its device for good.
+    func markStopped() { _ = OSAtomicCompareAndSwap32Barrier(0, 1, &stopped) }
+
+    /// Waits out a restart still using the device, before it is destroyed.
+    func finish() { queue.sync {} }
+}
+
+/// The one pending reconcile pass. A pass looks at every engine, so a single
+/// timer serves them all, but it has to be the earliest one asked for: the
+/// long wait of a silent app must not hold back another app's stall check.
+struct MixerReconcileSchedule {
+    private var deadline: Double?
+
+    /// Whether a timer has to be set for this deadline.
+    mutating func request(_ requested: Double) -> Bool {
+        if let deadline, deadline <= requested { return false }
+        deadline = requested
+        return true
+    }
+
+    /// Whether the timer set for this deadline is still the one to act on.
+    mutating func fire(_ fired: Double) -> Bool {
+        guard deadline == fired else { return false }
+        deadline = nil
+        return true
+    }
+}
+
 /// Decides which engine build may be installed when it lands.
 ///
 /// Building a tap takes tens of milliseconds off the main thread, and the
@@ -824,6 +896,64 @@ enum MixerRoutingSupport {
         let elapsed = max(0, now - previous.at)
         guard elapsed >= window else { return .stalled(recheckAfter: window - elapsed) }
         return .wedged
+    }
+
+    /// What is known about the IO of an engine whose app is silent.
+    enum EngineIdleState: Equatable {
+        /// The callback count when the silence was first seen.
+        case counting(EngineRenderObservation)
+        /// The IO is at rest, with this many callbacks behind it.
+        case resting(cycles: UInt64)
+    }
+
+    enum EngineIdleVerdict: Equatable {
+        /// Too early to tell; keep this state and look again.
+        case wait(EngineIdleState, recheckAfter: Double)
+        /// The IO is not running, so nothing is captured. No further look is
+        /// needed until something changes.
+        case rest(EngineIdleState)
+        /// Silent for the whole window with the IO still running.
+        case rearm
+    }
+
+    /// How long an app has to stay silent before its tap stops listening.
+    /// Pauses between tracks or sentences keep the IO running, so resuming
+    /// from one never waits for the device to start again.
+    static let engineIdleWindow: Double = 15
+    /// When to look again after a restart, once a callback already on its way
+    /// has been counted.
+    static let engineIdleSettle: Double = 1
+
+    /// Whether a silent app's engine still has its IO running. Nil while the
+    /// app plays, which clears any stored state.
+    static func engineIdleVerdict(previous: EngineIdleState?,
+                                  cycles: UInt64,
+                                  isPlaying: Bool,
+                                  now: Double,
+                                  window: Double = engineIdleWindow) -> EngineIdleVerdict? {
+        guard !isPlaying else { return nil }
+        let restart = EngineIdleVerdict.wait(.counting(EngineRenderObservation(cycles: cycles, at: now)),
+                                             recheckAfter: window)
+        switch previous {
+        case nil:
+            return restart
+        case .resting(let seen):
+            // A sound too short to be seen playing starts the IO all the same.
+            return cycles == seen ? .rest(.resting(cycles: seen)) : restart
+        case .counting(let observation):
+            let elapsed = max(0, now - observation.at)
+            guard elapsed >= window else {
+                return .wait(.counting(observation), recheckAfter: window - elapsed)
+            }
+            return cycles == observation.cycles ? .rest(.resting(cycles: cycles)) : .rearm
+        }
+    }
+
+    /// Whether an engine believed to be at rest has run since. Nothing else
+    /// about its row changes when a sound came and went between two reads.
+    static func engineLeftRest(_ state: EngineIdleState?, cycles: UInt64) -> Bool {
+        guard case .resting(let seen) = state else { return false }
+        return cycles != seen
     }
 
     /// What to put back as the system input device when the app stops steering
