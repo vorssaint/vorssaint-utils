@@ -29,6 +29,7 @@ struct AgentSessionKey: Hashable, Identifiable {
 
 enum AgentSessionActivity: Equatable {
     case opened, working, waiting, idle, completed, newCompletedTurn, unverified, ended
+    case claudeBackgroundWork
     case codexApproval(sessionID: String)
 }
 
@@ -89,6 +90,8 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     var phase: AgentSessionStatus
     /// Assigned only to the displayed projection of an exact Claude Code UUID match.
     var claudeCodeWindowID: String? = nil
+    /// A Claude Stop reported tasks that can wake the same request again.
+    var claudeBackgroundWork = false
     var attentionDate: Date? = nil
     var needsAttention: Bool { attentionDate != nil }
     var lastConfirmedPhase: AgentSessionStatus = .unknown

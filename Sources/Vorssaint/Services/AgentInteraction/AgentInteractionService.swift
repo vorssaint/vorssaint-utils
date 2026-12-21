@@ -237,6 +237,8 @@ final class AgentInteractionService: ObservableObject {
             return
         }
         guard claudeCLITimer == nil else { return }
+        do { try AgentInteractionInstaller().refreshInstalledHelper() }
+        catch { configurationFailures.insert(.claude) }
         let token = UUID()
         claudeCLIGeneration = token
         let queue = DispatchQueue(label: "vorssaint.claude-cli-sessions", qos: .utility)

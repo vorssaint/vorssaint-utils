@@ -65,20 +65,22 @@ struct AgentInteractionInstaller: AgentInteractionInstalling {
         } && FileManager.default.isExecutableFile(atPath: installedHelper.path)
     }
 
+    /// Running clients cache the command path. Refresh the installed copy
+    /// after an app update without registering hooks or rewriting settings.
+    func refreshInstalledHelper() throws {
+        guard isInstalled else { return }
+        try AgentInteractionPaths.prepareDirectory(directory)
+        guard let previous = try AgentProviderInstallation.read(installedHelper) else { return }
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw AgentInteractionError.helperMissing }
+        let current = try Data(contentsOf: helper)
+        if current != previous {
+            try AgentProviderInstallation.write(current, to: installedHelper, expected: previous, permissions: 0o700)
+        }
+    }
+
     func install() throws {
         let existing = try readConfiguration()
-        guard FileManager.default.isExecutableFile(atPath: helper.path) else { throw AgentInteractionError.helperMissing }
-        try AgentInteractionPaths.prepareDirectory(directory)
-        var info = stat()
-        if lstat(installedHelper.path, &info) == 0 {
-            guard info.st_uid == getuid(), info.st_mode & S_IFMT == S_IFREG else { throw AgentInteractionError.unsafePath }
-        } else if errno != ENOENT { throw AgentInteractionError.unsafePath }
-        let staged = directory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: staged) }
-        try FileManager.default.copyItem(at: helper, to: staged)
-        guard chmod(staged.path, 0o700) == 0, rename(staged.path, installedHelper.path) == 0 else {
-            throw AgentInteractionError.unsafePath
-        }
+        _ = try AgentProviderInstallation.installHelper(home: home, helper: helper)
         if provider == .codex, let configurationDirectory,
            configurationDirectory.standardizedFileURL != home.appendingPathComponent(".codex", isDirectory: true).standardizedFileURL {
             try AgentProviderInstallation.recordCodexHome(configurationDirectory, in: directory)

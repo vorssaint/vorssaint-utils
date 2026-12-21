@@ -91,12 +91,22 @@ enum AgentInteractionTests {
             try Data("#!/bin/sh\nexit 0\n".utf8).write(to: helper)
             chmod(helper.path, 0o700)
             let installer = AgentInteractionInstaller(home: home, helper: helper)
+            try installer.refreshInstalledHelper()
+            suite.expect(!FileManager.default.fileExists(atPath: installer.installedHelper.path),
+                         "starting the listener does not enroll an unconfigured user")
             try installer.writeSettings(original, expectedData: nil)
             let saved = try Data(contentsOf: installer.settings)
             try installer.install()
             suite.expect(installer.isInstalled, "explicit installation places the helper and all required hooks")
             let installedHooks = object(try Data(contentsOf: installer.settings))["hooks"] as? [String: Any]
             suite.expect(installedHooks?["SubagentStop"] != nil, "Claude retires child rows through SubagentStop")
+            let settingsBeforeRefresh = try Data(contentsOf: installer.settings)
+            let replacement = Data("#!/bin/sh\n# updated\nexit 0\n".utf8)
+            try replacement.write(to: helper)
+            try installer.refreshInstalledHelper()
+            suite.expect(try Data(contentsOf: installer.installedHelper) == replacement
+                         && Data(contentsOf: installer.settings) == settingsBeforeRefresh && installer.isInstalled,
+                         "running Claude clients pick up the new helper at the same path without editing settings")
             try installer.uninstall()
             let uninstalled = try Data(contentsOf: installer.settings)
             suite.expect(!installer.isInstalled && object(uninstalled)["model"] as? String == "keep-me",

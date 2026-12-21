@@ -126,15 +126,25 @@ private func exchange() -> Data? {
           directory.st_uid == getuid(), directory.st_mode & S_IFMT == S_IFDIR, directory.st_mode & 0o077 == 0,
           lstat(path, &endpoint) == 0, endpoint.st_uid == getuid(), endpoint.st_mode & S_IFMT == S_IFSOCK,
           endpoint.st_mode & 0o077 == 0 else { return nil }
+    // A Claude Stop can include the entire final answer before the task
+    // metadata. Keep the larger read local and the socket frame bounded.
+    let inputLimit = options.provider == "claude" ? 2 * 1024 * 1024 : limit
     var input = Data()
     do {
-        while let chunk = try FileHandle.standardInput.read(upToCount: min(8192, limit + 1 - input.count)), !chunk.isEmpty {
+        while let chunk = try FileHandle.standardInput.read(upToCount: min(8192, inputLimit + 1 - input.count)), !chunk.isEmpty {
             input.append(chunk)
-            if input.count > limit { return nil }
+            if input.count > inputLimit { return nil }
         }
     } catch { return nil }
     guard var event = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else { return nil }
     if let name = options.event { event["hook_event_name"] = name }
+    let claudeStop = options.provider == "claude" && event["hook_event_name"] as? String == "Stop"
+    guard input.count <= limit || claudeStop else { return nil }
+    // Claude also emits Stop between automatic updates from a monitor.
+    // Never forward task descriptions, commands or scheduled prompts.
+    let pendingWork = claudeStop && ["background_tasks", "session_crons"].contains {
+        (event[$0] as? [Any])?.isEmpty == false
+    }
     let process = sessionProcess(event, provider: options.provider)
     let desktop = options.provider == "opencode" && event["hook_event_name"] as? String == "SessionMonitor"
         && event["process_id"] == nil && event["source_app"] as? String == "ai.opencode.desktop" && isOpenCodeDesktopSidecar()
@@ -147,6 +157,7 @@ private func exchange() -> Data? {
     event = event.filter { ["hook_event_name", "type", "session_id", "conversation_id", "agent_id", "cwd",
                             "workspace_roots", "tool_name", "notification_type", "title", "detail", "status"].contains($0.key) }
     if child { event["is_subagent"] = true }
+    if pendingWork { event["has_pending_work"] = true }
     if permissionOnly { event["permission_only"] = true }
     if desktop { event["source_app"] = "ai.opencode.desktop" }
     var packet: [String: Any] = ["version": 1, "provider": options.provider, "event": event,

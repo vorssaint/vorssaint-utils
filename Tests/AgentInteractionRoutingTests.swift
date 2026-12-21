@@ -348,6 +348,9 @@ enum AgentInteractionRoutingTests {
                      waiting?.claudeCodeWindowID == code.id && other?.claudeCodeWindowID == nil &&
                      other.map { service.canFocusSession($0, codexInstalled: false) } == false,
                      "the matching hook takes over status, and a shared title, project, or local UUID cannot bind another hook")
+        var attention = NotchSessionAttention()
+        suite.expect(attention.update(service.sessions).sound == nil && attention.hasPendingSessions,
+                     "a Claude Desktop Code question stays visible without an intermediate sound")
         service.receiveDesktop([], complete: false)
         suite.expect(service.sessions.first { $0.key == key } == waiting, "partial window enumeration retains the last Code binding")
         var otherWindow = ClaudeDesktopSession(url: URL(string: "https://claude.ai/epitaxy/local_" + cli)!, title: "Second")!

@@ -41,8 +41,13 @@ enum AgentSessionEventDecoderTests {
         suite.expect(decode(.claude, "PreToolUse", ["tool_name": "AskUserQuestion"])?.state == .waiting
                      && decode(.codex, "PreToolUse", ["tool_name": "functions.request_user_input_async"])?.state == .waiting
                      && decode(.codex, "PostToolUse", ["tool_name": "request_user_input_async"]) == nil
-                     && decode(.claude, "Notification", ["notification_type": "idle_prompt"])?.state == .idle,
+                     && decode(.claude, "Notification", ["notification_type": "idle_prompt"]) == nil,
                      "waiting is derived from the native event without reading questions or re-alerting after Stop")
+        suite.expect(decode(.claude, "Stop", ["has_pending_work": true])?.state == .claudeBackgroundWork
+                     && decode(.claude, "Stop", ["has_pending_work": false])?.state == .completed
+                     && decode(.claude, "StopFailure")?.state == .opened
+                     && decode(.codex, "Stop", ["has_pending_work": true])?.state == .completed,
+                     "only a successful parent Claude Stop with no pending work signals completion")
         for provider in AgentProvider.allCases {
             let value = decode(provider, "SessionMonitor", ["status": "idle", "title": "A session"])
             suite.expect(value?.title == "A session" && value?.state == .idle && value?.origin == origin,

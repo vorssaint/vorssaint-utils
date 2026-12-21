@@ -8,6 +8,7 @@ enum NotchSessionAttentionTests {
         codexSubagentCompletion(suite)
         codexApprovalSounds(suite)
         claudeAlerts(suite)
+        claudeBackgroundUpdates(suite)
         openCodeAlerts(suite)
         var monitor = AgentSessionMonitor()
         var attention = NotchSessionAttention()
@@ -80,6 +81,41 @@ enum NotchSessionAttentionTests {
         suite.expect(hook("PermissionRequest") == nil && hook("Notification", notification: "permission_prompt") == .inputRequired
                      && hook("Stop") == .completed && hook("Stop") == nil,
                      "the parent still announces a confirmed permission and one completion")
+    }
+
+    private static func claudeBackgroundUpdates(_ suite: TestSuite) {
+        var monitor = AgentSessionMonitor()
+        var attention = NotchSessionAttention()
+        let id = UUID().uuidString
+        var time = Date(timeIntervalSince1970: 100)
+        @discardableResult
+        func send(_ event: String, _ extra: [String: Any] = [:]) -> NotchSessionAttention.Changes {
+            time.addTimeInterval(event == "SessionEnd" ? 0.01 : 60)
+            let body = extra.merging(["hook_event_name": event, "session_id": id]) { _, rhs in rhs }
+            let packet = try! JSONSerialization.data(withJSONObject: ["version": 1, "event": body])
+            if let update = AgentSessionEventDecoder.packet(packet) { monitor.apply(update, now: time) }
+            return attention.update(monitor.sessions)
+        }
+        // A monitor produces automatic UserPromptSubmit / Stop pairs, even minutes apart.
+        for _ in 0..<21 {
+            send("UserPromptSubmit")
+            let interim = send("Stop", ["has_pending_work": true])
+            let idle = send("Notification", ["notification_type": "idle_prompt"])
+            suite.expect(interim.sound == nil && interim.completed == nil && idle.sound == nil
+                         && monitor.sessions.first?.status == .working && monitor.sessions.first?.finishedAt == nil
+                         && !attention.hasPendingSessions, "background updates and idle reminders stay silent and unfinished")
+        }
+        send("UserPromptSubmit")
+        let final = send("Stop")
+        suite.expect(final.sound == .completed && final.completed?.target.date == time
+                     && monitor.sessions.first?.finishedAt == time && send("Stop").sound == nil,
+                     "only the final Stop rings and starts the hide delay")
+        send("UserPromptSubmit")
+        suite.expect(send("StopFailure").sound == nil && !attention.hasPendingSessions,
+                     "an API error cannot sound like a successful completion")
+        send("UserPromptSubmit")
+        suite.expect(send("Stop").sound == .completed && send("SessionEnd").sound == nil && monitor.sessions.isEmpty,
+                     "a new request rings once even immediately before SessionEnd")
     }
 
     private static func openCodeAlerts(_ suite: TestSuite) {

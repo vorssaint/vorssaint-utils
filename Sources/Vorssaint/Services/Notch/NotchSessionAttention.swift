@@ -34,6 +34,11 @@ struct NotchSessionAttention {
             let signal = Signal(date: date, event: session.lastConfirmedPhase == .waiting ? .inputRequired : .completed)
             pending[session.key] = signal
             guard announced[session.key] != signal else { continue }
+            // Code keeps the question highlighted, but sounds only on completion.
+            if signal.event == .inputRequired, session.provider == .claude,
+               session.claudeCodeWindowID != nil || session.process.map(AgentSessionProcess.isClaudeDesktopCode) == true {
+                continue
+            }
             if changes.sound == nil { changes.sound = signal.event }
             // The monitor orders pending sessions newest first. Only one can
             // occupy the banner; the others keep their highlighted cards.

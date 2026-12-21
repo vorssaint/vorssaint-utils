@@ -6,6 +6,13 @@ import Foundation
 import Security
 
 enum AgentSessionProcess {
+    /// Hidden Code tabs and their children may have no visible window binding.
+    static func isClaudeDesktopCode(_ identity: AgentSessionProcessIdentity) -> Bool {
+        guard case .running = status(identity), let path = executable(identity.pid) else { return false }
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude").path
+        return path.hasPrefix(root + "/claude-code") && path.hasSuffix("/claude.app/Contents/MacOS/claude")
+    }
+
     static func status(_ identity: AgentSessionProcessIdentity) -> AgentSessionProcessStatus {
         guard identity.isValid else { return .unknown }
         var info = proc_bsdinfo()

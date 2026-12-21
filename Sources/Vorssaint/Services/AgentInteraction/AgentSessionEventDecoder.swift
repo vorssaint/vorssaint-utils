@@ -54,7 +54,8 @@ enum AgentSessionEventDecoder {
             case "Notification":
                 switch input["notification_type"] as? String {
                 case "permission_prompt": state = .waiting
-                case "idle_prompt": state = .idle
+                // Claude can be idle between background task updates.
+                case "idle_prompt" where provider != .claude: state = .idle
                 default: return nil
                 }
             case "PreToolUse":
@@ -66,6 +67,9 @@ enum AgentSessionEventDecoder {
                  "permission.completed", "user_input.completed", "elicitation.completed", "acp.resolved",
                  "permission.replied", "question.replied", "question.rejected", "form.replied", "form.cancelled",
                  "PostToolUse", "PostToolUseFailure", "postToolUse", "postToolUseFailure": state = .working
+            case "Stop" where provider == .claude && agent == nil && input["has_pending_work"] as? Bool == true:
+                state = .claudeBackgroundWork
+            case "StopFailure" where provider == .claude: state = .opened
             case "Stop", "StopFailure", "stop": state = .completed
             case "Interrupt", "abort", "session.cancelled": state = .opened
             case "SubagentStop":

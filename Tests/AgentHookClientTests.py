@@ -293,6 +293,25 @@ class AgentHookClientTests(unittest.TestCase):
                     self.assertNotIn("password", json.dumps(packet))
                     self.endpoint.unlink()
 
+    def test_claude_stop_reports_only_whether_work_remains(self):
+        body = {"hook_event_name": "Stop", "session_id": "root"}
+        task = {"type": "monitor", "status": "running", "command": "private", "description": "private"}
+        cron = {"recurring": False, "prompt": "private"}
+        for provider, tasks, crons, pending in [
+                (None, [task], [], True), ("claude", [], [cron], True),
+                ("claude", [], [], False), ("codex", [task], [cron], False)]:
+            with self.subTest(provider=provider, pending=pending):
+                _, packet = self.exchange(provider, dict(body, background_tasks=tasks, session_crons=crons,
+                                          has_pending_work=True, last_assistant_message="private"), {})
+                self.assertEqual(packet["event"], dict(body, has_pending_work=True) if pending else body)
+                self.assertNotIn("private", json.dumps(packet))
+                self.endpoint.unlink()
+
+    def test_large_claude_answer_still_delivers_the_small_stop_event(self):
+        body = {"hook_event_name": "Stop", "session_id": "root"}
+        _, packet = self.exchange("claude", dict(body, last_assistant_message="x" * (150 * 1024)), {})
+        self.assertEqual(packet["event"], body)
+
     def test_opencode_child_and_permission_flags_are_scoped(self):
         body = {"hook_event_name": "SessionMonitor", "session_id": "ses_local",
                 "status": "waiting", "is_subagent": True, "permission_only": True}

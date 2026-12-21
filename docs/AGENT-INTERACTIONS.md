@@ -18,7 +18,10 @@ back. Hiding a card leaves the conversation and usage history intact.
 
 - **Claude Code** discovers interactive sessions in the selected Claude profile.
   To receive hook events from the default profile, choose **Install integration**
-  and restart Claude Code.
+  and restart Claude Code. When Claude reports background tasks or scheduled
+  wakeups, the card stays active until the parent finishes with no work pending.
+  In the **Code** tab of Claude Desktop, questions highlight the card silently.
+  Only the final response plays the completion sound.
 - **Claude Desktop · Chat** uses Accessibility to follow the displayed chat. Enable
   this option and grant Accessibility to the copy of Vorssaint you use. When
   Claude stays completely hidden, a completion alert can arrive late.

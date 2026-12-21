@@ -123,6 +123,12 @@ enum AgentSessionMonitorTests {
                 && monitor.sessions.first?.origin.canFocus == true && monitor.sessions.first?.presence == .verified
                 && !AgentPromptOrigin(terminal: "iTerm.app", tty: terminal.tty, terminalSession: "").canFocus,
                 "discovery silently recovers an idle CLI and only a verified registry tty enables an iTerm fallback")
+            try poll("busy", after: 0.1)
+            monitor.apply(.init(provider: .claude, sessionID: id, state: .claudeBackgroundWork), now: start.addingTimeInterval(0.2))
+            try poll("idle", after: 0.3)
+            suite.expect(monitor.sessions.first?.phase == .working && monitor.sessions.first?.needsAttention == false,
+                         "the registry going idle between Claude monitor updates cannot manufacture a completion")
+            monitor.apply(.init(provider: .claude, sessionID: id, state: .completed), now: start.addingTimeInterval(0.4))
             try poll("busy", after: 2)
             try poll("idle", after: 4)
             let finished = start.addingTimeInterval(4)

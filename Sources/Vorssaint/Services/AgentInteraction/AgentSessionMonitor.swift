@@ -128,6 +128,7 @@ struct AgentSessionMonitor {
             if row.process != nil {
                 // A resumed conversation may now belong to a different terminal client.
                 row.origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+                row.claudeBackgroundWork = false
             }
             row.process = process
             row.presence = .observed
@@ -148,6 +149,10 @@ struct AgentSessionMonitor {
         let last = row.lastConfirmedPhase
         switch update.state {
         case .opened: row.phase = .idle
+        case .claudeBackgroundWork:
+            row.claudeBackgroundWork = true
+            row.phase = .working
+        case .idle where row.claudeBackgroundWork: row.phase = .working
         case .idle:
             row.phase = [.working, .waiting, .completed].contains(last) ? .completed : .idle
         case .waiting where update.permissionOnly, .codexApproval:
@@ -159,6 +164,7 @@ struct AgentSessionMonitor {
         case .unverified: row.phase = .unknown
         case .ended: break // Already handled above.
         }
+        if row.phase == .completed || row.phase == .idle { row.claudeBackgroundWork = false }
         row.confirmPhase(at: now, newTurn: update.state == .newCompletedTurn)
         row.recordSubagent(update.isSubagent)
         if update.provider == .opencode && update.permissionOnly && row.phase == .working {
@@ -225,6 +231,9 @@ struct AgentSessionMonitor {
                 switch sample.state {
                 case .working: row.phase = .working
                 case .waiting: row.phase = .waiting
+                case .idle where row.claudeBackgroundWork:
+                    // The registry goes idle even when a monitor is still running.
+                    row.phase = .working
                 case .idle:
                     // Stop may already have confirmed and dated this same turn.
                     if row.phase != .completed {
