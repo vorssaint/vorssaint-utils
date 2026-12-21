@@ -23,14 +23,19 @@ enum PermissionScopeTests {
         suite.expect(AccessibilityScope.current().isGranted == AXIsProcessTrusted(),
                      "the local API and the feature gate agree without prompting")
 
+        // Compare the complete URLs passed to NSWorkspace. Older Foundation
+        // versions don't consistently expose a query for this URL scheme.
+        let legacySettings = "x-apple.systempreferences:com.apple.preference.security"
         for pane in ["Privacy_Accessibility", "Privacy_AllFiles"] {
-            suite.expect(PrivacySettings.url(for: pane, scoped: false).query == pane,
-                         "older macOS still opens the original pane for \(pane)")
+            let original = PrivacySettings.url(for: pane, scoped: false)
+            suite.expect(original.absoluteString == "\(legacySettings)?\(pane)",
+                         "older macOS keeps the original Settings URL for \(pane)")
             let modern = PrivacySettings.url(for: pane, scoped: true)
             suite.expect(modern.absoluteString == "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)",
                          "27.3 uses the Settings extension and leaves any unrelated subpane")
         }
-        suite.expect(PrivacySettings.url(for: "Privacy_ScreenCapture", scoped: true).query == "Privacy_ScreenCapture",
+        let capture = PrivacySettings.url(for: "Privacy_ScreenCapture", scoped: true)
+        suite.expect(capture.absoluteString == "\(legacySettings)?Privacy_ScreenCapture",
                      "the independent Screen Recording route is unchanged")
 
         suite.expect(PermissionPreflight.diskStatus(0) == true && PermissionPreflight.diskStatus(1) == false,
