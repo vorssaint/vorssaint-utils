@@ -135,6 +135,9 @@ enum SettingsBackupSupport {
         // never settings to bring to another one.
         DefaultsKey.notchAgentsCodexProfiles,
         DefaultsKey.notchAgentsClaudeProfile,
+        // Git accounts sign in with credentials in this Mac's Keychain; on
+        // another Mac they would show only as accounts to sign in again.
+        DefaultsKey.notchForgeAccounts,
         DefaultsKey.dockPreviewRestoreAutohide,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.

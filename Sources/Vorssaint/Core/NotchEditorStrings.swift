@@ -76,6 +76,9 @@ struct NotchEditorStrings {
     func enableSetting(_ title: String) -> String { String(format: enableSettingFormat, title) }
     func showPage(_ title: String) -> String { String(format: showPageFormat, title) }
 
+    /// The Git section keeps its words with the rest of its own.
+    var forgeSummary = ""
+
     /// One line on what a section of the island shows.
     func summary(_ module: NotchModule) -> String {
         switch module {
@@ -94,6 +97,7 @@ struct NotchEditorStrings {
         case .downloads: return downloadsSummary
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
+        case .forge: return forgeSummary
         case .watch: return watchSummary
         }
     }
@@ -101,6 +105,14 @@ struct NotchEditorStrings {
 
 extension FeatureStrings {
     static func notchEditor(_ language: AppLanguage) -> NotchEditorStrings {
+        var strings = NotchEditorStrings.words(language)
+        strings.forgeSummary = forge(language).editorSummary
+        return strings
+    }
+}
+
+extension NotchEditorStrings {
+    fileprivate static func words(_ language: AppLanguage) -> NotchEditorStrings {
         switch language {
         case .enUS: return NotchEditorStrings(
             layout: "Layout",

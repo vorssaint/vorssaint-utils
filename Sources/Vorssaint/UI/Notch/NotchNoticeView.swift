@@ -17,6 +17,8 @@ struct NotchNoticeView: View {
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.
         case .agents: return notice.symbol.hasPrefix("exclamationmark") ? .orange : notice.agent?.tint ?? .white
+        // Git notices read as the host shows the same state.
+        case .forge: return ForgePalette.notice(symbol: notice.symbol)
         // The timer's notice keeps the orange its strip and page wear.
         case .timer: return .orange
         default: return .white
