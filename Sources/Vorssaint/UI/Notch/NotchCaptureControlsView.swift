@@ -26,8 +26,10 @@ struct NotchCaptureControlsView: View {
                                       count: layout.toolColumns),
                       spacing: NotchCaptureControlsLayout.buttonSpacing) {
                 ForEach(options.displayedTools, id: \.self) { tool in
-                    NotchActionTile(symbol: tool.systemImageName,
-                                    title: tool.settingsTitle(l10n.s, language: l10n.language),
+                    let title = tool.settingsTitle(l10n.s, language: l10n.language)
+                    NotchActionTile(symbol: tool.systemImageName, title: title,
+                                    titleLines: FeatureStrings.captureTitleLines(title, tool: tool, language: l10n.language),
+                                    compactTitle: FeatureStrings.compactCaptureTitle(tool, l10n.language),
                                     active: options.selectedTool == tool) { options.select(tool) }
                         .focused($focusedControl, equals: .tool(tool))
                 }

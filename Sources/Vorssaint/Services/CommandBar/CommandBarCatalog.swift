@@ -376,15 +376,21 @@ enum CommandBarCatalog {
         }
         if AppFeature.screenRecorder.isAvailable {
             let recorder = FeatureStrings.recorder(language)
-            let running = ScreenRecorderService.shared.isRecording
+            let videoTakeID = ScreenRecorderService.shared.activeVideoTakeID
+            let pendingVideoStart = ScreenRecorderService.shared.pendingVideoStart
+            let videoBusy = ScreenRecorderService.shared.hasActiveCapture && videoTakeID == nil && pendingVideoStart == nil
+            let videoTrouble: CommandBarEntry.Trouble? = videoBusy ? .warning(recorder.recorderBusy)
+                : videoTakeID != nil || pendingVideoStart != nil || Permissions.shared.screenRecording ? nil : .needsPermission
             entries.append(CommandBarEntry(
                 id: "action.screenRecorder",
-                title: running ? recorder.stopButton : recorder.pageTitle,
+                title: videoTakeID != nil ? recorder.stopButton : recorder.pageTitle,
                 subtitle: area(.screenRecorder, under: recorder.pageTitle),
-                icon: .symbol(running ? "stop.circle" : "record.circle"),
+                icon: .symbol(videoTakeID != nil ? "stop.circle" : "record.circle"),
                 shortcut: roleShortcut(.screenRecorder),
-                trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
-                run: { _ in afterBeat { ScreenRecorderService.shared.toggle() } }))
+                trouble: videoTrouble,
+                run: { _ in afterBeat {
+                    ScreenRecorderService.shared.runVideoCommand(takeID: videoTakeID, pendingStart: pendingVideoStart)
+                } }))
             let audio = RecorderSelectionAudioOptions()
             let audioTakeID = ScreenRecorderService.shared.activeAudioTakeID
             let recordingAudio = audioTakeID != nil
@@ -1873,7 +1879,6 @@ enum CommandBarCatalog {
         case .image: icon = entry.imageFile.map { .clipboardImage(name: $0) } ?? .symbol("photo")
         case .files: icon = entry.filePaths.first.map { .filePath($0) } ?? .symbol("folder")
         }
-        let id = entry.id
         return CommandBarEntry(
             id: "clipboard.\(entry.id.uuidString)",
             title: entry.kind == .image
@@ -1884,9 +1889,12 @@ enum CommandBarCatalog {
             icon: icon,
             trouble: Permissions.shared.accessibility ? nil : .needsPermission,
             countsUsage: false,
+            // The pick validates its own presentation and captures the target
+            // and clipboard count before dismissing the bar.
+            keepsBarOpen: true,
             run: { _ in
-                guard let current = ClipboardHistoryService.shared.entries.first(where: { $0.id == id }) else { return }
-                paste(current)
+                guard ClipboardHistoryService.shared.containsCommandBarEntry(entry) else { return }
+                paste(entry)
             })
     }
 

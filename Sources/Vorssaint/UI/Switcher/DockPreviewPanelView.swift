@@ -8,32 +8,35 @@ struct DockPreviewPanelView: View {
     @ObservedObject var service: DockPreviewService
 
     var body: some View {
-        DockPreviewPanelContent(
+        let owner = service.sessionOwner()
+        return DockPreviewPanelContent(
             windows: service.windows,
             previews: service.previews,
             selectedWindowID: service.selectedWindowID,
             currentAppName: service.currentAppName,
             isPinned: service.isPinned,
             orientation: service.orientation,
-            onPreview: service.preview,
-            onEndPreview: service.endPreview,
-            onCommit: service.commit,
-            onCloseWindow: service.close,
-            onMiddleClick: service.closeWindow,
-            onToggleMinimized: service.toggleMinimized,
-            onTogglePinned: service.togglePinned,
-            onClosePanel: service.closePreviewPanel,
+            onPreview: { owner()?.preview($0) },
+            onEndPreview: { owner()?.endPreview($0) },
+            onCommit: { owner()?.commit($0) },
+            onCloseWindow: { owner()?.close($0) },
+            onMiddleClick: { owner()?.closeWindow($0) },
+            onToggleMinimized: { owner()?.toggleMinimized($0) },
+            onTogglePinned: { owner()?.togglePinned() },
+            onClosePanel: { owner()?.closePreviewPanel() },
             onSelectPrevious: {
-                service.selectPreviousWindow()
-                return service.selectedWindowID
+                guard let current = owner() else { return nil }
+                current.selectPreviousWindow()
+                return current.selectedWindowID
             },
             onSelectNext: {
-                service.selectNextWindow()
-                return service.selectedWindowID
+                guard let current = owner() else { return nil }
+                current.selectNextWindow()
+                return current.selectedWindowID
             },
-            onBeginDrag: service.beginWindowDrag,
-            onUpdateDrag: service.updateWindowDrag,
-            onEndDrag: service.endWindowDrag
+            onBeginDrag: { owner()?.beginWindowDrag($0) },
+            onUpdateDrag: { owner()?.updateWindowDrag() },
+            onEndDrag: { owner()?.endWindowDrag($0) }
         )
     }
 }

@@ -379,6 +379,7 @@ final class ScreenRecorderService: ObservableObject {
     /// Set while a stop is being finalized, so a second press of the shortcut
     /// cannot start a recording on top of one still closing its file.
     @Published private var isFinishing = false
+    private var videoQuitDeadline: SuspendingClock.Instant?
     /// Set while the disk is being asked how much room is left, so a slow
     /// answer cannot pile the next second's question on top of it.
     private var isCheckingDisk = false
@@ -462,6 +463,29 @@ final class ScreenRecorderService: ObservableObject {
     func stopAudioRecording(takeID: UUID) {
         guard activeAudioTakeID == takeID, !isTerminating else { return }
         stop()
+    }
+
+    var activeVideoTakeID: UUID? {
+        guard !isFinishing, session?.isAudioOnly == false else { return nil }
+        return session?.take.id
+    }
+
+    var pendingVideoStart: Int? {
+        countdownIsPending || (isPreparingRecording && !isPendingAudioStart) ? pendingStartGeneration : nil
+    }
+
+    func runVideoCommand(takeID: UUID?, pendingStart: Int?) {
+        guard !isTerminating else { return }
+        if let takeID {
+            guard activeVideoTakeID == takeID else { return }
+            stop()
+        } else if let pendingStart {
+            guard pendingVideoStart == pendingStart else { return }
+            _ = stopOrCancelActiveCapture()
+        } else {
+            guard !hasActiveCapture else { return }
+            toggle()
+        }
     }
 
     func toggleAudioRecording(allowsStarting: Bool = true, allowsStopping: Bool = true) {
@@ -557,6 +581,11 @@ final class ScreenRecorderService: ObservableObject {
             || isPreparingRecording || isFinishing
     }
 
+    /// A pending video start, including the prompt before the first tick.
+    var countdownIsPending: Bool {
+        countdown != nil || (isAwaitingMicrophone && !isPendingAudioStart)
+    }
+
     func stopOrCancelActiveCapture() -> Bool {
         if isRecording || session != nil {
             stop()
@@ -574,7 +603,7 @@ final class ScreenRecorderService: ObservableObject {
     }
 
     func prepareForSelection() -> Bool {
-        guard AppFeature.screenRecorder.isAvailable, !isFinishing,
+        guard !isTerminating, AppFeature.screenRecorder.isAvailable, !isFinishing,
               session == nil, countdown == nil, !isAwaitingMicrophone,
               !isPreparingRecording else { return false }
         guard Permissions.shared.screenRecording else {
@@ -652,16 +681,26 @@ final class ScreenRecorderService: ObservableObject {
         guard pendingStartIsAuthorized(generation) else { return }
         guard countdownRemaining > 0 else {
             countdown = nil
+            QuickToolHUD.endCountdown(for: .recording)
             beginRecording(region: region, generation: generation)
             return
         }
-        QuickToolHUD.showCountdown(countdownRemaining)
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.pendingStartIsAuthorized(generation) else { return }
+            guard let self, self.countdown != nil, self.pendingStartGeneration == generation else { return }
+            guard self.pendingStartIsAuthorized(generation) else {
+                self.invalidatePendingStart()
+                return
+            }
             self.countdownRemaining -= 1
             self.tickCountdown(region: region, generation: generation)
         }
         countdown = work
+        QuickToolHUD.showCountdown(countdownRemaining, for: .recording) { [weak self] in
+            // Only this start's countdown: a late click must never stop the
+            // recording it was counting down to.
+            guard let self, self.countdown != nil, self.pendingStartGeneration == generation else { return }
+            self.invalidatePendingStart()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
@@ -791,8 +830,12 @@ final class ScreenRecorderService: ObservableObject {
         isAwaitingMicrophone = false
         isPreparingRecording = false
         isPendingAudioStart = false
-        countdown?.cancel()
-        countdown = nil
+        if let countdown {
+            countdown.cancel()
+            self.countdown = nil
+            countdownRemaining = 0
+            QuickToolHUD.endCountdown(for: .recording)
+        }
         indicator?.hide()
         indicator = nil
     }
@@ -894,19 +937,24 @@ final class ScreenRecorderService: ObservableObject {
 
     private func finishStop(_ session: RecorderSession, written: Bool,
                             cancelsAudioStartup: Bool, reason: String?) {
-        self.session = nil
-        isFinishing = false
+        func releaseSession() {
+            self.session = nil
+            isFinishing = false
+        }
+        if session.isAudioOnly { releaseSession() }
+        let discardStartup = RecorderSupport.shouldDiscardCancelledAudioStartup(
+            cancelled: cancelsAudioStartup, written: written, noMedia: session.finalizationFailure == .noMedia)
         if isTerminating, session.isAudioOnly {
             // A session may have received samples before its start callback
             // reached the UI. Keep the finalized private master for recovery.
-            if !written, cancelsAudioStartup, session.finalizationFailure == .noMedia {
+            if discardStartup {
                 RecorderTakeStore.shared.delete(session.take)
             } else {
                 RecorderTakeStore.shared.finishAudioCapture(session.take, written: written)
             }
             return
         }
-        if cancelsAudioStartup {
+        if discardStartup {
             RecorderTakeStore.shared.delete(session.take)
         } else if written {
             if session.isAudioOnly { RecorderTakeStore.shared.finishAudioCapture(session.take, written: true) }
@@ -921,12 +969,26 @@ final class ScreenRecorderService: ObservableObject {
             }
             report(session.finalizationFailure ?? .writerFailed)
         }
+        // Keep video protected through delivery, including any synchronous
+        // callbacks from showing the editor or reporting a failed save.
+        if !session.isAudioOnly {
+            videoQuitDeadline = nil
+            releaseSession()
+        }
         sweepTakes()
+    }
+
+    func shouldCancelTerminationForVideo() -> Bool {
+        guard RecorderSupport.shouldCancelVideoQuit(isFinishing: isFinishing,
+                                                    isAudioOnly: session?.isAudioOnly,
+                                                    deadline: &videoQuitDeadline) else { return false }
+        QuickToolHUD.show(icon: "record.circle", message: strings.exportingLabel)
+        return true
     }
 
     func beginTermination() -> Bool {
         isTerminating = true
-        if isPendingAudioStart { invalidatePendingStart() }
+        if isPendingAudioStart || countdownIsPending { invalidatePendingStart() }
         if session?.isAudioOnly == true { stop() }
         return pendingAudioWork.wait(timeout: .now()) != .success
     }

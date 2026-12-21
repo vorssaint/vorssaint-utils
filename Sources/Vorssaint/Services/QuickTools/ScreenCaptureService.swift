@@ -23,23 +23,27 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
     var onSelectionChange: (() -> Void)?
     var canSelectTool: ((ScreenCaptureTool) -> Bool)?
     var onStartAudio: (() -> Void)?
+    private(set) var allowsAudioKeyboardStart: Bool
 
     init(availableTools: [ScreenCaptureTool], selectedTool: ScreenCaptureTool,
          showsCaptureMenu: Bool, controlsInNotch: Bool = false,
-         dedicatedTextCapture: Bool = false) {
+         dedicatedTextCapture: Bool = false, allowsAudioKeyboardStart: Bool = true) {
         precondition(availableTools.contains(selectedTool))
         self.availableTools = availableTools
         self.selectedTool = selectedTool
         self.showsCaptureMenu = showsCaptureMenu
         self.controlsInNotch = controlsInNotch
         self.dedicatedTextCapture = dedicatedTextCapture
+        self.allowsAudioKeyboardStart = allowsAudioKeyboardStart
     }
 
     var displayedTools: [ScreenCaptureTool] { showsCaptureMenu ? availableTools : [selectedTool] }
 
     func select(_ tool: ScreenCaptureTool) {
-        guard availableTools.contains(tool), selectedTool != tool,
+        guard availableTools.contains(tool), selectedTool != tool || tool == .audioRecording,
               canSelectTool?(tool) ?? true else { return }
+        if tool == .audioRecording { allowsAudioKeyboardStart = true }
+        guard selectedTool != tool else { return }
         selectedTool = tool
         onSelectionChange?()
     }
@@ -63,6 +67,7 @@ final class ScreenCaptureService: ObservableObject {
     private var countdown: DispatchWorkItem?
     private var countdownTools: [ScreenCaptureTool]?
     private var countdownRemaining = 0
+    private var countdownGeneration = 0
     private var observesToolShortcuts = false
     private var audioShortcutHasAppConflict = false
     private static var temporaryAudioShortcutReservations: Set<GlobalShortcut> = []
@@ -94,7 +99,7 @@ final class ScreenCaptureService: ObservableObject {
             .sink { [weak self] shortcut in self?.reconcileAudioShortcutPreferenceChange(releasedShortcut: shortcut) }
         keyboardLayoutChanges = NotificationCenter.default.publisher(for: GlobalShortcut.keyboardLayoutDidChange)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reconcileAudioShortcutPreferenceChange() }
+            .sink { [weak self] _ in self?.reconcileAudioShortcutPreferenceChange(keyboardLayoutChanged: true) }
     }
 
     func syncWithPreferences() {
@@ -153,13 +158,14 @@ final class ScreenCaptureService: ObservableObject {
         }
     }
 
-    private func reconcileAudioShortcutPreferenceChange(releasedShortcut: GlobalShortcut? = nil) {
+    private func reconcileAudioShortcutPreferenceChange(releasedShortcut: GlobalShortcut? = nil,
+                                                         keyboardLayoutChanged: Bool = false) {
         guard observesToolShortcuts, !ShortcutCapture.isCapturing, AppFeature.screenRecorder.isAvailable,
               GlobalShortcutRole.audioRecorder.isActive(),
               let shortcut = GlobalShortcutRole.audioRecorder.assignedShortcut(),
               releasedShortcut == nil || releasedShortcut == shortcut else { return }
         let defaults = UserDefaults.standard
-        guard CaptureShortcutReconciliation.shouldRetryAudio(
+        guard keyboardLayoutChanged || CaptureShortcutReconciliation.shouldRetryAudio(
             conflicts: audioShortcutConflictsInApp(shortcut, defaults: defaults),
             wasBlocked: audioShortcutHasAppConflict,
             registrationFailed: toolShortcutRegistrationFailures.contains(.audioRecording),
@@ -228,8 +234,8 @@ final class ScreenCaptureService: ObservableObject {
 
     func audioShortcutConflictTitle(_ shortcut: GlobalShortcut, defaults: UserDefaults = .standard) -> String? {
         if AppFeature.commandBar.isAvailable,
-           CommandBarRowShortcuts.decode(defaults.string(forKey: DefaultsKey.commandBarRowShortcuts))
-            .values.contains(shortcut) {
+           CommandBarRowShortcuts.reserves(shortcut,
+               in: CommandBarRowShortcuts.decode(defaults.string(forKey: DefaultsKey.commandBarRowShortcuts))) {
             return FeatureStrings.commandBar(L10n.shared.language).pageTitle
         }
         guard AppFeature.windowLayout.isAvailable else { return nil }
@@ -302,7 +308,8 @@ final class ScreenCaptureService: ObservableObject {
         performAfterDelay(delay, tools: tools) { [weak self] in
             self?.beginSelection(tools: tools, selected: selected,
                                  showsCaptureMenu: showsCaptureMenu,
-                                 dedicatedTextCapture: dedicatedTextCapture)
+                                 dedicatedTextCapture: dedicatedTextCapture,
+                                 allowsAudioKeyboardStart: selected != .audioRecording || preferredTool == .audioRecording)
         }
     }
 
@@ -313,6 +320,8 @@ final class ScreenCaptureService: ObservableObject {
             action()
             return
         }
+        guard countdown == nil else { return }
+        countdownGeneration &+= 1
         countdownRemaining = delay
         countdownTools = tools
         tickCountdown(action: action)
@@ -322,27 +331,34 @@ final class ScreenCaptureService: ObservableObject {
         guard countdownRemaining > 0 else {
             countdown = nil
             countdownTools = nil
+            QuickToolHUD.endCountdown(for: .screenshot)
             action()
             return
         }
-        QuickToolHUD.showCountdown(countdownRemaining)
+        let generation = countdownGeneration
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, self.countdownGeneration == generation, self.countdown != nil else { return }
             self.countdownRemaining -= 1
             self.tickCountdown(action: action)
         }
         countdown = work
+        QuickToolHUD.showCountdown(countdownRemaining, for: .screenshot) { [weak self] in
+            guard let self, self.countdownGeneration == generation else { return }
+            _ = self.cancelCountdownIfActive()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
     private func beginSelection(tools: [ScreenCaptureTool], selected: ScreenCaptureTool,
-                               showsCaptureMenu: Bool, dedicatedTextCapture: Bool) {
+                               showsCaptureMenu: Bool, dedicatedTextCapture: Bool,
+                               allowsAudioKeyboardStart: Bool) {
         guard selection == nil, !ScreenshotSelectionController.isSessionOnScreen else { return }
         let options = ScreenCaptureSelectionOptions(availableTools: tools,
                                                     selectedTool: selected,
                                                     showsCaptureMenu: showsCaptureMenu,
                                                     controlsInNotch: NotchSupport.routesCaptureControls() && NotchService.shared.acceptsSystemFeedback,
-                                                    dedicatedTextCapture: dedicatedTextCapture)
+                                                    dedicatedTextCapture: dedicatedTextCapture,
+                                                    allowsAudioKeyboardStart: allowsAudioKeyboardStart)
         options.canSelectTool = { [weak self] tool in
             guard tool.requiresScreenSelection else { return true }
             if !Permissions.shared.screenRecording {
@@ -501,6 +517,7 @@ final class ScreenCaptureService: ObservableObject {
         countdown = nil
         countdownTools = nil
         countdownRemaining = 0
+        QuickToolHUD.endCountdown(for: .screenshot)
         return true
     }
 

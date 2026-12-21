@@ -441,7 +441,9 @@ final class ScreenshotSelectionController {
             case kVK_Escape:
                 self.finish(.cancelled)
             case kVK_Return, kVK_ANSI_KeypadEnter:
-                self.confirmSelectionWithKeyboard()
+                if self.activeTool != .audioRecording || !event.isARepeat {
+                    self.confirmSelectionWithKeyboard()
+                }
             case kVK_Space:
                 if let panel = self.panelUnderMouse(), panel.overlayView.isDragging {
                     // Holding Space moves the in-progress selection.
@@ -623,7 +625,7 @@ final class ScreenshotSelectionController {
 
     private func confirmSelectionWithKeyboard() {
         if activeTool == .audioRecording {
-            guard !finished else { return }
+            guard !finished, screenCaptureOptions?.allowsAudioKeyboardStart == true else { return }
             screenCaptureOptions?.onStartAudio?()
         } else if isPickingColor {
             guard acceptsCaptureInput, !panels.contains(where: { $0.overlayView.isDragging }),
@@ -2061,11 +2063,13 @@ private struct UnifiedCaptureGuideContent: View {
                 }
                 HStack(spacing: 8) {
                     if options.selectedTool.requiresScreenSelection { contextualGuide }
+                    if options.selectedTool == .audioRecording, let start = options.onStartAudio {
+                        RecorderSelectionAudioStart(options: options.recorderAudio, start: start)
+                    }
                     if !options.showsCaptureMenu { escapeHint }
                 }
                 .frame(height: Self.contextHeight)
-                RecorderSelectionAudioControls(options: options.recorderAudio,
-                                               start: options.selectedTool == .audioRecording ? options.onStartAudio : nil)
+                RecorderSelectionAudioControls(options: options.recorderAudio)
                     .opacity(options.selectedTool.capturesAudio ? 1 : 0)
                     .allowsHitTesting(options.selectedTool.capturesAudio)
                     .accessibilityHidden(!options.selectedTool.capturesAudio)
@@ -2252,9 +2256,24 @@ private struct CaptureKeyHint: View {
     }
 }
 
+private struct RecorderSelectionAudioStart: View {
+    @ObservedObject var options: RecorderSelectionAudioOptions
+    let start: () -> Void
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        Button(action: start) {
+            Label(FeatureStrings.recorder(l10n.language).audioRecordButton, systemImage: "waveform")
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.small)
+        .disabled(!options.hasSource)
+        .accessibilityIdentifier("capture.startAudio")
+    }
+}
+
 private struct RecorderSelectionAudioControls: View {
     @ObservedObject var options: RecorderSelectionAudioOptions
-    let start: (() -> Void)?
     @ObservedObject private var l10n = L10n.shared
 
     private var strings: RecorderFeatureStrings { FeatureStrings.recorder(l10n.language) }
@@ -2266,13 +2285,6 @@ private struct RecorderSelectionAudioControls: View {
             }
             Toggle(isOn: $options.microphone) {
                 Label(strings.microphoneTrackLabel, systemImage: "mic.fill")
-            }
-            if let start {
-                Button(action: start) {
-                    Label(strings.audioRecordButton, systemImage: "waveform")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!options.hasSource)
             }
         }
         .toggleStyle(.button)

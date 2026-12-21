@@ -41,6 +41,7 @@ enum NotchCaptureKeyboardContract {
         var modifierFlags: ModifierFlags = []
         var type: EventType = .keyDown
         var charactersIgnoringModifiers: String?
+        var isARepeat = false
         static var handler: ((Self) -> Self?)?
         static func addLocalMonitorForEvents(matching: EventTypeMask, handler: @escaping (Self) -> Self?) -> Any? {
             self.handler = handler
@@ -221,6 +222,18 @@ enum NotchCaptureKeyboardTests {
                          && selection.actions == ["fullDisplay"],
                    "Return and keypad Enter keep full-display capture in the floating chooser")
         }
+        selection.activeTool = .audioRecording
+        selection.screenCaptureOptions?.allowsAudioKeyboardStart = false
+        var audioStarts = 0
+        selection.screenCaptureOptions?.onStartAudio = { audioStarts += 1 }
+        _ = Event.handler?(Event(window: overlay, keyCode: UInt16(kVK_Return)))
+        suite.expect(audioStarts == 0, "a fallback audio tile does not arm Return")
+        selection.screenCaptureOptions?.allowsAudioKeyboardStart = true
+        _ = Event.handler?(Event(window: overlay, keyCode: UInt16(kVK_Return), isARepeat: true))
+        suite.expect(audioStarts == 0, "a repeated Return cannot start audio")
+        _ = Event.handler?(Event(window: overlay, keyCode: UInt16(kVK_Return)))
+        suite.expect(audioStarts == 1, "a fresh Return starts explicitly selected audio")
+        selection.activeTool = nil
         selection.isPickingColor = true
         selection.draggingPanel = overlay
         selection.panels = [overlay]

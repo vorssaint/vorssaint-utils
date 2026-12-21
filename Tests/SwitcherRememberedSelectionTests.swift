@@ -50,13 +50,22 @@ enum SwitcherRememberedSelectionTests {
         }
         static let desktop = Desktop()
 
+        typealias Clock = SwitcherHoverSelectionTests.Queue
+        struct ProcessInfo {
+            static let processInfo = ProcessInfo()
+            let processIdentifier = Foundation.ProcessInfo.processInfo.processIdentifier
+            var systemUptime: TimeInterval { Clock.time }
+        }
+
         struct DispatchQueue {
+            static var useClock = false
             struct Main {
                 let deliveries = DeferredQueue()
                 let debounce = DeferredQueue()
                 func async(execute work: @escaping () -> Void) { deliveries.async(execute: work) }
-                func asyncAfter(deadline: DispatchTime, execute work: DispatchWorkItem) {
-                    debounce.async { work.perform() }
+                func asyncAfter(deadline: SwitcherHoverSelectionTests.Instant, execute work: DispatchWorkItem) {
+                    if DispatchQueue.useClock { Clock.main.asyncAfter(deadline: deadline, execute: work) }
+                    else { debounce.async { work.perform() } }
                 }
             }
             static let main = Main()
@@ -86,8 +95,10 @@ enum SwitcherRememberedSelectionTests {
             }
         }
         final class SwitcherWindowTitles {
-            var onChange: ((pid_t) -> Void)?
-            func update(_ elements: [CGWindowID: AXUIElement]) {}
+            static weak var current: SwitcherWindowTitles?
+            var onChange: ((pid_t, CGWindowID?) -> Void)?
+            func update(_ elements: [CGWindowID: AXUIElement]) { Self.current = self }
+            func notify(_ item: SwitcherItem) { onChange?(item.windowOwnerPID, item.windowID) }
             func refreshUnobserved(in items: [SwitcherItem], accessibilityGranted: Bool) {}
             func stop() {}
         }
@@ -108,6 +119,16 @@ enum SwitcherRememberedSelectionTests {
             }
             static var physicalOrder: [CGWindowID]?
             var windows: [CGWindowID] { Tracker.shared.history }
+            struct FrontToBack {
+                let windows: [CGWindowID]
+                let apps: [pid_t]
+            }
+            static func frontToBack() -> FrontToBack {
+                let items = WindowEnumerator.items
+                var seenApps = Set<pid_t>()
+                let apps = items.compactMap { seenApps.insert($0.pid).inserted ? $0.pid : nil }
+                return FrontToBack(windows: physicalOrder ?? items.compactMap(\.windowID), apps: apps)
+            }
             func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
             }
@@ -122,9 +143,10 @@ enum SwitcherRememberedSelectionTests {
                 Self.history.confirmSwitchSource(window, replacing: previous, for: request)
                 Tracker.shared.history = Self.history.windowHistory
             }
-            func recordObservedFocus(windowID: CGWindowID, pid: pid_t) {
+            func recordObservedFocus(windowID: CGWindowID, pid: pid_t, observedByAccessibility: Bool = true) {
                 Self.history.windowHistory = windows
-                Self.history.recordObservedFocus(windowID: windowID, pid: pid)
+                Self.history.recordObservedFocus(windowID: windowID, pid: pid,
+                                                 observedByAccessibility: observedByAccessibility)
                 Tracker.shared.history = Self.history.windowHistory
             }
             func recordDestroyedWindow(_ windowID: CGWindowID) {
@@ -238,6 +260,7 @@ enum SwitcherRememberedSelectionTests {
 
     static func run(_ suite: TestSuite) {
         ownWindowScreenChanges(suite)
+        backgroundTitles(suite)
         openingDuringDiscovery(suite)
         frontmostHelperRules(suite)
         let lifetime = SwitcherNotificationLifetime()
@@ -347,6 +370,150 @@ enum SwitcherRememberedSelectionTests {
         let capped = select()
         suite.expect(capped.items.count == 48 && capped.items.contains { $0.pid == 300 },
                      "the visible cap reserves an entry for another app on a crowded desktop")
+    }
+
+    private static func backgroundTitles(_ suite: TestSuite) {
+        typealias Opening = SessionOpening
+        typealias Windows = Opening.WindowEnumerator
+        typealias Work = Opening.DispatchQueue
+        typealias Clock = Opening.Clock
+        let inventory = Opening.SwitcherWindowInventory()
+        let previousTime = Clock.time, previousJobs = Clock.jobs
+        let previousSpaces = Opening.SpaceWindowBridge.visibleSpaces
+        Clock.time = 0
+        Clock.jobs = []
+        Work.useClock = true
+        defer {
+            inventory.stop()
+            Work.useClock = false
+            Clock.time = previousTime
+            Clock.jobs = previousJobs
+            Opening.SpaceWindowBridge.visibleSpaces = previousSpaces
+            Windows.items = []
+            Windows.reads = []
+            Work.scans.reset()
+            Work.main.deliveries.reset()
+        }
+        func advance(to time: TimeInterval) {
+            Clock.advance(to: time)
+            Work.scans.drain()
+            Work.main.deliveries.drain()
+        }
+        var spinner = window(1, pid: 10), document = window(2, pid: 20)
+        var published: [String: String] = [:]
+        inventory.onReady = { items in
+            for item in items { published[item.id] = item.title }
+        }
+        Windows.items = [spinner, document]
+        inventory.start()
+        advance(to: 0)
+        let watcher = Opening.SwitcherWindowTitles.current!
+        Windows.reads = []
+        var prompt = 0
+        for index in 0..<50 {
+            let time = Double(index) / 5
+            advance(to: time)
+            spinner.title = "Progress \(index)"
+            Windows.items[0] = spinner
+            watcher.notify(spinner)
+            if index.isMultiple(of: 5) {
+                document.title = "Document \(index)"
+                Windows.items[1] = document
+                watcher.notify(document)
+            }
+            advance(to: time + 0.16)
+            if index.isMultiple(of: 5), published[document.id] == document.title { prompt += 1 }
+            if index == 0 {
+                suite.expect(published[spinner.id] == spinner.title, "the first title uses the ordinary inventory delay")
+            }
+        }
+        advance(to: 11.8)
+        advance(to: 12)
+        let scans = Windows.reads.filter { $0 == 10 }.count, edits = Windows.reads.filter { $0 == 20 }.count
+        print("Title scans in 10s plus drain: spinner \(scans)/50, editor \(edits)/10, prompt edits \(prompt)/10")
+        suite.expect((2...7).contains(scans) && published[spinner.id] == spinner.title,
+                     "a continuous spinner gets bounded intermediate reads and its final title")
+        suite.expect(prompt == 10 && edits == 10 && Windows.reads.count == scans + edits,
+                     "an unrelated edit each second stays prompt without whole-desktop scans")
+
+        func step(_ seconds: TimeInterval = 0.16) { advance(to: Clock.time + seconds) }
+        var helper = SwitcherItem.window(id: 3, title: "Helper", appName: "Browser", pid: 30,
+                                         windowOwnerPID: 31, isOnScreen: true, frame: .zero)
+        let sibling = SwitcherItem.window(id: 4, title: "Other", appName: "Browser", pid: 30,
+                                          windowOwnerPID: 31, isOnScreen: true, frame: .zero)
+        func restart() {
+            inventory.stop()
+            Windows.items = [helper, sibling]
+            inventory.start()
+            step()
+            Windows.reads = []
+        }
+        func beginBurst() {
+            watcher.notify(helper)
+            step()
+            watcher.notify(helper)
+            step()
+            suite.expect(Windows.reads == [30], "a helper's burst queues just its host")
+        }
+        restart()
+        beginBurst()
+        watcher.notify(sibling)
+        step()
+        suite.expect(Windows.reads == [30, 30], "a sibling's first title is independent of the spinning window")
+        watcher.notify(helper)
+        watcher.onChange?(31, nil)
+        step()
+        suite.expect(Windows.reads.count == 3, "subscription recovery bypasses the background delay")
+        watcher.notify(helper)
+        Opening.Events.shared.deliver?(.changed(3))
+        step()
+        suite.expect(Windows.reads.count == 4, "a window change still reads at the ordinary cadence")
+        watcher.notify(helper)
+        Opening.Events.shared.deliver?(.membershipChanged)
+        step()
+        suite.expect(Windows.reads.count == 5 && Windows.reads[4] == nil, "membership still requests a full scan")
+        watcher.notify(helper)
+        Opening.SpaceWindowBridge.visibleSpaces = [99]
+        Opening.Events.shared.deliver?(.spacesChanged)
+        suite.expect(!inventory.isReady && Work.scans.pending.count == 1, "a Space switch starts its scan immediately")
+        step(3)
+        step()
+        suite.expect(Windows.reads.count == 6 && inventory.isReady, "a covering scan consumes deferred titles once")
+
+        restart()
+        watcher.notify(helper)
+        Clock.advance(to: Clock.time + 0.16)
+        Work.scans.drain()
+        helper.title = "During scan"
+        Windows.items[0] = helper
+        watcher.notify(helper)
+        Work.main.deliveries.drain()
+        suite.expect(published[helper.id] != helper.title && Windows.reads == [30], "the worker already sampled the old title")
+        step(2.2)
+        suite.expect(Windows.reads == [30, 30] && published[helper.id] == helper.title,
+                     "a rename during the same app's scan gets a trailing read")
+
+        restart()
+        beginBurst()
+        let retired = watcher.onChange
+        restart()
+        retired?(31, 3)
+        step(3)
+        suite.expect(Windows.reads.isEmpty, "stop discards the timer and the old generation's callback")
+        beginBurst()
+        Windows.items = []
+        inventory.remove(pid: 31)
+        step()
+        watcher.notify(helper)
+        step(3)
+        suite.expect(Windows.reads == [30, 30], "termination refreshes the host once and retires the helper's work")
+        restart()
+        beginBurst()
+        Windows.items = [sibling]
+        Opening.Events.shared.deliver?(.destroyed(3))
+        step()
+        step(3)
+        suite.expect(Windows.reads == [30, 30], "destroying a window cancels only its deferred change")
     }
 
     private static func openingDuringDiscovery(_ suite: TestSuite) {

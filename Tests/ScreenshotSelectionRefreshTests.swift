@@ -164,6 +164,7 @@ enum ScreenshotSelectionRefreshContract {
             var availableTools = ScreenCaptureTool.allCases
             var onSelect: ((ScreenCaptureTool) -> Void)?
             var onStartAudio: (() -> Void)?
+            var allowsAudioKeyboardStart = true
             func select(_ tool: ScreenCaptureTool) { onSelect?(tool) }
         }
         let supportsScrollingCapture = true
@@ -341,6 +342,10 @@ enum ScreenshotSelectionRefreshContract {
         let audio = Chooser(.audioRecording)
         var audioStarts = 0
         audio.screenCaptureOptions?.onStartAudio = { audioStarts += 1 }
+        audio.screenCaptureOptions?.allowsAudioKeyboardStart = false
+        audio.confirmSelectionWithKeyboard()
+        expect(audioStarts == 0, "Return after permission fallback does not start audio")
+        audio.screenCaptureOptions?.allowsAudioKeyboardStart = true
         audio.confirmSelectionWithKeyboard()
         expect(audioStarts == 1 && audio.outcome == nil && !audio.acceptsCaptureInput,
                "Return starts audio without selecting a display and region input is disabled")

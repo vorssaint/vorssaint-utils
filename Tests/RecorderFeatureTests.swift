@@ -22,12 +22,18 @@ enum RecorderFeatureTests {
             static let shared = ScreenRecorderService()
             var isRecording = false
             var activeAudioTakeID: UUID?
+            var activeVideoTakeID: UUID?
+            var pendingVideoStart: Int?
+            var videoStopRequests: [UUID] = []
             var audioStopRequests: [UUID] = []
             var hasActiveCapture = false
             var videoCalls = 0
             var audioStarts = 0
             var audioStops = 0
-            func toggle() { videoCalls += 1 }
+            func runVideoCommand(takeID: UUID?, pendingStart: Int?) {
+                if let takeID { videoStopRequests.append(takeID) }
+                else if !hasActiveCapture { videoCalls += 1 }
+            }
             func stopAudioRecording(takeID: UUID) {
                 audioStopRequests.append(takeID)
                 if activeAudioTakeID == takeID { audioStops += 1 }
@@ -141,7 +147,20 @@ enum RecorderFeatureTests {
             }
             let originalTake = UUID()
             recorder.activeAudioTakeID = originalTake
-            let stop = entries(language: .enUS).last
+            recorder.isRecording = true
+            let recordingEntries = entries(language: .enUS)
+            let stop = recordingEntries.last
+            let videoDuringAudio = recordingEntries.first { $0.id == "action.screenRecorder" }
+            if case .warning(let warning) = videoDuringAudio?.trouble {
+                suite.expect(videoDuringAudio?.title == FeatureStrings.recorder(.enUS).pageTitle
+                             && warning == FeatureStrings.recorder(.enUS).recorderBusy,
+                             "the video entry does not offer a second Stop during microphone-only recording")
+            } else {
+                suite.expect(false, "the video entry warns that audio is using the recorder")
+            }
+            videoDuringAudio?.run(nil)
+            suite.expect(recorder.videoCalls == 1 && recorder.videoStopRequests.isEmpty,
+                         "the busy video entry leaves the audio take active")
             suite.expect(audioTrouble() == nil && stop?.isActive == true
                          && stop?.title == FeatureStrings.recorder(.enUS).stopButton
                          && idleAudio?.subtitle == "Screen Recorder"
@@ -159,6 +178,15 @@ enum RecorderFeatureTests {
             entries(language: .enUS).last?.run(nil)
             suite.expect(recorder.audioStopRequests.last == replacementTake && recorder.audioStops == 1,
                          "the current stop row carries the replacement take ID")
+            recorder.activeAudioTakeID = nil
+            let videoTake = UUID()
+            recorder.activeVideoTakeID = videoTake
+            let videoStop = entries(language: .enUS).first { $0.id == "action.screenRecorder" }
+            suite.expect(videoStop?.title == FeatureStrings.recorder(.enUS).stopButton && videoStop?.trouble == nil,
+                         "the video entry stops an active video independently of permission reporting")
+            recorder.activeVideoTakeID = UUID()
+            videoStop?.run(nil)
+            suite.expect(recorder.videoStopRequests == [videoTake], "a stale video Stop retains its original take ID")
             installed = false
             suite.expect(entries(language: .enUS).isEmpty,
                          "both recorder actions follow feature availability")
@@ -168,6 +196,10 @@ enum RecorderFeatureTests {
 
     static func run(_ suite: TestSuite) {
         AudioCatalog.check(suite)
+        suite.expect(!RecorderSupport.shouldDiscardCancelledAudioStartup(cancelled: true, written: true, noMedia: true)
+                     && !RecorderSupport.shouldDiscardCancelledAudioStartup(cancelled: true, written: false, noMedia: false)
+                     && RecorderSupport.shouldDiscardCancelledAudioStartup(cancelled: true, written: false, noMedia: true),
+                     "Stop during startup discards only an empty take and keeps finalized or potentially recoverable media")
         RecorderSystemAudioTapLifecycleTests.run(suite)
         RecorderSystemAudioTrustTests.run(suite)
         suite.expect(RecorderSupport.audioShortcutAction(isActive: false, isRecordingAudio: false,
@@ -558,7 +590,7 @@ enum RecorderFeatureTests {
                                                  withIntermediateDirectories: true)
         let importedTake = RecorderTakeStore.Take(id: importedID, folder: importedFolder)
         suite.expect(RecorderTakeStore.shared.importVideo(at: importSource, into: importedTake),
-               "an ordinary video is staged as an editor take")
+               "an ordinary video is staged as an editor take (\(RecorderDiskSpaceTests.readings(at: importedFolder)))")
         suite.expect((try? Data(contentsOf: importedTake.videoURL)) == masterBytes,
                "the staged editor take keeps every source byte")
         let changedSourceBytes = Data("changed outside the editor".utf8)
@@ -1321,7 +1353,7 @@ enum RecorderFeatureTests {
         let storedPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         let secondPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         suite.expect(storedPicture != nil && secondPicture != nil && storedPicture != secondPicture,
-               "images with the same filename get independent copies inside the recording")
+               "images with the same filename get independent copies inside the recording (\(RecorderDiskSpaceTests.readings(at: pictureTake.folder)))")
         if let storedPicture {
             suite.expect(MediaSupport.imageThumbnail(at: storedPicture, maxPixel: 2) != nil,
                    "the picked filename is decoded without trimming away meaningful whitespace")
@@ -1601,7 +1633,7 @@ enum RecorderFeatureTests {
         // number and is how the app already words several other counts. The
         // ones left out need no agreement: Turkish keeps the noun singular
         // after a number, and Chinese, Japanese and Korean do not inflect.
-        let agreeingLanguages: [AppLanguage] = [.enUS, .ptBR, .ru, .uk, .es, .de, .fr, .it]
+        let agreeingLanguages: [AppLanguage] = [.enUS, .nl, .ptBR, .ru, .uk, .es, .de, .fr, .it]
         for language in agreeingLanguages {
             let selection = FeatureStrings.commandBar(language).selectionCountFormat
             suite.expect(!selection.hasPrefix("%d"),
