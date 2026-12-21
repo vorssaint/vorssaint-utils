@@ -62,6 +62,8 @@ struct NotchAgentTile: Identifiable, Equatable {
     var namesDefaultAccount = false
     /// When nothing is running, the Now card lists each visible provider.
     var idleProviderCount = 0
+    static let openRouterBudget = NotchAgentTile(card: .limits, provider: nil, accountID: "openrouter-budget")
+    var isOpenRouterBudget: Bool { self == Self.openRouterBudget }
     var id: String { card.rawValue + (provider.map { "." + $0.rawValue } ?? "") + (accountID.map { "." + $0 } ?? "") }
 }
 
@@ -314,18 +316,21 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
-                      snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
+                      snapshot: AgentUsageSnapshot = AgentUsageSnapshot(), hasOpenRouterBudget: Bool = false) -> [NotchAgentTile] {
+        if hasOpenRouterBudget && providers.isEmpty { return cards.contains(.limits) ? [.openRouterBudget] : [] }
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
-        let shown = activityOnly ? cards.filter { $0 == .live } : cards
+        let shown = activityOnly ? cards.filter { $0 == .live || (hasOpenRouterBudget && $0 == .limits) } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
-                if provider == .claude, let claudeAccount {
-                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+            case .limits:
+                let accounts = providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
+                    if provider == .claude, let claudeAccount {
+                        return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+                    }
+                    guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
+                    return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
                 }
-                guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
-                return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
-            }
+                return accounts + (hasOpenRouterBudget ? [.openRouterBudget] : [])
             // Banked resets belong to a Codex account: the default one, which
             // the card names once others have cards.
             case .resets: return providers.contains(.codex)
