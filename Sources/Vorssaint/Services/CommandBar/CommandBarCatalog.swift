@@ -1543,7 +1543,7 @@ enum CommandBarCatalog {
     static func runScriptDirectly(_ link: CommandBarLink) {
         let path = (link.destination as NSString).expandingTildeInPath
         DispatchQueue.global(qos: .userInitiated).async {
-            let (status, _) = Shell.run(path, [], maxOutputBytes: 64 * 1024)
+            let (status, _) = Shell.run(path, [], timeout: link.timeout, maxOutputBytes: 64 * 1024)
             if status != 0 { DispatchQueue.main.async { NSSound.beep() } }
         }
     }

@@ -737,6 +737,19 @@ private struct CommandBarLinkEditor: View {
                         .font(.caption)
                     Toggle(text.scriptRunsDirectly, isOn: $draft.runsDirectly)
                         .font(.caption)
+                    // One limit for both the bar and the global shortcut.
+                    HStack(spacing: 6) {
+                        Text(text.scriptTimeout)
+                            .font(.caption)
+                        TextField("", value: timeoutBinding, formatter: Self.timeoutFormatter)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 56)
+                        Stepper("", value: timeoutBinding, in: CommandBarLink.timeoutSecondsRange)
+                            .labelsHidden()
+                        Text(verbatim: "s")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -756,6 +769,24 @@ private struct CommandBarLinkEditor: View {
         .padding(20)
         .frame(width: 440)
     }
+
+    private var timeoutBinding: Binding<Int> {
+        Binding(
+            get: { CommandBarLink.clampedTimeout(draft.timeoutSeconds) },
+            set: { draft.timeoutSeconds = CommandBarLink.clampedTimeout($0) }
+        )
+    }
+
+    /// Bounded here as well as in the binding: the field rejects an
+    /// out-of-range number as it is typed rather than snapping it afterwards.
+    private static let timeoutFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .none
+        formatter.minimum = NSNumber(value: CommandBarLink.timeoutSecondsRange.lowerBound)
+        formatter.maximum = NSNumber(value: CommandBarLink.timeoutSecondsRange.upperBound)
+        formatter.usesGroupingSeparator = false
+        return formatter
+    }()
 
     private func meaning(of placeholder: CommandBarLinkPlaceholder) -> String {
         switch placeholder {
