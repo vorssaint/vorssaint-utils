@@ -212,37 +212,40 @@ enum ShelfTileDropPlacement: Equatable {
     case after
 }
 
-/// Pure placement and ordering for an internal tile drag. The caller has
-/// already checked that the dragged and target tiles are top-level items.
 enum ShelfReorderSupport {
-    static let edgeFraction: CGFloat = 0.25
-
-    static func dropPlacement(localX: CGFloat, width: CGFloat) -> ShelfTileDropPlacement {
-        guard width > 0 else { return .merge }
-        if localX < width * edgeFraction { return .before }
-        if localX > width * (1 - edgeFraction) { return .after }
-        return .merge
+    /// Cross the leading fifth of the new slot before moving its neighbors.
+    /// Once the slot is open, the tile keeps it until the pointer leaves.
+    static func reachedTarget(_ point: CGPoint, from source: CGRect, to target: CGRect) -> Bool {
+        let dx = target.width * 0.2, dy = target.height * 0.2
+        if source.maxX <= target.minX && point.x < target.minX + dx { return false }
+        if source.minX >= target.maxX && point.x > target.maxX - dx { return false }
+        if source.maxY <= target.minY && point.y < target.minY + dy { return false }
+        if source.minY >= target.maxY && point.y > target.maxY - dy { return false }
+        return true
     }
 
-    /// Moves every dragged value as one block while keeping the block's
-    /// existing relative order. A center drop is a merge, never a reorder.
-    static func reordered<Value>(_ values: [Value], movingIDs: Set<UUID>,
-                                 relativeTo targetID: UUID,
-                                 placement: ShelfTileDropPlacement,
-                                 id: (Value) -> UUID) -> [Value]? {
-        let ids = values.map(id)
-        guard placement != .merge, !movingIDs.isEmpty, !movingIDs.contains(targetID),
-              ids.contains(targetID), movingIDs.isSubset(of: Set(ids)) else { return nil }
-        let moving = values.filter { movingIDs.contains(id($0)) }
-        var result = values.filter { !movingIDs.contains(id($0)) }
-        guard let targetIndex = result.firstIndex(where: { id($0) == targetID }) else { return nil }
-        result.insert(contentsOf: moving, at: targetIndex + (placement == .after ? 1 : 0))
-        return result
+    // The strip fills down each column. Aim at a tile, not at one of its
+    // two edges: crossing a column break must move past the adjacent item.
+    static func placement(in ids: [UUID], moving: Set<UUID>, target: UUID) -> ShelfTileDropPlacement? {
+        guard !moving.isEmpty, !moving.contains(target), moving.isSubset(of: Set(ids)),
+              let source = ids.firstIndex(where: moving.contains),
+              let destination = ids.firstIndex(of: target) else { return nil }
+        return source < destination ? .after : .before
     }
 }
 
 enum ShelfInteractionSupport {
     static let fileClickModifiers: NSEvent.ModifierFlags = [.shift, .control, .command, .option, .function]
+
+    /// Use the system's document and media families without probing a
+    /// file provider on the main thread. Archives and apps still open normally.
+    static func canPreviewFile(_ url: URL) -> Bool {
+        guard !url.hasDirectoryPath, let type = UTType(filenameExtension: url.pathExtension.lowercased()) else {
+            return false
+        }
+        return type.conforms(to: .image) || type.conforms(to: .text) || type.conforms(to: .compositeContent)
+            || type.conforms(to: .audio) || type.conforms(to: .movie)
+    }
 
     /// Only a plain second click opens a file. Later clicks leave the
     /// selection intact. Piles, notes and links keep their own gestures.

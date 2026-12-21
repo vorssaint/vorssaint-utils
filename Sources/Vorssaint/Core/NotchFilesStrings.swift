@@ -19,11 +19,11 @@ struct NotchFilesStrings {
     let clearFolder: String
     let optimizeMedia: String
     let optimizeDropHint: String
-    let resumeMedia: String
+    let ungroup: String
+    let dragToReorder: String
+    let previewFiles: String
     let moreActions: String
-    let selectAll: String
-    let deselectAll: String
-    let previewImagesInPlace: String
+    let resumeMedia: String
 }
 
 extension FeatureStrings {
@@ -45,11 +45,11 @@ extension FeatureStrings {
             clearFolder: "Forget Folder",
             optimizeMedia: "Optimize media",
             optimizeDropHint: "Drag images or one video onto the island, then drop on Optimize media to choose how to save a copy.",
-            resumeMedia: "Return to media",
+            ungroup: "Ungroup",
+            dragToReorder: "Drag to reorder",
+            previewFiles: "Preview files on double-click",
             moreActions: "More actions",
-            selectAll: "Select all",
-            deselectAll: "Deselect all",
-            previewImagesInPlace: "Preview images in place")
+            resumeMedia: "Return to media")
         case .nl: return NotchFilesStrings(
             archive: "Maak ZIP",
             archiveHint: "Elk geselecteerd onderdeel wordt als apart ZIP-bestand bewaard. Originelen blijven ongewijzigd.",
@@ -66,11 +66,11 @@ extension FeatureStrings {
             clearFolder: "Vergeet map",
             optimizeMedia: "Optimaliseer media",
             optimizeDropHint: "Sleep afbeeldingen of één video naar het eiland en zet ze op ‘Optimaliseer media’ om te kiezen hoe je een kopie bewaart.",
-            resumeMedia: "Terug naar media",
+            ungroup: "Groepering opheffen",
+            dragToReorder: "Sleep om te herschikken",
+            previewFiles: "Bestanden voorvertonen bij dubbelklikken",
             moreActions: "Meer acties",
-            selectAll: "Alles selecteren",
-            deselectAll: "Selectie wissen",
-            previewImagesInPlace: "Afbeeldingen hier bekijken")
+            resumeMedia: "Terug naar media")
         case .ptBR: return NotchFilesStrings(
             archive: "Criar ZIP",
             archiveHint: "Cada item selecionado vira um ZIP separado. Os originais são preservados.",
@@ -87,11 +87,11 @@ extension FeatureStrings {
             clearFolder: "Esquecer pasta",
             optimizeMedia: "Otimizar mídia",
             optimizeDropHint: "Arraste imagens ou um vídeo até a ilha e solte em Otimizar mídia para escolher como salvar uma cópia.",
-            resumeMedia: "Voltar à mídia",
+            ungroup: "Desagrupar",
+            dragToReorder: "Arraste para reordenar",
+            previewFiles: "Pré-visualizar arquivos com clique duplo",
             moreActions: "Mais ações",
-            selectAll: "Selecionar tudo",
-            deselectAll: "Limpar seleção",
-            previewImagesInPlace: "Pré-visualizar imagens aqui")
+            resumeMedia: "Voltar à mídia")
         case .es: return NotchFilesStrings(
             archive: "Crear ZIP",
             archiveHint: "Cada elemento seleccionado se guarda en un ZIP separado. Se conservan los originales.",
@@ -108,11 +108,11 @@ extension FeatureStrings {
             clearFolder: "Olvidar carpeta",
             optimizeMedia: "Optimizar contenido",
             optimizeDropHint: "Arrastra imágenes o un vídeo a la isla y suéltalos en Optimizar contenido para elegir cómo guardar una copia.",
-            resumeMedia: "Volver al contenido multimedia",
+            ungroup: "Desagrupar",
+            dragToReorder: "Arrastrar para reordenar",
+            previewFiles: "Previsualizar archivos con doble clic",
             moreActions: "Más acciones",
-            selectAll: "Seleccionar todo",
-            deselectAll: "Deseleccionar todo",
-            previewImagesInPlace: "Previsualizar imágenes aquí")
+            resumeMedia: "Volver al contenido multimedia")
         case .ca: return NotchFilesStrings(
             archive: "Crea un ZIP",
             archiveHint: "Cada ítem seleccionat es desa en un ZIP separat. Els originals no canvien.",
@@ -129,11 +129,11 @@ extension FeatureStrings {
             clearFolder: "Oblida la carpeta",
             optimizeMedia: "Optimitza el contingut multimèdia",
             optimizeDropHint: "Arrossega imatges o un vídeo a la Dynamic Island i deixa’ls anar a “Optimitza el contingut multimèdia” per triar com desar-ne una còpia.",
-            resumeMedia: "Torna al contingut multimèdia",
+            ungroup: "Desagrupa",
+            dragToReorder: "Arrossega per reordenar",
+            previewFiles: "Previsualitza fitxers amb doble clic",
             moreActions: "Més accions",
-            selectAll: "Selecciona-ho tot",
-            deselectAll: "Desfés la selecció",
-            previewImagesInPlace: "Previsualitza les imatges aquí")
+            resumeMedia: "Torna al contingut multimèdia")
         case .sk: return NotchFilesStrings(
             archive: "Vytvoriť ZIP",
             archiveHint: "Každá vybratá položka sa uloží ako samostatný ZIP. Originály zostanú nezmenené.",
@@ -150,11 +150,11 @@ extension FeatureStrings {
             clearFolder: "Zabudnúť priečinok",
             optimizeMedia: "Optimalizovať médiá",
             optimizeDropHint: "Presuňte obrázky alebo jedno video na Dynamic Island a pustite ich na Optimalizovať médiá, aby ste vybrali spôsob uloženia kópie.",
-            resumeMedia: "Späť na médiá",
+            ungroup: "Zrušiť zoskupenie",
+            dragToReorder: "Potiahnutím zmeniť poradie",
+            previewFiles: "Náhľad súborov dvojitým kliknutím",
             moreActions: "Ďalšie akcie",
-            selectAll: "Vybrať všetko",
-            deselectAll: "Zrušiť výber",
-            previewImagesInPlace: "Zobraziť obrázky tu")
+            resumeMedia: "Späť na médiá")
         case .cs: return NotchFilesStrings(
             archive: "Vytvořit ZIP",
             archiveHint: "Každá vybraná položka se uloží jako samostatný ZIP. Originály zůstanou beze změny.",
@@ -171,11 +171,11 @@ extension FeatureStrings {
             clearFolder: "Zapomenout složku",
             optimizeMedia: "Optimalizovat média",
             optimizeDropHint: "Přetáhněte obrázky nebo jedno video na Dynamic Island a pusťte je na Optimalizovat média, abyste vybrali způsob uložení kopie.",
-            resumeMedia: "Zpět na média",
+            ungroup: "Zrušit seskupení",
+            dragToReorder: "Přetažením změnit pořadí",
+            previewFiles: "Náhled souborů dvojím kliknutím",
             moreActions: "Další akce",
-            selectAll: "Vybrat vše",
-            deselectAll: "Zrušit výběr",
-            previewImagesInPlace: "Zobrazit obrázky zde")
+            resumeMedia: "Zpět na média")
         case .de: return NotchFilesStrings(
             archive: "ZIP erstellen",
             archiveHint: "Jedes ausgewählte Objekt wird als eigene ZIP-Datei gesichert. Die Originale bleiben erhalten.",
@@ -192,11 +192,11 @@ extension FeatureStrings {
             clearFolder: "Ordner vergessen",
             optimizeMedia: "Medien optimieren",
             optimizeDropHint: "Ziehe Bilder oder ein Video auf die Insel und lege sie auf Medien optimieren ab, um eine Kopie nach Wunsch zu sichern.",
-            resumeMedia: "Zurück zu Medien",
+            ungroup: "Gruppierung aufheben",
+            dragToReorder: "Zum Sortieren ziehen",
+            previewFiles: "Dateivorschau per Doppelklick",
             moreActions: "Weitere Aktionen",
-            selectAll: "Alle auswählen",
-            deselectAll: "Auswahl aufheben",
-            previewImagesInPlace: "Bilder hier anzeigen")
+            resumeMedia: "Zurück zu Medien")
         case .fr: return NotchFilesStrings(
             archive: "Créer un ZIP",
             archiveHint: "Chaque élément sélectionné est enregistré dans un ZIP distinct. Les originaux sont conservés.",
@@ -213,11 +213,11 @@ extension FeatureStrings {
             clearFolder: "Oublier le dossier",
             optimizeMedia: "Optimiser les médias",
             optimizeDropHint: "Faites glisser des images ou une vidéo sur l’îlot, puis déposez-les sur Optimiser les médias pour choisir comment enregistrer une copie.",
-            resumeMedia: "Revenir aux médias",
+            ungroup: "Dissocier",
+            dragToReorder: "Faire glisser pour réorganiser",
+            previewFiles: "Aperçu des fichiers par double-clic",
             moreActions: "Autres actions",
-            selectAll: "Tout sélectionner",
-            deselectAll: "Désélectionner",
-            previewImagesInPlace: "Afficher un aperçu des images ici")
+            resumeMedia: "Revenir aux médias")
         case .it: return NotchFilesStrings(
             archive: "Crea ZIP",
             archiveHint: "Ogni elemento selezionato viene salvato in uno ZIP separato. Gli originali restano invariati.",
@@ -234,11 +234,11 @@ extension FeatureStrings {
             clearFolder: "Dimentica cartella",
             optimizeMedia: "Ottimizza contenuti",
             optimizeDropHint: "Trascina immagini o un video sull’isola e rilasciali su Ottimizza contenuti per scegliere come salvare una copia.",
-            resumeMedia: "Torna ai contenuti multimediali",
+            ungroup: "Separa",
+            dragToReorder: "Trascina per riordinare",
+            previewFiles: "Anteprima dei file con doppio clic",
             moreActions: "Altre azioni",
-            selectAll: "Seleziona tutto",
-            deselectAll: "Deseleziona tutto",
-            previewImagesInPlace: "Anteprima immagini qui")
+            resumeMedia: "Torna ai contenuti multimediali")
         case .ru: return NotchFilesStrings(
             archive: "Создать ZIP",
             archiveHint: "Каждый выбранный объект сохраняется в отдельный ZIP. Оригиналы остаются без изменений.",
@@ -255,11 +255,11 @@ extension FeatureStrings {
             clearFolder: "Забыть папку",
             optimizeMedia: "Оптимизировать медиа",
             optimizeDropHint: "Перетащите изображения или одно видео на островок и отпустите над «Оптимизировать медиа», чтобы выбрать параметры сохранения копии.",
-            resumeMedia: "Вернуться к медиа",
+            ungroup: "Разгруппировать",
+            dragToReorder: "Перетаскивание для сортировки",
+            previewFiles: "Просмотр файлов двойным щелчком",
             moreActions: "Другие действия",
-            selectAll: "Выбрать всё",
-            deselectAll: "Снять выделение",
-            previewImagesInPlace: "Просматривать изображения здесь")
+            resumeMedia: "Вернуться к медиа")
         case .tr: return NotchFilesStrings(
             archive: "ZIP oluştur",
             archiveHint: "Seçilen her öğe ayrı bir ZIP olarak kaydedilir. Orijinaller korunur.",
@@ -276,11 +276,11 @@ extension FeatureStrings {
             clearFolder: "Klasörü unut",
             optimizeMedia: "Medyayı iyileştir",
             optimizeDropHint: "Görüntüleri veya tek bir videoyu adaya sürükleyip Medyayı iyileştir alanına bırakın ve kopyayı nasıl kaydedeceğinizi seçin.",
-            resumeMedia: "Medyaya dön",
+            ungroup: "Grubu çöz",
+            dragToReorder: "Sürükleyerek sırala",
+            previewFiles: "Çift tıklayarak dosyaları önizle",
             moreActions: "Diğer işlemler",
-            selectAll: "Tümünü seç",
-            deselectAll: "Seçimi kaldır",
-            previewImagesInPlace: "Görselleri burada önizle")
+            resumeMedia: "Medyaya dön")
         case .ja: return NotchFilesStrings(
             archive: "ZIPを作成",
             archiveHint: "選択した項目ごとにZIPを保存します。元のファイルは保持されます。",
@@ -297,11 +297,11 @@ extension FeatureStrings {
             clearFolder: "フォルダの選択を解除",
             optimizeMedia: "メディアを最適化",
             optimizeDropHint: "画像または1本の動画をアイランドにドラッグし、「メディアを最適化」にドロップして、コピーの保存方法を選びます。",
-            resumeMedia: "メディアに戻る",
+            ungroup: "グループ解除",
+            dragToReorder: "ドラッグで並べ替え",
+            previewFiles: "ダブルクリックでファイルをプレビュー",
             moreActions: "その他の操作",
-            selectAll: "すべて選択",
-            deselectAll: "選択を解除",
-            previewImagesInPlace: "画像をここでプレビュー")
+            resumeMedia: "メディアに戻る")
         case .ko: return NotchFilesStrings(
             archive: "ZIP 만들기",
             archiveHint: "선택한 항목마다 별도의 ZIP으로 저장합니다. 원본은 유지됩니다.",
@@ -318,11 +318,11 @@ extension FeatureStrings {
             clearFolder: "폴더 선택 해제",
             optimizeMedia: "미디어 최적화",
             optimizeDropHint: "이미지 또는 동영상 하나를 아일랜드로 드래그한 뒤 미디어 최적화에 놓으면 사본 저장 방식을 선택할 수 있습니다.",
-            resumeMedia: "미디어로 돌아가기",
+            ungroup: "그룹 해제",
+            dragToReorder: "드래그하여 순서 변경",
+            previewFiles: "이중 클릭으로 파일 미리보기",
             moreActions: "추가 동작",
-            selectAll: "모두 선택",
-            deselectAll: "선택 해제",
-            previewImagesInPlace: "여기에서 이미지 미리보기")
+            resumeMedia: "미디어로 돌아가기")
         case .zhHans: return NotchFilesStrings(
             archive: "创建 ZIP",
             archiveHint: "每个所选项目单独保存为 ZIP。原始文件保持不变。",
@@ -339,11 +339,11 @@ extension FeatureStrings {
             clearFolder: "忘记文件夹",
             optimizeMedia: "优化媒体",
             optimizeDropHint: "将图片或一个视频拖到灵动岛，再放到“优化媒体”上，选择如何保存副本。",
-            resumeMedia: "返回媒体",
+            ungroup: "取消分组",
+            dragToReorder: "拖动排序",
+            previewFiles: "双击预览文件",
             moreActions: "更多操作",
-            selectAll: "全选",
-            deselectAll: "取消选择",
-            previewImagesInPlace: "在此预览图片")
+            resumeMedia: "返回媒体")
         case .zhTW: return NotchFilesStrings(
             archive: "製作 ZIP",
             archiveHint: "每個所選項目會儲存為個別的 ZIP。原始檔案保持不變。",
@@ -360,11 +360,11 @@ extension FeatureStrings {
             clearFolder: "忘記檔案夾",
             optimizeMedia: "最佳化媒體",
             optimizeDropHint: "將圖片或一部影片拖曳到動態島，再放到「最佳化媒體」上，選擇如何儲存副本。",
-            resumeMedia: "返回媒體",
+            ungroup: "取消群組",
+            dragToReorder: "拖移排序",
+            previewFiles: "按兩下預覽檔案",
             moreActions: "更多操作",
-            selectAll: "全選",
-            deselectAll: "取消選取",
-            previewImagesInPlace: "在此預覽圖片")
+            resumeMedia: "返回媒體")
         case .zhHK: return NotchFilesStrings(
             archive: "製作 ZIP",
             archiveHint: "每個所選項目會儲存為個別的 ZIP。原始檔案保持不變。",
@@ -381,11 +381,11 @@ extension FeatureStrings {
             clearFolder: "忘記資料夾",
             optimizeMedia: "最佳化媒體",
             optimizeDropHint: "將圖片或一段影片拖曳到動態島，再放到「最佳化媒體」上，選擇如何儲存副本。",
-            resumeMedia: "返回媒體",
+            ungroup: "取消群組",
+            dragToReorder: "拖放排序",
+            previewFiles: "按兩下預覽檔案",
             moreActions: "更多操作",
-            selectAll: "全選",
-            deselectAll: "取消選取",
-            previewImagesInPlace: "在此預覽圖片")
+            resumeMedia: "返回媒體")
         case .uk: return NotchFilesStrings(
             archive: "Створити ZIP",
             archiveHint: "Кожен вибраний елемент зберігається в окремий ZIP. Оригінали лишаються без змін.",
@@ -402,11 +402,11 @@ extension FeatureStrings {
             clearFolder: "Забути папку",
             optimizeMedia: "Оптимізувати медіа",
             optimizeDropHint: "Перетягніть зображення або одне відео на острівець і відпустіть над «Оптимізувати медіа», щоб вибрати, як зберегти копію.",
-            resumeMedia: "Повернутися до медіа",
+            ungroup: "Розгрупувати",
+            dragToReorder: "Перетягування для зміни порядку",
+            previewFiles: "Перегляд файлів подвійним клацанням",
             moreActions: "Більше дій",
-            selectAll: "Вибрати все",
-            deselectAll: "Зняти виділення",
-            previewImagesInPlace: "Переглядати зображення тут")
+            resumeMedia: "Повернутися до медіа")
         }
     }
 }

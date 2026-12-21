@@ -16,9 +16,12 @@ enum NotchFileToolsTests {
                "installed downloads start enabled in the island")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchDownloadsEnabled),
                "the download preference is portable")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchFilesDragToReorder] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchFilesDragToReorder),
+               "dragging stacks files by default and the alternate drag mode is portable")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchFilesInlineImagePreview] as? Bool == false
                 && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchFilesInlineImagePreview),
-               "inline image preview starts off and participates in settings backup")
+               "image preview starts off and participates in settings backup")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchDownloadsFolderBookmark),
                "folder authority never leaves this Mac in a settings backup")
         defaults.set(true, forKey: DefaultsKey.notchEnabled)

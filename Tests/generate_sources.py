@@ -1886,6 +1886,9 @@ def main():
     write("ShelfDragCompletion.swift", "import AppKit\n\nextension ShelfDragCompletionContract {\n"
           + "final class Service {\nstatic var shared = Service()\n"
           + declaration(shelf, "    struct Item:")
+          + declaration(shelf, "    private func batchItem(").replace("private func", "func", 1)
+          + declaration(shelf, "    private static func batchFace(")
+          + declaration(shelf, "    private func symbol(")
           + "var items: [Item] = []\nvar selection: Set<UUID> = []\n"
           + "var activeInternalDragIDs: [UUID] = []\nvar internalDragHoldsPackageContent = false\n"
           + "static let fileResolutionQueue = DispatchQueue(label: \"shelf-file-resolution-test\")\n"
@@ -1899,7 +1902,15 @@ def main():
           + "weak var internalDragWindow: NSWindow?\nvar internalDragWasMerged = false\n"
           + "var panel: NSWindow?\nvar dockedPanel: NSWindow?\n"
           + "var isPinned = false\nvar isVisible = false\nvar dockedVisible = false\n"
-          + "var removed: [UUID] = []\nvar protectedIDs: Set<UUID> = []\n"
+          + "var removed: [UUID] = []\nvar pinnedIDs: Set<UUID> = []\n"
+          + "private var filesUndo: FilesUndo?\nfunc cancelRemovedPromiseTargets() {}\n"
+          + declaration(shelf, "    private var protectedIDs:").replace("private var", "var", 1)
+          + "".join(declaration(shelf, prefix) for prefix in [
+              "    private struct FilesUndo", "    var canUndoFilesEdit:", "    private func sameFiles(", "    private func withFilesUndo(",
+              "    func undoFilesEdit(", "    var isInternalDragActive:",
+              "    private func items(withIDs", "    private func leafIDs(", "    private func batchIDs(",
+              "    private func cleanSelectionState(", "    private func moving(", "    private func applySplit(",
+              "    func ungroup(", "    var canExtractDrag:"])
           + "var floatingClosures = 0\nvar dockedClosures = 0\n"
           + "func beginInteraction() {}\nfunc endInteraction() {}\n"
           + "var selectionAnchor: UUID?\nvar expandedBatches: Set<UUID> = []\n"
@@ -1928,11 +1939,13 @@ def main():
           + declaration(shelf, "    func internalDragMoved(")
           + declaration(shelf, "    func finishInternalDrag(")
           + declaration(shelf, "    func completeInternalDrag(")
-          + declaration(shelf, "    func canReorderInternalDrag(")
+          + declaration(shelf, "    func tileDropPlacement(")
+          + declaration(shelf, "    private func reorderedItems(")
+          + declaration(shelf, "    func previewSlots(")
           + declaration(shelf, "    func reorderInternalDrag(")
           + "}\nenum ShelfTilesView {\n"
           + "static let tileSize = NSSize(width: 78, height: 88), spacing: CGFloat = 10, inset: CGFloat = 4\n"
-          + "final class FlippedView: NSView { var sideways = false; var imagePreviewCallback: ((UUID, URL, String) -> Void)? }\n"
+          + "final class FlippedView: NSView { var sideways = false; var filePreviewCallback: ((UUID, URL) -> Void)? }\n"
           + declaration(shelf_tiles, "    final class Coordinator")
           + declaration(shelf_tiles, "    private static func revealIfNeeded(")
           + declaration(shelf_tiles, "    static func rebuildTiles(")

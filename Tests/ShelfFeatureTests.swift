@@ -93,30 +93,24 @@ enum ShelfFeatureTests {
         suite.expect(!ShelfSelectionSupport.isClearSelectionShortcut(
             keyCode: 36, hasSelectionModifiers: false),
                "shelf does not clear selection for an unrelated key")
-        let reorderIDs = (0..<4).map { _ in UUID() }
-        let reordered = ShelfReorderSupport.reordered(reorderIDs,
-                                                       movingIDs: [reorderIDs[1], reorderIDs[3]],
-                                                       relativeTo: reorderIDs[0],
-                                                       placement: .after,
-                                                       id: { $0 })
-        suite.expect(ShelfReorderSupport.dropPlacement(localX: 3, width: 80) == .before
-                && ShelfReorderSupport.dropPlacement(localX: 40, width: 80) == .merge
-                && ShelfReorderSupport.dropPlacement(localX: 77, width: 80) == .after,
-               "shelf tile edges reorder while the center remains a merge target")
-        suite.expect(reordered == [reorderIDs[0], reorderIDs[1], reorderIDs[3], reorderIDs[2]],
-               "shelf reorder moves the dragged block together and keeps its relative order")
-        suite.expect(ShelfReorderSupport.reordered(reorderIDs,
-                                                   movingIDs: [reorderIDs[0]],
-                                                   relativeTo: reorderIDs[0],
-                                                   placement: .before,
-                                                   id: { $0 }) == nil
-                && ShelfReorderSupport.reordered(reorderIDs,
-                                                 movingIDs: [reorderIDs[0]],
-                                                 relativeTo: reorderIDs[1],
-                                                 placement: .merge,
-                                                 id: { $0 }) == nil,
-               "shelf reorder rejects a self-drop and never replaces the center merge gesture")
-
+        for ext in ["png", "pdf", "docx", "txt", "m4a", "wav", "mov", "mp4"] {
+            suite.expect(ShelfInteractionSupport.canPreviewFile(URL(fileURLWithPath: "/tmp/example.\(ext)")),
+                         "Quick Look includes \(ext) files")
+        }
+        suite.expect(!ShelfInteractionSupport.canPreviewFile(URL(fileURLWithPath: "/tmp/example.zip")),
+                     "archives keep the existing open action")
+        let upperSlot = CGRect(x: 4, y: 4, width: 78, height: 88)
+        let lowerSlot = upperSlot.offsetBy(dx: 0, dy: 98)
+        suite.expect(!ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 109), from: upperSlot, to: lowerSlot)
+                     && !ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 84), from: lowerSlot, to: upperSlot),
+                     "brushing the adjacent row does not open a gap")
+        suite.expect(ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 134), from: upperSlot, to: lowerSlot)
+                     && ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 36), from: lowerSlot, to: upperSlot),
+                     "the centers of both thumbnails accept vertical reordering")
+        let ids = (0..<4).map { _ in UUID() }
+        suite.expect(ShelfReorderSupport.placement(in: ids, moving: [ids[1]], target: ids[2]) == .after
+                     && ShelfReorderSupport.placement(in: ids, moving: [ids[2]], target: ids[1]) == .before,
+                     "bottom-left and top-right tiles cross a column boundary in both directions")
 
         suite.expect(ShelfInteractionSupport.allowsAutomaticOpen(
             sourceBundleIdentifier: "com.example.Editor",

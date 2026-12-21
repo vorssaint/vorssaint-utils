@@ -59,6 +59,11 @@ final class ShelfService: ObservableObject {
             return .init(id: id, url: url, bookmark: bookmark)
         }
 
+        var supportsQuickLook: Bool {
+            guard let file = fileCandidate else { return false }
+            return isImage || ShelfInteractionSupport.canPreviewFile(file.url)
+        }
+
         /// Unlike `==`, which is id-only for selection and lookup purposes,
         /// this compares what actually determines a tile's appearance.
         /// Needed because replaceItem swaps in a same-id item with a
@@ -122,6 +127,7 @@ final class ShelfService: ObservableObject {
 
     @Published private(set) var items: [Item] = [] {
         didSet {
+            if filesUndo != nil, !sameFiles(as: oldValue) { filesUndo = nil }
             contentRevision &+= 1
             scheduleRefit()
             schedulePersist()
@@ -1136,6 +1142,55 @@ final class ShelfService: ObservableObject {
 
     // MARK: - Items
 
+    // Keep one local undo step. Other content edits invalidate the snapshot,
+    // so undo cannot overwrite a new drop, a merge or a drag out.
+    private struct FilesUndo {
+        let id = UUID()
+        let items: [Item]
+        let pins: Set<UUID>
+        let expanded: Set<UUID>
+        let selected: Set<UUID>
+        let anchor: UUID?
+    }
+
+    @Published private var filesUndo: FilesUndo?
+    var canUndoFilesEdit: Bool {
+        filesUndo != nil && !isInternalDragActive
+    }
+
+    func removeFromFiles(_ ids: [UUID]? = nil) {
+        guard !items.isEmpty, !isInternalDragActive else { return }
+        withFilesUndo {
+            if let ids { removeItems(ids) } else { clear() }
+        }
+    }
+
+    private func sameFiles(as previous: [Item]) -> Bool {
+        items.elementsEqual(previous) { $0.hasSameContent(as: $1, ignoringThumbnails: true) }
+    }
+
+    private func withFilesUndo(_ edit: () -> Void) {
+        let snapshot = FilesUndo(items: items, pins: pinnedIDs, expanded: expandedBatches,
+                                 selected: selection, anchor: selectionAnchor)
+        edit()
+        guard !sameFiles(as: snapshot.items) else { return }
+        filesUndo = snapshot
+        DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self, id = snapshot.id] in
+            if self?.filesUndo?.id == id { self?.filesUndo = nil }
+        }
+    }
+
+    func undoFilesEdit() {
+        guard canUndoFilesEdit, let snapshot = filesUndo else { return }
+        filesUndo = nil
+        items = snapshot.items
+        pinnedIDs = snapshot.pins
+        expandedBatches = snapshot.expanded
+        selection = snapshot.selected
+        selectionAnchor = snapshot.anchor
+        noteInteraction()
+    }
+
     func removeItem(_ id: UUID) {
         var removed: [Item] = []
         removeItems(Set([id]), from: &items, removed: &removed)
@@ -1187,6 +1242,7 @@ final class ShelfService: ObservableObject {
 
     func toggleItemPin(_ id: UUID) {
         guard item(withID: id) != nil else { return }
+        filesUndo = nil
         if pinnedIDs.contains(id) { pinnedIDs.remove(id) } else { pinnedIDs.insert(id) }
         noteInteraction()
     }
@@ -1663,36 +1719,86 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    /// Only a top-level drag can reorder the visible strip. Piles and their
-    /// expanded children keep their existing center-drop merge behavior.
-    func canReorderInternalDrag(relativeTo targetID: UUID,
-                                placement: ShelfTileDropPlacement) -> Bool {
-        let topLevelIDs = Set(items.map(\.id))
-        let draggedIDs = Set(activeInternalDragIDs)
-        return placement != .merge
-            && !draggedIDs.isEmpty
-            && draggedIDs.isSubset(of: topLevelIDs)
-            && topLevelIDs.contains(targetID)
-            && !draggedIDs.contains(targetID)
+    /// Reorder and ungroup both move leaves into a top-level slot. Split at
+    /// the original insertion point before lifting to avoid index adjustments.
+    private func moving(_ ids: Set<UUID>, to offset: Int) -> [Item]? {
+        var lifted: [Item] = []
+        func remainder(_ item: Item) -> Item? {
+            guard case let .batch(children) = item.payload else {
+                guard ids.contains(item.id) else { return item }
+                lifted.append(item)
+                return nil
+            }
+            let count = lifted.count
+            let kept = children.compactMap(remainder)
+            if lifted.count == count { return item }
+            if kept.count <= 1 { return kept.first }
+            return batchItem(id: item.id, children: kept)
+        }
+        let before = items.prefix(offset).compactMap(remainder)
+        let after = items.dropFirst(offset).compactMap(remainder)
+        guard !ids.isEmpty, lifted.count == ids.count else { return nil }
+        return before + lifted + after
     }
 
-    /// Moves the active internal drag as one block to an edge of the target
-    /// tile. Marking the drag as handled keeps completion from treating the
-    /// accepted reorder as a removal or an external move.
-    @discardableResult
-    func reorderInternalDrag(relativeTo targetID: UUID,
-                             placement: ShelfTileDropPlacement) -> Bool {
-        let draggedIDs = Set(activeInternalDragIDs)
-        guard canReorderInternalDrag(relativeTo: targetID, placement: placement),
-              let reordered = ShelfReorderSupport.reordered(items,
-                                                            movingIDs: draggedIDs,
-                                                            relativeTo: targetID,
-                                                            placement: placement,
-                                                            id: \.id)
-        else { return false }
-        items = reordered
-        internalDragWasMerged = true
+    private func applySplit(_ order: [Item]) {
+        let protected = protectedIDs
+        withFilesUndo {
+            items = order
+            cleanSelectionState()
+            // Transfer protection only where a pinned ancestor disappeared.
+            let inherited = protected.subtracting(protectedIDs).intersection(allIDs(in: order))
+            if !inherited.isEmpty { pinnedIDs.formUnion(inherited) }
+        }
+        ShelfTooltipPopover.shared.hide()
         noteInteraction()
+    }
+
+    func ungroup(_ id: UUID) {
+        guard !isInternalDragActive, let pile = item(withID: id), pile.isBatch,
+              let root = items.firstIndex(where: { $0.id == id || allIDs(in: $0.batchItems).contains(id) }),
+              let order = moving(leafIDs(in: pile.batchItems), to: root + 1) else { return }
+        applySplit(order)
+    }
+
+    // Children and top-level tiles cannot be rearranged as a single block.
+    var canExtractDrag: Bool {
+        guard !activeInternalDragIDs.isEmpty, !expandedBatches.isEmpty else { return false }
+        let roots = Set(items.map(\.id))
+        let moving = Set(activeInternalDragIDs)
+        return moving.isDisjoint(with: roots) && moving.isSubset(of: Set(visibleItems.map(\.id)))
+    }
+
+    func tileDropPlacement(for targetID: UUID, dragToReorder: Bool) -> ShelfTileDropPlacement? {
+        guard dragToReorder, !activeInternalDragIDs.isEmpty else { return .merge }
+        guard items.contains(where: { $0.id == targetID }) else { return nil }
+        let candidates = canExtractDrag ? visibleItems : items
+        return ShelfReorderSupport.placement(in: candidates.map(\.id), moving: Set(activeInternalDragIDs), target: targetID)
+    }
+
+    private func reorderedItems(relativeTo targetID: UUID, placement: ShelfTileDropPlacement) -> [Item]? {
+        guard placement != .merge, let index = items.firstIndex(where: { $0.id == targetID }),
+              tileDropPlacement(for: targetID, dragToReorder: true) != nil else { return nil }
+        return moving(Set(activeInternalDragIDs), to: index + (placement == .after ? 1 : 0))
+    }
+
+    /// A nil slot is occupied by the drag image. Preview the same operation
+    /// as release without persisting intermediate orders or rebuilding tiles.
+    func previewSlots(relativeTo targetID: UUID, placement: ShelfTileDropPlacement) -> [UUID?]? {
+        guard let order = reorderedItems(relativeTo: targetID, placement: placement) else { return nil }
+        let moving = Set(activeInternalDragIDs)
+        return visibleItems(in: order).map { moving.contains($0.id) ? nil : $0.id }
+    }
+
+    func reorderInternalDrag(relativeTo targetID: UUID, placement: ShelfTileDropPlacement) -> Bool {
+        guard let reordered = reorderedItems(relativeTo: targetID, placement: placement) else { return false }
+        if canExtractDrag {
+            applySplit(reordered)
+        } else {
+            items = reordered
+            noteInteraction()
+        }
+        internalDragWasMerged = true // Internal drops never trigger drag-out removal.
         return true
     }
 
@@ -2139,6 +2245,15 @@ final class ShelfService: ObservableObject {
     }
 
     private func batchItem(id: UUID = UUID(), children: [Item]) -> Item {
+        // A merge promotes its target to a pile. Keep the pile's identity
+        // for pins and pending drops, but give its original file a distinct
+        // identity. This also repairs piles saved with the same ID twice.
+        var children = children
+        if let first = children.first, first.id == id {
+            children[0] = Item(payload: first.payload, title: first.title, icon: first.icon,
+                               isImage: first.isImage, hasContentThumbnail: first.hasContentThumbnail,
+                               bookmark: first.bookmark)
+        }
         let total = children.reduce(0) { $0 + $1.leafCount }
         let title = children.first.map { "\($0.title) +\(max(0, total - 1))" } ?? ""
         let face = Self.batchFace(of: children)
@@ -2343,10 +2458,14 @@ final class ShelfService: ObservableObject {
     private func retireOwnedPayloads(in removed: [Item]) {
         let urls = removed.flatMap { ownedPayloadURLs(in: $0) }
         guard !urls.isEmpty else { return }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(10 * 60)) {
-            let fm = FileManager.default
-            for url in urls where self.isShelfOwnedFile(url) {
-                try? fm.removeItem(at: url)
+        // An undo may have returned the payload to a live tile.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(10 * 60)) {
+            let referenced = self.items + (self.filesUndo?.items ?? [])
+            let kept = Set(referenced.flatMap { self.ownedPayloadURLs(in: $0) })
+            DispatchQueue.global(qos: .utility).async {
+                for url in urls where !kept.contains(url) && self.isShelfOwnedFile(url) {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
     }

@@ -114,7 +114,6 @@ enum ShelfDragCompletionContract {
         let isPinned: Bool
         let iconView = NSImageView()
         var closeButton: NSButton!
-        let dropIndicator = NSView()
         var pinBadge: NSImageView?
         var expandButton: NSButton?
         var mouseDownPoint: NSPoint = .zero
@@ -235,25 +234,7 @@ enum ShelfDragCompletionTests {
             }
         }
 
-        Context.reset()
-        do {
-            let ids = (0..<4).map { _ in UUID() }
-            let service = Context.Service()
-            service.items = Context.dragItems(ids)
-            service.protectedIDs = [ids[2]]
-            service.beginInternalDrag(items: [service.items[2]],
-                                      from: Context.NotchService.shared.presentationWindow,
-                                      containsPackageContent: false)
-            suite.expect(!service.canReorderInternalDrag(relativeTo: ids[0], placement: .merge),
-                   "the center of a sideways tile remains reserved for merging")
-            suite.expect(service.reorderInternalDrag(relativeTo: ids[0], placement: .before)
-                    && service.items.map(\.id) == [ids[2], ids[0], ids[1], ids[3]],
-                   "a sideways leading-edge drop reorders the top-level shelf items")
-            service.completeInternalDrag(dropAccepted: true)
-            suite.expect(service.removed.isEmpty && service.protectedIDs == [ids[2]]
-                    && service.items.map(\.id) == [ids[2], ids[0], ids[1], ids[3]],
-                   "an accepted reorder completes without removing items or changing pin rules")
-        }
+        reorderAndUngroup(suite)
 
         for docked in [false, true] {
             Context.reset()
@@ -293,7 +274,7 @@ enum ShelfDragCompletionTests {
         Context.reset()
         let pinnedService = Context.Service()
         let pinnedID = UUID(), looseID = UUID()
-        pinnedService.protectedIDs = [pinnedID]
+        pinnedService.pinnedIDs = [pinnedID]
         pinnedService.beginInternalDrag(items: Context.dragItems([pinnedID, looseID]), from: Context.window(), containsPackageContent: false)
         pinnedService.completeInternalDrag(dropAccepted: true)
         suite.expect(pinnedService.removed == [looseID],
@@ -328,6 +309,124 @@ enum ShelfDragCompletionTests {
                      && Context.Service.shared.selection == initialSelection,
                      "a control click consumes its drag and release without toggling selection")
         fileDragProtection(suite)
+    }
+
+    private static func reorderAndUngroup(_ suite: TestSuite) {
+        Context.reset()
+        do {
+            let ids = (0..<4).map { _ in UUID() }
+            let service = Context.Service()
+            service.items = Context.dragItems(ids)
+            service.pinnedIDs = [ids[2]]
+            service.beginInternalDrag(items: [service.items[2]],
+                                      from: Context.NotchService.shared.presentationWindow,
+                                      containsPackageContent: false)
+            suite.expect(service.tileDropPlacement(for: ids[0], dragToReorder: false) == .merge,
+                         "the original stack action remains available across the whole tile")
+            suite.expect(service.tileDropPlacement(for: ids[0], dragToReorder: true) == .before,
+                         "moving backward targets the slot before the hovered tile")
+            suite.expect(service.tileDropPlacement(for: ids[2], dragToReorder: true) == nil,
+                         "a rejected reorder cannot turn into a stack")
+            suite.expect(service.previewSlots(relativeTo: ids[0], placement: .before) == [nil, ids[0], ids[1], ids[3]]
+                         && service.items.map(\.id) == ids && service.removed.isEmpty,
+                         "hover shifts the intervening tiles without changing the shelf")
+            suite.expect(service.reorderInternalDrag(relativeTo: ids[0], placement: .before),
+                         "a leading-edge drop reorders the top-level shelf items")
+            service.completeInternalDrag(dropAccepted: true)
+            suite.expect(service.tileDropPlacement(for: ids[0], dragToReorder: true) == .merge,
+                         "external drops keep the existing merge behavior in either mode")
+            suite.expect(service.removed.isEmpty && service.protectedIDs == [ids[2]]
+                         && service.items.map(\.id) == [ids[2], ids[0], ids[1], ids[3]],
+                         "an accepted reorder completes without removing items or changing pin rules")
+        }
+
+        do {
+            let ids = (0..<5).map { _ in UUID() }
+            let service = Context.Service()
+            service.items = Context.dragItems(ids)
+            service.beginInternalDrag(items: [service.items[3], service.items[1]], from: nil, containsPackageContent: false)
+            suite.expect(service.previewSlots(relativeTo: ids[4], placement: .after) == [ids[0], ids[2], ids[4], nil, nil],
+                         "multi-item hover opens a contiguous gap in the next column")
+            suite.expect(service.previewSlots(relativeTo: ids[0], placement: .merge) == nil,
+                         "merging does not shift tiles")
+            service.completeInternalDrag(dropAccepted: false)
+            suite.expect(service.items.map(\.id) == ids && service.removed.isEmpty,
+                         "cancelling a preview keeps all items in their original slots")
+            service.beginInternalDrag(items: [service.items[3], service.items[1]], from: nil, containsPackageContent: false)
+            suite.expect(service.reorderInternalDrag(relativeTo: ids[4], placement: .after)
+                         && service.items.map(\.id) == [ids[0], ids[2], ids[4], ids[1], ids[3]],
+                         "committing the preview preserves shelf order even when selection order differs")
+            service.completeInternalDrag(dropAccepted: true)
+            service.items = Context.dragItems(ids)
+            service.beginInternalDrag(items: [service.items[1]], from: nil, containsPackageContent: false)
+            suite.expect(!service.reorderInternalDrag(relativeTo: ids[1], placement: .before)
+                         && !service.reorderInternalDrag(relativeTo: ids[2], placement: .merge),
+                         "neither a self-drop nor a merge commits a reorder")
+            suite.expect(service.reorderInternalDrag(relativeTo: ids[2], placement: .after)
+                         && service.items.map(\.id) == [ids[0], ids[2], ids[1], ids[3], ids[4]],
+                         "a diagonal drag crosses the column break")
+            service.completeInternalDrag(dropAccepted: true)
+        }
+
+        do {
+            let service = Context.Service()
+            let leaves = Context.dragItems((0..<5).map { _ in UUID() })
+            let group = service.batchItem(children: Array(leaves[1...3]))
+            service.items = [leaves[0], group, leaves[4]]
+            service.pinnedIDs = [group.id]
+            service.ungroup(group.id)
+            suite.expect(service.items == leaves && service.pinnedIDs == Set(leaves[1...3].map(\.id)),
+                         "ungroup keeps order and transfers a pile's pin to its files")
+            service.undoFilesEdit()
+            suite.expect(service.items == [leaves[0], group, leaves[4]] && service.pinnedIDs == [group.id],
+                         "undo restores a collapsed pile with its original pin")
+            service.toggleBatchExpansion(group.id)
+            service.beginInternalDrag(items: [leaves[0], leaves[2]], from: nil, containsPackageContent: false)
+            suite.expect(service.tileDropPlacement(for: leaves[4].id, dragToReorder: true) == nil
+                         && !service.reorderInternalDrag(relativeTo: leaves[4].id, placement: .after),
+                         "a mixed-level selection cannot implicitly split a group")
+            service.completeInternalDrag(dropAccepted: false)
+            service.beginInternalDrag(items: [leaves[2]], from: nil, containsPackageContent: false)
+            suite.expect(service.canExtractDrag && service.tileDropPlacement(for: leaves[4].id, dragToReorder: true) == .after
+                         && service.tileDropPlacement(for: leaves[4].id, dragToReorder: false) == .merge,
+                         "only reorder mode extracts a child")
+            suite.expect(service.previewSlots(relativeTo: leaves[4].id, placement: .after)
+                         == [leaves[0].id, group.id, leaves[1].id, leaves[3].id, leaves[4].id, nil]
+                         && service.items[1].batchItems.count == 3, "hovering does not change the pile")
+            suite.expect(service.reorderInternalDrag(relativeTo: leaves[4].id, placement: .after),
+                         "a visible child can leave its pile")
+            service.completeInternalDrag(dropAccepted: true)
+            suite.expect(service.removed.isEmpty && service.items[1].batchItems == [leaves[1], leaves[3]]
+                         && service.items.last == leaves[2] && service.pinnedIDs == [group.id, leaves[2].id],
+                         "extraction preserves the remaining pile and bypasses external drop removal")
+            service.undoFilesEdit()
+            suite.expect(service.items[1].batchItems == group.batchItems && service.expandedBatches == [group.id],
+                         "undo restores the original expanded pile")
+            service.beginInternalDrag(items: [leaves[3], leaves[2]], from: nil, containsPackageContent: false)
+            suite.expect(service.reorderInternalDrag(relativeTo: leaves[0].id, placement: .before),
+                         "several files can leave a pile together")
+            service.completeInternalDrag(dropAccepted: true)
+            suite.expect(service.items == [leaves[2], leaves[3], leaves[0], leaves[1], leaves[4]]
+                         && service.expandedBatches.isEmpty && service.pinnedIDs == Set(leaves[1...3].map(\.id)),
+                         "the last remaining item replaces the pile without losing its pin")
+        }
+
+        do {
+            let service = Context.Service()
+            let leaves = Context.dragItems((0..<3).map { _ in UUID() })
+            let inner = service.batchItem(children: Array(leaves.prefix(2)))
+            let outer = service.batchItem(children: [inner, leaves[2]])
+            service.items = [outer]
+            service.pinnedIDs = [inner.id]
+            service.expandedBatches = [outer.id, inner.id]
+            service.beginInternalDrag(items: [leaves[0]], from: nil, containsPackageContent: false)
+            suite.expect(service.reorderInternalDrag(relativeTo: outer.id, placement: .after),
+                         "a child can leave a nested pile at the end of the strip")
+            service.completeInternalDrag(dropAccepted: true)
+            suite.expect(service.items.first?.batchItems == [leaves[1], leaves[2]]
+                         && service.pinnedIDs == [leaves[0].id, leaves[1].id],
+                         "dissolving a nested pin protects both children without pinning siblings")
+        }
     }
 
     private static func click(_ tile: Context.Tile, _ count: Int, flags: NSEvent.ModifierFlags = []) {
@@ -452,52 +551,47 @@ enum ShelfDragCompletionTests {
                 workspace.openedURLs = []
             }
 
-            let imageURL = root.appendingPathComponent("inline-preview.png")
+            let imageURL = root.appendingPathComponent("preview.png")
             try Data("image".utf8).write(to: imageURL)
-            let imageItem = Context.Service.Item(id: UUID(), payload: .file(imageURL),
-                                                 title: imageURL.lastPathComponent,
-                                                 icon: NSImage(), isImage: true, bookmark: try imageURL.bookmarkData())
-            service.items = [imageItem]
-            service.selection = []
-            let imageTile = Context.Tile(item: imageItem, isSelected: false, isExpanded: false, isPinned: false)
-            let imageDocument = Context.ShelfTilesView.FlippedView(frame: imageTile.frame)
-            imageDocument.addSubview(imageTile)
-            let previewWindow = Context.window()
-            previewWindow.contentView = imageDocument
-            var previewed: (UUID, URL, String)?
-            imageDocument.imagePreviewCallback = { id, url, title in
-                previewed = (id, url, title)
-            }
-            click(imageTile, 1)
-            click(imageTile, 2)
-            finishClicks(suite)
-            suite.expect(previewed?.0 == imageItem.id
-                    && previewed?.1.standardizedFileURL == imageURL.standardizedFileURL
-                    && previewed?.2 == imageItem.title && workspace.openedURLs.isEmpty,
-                   "enabled inline preview keeps a single image inside the Shelf and opens no external app")
-            imageDocument.imagePreviewCallback = nil
-            service.items = [imageItem]
-            click(imageTile, 1)
-            click(imageTile, 2)
-            finishClicks(suite)
-            suite.expect(workspace.openedFile(imageURL),
-                   "an image keeps the existing external-open behavior when inline preview is disabled")
+            let image = Context.Service.Item(payload: .file(imageURL), title: imageURL.lastPathComponent,
+                                             icon: NSImage(), isImage: true, bookmark: try imageURL.bookmarkData())
+            let marked = Context.Tile(item: image, isSelected: true, isExpanded: false, isPinned: true)
+            suite.expect(marked.iconView.registeredDraggedTypes.isEmpty, "thumbnails leave drop routing to their tile")
+            suite.expect(marked.subviews.compactMap { $0 as? NSImageView }.allSatisfy { $0.registeredDraggedTypes.isEmpty },
+                         "selection and pin badges cannot interrupt a tile drag")
 
-            workspace.openedURLs = []
-            var nonImagePreviewCalls = 0
-            let textItem = item(first, bookmark: try first.bookmarkData())
-            service.items = [textItem]
-            let textTile = Context.Tile(item: textItem, isSelected: false, isExpanded: false, isPinned: false)
-            let textDocument = Context.ShelfTilesView.FlippedView(frame: textTile.frame)
-            textDocument.addSubview(textTile)
-            previewWindow.contentView = textDocument
-            textDocument.imagePreviewCallback = { _, _, _ in nonImagePreviewCalls += 1 }
-            click(textTile, 1)
-            click(textTile, 2)
-            finishClicks(suite)
-            suite.expect(workspace.openedFile(first) && nonImagePreviewCalls == 0,
-                   "inline preview leaves non-image double-clicks on their existing external-open path")
-            workspace.openedURLs = []
+            let text = item(first, bookmark: try first.bookmarkData())
+            let group = service.batchItem(id: text.id, children: [text, image])
+            let firstFile = group.batchItems[0]
+            suite.expect(group.id == text.id && firstFile.id != group.id && firstFile.bookmark == text.bookmark
+                         && group.batchItems[1].id == image.id, "a promoted or restored pile cannot shadow its first file")
+            let previewWindow = Context.window()
+            for (entry, url) in [(image, imageURL), (firstFile, first)] {
+                service.items = entry == image ? [image] : [group]
+                service.selection = []
+                if entry == firstFile { service.toggleBatchExpansion(group.id) }
+                let tile = Context.Tile(item: entry, isSelected: false, isExpanded: false, isPinned: false)
+                let document = Context.ShelfTilesView.FlippedView(frame: tile.frame)
+                document.addSubview(tile)
+                previewWindow.contentView = document
+                var previewed: (UUID, URL)?
+                document.filePreviewCallback = { previewed = ($0, $1) }
+                for enabled in [true, false] {
+                    if !enabled { document.filePreviewCallback = nil }
+                    previewed = nil
+                    click(tile, 1)
+                    click(tile, 2)
+                    finishClicks(suite)
+                    let correctPreview = previewed?.0 == entry.id && previewed?.1.standardizedFileURL == url.standardizedFileURL
+                    if enabled {
+                        suite.expect(correctPreview && workspace.openedURLs.isEmpty, "Quick Look previews \(entry.title) in place")
+                    } else {
+                        suite.expect(previewed == nil && workspace.openedFile(url), "Quick Look off opens \(entry.title) externally")
+                    }
+                    workspace.openedURLs = []
+                }
+            }
+            service.expandedBatches = []
 
             service.items = [a, b]
             let target = Context.Tile(item: b)
@@ -1320,10 +1414,10 @@ enum ShelfDragCompletionTests {
             batchService.beginInternalDrag(items: [link], from: Context.window(), containsPackageContent: false)
             suite.expect(batchService.sourceOperationMask(for: .outsideApplication) == [.copy, .move],
                    "a subsequent ordinary drag does not retain the previous package protection")
-            batchService.protectedIDs = [link.id]
+            batchService.pinnedIDs = [link.id]
             suite.expect(batchService.sourceOperationMask(for: .outsideApplication) == .copy,
                    "a pinned item remains copy-only")
-            batchService.protectedIDs = []
+            batchService.pinnedIDs = []
             Context.UserDefaults.standard.removeAfterDrop = false
             suite.expect(batchService.sourceOperationMask(for: .outsideApplication) == .copy,
                    "turning off removal keeps ordinary payloads copy-only")
