@@ -466,6 +466,7 @@ struct NotchCapsuleAgentStrip: View {
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
                         .foregroundStyle(working.first?.tint ?? .white)
+                        .opacity(NotchAgentSupport.limitOpacity(stale: staleSince(at: date, live: live) != nil))
                         .lineLimit(1).fixedSize()
                         // A reading that gains a digit, like an hour passing,
                         // widens the capsule; the service measures the same.
@@ -477,8 +478,18 @@ struct NotchCapsuleAgentStrip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(reading(at: Date(), live: live))
+        .accessibilityValue(FeatureStrings.notchAgents(l10n.language).reading(
+            reading(at: Date(), live: live), staleSince: staleSince(at: Date(), live: live),
+            locale: l10n.language.formattingLocale()))
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+
+    private func staleSince(at now: Date, live: [AgentLiveSession]) -> Date? {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.staleStripLimit(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                                 focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                                 claudeAccount: !usage.claudeProfile.isDefault, now: now)
     }
 
     private func reading(at now: Date, live: [AgentLiveSession]) -> String {

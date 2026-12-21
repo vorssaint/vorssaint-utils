@@ -2675,6 +2675,33 @@ enum NotchAgentTests {
                         && NotchAgentSupport.restingLimit(resting, focus: .mostUsed, now: now)
                             .map { $0.provider == .claude && $0.window.usedPercent == 95 } == true,
                      "the resting island falls back to the most used window only when no account reports the chosen one")
+        let aged = now.addingTimeInterval(AgentClaudeAppUsage.freshness)
+        func stale(_ snapshot: AgentUsageSnapshot, _ readout: NotchAgentReadout = .limit, account: Bool = false, at date: Date) -> Date? {
+            NotchAgentSupport.staleStripLimit(snapshot, readout: readout, focus: .mostUsed, claudeAccount: account, now: date)
+        }
+        suite.expect(stale(limited, at: aged) == now && stale(limited, at: aged.addingTimeInterval(-1)) == nil
+                        && stale(limited, at: now.addingTimeInterval(86_401)) == now,
+                     "the strip quiets a limit read as long ago as the card does, also once its window renewed")
+        suite.expect([.elapsed, .tokens, .cost].allSatisfy { stale(limited, $0, at: aged) == nil } && stale(short, at: aged) == nil,
+                     "a reading that is not a limit never looks old, nor the time in place of an unknown one")
+        let checked = now.addingTimeInterval(NotchAgentSupport.accountStaleness)
+        suite.expect(stale(limited, account: true, at: checked) == now && stale(limited, at: checked) == nil
+                        && NotchAgentSupport.staleLimit(resting, provider: .codex, claudeAccount: true, now: aged) == nil,
+                     "a chosen Claude profile's limit looks old as soon as its account card does, and only that one")
+        let codexLimited = snapshot([session(.codex, startedAgo: 754)], limits: [.claude: both, .codex: codexWeek])
+        suite.expect(stale(codexLimited, at: aged) == nil,
+                     "a working agent's current limit does not look old because of another agent's")
+        suite.expect(NotchAgentSupport.staleLimit(resting, provider: .claude, claudeAccount: false, now: aged) == now
+                        && NotchAgentSupport.staleLimit(resting, provider: .claude, claudeAccount: false, now: now) == nil
+                        && NotchAgentSupport.staleLimit(resting, provider: .codex, claudeAccount: false, now: aged) == nil
+                        && NotchAgentSupport.staleLimit(resting, provider: .cursor, claudeAccount: false, now: aged) == nil,
+                     "the resting island quiets only the allowance whose own reading is old")
+        suite.expect(NotchAgentSupport.limitOpacity(stale: true) < NotchAgentSupport.limitOpacity(stale: false),
+                     "an old limit shows quieter than a current one")
+        let english = Locale(identifier: "en_US")
+        let spoken = NotchAgentStrings.enUS.reading("21%", staleSince: Date().addingTimeInterval(-7_260), locale: english)
+        suite.expect(NotchAgentStrings.enUS.reading("21%", staleSince: nil, locale: english) == "21%"
+                        && spoken == "21%, Updated 2 hours ago", "VoiceOver says how old a quieter limit is")
         let expiredAt = now.addingTimeInterval(86_401)
         suite.expect(NotchAgentSupport.stripReading(limited, readout: .limit, display: .remaining, now: expiredAt)
                         == AgentFormat.percent(1),

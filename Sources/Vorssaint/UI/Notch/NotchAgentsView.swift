@@ -339,7 +339,7 @@ private struct NotchAgentLimitsCard: View {
         VStack(spacing: 5) {
             ForEach(windows) { row($0) }
         }
-        .opacity(stale ? 0.6 : 1)
+        .opacity(NotchAgentSupport.limitOpacity(stale: stale))
     }
 
     /// How old a reading is, once it is old enough to have missed use elsewhere.
