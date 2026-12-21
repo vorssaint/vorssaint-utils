@@ -10,6 +10,7 @@ struct DockSettings: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var dockPreview = DockPreviewService.shared
+    @ObservedObject private var dockHiddenApps = DockHiddenApps.shared
     @AppStorage(DefaultsKey.dockPreviewEnabled) private var dockPreviewEnabled = false
     @AppStorage(DefaultsKey.dockPreviewAppScope) private var dockPreviewAppScope = DockPreviewAppFilter.Scope.all
     @AppStorage(DefaultsKey.dockPreviewCurrentSpaceOnly) private var dockPreviewCurrentSpaceOnly = false
@@ -217,6 +218,18 @@ struct DockSettings: View {
                         DockClickService.shared.syncWithPreferences()
                     }
             }
+            // The Dock's own preference, not one of ours: read again on appear
+            // so a change made in Terminal shows up.
+            SettingsRow(symbol: "square.dashed", title: l10n.s.dockHiddenAppsTranslucent,
+                        caption: l10n.s.dockHiddenAppsTranslucentCaption) {
+                Toggle(l10n.s.dockHiddenAppsTranslucent, isOn: Binding(
+                    get: { dockHiddenApps.translucent },
+                    set: { dockHiddenApps.setTranslucent($0) }
+                ))
+                .labelsHidden()
+                .disabled(dockHiddenApps.isForced || dockHiddenApps.isApplying)
+            }
+            .onAppear { dockHiddenApps.refresh() }
         }
     }
 

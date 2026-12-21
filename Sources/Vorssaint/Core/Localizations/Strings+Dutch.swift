@@ -273,6 +273,8 @@ extension Strings {
         dockClickMinimizeCaption: "De vensters van de actieve app minimaliseren wanneer je op het Dock-symbool klikt. Klik opnieuw om ze terug te halen.",
         dockClickCycleWindows: "Klik op het Dock-symbool om tussen vensters te wisselen",
         dockClickCycleWindowsCaption: "Klik op het Dock-symbool van een actieve app om de vensters te doorlopen, zoals met ⌘`.",
+        dockHiddenAppsTranslucent: "Verborgen apps in het Dock dimmen",
+        dockHiddenAppsTranslucentCaption: "Toont de symbolen van verborgen apps doorschijnend. Wijzigen herstart het Dock.",
         dockPreviewActiveNow: "Actief in het Dock",
         dockPreviewDockUnavailable: "Dock-onderdelen konden niet worden gelezen.",
         dockPreviewAutohideBeta: "Bèta. Je kunt fouten tegenkomen.",

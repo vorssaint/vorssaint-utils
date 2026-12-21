@@ -276,6 +276,8 @@ extension Strings {
         dockClickMinimizeCaption: "點按最前面 App 的 Dock 圖示可將其視窗最小化。再點按一次即可還原。",
         dockClickCycleWindows: "點按 Dock 圖示切換視窗",
         dockClickCycleWindowsCaption: "點按最前面 App 的 Dock 圖示可在其視窗之間輪換，類似 ⌘`。",
+        dockHiddenAppsTranslucent: "在 Dock 中以半透明顯示隱藏的 App",
+        dockHiddenAppsTranslucentCaption: "隱藏的 App 圖示會以半透明顯示。更改後 Dock 會重新啟動。",
         dockPreviewActiveNow: "已在 Dock 中啟用",
         dockPreviewDockUnavailable: "無法讀取 Dock 項目。",
         dockPreviewAutohideBeta: "測試版。你可能會遇到一些問題。",

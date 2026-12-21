@@ -275,6 +275,8 @@ extension Strings {
         dockClickMinimizeCaption: "Le finestre dell’app attiva si riducono nel Dock cliccando la sua icona. Fai clic di nuovo per ripristinarle.",
         dockClickCycleWindows: "Clic sul Dock per alternare le finestre",
         dockClickCycleWindowsCaption: "Fai clic sull’icona nel Dock dell’app attiva per passare da una finestra all’altra, come ⌘`.",
+        dockHiddenAppsTranslucent: "Attenua le app nascoste nel Dock",
+        dockHiddenAppsTranslucentCaption: "Mostra trasparenti le icone delle app nascoste. La modifica riavvia il Dock.",
         dockPreviewActiveNow: "Attivo nel Dock",
         dockPreviewDockUnavailable: "Impossibile leggere gli elementi del Dock.",
         dockPreviewAutohideBeta: "Beta. Potresti riscontrare alcuni bug.",
