@@ -173,16 +173,20 @@ struct NotchAgentsView: View {
 
 private struct NotchAgentChip: View {
     let text: String
+    var symbol: String? = nil
     var tint: Color = .white
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(tint.opacity(0.9))
-            .lineLimit(1)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(tint.opacity(0.14), in: Capsule(style: .continuous))
+        HStack(spacing: 2) {
+            if let symbol { Image(systemName: symbol).imageScale(.small) }
+            if !text.isEmpty { Text(text) }
+        }
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(tint.opacity(0.9))
+        .lineLimit(1)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1.5)
+        .background(tint.opacity(0.14), in: Capsule(style: .continuous))
     }
 }
 
@@ -302,6 +306,7 @@ private struct NotchAgentLimitsCard: View {
                             }
                         } else {
                             if let plan = snapshot.plans[provider] { NotchAgentChip(text: plan.name, tint: provider.tint) }
+                            creditsChip
                             if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
                         }
                     }
@@ -319,7 +324,9 @@ private struct NotchAgentLimitsCard: View {
                     if !windows.isEmpty { meters(windows) }
                     // What went wrong since the reading shown, or how old it is.
                     if let note = notes.caption {
-                        Text(note)
+                        // The header keeps its room for the account's name, so
+                        // credits lead the line that says how old the reading is.
+                        Text(account.failure == nil ? creditsCaption(note) : note)
                             .font(.system(size: 8.5))
                             .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
                             .lineLimit(1)
@@ -333,6 +340,40 @@ private struct NotchAgentLimitsCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Credits from the same reading, beside the plan: the rounded balance,
+    /// infinity when unlimited, or only the mark when the amount is unknown
+    /// or the header has no room left for it. The balance changes only when
+    /// a reading arrives, so its words say how old that reading is once it
+    /// could have missed use elsewhere.
+    @ViewBuilder private var creditsChip: some View {
+        if let reading = limits, let credits = reading.creditBalance {
+            let words = creditsDescription(credits, observed: reading.observedAt)
+            let amount = credits.unlimited ? "∞" : credits.balance.map {
+                NotchAgentStrings.creditAmount($0, compact: true, locale: locale)
+            } ?? ""
+            ViewThatFits(in: .horizontal) {
+                NotchAgentChip(text: amount, symbol: "creditcard", tint: provider.tint).fixedSize()
+                NotchAgentChip(text: "", symbol: "creditcard", tint: provider.tint).fixedSize()
+            }
+            .layoutPriority(-1)
+            .opacity(stale ? 0.6 : 1)
+            .help(words)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words)
+        }
+    }
+
+    private func creditsCaption(_ note: String) -> String {
+        guard let credits = limits?.creditBalance else { return note }
+        return text.creditBalance(credits, locale: locale) + " · " + note
+    }
+
+    private func creditsDescription(_ credits: AgentCreditBalance, observed: Date) -> String {
+        let words = text.creditBalance(credits, locale: locale)
+        guard now.timeIntervalSince(observed) > 600 else { return words }
+        return words + " · " + text.updated(observed.formatted(.relative(presentation: .named).locale(locale)))
     }
 
     private func meters(_ windows: [AgentLimitWindow]) -> some View {
