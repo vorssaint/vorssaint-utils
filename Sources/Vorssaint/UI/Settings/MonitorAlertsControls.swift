@@ -21,10 +21,19 @@ struct MonitorAlertsControls: View {
     @AppStorage(DefaultsKey.monitorAlertDiskFreePercent) private var alertDiskFreePercent = 10
     @AppStorage(DefaultsKey.monitorAlertBatteryPercent) private var alertBatteryPercent = 15
     @AppStorage(DefaultsKey.monitorAlertCooldownMinutes) private var alertCooldown = 15
+    @AppStorage(DefaultsKey.lowBatteryScreen) private var lowBatteryScreen = false
+    @AppStorage(DefaultsKey.lowBatteryScreenWarnPercent)
+    private var lowBatteryScreenWarn = LowBatteryScreenPolicy.defaultWarnPercent
+    @AppStorage(DefaultsKey.lowBatteryScreenBlockPercent)
+    private var lowBatteryScreenBlock = LowBatteryScreenPolicy.defaultBlockPercent
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
 
     private var text: MonitorAlertFeatureStrings {
         FeatureStrings.monitorAlerts(l10n.language)
+    }
+
+    private var screenText: LowBatteryScreenStrings {
+        LowBatteryScreenStrings.localized(l10n.language)
     }
 
     private var selectedTemperatureUnit: TemperatureUnit {
@@ -61,6 +70,9 @@ struct MonitorAlertsControls: View {
         .onChange(of: alertDiskFreePercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertBatteryPercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertCooldown) { _, _ in sanitizeAlertValues() }
+        .onChange(of: lowBatteryScreen) { _, _ in LowBatteryScreenService.shared.syncWithPreferences() }
+        .onChange(of: lowBatteryScreenWarn) { _, _ in sanitizeLowBatteryScreen() }
+        .onChange(of: lowBatteryScreenBlock) { _, _ in sanitizeLowBatteryScreen() }
     }
 
     private var tiles: some View {
@@ -90,6 +102,9 @@ struct MonitorAlertsControls: View {
                     alertToken(text.battery, symbol: "battery.25percent", isOn: $alertBattery,
                                limit: .init(label: text.batteryThreshold, value: $alertBatteryPercent,
                                             range: 5...50, step: 5, formatValue: { "\($0)%" }))
+                    MonitorToken(symbol: "battery.0percent", title: screenText.title, included: $lowBatteryScreen,
+                                 options: AnyView(lowBatteryScreenOptions),
+                                 optionsSummary: "\(lowBatteryScreenWarn)% · \(lowBatteryScreenBlock)%")
                 }
             }
             .monitorTokenGroup()
@@ -191,6 +206,10 @@ struct MonitorAlertsControls: View {
                             in: 5...50,
                             step: 5)
                 }
+                Toggle(screenText.title, isOn: $lowBatteryScreen)
+                if lowBatteryScreen {
+                    lowBatteryScreenSteppers
+                }
             }
             if repeatSettingApplies {
                 cooldownPicker
@@ -228,6 +247,36 @@ struct MonitorAlertsControls: View {
                 }
             }
         }
+    }
+
+    private var lowBatteryScreenSteppers: some View {
+        Group {
+            Stepper("\(screenText.warnLevel) \(lowBatteryScreenWarn)%", value: $lowBatteryScreenWarn,
+                    in: LowBatteryScreenPolicy.warnRange)
+            Stepper("\(screenText.blockLevel) \(lowBatteryScreenBlock)%", value: $lowBatteryScreenBlock,
+                    in: LowBatteryScreenPolicy.blockRange)
+        }
+        .monospacedDigit()
+    }
+
+    /// Both levels, and a way to see each stage without waiting for the battery.
+    private var lowBatteryScreenOptions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            lowBatteryScreenSteppers
+            HStack(spacing: 8) {
+                Button(screenText.previewWarning) { LowBatteryScreenService.shared.showPreview(.warning) }
+                Button(screenText.previewBlock) { LowBatteryScreenService.shared.showPreview(.block) }
+            }
+        }
+    }
+
+    /// The warning never sits below the block, so raising the block past it
+    /// carries the warning along.
+    private func sanitizeLowBatteryScreen() {
+        let levels = LowBatteryScreenPolicy.sanitized(warn: lowBatteryScreenWarn, block: lowBatteryScreenBlock)
+        if lowBatteryScreenWarn != levels.warn { lowBatteryScreenWarn = levels.warn }
+        if lowBatteryScreenBlock != levels.block { lowBatteryScreenBlock = levels.block }
+        LowBatteryScreenService.shared.syncWithPreferences()
     }
 
     private func sanitizeAlertValues() {
