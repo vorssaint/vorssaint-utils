@@ -418,14 +418,14 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
             "switcher", "dockPreview", "dockClick", "windowMaximizer", "windowLayout", "autoQuit", "spacesOrder",
             "scrollInverter", "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "smoothScroll", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseNavigation", "mouseButtonShortcuts", "middleClick",
             "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection",
-            "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderNewFile", "shelf", "urlCleaner",
+            "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderFolderDrop", "finderNewFile", "shelf", "urlCleaner",
             "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "audioPriority", "micMute", "musicBlock",
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
@@ -1720,6 +1720,17 @@ enum FeatureCatalogTests {
                 && activeSet(.accessibility, available: [.musicBlock]).isEmpty
                 && activeSet(.accessibility, available: [], on: [DefaultsKey.musicBlockEnabled]).isEmpty,
                "music blocking requires access only while both enabled and installed")
+        suite.expect(!AppFeature.finderFolderDrop.installedByDefault
+                && AppFeature.finderFolderDrop.enabledKeys == [DefaultsKey.finderFolderDropEnabled]
+                && AppFeature.finderFolderDrop.permissions == [.accessibility, .automationFinder, .filesAndFolders],
+               "folder drops remain opt-in and declare their enable key and permissions")
+        suite.expect(GlobalShortcutRole.finderFolderDrop.feature == .finderFolderDrop
+                && GlobalShortcutRole.finderFolderDrop.requiredEnableKeys == [DefaultsKey.finderFolderDropEnabled]
+                && (Defaults.registeredDefaults[DefaultsKey.finderFolderDropShortcut] as? String)
+                    == GlobalShortcutRole.clearedShortcutStorageValue,
+                     "folder menus use a configurable shortcut that starts unassigned")
+        suite.expect(GlobalShortcutRole.featuresToSilenceWhileRecording.contains(.finderFolderDrop),
+                     "folder menu shortcuts resume after recording")
         suite.expect(activeSet(.accessibility, on: [DefaultsKey.finderRenameEnabled]).contains(.finderRename),
                "the enabled Finder rename shortcut uses accessibility")
         suite.expect(!activeSet(.accessibility, available: [], on: [DefaultsKey.scrollInverterEnabled])
@@ -1885,7 +1896,7 @@ enum FeatureCatalogTests {
                                                       boolFor: savedAlerts.contains),
                      "restoring the CPU monitor makes the repeat picker available again")
 
-        for role in [GlobalShortcutRole.keepAwake, .snippetLibrary] {
+        for role in [GlobalShortcutRole.keepAwake, .snippetLibrary, .finderFolderDrop] {
             let key = role.storageKey
             let cleared = GlobalShortcutRole.clearedShortcutStorageValue
             suite.expect(role.supportsClearing, "\(role) supports clearing")
@@ -2398,6 +2409,7 @@ enum FeatureCatalogTests {
         suite.expect(pageVisible(.cutPaste, available: [.finderRename])
                 && pageVisible(.cutPaste, available: [.finderCutPaste])
                  && pageVisible(.cutPaste, available: [.finderNewFile])
+                && pageVisible(.cutPaste, available: [.finderFolderDrop])
                 && !pageVisible(.cutPaste, available: []),
                "either Finder shortcut keeps their shared page visible")
         suite.expect(!pageVisible(.cleaner,
