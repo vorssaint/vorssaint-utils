@@ -1663,6 +1663,39 @@ final class ShelfService: ObservableObject {
         }
     }
 
+    /// Only a top-level drag can reorder the visible strip. Piles and their
+    /// expanded children keep their existing center-drop merge behavior.
+    func canReorderInternalDrag(relativeTo targetID: UUID,
+                                placement: ShelfTileDropPlacement) -> Bool {
+        let topLevelIDs = Set(items.map(\.id))
+        let draggedIDs = Set(activeInternalDragIDs)
+        return placement != .merge
+            && !draggedIDs.isEmpty
+            && draggedIDs.isSubset(of: topLevelIDs)
+            && topLevelIDs.contains(targetID)
+            && !draggedIDs.contains(targetID)
+    }
+
+    /// Moves the active internal drag as one block to an edge of the target
+    /// tile. Marking the drag as handled keeps completion from treating the
+    /// accepted reorder as a removal or an external move.
+    @discardableResult
+    func reorderInternalDrag(relativeTo targetID: UUID,
+                             placement: ShelfTileDropPlacement) -> Bool {
+        let draggedIDs = Set(activeInternalDragIDs)
+        guard canReorderInternalDrag(relativeTo: targetID, placement: placement),
+              let reordered = ShelfReorderSupport.reordered(items,
+                                                            movingIDs: draggedIDs,
+                                                            relativeTo: targetID,
+                                                            placement: placement,
+                                                            id: \.id)
+        else { return false }
+        items = reordered
+        internalDragWasMerged = true
+        noteInteraction()
+        return true
+    }
+
     /// Retaining a file in the Shelf after use must offer copy-only outside
     /// the app; otherwise a destination may move it and leave a stale saved
     /// URL. Internal drops remain moves so stacking still works naturally.

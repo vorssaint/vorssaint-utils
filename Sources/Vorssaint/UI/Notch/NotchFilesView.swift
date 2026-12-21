@@ -17,6 +17,10 @@ struct NotchFilesView: View {
     @State private var supportedTools: [MediaTool] = []
     @State private var showingActions = false
     @State private var outputPanel: NSSavePanel?
+    @State private var previewedImage: ShelfInlineImagePreview?
+    @State private var previewImage: NSImage?
+    @State private var previewDecodeCompleted = false
+    @AppStorage(DefaultsKey.notchFilesInlineImagePreview) private var inlineImagePreviewEnabled = false
     @Environment(\.notchSettingsPreview) private var preview
     private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
 
@@ -56,6 +60,8 @@ struct NotchFilesView: View {
                                    onContentHeightChange: { mediaHeightChanged($0, id: session.id) },
                                    onToolChange: { service.refreshPresentation(transitionContent: .replace) })
                     .id(session.id)
+            } else if let image = activeImagePreview {
+                inlineImagePreview(image)
             } else if shelf.items.isEmpty {
                 NotchEmptyView(symbol: "tray.and.arrow.down", message: FeatureStrings.notch(l10n.language).dropHint)
                     .frame(maxHeight: .infinity)
@@ -69,7 +75,10 @@ struct NotchFilesView: View {
                                pinnedIDs: shelf.pinnedIDs,
                                revealID: shelf.revealTargetID,
                                revealSerial: shelf.addSerial,
-                               sideways: true)
+                               sideways: true,
+                               imagePreviewCallback: inlineImagePreviewEnabled ? { id, url, title in
+                                   previewedImage = ShelfInlineImagePreview(id: id, url: url, title: title)
+                               } : nil)
                     .frame(maxHeight: .infinity)
             }
             if showsArchiveStatus {
@@ -98,7 +107,16 @@ struct NotchFilesView: View {
         }
         .onChange(of: archives.mediaPresented) { service.refreshPresentation() }
         .onChange(of: showingActions || outputPanel != nil) { _, active in service.keepFileInteractionOpen(active) }
+        .onChange(of: shelf.contentRevision) { _, _ in
+            if let previewedImage, !shelf.visibleItems.contains(where: { $0.id == previewedImage.id }) {
+                closeImagePreview()
+            }
+        }
+        .onChange(of: inlineImagePreviewEnabled) { _, enabled in
+            if !enabled { closeImagePreview() }
+        }
         .onDisappear {
+            closeImagePreview()
             outputPanel?.cancel(nil)
             outputPanel = nil
             // Only the island's own page holds the island open.
@@ -110,6 +128,75 @@ struct NotchFilesView: View {
                 showingActions = false
                 outputPanel?.cancel(nil)
             }
+        }
+    }
+
+    private var activeImagePreview: ShelfInlineImagePreview? {
+        guard let previewedImage,
+              shelf.visibleItems.contains(where: { $0.id == previewedImage.id }) else { return nil }
+        return previewedImage
+    }
+
+    private func closeImagePreview() {
+        previewedImage = nil
+        previewImage = nil
+        previewDecodeCompleted = false
+    }
+
+    private func inlineImagePreview(_ preview: ShelfInlineImagePreview) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+                Text(preview.title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                Button(action: closeImagePreview) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(l10n.s.menuClose)
+                .accessibilityLabel(l10n.s.menuClose)
+            }
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.white.opacity(0.04))
+                if let previewImage {
+                    Image(nsImage: previewImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .padding(8)
+                } else if previewDecodeCompleted {
+                    Image(systemName: "photo")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(.tertiary)
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: preview.id) {
+            previewImage = nil
+            previewDecodeCompleted = false
+            let decoded = await ImageThumbnailer.thumbnail(for: preview.url, pointSize: 640)
+            guard !Task.isCancelled, previewedImage?.id == preview.id else { return }
+            previewImage = decoded
+            previewDecodeCompleted = true
         }
     }
 
@@ -141,13 +228,20 @@ struct NotchFilesView: View {
     }
 
     // A sheet dims the window's transparent margins. A native menu keeps the
-    // explicit confirmation beside its trigger and uses the existing menu tracking.
-    private var clearMenu: some View {
+    // selection controls and destructive confirmation beside their trigger.
+    private var shelfMenu: some View {
         Menu {
+            Toggle(text.previewImagesInPlace, isOn: $inlineImagePreviewEnabled)
+            Divider()
+            Button(text.selectAll) { shelf.selectAllVisibleItems() }
+            Button(text.deselectAll) { shelf.clearSelection() }
+                .disabled(shelf.selection.isEmpty)
+            Divider()
             Button(l10n.s.shelfClearAll, role: .destructive) { shelf.clear() }
+                .disabled(archives.isRunning)
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
         } label: {
-            Image(systemName: "trash")
+            Image(systemName: "ellipsis.circle")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
                 .frame(width: 28, height: 28)
@@ -156,9 +250,8 @@ struct NotchFilesView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(archives.isRunning)
-        .help(l10n.s.shelfClearAll)
-        .accessibilityLabel(l10n.s.shelfClearAll)
+        .help(text.moreActions)
+        .accessibilityLabel(text.moreActions)
     }
 
     private var fileActions: some View {
@@ -220,16 +313,15 @@ struct NotchFilesView: View {
             }
             .background(ShelfSharePickerAnchor(anchor: shareAnchor))
             .disabled(!shelf.hasFilesForActions)
-            // The shelf's trash takes the selection first, the whole
-            // shelf only when nothing is selected.
-            if shelf.selection.isEmpty {
-                clearMenu
-            } else {
+            // Removal stays one click away while the menu owns selection,
+            // preview, and protected clear-all actions.
+            if !shelf.selection.isEmpty {
                 NotchIconButton(symbol: "trash.fill", title: l10n.s.shelfRemoveSelected) {
                     shelf.removeItems(Array(shelf.selection))
                 }
                 .disabled(archives.isRunning)
             }
+            shelfMenu
         }
     }
 
@@ -327,5 +419,10 @@ struct NotchFilesView: View {
         // Activation alone can leave the nonactivating island holding focus.
         panel.makeKeyAndOrderFront(nil)
     }
+}
 
+private struct ShelfInlineImagePreview: Equatable {
+    let id: UUID
+    let url: URL
+    let title: String
 }

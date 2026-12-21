@@ -114,6 +114,7 @@ enum ShelfDragCompletionContract {
         let isPinned: Bool
         let iconView = NSImageView()
         var closeButton: NSButton!
+        let dropIndicator = NSView()
         var pinBadge: NSImageView?
         var expandButton: NSButton?
         var mouseDownPoint: NSPoint = .zero
@@ -232,6 +233,26 @@ enum ShelfDragCompletionTests {
                     }
                 }
             }
+        }
+
+        Context.reset()
+        do {
+            let ids = (0..<4).map { _ in UUID() }
+            let service = Context.Service()
+            service.items = Context.dragItems(ids)
+            service.protectedIDs = [ids[2]]
+            service.beginInternalDrag(items: [service.items[2]],
+                                      from: Context.NotchService.shared.presentationWindow,
+                                      containsPackageContent: false)
+            suite.expect(!service.canReorderInternalDrag(relativeTo: ids[0], placement: .merge),
+                   "the center of a sideways tile remains reserved for merging")
+            suite.expect(service.reorderInternalDrag(relativeTo: ids[0], placement: .before)
+                    && service.items.map(\.id) == [ids[2], ids[0], ids[1], ids[3]],
+                   "a sideways leading-edge drop reorders the top-level shelf items")
+            service.completeInternalDrag(dropAccepted: true)
+            suite.expect(service.removed.isEmpty && service.protectedIDs == [ids[2]]
+                    && service.items.map(\.id) == [ids[2], ids[0], ids[1], ids[3]],
+                   "an accepted reorder completes without removing items or changing pin rules")
         }
 
         for docked in [false, true] {
@@ -430,6 +451,53 @@ enum ShelfDragCompletionTests {
                 suite.expect(workspace.openedURLs.isEmpty, "a different file between clicks cannot inherit the first click")
                 workspace.openedURLs = []
             }
+
+            let imageURL = root.appendingPathComponent("inline-preview.png")
+            try Data("image".utf8).write(to: imageURL)
+            let imageItem = Context.Service.Item(id: UUID(), payload: .file(imageURL),
+                                                 title: imageURL.lastPathComponent,
+                                                 icon: NSImage(), isImage: true, bookmark: try imageURL.bookmarkData())
+            service.items = [imageItem]
+            service.selection = []
+            let imageTile = Context.Tile(item: imageItem, isSelected: false, isExpanded: false, isPinned: false)
+            let imageDocument = Context.ShelfTilesView.FlippedView(frame: imageTile.frame)
+            imageDocument.addSubview(imageTile)
+            let previewWindow = Context.window()
+            previewWindow.contentView = imageDocument
+            var previewed: (UUID, URL, String)?
+            imageDocument.imagePreviewCallback = { id, url, title in
+                previewed = (id, url, title)
+            }
+            click(imageTile, 1)
+            click(imageTile, 2)
+            finishClicks(suite)
+            suite.expect(previewed?.0 == imageItem.id
+                    && previewed?.1.standardizedFileURL == imageURL.standardizedFileURL
+                    && previewed?.2 == imageItem.title && workspace.openedURLs.isEmpty,
+                   "enabled inline preview keeps a single image inside the Shelf and opens no external app")
+            imageDocument.imagePreviewCallback = nil
+            service.items = [imageItem]
+            click(imageTile, 1)
+            click(imageTile, 2)
+            finishClicks(suite)
+            suite.expect(workspace.openedFile(imageURL),
+                   "an image keeps the existing external-open behavior when inline preview is disabled")
+
+            workspace.openedURLs = []
+            var nonImagePreviewCalls = 0
+            let textItem = item(first, bookmark: try first.bookmarkData())
+            service.items = [textItem]
+            let textTile = Context.Tile(item: textItem, isSelected: false, isExpanded: false, isPinned: false)
+            let textDocument = Context.ShelfTilesView.FlippedView(frame: textTile.frame)
+            textDocument.addSubview(textTile)
+            previewWindow.contentView = textDocument
+            textDocument.imagePreviewCallback = { _, _, _ in nonImagePreviewCalls += 1 }
+            click(textTile, 1)
+            click(textTile, 2)
+            finishClicks(suite)
+            suite.expect(workspace.openedFile(first) && nonImagePreviewCalls == 0,
+                   "inline preview leaves non-image double-clicks on their existing external-open path")
+            workspace.openedURLs = []
 
             service.items = [a, b]
             let target = Context.Tile(item: b)

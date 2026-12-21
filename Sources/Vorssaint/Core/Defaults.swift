@@ -231,6 +231,7 @@ enum DefaultsKey {
     static let shelfCloseAfterDrop = "shelfCloseAfterDrop"
     static let shelfRemoveAfterDrop = "shelfRemoveAfterDrop"
     static let shelfClearOnClose = "shelfClearOnClose"
+    static let notchFilesInlineImagePreview = "notchFilesInlineImagePreview"
     static let shelfShortcutAddsFinderSelection = "shelfShortcutAddsFinderSelection"
     static let shelfAutomaticExclusions = "shelfAutomaticExclusions" // [bundle id] blocks automatic opening only
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
@@ -1549,6 +1550,7 @@ enum Defaults {
         DefaultsKey.notchRestingGlassTint: NotchRestingGlass.defaultTint,
         DefaultsKey.notchRestingGlassFrost: NotchRestingGlass.defaultFrost,
         DefaultsKey.notchShelf: true,
+        DefaultsKey.notchFilesInlineImagePreview: false,
         DefaultsKey.notchDragReveal: true,
         DefaultsKey.notchCaptureControls: true,
         DefaultsKey.notchQuickPanel: true,

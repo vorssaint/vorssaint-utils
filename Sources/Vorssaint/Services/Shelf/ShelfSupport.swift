@@ -206,6 +206,41 @@ enum ShelfTileClickAction: Equatable {
     case ignore
 }
 
+enum ShelfTileDropPlacement: Equatable {
+    case before
+    case merge
+    case after
+}
+
+/// Pure placement and ordering for an internal tile drag. The caller has
+/// already checked that the dragged and target tiles are top-level items.
+enum ShelfReorderSupport {
+    static let edgeFraction: CGFloat = 0.25
+
+    static func dropPlacement(localX: CGFloat, width: CGFloat) -> ShelfTileDropPlacement {
+        guard width > 0 else { return .merge }
+        if localX < width * edgeFraction { return .before }
+        if localX > width * (1 - edgeFraction) { return .after }
+        return .merge
+    }
+
+    /// Moves every dragged value as one block while keeping the block's
+    /// existing relative order. A center drop is a merge, never a reorder.
+    static func reordered<Value>(_ values: [Value], movingIDs: Set<UUID>,
+                                 relativeTo targetID: UUID,
+                                 placement: ShelfTileDropPlacement,
+                                 id: (Value) -> UUID) -> [Value]? {
+        let ids = values.map(id)
+        guard placement != .merge, !movingIDs.isEmpty, !movingIDs.contains(targetID),
+              ids.contains(targetID), movingIDs.isSubset(of: Set(ids)) else { return nil }
+        let moving = values.filter { movingIDs.contains(id($0)) }
+        var result = values.filter { !movingIDs.contains(id($0)) }
+        guard let targetIndex = result.firstIndex(where: { id($0) == targetID }) else { return nil }
+        result.insert(contentsOf: moving, at: targetIndex + (placement == .after ? 1 : 0))
+        return result
+    }
+}
+
 enum ShelfInteractionSupport {
     static let fileClickModifiers: NSEvent.ModifierFlags = [.shift, .control, .command, .option, .function]
 

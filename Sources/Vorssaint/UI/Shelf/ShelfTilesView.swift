@@ -99,6 +99,9 @@ struct ShelfTilesView: NSViewRepresentable {
     /// The island lays tiles out sideways: rows fill its height and columns
     /// continue past its edge, so a short strip never scrolls down.
     var sideways = false
+    /// The island supplies this only while inline image preview is enabled.
+    /// Its absence keeps the Shelf's ordinary external-open behavior.
+    var imagePreviewCallback: ((UUID, URL, String) -> Void)?
 
     static let tileSize = NSSize(width: 78, height: 88)
     static let spacing: CGFloat = 10
@@ -138,6 +141,7 @@ struct ShelfTilesView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        (scroll.documentView as? FlippedView)?.imagePreviewCallback = imagePreviewCallback
         Self.rebuildTiles(scroll: scroll, items: items, selection: selection, expandedBatches: expandedBatches,
                           pinnedIDs: pinnedIDs, revealID: revealID, revealSerial: revealSerial, coordinator: context.coordinator)
     }
@@ -316,8 +320,9 @@ struct ShelfTilesView: NSViewRepresentable {
         }
     }
 
-    private final class FlippedView: ShelfPanelMoveView {
+    fileprivate final class FlippedView: ShelfPanelMoveView {
         var sideways = false
+        var imagePreviewCallback: ((UUID, URL, String) -> Void)?
         override var isFlipped: Bool { true }
 
         // The island is a fixed window, so its empty tile space must not
@@ -350,6 +355,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var pendingRebuildAfterDrag = false
     private let iconView = NSImageView()
     private var closeButton: NSButton!
+    private let dropIndicator = NSView()
     private var pinBadge: NSImageView?
     private var expandButton: NSButton?
     private let sharePresenter = ShelfSharePresenter()
@@ -404,10 +410,18 @@ final class ShelfTileView: NSView, NSDraggingSource {
         }
     }
 
-    private func setDropTargeted(_ targeted: Bool) {
-        guard isDropTargeted != targeted else { return }
-        isDropTargeted = targeted
-        syncChrome()
+    private func setDropTargeted(_ targeted: Bool, placement: ShelfTileDropPlacement = .merge) {
+        let showsIndicator = targeted && placement != .merge
+        let highlightsTile = targeted && !showsIndicator
+        if isDropTargeted != highlightsTile {
+            isDropTargeted = highlightsTile
+            syncChrome()
+        }
+        dropIndicator.isHidden = !showsIndicator
+        if showsIndicator {
+            let x: CGFloat = placement == .before ? 0 : bounds.width - 3
+            dropIndicator.frame = NSRect(x: x, y: 5, width: 3, height: bounds.height - 10)
+        }
     }
 
     private func buildSubviews() {
@@ -484,6 +498,12 @@ final class ShelfTileView: NSView, NSDraggingSource {
         closeButton.action = #selector(removeSelf)
         closeButton.isHidden = true
         addSubview(closeButton)
+
+        dropIndicator.wantsLayer = true
+        dropIndicator.layer?.cornerRadius = 1.5
+        dropIndicator.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        dropIndicator.isHidden = true
+        addSubview(dropIndicator)
     }
 
     private static func tooltipText(for item: ShelfService.Item) -> String {
@@ -705,7 +725,13 @@ final class ShelfTileView: NSView, NSDraggingSource {
         case .openFile:
             guard let first, first.file == item.fileCandidate,
                   let origin = ShelfActionOrigin(self), origin.sharesPresentation(with: first.origin) else { return }
-            shelf.resolveFileForOpening(first.file, from: origin) { reference in
+            shelf.resolveFileForOpening(first.file, from: origin) { [weak self] reference in
+                guard let self else { return }
+                if !item.isBatch, item.isImage,
+                   let callback = (superview as? ShelfTilesView.FlippedView)?.imagePreviewCallback {
+                    callback(item.id, reference.filePathURL ?? first.file.url, item.title)
+                    return
+                }
                 // Use ShelfWorkspaceOpening's Objective-C signature to pass
                 // the verified NSURL itself, even on systems that bridge it to a path.
                 let workspace: AnyObject = NSWorkspace.shared
@@ -823,15 +849,17 @@ final class ShelfTileView: NSView, NSDraggingSource {
     // MARK: NSDraggingDestination
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let operation = mergeOperation(for: sender)
-        setDropTargeted(operation != [])
+        let placement = dropPlacement(for: sender)
+        let operation = dropOperation(for: sender, placement: placement)
+        setDropTargeted(operation != [], placement: placement)
         if operation != [] { ShelfService.shared.noteInteraction() }
         return operation
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let operation = mergeOperation(for: sender)
-        setDropTargeted(operation != [])
+        let placement = dropPlacement(for: sender)
+        let operation = dropOperation(for: sender, placement: placement)
+        setDropTargeted(operation != [], placement: placement)
         return operation
     }
 
@@ -840,14 +868,21 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        ShelfService.shared.canMergePasteboard(sender.draggingPasteboard, into: item.id)
+        dropOperation(for: sender, placement: dropPlacement(for: sender)) != []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let merged = ShelfService.shared.merge(draggingInfo: sender, into: item.id)
+        let shelf = ShelfService.shared
+        let placement = dropPlacement(for: sender)
+        let accepted: Bool
+        if placement != .merge {
+            accepted = shelf.reorderInternalDrag(relativeTo: item.id, placement: placement)
+        } else {
+            accepted = shelf.merge(draggingInfo: sender, into: item.id)
+        }
         setDropTargeted(false)
-        pendingRebuildAfterDrag = merged
-        return merged
+        pendingRebuildAfterDrag = accepted
+        return accepted
     }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) {
@@ -864,10 +899,22 @@ final class ShelfTileView: NSView, NSDraggingSource {
                                    pinnedIDs: ShelfService.shared.pinnedIDs)
     }
 
-    private func mergeOperation(for sender: NSDraggingInfo) -> NSDragOperation {
-        guard ShelfService.shared.canMergePasteboard(sender.draggingPasteboard, into: item.id) else {
-            return []
-        }
-        return ShelfService.shared.isInternalDragActive ? .move : .copy
+    private func dropPlacement(for sender: NSDraggingInfo) -> ShelfTileDropPlacement {
+        let shelf = ShelfService.shared
+        guard (superview as? ShelfTilesView.FlippedView)?.sideways == true,
+              shelf.isInternalDragActive else { return .merge }
+        let localX = convert(sender.draggingLocation, from: nil).x
+        let placement = ShelfReorderSupport.dropPlacement(localX: localX, width: bounds.width)
+        guard placement != .merge,
+              shelf.canReorderInternalDrag(relativeTo: item.id, placement: placement) else { return .merge }
+        return placement
+    }
+
+    private func dropOperation(for sender: NSDraggingInfo,
+                               placement: ShelfTileDropPlacement) -> NSDragOperation {
+        let shelf = ShelfService.shared
+        if placement != .merge { return .move }
+        guard shelf.canMergePasteboard(sender.draggingPasteboard, into: item.id) else { return [] }
+        return shelf.isInternalDragActive ? .move : .copy
     }
 }

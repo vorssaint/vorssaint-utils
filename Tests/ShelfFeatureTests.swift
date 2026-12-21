@@ -93,6 +93,30 @@ enum ShelfFeatureTests {
         suite.expect(!ShelfSelectionSupport.isClearSelectionShortcut(
             keyCode: 36, hasSelectionModifiers: false),
                "shelf does not clear selection for an unrelated key")
+        let reorderIDs = (0..<4).map { _ in UUID() }
+        let reordered = ShelfReorderSupport.reordered(reorderIDs,
+                                                       movingIDs: [reorderIDs[1], reorderIDs[3]],
+                                                       relativeTo: reorderIDs[0],
+                                                       placement: .after,
+                                                       id: { $0 })
+        suite.expect(ShelfReorderSupport.dropPlacement(localX: 3, width: 80) == .before
+                && ShelfReorderSupport.dropPlacement(localX: 40, width: 80) == .merge
+                && ShelfReorderSupport.dropPlacement(localX: 77, width: 80) == .after,
+               "shelf tile edges reorder while the center remains a merge target")
+        suite.expect(reordered == [reorderIDs[0], reorderIDs[1], reorderIDs[3], reorderIDs[2]],
+               "shelf reorder moves the dragged block together and keeps its relative order")
+        suite.expect(ShelfReorderSupport.reordered(reorderIDs,
+                                                   movingIDs: [reorderIDs[0]],
+                                                   relativeTo: reorderIDs[0],
+                                                   placement: .before,
+                                                   id: { $0 }) == nil
+                && ShelfReorderSupport.reordered(reorderIDs,
+                                                 movingIDs: [reorderIDs[0]],
+                                                 relativeTo: reorderIDs[1],
+                                                 placement: .merge,
+                                                 id: { $0 }) == nil,
+               "shelf reorder rejects a self-drop and never replaces the center merge gesture")
+
 
         suite.expect(ShelfInteractionSupport.allowsAutomaticOpen(
             sourceBundleIdentifier: "com.example.Editor",
