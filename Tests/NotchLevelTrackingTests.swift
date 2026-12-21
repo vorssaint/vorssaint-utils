@@ -61,10 +61,13 @@ enum NotchLevelTrackingTests {
     static func run(_ suite: TestSuite) {
         MainActor.assumeIsolated {
             _ = NSApplication.shared
+            // The real pointer is never held or moved by a test.
+            NotchPointer.current = .inert
             check(suite, vertical: false, maximum: 1, thickness: 8, size: NSSize(width: 202, height: 24))
             check(suite, vertical: false, maximum: 300, thickness: nil, size: NSSize(width: 302, height: 10))
             check(suite, vertical: true, maximum: 1, thickness: 28, size: NSSize(width: 40, height: 182))
             check(suite, vertical: true, maximum: 2, thickness: 28, size: NSSize(width: 40, height: 182))
+            suite.expect(!NotchLevelHoverWatch.isWatching, "no bar left on screen keeps the drag and release monitors")
         }
     }
 
@@ -83,8 +86,8 @@ enum NotchLevelTrackingTests {
             window.contentView = nil
             window.close()
         }
-        func settle(until ready: () -> Bool) {
-            let deadline = Date().addingTimeInterval(0.25)
+        func settle(for seconds: Double = 0.25, until ready: () -> Bool) {
+            let deadline = Date().addingTimeInterval(seconds)
             repeat {
                 host.layoutSubtreeIfNeeded()
                 RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.01)))
@@ -118,6 +121,14 @@ enum NotchLevelTrackingTests {
         suite.expect(slider.isVertical == vertical && slider.minValue == 0 && slider.maxValue == maximum,
                      "\(name): the production representable configures orientation and range")
         suite.expect(!window.isVisible, "native slider contracts never show their window")
+        guard let control = slider as? NotchLevelControl else {
+            suite.expect(false, "\(name): the production representable creates its own control")
+            return
+        }
+        let showsHover = maximum != 300
+        suite.expect(NotchLevelHoverWatch.watches(control) == showsHover
+                     && NotchLevelHoverWatch.isWatching == showsHover,
+                     "\(name): only a bar that can show its hover joins the drag and release monitors")
 
         func reset(_ fraction: Double = 0.5, disabled: Bool = false) {
             state.value = fraction * maximum
@@ -175,8 +186,15 @@ enum NotchLevelTrackingTests {
                          "\(name): the control dispatches its updated tracking value")
             suite.expect(state.edits == [true] && state.commits.isEmpty && !state.wroteOutsideEdit,
                          "\(name): continuous updates do not finish or restart the edit")
+            let tracked = slider.doubleValue
+            slider.sendAction(slider.action, to: slider.target)
+            slider.sendAction(slider.action, to: slider.target)
+            suite.expect(slider.doubleValue == tracked && state.value == tracked,
+                         "\(name): an action with no new pointer position leaves the level where it is (\(tracked) became \(slider.doubleValue))")
         }
         func expectEdit(_ fraction: Double, _ action: String) {
+            // A single jump across the marker overshoots its pause, so the
+            // level is wherever the pointer is.
             let expected = min(1, max(0, fraction)) * maximum
             suite.expectClose(slider.doubleValue, expected, "\(name): \(action) follows the pointer", tol: tolerance)
             suite.expectClose(state.value, expected, "\(name): \(action) updates the binding", tol: tolerance)
@@ -203,6 +221,76 @@ enum NotchLevelTrackingTests {
             expectEdit(end, "drag from \(start) to \(end)")
         }
 
+        if maximum == 2 {
+            // Crossing the marker by less than the pause holds the pointer on
+            // it; moving on past the pause lets it go beyond the marker.
+            var held = 0
+            var released = 0
+            NotchPointer.current = NotchPointer(hold: { _ in held += 1 }, release: { _ in released += 1 }, freezes: false)
+            defer { NotchPointer.current = .inert }
+            reset()
+            let point = 1 / Double(length)
+            let start = localPoint(0.4)
+            let crossed = localPoint(0.5 + point)
+            let beyond = localPoint(0.5 + point * 5)
+            if cell.startTracking(at: start, in: slider) {
+                _ = cell.continueTracking(last: start, current: crossed, in: slider)
+                suite.expect(slider.doubleValue == 1 && held == 1 && released == 0,
+                             "\(name): a drag just across the marker holds the level and the pointer on it")
+                _ = cell.continueTracking(last: crossed, current: beyond, in: slider)
+                suite.expectClose(slider.doubleValue, 1 + 2 * point * maximum,
+                                  "\(name): past the pause the level follows a pointer let go beyond the marker",
+                                  tol: tolerance)
+                suite.expect(held == 1 && released == 1, "\(name): the pointer is held and let go once each")
+                cell.stopTracking(last: crossed, current: beyond, in: slider, mouseIsUp: true)
+            } else {
+                suite.expect(false, "\(name): the native cell starts tracking for the pause")
+            }
+
+            // Every other way a held drag can end lets the pointer go too,
+            // once, so it is never left stuck on the marker.
+            func holdOnMarker() -> Bool {
+                reset()
+                held = 0
+                released = 0
+                guard cell.startTracking(at: start, in: slider) else { return false }
+                _ = cell.continueTracking(last: start, current: crossed, in: slider)
+                return held == 1 && released == 0
+            }
+            if holdOnMarker() {
+                _ = cell.startTracking(at: start, in: slider)
+                suite.expect(released == 1, "\(name): a drag cut off by a new one lets go of the pointer")
+                cell.stopTracking(last: start, current: start, in: slider, mouseIsUp: true)
+                suite.expect(released == 1, "\(name): the later end of the drag does not let go twice")
+            } else {
+                suite.expect(false, "\(name): a drag holds the pointer before it is cut off")
+            }
+            if holdOnMarker() {
+                state.disabled = true
+                settle { !slider.isEnabled }
+                suite.expect(released == 1, "\(name): a bar disabled mid-drag lets go of the pointer")
+                cell.stopTracking(last: crossed, current: crossed, in: slider, mouseIsUp: true)
+                suite.expect(released == 1, "\(name): the end of a disabled drag does not let go twice")
+            } else {
+                suite.expect(false, "\(name): a drag holds the pointer before the bar is disabled")
+            }
+            if holdOnMarker() {
+                window.contentView = nil
+                suite.expect(released == 1, "\(name): a bar taken off screen mid-drag lets go of the pointer")
+                suite.expect(!NotchLevelHoverWatch.watches(control),
+                             "\(name): a bar taken off screen leaves the drag and release monitors")
+                cell.stopTracking(last: crossed, current: crossed, in: slider, mouseIsUp: true)
+                suite.expect(released == 1, "\(name): the end of a removed bar's drag does not let go twice")
+                window.contentView = host
+                host.setFrameSize(size)
+                settle { slider.window != nil }
+                suite.expect(NotchLevelHoverWatch.watches(control),
+                             "\(name): a bar back on screen joins the monitors again")
+            } else {
+                suite.expect(false, "\(name): a drag holds the pointer before the bar is taken off screen")
+            }
+        }
+
         // The preceding drag must leave editing closed for native movement
         // commands, which have no cell start/stop-tracking callbacks. Calling
         // the command tests its value and action semantics, not keyDown routing
@@ -218,12 +306,16 @@ enum NotchLevelTrackingTests {
 
         reset(disabled: true)
         suite.expect(!slider.isEnabled, "\(name): SwiftUI disabling reaches the native control")
+        suite.expect(!NotchLevelHoverWatch.watches(control) && !NotchLevelHoverWatch.isWatching,
+                     "\(name): a disabled bar leaves the monitors, and the last one takes them away")
         click(at: 0.25)
         click(at: 0.75)
         suite.expect(state.value == maximum / 2 && slider.doubleValue == maximum / 2
                      && state.values.isEmpty && state.edits.isEmpty && state.commits.isEmpty,
                      "\(name): disabled mouse input cannot change or commit a value")
         reset()
+        suite.expect(NotchLevelHoverWatch.watches(control) == showsHover,
+                     "\(name): a bar enabled again joins the monitors again if it can show its hover")
         click(at: 0.75)
         expectEdit(0.75, "click after re-enabling")
 
@@ -237,6 +329,11 @@ enum NotchLevelTrackingTests {
             slider.scrollWheel(with: SliderScrollRoutingTests.event(phase, delta: dy, sideways: dx,
                                                                      momentum: momentum, units: units, timestamp: time))
         }
+        // A level from outside waits while the bar still glides after a scroll.
+        func resetAfterScroll(disabled: Bool = false) {
+            settle(for: NotchSliderGlide.hold + 0.05) { false }
+            reset(disabled: disabled)
+        }
         reset()
         scroll(.began, dx: 5)
         scroll(.changed, dy: 6)
@@ -248,23 +345,32 @@ enum NotchLevelTrackingTests {
         suite.expect(state.value == maximum / 2 && state.values.isEmpty,
                      "\(name): a sideways swipe, its vertical tail and momentum never write the audio binding")
         scroll(nil, dy: 1, units: .line)
-        suite.expectClose(abs(state.value - maximum / 2), maximum * 0.05,
+        // A tick is a share of the level up to its 100% mark, not of the boost.
+        suite.expectClose(abs(state.value - maximum / 2), 0.05,
                           "\(name): an independent mouse wheel tick still adjusts the volume during the lift gap")
 
-        reset()
-        scroll(.began, dy: 4)
-        scroll(.changed, dy: 16)
-        scroll(.changed, dx: 40)
-        scroll(.ended)
-        scroll(nil, dy: 8)
-        scroll(nil, dy: 20, momentum: .begin)
-        scroll(nil, momentum: .end)
-        suite.expectClose(abs(state.value - maximum / 2), maximum * 0.1,
-                          "\(name): a vertical swipe includes its first four points and ignores sideways drift")
+        func verticalSwipe(first: Int32, drift: Int32) -> Double {
+            resetAfterScroll()
+            scroll(.began, dy: first)
+            scroll(.changed, dy: 16)
+            scroll(.changed, dx: drift)
+            scroll(.ended)
+            scroll(nil, dy: 8)
+            scroll(nil, dy: 20, momentum: .begin)
+            scroll(nil, momentum: .end)
+            return state.value - maximum / 2
+        }
+        let straight = verticalSwipe(first: 4, drift: 0)
+        let shorter = verticalSwipe(first: 0, drift: 0)
+        let drifting = verticalSwipe(first: 4, drift: 40)
+        suite.expect(drifting > shorter && shorter > 0,
+                     "\(name): a vertical swipe includes its first four points (\(drifting) against \(shorter) without them)")
+        suite.expectClose(drifting, straight,
+                          "\(name): a vertical swipe ignores sideways drift")
         suite.expect(state.values.count == 1 && !state.wroteOutsideEdit,
                      "\(name): the volume binding receives one edit and no write from the tail")
         if maximum == 1 {
-            reset(disabled: true)
+            resetAfterScroll(disabled: true)
             scroll(.began, dy: 20)
             scroll(.ended)
             scroll(nil, dy: 1, units: .line)
