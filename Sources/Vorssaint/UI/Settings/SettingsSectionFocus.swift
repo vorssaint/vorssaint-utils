@@ -121,7 +121,10 @@ private struct SettingsSectionFocusModifier: ViewModifier {
     private func focus(_ anchor: SettingsSectionAnchor, using proxy: ScrollViewProxy) {
         // These destinations render just the selected tool at the top.
         // Scrolling their newly created view twice only delays navigation.
-        if page == .general || page == .energy {
+        // A section nested in a tool's card still needs the scroll.
+        let destination = FeatureSettingsDestination(page, sectionAnchor: anchor)
+        if page == .general || page == .energy,
+           destination.sidebarDestination == destination {
             focusedAnchor = anchor
             return
         }

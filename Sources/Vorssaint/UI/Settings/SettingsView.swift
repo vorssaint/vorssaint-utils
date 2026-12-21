@@ -554,7 +554,9 @@ struct SettingsView: View {
             return
         }
         guard router.destination.sectionAnchor != nil,
-              !sidebarItems.contains(where: { $0.destination == router.destination }) else { return }
+              !sidebarItems.contains(where: {
+                  $0.destination == router.destination.sidebarDestination
+              }) else { return }
         switch router.page {
         case .general:
             // General stays visible when one of its tools is uninstalled.
@@ -578,10 +580,12 @@ struct SettingsView: View {
     private var detail: some View {
         switch router.page {
         case .general:
-            if let anchor = router.destination.sectionAnchor,
-               [.panelConfiguration, .menuBarCalendar, .mixer, .soundOutputSwitcher,
+            if let anchor = router.destination.sidebarDestination.sectionAnchor,
+               [.panelConfiguration, .mixer, .soundOutputSwitcher,
                 .audioPriority, .musicBlocking].contains(anchor),
-               sidebarItems.contains(where: { $0.destination == router.destination }) {
+               sidebarItems.contains(where: {
+                   $0.destination == router.destination.sidebarDestination
+               }) {
                 GeneralToolSettings(anchor: anchor)
             } else {
                 GeneralSettings()

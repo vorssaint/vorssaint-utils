@@ -35,14 +35,10 @@ struct GeneralToolSettings: View {
                         if AppFeature.notchCalendar.isAvailable {
                             Divider()
                             MenuBarCalendarSettings()
+                                .settingsSectionAnchor(.menuBarCalendar, cornerRadius: 10)
                         }
                     }
                     .settingsSectionAnchor(.panelConfiguration, cornerRadius: 16)
-                case .menuBarCalendar:
-                    SettingsCard(title: l10n.s.menuBarSection) {
-                        MenuBarCalendarSettings()
-                    }
-                    .settingsSectionAnchor(.menuBarCalendar, cornerRadius: 16)
                 case .mixer:
                     MixerSection(settingsMode: true)
                         .settingsSectionAnchor(.mixer, cornerRadius: 16)

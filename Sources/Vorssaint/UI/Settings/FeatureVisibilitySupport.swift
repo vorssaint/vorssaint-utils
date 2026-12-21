@@ -145,6 +145,14 @@ struct FeatureSettingsDestination: Hashable {
     var hasValidSectionAnchor: Bool {
         sectionAnchor == nil || sectionAnchor?.page == page
     }
+
+    /// The sidebar row that shows this destination. The menu bar calendar
+    /// has no row of its own: its controls sit in the Menu bar card.
+    var sidebarDestination: FeatureSettingsDestination {
+        sectionAnchor == .menuBarCalendar
+            ? FeatureSettingsDestination(page, sectionAnchor: .panelConfiguration)
+            : self
+    }
 }
 
 struct SettingsDestinationRequest: Equatable {
