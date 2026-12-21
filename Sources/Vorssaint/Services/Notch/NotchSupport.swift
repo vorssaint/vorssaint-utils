@@ -877,23 +877,31 @@ enum NotchCompactLyricsLayout {
             + CGFloat(max(0, translatedLines)) * translationExtraHeight
     }
 
-    private static var measuredLines: (lines: [NotchLyricLine], width: CGFloat)?
+    private static var measuredLines: (lines: [NotchLyricLine], translations: [String: String], width: CGFloat)?
 
-    /// Widest timed line in the song, measured once and capped to the layout
-    /// limit so the compact strip widens smoothly without jittering per line.
-    static func preferredTextWidth(for lines: [NotchLyricLine]) -> CGFloat {
-        if let measured = measuredLines, measured.lines == lines { return measured.width }
+    /// Widest timed line (or its active translation) in the song, measured once
+    /// and capped to the layout limit so the compact strip widens smoothly
+    /// without jittering per line.
+    static func preferredTextWidth(for lines: [NotchLyricLine], translations: [String: String] = [:]) -> CGFloat {
+        if let measured = measuredLines, measured.lines == lines, measured.translations == translations {
+            return measured.width
+        }
         var widest: CGFloat = 0
         for line in lines {
             guard let trimmed = NotchLyricsSupport.realLyricText(line.text) else { continue }
-            let width = (String(trimmed.prefix(120)) as NSString).size(withAttributes: [.font: activeFont]).width.rounded(.up)
+            var width = (String(trimmed.prefix(120)) as NSString).size(withAttributes: [.font: activeFont]).width.rounded(.up)
+            if let translated = translations[trimmed] {
+                let translatedWidth = ("(\(String(translated.prefix(120))))" as NSString)
+                    .size(withAttributes: [.font: translationActiveFont]).width.rounded(.up)
+                width = max(width, translatedWidth)
+            }
             if width > widest {
                 widest = width
                 if widest >= maximumNotchWidth { break }
             }
         }
         let result = min(maximumNotchWidth, widest + NotchCapsuleLayout.air)
-        measuredLines = (lines, result)
+        measuredLines = (lines, translations, result)
         return result
     }
 

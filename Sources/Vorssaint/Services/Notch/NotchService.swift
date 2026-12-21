@@ -765,7 +765,9 @@ final class NotchService: ObservableObject {
 
     var compactMusicLyricsTextWidth: CGFloat? {
         guard compactMusicLyricsWindow != nil, let lyrics = compactMusicLyrics else { return nil }
-        return NotchCompactLyricsLayout.preferredTextWidth(for: lyrics.lines)
+        let translations = NotchLyricsSupport.isTranslationEnabled()
+            ? NotchLyricsTranslationService.shared.translations : [:]
+        return NotchCompactLyricsLayout.preferredTextWidth(for: lyrics.lines, translations: translations)
     }
 
     private func compactMusicLyricsAvailableWidth(baseCount: Int) -> CGFloat {

@@ -287,10 +287,12 @@ struct NotchCapsuleMusicStrip: View {
         let translatedCount = snapshot == nil
             ? service.compactMusicLyricsTranslatedCount
             : snapshotLines.filter { $0.translation != nil }.count
+        let translations = (snapshot == nil && NotchLyricsSupport.isTranslationEnabled())
+            ? NotchLyricsTranslationService.shared.translations : [:]
         let resolvedSize = size ?? snapshot?.compactCapsuleSize
             ?? CapsuleLayout.musicSurface(title: named ? title : nil,
                                           lyricsTextWidth: lineCount > 0
-                                              ? lyrics.map { NotchCompactLyricsLayout.preferredTextWidth(for: $0.lines) } : nil,
+                                              ? lyrics.map { NotchCompactLyricsLayout.preferredTextWidth(for: $0.lines, translations: translations) } : nil,
                                           lyricsLineCount: lineCount,
                                           lyricsTranslatedCount: translatedCount,
                                           geometry: geometry)
