@@ -59,10 +59,12 @@ enum AppUpdatesSupport {
         var buildVersion: String = ""
         var storeID: String? = nil
         var updateFeed: AppUpdateFeedSupport.Feed? = nil
+        var isExcluded = false
 
-        // Incomplete copies still participate in matching, but cannot justify an update.
-        var hasUpdateMetadata: Bool {
-            !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        // Excluded and incomplete copies still count when identifying a package.
+        var isUpdateCandidate: Bool {
+            !isExcluded
+                && !bundleID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && !version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
@@ -123,9 +125,34 @@ enum AppUpdatesSupport {
         (try? JSONEncoder().encode(rules)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
-    static func checkedApps(_ apps: [InstalledApp], rules: [UpdateRule]) -> [InstalledApp] {
-        let excluded = Set(rules.filter { $0.version == nil }.map(\.bundleID))
-        return apps.filter { !excluded.contains($0.bundleID) }
+    static func excludedBundleIDs(in rules: [UpdateRule]) -> Set<String> {
+        Set(rules.filter { $0.version == nil }.map(\.bundleID))
+    }
+
+    /// Compare the saved values before starting more work, including retries
+    /// queued before a settings restore. No rule decoding is needed per request.
+    struct CheckPreferences: Equatable {
+        let rules: String?
+        let packages: Bool
+        let store: Bool
+        let online: Bool
+
+        init(_ defaults: Foundation.UserDefaults) {
+            rules = defaults.string(forKey: DefaultsKey.appUpdatesRules)
+            packages = defaults.bool(forKey: DefaultsKey.appUpdatesIncludeHomebrewApps)
+            store = defaults.bool(forKey: DefaultsKey.appUpdatesIncludeAppStore)
+            online = defaults.bool(forKey: DefaultsKey.appUpdatesIncludeOnlineCatalog)
+        }
+
+        // Called on the serial work queue, then once on main after the group
+        // finishes. Even a temporary change leaves the old scan incomplete.
+        func requestGuard(in defaults: Foundation.UserDefaults, enabled: @escaping () -> Bool) -> () -> Bool {
+            var current = true
+            return {
+                current = current && enabled() && self == CheckPreferences(defaults)
+                return current
+            }
+        }
     }
 
     static func visibleItems(_ items: [Item], rules: [UpdateRule]) -> [Item] {
@@ -307,7 +334,7 @@ enum AppUpdatesSupport {
             guard !isUncomparable(update.currentVersion) else { return nil }
             guard let records = recordsByToken[update.name], records.count == 1, let record = records.first,
                   let bundle = packageBundle(for: record, apps: apps),
-                  !bundle.isFromAppStore, bundle.hasUpdateMetadata,
+                  !bundle.isFromAppStore, bundle.isUpdateCandidate,
                   claims.uniqueOwner(of: bundle) == record.token else {
                 return nil
             }
@@ -419,7 +446,7 @@ enum AppUpdatesSupport {
         var seen = Set<String>()
         return apps.filter { app in
             app.isFromAppStore
-                && app.hasUpdateMetadata
+                && app.isUpdateCandidate
                 && !coveredPaths.contains(app.path)
                 && seen.insert(app.bundleID).inserted
         }
@@ -520,6 +547,22 @@ enum AppUpdatesSupport {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    /// Keep the identities behind each displayed name so a new exclusion
+    /// cannot hide a namesake or leave the excluded app in a warning.
+    struct ReportedApps {
+        private var idsByName: [String: Set<String>] = [:]
+
+        init(_ apps: [InstalledApp] = [], checkedPaths: Set<String> = []) {
+            for app in apps where !checkedPaths.contains(app.path) {
+                idsByName[app.name, default: []].insert(app.bundleID)
+            }
+        }
+
+        func visible(_ names: [String], excluding ids: Set<String>) -> [String] {
+            names.filter { idsByName[$0]?.isSubset(of: ids) != true }
+        }
+    }
+
     static func appStoreUpdates(apps: [InstalledApp],
                                 storeVersions: [String: StoreEntry],
                                 operatingSystemVersion: String) -> [Item] {
@@ -596,7 +639,7 @@ enum AppUpdatesSupport {
                                         coveredPaths: Set<String>) -> [InstalledApp] {
         apps.filter {
             !$0.isFromAppStore
-                && $0.hasUpdateMetadata
+                && $0.isUpdateCandidate
                 && !coveredPaths.contains($0.path)
         }
     }

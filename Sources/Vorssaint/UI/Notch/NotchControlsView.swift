@@ -415,8 +415,10 @@ struct NotchActionTile: View {
     var reading: String?
     /// A timer's reading rolls down toward zero; a stopwatch's rolls up.
     var readingCountsDown = false
-    /// A shorter title for the line under a reading when `title` does not
-    /// fit whole; help and VoiceOver keep `title`.
+    /// A preferred break for the regular face when the language groups words.
+    var titleLines: (Substring, Substring)?
+    /// A shorter title for a narrow tile or the line under a reading.
+    /// Help and VoiceOver keep the full title.
     var compactTitle: String?
     var active = false
     var accent: NotchTileAccent = .selection
@@ -438,7 +440,7 @@ struct NotchActionTile: View {
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14, hitHeight: NotchLayout.shortcutHeight))
@@ -468,12 +470,62 @@ struct NotchActionTile: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
         } else {
-            Text(title).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white)
-                .lineLimit(2).multilineTextAlignment(.center)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: false, vertical: true)
+            let text = Text(title).font(.system(size: 11, weight: .medium))
+            ZStack(alignment: .top) {
+                // Keep the original hover height when a long word fits on one line.
+                text.hidden()
+                ViewThatFits(in: .horizontal) {
+                    text.frame(idealWidth: titleWidth(.standard))
+                    // Let the narrower faces tighten the last phrase before
+                    // falling back to a shorter name at a fractional width.
+                    text.fontWidth(.condensed).allowsTightening(compactTitle != nil || titleLines != nil)
+                        .frame(idealWidth: titleWidth(.condensed))
+                    text.fontWidth(.compressed).allowsTightening(titleLines != nil)
+                        .frame(idealWidth: titleWidth(.compressed))
+                    wrappedTitle(text)
+                }
+                // The capture row shares its width evenly across the tools.
+                .frame(minWidth: 0, maxWidth: .infinity)
+            }
+            .foregroundStyle(.white)
+            .lineLimit(2).multilineTextAlignment(.center)
+            .minimumScaleFactor(0.85)
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    @ViewBuilder private func wrappedTitle(_ text: Text) -> some View {
+        if let compactTitle {
+            ViewThatFits(in: .vertical) {
+                // A translation with an explicit break already spells out the
+                // whole compound. Otherwise try natural wrapping at the scale
+                // floor before shortening a title, even one without spaces.
+                if !compactTitle.contains("\n") {
+                    Text(title).font(.system(size: 11 * 0.85, weight: .medium))
+                        .lineLimit(nil)
+                        .frame(maxWidth: .infinity)
+                        .hidden()
+                        .overlay(alignment: .top) { text.fixedSize(horizontal: false, vertical: true) }
+                }
+                Text(compactTitle).font(.system(size: 11, weight: .medium)).fontWidth(.compressed)
+            }
+            .frame(height: 28, alignment: .top)
+        } else {
+            text
+        }
+    }
+
+    // Prefer the regular face. Condense only if it keeps whole words on
+    // two lines at the smallest permitted size, including a single long word.
+    private func titleWidth(_ width: NSFont.Width) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 11 * 0.85, weight: .medium, width: width)
+        func measure(_ text: Substring) -> CGFloat {
+            (String(text) as NSString).size(withAttributes: [.font: font]).width
+        }
+        if width == .standard, let titleLines { return max(measure(titleLines.0), measure(titleLines.1)) }
+        return title.indices.filter { title[$0] == " " }.map { space in
+            max(measure(title[..<space]), measure(title[title.index(after: space)...]))
+        }.min() ?? measure(title[...])
     }
 
     private func readingTitle(_ text: String) -> some View {

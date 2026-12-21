@@ -1311,7 +1311,7 @@ final class ShelfService: ObservableObject {
                 continue
             }
             let healed = Item(id: item.id, payload: .file(file.url),
-                              title: file.url.lastPathComponent,
+                              title: file.title(replacing: item.title, at: item.fileCandidate?.url),
                               icon: item.icon, isImage: item.isImage,
                               hasContentThumbnail: item.hasContentThumbnail,
                               bookmark: file.bookmark ?? item.bookmark)
@@ -1375,7 +1375,7 @@ final class ShelfService: ObservableObject {
             guard case let .file(url) = item.payload else {
                 return ShelfActionLeaf(id: item.id, path: nil)
             }
-            return ShelfActionLeaf(id: item.id, path: url.path)
+            return ShelfActionLeaf(id: item.id, path: url.path, bookmark: item.bookmark)
         }
     }
 
@@ -1393,15 +1393,50 @@ final class ShelfService: ObservableObject {
         guard pendingFileActions.begin(request) else { return }
         ShelfFileResolution.resolve([file], on: Self.fileResolutionQueue) { [weak self] result in
             let reference = file.openingURL(in: result)
+            let proposal = !result.cancelled && result.living.isEmpty ? file.replacementForConfirmation() : nil
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.pendingFileActions.finish(request)
-                guard origin.isCurrent, !result.cancelled, let reference,
-                      self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file else { return }
-                completion(reference)
-                self.applyHealedFiles(result, to: [item])
+                func isCurrent() -> Bool {
+                    origin.isCurrent && self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file
+                }
+                if let reference {
+                    self.pendingFileActions.finish(request)
+                    guard !result.cancelled, isCurrent() else { return }
+                    completion(reference)
+                    self.applyHealedFiles(result, to: [item])
+                    return
+                }
+                guard let proposal, isCurrent(), self.confirmReplacement(proposal.url), isCurrent() else {
+                    self.pendingFileActions.finish(request)
+                    return
+                }
+                // The dialog can outlive another replacement or the entire
+                // presentation. Recheck the selected file off the main thread.
+                Self.fileResolutionQueue.async {
+                    let current = file.replacementForConfirmation()
+                    DispatchQueue.main.async {
+                        self.pendingFileActions.finish(request)
+                        guard let current, let confirmed = current.reference,
+                              confirmed == proposal.reference, isCurrent() else { return }
+                        completion(confirmed)
+                        self.applyHealedFiles(.init(living: [current]), to: [item])
+                    }
+                }
             }
         }
+    }
+
+    private func confirmReplacement(_ url: URL) -> Bool {
+        beginInteraction()
+        defer { endInteraction() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = ShelfReplacementStrings.question(L10n.shared.language)
+        alert.informativeText = url.path
+        alert.addButton(withTitle: L10n.shared.s.uninstallerCancel)
+        alert.addButton(withTitle: L10n.shared.s.shelfActionOpen)
+        alert.window.level = .popUpMenu
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     /// Only toolbar actions consume path URLs for the current selection.
@@ -1428,30 +1463,38 @@ final class ShelfService: ObservableObject {
     /// Pin acts on the clicked tile even when Open acts on the whole selection.
     /// Keep that tile and its window until the menu returns, then apply any heal.
     func resolveTileMenu(startingAt item: Item, from origin: ShelfActionOrigin, event: NSEvent,
-                         present: @escaping ([URL], [ShelfMenuApplication], NSEvent) -> Void) {
+                         present: @escaping (ShelfMenuFiles, [ShelfMenuApplication], NSEvent) -> Void) {
         let leaves = dragItems(for: selection.contains(item.id) ? selectedItems() : [item])
-        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves), origin: origin)
+        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves),
+                                     origin: origin, selection: selection)
         guard let ticket = menuRequests.begin(event, for: key) else { return }
+        let isCurrent = { [weak self, id = item.id] in
+            // Switching from A to B leaves A as the sole target of a click
+            // on an unselected tile until SwiftUI replaces the old view.
+            guard let self, origin.isCurrent, self.selection == key.selection else { return false }
+            return Self.actionLeaves(self.dragItemsForTile(id)) == key.leaves
+        }
         menuResolution?.cancel()
         menuApplications?.cancel()
-        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) {
+        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue,
+                                                     bindMenuFiles: true) {
             [weak self] result in
+            let files = ShelfMenuFiles(result, isCurrent: isCurrent)
             DispatchQueue.main.async {
                 guard let self, self.menuRequests.owns(ticket) else { return }
                 self.menuResolution = nil
-                guard origin.isCurrent, !result.cancelled else {
+                guard isCurrent(), !result.cancelled else {
                     _ = self.menuRequests.finish(ticket)
                     return
                 }
-                let urls = result.livingURLs
-                self.menuApplications = ShelfMenuSupport.prepare(for: urls, on: Self.menuPreparationQueue) {
+                self.menuApplications = ShelfMenuSupport.prepare(for: files.urls, on: Self.menuPreparationQueue) {
                     [weak self] applications in
                     DispatchQueue.main.async {
                         guard let self, let event = self.menuRequests.finish(ticket) else { return }
                         self.menuApplications = nil
-                        guard origin.isCurrent else { return }
-                        present(urls, applications, event)
-                        self.applyHealedFiles(result, to: leaves)
+                        guard isCurrent() else { return }
+                        present(files, applications, event)
+                        if isCurrent() { self.applyHealedFiles(result, to: leaves) }
                     }
                 }
             }
@@ -1462,7 +1505,8 @@ final class ShelfService: ObservableObject {
         for file in resolution.living where file.healed {
             guard let original = items.first(where: { $0.id == file.id }),
                   let current = item(withID: file.id), current.fileCandidate == original.fileCandidate else { continue }
-            replaceItem(Item(id: current.id, payload: .file(file.url), title: file.url.lastPathComponent,
+            replaceItem(Item(id: current.id, payload: .file(file.url),
+                             title: file.title(replacing: current.title, at: current.fileCandidate?.url),
                              icon: current.icon, isImage: current.isImage, hasContentThumbnail: current.hasContentThumbnail,
                              bookmark: file.bookmark ?? current.bookmark))
         }

@@ -136,7 +136,8 @@ struct RecentCapturesView: View {
 
     private func row(_ entry: RecentCaptureEntry) -> some View {
         let islandScreenshot = notchSize != nil && entry.kind == .screenshot
-        return HStack(spacing: islandScreenshot ? 8 : 10) {
+        let spacing: CGFloat = islandScreenshot ? 8 : 10
+        return HStack(spacing: spacing) {
             preview(entry, width: islandScreenshot ? 92 : 104)
             VStack(alignment: .leading, spacing: islandScreenshot ? 3 : 5) {
                 Text(entry.kind == .screenshot ? text.screenshot : text.recording)
@@ -149,8 +150,11 @@ struct RecentCapturesView: View {
                         .truncationMode(.middle)
                 }
                 Text(entry.createdAt, style: .relative)
+                    .environment(\.locale, l10n.language.formattingLocale())
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
+                    // A long recording age on the island can use the gap before the spacer.
+                    .padding(.trailing, notchSize != nil && entry.kind == .recording ? -spacing : 0)
                 HStack(spacing: 6) {
                     let title = entry.kind == .screenshot ? text.restore : text.open
                     Button {

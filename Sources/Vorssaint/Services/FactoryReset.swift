@@ -17,6 +17,7 @@ enum FactoryReset {
 
     static func prepare() throws {
         guard let files, let session else { throw CocoaError(.executableNotLoadable) }
+        try checkVideoBeforeReset()
         let strings = FeatureStrings.factoryReset(L10n.shared.language)
         do {
             try files.setSessionLock(session, exclusive: true)
@@ -58,6 +59,8 @@ enum FactoryReset {
 
     static func scheduleAndQuit() throws {
         guard let files, let executable = Bundle.main.executableURL else { throw CocoaError(.executableNotLoadable) }
+        // A video can start saving while the reset waits for an administrator prompt.
+        try checkVideoBeforeReset()
         let lease = try files.begin()
         do {
             try DetachedProcess.spawn(executable.path, [helperArgument])
@@ -69,6 +72,14 @@ enum FactoryReset {
         // Keep both descriptors open through AppKit's entire termination
         // sequence. The kernel releases them even if the app crashes.
         NSApp.terminate(nil)
+    }
+
+    private static func checkVideoBeforeReset() throws {
+        if ScreenRecorderService.shared.shouldCancelTerminationForVideo() {
+            let message = FeatureStrings.recorder(L10n.shared.language).exportingLabel
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(EBUSY),
+                          userInfo: [NSLocalizedDescriptionKey: message])
+        }
     }
 
     static func finishBeforeLaunch() {
