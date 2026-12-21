@@ -275,24 +275,21 @@ final class FinderCutPaste: ObservableObject {
         // the pasteboard queue catches up. Never replay the old shortcut over it.
         tapLifecycleLock.withLock { fallbackGeneration &+= 1 }
 
-        let flags = event.flags
-        guard flags.contains(.maskCommand),
-              !flags.contains(.maskControl), !flags.contains(.maskAlternate),
-              let command = FinderCutPasteKeySupport.command(
-                  forKeyCode: event.getIntegerValueField(.keyboardEventKeycode))
+        guard let command = FinderCutPasteKeySupport.command(
+            forKeyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags)
         else { return Unmanaged.passUnretained(event) }
 
         // The callback can return while a focus or pasteboard read is still
         // running. Keep only the values needed for that decision on main.
         let target = event.getIntegerValueField(.eventTargetUnixProcessID)
         let consumed = MainThreadGate.mainQueue.runDeciding { pending, commit in
-            self.handle(command: command, shift: flags.contains(.maskShift), target: target,
+            self.handle(command: command, target: target,
                         pending: pending, commit: commit)
         }
         return consumed ? nil : Unmanaged.passUnretained(event)
     }
 
-    private func handle(command: FinderCutPasteKeySupport.Command, shift: Bool, target: Int64,
+    private func handle(command: FinderCutPasteKeySupport.Command, target: Int64,
                         pending: () -> Bool, commit: (Bool) -> Bool) {
         guard Permissions.shared.accessibility, SessionActivity.shared.isActive,
               let finder = NSWorkspace.shared.frontmostApplication,
@@ -318,7 +315,7 @@ final class FinderCutPaste: ObservableObject {
             if cutPasteEnabled, !marked.isEmpty, confirm(consume: false) { clearMarks() }
         case .paste:
             let hasCut = cutPasteEnabled && !marked.isEmpty
-            var canPasteImage: Bool { pasteImageAsFileEnabled && !shift && !imagePasteInProgress }
+            var canPasteImage: Bool { pasteImageAsFileEnabled && !imagePasteInProgress }
             guard hasCut || canPasteImage else { return }
             let count = NSPasteboard.general.changeCount
             if hasCut, count == markedChangeCount {
