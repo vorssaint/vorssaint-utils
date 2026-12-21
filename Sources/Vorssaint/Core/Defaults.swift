@@ -506,6 +506,7 @@ enum DefaultsKey {
     static let monitorNetApps = "monitorNetApps"
     static let monitorNetTotals = "monitorNetTotals"
     static let monitorNetAddresses = "monitorNetAddresses"
+    static let monitorNetSession = "monitorNetSession" // off by default: it asks the venue's portal for the time left
     static let monitorNetTest = "monitorNetTest"
     static let networkSpeedUnit = "networkSpeedUnit" // bytes | bits, for every live network speed readout
     static let monitorDiskUsage = "monitorDiskUsage"
@@ -533,6 +534,9 @@ enum DefaultsKey {
     static let monitorAlertDiskFreePercent = "monitorAlertDiskFreePercent"
     static let monitorAlertBatteryPercent = "monitorAlertBatteryPercent"
     static let monitorAlertCooldownMinutes = "monitorAlertCooldownMinutes"
+    static let monitorAlertNetSession = "monitorAlertNetSession" // off by default: it asks the venue's portal in the background
+    static let monitorAlertNetSessionLeads = "monitorAlertNetSessionLeads" // minutes before the end, e.g. "60,15"
+    static let monitorAlertNetSessionReconnect = "monitorAlertNetSessionReconnect" // off by default: it turns Wi-Fi off and on
     // Menu panel layout — the order the major sections appear in and which are
     // collapsed, both comma-joined section ids (see PanelSectionID). Absent keys
     // mean the canonical order and nothing collapsed, so no defaults registration.
@@ -1822,6 +1826,7 @@ enum Defaults {
         DefaultsKey.monitorNetApps: true,
         DefaultsKey.monitorNetTotals: true,
         DefaultsKey.monitorNetAddresses: true,
+        DefaultsKey.monitorNetSession: false,
         DefaultsKey.monitorNetTest: true,
         DefaultsKey.networkSpeedUnit: NetworkSpeedUnit.bytes.rawValue,
         DefaultsKey.monitorDiskUsage: true,
@@ -1848,6 +1853,9 @@ enum Defaults {
         DefaultsKey.monitorAlertDiskFreePercent: 10,
         DefaultsKey.monitorAlertBatteryPercent: 15,
         DefaultsKey.monitorAlertCooldownMinutes: 15,
+        DefaultsKey.monitorAlertNetSession: false,
+        DefaultsKey.monitorAlertNetSessionLeads: "60,15",
+        DefaultsKey.monitorAlertNetSessionReconnect: false,
         DefaultsKey.mediaLastTool: MediaTool.videoCompressor.rawValue,
         DefaultsKey.mediaVideoStart: 0.0,
         DefaultsKey.mediaVideoEnd: 0.0,
