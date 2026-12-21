@@ -144,17 +144,20 @@ enum DictationSupport {
     static func whisperLanguageCode(for language: AppLanguage) -> String {
         switch language {
         case .enUS: return "en"
+        case .nl: return "nl"
         case .ptBR: return "pt"
         case .tr: return "tr"
         case .ru: return "ru"
         case .es: return "es"
         case .sk: return "sk"
+        case .cs: return "cs"
         case .de: return "de"
         case .fr: return "fr"
         case .it: return "it"
         case .ja: return "ja"
         case .ko: return "ko"
         case .uk: return "uk"
+        case .ca: return "ca"
         case .zhHans, .zhTW, .zhHK: return "zh"
         }
     }

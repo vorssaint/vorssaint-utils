@@ -95,11 +95,13 @@ extension FeatureStrings {
     static func dictation(_ language: AppLanguage) -> DictationFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -109,6 +111,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -202,6 +205,94 @@ extension DictationFeatureStrings {
         hudWaitingForSpeech: "Waiting for speech…"
     )
 
+    static let nl = DictationFeatureStrings(
+        pageTitle: "Dicteren",
+        hubDescription: "Gebruik een sneltoets om te spreken en offline spraak-naar-tekst in de actieve app te plakken",
+        settingsIntro: "Dicteren zet je spraak om in tekst op deze Mac en plakt deze in de actieve app. Modellen draaien volledig op het apparaat; er wordt niets geüpload. Oudere Macs kunnen trager aanvoelen of moeite hebben met grotere modellen.",
+        shortcutSection: "Sneltoets",
+        shortcutToggle: "Sneltoets voor dicteren inschakelen",
+        activationSection: "Activering",
+        activationCaption: "Kies hoe de sneltoets het dicteren start en stopt.",
+        activationHold: "Ingedrukt houden om te dicteren",
+        activationHoldDetail: "Houd de sneltoets ingedrukt terwijl je spreekt. Laat los om de tekst in te voegen.",
+        activationToggle: "Nogmaals drukken om te stoppen",
+        activationToggleDetail: "Druk eenmaal om te luisteren. Druk nogmaals om te stoppen en in te voegen. Escape annuleert.",
+        transcriptSection: "Transcript",
+        automaticPunctuation: "Automatische interpunctie",
+        automaticPunctuationCaption: "Behoud punten, komma’s en vraagtekens in de geplakte tekst. Schakel uit voor alleen losse woorden.",
+        modelSection: "Spraakmodellen",
+        modelCaption: "Download de gewenste modellen en kies daarna welk model dicteren gebruikt. WhisperKit werkt alleen op Apple Silicon.",
+        modelEnglishSection: "Alleen Engels (aanbevolen voor Engels)",
+        modelEnglishCaption: "Gespecialiseerde Engelse modellen zijn sneller en nauwkeuriger dan meertalige modellen van dezelfde grootte. Kies deze wanneer je in het Engels dicteert.",
+        modelMultilingualSection: "Meertalig",
+        modelMultilingualCaption: "Gebruik deze wanneer je in andere talen dan Engels dicteert. Ze zijn trager dan alleen-Engelse modellen van dezelfde grootte.",
+        modelEnglishBadge: "Alleen Engels · sneller",
+        modelMultilingualBadge: "Meertalig",
+        modelRecommendedBadge: "Aanbevolen",
+        modelTinyEn: "Tiny Engels",
+        modelBaseEn: "Base Engels",
+        modelSmallEn: "Small Engels",
+        modelMediumEn: "Medium Engels",
+        modelTiny: "Tiny",
+        modelBase: "Base",
+        modelSmall: "Small",
+        modelMedium: "Medium",
+        modelLargeTurbo: "Large Turbo",
+        modelLarge: "Large",
+        modelTinyEnDetail: "Snelste Engelse dicteeroptie; lichtere nauwkeurigheid",
+        modelBaseEnDetail: "Beste standaard voor Engels; sneller en scherper dan meertalig Base",
+        modelSmallEnDetail: "Hogere Engelse nauwkeurigheid; nog steeds sneller dan meertalig Small",
+        modelMediumEnDetail: "Sterkste alleen-Engelse optie vóór grote meertalige modellen",
+        modelTinyDetail: "Snelste meertalige optie; lichtere nauwkeurigheid",
+        modelBaseDetail: "Gebalanceerde meertalige snelheid en nauwkeurigheid",
+        modelSmallDetail: "Nauwkeurigere meertalige transcripten; trager dan Small Engels",
+        modelMediumDetail: "Hogere meertalige nauwkeurigheid; vereist meer schijfruimte en geheugen",
+        modelLargeTurboDetail: "Beste meertalige verhouding tussen snelheid en nauwkeurigheid op Apple Silicon",
+        modelLargeDetail: "Gecomprimeerde large-v3 voor maximale meertalige nauwkeurigheid in een kleinere download",
+        modelEnglishOnlyWarning: "Dit model begrijpt alleen Engels. Kies een meertalig model om in andere talen te dicteren.",
+        modelUse: "Gebruiken",
+        modelInUse: "In gebruik",
+        modelDownloaded: "Gedownload",
+        modelNotDownloaded: "Niet gedownload",
+        downloadModel: "Downloaden",
+        downloadingModel: "Downloaden…",
+        prepareModel: "Laden en voorverwarmen",
+        clearModels: "Gedownloade modellen verwijderen",
+        modelsCleared: "Spraakmodellen verwijderd",
+        modelReady: "Spraakmodel gereed",
+        modelNeeded: "Download eerst een spraakmodel in de dicteerinstellingen",
+        modelDownloading: "Spraakmodel downloaden…",
+        modelLoading: "Spraakmodel laden…",
+        modelStatusReady: "Model gereed op deze Mac",
+        modelStatusMissing: "Model nog niet gedownload",
+        prepareTimedOut: "Het laden van het spraakmodel duurde te lang. Probeer opnieuw of kies een kleiner model.",
+        permissionsSection: "Bevoegdheden",
+        micNeeded: "Microfoontoegang is vereist om te dicteren",
+        listening: "Luisteren…",
+        inserting: "Invoegen…",
+        holdLonger: "Houd iets langer ingedrukt om te dicteren",
+        cancelled: "Dicteren geannuleerd",
+        privacyNote: "Audio wordt alleen op deze Mac verwerkt. Modellen worden op jouw verzoek via Hugging Face gedownload.",
+        hudPreparingTitle: "Dicteren voorbereiden",
+        hudPreparingSubtitle: "Spraakmodel op het apparaat laden",
+        hudPreparingHint: "Annuleer als dit te lang duurt · Esc annuleert ook",
+        hudListeningTitle: "Aan het dicteren",
+        hudListeningSubtitle: "Spreek nu",
+        hudListeningLiveSubtitle: "Live transcript",
+        hudListeningHint: "Laat los om in te voegen · Esc om te annuleren",
+        hudListeningHintToggle: "Druk nogmaals op de sneltoets om in te voegen · Esc om te annuleren",
+        hudPreparingHintToggle: "Annuleer als dit te lang duurt · Esc annuleert ook",
+        hudStop: "Stop",
+        hudCancel: "Annuleer",
+        hudProcessingTitle: "Transcriberen",
+        hudProcessingSubtitle: "Je spraak omzetten in tekst",
+        hudProcessingHint: "Bijna klaar. De tekst wordt in de actieve app geplakt",
+        hudInsertingTitle: "Invoegen",
+        hudInsertingSubtitle: "Plakken in de actieve app",
+        hudInsertingHint: "Blijf in de app waar de tekst moet verschijnen",
+        hudWaitingForSpeech: "Wachten op spraak…"
+    )
+
     // Non-English locales reuse clear English until full translations land;
     // FeatureCatalogTests and locale coverage still require every case.
     static let ptBR = enUS
@@ -209,6 +300,7 @@ extension DictationFeatureStrings {
     static let ru = enUS
     static let es = enUS
     static let sk = enUS
+    static let cs = enUS
     static let de = enUS
     static let fr = enUS
     static let it = enUS
@@ -218,4 +310,5 @@ extension DictationFeatureStrings {
     static let zhTW = enUS
     static let zhHK = enUS
     static let uk = enUS
+    static let ca = enUS
 }

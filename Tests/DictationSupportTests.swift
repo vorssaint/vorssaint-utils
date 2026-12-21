@@ -115,9 +115,10 @@ enum DictationSupportTests {
 
     private static func whisperLanguageCodes(_ suite: TestSuite) {
         let expected: [AppLanguage: String] = [
-            .enUS: "en", .ptBR: "pt", .tr: "tr", .ru: "ru", .es: "es",
-            .sk: "sk", .de: "de", .fr: "fr", .it: "it", .ja: "ja",
-            .ko: "ko", .uk: "uk", .zhHans: "zh", .zhTW: "zh", .zhHK: "zh",
+            .enUS: "en", .nl: "nl", .ptBR: "pt", .tr: "tr", .ru: "ru",
+            .es: "es", .sk: "sk", .cs: "cs", .de: "de", .fr: "fr", .it: "it",
+            .ja: "ja", .ko: "ko", .uk: "uk", .ca: "ca",
+            .zhHans: "zh", .zhTW: "zh", .zhHK: "zh",
         ]
         suite.expect(Set(expected.keys) == Set(AppLanguage.allCases),
                      "every app language has an expected Whisper code")
