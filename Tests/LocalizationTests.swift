@@ -350,6 +350,17 @@ enum LocalizationTests {
     }
 
     static func run(_ suite: TestSuite) {
+        // Factory reset reads its administrator prompt on this queue. A sync
+        // dispatch could execute on the calling thread's much larger stack.
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            for language in AppLanguage.allCases {
+                suite.expect(!Strings.localized(language).adminPromptSudoersRemove.isEmpty,
+                             "load the reset prompt on a worker in \(language.rawValue)")
+            }
+            finished.signal()
+        }
+        suite.expect(finished.wait(timeout: .now() + 10) == .success, "loaded all reset prompts on a worker")
         recorderQualityChecks(suite)
         formattingChecks(suite)
         systemLanguageChecks(suite)
