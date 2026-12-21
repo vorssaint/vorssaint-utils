@@ -84,6 +84,9 @@ enum QuitProtectionSupport {
                                       confirmedWithExtraModifier: Bool = false) -> Bool {
         guard shortcut == .quit else { return false }
         guard let bundleIdentifier else { return true }
+        if bundleIdentifier == Defaults.finderBundleIdentifier {
+            return false
+        }
         if requiresSyntheticQuit(bundleIdentifier: bundleIdentifier) {
             return false
         }
@@ -158,6 +161,20 @@ enum QuitProtectionSupport {
             nativeAppSwitcherIDs.contains($0.id) && $0.enabled && $0.shortcut == pressed
                 && (!$0.requiresFunctionKey || flags.contains(.maskSecondaryFn))
         }
+    }
+
+    /// macOS does not normally allow Finder to be quit with Command-Q.
+    /// Leaving ⌘Q unprotected for Finder lets macOS handle it natively instead
+    /// of showing a quit confirmation HUD and terminating Finder, while keeping
+    /// ⌘W window-close protection active for Finder windows.
+    static func protects(shortcut: QuitProtectionShortcut,
+                         scope: QuitProtectionScope,
+                         bundleIdentifier: String?,
+                         exceptions: [String]) -> Bool {
+        if shortcut == .quit, bundleIdentifier == Defaults.finderBundleIdentifier {
+            return false
+        }
+        return scopeAllows(scope, bundleIdentifier: bundleIdentifier, exceptions: exceptions)
     }
 
     static func scopeAllows(_ scope: QuitProtectionScope,
