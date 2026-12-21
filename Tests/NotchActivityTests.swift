@@ -365,6 +365,10 @@ enum NotchActivityTests {
         session.start(mode: .pomodoro, minutes: 1, now: 0, configuration: config)
         suite.expect(session.duration == 600 && session.sessionNumber == 1 && !session.canStartNext,
                "custom focus duration starts the first session and cannot be skipped while active")
+        suite.expect(session.duration(of: .focus) == 600
+               && session.duration(of: .shortBreak) == 120
+               && session.duration(of: .longBreak) == 420,
+               "duration(of:) returns each configured phase duration")
         session.pause(at: 100)
         session.resume(at: 1_000)
         suite.expect(session.deadline == 1_500 && session.configuration == config,
@@ -384,6 +388,9 @@ enum NotchActivityTests {
             now += expectedBreak
             _ = session.finishIfDue(at: now)
             suite.expect(session.completedFocuses == round, "breaks do not count toward the focus-session goal")
+            suite.expect(session.canStartNext && session.nextPhase == .focus
+                   && session.sessionNumber == round + 1,
+                   "a finished break anticipates the next focus session number")
             session.startNext(at: now)
             suite.expect(session.phase == .focus && session.duration == 600 && session.sessionNumber == round + 1,
                    "each new focus uses the same configuration and advances visible progress")

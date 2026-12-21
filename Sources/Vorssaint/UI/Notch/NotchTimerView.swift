@@ -234,28 +234,16 @@ struct NotchTimerView: View {
         .help([title, progress].compactMap { $0 }.joined(separator: ", "))
         .accessibilityElement(children: .combine)
     }
-    
     private var reading: some View {
-        let value: String
-        if service.session.canStartNext {
-            // assign remaining time depending on chosen pomodoro
-            let nextMinutes: Int
-            switch service.session.nextPhase {
-            case .focus: nextMinutes = service.session.configuration.focusMinutes
-            case .shortBreak: nextMinutes = service.session.configuration.shortBreakMinutes
-            case .longBreak: nextMinutes = service.session.configuration.longBreakMinutes
-            case .timer, .stopwatch: nextMinutes = 0
-            }
-            value = NotchTimerSupport.clockText(Double(nextMinutes) * 60)
-        }
-        else {
-            value = NotchTimerSupport.clockText(for: service.session, at: service.now)
-        }
+        let value = service.session.canStartNext
+            ? NotchTimerSupport.clockText(service.session.duration(of: service.session.nextPhase))
+            : NotchTimerSupport.clockText(for: service.session, at: service.now)
+        let accessibilityValue = service.session.canStartNext ? text.finished : value
         return clock(value, size: 62)
             .modifier(NotchRollingDigits(value: value, countsDown: !service.session.countsUp))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(phaseTitle)
-            .accessibilityValue(value)
+            .accessibilityValue(accessibilityValue)
     }
 
     /// The breaks and the sessions as readouts in the ruler's own language:
