@@ -111,6 +111,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardHistoryEnabled = false
     @AppStorage(DefaultsKey.notchHoverExpands) private var hoverExpand = true
     @AppStorage(DefaultsKey.notchQuickAccessLayout) private var accessData = Data()
+    @AppStorage(DefaultsKey.notchRowExplore) private var rowExplore = true
     @State private var tab = NotchSettingsTab.layout
     @State private var selectedModule = NotchModule.controls
     @State private var draggingModule: NotchModule?
@@ -139,7 +140,8 @@ struct NotchSettings: View {
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
-         String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(shortcutEnabled)]
+         String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(shortcutEnabled),
+         String(rowExplore)]
     }
 
     private var access: Binding<NotchQuickAccessConfiguration> {
@@ -234,6 +236,12 @@ struct NotchSettings: View {
         VStack(alignment: .leading, spacing: 20) {
             NotchLayoutEditor(configuration: access, size: $size, width: $customWidth, height: $customHeight) {
                 selectedModule = .controls; tab = .content
+            }
+            // Only an island with no Explore button around it shows one in its row.
+            if !access.wrappedValue.actions.contains(.explore) {
+                SettingsCard {
+                    switchRow("square.grid.2x2", editor.rowExplore, caption: editor.rowExploreHint, isOn: $rowExplore)
+                }
             }
             SettingsCard(title: text.size) {
                 HStack(spacing: 10) {

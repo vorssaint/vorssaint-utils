@@ -1516,6 +1516,12 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
         buttons.filter { $0.action?.isAvailable(in: defaults) == true }
     }
 
+    /// Whether the island's top row offers Explore: only while no button
+    /// around the island does, and only if that was not turned off.
+    func rowOffersExplore(in defaults: UserDefaults = .standard) -> Bool {
+        !actions.contains(.explore) && defaults.bool(forKey: DefaultsKey.notchRowExplore)
+    }
+
     /// Whether a side has a free place. A hidden button still holds its own.
     func hasRoom(on side: NotchQuickAccessSide) -> Bool {
         buttons.filter { $0.side == side }.count < Self.maximumPerSide

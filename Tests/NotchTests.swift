@@ -2469,6 +2469,7 @@ enum NotchTests {
                "a new island starts spacious and opens by click")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchHideUntilHover), "hidden hover is opt-in")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchCloseOnPointerExit), "pointer-exit closing after a click is opt-in")
+        suite.expect(defaults.bool(forKey: DefaultsKey.notchRowExplore), "the island's row offers Explore unless that is turned off")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchOutlineEnabled), "the island outline is opt-in")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchHideMenuBarGap),
                      "the island matches the physical notch's height unless covering the gap below it is chosen")
@@ -2971,6 +2972,29 @@ enum NotchTests {
             suite.expect(backup?[DefaultsKey.notchCloseOnPointerExit] as? Bool == enabled,
                          "backup preserves either pointer-exit closing choice")
         }
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchRowExplore),
+                     "the choice to show Explore in the island's row travels in backup")
+        for shown in [false, true] {
+            let backup = SettingsBackupSupport.sanitizedSettings(from: [
+                SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
+                SettingsBackupSupport.settingsKey: [DefaultsKey.notchRowExplore: shown],
+            ])
+            suite.expect(backup?[DefaultsKey.notchRowExplore] as? Bool == shown,
+                         "backup preserves either choice for Explore in the island's row")
+        }
+        let rowDomain = "vorss.tests.notch-row-explore." + UUID().uuidString
+        let rowDefaults = UserDefaults(suiteName: rowDomain)!
+        defer { rowDefaults.removePersistentDomain(forName: rowDomain) }
+        // Set rather than registered: registration is shared across the harness.
+        rowDefaults.set(true, forKey: DefaultsKey.notchRowExplore)
+        let floatingExplore = NotchQuickAccessConfiguration.initial
+        let withoutExplore = NotchQuickAccessConfiguration(buttons: floatingExplore.buttons.filter { $0.action != .explore })
+        suite.expect(!floatingExplore.rowOffersExplore(in: rowDefaults) && withoutExplore.rowOffersExplore(in: rowDefaults),
+                     "the row offers Explore only while no button around the island does")
+        rowDefaults.set(false, forKey: DefaultsKey.notchRowExplore)
+        suite.expect(!withoutExplore.rowOffersExplore(in: rowDefaults) && !floatingExplore.rowOffersExplore(in: rowDefaults),
+                     "turning the row's Explore off hides it without touching the buttons around the island")
+        suite.expect(floatingExplore.actions.contains(.explore), "the floating Explore button stays in the layout")
         let restored = SettingsBackupSupport.sanitizedSettings(from: [
             SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
             SettingsBackupSupport.settingsKey: [DefaultsKey.notchEnabled: true,
@@ -3128,6 +3152,9 @@ enum NotchTests {
         for language in AppLanguage.allCases {
             suite.expect(!FeatureStrings.notchEditor(language).closeOnPointerExit.isEmpty,
                          "pointer-exit closing has a label in every app language")
+            suite.expect(!FeatureStrings.notchEditor(language).rowExplore.isEmpty
+                         && !FeatureStrings.notchEditor(language).rowExploreHint.isEmpty,
+                         "the row's Explore switch has a label and hint in every app language")
             for child in Mirror(reflecting: FeatureStrings.notch(language)).children {
                 let value = child.value as? String ?? ""
                 suite.expect(!value.isEmpty && !value.contains("—"),

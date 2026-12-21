@@ -15,6 +15,8 @@ struct NotchLayoutEditor: View {
     /// dims the button or brings it back.
     @ObservedObject private var features = FeatureRuntime.shared
     @AppStorage(DefaultsKey.notchOutlineEnabled) private var outlineEnabled = false
+    /// Read through the layout, but observed so the preview's row follows it.
+    @AppStorage(DefaultsKey.notchRowExplore) private var rowExplore = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var addingSide: NotchQuickAccessSide?
     @State private var editingID: UUID?
@@ -151,7 +153,7 @@ struct NotchLayoutEditor: View {
                                      menuBarHeight: floats ? notch.geometry.menuBarHeight : 24,
                                      customWidth: width, customHeight: height, silhouette: floats ? .capsule : .notch)
         return geometry.page(.controls, controls: NotchSupport.controls(),
-                             sectionsButton: !configuration.actions.contains(.explore))
+                             sectionsButton: configuration.rowOffersExplore())
     }
     private var actualHeight: CGFloat {
         if layout == .custom { return previewGeometry.customHeight }
