@@ -54,6 +54,8 @@ final class NotchMusicService: ObservableObject {
     /// An empty reading waiting out a gap between songs; see receive(_:).
     private var gapReading: Reading?
     private var gapWork: DispatchWorkItem?
+    /// The last seek sent; see NotchSeekTarget.
+    private var seekTarget: NotchSeekTarget?
     private var queueVisible = false
     private var queueRequest: UUID?
     private var queueReply: [String: Any]?
@@ -534,14 +536,22 @@ final class NotchMusicService: ObservableObject {
         guard let playback, playback.track == track,
               let context, context == playback.commandContext,
               let position = playback.seekPosition(position, allowed: canSeek) else { return }
-        send(.seek(position), context: context)
+        sendSeek(to: position, over: playback, context: context)
     }
 
     /// Moves the current song back or forward by `offset` seconds.
     func seekRelative(by offset: TimeInterval, context: NotchPlaybackContext?) {
         guard let playback, let context, context == playback.commandContext,
-              let position = playback.seekPosition(by: offset, at: Date(), allowed: canSeek) else { return }
-        send(.seek(position), context: context)
+              let position = playback.seekPosition(by: offset, at: Date(), after: seekTarget,
+                                                   allowed: canSeek) else { return }
+        sendSeek(to: position, over: playback, context: context)
+    }
+
+    /// Players that take commands directly accept another seek before their
+    /// reply, so the target sent is kept for the next press to count from.
+    private func sendSeek(to position: Double, over playback: NotchPlayback, context: NotchPlaybackContext) {
+        guard send(.seek(position), context: context) else { return }
+        seekTarget = NotchSeekTarget(reading: playback, position: position, sentAt: Date())
     }
 
     @discardableResult

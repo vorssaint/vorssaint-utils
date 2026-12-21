@@ -3078,7 +3078,7 @@ def main():
           + "let trackChanges = TrackChanges()\nlet trackEnds = TrackChanges()\nvar gapReading: Reading?\nvar gapWork: DispatchWorkItem?\nfunc updateQueue() {}\n"
           + "func updateAutomation(for playback: NotchPlayback?) {}\nfunc setQueueVisible(_ visible: Bool) { queueVisible = visible }\n"
           + "var queueVisible = true\nvar queueLoading = false\nvar queueActionPending = false\n"
-          + "var commandFailed = false\nvar queueActionFailed = false\nvar commandPending = false\n"
+          + "var commandFailed = false\nvar queueActionFailed = false\nvar commandPending = false\nvar seekTarget: NotchSeekTarget?\n"
           + "var canSeek: Bool { playback?.canSeek == true }\n"
           + "func beginAutomation(_ command: Command, playback: NotchPlayback) -> Bool { false }\nfunc cancelAutomationAction() {}\n"
           + "var process: Process?\nvar input: Pipe?\nlet queue = Scheduler()\n"
@@ -3103,6 +3103,7 @@ def main():
           + declaration(music, "    private func apply(").replace("private func", "func", 1)
           + declaration(music, "    func seek(")
           + declaration(music, "    func seekRelative(")
+          + declaration(music, "    private func sendSeek(").replace("private func", "func", 1)
           + declaration(music, "    func selectSource(")
           + declaration(music, "    func send(_ command: Command)").replace("    func", "    @discardableResult\n    func", 1)
           + declaration(music, "    func send(_ command: Command, context:").replace("    func", "    @discardableResult\n    func", 1)
