@@ -345,6 +345,7 @@ enum AgentUsageArchive {
             string(value.project)
             tokens(value.tokens)
             double(value.cost)
+            if value.provider == .vibe { bool(value.blocked) }
         }
 
         mutating func state(_ value: AgentLogState, provider: AgentProvider) {
@@ -522,9 +523,11 @@ enum AgentUsageArchive {
         }
 
         mutating func session() throws -> AgentLiveSession {
-            AgentLiveSession(id: try string(), provider: try provider(), started: try date(),
+            let id = try string()
+            let source = try provider()
+            return AgentLiveSession(id: id, provider: source, started: try date(),
                              lastActivity: try date(), model: try string(), project: try string(),
-                             tokens: try tokens(), cost: try double())
+                             tokens: try tokens(), cost: try double(), blocked: source == .vibe ? try bool() : false)
         }
 
         mutating func state(provider: AgentProvider, offset: UInt64) throws -> AgentLogState {

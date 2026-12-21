@@ -15,9 +15,59 @@ enum HarnessReaderContractTests {
         cursorGolden(suite)
         vibeGolden(suite)
         vibeUnified(suite)
+        vibeLive(suite)
     }
 
     private static func line(_ json: String) -> Data { Data(json.utf8) }
+
+    private static func vibeLive(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = AgentUsageStore()
+        store.reportsTransitions = true
+        let now = Date(timeIntervalSince1970: 1_790_000_300)
+        func publish(_ type: String, _ status: String = "in_progress", usage: String = "null") throws -> [AgentUsageEvent] {
+            let path = folder.appending(path: "generations/0000000000000001")
+            try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+            let json = #"""
+            {"snapshot":{"session":{"status":{"type":"\#(type)","reason":"private","activeTurnId":"t"},
+            "updatedAt":1790000300000,"tokenUsage":\#(usage)},
+            "latestTurn":{"id":"t","startedAt":1790000290000,"status":"\#(status)"}}}
+            """#
+            try line(json).write(to: path.appending(path: "projection-state.json"), options: .atomic)
+            let pointer = line(#"{"session_id":"x","generation":"0000000000000001"}"#)
+            guard let data = VibeReader.unifiedSession(current: pointer, folder: AgentLogRoot.canonical(folder)) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            suite.expect(!String(decoding: data, as: UTF8.self).contains("private"), "Vibe excludes callback details")
+            var state = AgentLogState()
+            let entries = VibeReader().parse(data, state: &state, now: now)
+            return store.apply(entries, file: "x", provider: .vibe, tracksTurns: true, modified: now, now: now)
+        }
+        do {
+            _ = try publish("running")
+            suite.expect(store.turns["x"]?.started == now.addingTimeInterval(-10), "Vibe starts before billing")
+            _ = try publish("blocked", usage: #"{"inputTokens":1200}"#)
+            suite.expect(store.turns["x"]?.blocked == true && store.turns["x"]?.tokens.total == 0,
+                         "Vibe pauses without attributing cumulative usage to one turn")
+            let saved = AgentUsageArchive.Contents(providers: [.vibe], store: store.saved, cursors: [])
+            let encoded = AgentUsageArchive.encode(saved, build: "test")
+            suite.expect(AgentUsageArchive.decode(encoded, build: "test") == saved, "A blocked Vibe turn survives a restart")
+            _ = try publish("running")
+            suite.expect(store.turns["x"]?.blocked == false, "Vibe resumes")
+            let finished = try publish("idle", "completed")
+            let replay = try publish("idle", "completed")
+            suite.expect(finished.count == 1 && replay.isEmpty && store.turns.isEmpty, "Vibe finishes only once")
+            for type in ["failed", "archived", "idle"] {
+                _ = try publish("running")
+                let stopped = try publish(type, "interrupted")
+                suite.expect(stopped.isEmpty && store.turns.isEmpty, "Vibe \(type) clears interrupted work silently")
+            }
+        } catch {
+            suite.expect(false, "Vibe live fixture: \(error)")
+        }
+    }
+
 
     private static func readersCoverProviders(_ suite: TestSuite) {
         for provider in AgentProvider.allCases {

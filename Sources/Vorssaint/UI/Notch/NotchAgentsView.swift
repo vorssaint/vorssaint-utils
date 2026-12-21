@@ -125,7 +125,7 @@ struct NotchAgentsView: View {
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
         case .live:
-            NotchAgentLiveCard(snapshot: snapshot, providers: providers.filter(\.reportsLiveSessions), text: text)
+            NotchAgentLiveCard(snapshot: snapshot, providers: providers, text: text)
         case .trend:
             NotchAgentTrendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
         case .models:
@@ -642,7 +642,8 @@ private struct NotchAgentLiveCard: View {
     private func row(_ session: AgentLiveSession, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                NotchAgentGlyph(provider: session.provider, size: 9)
+                NotchAgentGlyph(provider: session.provider, size: 9, working: !session.blocked)
+                if session.blocked { Image(systemName: "pause.circle.fill") }
                 Text(session.project.isEmpty ? session.provider.displayName : session.project)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
@@ -656,7 +657,7 @@ private struct NotchAgentLiveCard: View {
             // Tokens the agent wrote, as its own window counts them; every
             // call also reads the whole context again, which the tooltip and
             // the cost include.
-            if session.provider != .cursor {
+            if session.provider != .cursor && session.provider != .vibe {
                 Text([AgentPricing.displayName(session.model),
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
                       session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
@@ -666,7 +667,7 @@ private struct NotchAgentLiveCard: View {
                     .lineLimit(1)
             }
         }
-        .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
+        .help(session.provider == .cursor || session.provider == .vibe ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
               + text.cached(AgentFormat.percent(session.tokens.cacheHitRate ?? 0)))
     }
 

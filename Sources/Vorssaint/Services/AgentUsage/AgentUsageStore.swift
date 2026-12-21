@@ -103,9 +103,10 @@ final class AgentUsageStore {
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
-                // Copilot's session totals and Cursor's occasional metered replies
+                // Copilot and Vibe session totals and Cursor's occasional metered replies
                 // do not describe a complete live turn.
-                let historyOnly = provider == .copilot || (provider == .cursor && key.hasPrefix("cursor-transcript:"))
+                let historyOnly = provider == .copilot || provider == .vibe
+                    || (provider == .cursor && key.hasPrefix("cursor-transcript:"))
                 let turn = historyOnly ? nil : tracksTurns ? file : parent
                 add(record, billable: billable, key: key, source: file, turn: turn, subagent: !tracksTurns)
             case .usageModel(let key, let model):
@@ -158,6 +159,9 @@ final class AgentUsageStore {
                     turns[file] = AgentLiveSession(id: file, provider: provider, started: moment, lastActivity: moment,
                                                    model: "", project: "", tokens: AgentTokens(), cost: 0)
                 }
+            case .turnBlocked(let blocked):
+                guard tracksTurns else { continue }
+                turns[file]?.blocked = blocked
             case .turnSettled(let date):
                 guard tracksTurns, var turn = turns[file] ?? waiting.removeValue(forKey: file) else { continue }
                 turn.lastActivity = max(turn.lastActivity, date)

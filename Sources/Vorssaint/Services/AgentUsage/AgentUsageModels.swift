@@ -35,9 +35,6 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
     /// Whether the provider records a plan allowance in its local logs.
     var reportsLimits: Bool { self != .copilot && self != .cursor && self != .vibe }
 
-    /// Whether the provider's local files tell a running session from an
-    /// idle one; Vibe's session totals do not.
-    var reportsLiveSessions: Bool { self != .vibe }
 }
 
 /// Token counts in the shape both logs can be reduced to. `input` excludes
@@ -158,6 +155,7 @@ struct AgentLiveSession: Equatable, Identifiable {
     var project: String
     var tokens: AgentTokens
     var cost: Double
+    var blocked = false
 }
 
 /// Something worth a moment in the closed island.

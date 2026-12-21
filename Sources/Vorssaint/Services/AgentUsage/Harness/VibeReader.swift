@@ -10,7 +10,7 @@ import Foundation
 /// running token totals, and `meta.json` beside it the times and working
 /// folder; Vibe replaces each file whole. Older sessions keep one `meta.json`
 /// in a `session_*` folder, with the totals under `stats`. Only the session's
-/// identifier, times, working folder and token totals are decoded; the
+/// identifier, times, working folder, turn status and token totals are decoded; the
 /// transcript, journal and chunks are never opened.
 struct VibeReader: AgentHarnessReader {
     static let metadata = "meta.json"
@@ -36,7 +36,7 @@ struct VibeReader: AgentHarnessReader {
                                                  "cached_input_tokens": usage["cachedInputTokens"] as Any,
                                                  "output_tokens": usage["outputTokens"] as Any])
         } else {
-            return []
+            tokens = AgentTokens()
         }
         state.session = AgentLogParser.native(session)
         let environment = meta["environment"] as? [String: Any]
@@ -44,13 +44,33 @@ struct VibeReader: AgentHarnessReader {
            !folder.isEmpty {
             state.project = AgentLogParser.projectName(folder)
         }
-        guard tokens.total > 0 else { return [] }
+        let activity = Self.activity(meta, project: state.project, now: now)
+        guard tokens.total > 0 else { return activity }
         // The totals cover the whole session and grow with each save; one key
         // per session keeps the largest reading. The files name no model, so
         // no list price applies, and count no responses, so none is recorded.
-        return [.usage(key: "vibe:\(state.session)", record: AgentUsageRecord(
+        return activity + [.usage(key: "vibe:\(state.session)", record: AgentUsageRecord(
             provider: .vibe, date: date, model: "", project: state.project, session: state.session,
             requests: 0, tokens: tokens, cost: nil, savings: 0), billable: AgentBillable(tokens: tokens, isAggregate: true))]
+    }
+
+    // CURRENT is replaced atomically. Each snapshot must stand alone, even
+    // before the first billable reply or after a missed intermediate save.
+    private static func activity(_ meta: [String: Any], project: String, now: Date) -> [AgentLogEntry] {
+        guard let status = meta["sessionStatus"] as? String,
+              let updated = AgentLogParser.seconds(meta["updatedAt"]) else { return [] }
+        let date = min(updated, now)
+        switch status {
+        case "running", "blocked":
+            guard let start = AgentLogParser.seconds(meta["turnStart"]), start <= date else { return [] }
+            return [.turnBegan(start), .turnActive(date), .turnBlocked(status == "blocked"),
+                    .turnContext(model: "", project: project)]
+        case "idle", "failed", "archived":
+            let completed = status == "idle" && meta["turnStatus"] as? String == "completed"
+            return [.turnEnded(AgentLogParser.seconds(meta["turnEnd"]) ?? date, completed: completed, duration: nil)]
+        default:
+            return []
+        }
     }
 
     /// One object for `parse` from a unified session's `CURRENT`: the
@@ -79,6 +99,17 @@ struct VibeReader: AgentHarnessReader {
         }
         object["tokenUsage"] = session["tokenUsage"]
         object["updatedAt"] = session["updatedAt"]
+        // Do not surface subagents as separate tasks or copy callback details.
+        if session["parentSessionId"] as? String == nil,
+           let status = session["status"] as? [String: Any],
+           let turn = snapshot["latestTurn"] as? [String: Any],
+           let id = turn["id"] as? String, !id.isEmpty,
+           (status["activeTurnId"] as? String ?? id) == id {
+            object["sessionStatus"] = status["type"]
+            object["turnStatus"] = turn["status"]
+            object["turnStart"] = turn["startedAt"]
+            object["turnEnd"] = turn["completedAt"]
+        }
         return try? JSONSerialization.data(withJSONObject: object)
     }
 

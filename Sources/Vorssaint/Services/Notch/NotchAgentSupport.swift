@@ -333,7 +333,7 @@ enum NotchAgentSupport {
                 ? [NotchAgentTile(card: .resets, provider: .codex, namesDefaultAccount: !codexAccounts.isEmpty)] : []
             case .live:
                 let working = snapshot.live.contains { providers.contains($0.provider) }
-                let idle = working ? 0 : providers.filter(\.reportsLiveSessions).count
+                let idle = working ? 0 : providers.count
                 return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: idle)]
             default: return [NotchAgentTile(card: card, provider: nil)]
             }

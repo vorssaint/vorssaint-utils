@@ -3267,10 +3267,10 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
                         .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
-        let allProviders = AgentProvider.allCases.filter(\.reportsLiveSessions)
+        let allProviders = AgentProvider.allCases
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
                                       model: "", project: "demo", tokens: AgentTokens(), cost: 0)
-        for count in 4...5 {
+        for count in 4...allProviders.count {
             let providers = Array(allProviders.suffix(count))
             let idle = NotchAgentSupport.tiles(cards: [.live, .spend], providers: providers)
             let live = NotchAgentSupport.tiles(cards: [.live, .spend], providers: providers, snapshot: AgentUsageSnapshot(live: [active]))
@@ -3278,13 +3278,8 @@ enum NotchAgentTests {
                             && NotchAgentSupport.contentHeight([live]) == NotchAgentSupport.cardHeight,
                          "the Now card fits all \(count) idle rows and returns to its regular height while working")
         }
-        let withVibe = NotchAgentSupport.tiles(cards: [.live, .spend], providers: allProviders + [.vibe])
-        suite.expect(withVibe.first?.idleProviderCount == allProviders.count
-                        && NotchAgentSupport.contentHeight([withVibe])
-                        == NotchAgentSupport.contentHeight([NotchAgentSupport.tiles(cards: [.live, .spend], providers: allProviders)])
-                        && NotchAgentSupport.tiles(cards: [.live, .spend, .activity], providers: [.vibe]).map(\.card)
-                        == [.live, .spend, .activity],
-                     "Mistral Vibe keeps its usage cards but takes no idle row in the Now card, whose files cannot tell it is running")
+        let vibe = NotchAgentSupport.tiles(cards: [.live, .spend], providers: [.vibe])
+        suite.expect(vibe.first?.idleProviderCount == 1, "Vibe has an idle row in the Now card")
         suite.expect(NotchAgentSupport.rows([limits, codex, spend, trend], width: 424) == [[limits, codex], [spend], [trend]]
                         && NotchAgentSupport.rows([limits, trend, codex], width: 424) == [[limits], [trend], [codex]],
                      "cards pair in reading order, and charts and lone cards take the row")
