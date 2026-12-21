@@ -246,6 +246,8 @@ extension Strings {
         ocrCopied: "Text copiat",
         copiedToClipboard: "Copiat al porta-retalls",
         ocrNoText: "No s’ha trobat cap text",
+        ocrRestartNeeded: "El reconeixement de text ha fallat. Reinicia el Vorssaint i torna-ho a provar.",
+        ocrBasicReadingNote: "S’ha copiat amb el reconeixement bàsic. Reinicia el Vorssaint per llegir els accents.",
         qrScanName: "Llegeix un codi QR",
         qrScanCaption: "Selecciona una àrea de la pantalla. Si conté un codi QR, se’n mostra el contingut per copiar-lo o obrir l’enllaç.",
         qrScanNone: "No s’ha trobat cap codi QR",

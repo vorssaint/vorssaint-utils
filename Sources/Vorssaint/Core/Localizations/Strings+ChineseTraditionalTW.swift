@@ -193,6 +193,8 @@ extension Strings {
         ocrCopied: "文字已拷貝",
         copiedToClipboard: "已拷貝到剪貼簿",
         ocrNoText: "未找到文字",
+        ocrRestartNeeded: "文字辨識失敗。請重新啟動 Vorssaint 後再試。",
+        ocrBasicReadingNote: "已使用基本辨識拷貝。重新啟動 Vorssaint 以辨識帶重音的字母。",
         qrScanName: "掃描 QR 碼",
         qrScanCaption: "選取螢幕上的一個區域。如果其中有 QR 碼，會顯示內容以便拷貝或打開連結。",
         qrScanNone: "找不到 QR 碼",
