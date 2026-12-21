@@ -172,7 +172,7 @@ struct EnergySettings: View {
 
     private var sessionStatus: String {
         guard awake.isActive else { return l10n.s.keepAwakeNormalRules }
-        if awake.sessionTrigger == .automation {
+        if awake.sessionTrigger == .automation || awake.waitingForPower {
             return automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                   waitingForPower: awake.waitingForPower)
         }
@@ -346,7 +346,12 @@ struct EnergySettings: View {
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                DisclosureGroup(isExpanded: $brightnessOptionsExpanded) {
+                DisclosureHeaderRow(isExpanded: $brightnessOptionsExpanded) {
+                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                }
+                if brightnessOptionsExpanded {
                     VStack(alignment: .leading, spacing: 13) {
                         SettingsRow(symbol: "cursorarrow.rays", title: strings.keysToggle,
                                     caption: strings.keysCaption) {
@@ -409,10 +414,6 @@ struct EnergySettings: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.top, 10)
-                } label: {
-                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
-                        .font(.subheadline.weight(.medium))
                 }
             }
         }
@@ -448,7 +449,7 @@ struct EnergySettings: View {
             if display.isActive, display.method != nil {
                 Slider(value: Binding(get: { display.brightness },
                                       set: { BrightnessService.shared.setBrightness(
-                                          $0, for: display.id,
+                                          $0, for: display.id, target: display.brightnessTarget,
                                           showOSD: brightnessOSDEnabled) }),
                        in: 0...1)
                     .disabled(brightness.isDisplayPending(display.id))
@@ -566,7 +567,7 @@ private struct DisplayRenameButton: View {
         }
         .buttonStyle(.borderless)
         .help(rename)
-        .accessibilityLabel("\(rename) — \(display.label)")
+        .accessibilityLabel(language == .nl ? "\(rename): \(display.label)" : "\(rename) — \(display.label)")
         .alert(rename, isPresented: $editing) {
             TextField(display.name, text: $draft)
             Button(actions.cancel, role: .cancel) {}
