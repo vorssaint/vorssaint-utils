@@ -48,17 +48,17 @@ enum ScreenTextCompletionTests {
         static let standard = Self()
         static var values: [String: Bool] = [:]
         func bool(forKey key: String) -> Bool { Self.values[key] ?? false }
+        func set(_ value: Bool, forKey key: String) { Self.values[key] = value }
     }
     struct L10n {
         static let shared = Self()
-        struct Language { let rawValue = "en-US" }
         struct Strings {
             let ocrCopied = "copied"
             let ocrNoText = "empty"
             let copiedToClipboard = "copied"
             let qrScanNone = "none"
         }
-        let language = Language()
+        let language = AppLanguage.enUS
         let s = Strings()
     }
     enum MediaSupport {
@@ -84,10 +84,17 @@ enum ScreenTextCompletionTests {
         static var details: [String] = []
         static var openURLs: [URL?] = []
         static func show(icon: String, message: String) { messages.append(message) }
-        static func showCopied(title: String, detail: String, openURL: URL? = nil) {
+        struct CopiedAction {
+            let title: String
+            let perform: () -> Void
+        }
+        /// The button each card offered beside Open, if any.
+        static var actions: [CopiedAction?] = []
+        static func showCopied(title: String, detail: String, openURL: URL? = nil, action: CopiedAction? = nil) {
             messages.append(title)
             details.append(detail)
             openURLs.append(openURL)
+            actions.append(action)
         }
     }
     class ResultPanelState {
@@ -137,6 +144,7 @@ enum ScreenTextCompletionTests {
         QuickToolHUD.messages = []
         QuickToolHUD.details = []
         QuickToolHUD.openURLs = []
+        QuickToolHUD.actions = []
         QRResultController.shared.close()
         BarcodeDetector.readings = [:]
         BarcodeDetector.reads = []
@@ -154,6 +162,7 @@ enum ScreenTextCompletionTests {
 
     static func run(_ suite: TestSuite) {
         defer { reset() }
+        lineBreakChoice(suite)
         reset()
         let normal = ScreenTextService()
         normal.copyText(from: 42)
@@ -478,5 +487,108 @@ enum ScreenTextCompletionTests {
         suite.expect(history.recognizingEntryID == nil && NSPasteboard.general.value == "newer copy"
                      && QuickToolHUD.messages == ["empty"],
                      "late history and screen results preserve a newer copy and existing feedback")
+    }
+
+    /// The copy card offers the other line-break choice when the recognized
+    /// text has more than one line, and the choice keeps to what the first
+    /// copy checks.
+    static func lineBreakChoice(_ suite: TestSuite) {
+        let lines = [QuickToolsSupport.RecognizedLine(text: "First line", x: 0, y: 0.9),
+                     QuickToolsSupport.RecognizedLine(text: "second line", x: 0, y: 0.5)]
+        let kept = QuickToolsSupport.recognizedTextVariants(lines, removingLineBreaks: false)
+        let removed = QuickToolsSupport.recognizedTextVariants(lines, removingLineBreaks: true)
+        suite.expect(kept.text == "First line\nsecond line" && kept.toggled == "First line second line"
+                     && removed.text == "First line second line" && removed.toggled == "First line\nsecond line",
+                     "the copied text and its other line-break choice swap places")
+        let single = QuickToolsSupport.recognizedTextVariants([lines[0]], removingLineBreaks: false)
+        suite.expect(single.text == "First line" && single.toggled == nil,
+                     "one line has no line breaks to offer")
+
+        let english = FeatureStrings.screenText(.enUS)
+        for removeBreaks in [false, true] {
+            reset()
+            UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] = removeBreaks
+            State.outcomes[3] = .text("copied text", toggled: "other text")
+            let service = ScreenTextService()
+            service.copyText(from: 3)
+            finish()
+            suite.expect(NSPasteboard.general.value == "copied text"
+                         && QuickToolHUD.messages == [removeBreaks ? english.ocrCopiedWithoutBreaks : "copied"]
+                         && QuickToolHUD.details == ["copied text"]
+                         && QuickToolHUD.actions.first??.title
+                             == (removeBreaks ? english.ocrKeepBreaks : english.ocrRemoveBreaks),
+                         "text with another line-break choice is copied and the card offers that choice, "
+                         + "removeBreaks=\(removeBreaks)")
+            QuickToolHUD.actions.first??.perform()
+            suite.expect(NSPasteboard.general.value == "other text"
+                         && UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] == !removeBreaks
+                         && QuickToolHUD.details == ["copied text", "other text"]
+                         && QuickToolHUD.actions.count == 2,
+                         "the other choice copies its text, keeps the choice and offers the first back, "
+                         + "removeBreaks=\(removeBreaks)")
+            QuickToolHUD.actions[1]?.perform()
+            suite.expect(NSPasteboard.general.value == "copied text"
+                         && UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] == removeBreaks,
+                         "choosing again goes back to the first text, removeBreaks=\(removeBreaks)")
+        }
+
+        reset()
+        State.outcomes[3] = .text("copied text", toggled: "other text")
+        UserDefaults.values[DefaultsKey.screenOCRShowCopyConfirmation] = false
+        let unconfirmed = ScreenTextService()
+        unconfirmed.copyText(from: 3)
+        finish()
+        suite.expect(NSPasteboard.general.value == "copied text" && QuickToolHUD.messages.isEmpty,
+                     "with the confirmation off the text is copied and nothing is offered")
+
+        reset()
+        State.outcomes[3] = .text("copied text")
+        let oneChoice = ScreenTextService()
+        oneChoice.copyText(from: 3)
+        finish()
+        suite.expect(QuickToolHUD.details == ["copied text"]
+                     && QuickToolHUD.actions.count == 1 && QuickToolHUD.actions[0] == nil,
+                     "text with one line choice shows the card with no extra button")
+
+        // The card outlives the capture it belongs to by a few seconds. Its
+        // button checks what the first copy checked, so a newer capture, OCR
+        // being turned off and a copy made since each leave the clipboard and
+        // the saved choice alone.
+        for interruption in ["newer capture", "turned off", "turned off and on", "suspended", "user copy"] {
+            reset()
+            State.outcomes[3] = .text("copied text", toggled: "other text")
+            State.outcomes[4] = .empty
+            let service = ScreenTextService()
+            service.copyText(from: 3)
+            finish()
+            switch interruption {
+            case "newer capture":
+                service.copyText(from: 4)
+            case "turned off":
+                AppFeature.available = false
+            case "turned off and on":
+                AppFeature.available = false
+                service.syncWithPreferences()
+                AppFeature.available = true
+            case "suspended":
+                service.suspend()
+            default:
+                NSPasteboard.general.write("newer user copy")
+            }
+            let clipboard = NSPasteboard.general.value
+            QuickToolHUD.actions.first??.perform()
+            suite.expect(QuickToolHUD.actions.count == 1 && NSPasteboard.general.value == clipboard
+                         && UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] == true,
+                         "an old line-break button does nothing after \(interruption)")
+        }
+
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.screenText(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 3 && values.allSatisfy { !$0.isEmpty }
+                         && values.allSatisfy { !$0.contains("\u{2014}") && !$0.contains("\u{2013}") && !$0.contains("'") },
+                         "the line-break choice is translated without long dashes or straight apostrophes "
+                         + "(\(language.rawValue))")
+        }
     }
 }

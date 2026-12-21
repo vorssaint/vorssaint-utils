@@ -90,6 +90,15 @@ enum QuickToolsSupport {
         let y: Double
     }
 
+    /// The text a capture copies, and the other line-break choice when it
+    /// would copy something different, which the confirmation then offers.
+    static func recognizedTextVariants(_ lines: [RecognizedLine],
+                                       removingLineBreaks: Bool) -> (text: String, toggled: String?) {
+        let text = joinedRecognizedText(lines, removingLineBreaks: removingLineBreaks)
+        let toggled = joinedRecognizedText(lines, removingLineBreaks: !removingLineBreaks)
+        return (text, toggled == text ? nil : toggled)
+    }
+
     /// Joins recognized lines in natural reading order: top to bottom, left
     /// to right within the same visual row. Empty lines are dropped.
     static func joinedRecognizedText(_ lines: [RecognizedLine],
@@ -223,6 +232,8 @@ enum CopiedCardLayout {
     static let titleRowHeight: CGFloat = 18
     static let spacing: CGFloat = 6
     static let openRowHeight: CGFloat = 26
+    /// A small button's padding around its title.
+    static let actionPadding: CGFloat = 24
 
     struct Measurement: Equatable {
         let cardSize: CGSize
@@ -231,15 +242,19 @@ enum CopiedCardLayout {
         let scrolls: Bool
     }
 
+    /// `actionTitle` names a button the card offers beside Open, which the
+    /// card is made wide enough to hold.
     static func measure(title: String,
                         detail: String,
                         showsOpen: Bool,
+                        actionTitle: String? = nil,
                         screenWidth: CGFloat) -> Measurement {
         let cap = min(maxCardWidth, max(180, screenWidth - 48))
         let contentCap = cap - horizontalPadding
         let titleWidth = min(contentCap, measuredWidth(title, semibold: true) + 28)
         let detailWidth = min(contentCap, measuredWidth(detail, semibold: false))
-        let contentWidth = min(contentCap, max(titleWidth, detailWidth, 120))
+        let actionWidth = min(contentCap, actionTitle.map { measuredWidth($0, semibold: false) + actionPadding } ?? 0)
+        let contentWidth = min(contentCap, max(titleWidth, detailWidth, actionWidth, 120))
         let naturalDetailHeight = measuredHeight(detail, width: contentWidth)
         let detailHeight = min(max(naturalDetailHeight, 16), maxDetailHeight)
         let width = min(cap, contentWidth + horizontalPadding)
