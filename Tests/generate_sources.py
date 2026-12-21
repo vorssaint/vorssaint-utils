@@ -3002,6 +3002,10 @@ def main():
     write("PointerOnDisplay.swift", "import AppKit\n"
           + "extension PointerOnDisplayContract.Bridge {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    struct Topology {")
+          + "}\nextension PointerOnDisplayContract.Slide {\n"
+          + "".join(declaration(hop, prefix).replace("private ", "", 1)
+                    for prefix in ["    private enum TravelOutcome {", "    private func waitForTravel(",
+                                   "    static func afterLeftoverTravel("])
           + "}\nextension PointerOnDisplayContract.Hop {\n"
           + "".join(declaration(hop, prefix).replace("private ", "", 1)
                     for prefix in ["    private enum TravelOutcome {", "    private func start() {",

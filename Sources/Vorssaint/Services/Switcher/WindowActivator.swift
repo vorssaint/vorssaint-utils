@@ -231,9 +231,21 @@ enum WindowActivator {
                                       appPID: item.pid,
                                       windowOwnerPID: windowOwnerPID,
                                       sourcePID: sourcePID,
-                                      app: app)
+                                      app: app,
+                                      isFullscreenVideo: item.isFullscreenVideo)
         if spaceHopStarted {
             return
+        }
+        if retry {
+            SpaceHop.afterLeftoverTravel(hiding: windowID) {
+                guard isCurrentActivation(generation) else { return }
+                activate(item,
+                         sourceWasFullscreen: sourceWasFullscreen,
+                         sourcePID: sourcePID,
+                         handoffSourcePID: handoffSourcePID,
+                         sourceWindowID: sourceWindowID,
+                         sourceWindowOwnerPID: sourceWindowOwnerPID)
+            }
         }
         // Keep the baseline before prepare/front. A current all-ID query can
         // validate the earlier complete owner map without copying every

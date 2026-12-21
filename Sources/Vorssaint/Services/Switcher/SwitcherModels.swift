@@ -161,6 +161,10 @@ struct SwitcherItem: Identifiable, Equatable {
     /// name, so several places have to present them differently.
     var isAppEntry: Bool { windowID == nil }
 
+    /// Safari plays a full-screen video in a separate, untitled window and
+    /// leaves the browser window on the desktop with a "Click to exit" page.
+    var isFullscreenVideo: Bool { isFullscreen && title.isEmpty }
+
     /// A hidden app follows the minimized-windows placement only when the
     /// user explicitly opts in; an actually minimized window always does.
     func isMinimizedForPlacement(treatHiddenAppsLikeMinimized: Bool) -> Bool {
