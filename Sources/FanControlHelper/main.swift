@@ -607,6 +607,18 @@ private final class FanControlSession: NSObject, FanControlXPCProtocol {
     func prepareForUnregister(withReply reply: @escaping (Data) -> Void) {
         controller.prepareForUnregister(session: id, reply: reply)
     }
+
+    func chargeHoldStatus(withReply reply: @escaping (Data) -> Void) {
+        reply(ChargeHoldPolicy.encode(ChargeHoldStore.status()))
+    }
+
+    func setChargeHold(_ setting: Data, withReply reply: @escaping (Data) -> Void) {
+        guard let setting = ChargeHoldPolicy.decode(ChargeHoldSetting.self, setting) else {
+            reply(ChargeHoldPolicy.encode(ChargeHoldState(supported: ChargeHoldStore.supported, setting: nil, error: "invalid")))
+            return
+        }
+        reply(ChargeHoldPolicy.encode(ChargeHoldStore.write(setting)))
+    }
 }
 
 private final class FanControlListenerDelegate: NSObject, NSXPCListenerDelegate {
