@@ -190,6 +190,7 @@ enum DefaultsKey {
     static let preferredInputDevice = "preferredInputDevice" // audio input device UID
     static let finderCutPasteEnabled = "finderCutPasteEnabled"
     static let finderCutPasteShowHUD = "finderCutPasteShowHUD"
+    static let finderCutPasteHUDPositionOffset = "finderCutPasteHUDPositionOffset" // "dx,dy" from the default top-center spot
     static let finderRenameEnabled = "finderRenameEnabled"
     static let finderRenameShortcut = "finderRenameShortcut"
     static let finderNewFileEnabled = "finderNewFileEnabled"
@@ -1909,6 +1910,7 @@ enum Defaults {
         DefaultsKey.clipboardAutoClearOnDisplaySleep: false,
         DefaultsKey.clipboardAutoClearOnScreenLock: false,
         DefaultsKey.finderCutPasteShowHUD: true,
+        DefaultsKey.finderCutPasteHUDPositionOffset: "",
         DefaultsKey.finderPasteImageAsFile: false,
         DefaultsKey.windowPreviewExcludedApps: [String](),
         DefaultsKey.switcherPreviewExcludedApps: [String](),
