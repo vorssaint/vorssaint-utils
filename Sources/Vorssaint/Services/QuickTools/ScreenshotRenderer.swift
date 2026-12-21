@@ -53,9 +53,29 @@ enum ScreenshotRenderer {
                                 scale: CGFloat,
                                 annotationShadowsEnabled: Bool,
                                 skippingText editingID: UUID? = nil,
-                                spotlightDimStrength: CGFloat = 0.5) {
+                                spotlightDimStrength: CGFloat = 0.5,
+                                lenses: LensViews = LensViews()) {
         blurSources.eraseCache?.beginPass(image: blurSources.image, textRuns: blurSources.textRuns)
         blurSources.imageLayerCache?.beginPass(base: blurSources.image)
+        drawAnnotationLayers(annotations, in: context, blurSources: blurSources, imageSize: imageSize,
+                             scale: scale, annotationShadowsEnabled: annotationShadowsEnabled,
+                             skippingText: editingID, spotlightDimStrength: spotlightDimStrength,
+                             lenses: lenses)
+    }
+
+    /// One pass over the marks in their drawing order. A magnifier draws
+    /// this again for the marks below it, inside the same pass, so it
+    /// enlarges what is really there, blurred areas included; `lenses`
+    /// keeps each lens's view, so that happens once per lens.
+    static func drawAnnotationLayers(_ annotations: [ScreenshotSupport.Annotation],
+                                     in context: CGContext,
+                                     blurSources: BlurSources,
+                                     imageSize: CGSize,
+                                     scale: CGFloat,
+                                     annotationShadowsEnabled: Bool,
+                                     skippingText editingID: UUID?,
+                                     spotlightDimStrength: CGFloat,
+                                     lenses: LensViews) {
         var precedingImages: [ScreenshotSupport.Annotation] = []
         let bounds = CGRect(origin: .zero, size: imageSize)
         let topSpotlight = annotations.lastIndex { litRegion($0, within: bounds) != nil }
@@ -126,6 +146,17 @@ enum ScreenshotRenderer {
                     drawSpotlight(annotations, dimStrength: spotlightDimStrength,
                                   imageSize: imageSize, in: context)
                 }
+            case .ruler:
+                drawRuler(annotation, in: context, imageSize: imageSize, scale: scale,
+                          shadowsEnabled: annotationShadowsEnabled)
+            case .guide:
+                drawGuide(annotation, in: context, scale: scale)
+            case .magnifier:
+                drawMagnifier(annotation, below: Array(annotations[..<index]), in: context,
+                              blurSources: blurSources, imageSize: imageSize, scale: scale,
+                              annotationShadowsEnabled: annotationShadowsEnabled,
+                              skippingText: editingID, spotlightDimStrength: spotlightDimStrength,
+                              lenses: lenses)
             case .select, .crop, .expandCanvas:
                 break
             }
@@ -446,7 +477,7 @@ enum ScreenshotRenderer {
         context.restoreGState()
     }
 
-    private static func applyShadow(_ context: CGContext,
+    static func applyShadow(_ context: CGContext,
                                     scale: CGFloat,
                                     enabled: Bool) {
         guard enabled else { return }
@@ -993,6 +1024,27 @@ enum ScreenshotRenderer {
             }
         }
         return Export(image: result, scale: scale)
+    }
+
+    /// The capture with its marks drawn in and nothing around it: no
+    /// watermark, rounded corners or backdrop, which follow whatever size
+    /// the capture ends up. This is what a crop keeps.
+    static func renderMarked(baseImage: CGImage,
+                             annotations: [ScreenshotSupport.Annotation],
+                             blurSources: BlurSources,
+                             scale: CGFloat,
+                             annotationShadowsEnabled: Bool,
+                             spotlightDimStrength: CGFloat) -> CGImage? {
+        guard !annotations.isEmpty else { return baseImage }
+        return renderFlattened(baseImage: baseImage,
+                               annotations: annotations,
+                               blurSources: blurSources,
+                               scale: scale,
+                               annotationShadowsEnabled: annotationShadowsEnabled,
+                               watermark: ScreenshotSupport.WatermarkStyle(),
+                               watermarkImage: nil,
+                               cornerRadius: 0,
+                               spotlightDimStrength: spotlightDimStrength)
     }
 
     private static func roundedAlpha(_ image: CGImage, corner: CGFloat) -> CGImage? {
