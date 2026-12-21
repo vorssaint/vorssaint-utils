@@ -1348,13 +1348,41 @@ enum WindowLayoutFeatureTests {
                                                  visibleFrame: visibleFrame),
                    "custom maximize margin leaves \(action.rawValue) unchanged")
         }
-        for (input, expected) in [(-10.0, 0.0), (80.0, 25.0), (.nan, 5.0), (.infinity, 5.0)] {
+        for (input, expected) in [(-10.0, 0.0), (80.0, WindowLayoutMargin.maxRepeatPercent), (.nan, 5.0), (.infinity, 5.0)] {
             suite.expect(WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
                                                   visibleFrame: visibleFrame, marginPercent: input)
                     == WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
                                                  visibleFrame: visibleFrame, marginPercent: expected),
                    "invalid stored maximize margin \(input) uses a supported size")
         }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.windowLayoutMarginRepeatStepPercent] as? Double == 0
+                && WindowLayoutMargin.repeatPercents(base: 5, step: 0) == [5],
+               "repeating margin maximize keeps its margin unless a step is set")
+        suite.expect(WindowLayoutMargin.repeatPercents(base: 5, step: 10) == [5, 15, 25, 35]
+                && WindowLayoutMargin.repeatPercents(base: 5, step: 20) == [5, 25]
+                && WindowLayoutMargin.repeatPercents(base: 25, step: 20) == [25]
+                && WindowLayoutMargin.repeatPercents(base: 5, step: 80) == [5, 25],
+               "margin repeat steps run from the set margin up to the widest allowed margin")
+        func marginRect(_ percent: Double) -> CGRect {
+            WindowLayoutGeometry.rect(for: .marginMaximize, current: currentWindow,
+                                      visibleFrame: visibleFrame, marginPercent: percent)
+        }
+        func nextMargin(from current: CGRect, step: Double = 10) -> Double {
+            WindowLayoutMargin.nextRepeatPercent(current: current, visibleFrame: visibleFrame,
+                                                 base: 5, step: step, tolerance: 8)
+        }
+        suite.expect(nextMargin(from: marginRect(5)) == 15
+                && nextMargin(from: marginRect(15)) == 25
+                && nextMargin(from: marginRect(25)) == 35,
+               "repeating margin maximize widens the margin one step at a time")
+        suite.expect(nextMargin(from: marginRect(35)) == 5,
+               "repeating margin maximize starts over after the widest margin")
+        suite.expect(nextMargin(from: marginRect(15).insetBy(dx: -40, dy: 0)) == 5
+                && nextMargin(from: currentWindow) == 5
+                && nextMargin(from: marginRect(5), step: 0) == 5,
+               "a window resized by hand, or no step, starts again at the set margin")
+        suite.expect(marginRect(35) == CGRect(x: 504, y: 341, width: 432, height: 258),
+               "a repeated margin can go past the 25% setting limit")
         suite.expect(WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame)
                == CGRect(x: 320, y: 220, width: 800, height: 500),
                "window layout center preserves current size and centers inside the visible frame")
