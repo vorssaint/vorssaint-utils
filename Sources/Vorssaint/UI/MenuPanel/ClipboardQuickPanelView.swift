@@ -8,7 +8,7 @@ struct ClipboardQuickPanelView: View {
     @ObservedObject private var history = ClipboardHistoryService.shared
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
     @FocusState private var searchFocused: Bool
-    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var previewSelection = QuickPreviewSelection()
     @State private var previewIsEditing = false
@@ -60,8 +60,7 @@ struct ClipboardQuickPanelView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { panelBackground }
-        .clipShape(RoundedRectangle(cornerRadius: layout == .cards ? Self.shelfCornerRadius : 0,
-                                    style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous))
         .ignoresSafeArea(.container, edges: .top)
         .onAppear {
             previewSelection.select(history.selectedQuickEntryID)
@@ -84,21 +83,29 @@ struct ClipboardQuickPanelView: View {
     }
 
     private static let shelfCornerRadius: CGFloat = 24
+    private static let listGlassCornerRadius: CGFloat = 16
 
-    /// The shelf follows the app's Liquid Glass choice, like its other
-    /// panels; without it, and for the list, the system material.
+    /// Both layouts follow the app's Liquid Glass choice, like its other
+    /// panels; without it, the system material.
     @ViewBuilder
     private var panelBackground: some View {
-        if layout == .cards {
-            if HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
-                HUDBackdrop(cornerRadius: Self.shelfCornerRadius)
-            } else {
-                RoundedRectangle(cornerRadius: Self.shelfCornerRadius, style: .continuous)
-                    .fill(.regularMaterial)
-            }
+        if drawsGlass {
+            HUDBackdrop(cornerRadius: panelCornerRadius, contrast: layout == .cards ? .standard : .high)
         } else {
-            Rectangle().fill(.regularMaterial)
+            RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous)
+                .fill(.regularMaterial)
         }
+    }
+
+    private var drawsGlass: Bool {
+        HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency)
+    }
+
+    /// The list fills a titled window, which rounds an opaque surface itself.
+    /// Glass has to follow those corners to light its edge along them.
+    private var panelCornerRadius: CGFloat {
+        if layout == .cards { return Self.shelfCornerRadius }
+        return drawsGlass ? Self.listGlassCornerRadius : 0
     }
 
     @ViewBuilder

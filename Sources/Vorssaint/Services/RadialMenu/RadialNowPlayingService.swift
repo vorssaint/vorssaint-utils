@@ -193,10 +193,7 @@ private struct RadialNowPlayingCard: View {
             .padding(12)
             .frame(width: 320, alignment: .leading)
             .background(HUDBackdrop(cornerRadius: 16))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.6)
-            )
+            .hudEdge(Color.primary.opacity(0.14), lineWidth: 0.6, cornerRadius: 16)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)

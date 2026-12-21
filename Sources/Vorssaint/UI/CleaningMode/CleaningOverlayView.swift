@@ -102,10 +102,7 @@ struct CleaningOverlayView: View {
             .padding(.vertical, 10)
             .background(HUDBackdrop(cornerRadius: 16))
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-            )
+            .hudEdge(Color.primary.opacity(0.12), lineWidth: 1, cornerRadius: 16)
             .shadow(color: Color.black.opacity(0.22), radius: 16, x: 0, y: 6)
             .padding(.top, 40)
             .padding(.trailing, 24)

@@ -98,7 +98,7 @@ enum QuickToolHUD {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .hudSurface(cornerRadius: 10)
 
         present(AnyView(content), dismissAfter: showsFullMessage ? 4 : 1.5)
     }
@@ -333,7 +333,7 @@ private struct CopiedConfirmationView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(width: layout.cardSize.width, height: layout.cardSize.height)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .hudSurface(cornerRadius: 12)
     }
 }
 
@@ -505,6 +505,6 @@ private struct ScrollingCaptureHUDView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .hudSurface(cornerRadius: 10)
     }
 }
