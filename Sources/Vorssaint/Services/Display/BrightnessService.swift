@@ -684,6 +684,7 @@ final class BrightnessService: ObservableObject {
         }
         screenUnlockObserver = observeScreenUnlock(in: DistributedNotificationCenter.default())
         installWakeObservers()
+        BuiltInAutoOff.shared.start()
         refresh()
     }
 
@@ -708,6 +709,7 @@ final class BrightnessService: ObservableObject {
         displayBrightnessShortcutRegistrationFailed = false
         guard running else { return }
         running = false
+        BuiltInAutoOff.shared.stop()
         systemRouteRechecks = .init()
         incompleteScans = 0
         removeFunctionKeyTap()
