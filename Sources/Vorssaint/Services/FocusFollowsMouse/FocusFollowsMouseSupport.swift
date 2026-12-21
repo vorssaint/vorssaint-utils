@@ -7,7 +7,7 @@ import Foundation
 
 enum FocusFollowsMouseSupport {
     static let defaultDelayMilliseconds = 250
-    static let delayRange = 100...3_000
+    static let delayRange = 0...3_000
 
     static func sanitizedDelay(_ milliseconds: Int) -> Int {
         min(max(milliseconds, delayRange.lowerBound), delayRange.upperBound)
