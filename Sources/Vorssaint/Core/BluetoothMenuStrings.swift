@@ -214,7 +214,9 @@ extension BluetoothMenuStrings {
         enable: "Bluetooth-apparaten in de menubalk tonen",
         enableCaption: "Klik op het item om alle gekoppelde apparaten te zien. Het toont ze alleen; verbinden blijft in het Bluetooth-menu.",
         disconnected: "Niet verbonden",
-        noDevices: "Geen gekoppelde Bluetooth-apparaten"
+        noDevices: "Geen gekoppelde Bluetooth-apparaten",
+        connect: "Verbinden",
+        disconnect: "Verbreken"
     )
 
     static let cs = BluetoothMenuStrings(
@@ -223,7 +225,9 @@ extension BluetoothMenuStrings {
         enable: "Zobrazit zařízení Bluetooth v panelu nabídek",
         enableCaption: "Kliknutím na položku zobrazíte všechna spárovaná zařízení. Pouze je vypisuje; připojování zůstává v nabídce Bluetooth.",
         disconnected: "Nepřipojeno",
-        noDevices: "Žádná spárovaná zařízení Bluetooth"
+        noDevices: "Žádná spárovaná zařízení Bluetooth",
+        connect: "Připojit",
+        disconnect: "Odpojit"
     )
 
     static let ca = BluetoothMenuStrings(
@@ -232,6 +236,8 @@ extension BluetoothMenuStrings {
         enable: "Mostra els dispositius Bluetooth a la barra de menús",
         enableCaption: "Fes clic a l’element per veure tots els dispositius emparellats. Només els llista; la connexió continua al menú Bluetooth.",
         disconnected: "No connectat",
-        noDevices: "No hi ha dispositius Bluetooth emparellats"
+        noDevices: "No hi ha dispositius Bluetooth emparellats",
+        connect: "Connecta",
+        disconnect: "Desconnecta"
     )
 }
