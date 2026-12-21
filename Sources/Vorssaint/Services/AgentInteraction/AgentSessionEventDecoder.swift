@@ -29,8 +29,10 @@ enum AgentSessionEventDecoder {
             ?? (input["properties"] as? [String: Any])?["sessionID"]
         let rawID = text(sourceID, 256)
         guard let rawID, !rawID.isEmpty else { return nil }
-        let agent = !generic && provider == .codex ? text(input["agent_id"], 256) : nil
-        let session = agent.map { rawID + ":agent:" + $0 } ?? rawID
+        let scoped = !generic && (provider == .codex || provider == .claude)
+        let agent = scoped ? text(input["agent_id"], 256).flatMap { $0.isEmpty ? nil : $0 } : nil
+        let root = provider == .claude ? UUID(uuidString: rawID)?.uuidString.lowercased() ?? rawID : rawID
+        let session = agent.map { root + ":agent:" + $0 } ?? root
         let state: AgentSessionActivity
         if generic {
             switch input["status"] as? String {
@@ -67,7 +69,7 @@ enum AgentSessionEventDecoder {
             case "Stop", "StopFailure", "stop": state = .completed
             case "Interrupt", "abort", "session.cancelled": state = .opened
             case "SubagentStop":
-                guard let agent, !agent.isEmpty else { return nil }
+                guard agent != nil else { return nil }
                 state = .ended
             case "SessionEnd", "sessionEnd": state = .ended
             default: return nil
@@ -77,7 +79,18 @@ enum AgentSessionEventDecoder {
         var update = AgentSessionUpdate(provider: provider, sessionID: session, state: state,
             title: text(input["title"], 256), project: cwd.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0).lastPathComponent },
             detail: generic ? text(input["detail"], 256) : text(input["tool_name"], 256), origin: origin,
-            isSubagent: agent != nil)
+            isSubagent: agent != nil || (provider == .opencode && generic && input["is_subagent"] as? Bool == true))
+        if state == .waiting {
+            switch provider {
+            case .claude:
+                // A PermissionRequest hook can be answered by another hook. Claude's
+                // permission_prompt notification or the CLI registry confirms a real wait.
+                update.permissionOnly = name == "PermissionRequest" && input["tool_name"] as? String != "AskUserQuestion"
+            case .opencode:
+                update.permissionOnly = name == "permission.asked" || (generic && input["permission_only"] as? Bool == true)
+            default: break
+            }
+        }
         update.fromOpenCodeDesktop = provider == .opencode && input["source_app"] as? String == OpenCodeDesktopJump.bundleID
         if let pid = process?["pid"] as? Int, pid > 0, pid <= Int(Int32.max),
            let started = process?["started_at"] as? Double, started.isFinite, started > 0 {

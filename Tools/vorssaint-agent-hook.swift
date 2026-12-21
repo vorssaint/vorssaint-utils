@@ -141,8 +141,13 @@ private func exchange() -> Data? {
     // Some installed plugins still send their original interaction payload.
     // Only session metadata crosses the socket, even with those older callers.
     if let id = (event["properties"] as? [String: Any])?["sessionID"] { event["session_id"] = id }
+    let openCodeMonitor = options.provider == "opencode" && event["hook_event_name"] as? String == "SessionMonitor"
+    let child = openCodeMonitor && event["is_subagent"] as? Bool == true
+    let permissionOnly = openCodeMonitor && event["status"] as? String == "waiting" && event["permission_only"] as? Bool == true
     event = event.filter { ["hook_event_name", "type", "session_id", "conversation_id", "agent_id", "cwd",
                             "workspace_roots", "tool_name", "notification_type", "title", "detail", "status"].contains($0.key) }
+    if child { event["is_subagent"] = true }
+    if permissionOnly { event["permission_only"] = true }
     if desktop { event["source_app"] = "ai.opencode.desktop" }
     var packet: [String: Any] = ["version": 1, "provider": options.provider, "event": event,
                                  "origin": terminalOrigin(provider: options.provider, process: process)]

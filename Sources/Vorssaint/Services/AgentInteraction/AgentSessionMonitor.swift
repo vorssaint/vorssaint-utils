@@ -62,6 +62,7 @@ struct AgentSessionMonitor {
                 // Multiple plugins see each transition on independent queues.
                 // The selected TUI owns activity, then Desktop, then a bare server.
                 if update.fromOpenCodeDesktop { row.fromOpenCodeDesktop = true }
+                row.recordSubagent(update.isSubagent)
                 openCodeDocuments[key.sessionID]?.onlySource = false
                 if let title = metadata(update.title, limit: 512), !title.isEmpty { row.title = title }
                 let changed = records[key] != row
@@ -117,7 +118,6 @@ struct AgentSessionMonitor {
             closed.removeValue(forKey: alias)
         }
 
-        if update.isSubagent { row.isSubagent = true }
         if let title = metadata(update.title, limit: 512) { row.title = title }
         if let project = metadata(update.project, limit: 4096) { row.project = project }
         if let detail = metadata(update.detail, limit: 2048) { row.detail = detail }
@@ -135,6 +135,7 @@ struct AgentSessionMonitor {
         if let origin = update.origin, origin.canFocus || !row.origin.canFocus { row.origin = origin }
         if attachingToDocument, update.state == .opened {
             // Plugin registration alone says nothing about an already observed turn.
+            row.recordSubagent(update.isSubagent)
             records[key] = row
             return true
         }
@@ -149,10 +150,10 @@ struct AgentSessionMonitor {
         case .opened: row.phase = .idle
         case .idle:
             row.phase = [.working, .waiting, .completed].contains(last) ? .completed : .idle
-        case .waiting: row.phase = .waiting
-        case .codexApproval:
-            // PermissionRequest precedes the reviewer's decision. Keep a real question pending.
+        case .waiting where update.permissionOnly, .codexApproval:
+            // A preliminary check must not replace an already confirmed question.
             row.phase = last == .waiting ? .waiting : .working
+        case .waiting: row.phase = .waiting
         case .working: row.phase = .working
         case .completed, .newCompletedTurn: row.phase = .completed
         case .unverified: row.phase = .unknown
@@ -164,8 +165,13 @@ struct AgentSessionMonitor {
             }
             row.lastConfirmedPhase = row.phase
         }
-        // A subagent can ask for input, but only the parent announces completion.
-        if row.isSubagent && row.lastConfirmedPhase == .completed { row.attentionDate = nil }
+        row.recordSubagent(update.isSubagent)
+        if update.provider == .opencode && update.permissionOnly && row.phase == .working {
+            // Repeated snapshots of the same request must not restart its timer.
+            row.pendingPermissionSince = row.pendingPermissionSince ?? now
+        } else {
+            row.pendingPermissionSince = nil
+        }
         records[key] = row
         boundAliases()
         return true
@@ -174,6 +180,17 @@ struct AgentSessionMonitor {
     mutating func acknowledge(_ key: AgentSessionKey) {
         let key = resolveKey(provider: key.provider, sessionID: key.sessionID)
         records[key]?.attentionDate = nil
+    }
+
+    mutating func confirmOpenCodePermission(_ key: AgentSessionKey, requested: Date, now: Date = Date()) {
+        guard key.provider == .opencode, var row = records[key],
+              row.pendingPermissionSince == requested, row.phase == .working else { return }
+        row.pendingPermissionSince = nil
+        row.phase = .waiting
+        row.lastConfirmedPhase = .waiting
+        row.attentionDate = now
+        row.updatedAt = max(now, row.updatedAt)
+        records[key] = row
     }
 
     /// Native metadata fills gaps in hook rows. A registry sample advances a
@@ -278,6 +295,7 @@ struct AgentSessionMonitor {
             var row = records[key] ?? blank(key, now: now)
             var document = openCodeDocuments[id] ?? OpenCodeDocument(onlySource: initial)
             defer {
+                row.recordSubagent(metadata[id]?.isSubagent == true)
                 openCodeDocuments[id] = document
                 records[key] = row
             }
@@ -399,6 +417,7 @@ struct AgentSessionMonitor {
     }
 
     private func detachOpenCodeTerminal(from row: inout AgentSessionSnapshot) {
+        row.pendingPermissionSince = nil
         row.origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
         row.process = nil
         row.presence = .observed

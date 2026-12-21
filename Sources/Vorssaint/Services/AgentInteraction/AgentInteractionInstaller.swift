@@ -100,7 +100,7 @@ struct AgentInteractionInstaller: AgentInteractionInstalling {
         ("PermissionRequest", nil), ("SessionStart", nil), ("PreToolUse", nil),
         ("Notification", "permission_prompt|idle_prompt"),
         ("UserPromptSubmit", nil), ("PostToolUse", nil), ("PostToolUseFailure", nil),
-        ("Stop", nil), ("StopFailure", nil), ("SessionEnd", nil)
+        ("Stop", nil), ("StopFailure", nil), ("SubagentStop", nil), ("SessionEnd", nil)
     ]
 
     static func updating(_ original: [String: Any], command: String, installed: Bool,

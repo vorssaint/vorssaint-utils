@@ -7,6 +7,8 @@ enum NotchSessionAttentionTests {
     static func run(_ suite: TestSuite) {
         codexSubagentCompletion(suite)
         codexApprovalSounds(suite)
+        claudeAlerts(suite)
+        openCodeAlerts(suite)
         var monitor = AgentSessionMonitor()
         var attention = NotchSessionAttention()
         let start = Date(timeIntervalSince1970: 500)
@@ -45,6 +47,78 @@ enum NotchSessionAttentionTests {
         let batch = attention.update(monitor.sessions)
         suite.expect(batch.sound == .inputRequired && batch.completed?.target.key == otherClaude,
                      "the newest completion in a batch can be shown even if a newer session needs input")
+    }
+
+    private static func claudeAlerts(_ suite: TestSuite) {
+        var monitor = AgentSessionMonitor()
+        var attention = NotchSessionAttention()
+        let origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+        let id = UUID().uuidString
+        func hook(_ name: String, child: Bool = false, tool: String = "Bash", notification: String = "") -> AgentAlertEvent? {
+            var input = ["hook_event_name": name, "session_id": name == "SubagentStop" ? id.lowercased() : id,
+                         "tool_name": tool, "notification_type": notification]
+            if child { input["agent_id"] = "helper" }
+            guard let update = AgentSessionEventDecoder.decode(input, provider: .claude, origin: origin) else {
+                suite.expect(false, "expected Claude hook \(name)"); return nil
+            }
+            monitor.apply(update)
+            return attention.update(monitor.sessions).sound
+        }
+        _ = hook("UserPromptSubmit")
+        suite.expect(hook("PermissionRequest") == nil && hook("PostToolUse") == nil,
+                     "Claude permissions handled by another hook stay quiet")
+        suite.expect(hook("PermissionRequest", child: true) == nil
+                     && hook("Notification", child: true, notification: "permission_prompt") == .inputRequired
+                     && hook("Notification", child: true, notification: "permission_prompt") == nil,
+                     "a confirmed Claude child permission prompt rings once")
+        suite.expect(hook("Stop", child: true) == nil && !attention.hasPendingSessions
+                     && monitor.session(provider: .claude, sessionID: id)?.status == .working,
+                     "Claude child completion never announces the parent")
+        suite.expect(hook("PreToolUse", child: true, tool: "AskUserQuestion") == .inputRequired
+                     && hook("SubagentStop", child: true) == nil && monitor.sessions.count == 1
+                     && !attention.hasPendingSessions, "a child question rings immediately and its exit clears its own row")
+        suite.expect(hook("PermissionRequest") == nil && hook("Notification", notification: "permission_prompt") == .inputRequired
+                     && hook("Stop") == .completed && hook("Stop") == nil,
+                     "the parent still announces a confirmed permission and one completion")
+    }
+
+    private static func openCodeAlerts(_ suite: TestSuite) {
+        var monitor = AgentSessionMonitor()
+        var attention = NotchSessionAttention()
+        let origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+        let start = Date(timeIntervalSince1970: 100)
+        let child = AgentSessionKey(provider: .opencode, sessionID: "ses_child")
+        func send(_ status: String, at seconds: TimeInterval, marked: Bool = false,
+                  permission: Bool = false, id: String = "ses_child") -> AgentAlertEvent? {
+            let input: [String: Any] = ["hook_event_name": "SessionMonitor", "session_id": id,
+                "status": status, "is_subagent": marked, "permission_only": permission]
+            guard let update = AgentSessionEventDecoder.decode(input, provider: .opencode, origin: origin) else {
+                suite.expect(false, "expected an OpenCode update"); return nil
+            }
+            monitor.apply(update, now: start.addingTimeInterval(seconds))
+            return attention.update(monitor.sessions).sound
+        }
+        _ = send("working", at: 0, id: "ses_parent")
+        _ = send("working", at: 1, marked: true)
+        suite.expect(send("idle", at: 2) == nil && send("completed", at: 3) == nil && !attention.hasPendingSessions,
+                     "both v1 idle and v2 success are quiet after OpenCode identifies a child")
+        _ = send("waiting", at: 4, permission: true)
+        _ = send("working", at: 5)
+        monitor.confirmOpenCodePermission(child, requested: start.addingTimeInterval(4), now: start.addingTimeInterval(6))
+        suite.expect(attention.update(monitor.sessions).sound == nil && !attention.hasPendingSessions,
+                     "a permission already resolved by OpenCode never rings")
+        suite.expect(send("waiting", at: 7, permission: true) == nil && send("waiting", at: 8, permission: true) == nil,
+                     "repeated permission snapshots stay quiet during the grace period")
+        monitor.confirmOpenCodePermission(child, requested: start.addingTimeInterval(7), now: start.addingTimeInterval(9))
+        suite.expect(attention.update(monitor.sessions).sound == .inputRequired
+                     && send("waiting", at: 10, permission: true) == nil && send("completed", at: 11) == nil,
+                     "an unresolved child permission rings once and its completion stays quiet")
+        suite.expect(send("waiting", at: 12, permission: true) == nil && send("waiting", at: 13) == .inputRequired,
+                     "a form or question takes priority over an unresolved permission")
+        monitor.confirmOpenCodePermission(child, requested: start.addingTimeInterval(12), now: start.addingTimeInterval(14))
+        suite.expect(attention.update(monitor.sessions).sound == nil && send("ended", at: 15) == nil
+                     && send("completed", at: 16, id: "ses_parent") == .completed,
+                     "a late permission timer cannot duplicate a question or silence the parent")
     }
 
     private static func codexApprovalSounds(_ suite: TestSuite) {

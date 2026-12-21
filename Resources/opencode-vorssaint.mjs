@@ -63,6 +63,7 @@ export function serverSource(runtime = process) {
 
 function relay(configuration, source, invoke = runHelper) {
   const pending = new Map();
+  const descendants = new Set();
   const sessions = new Map();
   const interrupted = new Set();
   const updates = new Map();
@@ -72,6 +73,12 @@ function relay(configuration, source, invoke = runHelper) {
   let disposed = false;
   const bounded = (value, limit) => typeof value === "string" && !value.includes("\0")
     && Buffer.byteLength(value) <= limit ? value : undefined;
+  const permissionOnly = (id) => !!pending.get(id)?.permissions.size && !pending.get(id)?.questions.size;
+  function rememberParent(id, parent) {
+    if (bounded(id, 256) && bounded(parent, 256) && id !== parent && descendants.size < maxSessions) {
+      descendants.add(id);
+    }
+  }
   async function flush() {
     if (sending) return;
     sending = true;
@@ -84,8 +91,9 @@ function relay(configuration, source, invoke = runHelper) {
     }
     sending = false;
   }
-  function monitor(sessionID, status, directory, title) {
+  function monitor(sessionID, status, directory, title, parent) {
     if (!bounded(sessionID, 256) || disposed) return;
+    rememberParent(sessionID, parent);
     const prior = sessions.get(sessionID);
     // Reserve delivery for sessions already observed, even if they all close
     // while the helper is busy. Unknown IDs cannot flood their pending queues.
@@ -96,7 +104,9 @@ function relay(configuration, source, invoke = runHelper) {
     const update = { hook_event_name: "SessionMonitor", session_id: sessionID,
       status: activity, cwd: bounded(directory, 4096) ?? prior?.cwd ?? "",
       title: bounded(title, 256) ?? prior?.title, detail: "", ...source };
-    if (status === "ended") { sessions.delete(sessionID); pending.delete(sessionID); interrupted.delete(sessionID); }
+    if (descendants.has(sessionID)) update.is_subagent = true;
+    if (activity === "waiting" && permissionOnly(sessionID)) update.permission_only = true;
+    if (status === "ended") { sessions.delete(sessionID); pending.delete(sessionID); interrupted.delete(sessionID); descendants.delete(sessionID); }
     else {
       if (!prior && sessions.size >= maxSessions) return;
       sessions.set(sessionID, update);
@@ -115,22 +125,43 @@ function relay(configuration, source, invoke = runHelper) {
     // open sessions. Children enter the list only after their own live event.
     if (current.has(primaryID) && !sessions.has(primaryID)) monitor(primaryID, "opened", directory);
   }
-  function syncRequests(id, lists) {
-    // v2 uses undefined for a collection it has not loaded yet.
-    const requests = lists.some(list => list === undefined) ? new Set(pending.get(id)) : new Set();
-    for (const list of lists) {
-      for (const item of list ?? []) {
-        if (requests.size >= 32) break;
-        if (bounded(item.id, 256)) requests.add(item.id);
-      }
+  function observe(id, directory, info, root) {
+    if (!bounded(id, 256) || disposed) return;
+    // Missing metadata is not evidence that a known descendant became a root.
+    rememberParent(id, info?.parentID);
+    rememberParent(id, root);
+    const prior = sessions.get(id);
+    const title = bounded(info?.title, 256);
+    if (prior && ((descendants.has(id) && !prior.is_subagent) || (title !== undefined && prior.title !== title))) {
+      monitor(id, undefined, directory, title);
     }
-    if (requests.size) pending.set(id, requests);
+  }
+  function requestState(id) {
+    return pending.get(id) ?? { permissions: new Set(), questions: new Set() };
+  }
+  function saveRequests(id, requests) {
+    if (requests.permissions.size || requests.questions.size) pending.set(id, requests);
     else pending.delete(id);
-    return requests.size;
+    return requests.permissions.size + requests.questions.size;
+  }
+  function syncRequests(id, permissions, questions) {
+    const requests = requestState(id);
+    // Each collection loads independently. Preserve only the unavailable side,
+    // so a resolved question cannot be mistaken for a permission on refresh.
+    for (const [kind, list] of [["permissions", permissions], ["questions", questions]]) {
+      if (!Array.isArray(list)) continue;
+      const current = new Set();
+      for (const item of list) {
+        const requestID = bounded(item?.id, 256);
+        if (requestID && current.size < 32) current.add(requestID);
+      }
+      requests[kind] = current;
+    }
+    return saveRequests(id, requests);
   }
   function snapshot(id, directory, status, permissions, questions) {
     if (!sessions.has(id) || disposed) return;
-    const waiting = syncRequests(id, [permissions, questions]);
+    const waiting = syncRequests(id, permissions, questions);
     // The TUI keeps explicit idle events. A missing status is also possible
     // during the initial, partially loaded state. Do not invent a completion.
     if (waiting) monitor(id, "waiting", directory);
@@ -138,7 +169,7 @@ function relay(configuration, source, invoke = runHelper) {
     else if (status?.type === "idle") monitor(id, "idle", directory);
     else if (sessions.get(id)?.status === "opened") monitor(id, "opened", directory);
   }
-  function snapshotV2(session, directory, ids, heartbeat) {
+  function snapshotV2(session, directory, ids, heartbeat, familyRoot) {
     for (const id of new Set(ids)) {
       if (!bounded(id, 256)) continue;
       const prior = sessions.get(id);
@@ -147,7 +178,8 @@ function relay(configuration, source, invoke = runHelper) {
       // A family contains stored subagents too. Only surface a descendant
       // after a live event, running execution, or outstanding input request.
       if (!prior && (sessions.size >= maxSessions || (status !== "running" && !lists.some(list => list?.length)))) continue;
-      const waiting = syncRequests(id, lists);
+      observe(id, directory, session.get(id), familyRoot && id !== familyRoot ? familyRoot : session.root(id));
+      const waiting = syncRequests(id, ...lists);
       // Idle alone has no outcome. Keep an observed successful completion on
       // screen, and settle an idle attachment without playing a completion alert.
       let activity = prior?.status ?? "opened";
@@ -155,28 +187,36 @@ function relay(configuration, source, invoke = runHelper) {
       else if (status === "running") activity = "working";
       else if (status === "idle" && activity !== "completed") activity = "opened";
       const title = bounded(session.get(id)?.title, 256);
-      if (heartbeat || prior?.status !== activity || (title !== undefined && prior?.title !== title)) {
+      if (heartbeat || prior?.status !== activity || !!prior?.permission_only !== (activity === "waiting" && permissionOnly(id))
+          || (title !== undefined && prior?.title !== title)) {
         monitor(id, activity, directory, title);
       }
     }
   }
   function event(type, properties, directory) {
-    if (disposed || typeof properties?.sessionID !== "string") return;
+    if (disposed || !bounded(properties?.sessionID, 256)) return;
     const sessionID = properties.sessionID;
     if (["session.created", "session.updated", "session.renamed"].includes(type)) {
-      monitor(sessionID, undefined, directory, properties.info?.title ?? properties.title);
+      monitor(sessionID, undefined, directory, properties.info?.title ?? properties.title, properties.info?.parentID ?? properties.parentID);
     } else if (["permission.asked", "question.asked", "form.created"].includes(type)) {
       const id = bounded(properties.id, 256);
       if (!id || (!pending.has(sessionID) && pending.size >= maxSessions)) return;
-      const requests = pending.get(sessionID) ?? new Set();
-      if (requests.size >= 32) return;
-      requests.add(id);
-      pending.set(sessionID, requests);
+      const requests = requestState(sessionID);
+      const kind = type === "permission.asked" ? "permissions" : "questions";
+      // Separate bounded sets keep questions actionable even during a burst
+      // of permission requests, including when their IDs happen to overlap.
+      if (requests[kind].size >= 32) return;
+      requests[kind].add(id);
+      saveRequests(sessionID, requests);
       monitor(sessionID, "waiting", directory);
     } else if (["permission.replied", "question.replied", "question.rejected", "form.replied", "form.cancelled"].includes(type)) {
       const requests = pending.get(sessionID);
-      if (!requests?.delete(properties.requestID ?? properties.formID ?? properties.id)) return;
-      if (!requests.size) { pending.delete(sessionID); monitor(sessionID, "working", directory); }
+      const kind = type === "permission.replied" ? "permissions" : "questions";
+      if (!requests?.[kind].delete(properties.requestID ?? properties.formID ?? properties.id)) return;
+      const waiting = saveRequests(sessionID, requests);
+      if (!waiting || !!sessions.get(sessionID)?.permission_only !== permissionOnly(sessionID)) {
+        monitor(sessionID, waiting ? "waiting" : "working", directory);
+      }
     } else if (type === "session.execution.succeeded") {
       pending.delete(sessionID);
       interrupted.delete(sessionID);
@@ -195,18 +235,20 @@ function relay(configuration, source, invoke = runHelper) {
       monitor(sessionID, pending.has(sessionID) ? "waiting" : "working", directory);
     }
   }
-  return { event, reconcile, snapshot, snapshotV2, dispose() {
+  return { event, observe, reconcile, snapshot, snapshotV2, dispose() {
     if (disposed) return;
     for (const [id, value] of sessions) monitor(id, "ended", value.cwd);
     disposed = true;
     pending.clear();
+    descendants.clear();
   } };
 }
 
 function v1Properties(event) {
   const properties = event.properties;
   if (["session.deleted", "session.created", "session.updated"].includes(event.type)) {
-    return { sessionID: properties?.info?.id ?? properties?.sessionID, title: properties?.info?.title };
+    return { sessionID: properties?.info?.id ?? properties?.sessionID, title: properties?.info?.title,
+      parentID: properties?.info?.parentID };
   }
   return properties;
 }
@@ -232,6 +274,7 @@ export async function setupV1TUI(api, configuration, invoke, timers = globalThis
     const route = api.route.current;
     const id = route.name === "session" ? route.params?.sessionID : undefined;
     const cwd = api.state.path.directory;
+    if (id) bridge.observe(id, cwd, api.state.session?.get?.(id));
     if (id !== visible) {
       visible = id;
       sampled = false;
@@ -270,13 +313,16 @@ export function setupV2(context, configuration, invoke, timers = globalThis) {
     const session = context.data.session;
     // family() starts at the root, even when viewing a child. In a child pane
     // the parent and siblings may be displayed by a different client.
-    const ids = id ? [id, ...(session.root(id) === id ? session.family(id) : [])] : [];
+    const root = id ? session.root(id) : undefined;
+    const familyRoot = root === id ? id : undefined;
+    const ids = id ? [id, ...(familyRoot ? session.family(id) ?? [] : [])] : [];
     const location = context.location ?? context.data.location.default();
     const directory = location?.directory ?? "";
+    if (id) bridge.observe(id, directory, session.get(id), root);
     bridge.reconcile(ids, directory, id);
-    if (sample || id !== visible) bridge.snapshotV2(session, directory, ids, heartbeat);
+    if (sample || id !== visible) bridge.snapshotV2(session, directory, ids, heartbeat, familyRoot);
     visible = id;
-    return { ids, directory };
+    return { ids, directory, familyRoot };
   };
   reconcile();
   let ticks = 0;
@@ -290,8 +336,13 @@ export function setupV2(context, configuration, invoke, timers = globalThis) {
     // intermediate work. Only an execution outcome can complete a turn.
     if (!lifecycle.has(event.type)) return;
     const properties = event.type === "form.created" ? event.data?.form : event.data;
-    const { ids, directory } = reconcile();
-    if (ids.includes(properties?.sessionID)) bridge.event(event.type, properties, event.location?.directory ?? directory);
+    const { ids, directory, familyRoot } = reconcile();
+    if (ids.includes(properties?.sessionID)) {
+      const session = context.data.session;
+      const id = properties.sessionID;
+      bridge.observe(id, directory, session.get(id), familyRoot && id !== familyRoot ? familyRoot : session.root(id));
+      bridge.event(event.type, properties, event.location?.directory ?? directory);
+    }
   });
   return () => { timers.clearInterval(timer); stop(); bridge.dispose(); };
 }

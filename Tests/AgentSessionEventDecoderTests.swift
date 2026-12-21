@@ -26,9 +26,18 @@ enum AgentSessionEventDecoderTests {
                      && decode(.codex, "Stop", ["agent_id": "child"])?.sessionID == "session:agent:child"
                      && decode(.codex, "SubagentStop", ["agent_id": "child"])?.state == .ended,
                      "activity stays scoped to its agent and Codex descendant")
-        suite.expect(decode(.codex, "SubagentStop") == nil
-                     && decode(.codex, "SubagentStop", ["agent_id": ""]) == nil,
-                     "a child exit with no identity cannot remove the parent conversation")
+        for provider in [AgentProvider.codex, .claude] {
+            suite.expect(decode(provider, "SubagentStop") == nil
+                         && decode(provider, "SubagentStop", ["agent_id": ""]) == nil,
+                         "a child exit with no identity cannot remove the parent conversation")
+        }
+        suite.expect(decode(.claude, "Stop", ["agent_type": "developer"])?.isSubagent == false
+                     && decode(.claude, "Stop", ["agent_id": "helper"])?.isSubagent == true,
+                     "a named primary Claude agent is independent of a descendant's identity")
+        suite.expect(decode(.opencode, "permission.asked")?.permissionOnly == true
+                     && decode(.opencode, "question.asked")?.permissionOnly == false
+                     && decode(.claude, "PermissionRequest", ["tool_name": "AskUserQuestion"])?.permissionOnly == false,
+                     "standalone requests distinguish a preliminary permission check from human input")
         suite.expect(decode(.claude, "PreToolUse", ["tool_name": "AskUserQuestion"])?.state == .waiting
                      && decode(.codex, "PreToolUse", ["tool_name": "functions.request_user_input_async"])?.state == .waiting
                      && decode(.codex, "PostToolUse", ["tool_name": "request_user_input_async"]) == nil

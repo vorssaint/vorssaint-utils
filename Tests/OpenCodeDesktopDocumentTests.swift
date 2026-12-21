@@ -59,6 +59,7 @@ enum OpenCodeDesktopDocumentTests {
 
     static func run(_ suite: TestSuite) {
         electronTabs(suite)
+        subagentTurns(suite)
         let first = "ses_First", second = "ses_Second"
         let route = URL(string: "tauri://localhost/L3Byb2plY3Q/session/" + first)!
         let other = URL(string: "tauri://localhost/L3Byb2plY3Q/session/" + second)!
@@ -141,5 +142,45 @@ enum OpenCodeDesktopDocumentTests {
                      "ending the TUI leaves an independently displayed Desktop session available")
         monitor.remove(provider: .opencode)
         suite.expect(monitor.sessions.isEmpty, "disabling the provider drops its document observations")
+    }
+
+    private static func subagentTurns(_ suite: TestSuite) {
+        let start = Date(timeIntervalSince1970: 2_000)
+        let root = "ses_Root", child = "ses_Child", late = "ses_Late"
+        var monitor = AgentSessionMonitor()
+        func sample(_ id: String, completed: TimeInterval? = nil, isSubagent: Bool = false) -> OpenCodeDesktopSessionMetadata {
+            .init(title: id, turn: .init(messageID: "msg_" + id, started: start,
+                completed: completed.map { start.addingTimeInterval($0) }), isSubagent: isSubagent)
+        }
+        func row(_ id: String) -> AgentSessionSnapshot? { monitor.session(provider: .opencode, sessionID: id) }
+        func poll(_ rows: [String: OpenCodeDesktopSessionMetadata], at seconds: TimeInterval) {
+            monitor.syncOpenCodeDocuments(Set(rows.keys), metadata: rows, complete: true, now: start.addingTimeInterval(seconds))
+        }
+        poll([root: sample(root), child: sample(child, isSubagent: true)], at: 0)
+        poll([root: sample(root), child: sample(child, completed: 1, isSubagent: true)], at: 2)
+        suite.expect(row(root)?.phase == .working && row(child)?.phase == .completed
+            && row(child)?.isSubagent == true && row(child)?.attentionDate == nil,
+            "a displayed child completes silently while the parent remains working")
+        poll([root: sample(root), child: sample(child, completed: 1)], at: 3)
+        suite.expect(row(child)?.isSubagent == true && row(child)?.attentionDate == nil,
+            "a later sample without parent metadata cannot reclassify the child or replay its completion")
+        monitor.apply(.init(provider: .opencode, sessionID: child, state: .waiting, fromOpenCodeDesktop: true),
+                      now: start.addingTimeInterval(4))
+        poll([root: sample(root), child: .init(title: child, turn: nil, isSubagent: true)], at: 5)
+        suite.expect(row(child)?.phase == .waiting && row(child)?.attentionDate == start.addingTimeInterval(4),
+            "descendant metadata without a turn preserves a real native input alert")
+        monitor.apply(.init(provider: .opencode, sessionID: child, state: .completed, fromOpenCodeDesktop: true),
+                      now: start.addingTimeInterval(6))
+        suite.expect(row(child)?.phase == .completed && row(child)?.attentionDate == nil,
+            "a subsequent plugin completion preserves the child classification learned from SQLite")
+        monitor.apply(.init(provider: .opencode, sessionID: late, state: .completed, fromOpenCodeDesktop: true),
+                      now: start.addingTimeInterval(7))
+        suite.expect(row(late)?.needsAttention == true, "an unclassified native completion initially requests attention")
+        poll([root: sample(root, completed: 8), child: sample(child, completed: 1),
+              late: .init(title: late, turn: nil, isSubagent: true)], at: 9)
+        suite.expect(row(late)?.isSubagent == true && row(late)?.phase == .completed && row(late)?.attentionDate == nil,
+            "late descendant metadata clears an existing completion alert even when the plugin owns the row")
+        suite.expect(row(root)?.phase == .completed && row(root)?.attentionDate == start.addingTimeInterval(8),
+            "the parent's final turn still announces completion")
     }
 }

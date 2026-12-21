@@ -53,6 +53,8 @@ struct AgentSessionUpdate {
     var startedAt: Date? = nil
     var fromOpenCodeDesktop = false
     var isSubagent = false
+    /// A permission check can resolve without a prompt. Questions are always actionable.
+    var permissionOnly = false
 
     var key: AgentSessionKey { AgentSessionKey(provider: provider, sessionID: sessionID) }
 }
@@ -78,6 +80,13 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     var logTurnStart: Date? = nil
     var fromOpenCodeDesktop = false
     var isSubagent = false
+    var pendingPermissionSince: Date?
+
+    mutating func recordSubagent(_ child: Bool) {
+        if child { isSubagent = true }
+        // A child can request input, but only the parent announces completion.
+        if isSubagent && lastConfirmedPhase == .completed { attentionDate = nil }
+    }
 
     var id: AgentSessionKey { key }
     var provider: AgentProvider { key.provider }

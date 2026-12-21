@@ -7,6 +7,7 @@ import SQLite3
 struct OpenCodeDesktopSessionMetadata: Equatable {
     let title: String
     let turn: OpenCodeDesktopTurn?
+    var isSubagent = false
 }
 
 struct OpenCodeDesktopTurn: Equatable {
@@ -42,27 +43,33 @@ enum OpenCodeDesktopTurnReader {
         sqlite3_limit(db, SQLITE_LIMIT_LENGTH, 2 * 1024 * 1024)
         guard sqlite3_exec(db, "BEGIN", nil, nil, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) }
+        guard let v2Parent = subagentColumn(db, table: "session_v2") else { return nil }
         let v2 = """
             SELECT CASE WHEN length(CAST(title AS BLOB)) <= 256 THEN title ELSE '' END,
-                revert IS NOT NULL, time_busy, time_idle, idle_outcome
+                revert IS NOT NULL, time_busy, time_idle, idle_outcome, \(v2Parent)
             FROM session_v2 WHERE id = ?
             """
         if let session = prepare(db, v2, id: sessionID) {
             defer { sqlite3_finalize(session) }
             guard sqlite3_step(session) == SQLITE_ROW else { return nil }
             let title = text(session, 0) ?? ""
-            return .init(title: title, turn: executionV2(session))
+            return .init(title: title, turn: executionV2(session), isSubagent: sqlite3_column_int(session, 5) != 0)
         }
         // OpenCode 2 may retain old v1 tables. Never report those archived rows.
+        guard let parent = subagentColumn(db, table: "session") else { return nil }
         let query = """
-            SELECT CASE WHEN length(CAST(title AS BLOB)) <= 256 THEN title ELSE '' END, revert IS NOT NULL
+            SELECT CASE WHEN length(CAST(title AS BLOB)) <= 256 THEN title ELSE '' END, revert IS NOT NULL, \(parent)
             FROM session WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'session_v2')
             """
         guard let session = prepare(db, query, id: sessionID) else { return nil }
         defer { sqlite3_finalize(session) }
         guard sqlite3_step(session) == SQLITE_ROW else { return nil }
         let title = text(session, 0) ?? ""
-        guard sqlite3_column_int(session, 1) == 0 else { return .init(title: title, turn: nil) }
+        let isSubagent = sqlite3_column_int(session, 2) != 0
+        func metadata(_ turn: OpenCodeDesktopTurn? = nil) -> OpenCodeDesktopSessionMetadata {
+            .init(title: title, turn: turn, isSubagent: isSubagent)
+        }
+        guard sqlite3_column_int(session, 1) == 0 else { return metadata() }
         // The compound index orders only this session's messages. A long tool
         // loop beyond this window stays unclassified until a hook confirms it.
         let rows = """
@@ -74,16 +81,16 @@ enum OpenCodeDesktopTurnReader {
             FROM message INDEXED BY message_session_time_created_id_idx
             WHERE session_id = ? ORDER BY time_created DESC, id DESC LIMIT 128
             """
-        guard let messages = prepare(db, rows, id: sessionID) else { return .init(title: title, turn: nil) }
+        guard let messages = prepare(db, rows, id: sessionID) else { return metadata() }
         defer { sqlite3_finalize(messages) }
         var reply: (id: String, parent: String, end: Date?, finish: String?, error: Bool, summary: Bool)?
         while true {
             switch sqlite3_step(messages) {
-            case SQLITE_DONE: return .init(title: title, turn: nil)
+            case SQLITE_DONE: return metadata()
             case SQLITE_ROW: break
             default: return nil
             }
-            guard let id = text(messages, 0), validMessageID(id) else { return .init(title: title, turn: nil) }
+            guard let id = text(messages, 0), validMessageID(id) else { return metadata() }
             switch text(messages, 1) {
             case "assistant":
                 if reply == nil {
@@ -92,11 +99,11 @@ enum OpenCodeDesktopTurnReader {
                              text(messages, 5), failed, sqlite3_column_int(messages, 7) != 0)
                 }
             case "user":
-                guard let start = date(messages, 2) else { return .init(title: title, turn: nil) }
-                let working = OpenCodeDesktopSessionMetadata(title: title, turn: .init(messageID: id, started: start, completed: nil))
+                guard let start = date(messages, 2) else { return metadata() }
+                let working = metadata(.init(messageID: id, started: start, completed: nil))
                 guard let reply, reply.parent == id, let end = reply.end, end >= start else { return working }
                 if reply.error || ["error", "content-filter"].contains(reply.finish ?? "") {
-                    return .init(title: title, turn: .init(messageID: id, started: start, completed: end, interrupted: true))
+                    return metadata(.init(messageID: id, started: start, completed: end, interrupted: true))
                 }
                 // V1 may store a completed assistant step with finish="stop"
                 // before executing its tool. Generated compaction summaries are
@@ -104,9 +111,20 @@ enum OpenCodeDesktopTurnReader {
                 guard !reply.summary, ["stop", "length"].contains(reply.finish ?? "") else { return working }
                 guard let terminal = hasNoLocalTools(db, message: reply.id) else { return nil }
                 guard terminal else { return working }
-                return .init(title: title, turn: .init(messageID: id, started: start, completed: end))
-            default: return .init(title: title, turn: nil)
+                return metadata(.init(messageID: id, started: start, completed: end))
+            default: return metadata()
             }
+        }
+    }
+
+    /// Old schemas omit parent_id. A fork alone is not a delegated session.
+    private static func subagentColumn(_ db: OpaquePointer?, table: String) -> String? {
+        guard let columns = prepare(db, "SELECT 1 FROM pragma_table_info(?) WHERE name = 'parent_id'", id: table) else { return nil }
+        defer { sqlite3_finalize(columns) }
+        switch sqlite3_step(columns) {
+        case SQLITE_ROW: return "typeof(parent_id) = 'text' AND parent_id != '' AND parent_id != id"
+        case SQLITE_DONE: return "0"
+        default: return nil
         }
     }
 

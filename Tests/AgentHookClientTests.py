@@ -293,6 +293,20 @@ class AgentHookClientTests(unittest.TestCase):
                     self.assertNotIn("password", json.dumps(packet))
                     self.endpoint.unlink()
 
+    def test_opencode_child_and_permission_flags_are_scoped(self):
+        body = {"hook_event_name": "SessionMonitor", "session_id": "ses_local",
+                "status": "waiting", "is_subagent": True, "permission_only": True}
+        _, packet = self.exchange("opencode", dict(body, parentID="private", tool_input="private"), {})
+        self.assertEqual(packet["event"], body)
+        self.endpoint.unlink()
+        _, packet = self.exchange("claude", body, {})
+        self.assertNotIn("is_subagent", packet["event"])
+        self.assertNotIn("permission_only", packet["event"])
+        self.endpoint.unlink()
+        _, packet = self.exchange("opencode", dict(body, status="completed", is_subagent="private"), {})
+        self.assertNotIn("permission_only", packet["event"])
+        self.assertNotIn("is_subagent", packet["event"])
+
     def test_fragmented_large_unicode_input_and_response(self):
         body = {"type": "question.asked", "properties": {"sessionID": "fixture", "id": "large",
                 "message": "entrée🧩" * 7000}}

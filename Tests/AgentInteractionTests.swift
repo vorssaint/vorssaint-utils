@@ -68,6 +68,8 @@ enum AgentInteractionTests {
             let saved = try Data(contentsOf: installer.settings)
             try installer.install()
             suite.expect(installer.isInstalled, "explicit installation places the helper and all required hooks")
+            let installedHooks = object(try Data(contentsOf: installer.settings))["hooks"] as? [String: Any]
+            suite.expect(installedHooks?["SubagentStop"] != nil, "Claude retires child rows through SubagentStop")
             try installer.uninstall()
             let uninstalled = try Data(contentsOf: installer.settings)
             suite.expect(!installer.isInstalled && object(uninstalled)["model"] as? String == "keep-me",

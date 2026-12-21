@@ -86,12 +86,27 @@ enum AgentOpenCodeInteractionTests {
             CREATE INDEX part_message_id_id_idx ON part(message_id,id);
             INSERT INTO session VALUES ('ses_Visible','Displayed title',NULL),('ses_Child','Different chat',NULL);
             """)
-        suite.expect(sample()?.title == "Displayed title" && sample()?.turn == nil && sample("ses_Unknown") == nil,
-            "The exact open Desktop route can have a title and no turn")
+        suite.expect(sample()?.title == "Displayed title" && sample()?.turn == nil && sample()?.isSubagent == false
+            && sample("ses_Unknown") == nil, "An older Desktop schema without parent_id still supplies the exact open route")
+        try execute("""
+            ALTER TABLE session ADD COLUMN parent_id TEXT;
+            UPDATE session SET parent_id='ses_Visible' WHERE id='ses_Child';
+            UPDATE session SET parent_id='' WHERE id='ses_Visible';
+            """)
+        suite.expect(sample("ses_Child")?.isSubagent == true && sample("ses_Child")?.turn == nil && sample()?.isSubagent == false,
+            "Session parent metadata classifies a displayed child before its first turn, while an empty parent stays a root")
         try execute("""
             INSERT INTO message VALUES ('msg_user','ses_Visible',1000,1000,'{"role":"user","summary":{"title":"Private text"}}');
-            INSERT INTO message VALUES ('msg_child','ses_Child',2100,2300,'{"role":"assistant","parentID":"msg_user","finish":"stop","time":{"completed":2300}}');
+            INSERT INTO message VALUES ('msg_childuser','ses_Child',1100,1100,'{"role":"user"}');
             """)
+        suite.expect(sample("ses_Child")?.isSubagent == true && sample("ses_Child")?.turn?.completed == nil,
+            "A running child retains its descendant classification")
+        try execute("""
+            INSERT INTO message VALUES ('msg_child','ses_Child',2100,2300,'{"role":"assistant","parentID":"msg_childuser","finish":"stop","time":{"completed":2300}}');
+            """)
+        suite.expect(sample("ses_Child")?.isSubagent == true
+            && sample("ses_Child")?.turn?.completed == Date(timeIntervalSince1970: 2.3),
+            "A displayed child's final reply remains classified as a descendant")
         suite.expect(sample()?.turn == .init(messageID: "msg_user", started: Date(timeIntervalSince1970: 1), completed: nil),
             "A different session or subagent cannot finish the visible prompt")
         try execute("""
@@ -108,8 +123,8 @@ enum AgentOpenCodeInteractionTests {
             INSERT INTO message VALUES ('msg_final','ses_Visible',3100,4000,'{"role":"assistant","parentID":"msg_user","finish":"stop","time":{"completed":4000}}');
             INSERT INTO part VALUES ('p2','msg_final','{"type":"text","text":"Private response"}');
             """)
-        suite.expect(sample()?.turn == .init(messageID: "msg_user", started: Date(timeIntervalSince1970: 1), completed: Date(timeIntervalSince1970: 4)),
-            "A final assistant stop confirms the parent turn and its actual completion time")
+        suite.expect(sample()?.turn == .init(messageID: "msg_user", started: Date(timeIntervalSince1970: 1), completed: Date(timeIntervalSince1970: 4))
+            && sample()?.isSubagent == false, "A reply's parent message does not classify the root session as a subagent")
         try execute("""
             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<65)
             INSERT INTO part SELECT 'overflow'||i, 'msg_final', '{"type":"text"}' FROM n
@@ -131,6 +146,9 @@ enum AgentOpenCodeInteractionTests {
             "A cancelled or failed response does not trigger a successful completion")
         try execute("UPDATE session SET revert='{}' WHERE id='ses_Visible'")
         suite.expect(sample()?.title == "Displayed title" && sample()?.turn == nil, "Reverted history cannot generate a completion")
+        try execute("UPDATE session SET revert='{}' WHERE id='ses_Child'")
+        suite.expect(sample("ses_Child")?.isSubagent == true && sample("ses_Child")?.turn == nil,
+            "A reverted child keeps its classification without reporting a turn")
         try execute("BEGIN EXCLUSIVE")
         suite.expect(sample() == nil, "An unavailable database supplies no turn")
         try execute("ROLLBACK; CREATE TABLE session_v2(id TEXT PRIMARY KEY)")
@@ -159,7 +177,16 @@ enum AgentOpenCodeInteractionTests {
                 ('ses_Child','Different chat',NULL,1000,1200,'succeeded');
             """)
         suite.expect(sample() == .init(title: "Electron chat", turn: nil) && sample("ses_Unknown") == nil,
-            "Desktop 2.5.1 reads only the displayed session's metadata")
+            "A v2 schema without parent_id still reads only the displayed session's metadata")
+        try execute("""
+            ALTER TABLE session_v2 ADD COLUMN parent_id TEXT;
+            ALTER TABLE session_v2 ADD COLUMN fork_session_id TEXT;
+            UPDATE session_v2 SET parent_id='ses_Visible' WHERE id='ses_Child';
+            UPDATE session_v2 SET fork_session_id='ses_Child' WHERE id='ses_Visible';
+            """)
+        suite.expect(sample()?.isSubagent == false && sample("ses_Child")?.isSubagent == true
+            && sample("ses_Child")?.turn?.completed == Date(timeIntervalSince1970: 1.2),
+            "V2 uses the session parent for descendants; an ordinary fork remains a root")
         try execute("UPDATE session_v2 SET time_busy=2000 WHERE id='ses_Visible'")
         let started = try turn()
         suite.expect(started.started == Date(timeIntervalSince1970: 2) && started.completed == nil && !started.interrupted,
@@ -182,6 +209,9 @@ enum AgentOpenCodeInteractionTests {
         suite.expect(sample()?.turn == nil, "Unrecognized v2 outcomes cannot produce a success banner")
         try execute("UPDATE session_v2 SET idle_outcome='succeeded', revert='{}' WHERE id='ses_Visible'")
         suite.expect(sample() == .init(title: "Electron chat", turn: nil), "Staged reverts preserve the title and suppress superseded history")
+        try execute("UPDATE session_v2 SET revert='{}' WHERE id='ses_Child'")
+        suite.expect(sample("ses_Child")?.isSubagent == true && sample("ses_Child")?.turn == nil,
+            "V2 preserves descendant metadata while a revert hides its execution")
         let home = URL(fileURLWithPath: "/test-home")
         suite.expect(OpenCodeDesktopTurnReader.databaseURL(environment: [:], home: home)?.path == "/test-home/.local/share/opencode/opencode.db",
             "The Desktop release shares the local OpenCode service database")

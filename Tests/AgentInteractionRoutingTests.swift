@@ -27,6 +27,7 @@ enum AgentInteractionRoutingTests {
         desktopCode(suite)
         codeMetadata(suite)
         sharedCodexSession(suite)
+        openCodePermissionDelivery(suite)
         openCodeDesktop(suite)
         openCodeSourceOrdering(suite)
         OpenCodeDesktopDocumentTests.run(suite)
@@ -62,6 +63,22 @@ enum AgentInteractionRoutingTests {
                      "activity in the client clears its old waiting signal")
         service.receiveDesktop([], complete: true)
         suite.expect(service.sessions.isEmpty, "closing Claude clears its remaining sessions")
+    }
+
+    private static func openCodePermissionDelivery(_ suite: TestSuite) {
+        let service = Service()
+        for id in ["ses_Replied", "ses_Pending"] {
+            service.updateSession(.init(provider: .opencode, sessionID: id, state: .waiting, permissionOnly: true))
+        }
+        service.updateSession(.init(provider: .opencode, sessionID: "ses_Replied", state: .working))
+        service.syncSessions()
+        suite.expect(!service.sessions.contains(where: \.needsAttention), "a permission check alone does not ring")
+        let deadline = Date().addingTimeInterval(4)
+        while !service.sessions.contains(where: \.needsAttention), Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        suite.expect(service.sessions.filter(\.needsAttention).map(\.sessionID) == ["ses_Pending"],
+                     "the delayed input alert reaches only the OpenCode session still waiting")
     }
 
     private static func sharedCodexSession(_ suite: TestSuite) {

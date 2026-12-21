@@ -159,7 +159,17 @@ final class AgentInteractionService: ObservableObject {
 
     private func updateSession(_ update: AgentSessionUpdate) {
         let now = Date()
-        guard monitor.apply(update, now: now), case .codexApproval(let sessionID) = update.state else { return }
+        guard monitor.apply(update, now: now) else { return }
+        if update.provider == .opencode, update.permissionOnly,
+           monitor.session(provider: .opencode, sessionID: update.sessionID)?.pendingPermissionSince == now {
+            // OpenCode reports a request and its reply separately. Give automatic
+            // replies time to arrive without delaying questions or forms.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.monitor.confirmOpenCodePermission(update.key, requested: now)
+                self?.syncSessions()
+            }
+        }
+        guard case .codexApproval(let sessionID) = update.state else { return }
         let owner = monitor.resolveKey(provider: .codex, sessionID: sessionID)
         AgentUsageService.shared.checkCodexAutoReview(threadID: owner.sessionID) { [weak self] automatic in
             // A tool result, question, or closed session supersedes the pending check.
