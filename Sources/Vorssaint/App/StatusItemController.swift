@@ -668,8 +668,9 @@ final class StatusItemController {
             if !MenuBarSpacingSupport.metricTitleMatches(full, current: button.attributedTitle) {
                 button.attributedTitle = full
             }
-            if button.imagePosition != .imageLeading {
-                button.imagePosition = .imageLeading
+            let desiredImagePosition: NSControl.ImagePosition = glyphHidden ? .noImage : .imageLeading
+            if button.imagePosition != desiredImagePosition {
+                button.imagePosition = desiredImagePosition
             }
             // The runs were measured against the countdown-and-metrics title;
             // the button prepends its glyph space, so move them into the
@@ -836,8 +837,8 @@ final class StatusItemController {
                                             linePrefix: String) -> (title: NSAttributedString,
                                                                     runs: [CombinedMetricHitRun]) {
         let groups = metricStatusGroups(for: metrics, strings: strings)
-        let glue = MenuBarSpacingSupport.blockGlue(readableStyle: false,
-                                                   spacing: MenuBarMetricSpacing.current)
+        let glue = MenuBarSpacingSupport.blockGlueAttributed(readableStyle: false,
+                                                             spacing: MenuBarMetricSpacing.current)
         let title = NSMutableAttributedString()
         var runs: [CombinedMetricHitRun] = []
         for group in groups {
@@ -847,7 +848,7 @@ final class StatusItemController {
                                                   linePrefix: linePrefix)
             guard part.length > 0 else { continue }
             if title.length > 0 {
-                title.append(NSAttributedString(string: glue))
+                title.append(glue)
             }
             runs.append(CombinedMetricHitRun(metric: group.focusMetric,
                                              range: NSRange(location: title.length,

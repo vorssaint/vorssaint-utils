@@ -2859,6 +2859,22 @@ enum SwitcherModelFeatureTests {
                "compact dense spacing joins blocks with a hair space")
         suite.expect(MenuBarSpacingSupport.blockGlue(readableStyle: true, spacing: .compact) == " ",
                "compact readable spacing tightens the double space to a single one")
+        suite.expect(MenuBarSpacingSupport.blockSpacerWidth(readableStyle: false, spacing: .standard) == nil
+                     && MenuBarSpacingSupport.blockSpacerWidth(readableStyle: false, spacing: .compact) == 2.5
+                     && MenuBarSpacingSupport.blockSpacerWidth(readableStyle: true, spacing: .compact) == nil,
+               "only dense compact spacing uses the fixed-width spacer attachment")
+        let compactGlueA = MenuBarSpacingSupport.blockGlueAttributed(readableStyle: false, spacing: .compact)
+        let compactGlueB = MenuBarSpacingSupport.blockGlueAttributed(readableStyle: false, spacing: .compact)
+        let standardGlue = MenuBarSpacingSupport.blockGlueAttributed(readableStyle: false, spacing: .standard)
+        let monospacedFont = NSFont.monospacedSystemFont(ofSize: 11.6, weight: .medium)
+        let styledCompact = NSMutableAttributedString(attributedString: compactGlueA)
+        styledCompact.addAttribute(.font, value: monospacedFont, range: NSRange(location: 0, length: styledCompact.length))
+        let styledStandard = NSMutableAttributedString(attributedString: standardGlue)
+        styledStandard.addAttribute(.font, value: monospacedFont, range: NSRange(location: 0, length: styledStandard.length))
+        suite.expect(styledCompact.size().width < styledStandard.size().width * 0.5,
+               "dense compact spacing stays visibly narrower than standard spacing even under the monospaced status font")
+        suite.expect(MenuBarSpacingSupport.metricTitleMatches(compactGlueA, current: compactGlueB),
+               "compact spacer attachments reuse the cached image so ticks skip redundant writes")
         suite.expect(StatusItemAnchorSupport.anchorDriftX(clickX: 1135, reportedMidX: 1452, buttonWidth: 38) == -317,
                "a click far left of the status item's reported frame re-anchors the panel at the click")
         suite.expect(StatusItemAnchorSupport.anchorDriftX(clickX: 1452, reportedMidX: 1135, buttonWidth: 38) == 317,
