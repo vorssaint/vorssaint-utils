@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "Menü çubuğundaki kırmızı mikrofon, özelliğin açık olduğunu gösterir. Tüm uygulamaların ses kaydını durdurduğunu garanti etmez.",
         pastePlainName: "Düz metin olarak yapıştır",
         pastePlainCaption: "Kopyalananı renk, yazı tipi ve biçimlendirme olmadan yapıştırır. Orijinal panoda kalır.",
+        pastePlainRemoveLinksToggle: "Bağlantıları kaldır",
+        pastePlainRemoveLinksCaption: "Bağlantıların yalnızca görünen metnini yapıştırır ve metinde yazılı web adreslerini kaldırır. Yalnızca bağlantı olan bir kopya değiştirilmeden yapıştırılır.",
         launcherName: "Hızlı panel",
         launcherCaption: "En sevdiğiniz araçları toplayan, her yerden kısayolla açılan yüzen bir panel.",
         launcherOpenNow: "Hızlı paneli aç",

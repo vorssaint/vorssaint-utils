@@ -270,6 +270,8 @@ extension Strings {
         micMuteMenuBarCaption: "El micròfon vermell de la barra de menús indica que el silenci del micròfon està activat. No garanteix que totes les apps deixin de captar àudio.",
         pastePlainName: "Enganxa text pla",
         pastePlainCaption: "Enganxa el que has copiat sense colors, tipus de lletra ni format. L’original es manté al porta-retalls.",
+        pastePlainRemoveLinksToggle: "Elimina els enllaços",
+        pastePlainRemoveLinksCaption: "Enganxa només el text visible dels enllaços i elimina les adreces web escrites al text. Una còpia que només és un enllaç s’enganxa sense canvis.",
         launcherName: "Tauler ràpid",
         launcherCaption: "Un tauler flotant amb les eines preferides, que s’obre amb una drecera des de qualsevol lloc.",
         launcherOpenNow: "Obre el tauler ràpid",

@@ -180,6 +180,54 @@ enum QuickToolsSupport {
             && isEnabled
     }
 
+    /// The text with its web addresses taken out, for a plain paste without
+    /// links. A Markdown link keeps its label; a bare http(s) or www. address
+    /// goes with the spaces before it and any brackets around it, a trailing
+    /// separator it leaves is dropped ("Title - https://…" becomes "Title"),
+    /// and so is a line left with nothing but a bullet or separator. Only
+    /// lines that held an address change. Text that is nothing but addresses
+    /// comes back unchanged, so a copied link still pastes.
+    static func textWithoutLinks(_ text: String) -> String {
+        var removedAny = false
+        let lines = text.components(separatedBy: "\n").compactMap { line -> String? in
+            let carriageReturn = line.hasSuffix("\r") ? "\r" : ""
+            let body = carriageReturn.isEmpty ? line : String(line.dropLast())
+            var cleaned = replacing(markdownLinkPattern, in: body, with: "$1")
+            cleaned = replacing(webAddressPattern, in: cleaned, with: "")
+            guard cleaned != body else { return line }
+            removedAny = true
+            cleaned = replacing(trailingSeparatorPattern, in: cleaned, with: "")
+            let indentation = body.prefix { $0 == " " || $0 == "\t" }
+            cleaned = String(indentation) + cleaned.drop { $0 == " " || $0 == "\t" }
+            let remainder = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "-–—|·•*+>:,; \t"))
+            return remainder.isEmpty ? nil : cleaned + carriageReturn
+        }
+        guard removedAny else { return text }
+        let result = lines.joined(separator: "\n")
+        return result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : result
+    }
+
+    private static let markdownLinkPattern = linkRegex(#"\[([^\]\n]+)\]\((?:https?://|www\.)[^)\s]*\)"#)
+    // Balanced parentheses stay part of an address (Wikipedia titles); a
+    // closing mark of the sentence around it does not.
+    private static let webAddressPattern: NSRegularExpression? = {
+        let address = #"(?:https?://|www\.)(?:[^\s<>"()]|\([^\s<>"()]*\))*"#
+            + #"(?:[^\s<>"()'.,;:!?\]}]|\([^\s<>"()]*\))"#
+        return linkRegex(#"[ \t]*(?:\([ \t]*"# + address + #"[ \t]*\)|<"# + address + #">|(?<![\p{L}\p{N}_@./-])"#
+                         + address + ")")
+    }()
+    private static let trailingSeparatorPattern = linkRegex(#"(?:[ \t]+[-–—|·•]+)*[ \t]*$"#)
+
+    private static func linkRegex(_ pattern: String) -> NSRegularExpression? {
+        try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+    }
+
+    private static func replacing(_ regex: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let regex else { return text }
+        return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                              withTemplate: template)
+    }
+
     /// The text a picture or clip copied on its own carries beside it: nothing,
     /// or one link or media file name, as a browser or a chat copies an image.
     /// Anything else, a cell's "example.com" or "2.4GHz" included, is text

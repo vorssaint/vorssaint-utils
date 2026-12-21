@@ -5444,6 +5444,30 @@ enum SwitcherModelFeatureTests {
             suite.expect(!QuickToolsSupport.isMediaTextFallback(text),
                          "'\(text)' is copied text that still pastes plain")
         }
+        // Paste without links keeps the words and drops the addresses.
+        for (text, expected) in [
+            ("Title - https://example.com/a?utm_source=x", "Title"),
+            ("Title | https://example.com", "Title"),
+            ("Title — https://example.com", "Title"),
+            ("See https://example.com/x, then go.", "See, then go."),
+            ("See https://example.com.", "See."),
+            ("Wiki (https://en.wikipedia.org/wiki/Foo_(bar)) end", "Wiki end"),
+            ("<https://example.com> Autolink", "Autolink"),
+            ("visit www.example.com/path now", "visit now"),
+            ("[Docs](https://example.com/docs) are here", "Docs are here"),
+            ("  https://example.com Indented", "  Indented"),
+            ("- https://example.com\n- Item two", "- Item two"),
+            ("one\r\nTitle - https://example.com\r\nthree", "one\r\nTitle\r\nthree"),
+        ] {
+            suite.expect(QuickToolsSupport.textWithoutLinks(text) == expected,
+                         "'\(text)' pastes without its link as '\(expected)'")
+        }
+        for text in ["read the article here", "https://example.com", "https://a.com\nhttps://b.com",
+                     "Mail me at a@www.example.com", "foo() and [ ] stay", "example.com",
+                     "Bonjour ! Ça va ?", "  indented  code  "] {
+            suite.expect(QuickToolsSupport.textWithoutLinks(text) == text,
+                         "'\(text)' has no address to drop, or is only links, and pastes unchanged")
+        }
         // Paste plain delegates only to the universal ⌥⇧⌘V equivalent
         // (shift = 1, option = 2 in the AX modifier mask); anything else in
         // an app's menus is some other edit command and must not be pressed.

@@ -70,6 +70,7 @@ enum PastePlainTests {
         var promptedForAccessibility = false
         let hotkey = Hotkey()
         var hasNativeMatchStyle = false
+        var removesLinks = false
         var nativeAttempts = 0
         func AXIsProcessTrusted() -> Bool { true }
         func syncWithPreferences() { hotkey.registered = true }
@@ -190,6 +191,29 @@ enum PastePlainTests {
         suite.expect(native.nativeAttempts == 1 && transient.originalPastes == 0
                      && transient.pastedText == nil && native.hotkey.registered,
                      "text still prefers the destination's native matching-style command")
+
+        let linked = "Title - https://example.com/a"
+        let withoutLinks = service([.string: Data(linked.utf8)])
+        withoutLinks.hasNativeMatchStyle = true
+        withoutLinks.removesLinks = true
+        withoutLinks.performPastePlain()
+        suite.expect(transient.pastedText == "Title" && withoutLinks.nativeAttempts == 0
+                     && board.contents[.string] == Data(linked.utf8),
+                     "remove links pastes only the words, skips the app's own command and keeps the clipboard")
+        let keptLink = service([.string: Data(linked.utf8)])
+        keptLink.performPastePlain()
+        suite.expect(transient.pastedText == linked,
+                     "written addresses stay when remove links is off")
+        let onlyLink = service([.string: Data("https://example.com".utf8)])
+        onlyLink.removesLinks = true
+        onlyLink.performPastePlain()
+        suite.expect(transient.pastedText == "https://example.com",
+                     "a copy that is only a link still pastes it with remove links on")
+        let linkedMedia = service([.png: Data([0, 1]), .string: Data("https://example.com/a.png".utf8)])
+        linkedMedia.removesLinks = true
+        linkedMedia.performPastePlain()
+        suite.expect(transient.originalPastes == 1 && transient.pastedText == nil,
+                     "remove links leaves a copied picture to the original paste")
 
         let custom = service([.png: Data([0, 1])])
         GlobalShortcut.standardPaste = false

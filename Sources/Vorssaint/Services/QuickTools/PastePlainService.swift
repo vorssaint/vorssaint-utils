@@ -8,7 +8,9 @@ import UniformTypeIdentifiers
 /// Pastes the clipboard as plain text on a global shortcut: strips fonts,
 /// colors and links, pastes, and quietly puts the original rich content back
 /// so later normal pastes keep their formatting. Requires Accessibility for
-/// the synthesized ⌘V.
+/// the synthesized ⌘V. With "Remove links" on, web addresses written in the
+/// text go as well, and the app's own matching-style paste is skipped
+/// because several apps keep hyperlinks through it.
 final class PastePlainService: ObservableObject {
     static let shared = PastePlainService()
 
@@ -31,6 +33,10 @@ final class PastePlainService: ObservableObject {
                                             fallback: .pastePlainDefault)
         shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
                                                   storageKey: DefaultsKey.pastePlainShortcut)
+    }
+
+    private var removesLinks: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.pastePlainRemoveLinks)
     }
 
     func suspend() {
@@ -58,6 +64,8 @@ final class PastePlainService: ObservableObject {
     }
 
     private func pastePlain(_ plain: String?) {
+        let removesLinks = removesLinks
+        let plain = removesLinks ? plain.map(QuickToolsSupport.textWithoutLinks) : plain
         // An app that ships its own matching-style paste does this better
         // than any synthesized ⌘V: the destination decides the typing
         // attributes (a stripped string pasted normally can leave the
@@ -66,7 +74,7 @@ final class PastePlainService: ObservableObject {
         // later pastes, and held modifier keys don't matter to a menu
         // press. The strip-and-restore dance below stays as the fallback
         // for every app without that command.
-        if plain != nil, pressNativeMatchStyleItem() { return }
+        if plain != nil, !removesLinks, pressNativeMatchStyleItem() { return }
 
         var releasedHotkey = false
         let willPostShortcut = { [weak self] in

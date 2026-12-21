@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "Il microfono rosso nella barra dei menu indica che la funzione è attiva. Non garantisce che tutte le app smettano di acquisire audio.",
         pastePlainName: "Incolla come testo semplice",
         pastePlainCaption: "Incolla ciò che hai copiato senza colori, font o formattazione. L’originale resta negli appunti.",
+        pastePlainRemoveLinksToggle: "Rimuovi link",
+        pastePlainRemoveLinksCaption: "Incolla solo il testo visibile dei link e rimuove gli indirizzi web scritti nel testo. Una copia che è solo un link viene incollata invariata.",
         launcherName: "Pannello rapido",
         launcherCaption: "Un pannello fluttuante con i tuoi strumenti preferiti, richiamato con un’abbreviazione da ovunque.",
         launcherOpenNow: "Apri pannello rapido",
