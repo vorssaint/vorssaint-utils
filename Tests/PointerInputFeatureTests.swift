@@ -1963,6 +1963,62 @@ enum PointerInputFeatureTests {
         suite.expect(CutPasteProgressSupport.displayPosition(completed: 5, total: 5) == 5,
                "the counter never runs past the batch size")
 
+        // The cut HUD can be dragged and remembers where it was left.
+
+        let hudSize = CGSize(width: 286, height: 164)
+        let hudScreens = [
+            CGRect(x: 0, y: 0, width: 1440, height: 875),
+            CGRect(x: 1440, y: 0, width: 1920, height: 1050),
+            CGRect(x: -300, y: -200, width: 2560, height: 1415),
+        ]
+        for visible in hudScreens {
+            let opening = CutPastePanelSupport.origin(size: hudSize, in: visible, offset: .zero)
+            suite.expect(opening == CGPoint(x: visible.midX - hudSize.width / 2,
+                                            y: visible.maxY - 14 - hudSize.height),
+                         "with no saved offset the cut HUD opens top-center 14 pt below the menu bar")
+            let moved = CutPastePanelSupport.origin(size: hudSize, in: visible,
+                                                    offset: CGSize(width: -120, height: -40))
+            suite.expect(moved == CGPoint(x: opening.x - 120, y: opening.y - 40),
+                         "a saved offset moves the cut HUD by the same amount on any screen")
+            let roundTrip = CutPastePanelSupport.offset(origin: moved, size: hudSize, in: visible)
+            suite.expect(roundTrip == CGSize(width: -120, height: -40),
+                         "where the HUD was left reads back as the offset from its default spot")
+            for offset in [CGSize(width: -10_000, height: 10_000),
+                           CGSize(width: 10_000, height: -10_000)] {
+                let origin = CutPastePanelSupport.origin(size: hudSize, in: visible, offset: offset)
+                let frame = CGRect(origin: origin, size: hudSize)
+                suite.expect(visible.insetBy(dx: 8, dy: 8).contains(frame),
+                             "a saved offset can never strand the cut HUD outside the visible frame")
+            }
+            let topCenter = CGPoint(x: visible.midX - 90, y: visible.maxY - 120)
+            let grownSize = CGSize(width: hudSize.width, height: hudSize.height + 90)
+            let grown = CutPastePanelSupport.clampedOrigin(topCenter: topCenter, size: grownSize,
+                                                           in: visible)
+            suite.expect(grown.x == topCenter.x - hudSize.width / 2
+                         && grown.y + grownSize.height == topCenter.y,
+                         "when the card grows, its top-center stays where the person put it")
+        }
+        let oversized = CutPastePanelSupport.clampedOrigin(topCenter: .zero,
+                                                           size: CGSize(width: 400, height: 2000),
+                                                           in: hudScreens[0])
+        suite.expect(oversized == CGPoint(x: 8, y: 8),
+                     "a card taller than the screen pins to the margin instead of inverting its range")
+        suite.expect(CutPastePanelSupport.decodeOffset("") == .zero
+                && CutPastePanelSupport.decodeOffset("nonsense") == .zero
+                && CutPastePanelSupport.decodeOffset("12,abc") == .zero
+                && CutPastePanelSupport.decodeOffset("nan,4") == .zero,
+               "missing or unreadable saved offsets fall back to the default spot")
+        suite.expect(CutPastePanelSupport.decodeOffset("-120.5,40") == CGSize(width: -120.5, height: 40),
+               "a saved offset keeps its position")
+        suite.expect(CutPastePanelSupport.encodeOffset(CGSize(width: -120.4, height: 39.6)) == "-120,40",
+               "saved offsets are rounded to whole points")
+        suite.expect(CutPastePanelSupport.encodeOffset(.zero) == ""
+                && CutPastePanelSupport.encodeOffset(CGSize(width: 0.2, height: -0.2)) == "",
+               "the default spot stores no offset, so a reset leaves nothing behind")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.finderCutPasteHUDPositionOffset] as? String == ""
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.finderCutPasteHUDPositionOffset),
+               "the cut HUD position starts at its default spot and travels with settings backup")
+
         suite.expect(CutPastePrivilegeSupport.needsPrivileges(
             NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError)),
                "a destination the account cannot write is worth handing to Finder")

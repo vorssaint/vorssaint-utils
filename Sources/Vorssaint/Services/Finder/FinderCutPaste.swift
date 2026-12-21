@@ -69,6 +69,12 @@ final class FinderCutPaste: ObservableObject {
     private var shouldStopTapThread = false
     private var pendingTapRestart = false
     private var panel: NSPanel?
+    private var panelMoveObserver: NSObjectProtocol?
+    private var savePanelPositionWork: DispatchWorkItem?
+    /// The frame the service placed the card at itself, by opening it, growing
+    /// it for new content or clamping it after a drag. A move notice that still
+    /// sees this frame came from layout, not from the person.
+    private var lastProgrammaticFrame: NSRect?
     private var resultDismiss: DispatchWorkItem?
     private var operationGeneration = 0
     private var moveInProgress = false
@@ -90,6 +96,11 @@ final class FinderCutPaste: ObservableObject {
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
+    }
+
+    deinit {
+        if let panelMoveObserver { NotificationCenter.default.removeObserver(panelMoveObserver) }
+        savePanelPositionWork?.cancel()
     }
 
     var isRunning: Bool { tapLifecycleLock.withLock { tap != nil } }
@@ -754,12 +765,74 @@ final class FinderCutPaste: ObservableObject {
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
-        let screen = NSScreen.pointerVisibleFrame
-        let frame = NSRect(x: screen.midX - size.width / 2,
-                           y: screen.maxY - size.height - 14,
-                           width: size.width, height: size.height)
-        panel.setFrame(frame, display: true)
+        if !panel.isVisible {
+            // Opening: the default spot on the screen with the pointer, moved
+            // by wherever the person dragged the card before.
+            let visible = NSScreen.pointerVisibleFrame
+            let origin = CutPastePanelSupport.origin(size: size, in: visible,
+                                                     offset: panelPositionOffset)
+            setPanelFrame(panel, NSRect(origin: origin, size: size))
+        } else if panel.frame.size != size {
+            // Same card, grown or shrunk under the top-center the person left
+            // it at. Progress ticks keep the same size and never move it.
+            let visible = panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
+            let topCenter = CGPoint(x: panel.frame.midX, y: panel.frame.maxY)
+            let origin = CutPastePanelSupport.clampedOrigin(topCenter: topCenter, size: size,
+                                                            in: visible)
+            setPanelFrame(panel, NSRect(origin: origin, size: size))
+        }
         panel.orderFrontRegardless()
+    }
+
+    /// Programmatic placement and content-driven resizing are not the person
+    /// dragging the card, so they must not be saved back as a new position.
+    /// Recorded before the frame changes so the move notice it posts, whether
+    /// delivered during `setFrame` or later, still sees the frame as ours.
+    private func setPanelFrame(_ panel: NSPanel, _ frame: NSRect) {
+        lastProgrammaticFrame = frame
+        panel.setFrame(frame, display: true)
+    }
+
+    private var panelPositionOffset: CGSize {
+        CutPastePanelSupport.decodeOffset(
+            UserDefaults.standard.string(forKey: DefaultsKey.finderCutPasteHUDPositionOffset) ?? "")
+    }
+
+    /// The window moved. Only a move away from the frame we placed, made with
+    /// the pointer button down, is the person dragging the card; placement and
+    /// content-driven resizing post the same notice without either. Save once
+    /// the drag has settled, the way the Command Bar remembers where it was
+    /// dragged.
+    private func panelDidMove() {
+        guard let panel, panel.frame != lastProgrammaticFrame,
+              NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        savePanelPositionWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.saveDraggedPanelPosition() }
+        savePanelPositionWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    private func saveDraggedPanelPosition() {
+        guard let panel else { return }
+        // A notice that lands on the frame we placed ourselves is layout, not
+        // a drag, and must never be stored as a chosen position.
+        guard panel.frame != lastProgrammaticFrame else { return }
+        let visible = panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
+        let size = panel.frame.size
+        // Clamp first so a card dragged past an edge settles back inside it
+        // instead of storing an offset that can never be seen.
+        let wanted = CutPastePanelSupport.offset(origin: panel.frame.origin, size: size,
+                                                 in: visible)
+        let origin = CutPastePanelSupport.origin(size: size, in: visible, offset: wanted)
+        if panel.frame.origin != origin { setPanelFrame(panel, NSRect(origin: origin, size: size)) }
+        lastProgrammaticFrame = panel.frame
+        let offset = CutPastePanelSupport.offset(origin: panel.frame.origin, size: size, in: visible)
+        let encoded = CutPastePanelSupport.encodeOffset(offset)
+        if encoded.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.finderCutPasteHUDPositionOffset)
+        } else {
+            UserDefaults.standard.set(encoded, forKey: DefaultsKey.finderCutPasteHUDPositionOffset)
+        }
     }
 
     private func ensurePanel() -> NSPanel {
@@ -774,10 +847,20 @@ final class FinderCutPaste: ObservableObject {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        // The card is a small floating HUD that can cover Finder's controls, so
+        // the person can drag it out of the way. AppKit's own window drag keeps
+        // the non-activating panel from taking focus away from Finder; the
+        // transparent handle in CutFeedbackView accepts the first click.
+        panel.isMovableByWindowBackground = true
         let host = NSHostingController(rootView: CutFeedbackView().environmentObject(self))
         host.sizingOptions = .preferredContentSize
         panel.contentViewController = host
         self.panel = panel
+        panelMoveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification, object: panel, queue: .main
+        ) { [weak self] _ in
+            self?.panelDidMove()
+        }
         return panel
     }
 }
