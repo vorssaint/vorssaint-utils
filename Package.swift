@@ -25,9 +25,16 @@ let package = Package(
             path: "Sources/RecorderGIFCodec",
             sources: ["RecorderGIFCodec.c", "vendor/cgif/cgif_raw.c"]
         ),
+        .target(
+            name: "InstantSpaces",
+            path: "Sources/InstantSpaces",
+            exclude: ["LICENSE", "UPSTREAM.md"],
+            sources: ["ISS.c", "event_serialize.c"],
+            linkerSettings: [.linkedFramework("ApplicationServices")]
+        ),
         .executableTarget(
             name: "Vorssaint",
-            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec"],
+            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec", "InstantSpaces"],
             path: "Sources/Vorssaint"
         )
     ]
