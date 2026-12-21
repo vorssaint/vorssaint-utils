@@ -892,6 +892,7 @@ def main():
               "    private func stop()", "    private func invalidatePlainPaste(",
               "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",
+              "    private var reusedEntriesMoveToTop:", "    private func keptReusePosition(",
               "    private func insertPromoted("])
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
@@ -919,6 +920,7 @@ def main():
               "    private var quickBatchEntries:", "    private func quickEntriesForPrimaryAction(",
               "    private func selectedQuickIndex(", "    private func promote(",
               "    private func promoteImage(", "    private func promoteFiles(",
+              "    private var reusedEntriesMoveToTop:", "    private func keptReusePosition(",
               "    private func insertPromoted("])
           + "static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }\n"
           + "enum ClipboardImageStore { static func store(_ data: Data) -> String? { \"stored.png\" } }\n"

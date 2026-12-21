@@ -1185,6 +1185,8 @@ enum ClipboardFeatureTests {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryQuickPreview] as? Bool == false,
                "clipboard history quick preview is closed by default")
 
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryMoveReusedToTop] as? Bool == true,
+                     "reused clipboard items still move to the top by default")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryShowSourceAppIcons] as? Bool == false,
                      "source app icons are opt-in, preserving the existing list by default")
 
@@ -1551,6 +1553,12 @@ enum ClipboardFeatureTests {
                          && (language == .enUS || clipboardStrings.showSourceAppIconsInList
                              != FeatureStrings.clipboard(.enUS).showSourceAppIconsInList),
                          "\(language.rawValue) source app icons setting is localized")
+            suite.expect(!clipboardStrings.moveReusedToTop.isEmpty && !clipboardStrings.moveReusedToTopCaption.isEmpty
+                         && (language == .enUS || (clipboardStrings.moveReusedToTop
+                             != FeatureStrings.clipboard(.enUS).moveReusedToTop
+                             && clipboardStrings.moveReusedToTopCaption
+                             != FeatureStrings.clipboard(.enUS).moveReusedToTopCaption)),
+                         "\(language.rawValue) reused item order setting is localized")
             let layoutStrings = FeatureStrings.windowLayout(language)
             suite.expect(!layoutStrings.sixths.isEmpty
                    && !layoutStrings.topLeftSixth.isEmpty
@@ -2424,8 +2432,11 @@ enum ClipboardPreviewContract {
                 var skipSensitive = Defaults.registeredDefaults[
                     DefaultsKey.clipboardHistoryFilterSensitiveText] as? Bool ?? true
                 var includeImages = false
+                var moveReusedToTop = Defaults.registeredDefaults[
+                    DefaultsKey.clipboardHistoryMoveReusedToTop] as? Bool ?? false
                 func bool(forKey key: String) -> Bool {
                     if key == DefaultsKey.clipboardHistoryFilterSensitiveText { return skipSensitive }
+                    if key == DefaultsKey.clipboardHistoryMoveReusedToTop { return moveReusedToTop }
                     if key == DefaultsKey.clipboardHistoryIncludeImagesFiles { return includeImages }
                     return false
                 }
@@ -2524,6 +2535,47 @@ enum ClipboardPreviewContract {
         suite.expect(service.entries.map(\.text) == ["P", "Q", "R", "B", "A"]
                      && service.entries[1].copiedAt > Date(timeIntervalSinceNow: -30),
                      "a pasted pinned entry keeps its place and its shortcut, and only its time changes")
+        Fixture.UserDefaults.standard.moveReusedToTop = false
+        service.setEntries([p, a, b, c, d])
+        let stampBeforeKept = service.entriesStamp
+        reuse([d, b], copied: true)
+        suite.expect(service.entries.map(\.text) == ["P", "A", "B", "C", "D"]
+                     && service.entries[2].copiedAt > Date(timeIntervalSinceNow: -30)
+                     && service.entries[4].copiedAt > Date(timeIntervalSinceNow: -30),
+                     "with reused items kept in place, a pasted selection keeps its places and only its times change")
+        suite.expect(service.entriesStamp == stampBeforeKept + 1,
+                     "keeping pasted entries in place still updates the history once")
+        service.setEntries([p, a, b, c, d])
+        reuse([c], copied: false)
+        suite.expect(service.entries == [p, a, b, c, d], "a failed write kept in place changes nothing")
+        let oldC = ClipboardHistoryEntry(id: c.id, text: "C", copiedAt: Date(timeIntervalSinceNow: -600))
+        service.setEntries([p, a, b, oldC, d])
+        service.promote("C", source: "com.example.editor", keepsSource: false)
+        suite.expect(service.entries.map(\.text) == ["P", "A", "B", "C", "D"]
+                     && service.entries[3].id == c.id
+                     && service.entries[3].copiedAt > Date(timeIntervalSinceNow: -30)
+                     && service.latestPasteboardEntry?.id == c.id,
+                     "text copied again keeps its place, its time and preview update and no duplicate appears")
+        service.promote("New copy", source: nil, keepsSource: true)
+        suite.expect(service.entries.map(\.text) == ["P", "New copy", "A", "B", "C", "D"],
+                     "new content still goes to the top of the recent entries")
+        let keptImage = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "a.png", imageHash: "AQID",
+                                              imageWidth: 1, imageHeight: 1)
+        let keptFiles = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/tmp/kept.txt"])
+        service.setEntries([a, keptImage, keptFiles, b])
+        service.promoteImage((data: Data([1, 2, 3]), width: 1, height: 1), source: nil, keepsSource: true)
+        service.promoteFiles(["/tmp/kept.txt"], source: nil, keepsSource: true)
+        suite.expect(service.entries.map(\.id) == [a.id, keptImage.id, keptFiles.id, b.id],
+                     "an image or files copied again keep their places too")
+        service.setEntries([p, q, r, a, b])
+        service.promote("R", source: nil, keepsSource: true)
+        suite.expect(service.entries.map(\.text) == ["P", "Q", "R", "A", "B"],
+                     "a pinned entry copied again keeps its place among the pinned")
+        Fixture.UserDefaults.standard.moveReusedToTop = true
+        service.setEntries([p, q, r, a, b])
+        service.promote("R", source: nil, keepsSource: true)
+        suite.expect(service.entries.map(\.text) == ["R", "P", "Q", "A", "B"],
+                     "by default a pinned entry copied again still tops the pinned ones")
         let image = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "saved.png")
         service.setEntries([image])
         service.latestPasteboardEntry = image

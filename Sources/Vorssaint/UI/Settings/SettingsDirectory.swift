@@ -514,6 +514,7 @@ enum SettingsDirectory {
                                                              FeatureStrings.clipboardRetention(language).title,
                                                              FeatureStrings.clipboard(language).historyLayout,
                                                              FeatureStrings.clipboard(language).skipSensitive,
+                                                             FeatureStrings.clipboard(language).moveReusedToTop,
                                                              FeatureStrings.clipboard(language).pasteImageAsFile,
                                                              FeatureStrings.clipboard(language).autoClearEnable,
                                                              FeatureStrings.clipboard(language).autoClearOnSleep,
