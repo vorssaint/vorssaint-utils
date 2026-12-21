@@ -1720,18 +1720,28 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     }
 
     @discardableResult
-    static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String) -> Bool {
+    static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String,
+                          savedFile: URL? = nil) -> Bool {
         guard let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
         else { return false }
         let payload = clipboardPayload(from: export, png: data)
         if UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly) {
             return copyClipboardPayload(payload)
         }
-        guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return false }
+        // A preview can reuse the original saved file. If it moved or was
+        // replaced, all pasteboard representations must still match the capture.
+        if let savedFile,
+           (try? savedFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+           (try? Data(contentsOf: savedFile, options: .mappedIfSafe)) == data {
+            return copyFile(savedFile, payload: payload, imageOnly: false)
+        }
+        // The cache refuses a folder behind a link, such as Caches moved to
+        // another drive. The image can still be copied without its file.
         let name = ScreenshotSupport.fileName(prefix: fileNamePrefix, date: Date())
-        guard let url = try? ScreenshotSupport.copiedFile(data: data, name: name,
-                                                         directory: folder) else {
-            return false
+        guard let folder = ScreenshotSupport.copiedFilesDirectory(),
+              let url = try? ScreenshotSupport.copiedFile(data: data, name: name,
+                                                          directory: folder) else {
+            return copyClipboardPayload(payload)
         }
         guard copyFile(url, payload: payload, imageOnly: false) else {
             try? FileManager.default.removeItem(at: url)
@@ -1867,11 +1877,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     func copySelectedText() {
         let text = model.selectedText
         guard !text.isEmpty else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.declareVorssaintSource()
-        pasteboard.setString(text, forType: .string)
-        QuickToolHUD.show(icon: "text.viewfinder", message: L10n.shared.s.ocrCopied)
+        ScreenTextService.copyRecognizedText(text)
     }
 
     /// Shows the detected code's content in the shared result panel; the
