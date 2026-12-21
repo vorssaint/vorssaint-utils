@@ -240,13 +240,31 @@ enum KeepAwakeLidSleepTests {
                 service.sleepIfLidAlreadyClosed()
                 expect(C.calls == (lid == true && policy == true ? 1 : 0),
                        "only a closed lid with an affirmative current policy can request sleep")
-                expect(C.closes == C.calls && C.DispatchQueue.main.pending.isEmpty,
-                       "ports close and successful or inapplicable requests do not poll")
+                expect(C.closes == C.calls
+                       && C.DispatchQueue.main.pending.isEmpty == (lid != true || policy == true),
+                       "ports close, and only a closed lid the policy still refuses is rechecked")
+                for _ in 0..<12 { C.DispatchQueue.main.advance() }
+                expect(C.calls == (lid == true && policy == true ? 1 : 0)
+                       && C.DispatchQueue.main.pending.isEmpty,
+                       "a policy that keeps refusing never sleeps and stops being rechecked")
             }
         }
         let docked = C.reset(); C.externalDisplay = true
         docked.sleepIfLidAlreadyClosed()
-        expect(C.calls == 0, "ending a session docked to a monitor does not blank it with a sleep")
+        for _ in 0..<12 { C.DispatchQueue.main.advance() }
+        expect(C.calls == 0 && C.DispatchQueue.main.pending.isEmpty,
+               "ending a session docked to a monitor does not blank it with a sleep")
+        let lagging = C.reset(); C.externalDisplay = nil
+        lagging.sleepIfLidAlreadyClosed()
+        expect(C.calls == 0, "a power source that still reads as connected does not sleep at once")
+        C.connectedToPower = false
+        C.DispatchQueue.main.advance()
+        expect(C.calls == 1 && C.DispatchQueue.main.pending.isEmpty,
+               "the battery cutoff sleeps once the unplug reaches the power source (#4370)")
+        let quitting = C.reset(); C.policy = false
+        quitting.sleepIfLidAlreadyClosed(synchronous: true)
+        expect(C.calls == 0 && C.Thread.waits == 0 && C.DispatchQueue.main.pending.isEmpty,
+               "quit does not wait for a refused lid policy to change")
         let unplugged = C.reset(); C.externalDisplay = true; C.connectedToPower = false
         unplugged.sleepIfLidAlreadyClosed()
         expect(C.calls == 1, "the battery cutoff still sleeps a closed lid with a monitor on battery")
@@ -280,12 +298,17 @@ enum KeepAwakeLidSleepTests {
             default: C.assertions = nil
             }
             C.DispatchQueue.main.advance()
-            expect(C.calls == 1 && C.DispatchQueue.main.pending.isEmpty,
+            // The session, lid and closed-display mode end the retry. A system
+            // protection can lag the session, so it is rechecked until it clears.
+            let protection = [2, 4, 5].contains(change)
+            expect(C.calls == 1 && C.DispatchQueue.main.pending.isEmpty == !protection,
                    "each retry rechecks the session, lid and current system protection")
             service.isActive = false; service.clamshellActive = false
             C.BrightnessService.lid = true; C.policy = true; C.assertions = []
             C.DispatchQueue.main.advance()
-            expect(C.calls == 1, "a canceled retry cannot resume after a later context change")
+            expect(C.calls == (protection ? 2 : 1),
+                   protection ? "a protection that clears lets the pending retry sleep"
+                              : "a canceled retry cannot resume after a later context change")
         }
         let paused = C.reset(); paused.isActive = true; paused.sessionPausedForScreenLock = true
         paused.sleepIfLidAlreadyClosed()
