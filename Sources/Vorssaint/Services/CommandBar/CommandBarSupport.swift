@@ -296,6 +296,10 @@ enum CommandBarSearch {
     /// title without a Han character gets nothing because romanizing it would
     /// only repeat the title.
     static func pinyinKeywords(_ title: String) -> String {
+        // The transform is paid for on every app title every render; a cheap
+        // ideographic check first keeps the Latin names (the vast majority)
+        // from ever reaching it.
+        guard title.unicodeScalars.contains(where: { $0.properties.isIdeographic }) else { return "" }
         let romanized = NSMutableString(string: title)
         guard CFStringTransform(romanized, nil, kCFStringTransformMandarinLatin, false),
               romanized as String != title else { return "" }
@@ -1147,5 +1151,33 @@ enum CommandBarAppSort {
                 return ascending ? order == .orderedAscending : order == .orderedDescending
             }
         }
+    }
+}
+
+/// Inputs other than the app list that decide which apps the uninstaller
+/// accepts. Full disk access can change what bundle metadata the disk check
+/// can read, so an answer computed under one permission state is not reused
+/// after the person changes it.
+struct CommandBarUninstallableCondition: Equatable {
+    let fullDiskAccess: Bool?
+}
+
+/// Remembers the uninstall browse's accepted app ids together with the
+/// condition they were computed under. A nil condition means rows are off or
+/// the feature is unavailable and nothing was computed, so turning them on
+/// with the same app list still runs the per-app disk check.
+enum CommandBarUninstallableCache {
+    struct State<Condition: Equatable>: Equatable {
+        var ids: Set<String> = []
+        var condition: Condition?
+    }
+
+    static func resolve<Condition: Equatable>(previous: State<Condition>,
+                                               appsUnchanged: Bool,
+                                               condition: Condition?,
+                                               accepted: () -> Set<String>) -> State<Condition> {
+        guard let condition else { return State() }
+        if appsUnchanged, previous.condition == condition { return previous }
+        return State(ids: accepted(), condition: condition)
     }
 }

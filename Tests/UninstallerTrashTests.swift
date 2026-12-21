@@ -46,6 +46,7 @@ enum UninstallerTrashTests {
                 App(url: $0, bundleID: UninstallerSupport.bundleIdentifier(of: $0))
             }
         }
+        static func invalidateApplicationFolders() {}
     }
     final class NSRunningApplication {
         let bundleIdentifier: String
