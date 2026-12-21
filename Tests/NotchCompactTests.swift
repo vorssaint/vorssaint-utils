@@ -369,16 +369,27 @@ enum NotchCompactTests {
         } else {
             suite.expect(false, "the visible rail has enough columns to exercise its empty gap")
         }
-        for (target, rows) in [(12, 2), (900, 2), (901, 2), (901, 1), (0, 1)] {
+        func select(_ target: Int, rows: Int) {
             state.rows = rows
             state.selected = target
             settle(host)
             let marker = descendants(host).first { $0.identifier?.rawValue == "rail-\(target)" }
-            suite.expect(marker.map { host.bounds.intersects($0.convert($0.bounds, to: host)) } == true,
-                         "selection \(target) remains visible after navigating or changing to \(rows) rail rows")
+            suite.expect(marker.map { host.bounds.insetBy(dx: -0.5, dy: -0.5).contains($0.convert($0.bounds, to: host)) } == true,
+                         "selection \(target) remains fully visible after navigating or changing to \(rows) rail rows")
         }
+        select(12, rows: 2)
+        select(900, rows: 2)
+        suite.expect(state.realized.isDisjoint(with: 100..<800),
+                     "a jump across the rail skips the history between the two visible neighborhoods")
+        // Item 900 leads its column in both layouts, but moves from column 450 to 900.
+        select(900, rows: 1)
+        select(900, rows: 2)
+        select(901, rows: 2)
+        select(901, rows: 1)
+        select(902, rows: 1)
+        select(0, rows: 1)
         suite.expect(state.realized.count < 500,
-                     "jumping to distant selections does not realize the intervening history")
+                     "jumping to distant selections does not realize the intervening history (built \(state.realized.count))")
         // Five tiles over two rows fit three columns wide: they read across
         // the rows, and the two on the last row sit centered under the three.
         state.count = 5
@@ -398,6 +409,10 @@ enum NotchCompactTests {
                && abs(frames[3].midX - (frames[0].midX + frames[1].midX) / 2) < 0.5
                && abs((frames[3].minX + frames[4].maxX) / 2 - host.bounds.midX) < 0.5,
                "a short last row keeps the cell width and sits centered under the row above")
+        // When the scrolling layout first appears it may already have a selection.
+        state.count = 999
+        select(998, rows: 2)
+        state.selected = nil
         // Four tiles in one row just miss the narrowest page with their gaps.
         // A rail that may close them keeps every tile whole, side by side;
         // any other still scrolls its last column past the edge.

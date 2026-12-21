@@ -353,7 +353,6 @@ struct NotchRail<Item: Identifiable, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var columns: Int { NotchLayout.railColumns(count: items.count, rows: rows) }
-    private var starts: [Int] { Array(stride(from: 0, to: items.count, by: max(1, rows))) }
     private var rowStarts: [Int] { Array(stride(from: 0, to: items.count, by: max(1, columns))) }
     /// Nil while the rail scrolls.
     private var gap: CGFloat? {
@@ -361,11 +360,10 @@ struct NotchRail<Item: Identifiable, Content: View>: View {
                             least: leastSpacing ?? spacing, width: width)
     }
 
-    // Scroll to the column itself: its identity is known before lazy children
-    // are created, including a target well outside the current viewport.
+    // The same item can move to a different column when the row count changes.
     private var targetColumn: Int? {
         guard let scrollTarget, let index = items.firstIndex(where: { $0.id == scrollTarget }) else { return nil }
-        return index / max(1, rows) * max(1, rows)
+        return index / max(1, rows)
     }
 
     var body: some View {
@@ -380,18 +378,20 @@ struct NotchRail<Item: Identifiable, Content: View>: View {
                 // column cut at the edge is the cue that more follows.
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: spacing) {
-                        ForEach(starts, id: \.self) { start in column(start).frame(width: itemWidth).id(start) }
+                        ForEach(0..<columns, id: \.self) { index in
+                            column(index * max(1, rows)).frame(width: itemWidth).id(index)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .scrollIndicators(.never)
                 .notchScrollEdgeFade(.horizontal)
-                .onAppear {
-                    if let targetColumn { proxy.scrollTo(targetColumn, anchor: .center) }
-                }
-                .onChange(of: targetColumn) { _, target in
+                .onChange(of: targetColumn, initial: true) { previous, target in
                     guard let target else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    // Animating a long jump makes LazyHStack build intermediate tiles.
+                    let distance = abs(target - (previous ?? target))
+                    let animate = !reduceMotion && distance > 0 && CGFloat(distance) * (itemWidth + spacing) <= width
+                    withAnimation(animate ? .easeOut(duration: 0.16) : nil) {
                         proxy.scrollTo(target, anchor: .center)
                     }
                 }

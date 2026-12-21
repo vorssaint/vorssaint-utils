@@ -220,6 +220,18 @@ struct SettingsMenuRow<Value: Hashable, Options: View>: View {
     }
 }
 
+/// Keep related actions on one line when their labels fit the available column.
+struct SettingsActionRow<Actions: View>: View {
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { actions }
+            VStack(alignment: .leading, spacing: 6) { actions }
+        }
+    }
+}
+
 /// A switch pushed to the trailing edge with its label at the leading one,
 /// so a shared control that carries its own label lines up with the rows
 /// around it on a redesigned page.
