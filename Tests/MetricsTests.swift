@@ -205,6 +205,7 @@ struct MetricsTests {
             }),
             ("storage", {
                 RecentCaptureStoreTests.run(suite)
+                RecorderDiskSpaceTests.run(suite)
                 RecorderPresetImageStoreTests.run(suite)
                 StorageFeatureTests.run(suite)
                 ScratchpadStoreContractTests.run(suite)
