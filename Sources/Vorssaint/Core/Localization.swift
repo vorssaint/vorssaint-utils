@@ -967,6 +967,7 @@ struct Strings {
     let monitorMenuBarReadingClicks: String
     let monitorMenuBarReadingClicksCaption: String
     let monitorNetworkUploadFirst: String
+    let monitorFanStacked: String
     let monitorShowCPU: String
     let monitorShowMemory: String
     let monitorShowNetwork: String
@@ -2133,6 +2134,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "Clicar numa métrica abre os detalhes",
         monitorMenuBarReadingClicksCaption: "Cada bloco na barra de menus abre os próprios detalhes, como os itens separados. O ícone continua abrindo o painel.",
         monitorNetworkUploadFirst: "Upload acima do download",
+        monitorFanStacked: "Empilhar ventoinhas",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memória",
         monitorShowNetwork: "Rede",
@@ -3285,6 +3287,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "Click a metric to open its details",
         monitorMenuBarReadingClicksCaption: "Each block in the menu bar opens its own details, as separate items do. The icon still opens the panel.",
         monitorNetworkUploadFirst: "Upload above download",
+        monitorFanStacked: "Stack fans",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memory",
         monitorShowNetwork: "Network",
