@@ -139,6 +139,14 @@ enum MenuBarUsageBarSupport {
 
 }
 
+/// Marks MenuBarRenderer.InkAttachment to this file without naming that type:
+/// Tests/generate_sources.py compiles this file standalone against a
+/// synthetic test double of MenuBarRenderer, which would not resolve a
+/// direct cross-file reference.
+protocol InkCarryingAttachment: AnyObject {
+    var ink: NSImage { get }
+}
+
 enum MenuBarSpacingSupport {
     /// Idle CPU/GPU readings live right at the one-to-two digit boundary
     /// (4% one tick, 10% the next); reserving the bare current digit count
@@ -206,9 +214,12 @@ enum MenuBarSpacingSupport {
         }
     }
 
-    /// MenuBarRenderer wraps each cached image in a fresh attachment every tick.
-    /// Normalize only those wrappers for comparison so the text, spacing and
-    /// every other attribute still have to match the button's current title.
+    /// MenuBarRenderer wraps each cached image in a fresh attachment every
+    /// tick: an InkAttachment (ink placeholders) wrapping a cached ink image,
+    /// or a plain NSTextAttachment (color overlays) wrapping a cached image
+    /// directly. Normalize only those wrappers for comparison so the text,
+    /// spacing and every other attribute still have to match the button's
+    /// current title.
     static func metricTitleMatches(_ title: NSAttributedString, current: NSAttributedString) -> Bool {
         guard title.length == current.length else { return false }
         var comparison: NSMutableAttributedString?
@@ -218,11 +229,20 @@ enum MenuBarSpacingSupport {
             let value = title.attribute(.attachment, at: index, effectiveRange: &range)
             if let next = value as? NSTextAttachment {
                 var oldRange = NSRange()
-                guard range.length == 1, type(of: next) == NSTextAttachment.self, let image = next.image,
+                guard range.length == 1,
                       let previous = current.attribute(.attachment, at: index, effectiveRange: &oldRange) as? NSTextAttachment,
-                      oldRange == range, type(of: previous) == NSTextAttachment.self,
-                      previous.image === image, previous.bounds == next.bounds,
+                      oldRange == range, type(of: previous) == type(of: next),
+                      previous.bounds == next.bounds,
                       previous.lineLayoutPadding == next.lineLayoutPadding else { return false }
+                let samePayload: Bool
+                if let nextInk = next as? InkCarryingAttachment, let previousInk = previous as? InkCarryingAttachment {
+                    samePayload = previousInk.ink === nextInk.ink
+                } else if type(of: next) == NSTextAttachment.self, let image = next.image {
+                    samePayload = previous.image === image
+                } else {
+                    samePayload = false
+                }
+                guard samePayload else { return false }
                 if comparison == nil { comparison = NSMutableAttributedString(attributedString: title) }
                 comparison?.addAttribute(.attachment, value: previous, range: range)
             }
