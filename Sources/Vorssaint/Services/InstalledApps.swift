@@ -338,7 +338,18 @@ enum InstalledApps {
         // The watcher normally clears the cache the moment a folder changes;
         // the age limit is the fallback for a volume that delivers no events.
         let (cached, generation) = folderScanLock.withLock {
-            (folderScans[key], folderScanGeneration)
+            // Start watching before the walk, so a folder change that lands
+            // while the walk runs invalidates its answer instead of waiting
+            // for the next event after the stream was created.
+            if folderWatcher == nil {
+                folderWatcher = ApplicationFolderWatcher(paths: [
+                    "/Applications",
+                    NSHomeDirectory() + "/Applications",
+                    "/System/Applications",
+                    "/System/Library/CoreServices/Applications",
+                ])
+            }
+            return (folderScans[key], folderScanGeneration)
         }
         if let cached, Date().timeIntervalSince(cached.storedAt) < folderScanMaximumAge {
             return cached
@@ -353,14 +364,6 @@ enum InstalledApps {
             // the full age limit.
             if folderScanGeneration == generation {
                 folderScans[key] = scan
-            }
-            if folderWatcher == nil {
-                folderWatcher = ApplicationFolderWatcher(paths: [
-                    "/Applications",
-                    NSHomeDirectory() + "/Applications",
-                    "/System/Applications",
-                    "/System/Library/CoreServices/Applications",
-                ])
             }
         }
         return scan
