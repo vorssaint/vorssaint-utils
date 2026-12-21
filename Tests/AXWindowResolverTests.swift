@@ -317,23 +317,48 @@ enum AXWindowResolverTests {
         let slow = Element(windowID: 88)
         slow.windowDuration = 0.06
         Resolver.remoteDefault = slow
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3,
-                     "the remote deadline is checked per candidate instead of after hundreds of messages")
-        let slowCalls = Resolver.calls.filter { $0.element === slow }
-        suite.expect(slowCalls.count == 3 && slowCalls.last?.timeout.map { $0 > 0 && $0 < 0.031 } == true,
-                     "the last candidate receives only the remaining budget")
+        func slowLookup(searchesLonger: Bool, budget: TimeInterval) -> Bool {
+            Resolver.tokens = []
+            Resolver.calls = []
+            let candidates = Int((budget / 0.06).rounded(.up))
+            let found = Resolver.element(for: 77, in: app, pid: 10, searchesLonger: searchesLonger)
+            let last = Resolver.calls.last { $0.element === slow }?.timeout
+            return found == nil && Resolver.tokens.count == candidates && last.map { $0 > 0 && $0 < 0.031 } == true
+        }
+        suite.expect(slowLookup(searchesLonger: false, budget: Resolver.remoteLookupBudget)
+                        && slowLookup(searchesLonger: true, budget: Resolver.chosenWindowBudget),
+                     "the remote deadline is checked per candidate and the last one receives only the remaining budget")
+
+        // A window the user picked can sit behind more elements than the
+        // switcher's shared title budget reaches: Safari's private window
+        // answered after 0.17 s on 26.7. A close that polls must not block
+        // the main thread for that long on every try.
+        for searchesLonger in [true, false] {
+            Resolver.reset()
+            let older = Element(windowID: 88)
+            older.windowDuration = 0.03
+            Resolver.remoteDefault = older
+            Resolver.remote[10] = target
+            let found = Resolver.element(for: 77, in: app, pid: 10, searchesLonger: searchesLonger)
+            suite.expect(searchesLonger ? found === target : found == nil,
+                         searchesLonger ? "the chosen window is found past the switcher's shared title budget"
+                            : "a lookup that can repeat keeps the short budget")
+        }
 
         Resolver.reset()
         let expired = Element(windowID: 77)
-        expired.windowDuration = 0.2
+        expired.windowDuration = Resolver.chosenWindowBudget + 0.05
         Resolver.remoteDefault = expired
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: true) == nil
                         && !Resolver.calls.contains { $0.element === expired && $0.operation == kAXRoleAttribute as String },
                      "a spent deadline prevents a role query and never publishes a partial match")
 
-        Resolver.reset()
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3000,
-                     "fast absent candidates still stop at the bounded probe count")
+        for (searchesLonger, limit) in [(false, Resolver.remoteElementIDLimit), (true, Resolver.chosenWindowIDLimit)] {
+            Resolver.reset()
+            suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: searchesLonger) == nil
+                            && Resolver.tokens.count == Int(limit),
+                         "fast absent candidates still stop at the bounded probe count")
+        }
 
         // Issue #4939. An app stops listing a window it closed, yet keeps the
         // window and its element alive. Measured on macOS 27.2: the window

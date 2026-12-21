@@ -43,25 +43,24 @@ final class PermissionGuideOverlay {
         panel = nil
 
         let language = L10n.shared.language
-        let baseGuide = FeatureStrings.permissionGuide(language)
-        let guideOverride = kind == .accessibility
-            ? AccessibilityPermissionNaming.currentGuideOverride : nil
-        let guide = baseGuide.applying(guideOverride)
-        let steps = baseGuide.steps(with: guideOverride)
+        let guide = FeatureStrings.permissionGuide(language)
         let permissionName = kind == .accessibility
-            ? L10n.shared.s.accessibilityPermissionDisplayName
+            ? (Permissions.supportsScopedAccess ? guide.appControlTitle : L10n.shared.s.permissionAccessibility)
             : L10n.shared.s.permissionScreenRecording
         let model = PermissionGuideModel()
-        let view = PermissionGuideCard(guide: guide, steps: steps,
-                                       permissionName: permissionName,
+        let view = PermissionGuideCard(guide: guide, permissionName: permissionName,
                                        kind: kind, model: model,
                                        onStartOver: { Permissions.shared.startOver(kind) },
                                        onRelaunch: { appDelegate()?.relaunchApp() }) { [weak self] in
             self?.dismiss()
         }
-        let stale = DispatchWorkItem { model.stale = true }
-        staleWork = stale
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.staleAfter, execute: stale)
+        // Choosing allowed apps may take time. Never suggest resetting those
+        // choices based on the time spent in the new privacy pane.
+        if kind != .accessibility || !Permissions.supportsScopedAccess {
+            let stale = DispatchWorkItem { model.stale = true }
+            staleWork = stale
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.staleAfter, execute: stale)
+        }
 
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
@@ -90,13 +89,14 @@ final class PermissionGuideOverlay {
         Permissions.shared.setActivePermissionSurface(pollingDemandID, visible: true)
 
         let publisher = kind == .accessibility
-            ? Permissions.shared.$accessibility
-            : Permissions.shared.$screenRecording
+            ? Permissions.shared.$accessibilityScope.map(\.isGranted).eraseToAnyPublisher()
+            : Permissions.shared.$screenRecording.eraseToAnyPublisher()
         grantWatcher = publisher
             .removeDuplicates()
             .filter { $0 }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
+                model.partial = kind == .accessibility && Permissions.shared.accessibilityIsPartial
                 model.granted = true
                 model.stale = false
                 self?.staleWork?.cancel()
@@ -135,12 +135,12 @@ final class PermissionGuideOverlay {
 /// entry left by an earlier copy of the app.
 private final class PermissionGuideModel: ObservableObject {
     @Published var granted = false
+    @Published var partial = false
     @Published var stale = false
 }
 
 private struct PermissionGuideCard: View {
     let guide: PermissionGuideStrings
-    let steps: [String]
     let permissionName: String
     let kind: PermissionKind
     @ObservedObject var model: PermissionGuideModel
@@ -148,12 +148,12 @@ private struct PermissionGuideCard: View {
     let onRelaunch: () -> Void
     let onClose: () -> Void
 
+    private var scoped: Bool { kind == .accessibility && Permissions.supportsScopedAccess }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: kind == .accessibility
-                        ? AccessibilityPermissionNaming.currentSymbolName
-                        : "hand.raised.fill")
+                Image(systemName: "hand.raised.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                 Text(guide.title)
@@ -173,18 +173,18 @@ private struct PermissionGuideCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(steps.indices, id: \.self) { index in
-                    stepRow(index + 1, steps[index])
-                }
+                stepRow(1, scoped ? guide.appControlPath : guide.stepOpen)
+                stepRow(2, scoped ? guide.chooseApps : guide.stepToggle)
+                stepRow(3, guide.stepReturn)
             }
 
             HStack(spacing: 7) {
                 if model.granted {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                    Text(guide.granted)
+                    Image(systemName: model.partial ? "circle.lefthalf.filled" : "checkmark.circle.fill")
+                        .foregroundStyle(model.partial ? .orange : .green)
+                    Text(model.partial ? guide.partial : guide.granted)
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(model.partial ? .orange : .green)
                     if kind == .screenRecording {
                         Spacer(minLength: 8)
                         Button(guide.relaunch, action: onRelaunch)
@@ -201,7 +201,10 @@ private struct PermissionGuideCard: View {
             }
             .padding(.top, 2)
 
-            if model.stale, !model.granted {
+            if scoped, !model.granted {
+                Button(L10n.shared.s.permissionOpenSettings) { Permissions.shared.openAccessibilitySettings() }
+                    .controlSize(.small)
+            } else if model.stale, !model.granted {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(guide.staleHint)
                         .font(.system(size: 11))
