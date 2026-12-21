@@ -65,6 +65,12 @@ struct AgentPeriodUsage: Equatable {
 
     /// Whether every recorded usage entry in the period could be priced.
     var fullyPriced: Bool { total.unpriced == 0 }
+
+    /// Whether charts, bars and rankings should weight by dollar cost instead of tokens.
+    /// Zero-cost local inference has no API price, so fall back to token weighting when local usage is present.
+    var scalesByCost: Bool {
+        fullyPriced && !byProvider.contains(where: { $0.key.isLocal && $0.value.tokens.total > 0 })
+    }
 }
 
 /// A day or an hour of use.
@@ -115,12 +121,22 @@ struct AgentUsageSnapshot: Equatable {
     var lastActivity: [AgentProvider: Date] = [:]
     /// Providers with anything on disk: usage, limits or a turn.
     var seen: Set<AgentProvider> = []
+    /// Post-completion generation throughput (tokens/sec) for local providers.
+    var lastTokensPerSecond: [AgentProvider: Double] = [:]
+    /// On-demand loaded local models reported by loopback runtime APIs.
+    var loadedModels: [AgentProvider: [LocalLoadedModel]] = [:]
     /// The enabled Cursor transcript root can exist before the first session.
     var cursorProjectsFound = false
     private(set) var hasUndatedCursorActivity = false
 
     func usage(_ period: AgentPeriod) -> AgentPeriodUsage { periods[period] ?? AgentPeriodUsage() }
     func working(_ provider: AgentProvider) -> [AgentLiveSession] { live.filter { $0.provider == provider } }
+    /// Whether the 13-week activity heatmap should weight by dollar cost instead of tokens.
+    var activityScalesByCost: Bool {
+        days.allSatisfy { day in
+            day.total.unpriced == 0 && !day.byProvider.contains(where: { $0.key.isLocal && $0.value.tokens.total > 0 })
+        }
+    }
 
     var historyTotal: AgentTotals {
         days.reduce(into: AgentTotals(includesUnmeteredCursorActivity: hasUndatedCursorActivity)) { $0 += $1.total }
@@ -274,7 +290,7 @@ enum AgentUsageSummary {
         }
         for period in AgentPeriod.allCases {
             var usage = periods[period] ?? AgentPeriodUsage()
-            let byCost = usage.fullyPriced
+            let byCost = usage.scalesByCost
             usage.models = sorted(models[period].map { Array($0.values) } ?? [], byCost: byCost)
             usage.projects = sorted(projects[period].map { Array($0.values) } ?? [], byCost: byCost)
             periods[period] = usage
@@ -411,7 +427,7 @@ final class AgentUsageSummaryCache {
         }
         if rebuild || !changes.isEmpty {
             for period in AgentPeriod.allCases {
-                let byCost = history!.periods[period]!.fullyPriced
+                let byCost = history!.periods[period]!.scalesByCost
                 history!.periods[period]!.models = AgentUsageSummary.sorted(
                     models[period].map { Array($0.values) } ?? [], byCost: byCost)
                 history!.periods[period]!.projects = AgentUsageSummary.sorted(

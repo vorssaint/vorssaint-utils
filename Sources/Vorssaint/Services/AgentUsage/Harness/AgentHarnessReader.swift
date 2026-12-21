@@ -28,6 +28,8 @@ extension AgentProvider {
         case .opencode: OpenCodeReader()
         case .copilot: CopilotReader()
         case .cursor: CursorReader()
+        case .lmstudio: LMStudioReader()
+        case .ollama: OllamaReader()
         }
     }
 }
