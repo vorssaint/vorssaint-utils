@@ -27,6 +27,7 @@ enum NotchAgentTests {
         AgentUsageSummaryCacheTests.run(suite)
         limits(suite)
         strip(suite)
+        compactSessions(suite)
         NotchAgentLimitReadingTests.run(suite)
         liveTurns(suite)
         reading(suite)
@@ -2696,6 +2697,50 @@ enum NotchAgentTests {
         suite.expect(crowded.compactAgentGeometry(wing: 57).compactActivityWingWidth == 0
                         && !crowded.compactAgentGeometry(wing: 57).compactActivityUsesFooter,
                      "without room beside the camera the strip keeps to the cutout, never below it")
+    }
+
+    private static func compactSessions(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        func session(_ id: String, _ provider: AgentProvider, startedAgo: TimeInterval,
+                     activeAgo: TimeInterval = 0) -> AgentLiveSession {
+            AgentLiveSession(id: id, provider: provider, started: now.addingTimeInterval(-startedAgo),
+                             lastActivity: now.addingTimeInterval(-activeAgo), model: "", project: "",
+                             tokens: AgentTokens(), cost: 0)
+        }
+        let first = session("claude-first", .claude, startedAgo: 120, activeAgo: 20)
+        let second = session("claude-second", .claude, startedAgo: 60)
+        let tied = session("codex-first", .codex, startedAgo: 60, activeAgo: 10)
+        let live = [second, first, tied]
+        let ordered = NotchAgentSupport.compactSessions(live)
+        suite.expect(ordered.map(\.id) == [first.id, tied.id]
+                        && ordered.map(\.provider) == [.claude, .codex]
+                        && NotchAgentSupport.compactSessions(Array(live.reversed())) == ordered,
+                     "compact badges show one session per provider in stable start order")
+        let third = session("claude-third", .claude, startedAgo: 60)
+        let latest = session("later-codex", .codex, startedAgo: 30)
+        let diverse = NotchAgentSupport.compactSessions([third, latest, second, first])
+        let diverseLayout = NotchAgentBadgeLayout(sessionCount: diverse.count, singleSize: 16, multipleSize: 12)
+        suite.expect(diverse.map(\.id) == [first.id, latest.id]
+                        && diverseLayout.visibleCount == 2 && diverseLayout.overflowText == nil,
+                     "extra sessions from the same provider never add another badge or overflow count")
+
+        let single = NotchAgentBadgeLayout(sessionCount: 1, singleSize: 16, multipleSize: 12)
+        suite.expect(single.visibleCount == 1 && single.iconSize == 16 && single.overflowText == nil,
+                     "one running agent keeps the original full-size badge")
+        let all = NotchAgentBadgeLayout(sessionCount: 3, singleSize: 16, multipleSize: 12)
+        suite.expect(all.visibleCount == 3 && all.iconSize == 12 && all.overflowText == nil,
+                     "three distinct agents show three individual badges when space permits")
+        let overflow = NotchAgentBadgeLayout(sessionCount: 5, singleSize: 16, multipleSize: 12)
+        suite.expect(overflow.visibleCount == 3 && overflow.overflowText == "+2",
+                     "the overflow badge counts hidden distinct agents, not all active agents")
+        let narrowed = NotchAgentBadgeLayout(sessionCount: 5, singleSize: 16, multipleSize: 12,
+                                             maximumWidth: overflow.width - 12)
+        suite.expect(narrowed.visibleCount == 2 && narrowed.overflowText == "+3"
+                        && narrowed.width <= overflow.width - 12,
+                     "a narrower wing removes a glyph and folds its agent into the overflow count")
+        let noRoom = NotchAgentBadgeLayout(sessionCount: 5, singleSize: 16, multipleSize: 12, maximumWidth: 0)
+        suite.expect(noRoom.visibleCount == 0 && noRoom.overflowText == nil && noRoom.width == 0,
+                     "badges never extend into menu space when the wing has no room")
     }
 
     /// A Claude session quit or killed mid-turn ends the turn by its process
