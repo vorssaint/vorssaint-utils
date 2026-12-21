@@ -14,6 +14,9 @@ struct MenuBarCalendarView: View {
 
     @State private var focus = Date()
     @State private var selectedDay = Date()
+    /// The agenda's natural height, measured, so the panel grows to fit the
+    /// day and scrolls only when the screen cannot hold it.
+    @State private var agendaHeight: CGFloat = 0
 
     private var text: MenuBarCalendarStrings { FeatureStrings.menuBarCalendar(l10n.language) }
     private var calendarText: NotchCalendarStrings { FeatureStrings.notchCalendar(l10n.language) }
@@ -26,7 +29,7 @@ struct MenuBarCalendarView: View {
                 permissionCard
             }
         }
-        .frame(width: 350, height: popoverHeight)
+        .frame(width: 350)
         .environment(\.locale, l10n.language.formattingLocale())
         .onAppear {
             focus = Date()
@@ -38,15 +41,15 @@ struct MenuBarCalendarView: View {
         }
     }
 
-    private var popoverHeight: CGFloat {
-        guard permissions.calendarAccess == .fullAccess else { return 500 }
-        let count = NotchCalendarSupport.events(calendar.events, on: selectedDay).count
-        let listHeight = count == 0 ? 0 : CGFloat(count) * 78
-            + CGFloat(count - 1) * 6 + 8
-        let needed = 351 + listHeight
-        let screenLimit = max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 48)
-        return min(max(500, needed), screenLimit)
+    /// What the screen leaves for the agenda once the grid, the headers and
+    /// the footer are drawn; the popover hangs from the menu bar.
+    private var agendaLimit: CGFloat {
+        let screen = NSScreen.main?.visibleFrame.height ?? 800
+        return max(120, screen - 48 - Self.chromeHeight)
     }
+
+    /// Header, weekdays, a six-week grid, the agenda title and the footer.
+    private static let chromeHeight: CGFloat = 430
 
     private var calendarBody: some View {
         VStack(spacing: 0) {
@@ -165,17 +168,27 @@ struct MenuBarCalendarView: View {
                 Text(calendarText.emptyDay)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    VStack(spacing: 6) {
                         ForEach(events) { event in
                             eventRow(event)
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: AgendaHeightKey.self,
+                                                   value: proxy.size.height)
+                        }
+                    }
                 }
+                .frame(height: min(agendaHeight, agendaLimit))
+                .scrollIndicators(agendaHeight > agendaLimit ? .automatic : .never)
+                .onPreferenceChange(AgendaHeightKey.self) { agendaHeight = $0 }
             }
         }
     }
@@ -339,6 +352,14 @@ struct MenuBarCalendarView: View {
         } else {
             NSWorkspace.shared.openApplication(at: application, configuration: configuration)
         }
+    }
+}
+
+private struct AgendaHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
