@@ -376,6 +376,10 @@ final class FeatureRuntime: ObservableObject {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { NotchAccessoryService.shared.stop() }
         },
+        .notchDisplayArrangement: {
+            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
+            else { NotchDisplayArrangementService.shared.stop() }
+        },
         .notchLyrics: {
             if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
         },

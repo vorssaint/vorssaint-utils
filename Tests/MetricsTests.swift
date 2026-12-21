@@ -188,6 +188,7 @@ struct MetricsTests {
                 BrightnessKeyRoutingTests.run(suite)
                 LidBrightnessRestoreTests.run(suite)
             }),
+            ("display-arrangement", { DisplayArrangementTests.run(suite) }),
             ("speaker-volume", {
                 DisplaySpeakerVolumeTests.run(suite)
                 MonitorVolumeKeySettingsTests.run(suite)
