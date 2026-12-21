@@ -268,6 +268,7 @@ extension Strings {
         micManualRestoreChecked: "Ja he comprovat el micròfon",
         micMuteMenuBarToggle: "Mostra a la barra de menús mentre el silenci del micròfon està activat",
         micMuteMenuBarCaption: "El micròfon vermell de la barra de menús indica que el silenci del micròfon està activat. No garanteix que totes les apps deixin de captar àudio.",
+        micMuteAtLaunchToggle: "Silencia el micròfon en obrir Vorssaint",
         pastePlainName: "Enganxa text pla",
         pastePlainCaption: "Enganxa el que has copiat sense colors, tipus de lletra ni format. L’original es manté al porta-retalls.",
         launcherName: "Tauler ràpid",

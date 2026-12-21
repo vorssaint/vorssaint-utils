@@ -32,6 +32,13 @@ enum MicMuteSupport {
         ownDeviceNames.contains(name)
     }
 
+    /// Muting at launch only starts a mute that is not already there. A mute
+    /// carried over from the last session is left to the normal recovery, so
+    /// the launch never issues a second request over it.
+    static func shouldMuteAtLaunch(enabled: Bool, available: Bool, muteRequested: Bool) -> Bool {
+        enabled && available && !muteRequested
+    }
+
     /// A level worth remembering. Saving a zero would make the unmute restore
     /// silence, which is how a re-applied mute could strand a microphone.
     static func shouldSaveVolume(_ volume: Float?) -> Bool {

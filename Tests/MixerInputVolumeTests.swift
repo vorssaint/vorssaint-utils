@@ -57,6 +57,7 @@ enum MixerInputVolumeContract {
         static let micMuteReleasePending = "releasePending"
         static let micMuteReleasedUIDs = "releasedUIDs"
         static let micMuteFollowCallApps = "followCallApps"
+        static let micMuteAtLaunch = "muteAtLaunch"
         static let micMuteSavedVolumes = "savedVolumes"
         static let micMuteSavedChannelVolumes = "savedChannelVolumes"
         static let micMuteSavedControls = "savedControls"

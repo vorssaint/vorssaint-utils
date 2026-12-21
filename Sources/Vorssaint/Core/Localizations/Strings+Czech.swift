@@ -214,6 +214,7 @@ extension Strings {
         micManualRestoreChecked: "Mikrofon je zkontrolovaný",
         micMuteMenuBarToggle: "Zobrazit na řádku nabídek, když je funkce zapnutá",
         micMuteMenuBarCaption: "Červený mikrofon na řádku nabídek označuje zapnutou funkci. Nezaručuje, že všechny aplikace přestaly zachytávat zvuk.",
+        micMuteAtLaunchToggle: "Ztlumit mikrofon při otevření Vorssaint",
         pastePlainName: "Vložit jako čistý text",
         pastePlainCaption: "Vloží zkopírovaný obsah bez barev, písem a formátování. Originál zůstává ve schránce.",
         launcherName: "Rychlý panel",

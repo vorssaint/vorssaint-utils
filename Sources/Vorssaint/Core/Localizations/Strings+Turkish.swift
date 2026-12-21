@@ -215,6 +215,7 @@ extension Strings {
         micManualRestoreChecked: "Mikrofonu kontrol ettim",
         micMuteMenuBarToggle: "Özellik açıkken menü çubuğunda göster",
         micMuteMenuBarCaption: "Menü çubuğundaki kırmızı mikrofon, özelliğin açık olduğunu gösterir. Tüm uygulamaların ses kaydını durdurduğunu garanti etmez.",
+        micMuteAtLaunchToggle: "Vorssaint açıldığında mikrofonu sessize al",
         pastePlainName: "Düz metin olarak yapıştır",
         pastePlainCaption: "Kopyalananı renk, yazı tipi ve biçimlendirme olmadan yapıştırır. Orijinal panoda kalır.",
         launcherName: "Hızlı panel",

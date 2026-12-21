@@ -215,6 +215,7 @@ extension Strings {
         micManualRestoreChecked: "J’ai vérifié le micro",
         micMuteMenuBarToggle: "Afficher dans la barre des menus quand la fonction est active",
         micMuteMenuBarCaption: "Le micro rouge dans la barre des menus indique que la fonction est active. Il ne garantit pas que toutes les apps cessent de capter le son.",
+        micMuteAtLaunchToggle: "Couper le micro à l’ouverture de Vorssaint",
         pastePlainName: "Coller en texte brut",
         pastePlainCaption: "Colle ce qui a été copié sans couleurs, polices ni mise en forme. L’original reste dans le presse-papiers.",
         launcherName: "Panneau rapide",

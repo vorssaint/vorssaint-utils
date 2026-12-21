@@ -343,6 +343,16 @@ final class MicMuteService: ObservableObject {
         apply(muted: muted, announce: true, newMuteRequest: muted)
     }
 
+    /// Mutes the microphone once per launch when the user asked for it. It
+    /// stays quiet: the menu bar badge, not a HUD at login, shows the state.
+    func muteAtLaunchIfNeeded() {
+        guard MicMuteSupport.shouldMuteAtLaunch(
+            enabled: UserDefaults.standard.bool(forKey: DefaultsKey.micMuteAtLaunch),
+            available: AppFeature.micMute.isAvailable,
+            muteRequested: wantsMute) else { return }
+        apply(muted: true, announce: false, newMuteRequest: true)
+    }
+
     /// The user checked the input manually. This acknowledgement
     /// dismisses a reminder and never writes to an audio device.
     func acknowledgeManualRestore() {

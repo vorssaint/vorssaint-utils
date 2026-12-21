@@ -647,6 +647,7 @@ enum DefaultsKey {
     static let micMuteShortcutEnabled = "micMuteShortcutEnabled"
     static let micMuteShortcut = "micMuteShortcut"
     static let micMuteFollowCallApps = "micMuteFollowCallApps"
+    static let micMuteAtLaunch = "micMuteAtLaunch"           // mute the microphone each time the app opens
     static let quitAppsShortcutEnabled = "quitAppsShortcutEnabled"
     static let quitAppsShortcut = "quitAppsShortcut"
     static let quitAppsExceptFrontShortcutEnabled = "quitAppsExceptFrontShortcutEnabled"
@@ -1938,6 +1939,7 @@ enum Defaults {
         DefaultsKey.micMuteShortcutEnabled: false,
         DefaultsKey.micMuteShortcut: GlobalShortcut.micMuteDefault.storageValue,
         DefaultsKey.micMuteFollowCallApps: false,
+        DefaultsKey.micMuteAtLaunch: false,
         DefaultsKey.quitAppsShortcutEnabled: false,
         DefaultsKey.quitAppsShortcut: GlobalShortcut.quitAllDefault.storageValue,
         DefaultsKey.quitAppsExceptFrontShortcutEnabled: false,
