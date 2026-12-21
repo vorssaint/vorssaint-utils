@@ -155,6 +155,12 @@ enum Sudoers {
         }
     }
 
+    /// The system-wide `SleepDisabled` override, or nil when pmset cannot be read.
+    static func sleepDisabled() -> Bool? {
+        let report = Shell.run("/usr/bin/pmset", ["-g"])
+        return report.status == 0 ? SudoersSupport.sleepDisabled(inPmsetOutput: report.output) : nil
+    }
+
     /// Whether any rule file (current or legacy name) is visible on disk.
     /// Uninstall offers the removal prompt from this instead of `isConfigured`,
     /// so a rule that stopped working still gets cleaned up.
