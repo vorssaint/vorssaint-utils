@@ -1059,18 +1059,18 @@ enum ClipboardHistoryPreview {
     }
 
     enum ShiftTapAction: Equatable {
-        case openLargeImage
-        case closeLargeImage
+        case openQuickLook
+        case closeQuickLook
         case none
     }
 
-    /// A Shift tap shows the chosen image large and a second one puts it
-    /// away. Like Space, it opens only after arrow navigation has made the
-    /// selection visible, and only on an entry that holds a picture.
-    static func shiftTapAction(largeImageIsOpen: Bool, selectionIsVisible: Bool,
+    /// A Shift tap opens the chosen image in Quick Look and a second one
+    /// closes it. Like Space, it opens only after arrow navigation has made
+    /// the selection visible, and only on an entry that holds a picture.
+    static func shiftTapAction(quickLookIsOpen: Bool, selectionIsVisible: Bool,
                                selectionHasImage: Bool) -> ShiftTapAction {
-        if largeImageIsOpen { return .closeLargeImage }
-        return selectionIsVisible && selectionHasImage ? .openLargeImage : .none
+        if quickLookIsOpen { return .closeQuickLook }
+        return selectionIsVisible && selectionHasImage ? .openQuickLook : .none
     }
 }
 
@@ -1115,26 +1115,6 @@ struct ClipboardHistoryShiftTap {
     }
 }
 
-enum ClipboardLargeImagePreviewLayout {
-    /// The share of the screen's usable area the image may fill.
-    static let screenFraction: CGFloat = 0.85
-
-    /// The image at its own size, shrunk only as far as the screen needs,
-    /// and centered on it.
-    static func frame(imageSize: NSSize, visibleFrame: NSRect) -> NSRect {
-        guard imageSize.width > 0, imageSize.height > 0 else { return .zero }
-        let scale = min(1,
-                        visibleFrame.width * screenFraction / imageSize.width,
-                        visibleFrame.height * screenFraction / imageSize.height)
-        let size = NSSize(width: (imageSize.width * scale).rounded(),
-                          height: (imageSize.height * scale).rounded())
-        return NSRect(x: (visibleFrame.midX - size.width / 2).rounded(),
-                      y: (visibleFrame.midY - size.height / 2).rounded(),
-                      width: size.width,
-                      height: size.height)
-    }
-}
-
 enum ClipboardHistoryNavigation {
     /// How far a key moves the highlight, or nil when it is not a move.
     /// Down and Control-N go forward and up and Control-P back in both
@@ -1158,21 +1138,21 @@ enum ClipboardHistoryNavigation {
 
 enum ClipboardHistoryEscape {
     enum Action: Equatable {
-        case closeLargeImage
+        case closeQuickLook
         case clearBatchSelection
         case hideWindow
     }
 
-    /// Esc backs out one layer at a time - the large image a Shift tap
-    /// opened, then the selection, then the window.
+    /// Esc backs out one layer at a time - the Quick Look panel a Shift
+    /// tap opened, then the selection, then the window.
     /// Preview is a persistent view setting, not a layer: only clicking its
     /// own toggle turns it off (or Space, but only once arrow-key navigation
     /// has made a row's selection visible - see `ClipboardHistoryPreview
     /// .handlesSpace`; while the search field has focus, Space just types),
     /// so a keystroke meant to close the panel can never silently re-hide
     /// it first.
-    static func action(batchCount: Int, largeImageIsOpen: Bool) -> Action {
-        if largeImageIsOpen { return .closeLargeImage }
+    static func action(batchCount: Int, quickLookIsOpen: Bool) -> Action {
+        if quickLookIsOpen { return .closeQuickLook }
         return batchCount > 0 ? .clearBatchSelection : .hideWindow
     }
 }

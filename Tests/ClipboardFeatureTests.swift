@@ -1635,25 +1635,25 @@ enum ClipboardFeatureTests {
                "clipboard preview uses Space after keyboard navigation")
         suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionIsVisible: true, hasModifiers: true),
                "clipboard preview never steals modified Space shortcuts")
-        suite.expect(ClipboardHistoryEscape.action(batchCount: 0, largeImageIsOpen: false) == .hideWindow,
+        suite.expect(ClipboardHistoryEscape.action(batchCount: 0, quickLookIsOpen: false) == .hideWindow,
                "Esc closes the panel when nothing is selected")
-        suite.expect(ClipboardHistoryEscape.action(batchCount: 2, largeImageIsOpen: false) == .clearBatchSelection,
+        suite.expect(ClipboardHistoryEscape.action(batchCount: 2, quickLookIsOpen: false) == .clearBatchSelection,
                "Esc clears a batch selection before it closes the panel")
-        suite.expect(ClipboardHistoryEscape.action(batchCount: 2, largeImageIsOpen: true) == .closeLargeImage
-                     && ClipboardHistoryEscape.action(batchCount: 0, largeImageIsOpen: true) == .closeLargeImage,
-               "Esc closes the large image before the selection or the panel")
+        suite.expect(ClipboardHistoryEscape.action(batchCount: 2, quickLookIsOpen: true) == .closeQuickLook
+                     && ClipboardHistoryEscape.action(batchCount: 0, quickLookIsOpen: true) == .closeQuickLook,
+               "Esc closes Quick Look before the selection or the panel")
 
-        suite.expect(ClipboardHistoryPreview.shiftTapAction(largeImageIsOpen: false, selectionIsVisible: true,
-                                                            selectionHasImage: true) == .openLargeImage,
-               "a Shift tap shows the image the arrow keys chose")
-        suite.expect(ClipboardHistoryPreview.shiftTapAction(largeImageIsOpen: false, selectionIsVisible: false,
+        suite.expect(ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: false, selectionIsVisible: true,
+                                                            selectionHasImage: true) == .openQuickLook,
+               "a Shift tap opens Quick Look on the image the arrow keys chose")
+        suite.expect(ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: false, selectionIsVisible: false,
                                                             selectionHasImage: true) == .none
-                     && ClipboardHistoryPreview.shiftTapAction(largeImageIsOpen: false, selectionIsVisible: true,
+                     && ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: false, selectionIsVisible: true,
                                                                selectionHasImage: false) == .none,
                "a Shift tap does nothing before keyboard navigation or on an entry without a picture")
-        suite.expect(ClipboardHistoryPreview.shiftTapAction(largeImageIsOpen: true, selectionIsVisible: false,
-                                                            selectionHasImage: false) == .closeLargeImage,
-               "a second Shift tap always closes the large image")
+        suite.expect(ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: true, selectionIsVisible: false,
+                                                            selectionHasImage: false) == .closeQuickLook,
+               "a second Shift tap always closes Quick Look")
 
         var shiftTap = ClipboardHistoryShiftTap(held: [])
         suite.expect(!shiftTap.flagsChanged([.shift], at: 10) && shiftTap.flagsChanged([], at: 10.1),
@@ -1678,18 +1678,6 @@ enum ClipboardFeatureTests {
         suite.expect(!openedByShortcut.flagsChanged([.shift], at: 60) && !openedByShortcut.flagsChanged([], at: 60.1)
                      && !openedByShortcut.flagsChanged([.shift], at: 61) && openedByShortcut.flagsChanged([], at: 61.1),
                "letting go of the shortcut that opened the history is not a tap, and the next one is")
-
-        let largeImageScreen = NSRect(x: 100, y: 50, width: 1000, height: 800)
-        suite.expect(ClipboardLargeImagePreviewLayout.frame(imageSize: NSSize(width: 200, height: 100),
-                                                            visibleFrame: largeImageScreen)
-                     == NSRect(x: 500, y: 400, width: 200, height: 100),
-               "a small image shows at its own size in the middle of the screen")
-        let fitted = ClipboardLargeImagePreviewLayout.frame(imageSize: NSSize(width: 4000, height: 2000),
-                                                            visibleFrame: largeImageScreen)
-        suite.expect(fitted == NSRect(x: 175, y: 238, width: 850, height: 425),
-               "a large image shrinks to fit the screen and keeps its shape")
-        suite.expect(ClipboardLargeImagePreviewLayout.frame(imageSize: .zero, visibleFrame: largeImageScreen).isEmpty,
-               "an image without a size has no frame to show")
         suite.expect(ClipboardHistoryFocus.textViewOwnsKeys(isComposing: true,
                                                       isFieldEditor: true,
                                                       isEditable: true),
