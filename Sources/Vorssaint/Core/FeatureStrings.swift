@@ -378,7 +378,11 @@ extension MonitorAlertFeatureStrings {
         batteryTemperature: "높은 배터리 온도",
         batteryTemperatureThreshold: "온도",
         batteryTemperatureTitle: "배터리 과열",
-        batteryTemperatureBodyFormat: "배터리 온도가 %@에 도달했습니다."
+        batteryTemperatureBodyFormat: "배터리 온도가 %@에 도달했습니다.",
+        swap: "스왑 사용량 높음",
+        swapThreshold: "스왑 사용량",
+        swapTitle: "스왑 사용량 높음",
+        swapBodyFormat: "스왑 사용량이 %@에 도달했습니다."
     )
 }
 
@@ -3408,6 +3412,10 @@ struct MonitorAlertFeatureStrings {
     let batteryTemperatureThreshold: String
     let batteryTemperatureTitle: String
     let batteryTemperatureBodyFormat: String
+    let swap: String
+    let swapThreshold: String
+    let swapTitle: String
+    let swapBodyFormat: String
 
     static let enUS = MonitorAlertFeatureStrings(
         section: "Alerts",
@@ -3441,7 +3449,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "High battery temperature",
         batteryTemperatureThreshold: "Temperature above",
         batteryTemperatureTitle: "Hot battery",
-        batteryTemperatureBodyFormat: "Battery reached %@."
+        batteryTemperatureBodyFormat: "Battery reached %@.",
+        swap: "High swap use",
+        swapThreshold: "Swap above",
+        swapTitle: "High swap use",
+        swapBodyFormat: "Swap use reached %@."
     )
 
     static let nl = MonitorAlertFeatureStrings(
@@ -3476,7 +3488,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Hoge batterijtemperatuur",
         batteryTemperatureThreshold: "Temperatuur boven",
         batteryTemperatureTitle: "Hete batterij",
-        batteryTemperatureBodyFormat: "De batterij bereikte %@."
+        batteryTemperatureBodyFormat: "De batterij bereikte %@.",
+        swap: "Hoog swapgebruik",
+        swapThreshold: "Swap boven",
+        swapTitle: "Hoog swapgebruik",
+        swapBodyFormat: "Het swapgebruik heeft %@ bereikt."
     )
 
     static let ptBR = MonitorAlertFeatureStrings(
@@ -3511,7 +3527,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura alta da bateria",
         batteryTemperatureThreshold: "Temperatura acima de",
         batteryTemperatureTitle: "Bateria quente",
-        batteryTemperatureBodyFormat: "A bateria chegou a %@."
+        batteryTemperatureBodyFormat: "A bateria chegou a %@.",
+        swap: "Uso de swap alto",
+        swapThreshold: "Swap acima de",
+        swapTitle: "Uso de swap alto",
+        swapBodyFormat: "O uso de swap chegou a %@."
     )
 
     static let tr = MonitorAlertFeatureStrings(
@@ -3546,7 +3566,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Yüksek pil sıcaklığı",
         batteryTemperatureThreshold: "Sıcaklık şu değerin üstünde",
         batteryTemperatureTitle: "Pil sıcak",
-        batteryTemperatureBodyFormat: "Pil %@ değerine ulaştı."
+        batteryTemperatureBodyFormat: "Pil %@ değerine ulaştı.",
+        swap: "Yüksek takas kullanımı",
+        swapThreshold: "Takas şu değerin üstünde",
+        swapTitle: "Yüksek takas kullanımı",
+        swapBodyFormat: "Takas kullanımı %@ değerine ulaştı."
     )
 
     static let ru = MonitorAlertFeatureStrings(
@@ -3581,7 +3605,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Высокая температура батареи",
         batteryTemperatureThreshold: "Температура выше",
         batteryTemperatureTitle: "Батарея перегрета",
-        batteryTemperatureBodyFormat: "Батарея достигла %@."
+        batteryTemperatureBodyFormat: "Батарея достигла %@.",
+        swap: "Большой объём подкачки",
+        swapThreshold: "Подкачка выше",
+        swapTitle: "Большой объём подкачки",
+        swapBodyFormat: "Объём подкачки достиг %@."
     )
 
     static let es = MonitorAlertFeatureStrings(
@@ -3616,7 +3644,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura de la batería alta",
         batteryTemperatureThreshold: "Temperatura por encima de",
         batteryTemperatureTitle: "Batería caliente",
-        batteryTemperatureBodyFormat: "La batería llegó a %@."
+        batteryTemperatureBodyFormat: "La batería llegó a %@.",
+        swap: "Uso de swap alto",
+        swapThreshold: "Swap por encima de",
+        swapTitle: "Uso de swap alto",
+        swapBodyFormat: "El uso de swap llegó a %@."
     )
 
     static let ca = MonitorAlertFeatureStrings(
@@ -3652,7 +3684,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura alta de la bateria",
         batteryTemperatureThreshold: "Temperatura per sobre de",
         batteryTemperatureTitle: "Bateria calenta",
-        batteryTemperatureBodyFormat: "La bateria ha arribat a %@."
+        batteryTemperatureBodyFormat: "La bateria ha arribat a %@.",
+        swap: "Ús alt de l’espai d’intercanvi",
+        swapThreshold: "Intercanvi per sobre de",
+        swapTitle: "Ús alt de l’espai d’intercanvi",
+        swapBodyFormat: "L’ús de l’espai d’intercanvi ha arribat a %@."
     )
 
     static let sk = MonitorAlertFeatureStrings(
@@ -3687,7 +3723,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Vysoká teplota batérie",
         batteryTemperatureThreshold: "Teplota nad",
         batteryTemperatureTitle: "Horúca batéria",
-        batteryTemperatureBodyFormat: "Batéria dosiahla %@."
+        batteryTemperatureBodyFormat: "Batéria dosiahla %@.",
+        swap: "Vysoké využitie swapu",
+        swapThreshold: "Swap nad",
+        swapTitle: "Vysoké využitie swapu",
+        swapBodyFormat: "Využitie swapu dosiahlo %@."
     )
 
     static let cs = MonitorAlertFeatureStrings(
@@ -3722,7 +3762,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Vysoká teplota baterie",
         batteryTemperatureThreshold: "Teplota nad",
         batteryTemperatureTitle: "Horká baterie",
-        batteryTemperatureBodyFormat: "Baterie dosáhla %@."
+        batteryTemperatureBodyFormat: "Baterie dosáhla %@.",
+        swap: "Vysoké využití swapu",
+        swapThreshold: "Swap nad",
+        swapTitle: "Vysoké využití swapu",
+        swapBodyFormat: "Využití swapu dosáhlo %@."
     )
 
     static let de = MonitorAlertFeatureStrings(
@@ -3757,7 +3801,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Hohe Akkutemperatur",
         batteryTemperatureThreshold: "Temperatur über",
         batteryTemperatureTitle: "Heißer Akku",
-        batteryTemperatureBodyFormat: "Der Akku hat %@ erreicht."
+        batteryTemperatureBodyFormat: "Der Akku hat %@ erreicht.",
+        swap: "Hohe Swap-Nutzung",
+        swapThreshold: "Swap über",
+        swapTitle: "Hohe Swap-Nutzung",
+        swapBodyFormat: "Die Swap-Nutzung hat %@ erreicht."
     )
 
     static let fr = MonitorAlertFeatureStrings(
@@ -3792,7 +3840,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Température de la batterie élevée",
         batteryTemperatureThreshold: "Température au-dessus de",
         batteryTemperatureTitle: "Batterie chaude",
-        batteryTemperatureBodyFormat: "La batterie a atteint %@."
+        batteryTemperatureBodyFormat: "La batterie a atteint %@.",
+        swap: "Swap élevé",
+        swapThreshold: "Swap au-dessus de",
+        swapTitle: "Swap élevé",
+        swapBodyFormat: "Le swap utilisé a atteint %@."
     )
 
     static let it = MonitorAlertFeatureStrings(
@@ -3827,7 +3879,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura batteria alta",
         batteryTemperatureThreshold: "Temperatura sopra",
         batteryTemperatureTitle: "Batteria calda",
-        batteryTemperatureBodyFormat: "La batteria ha raggiunto %@."
+        batteryTemperatureBodyFormat: "La batteria ha raggiunto %@.",
+        swap: "Uso swap elevato",
+        swapThreshold: "Swap sopra",
+        swapTitle: "Uso swap elevato",
+        swapBodyFormat: "L’uso dello swap ha raggiunto %@."
     )
 
     static let ja = MonitorAlertFeatureStrings(
@@ -3862,7 +3918,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "バッテリー温度が高い",
         batteryTemperatureThreshold: "温度が次を超過",
         batteryTemperatureTitle: "バッテリーが高温",
-        batteryTemperatureBodyFormat: "バッテリーが %@ に達しました。"
+        batteryTemperatureBodyFormat: "バッテリーが %@ に達しました。",
+        swap: "スワップ使用量が多い",
+        swapThreshold: "スワップが次を超過",
+        swapTitle: "スワップ使用量が多い",
+        swapBodyFormat: "スワップ使用量が%@に達しました。"
     )
 
     static let zhHans = MonitorAlertFeatureStrings(
@@ -3897,7 +3957,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "电池温度过高",
         batteryTemperatureThreshold: "温度高于",
         batteryTemperatureTitle: "电池过热",
-        batteryTemperatureBodyFormat: "电池已达到 %@。"
+        batteryTemperatureBodyFormat: "电池已达到 %@。",
+        swap: "交换空间使用过高",
+        swapThreshold: "交换空间高于",
+        swapTitle: "交换空间使用过高",
+        swapBodyFormat: "交换空间使用量已达到 %@。"
     )
 
     static let zhTW = MonitorAlertFeatureStrings(
@@ -3932,7 +3996,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "電池溫度過高",
         batteryTemperatureThreshold: "溫度高於",
         batteryTemperatureTitle: "電池過熱",
-        batteryTemperatureBodyFormat: "電池已達到 %@。"
+        batteryTemperatureBodyFormat: "電池已達到 %@。",
+        swap: "交換空間使用過高",
+        swapThreshold: "交換空間高於",
+        swapTitle: "交換空間使用過高",
+        swapBodyFormat: "交換空間使用量已達到 %@。"
     )
 
     static let zhHK = MonitorAlertFeatureStrings(
@@ -3967,7 +4035,11 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "電池溫度過高",
         batteryTemperatureThreshold: "溫度高於",
         batteryTemperatureTitle: "電池過熱",
-        batteryTemperatureBodyFormat: "電池已達到 %@。"
+        batteryTemperatureBodyFormat: "電池已達到 %@。",
+        swap: "交換空間使用過高",
+        swapThreshold: "交換空間高於",
+        swapTitle: "交換空間使用過高",
+        swapBodyFormat: "交換空間使用量已達至 %@。"
     )
 }
 
@@ -4186,7 +4258,11 @@ extension MonitorAlertFeatureStrings {
         batteryTemperature: "Висока температура акумулятора",
         batteryTemperatureThreshold: "Температура вище",
         batteryTemperatureTitle: "Гарячий акумулятор",
-        batteryTemperatureBodyFormat: "Акумулятор нагрівся до %@."
+        batteryTemperatureBodyFormat: "Акумулятор нагрівся до %@.",
+        swap: "Великий обсяг підкачки",
+        swapThreshold: "Підкачка вище",
+        swapTitle: "Великий обсяг підкачки",
+        swapBodyFormat: "Обсяг підкачки досяг %@."
     )
 }
 

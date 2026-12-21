@@ -2782,6 +2782,10 @@ enum SwitcherModelFeatureTests {
                "battery temperature alerts are opt-in")
         suite.expect(registeredDefaults[DefaultsKey.monitorAlertBatteryTemperatureThreshold] as? Int == 40,
                "battery temperature alerts default to forty degrees")
+        suite.expect(registeredDefaults[DefaultsKey.monitorAlertSwap] as? Bool == false
+                && registeredDefaults[DefaultsKey.monitorAlertSwapGB] as? Int == SwapAlertLimit.fallbackGB
+                && SwapAlertLimit.range.contains(SwapAlertLimit.fallbackGB),
+               "swap alerts are opt-in and start from a limit the stepper offers")
         suite.expect(Defaults.sanitizedMenuBarMetricSpacing("standard") == "standard",
                "standard menu bar spacing is a valid stored choice")
         suite.expect(Defaults.sanitizedMenuBarMetricSpacing("banana") == "compact",

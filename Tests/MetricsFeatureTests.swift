@@ -633,6 +633,21 @@ enum MetricsFeatureTests {
         expectEqual(String(format: alertStrings.cpuTemperatureBodyFormat,
                            MetricFormat.temperature(90, unit: .celsius)),
                     "CPU reached 90 °C.", "CPU temperature alert still supports Celsius")
+        expectEqual(String(format: alertStrings.swapBodyFormat, MetricFormat.bytes(5 * 1024 * 1024 * 1024)),
+                    "Swap use reached 5.0 GB.", "swap alert names the swap in use")
+
+        // MARK: Swap alert
+
+        let gigabyte: UInt64 = 1024 * 1024 * 1024
+        suite.expect(SwapAlertLimit.isReached(swapUsed: 4 * gigabyte, limitGB: 4)
+                && SwapAlertLimit.isReached(swapUsed: 6 * gigabyte, limitGB: 4),
+               "swap at or past the limit alerts")
+        suite.expect(!SwapAlertLimit.isReached(swapUsed: 4 * gigabyte - 1, limitGB: 4)
+                && !SwapAlertLimit.isReached(swapUsed: 0, limitGB: 1),
+               "swap under the limit does not alert")
+        suite.expect(!SwapAlertLimit.isReached(swapUsed: nil, limitGB: 1)
+                && !SwapAlertLimit.isReached(swapUsed: 8 * gigabyte, limitGB: 0),
+               "an unread swap or an invalid limit never alerts")
 
         // MARK: Temperature sensor selection
 
