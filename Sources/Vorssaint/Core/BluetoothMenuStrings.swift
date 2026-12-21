@@ -33,6 +33,9 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         }
     }
 }
@@ -171,5 +174,32 @@ extension BluetoothMenuStrings {
         enableCaption: "Натисніть на елемент, щоб побачити всі зіставлені пристрої. Він лише перелічує їх; підключення залишається в меню Bluetooth.",
         disconnected: "Не підключено",
         noDevices: "Немає зіставлених пристроїв Bluetooth"
+    )
+
+    static let nl = BluetoothMenuStrings(
+        pageTitle: "Bluetooth-apparaten in de menubalk",
+        hubDescription: "Maakt de Bluetooth-apparaten die met deze Mac zijn gekoppeld zichtbaar in de menubalk, met batterijniveau en verbindingsstatus.",
+        enable: "Bluetooth-apparaten in de menubalk tonen",
+        enableCaption: "Klik op het item om alle gekoppelde apparaten te zien. Het toont ze alleen; verbinden blijft in het Bluetooth-menu.",
+        disconnected: "Niet verbonden",
+        noDevices: "Geen gekoppelde Bluetooth-apparaten"
+    )
+
+    static let cs = BluetoothMenuStrings(
+        pageTitle: "Zařízení Bluetooth v panelu nabídek",
+        hubDescription: "Zobrazuje v panelu nabídek zařízení Bluetooth spárovaná s tímto Macem, s úrovní baterie a stavem připojení.",
+        enable: "Zobrazit zařízení Bluetooth v panelu nabídek",
+        enableCaption: "Kliknutím na položku zobrazíte všechna spárovaná zařízení. Pouze je vypisuje; připojování zůstává v nabídce Bluetooth.",
+        disconnected: "Nepřipojeno",
+        noDevices: "Žádná spárovaná zařízení Bluetooth"
+    )
+
+    static let ca = BluetoothMenuStrings(
+        pageTitle: "Dispositius Bluetooth a la barra de menús",
+        hubDescription: "Mostra a la barra de menús els dispositius Bluetooth emparellats amb aquest Mac, amb el nivell de bateria i si estan connectats.",
+        enable: "Mostra els dispositius Bluetooth a la barra de menús",
+        enableCaption: "Fes clic a l’element per veure tots els dispositius emparellats. Només els llista; la connexió continua al menú Bluetooth.",
+        disconnected: "No connectat",
+        noDevices: "No hi ha dispositius Bluetooth emparellats"
     )
 }
