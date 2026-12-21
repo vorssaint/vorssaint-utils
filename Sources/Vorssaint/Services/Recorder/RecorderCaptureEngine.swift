@@ -108,7 +108,16 @@ final class RecorderCaptureEngine: NSObject {
             // keeps, so it can be smoothed and pressed. Leaving the system one in
             // the frame would put two pointers in the video.
             configuration.showsCursor = false
-            configuration.shouldBeOpaque = true
+            if region.windowID != nil {
+                // A window's rounded corners are transparent. `shouldBeOpaque`
+                // backs them with white, which shows as white wedges at every
+                // corner. A black background fills only what the window leaves
+                // transparent, the same black the stage and canvas use.
+                configuration.shouldBeOpaque = false
+                configuration.backgroundColor = CGColor.black
+            } else {
+                configuration.shouldBeOpaque = true
+            }
             // Shadows belong to the desktop, not to the thing being recorded, and
             // they would be baked into the frame the background is drawn behind.
             configuration.ignoreShadowsDisplay = true
