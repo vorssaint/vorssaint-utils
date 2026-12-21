@@ -1417,6 +1417,18 @@ enum NotchMusicHardeningTests {
         service.queue.drain()
         suite.expect(requests().last == NotchPlaybackRequest(command: .seek(75), context: context),
                "the production seek and writer preserve the gesture's process and recording revision")
+        service.seekRelative(by: NotchPlayback.seekForwardInterval, context: context)
+        service.queue.drain()
+        if let last = requests().last, case .seek(let position) = last.command {
+            suite.expect(last.context == context && abs(position - NotchPlayback.seekForwardInterval) < 1,
+                   "the forward seek button sends a seek 30 seconds past the current position")
+        } else {
+            suite.expect(false, "the forward seek button sends a seek 30 seconds past the current position")
+        }
+        let beforeStale = requests().count
+        service.seekRelative(by: -NotchPlayback.seekBackInterval, context: nil)
+        service.queue.drain()
+        suite.expect(requests().count == beforeStale, "a seek button without the current recording sends nothing")
         Adapter.command = nil
         Adapter.sendPlaybackCommand(requests().last!)
         suite.expect(Adapter.command == 24 && Adapter.destination === nativePath,

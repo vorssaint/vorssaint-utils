@@ -537,6 +537,13 @@ final class NotchMusicService: ObservableObject {
         send(.seek(position), context: context)
     }
 
+    /// Moves the current song back or forward by `offset` seconds.
+    func seekRelative(by offset: TimeInterval, context: NotchPlaybackContext?) {
+        guard let playback, let context, context == playback.commandContext,
+              let position = playback.seekPosition(by: offset, at: Date(), allowed: canSeek) else { return }
+        send(.seek(position), context: context)
+    }
+
     @discardableResult
     func send(_ command: Command) -> Bool {
         send(command, context: playback?.commandContext)

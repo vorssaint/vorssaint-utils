@@ -592,8 +592,43 @@ enum NotchMusicExtrasTests {
                "the cover lookup only reads the sessions of Firefox-family browsers")
     }
 
+    private static func musicSeekButtonsPreference(_ suite: TestSuite) {
+        let key = DefaultsKey.notchMusicSeekButtons
+        suite.expect(Defaults.registeredDefaults[key] as? Bool == false,
+                     "new and upgraded profiles keep previous and next in the player")
+        for enabled in [false, true] {
+            let backup = SettingsBackupSupport.payload(appVersion: "test") { $0 == key ? enabled : nil }
+            suite.expect(SettingsBackupSupport.sanitizedSettings(from: backup)?[key] as? Bool == enabled,
+                         "both seek button choices survive settings export and import")
+        }
+        let now = Date()
+        let track = RadialNowPlayingSnapshot(title: "Episode", artist: "Show", album: nil, artworkData: nil,
+                                             appBundleIdentifier: "com.apple.podcasts", appPID: 42)
+        let episode = NotchPlayback(track: track, isPlaying: false, elapsed: 25, duration: 60, rate: 1,
+                                    sampledAt: now, canSeek: true)
+        suite.expect(episode.seekPosition(by: -NotchPlayback.seekBackInterval, at: now) == 15
+                     && episode.seekPosition(by: NotchPlayback.seekForwardInterval, at: now) == 55,
+                     "seek buttons move 10 seconds back and 30 seconds forward from the current position")
+        suite.expect(episode.seekPosition(by: -NotchPlayback.seekForwardInterval, at: now) == 0
+                     && episode.seekPosition(by: 2 * NotchPlayback.seekForwardInterval, at: now) == 60,
+                     "seeking near either end stays within the episode")
+        let playing = NotchPlayback(track: track, isPlaying: true, elapsed: 25, duration: 60, rate: 1,
+                                    sampledAt: now, canSeek: true)
+        suite.expect(playing.seekPosition(by: NotchPlayback.seekForwardInterval, at: now.addingTimeInterval(2)) == 57,
+                     "a seek counts from where playing has reached, not from the last reading")
+        let live = NotchPlayback(track: track, isPlaying: true, elapsed: 25, duration: 0, rate: 1,
+                                 sampledAt: now, canSeek: true)
+        let locked = NotchPlayback(track: track, isPlaying: true, elapsed: 25, duration: 60, rate: 1,
+                                   sampledAt: now, canSeek: false)
+        suite.expect(live.seekPosition(by: NotchPlayback.seekForwardInterval, at: now) == nil
+                     && locked.seekPosition(by: NotchPlayback.seekForwardInterval, at: now) == nil
+                     && episode.seekPosition(by: .nan, at: now) == nil,
+                     "players that cannot seek, live streams and invalid offsets send no seek")
+    }
+
     static func run(_ suite: TestSuite) {
         musicVolumePreference(suite)
+        musicSeekButtonsPreference(suite)
         NotchBrowserArtworkLifecycleTests.run(suite)
         NotchMusicArtworkReplyTests.run(suite)
         artistIdentity(suite)
@@ -892,13 +927,13 @@ enum NotchMusicExtrasTests {
         suite.expect(!NotchLyricsSupport.onlineEnabled(in: defaults) && !NotchQueueSupport.isEnabled(in: defaults),
                "hidden music does not retain an optional lyrics or queue subscription")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchLyricsEnabled, DefaultsKey.notchLyricsOnline,
-                                                                 DefaultsKey.notchBrowserCovers,
+                                                                 DefaultsKey.notchBrowserCovers, DefaultsKey.notchMusicSeekButtons,
                                                                  DefaultsKey.notchQueueEnabled, DefaultsKey.notchLiveEqualizer, AppFeature.notchLyrics.availabilityKey,
                                                                  AppFeature.notchQueue.availabilityKey]),
                "music feature choices and online consent are accounted for by settings backup")
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: FeatureStrings.notchMusicExtras(language)).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 45 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 49 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "music extras have complete user-facing strings in \(language.rawValue)")
         }
     }

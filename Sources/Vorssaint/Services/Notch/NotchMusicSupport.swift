@@ -60,6 +60,16 @@ struct NotchPlayback: Equatable {
         return min(duration, max(0, proposed))
     }
 
+    /// How far the island's seek buttons move, as in Podcasts.
+    static let seekBackInterval: TimeInterval = 10
+    static let seekForwardInterval: TimeInterval = 30
+
+    /// Where a seek by `offset` from the current position lands, within the track.
+    func seekPosition(by offset: TimeInterval, at date: Date, allowed: Bool? = nil) -> Double? {
+        guard offset.isFinite else { return nil }
+        return seekPosition(position(at: date) + offset, allowed: allowed)
+    }
+
     static func decode(_ data: Data, now: Date = Date(), previousArtwork: Data? = nil,
                        commandContext: NotchPlaybackContext? = nil,
                        canSendCommandsDirectly: Bool = false) -> NotchPlayback? {
