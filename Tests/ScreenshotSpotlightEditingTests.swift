@@ -52,6 +52,7 @@ enum ScreenshotSpotlightEditingTests {
         var color: ScreenshotSupport.ColorID = .red
         var stroke: ScreenshotSupport.StrokeID = .medium
         var arrowStyle: ScreenshotSupport.ArrowStyleID = .filled
+        var arrowWidth: CGFloat = ScreenshotSupport.defaultArrowWidth
         var blurLevel = ScreenshotSupport.BlurStrength.defaultLevel
         var blurStyle: ScreenshotSupport.BlurStyleID = .pixelate
         var blurTextOnly = false
