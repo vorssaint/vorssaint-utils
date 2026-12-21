@@ -275,6 +275,8 @@ extension Strings {
         dockClickMinimizeCaption: "手前のアプリの Dock アイコンをクリックするとウインドウをしまいます。もう一度クリックすると戻ります。",
         dockClickCycleWindows: "Dock クリックでウインドウを切り替え",
         dockClickCycleWindowsCaption: "手前のアプリの Dock アイコンをクリックするとウインドウを順に切り替えます（⌘` と同様）。",
+        dockHiddenAppsTranslucent: "Dock で非表示のアプリを半透明にする",
+        dockHiddenAppsTranslucentCaption: "非表示にしたアプリのアイコンを半透明で表示します。変更すると Dock が再起動します。",
         dockPreviewActiveNow: "Dock で有効",
         dockPreviewDockUnavailable: "Dock の項目を読み取れませんでした。",
         dockPreviewAutohideBeta: "ベータ版です。一部の不具合が残っている場合があります。",

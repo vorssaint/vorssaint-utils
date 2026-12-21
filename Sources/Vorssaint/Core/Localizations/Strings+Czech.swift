@@ -274,6 +274,8 @@ extension Strings {
         dockClickMinimizeCaption: "Okna aktivní aplikace se minimalizují, když kliknete na její ikonu v Docku. Dalším kliknutím je vrátíte zpět.",
         dockClickCycleWindows: "Kliknutím na ikonu v Docku procházet okna",
         dockClickCycleWindowsCaption: "Kliknutím na ikonu aktivní aplikace v Docku procházíte jejími okny, podobně jako ⌘`.",
+        dockHiddenAppsTranslucent: "Ztlumit skryté aplikace v Docku",
+        dockHiddenAppsTranslucentCaption: "Ikony skrytých aplikací se zobrazí průsvitně. Změna restartuje Dock.",
         dockPreviewActiveNow: "Aktivní v Docku",
         dockPreviewDockUnavailable: "Položky Docku se nepodařilo načíst.",
         dockPreviewAutohideBeta: "Beta. Můžete narazit na chyby.",

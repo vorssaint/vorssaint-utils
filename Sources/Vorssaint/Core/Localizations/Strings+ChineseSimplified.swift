@@ -275,6 +275,8 @@ extension Strings {
         dockClickMinimizeCaption: "点按最前面 App 的程序坞图标可将其窗口最小化。再次点按即可恢复。",
         dockClickCycleWindows: "点按程序坞图标切换窗口",
         dockClickCycleWindowsCaption: "点按最前面 App 的程序坞图标可在其窗口之间轮换，类似 ⌘`。",
+        dockHiddenAppsTranslucent: "在程序坞中将隐藏的 App 显示为半透明",
+        dockHiddenAppsTranslucentCaption: "隐藏的 App 图标以半透明显示。更改后程序坞会重新启动。",
         dockPreviewActiveNow: "已在程序坞中启用",
         dockPreviewDockUnavailable: "无法读取程序坞项目。",
         dockPreviewAutohideBeta: "测试版。你可能会遇到一些错误。",

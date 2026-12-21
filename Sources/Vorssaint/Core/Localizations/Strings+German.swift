@@ -275,6 +275,8 @@ extension Strings {
         dockClickMinimizeCaption: "Die Fenster der aktiven App werden beim Klick auf ihr Dock-Symbol im Dock abgelegt. Ein weiterer Klick holt sie zurück.",
         dockClickCycleWindows: "Klick aufs Dock-Symbol wechselt Fenster",
         dockClickCycleWindowsCaption: "Ein Klick auf das Dock-Symbol der aktiven App wechselt zwischen ihren Fenstern, wie ⌘`.",
+        dockHiddenAppsTranslucent: "Ausgeblendete Apps im Dock abblenden",
+        dockHiddenAppsTranslucentCaption: "Zeigt die Symbole ausgeblendeter Apps durchscheinend. Beim Ändern wird das Dock neu gestartet.",
         dockPreviewActiveNow: "Im Dock aktiv",
         dockPreviewDockUnavailable: "Dock-Elemente konnten nicht gelesen werden.",
         dockPreviewAutohideBeta: "Beta. Es können noch Fehler auftreten.",
