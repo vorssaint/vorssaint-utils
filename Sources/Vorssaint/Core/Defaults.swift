@@ -148,6 +148,8 @@ enum DefaultsKey {
     static let dockClickHide = "dockClickHide"            // click the active app's Dock icon to hide the app
     static let dockClickCycleWindows = "dockClickCycleWindows" // click the active app's Dock icon to cycle through its windows
     static let spacesOrderEnabled = "spacesOrderEnabled" // keeps macOS from rearranging Spaces by recent use (Dock mru-spaces)
+    static let spacesOrderShortcutEnabled = "spacesOrderShortcutEnabled" // a global shortcut turns the fixed order on and off (issue #3605)
+    static let spacesOrderShortcut = "spacesOrderShortcut" // GlobalShortcut storage value
     static let spacesOrderRestore = "spacesOrderRestore" // local recovery; never backed up: "absent" or "on", the mru-spaces state to put back, or "off" when there was nothing to put back
     static let spacesOrderRestartPending = "spacesOrderRestartPending" // local recovery; never backed up: "<Dock pid> <fixed|rearranging> <absent|on|off>…", the Dock process that owes the restart reading a written mru-spaces, what it runs and the values written under it
     static let middleClickEnabled = "middleClickEnabled"  // three-finger PHYSICAL click on the trackpad acts as a middle click
@@ -1391,6 +1393,8 @@ enum Defaults {
         DefaultsKey.dockClickHide: false,
         DefaultsKey.dockClickCycleWindows: false,
         DefaultsKey.spacesOrderEnabled: false,
+        DefaultsKey.spacesOrderShortcutEnabled: false,
+        DefaultsKey.spacesOrderShortcut: GlobalShortcut.spacesOrderDefault.storageValue,
         DefaultsKey.middleClickEnabled: false,
         DefaultsKey.middleClickTapFingers: 0,
         DefaultsKey.previewSize: "normal",

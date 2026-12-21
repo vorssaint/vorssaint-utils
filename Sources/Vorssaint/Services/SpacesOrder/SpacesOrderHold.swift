@@ -310,6 +310,16 @@ final class SpacesOrderHold {
         }
     }
 
+    /// Flips the feature's own switch, as the toggle in Settings does, for the
+    /// shortcut and the Command Bar. Returns whether the order is now held.
+    @discardableResult
+    func toggle() -> Bool {
+        let wanted = !defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
+        defaults.set(wanted, forKey: DefaultsKey.spacesOrderEnabled)
+        syncWithPreferences()
+        return wanted
+    }
+
     /// Lets go when the user has turned rearranging back on while the feature
     /// held it off. It never turns rearranging off itself, so a hold still
     /// waiting for its sync is left to that sync. True when it let go or

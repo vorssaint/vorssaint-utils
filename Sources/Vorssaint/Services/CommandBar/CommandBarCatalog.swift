@@ -564,6 +564,18 @@ enum CommandBarCatalog {
                 run: { _ in MicMuteService.shared.toggle() }))
         }
 
+        if AppFeature.spacesOrder.isAvailable {
+            let held = UserDefaults.standard.bool(forKey: DefaultsKey.spacesOrderEnabled)
+            entries.append(CommandBarEntry(
+                id: "action.spacesOrder",
+                title: s.spacesOrderName,
+                subtitle: area(.spacesOrder, under: s.spacesOrderName),
+                icon: .symbol(AppFeature.spacesOrder.symbolName),
+                shortcut: roleShortcut(.spacesOrder),
+                isActive: held,
+                run: { _ in SpacesOrderShortcut.toggle() }))
+        }
+
         if AppFeature.brightness.isAvailable {
             let enabled = UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
             entries.append(CommandBarEntry(

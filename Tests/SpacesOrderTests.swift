@@ -766,6 +766,25 @@ enum SpacesOrderTests {
                      && waitForMarker(nil)
                      && dock.events == ["write(nil)", "restart"],
                      "uninstalling the feature restores the setting even with its toggle still on")
+
+        // The shortcut flips the same switch Settings does, so turning the
+        // order back on and off goes through the same hold and restore.
+        defaults.removeObject(forKey: DefaultsKey.spacesOrderEnabled)
+        defaults.set(true, forKey: available)
+        (hold, dock) = make(.absent)
+        let heldByToggle = hold.toggle()
+        suite.expect(heldByToggle && defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
+                     && dock.signals.wait(timeout: .now() + 3) == .success
+                     && dock.signals.wait(timeout: .now() + 3) == .success
+                     && dock.events == ["write(false)", "restart"] && waitForMarker(absent),
+                     "toggling from off turns the feature on and holds the order")
+        let releasedByToggle = !hold.toggle()
+        suite.expect(releasedByToggle && !defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
+                     && dock.signals.wait(timeout: .now() + 3) == .success
+                     && dock.signals.wait(timeout: .now() + 3) == .success
+                     && waitForMarker(nil)
+                     && dock.events == ["write(false)", "restart", "write(nil)", "restart"],
+                     "toggling again turns the feature off and puts the user's setting back")
         defaults.removeObject(forKey: DefaultsKey.spacesOrderEnabled)
         defaults.removeObject(forKey: available)
 
@@ -786,6 +805,21 @@ enum SpacesOrderTests {
                              && !$0.enableKeys.contains(DefaultsKey.spacesOrderEnabled)
                      },
                      "no preset installs or turns on a feature that can restart the Dock")
+        let role = GlobalShortcutRole.spacesOrder
+        suite.expect(role.storageKey == DefaultsKey.spacesOrderShortcut
+                     && role.defaultShortcut == .spacesOrderDefault
+                     && role.requiredEnableKeys == [DefaultsKey.spacesOrderShortcutEnabled]
+                     && role.feature == .spacesOrder,
+                     "the shortcut follows its own switch, not the feature's, so it can turn the order back on")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.spacesOrderShortcutEnabled] as? Bool == false
+                     && Defaults.registeredDefaults[DefaultsKey.spacesOrderShortcut] as? String
+                         == GlobalShortcut.spacesOrderDefault.storageValue,
+                     "the shortcut stays off after an update, with a combination ready to turn on")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.spacesOrderShortcutEnabled,
+                                                                       DefaultsKey.spacesOrderShortcut]),
+                     "the shortcut and its switch travel with the settings backup")
+        suite.expect(GlobalShortcutRole.featuresToSilenceWhileRecording.contains(.spacesOrder),
+                     "recording another shortcut silences this one too")
         suite.expect(SettingsBackupSupport.machineStateKeys.isSuperset(of: [marker, restartPending])
                      && SettingsBackupSupport.exportKeys().isDisjoint(with: [marker, restartPending]),
                      "the restore marker and an owed restart belong to this Mac and never travel in a backup")
