@@ -68,6 +68,7 @@ enum MixerInputVolumeContract {
         static let micMuteSavedVolume = "legacyVolume"
         static let micMuteShortcutEnabled = "shortcutEnabled"
         static let micMuteShortcut = "shortcut"
+        static let mixerZeroMutedInputs = "zeroMutedInputs"
     }
     enum Defaults { static func sanitizedPreferredInputDeviceUID(_ s: String?) -> String? { s } }
     enum UserDefaults {
@@ -1861,6 +1862,7 @@ enum MixerInputVolumeContract {
         runReleaseIntentTests(suite)
         runControlRetryTests(suite)
         runCallAppUnmuteTests(suite)
+        runZeroLevelMuteTests(suite)
     }
 
     private static func runReleaseIntentTests(_ suite: TestSuite) {
@@ -6192,6 +6194,175 @@ enum MixerInputVolumeContract {
         suite.expect(HAL.writes == [gain] && HAL.levels[gain] == 0 && HAL.mute[10] == 1
                      && !service.hasOutstandingClaims && service.warning == .manualRestore,
                      "a manual mixer zero during discovery retires the entire input before the timer")
+        mixer.stop()
+    }
+
+    /// Scalar zero is an input's lowest gain, not silence. The mixer's 0% also
+    /// holds the mute switch, and only ever releases one it engaged itself.
+    private static func runZeroLevelMuteTests(_ suite: TestSuite) {
+        let gain = HAL.key(10)
+        let mute = HAL.key(10, 0, kAudioDevicePropertyMute)
+        let left = HAL.key(10, 1, kAudioDevicePropertyMute)
+        let right = HAL.key(10, 2, kAudioDevicePropertyMute)
+        let defaults = UserDefaults.standard
+        func launch() -> AudioInputDeviceManager {
+            let mixer = AudioInputDeviceManager()
+            mixer.start()
+            DispatchQueue.drain()
+            return mixer
+        }
+        func start(level: Float = 0.4, muted: UInt32 = 0) -> AudioInputDeviceManager {
+            HAL.reset()
+            HAL.levels[gain] = level
+            HAL.mute[10] = muted
+            return launch()
+        }
+        func set(_ level: Double, _ mixer: AudioInputDeviceManager) {
+            mixer.setInputVolume(level)
+            DispatchQueue.drain()
+        }
+        func changeOutside(_ level: Float) {
+            HAL.levels[gain] = level
+            HAL.notifyIfRegistered(gain)
+            DispatchQueue.drain()
+        }
+        var isRemembered: Bool { defaults.object(forKey: DefaultsKey.mixerZeroMutedInputs) != nil }
+
+        var mixer = start()
+        set(0.2, mixer)
+        suite.expect(HAL.writes == [gain], "an audible microphone level leaves the mute switch alone")
+        set(0, mixer)
+        suite.expect(HAL.levels[gain] == 0 && HAL.mute[10] == 1 && mixer.inputVolume == 0,
+                     "a microphone at 0% in the mixer is muted, not only at its lowest gain")
+        set(0.5, mixer)
+        suite.expect(HAL.levels[gain] == 0.5 && HAL.mute[10] == 0 && !isRemembered,
+                     "raising the microphone from 0% releases the switch the mixer engaged")
+        set(0, mixer)
+        changeOutside(0.6)
+        suite.expect(HAL.mute[10] == 0 && mixer.inputVolume == Double(Float(0.6)) && !isRemembered,
+                     "a microphone raised from 0% in System Settings does not stay silent")
+        changeOutside(0)
+        suite.expect(HAL.mute[10] == 0, "a zero chosen outside the mixer engages nothing")
+        mixer.stop()
+
+        mixer = start(muted: 1)
+        set(0, mixer)
+        set(0.5, mixer)
+        suite.expect(HAL.mute[10] == 1 && !HAL.writes.contains(mute),
+                     "the mixer never opens a switch that something else engaged")
+        mixer.stop()
+
+        HAL.reset()
+        HAL.levels = [HAL.key(10, 1): 0.4, HAL.key(10, 2): 0.6]
+        HAL.muteElements = [left: 0, right: 1]
+        mixer = launch()
+        set(0, mixer)
+        suite.expect(HAL.muteElements == [left: 1, right: 1], "0% mutes every channel of an input without a main switch")
+        set(0.5, mixer)
+        suite.expect(HAL.muteElements == [left: 0, right: 1], "only the channel muted by the mixer opens again")
+        mixer.stop()
+
+        mixer = start()
+        HAL.writeFails = [gain]
+        set(0, mixer)
+        suite.expect(HAL.mute[10] == 0 && mixer.inputVolume == Double(Float(0.4)),
+                     "a refused 0% leaves the microphone open at the level the slider returns to")
+        HAL.writeFails = []
+        HAL.minimumGain[gain] = 0.005
+        set(0, mixer)
+        suite.expect(HAL.mute[10] == 1, "0% mutes a microphone whose driver settles just above zero")
+        HAL.minimumGain = [:]
+        HAL.writeFails = [gain]
+        HAL.levels[gain] = 0
+        set(0.5, mixer)
+        suite.expect(HAL.mute[10] == 1, "a refused raise keeps a microphone at 0% silent")
+        mixer.stop()
+
+        HAL.reset()
+        HAL.levels[gain] = 0.4
+        mixer = launch()
+        set(0, mixer)
+        suite.expect(mixer.inputVolume == 0 && !isRemembered, "a microphone without a switch keeps plain gain control")
+        mixer.stop()
+
+        mixer = start()
+        HAL.ignoredWrites = [mute]
+        set(0, mixer)
+        HAL.writes = []
+        for _ in 0..<3 { changeOutside(0) }
+        suite.expect(HAL.writes.isEmpty, "a driver that ignores the switch is not asked again by its own notifications")
+        mixer.stop()
+
+        mixer = start()
+        mixer.setInputVolume(0)
+        mixer.stop()
+        DispatchQueue.drain()
+        suite.expect(HAL.mute[10] == 0 && HAL.levels[gain] == 0.4, "stopping cancels a queued 0% along with its mute")
+
+        mixer = start()
+        set(0, mixer)
+        mixer.stop()
+        suite.expect(HAL.mute[10] == 0 && HAL.levels[gain] == 0,
+                     "quitting hands the switch back while nothing is left to release it")
+        mixer = launch()
+        suite.expect(HAL.mute[10] == 1, "the next launch silences a microphone still at 0%")
+        mixer.stop()
+        HAL.levels[gain] = 0.7
+        HAL.mute[10] = 1
+        mixer = launch()
+        suite.expect(HAL.mute[10] == 1 && !isRemembered, "a mute engaged by something else while the app was closed stays")
+        mixer.stop()
+
+        mixer = start()
+        set(0, mixer)
+        HAL.relaunchClient()
+        HAL.levels[gain] = 0.7
+        mixer = launch()
+        suite.expect(HAL.mute[10] == 0 && !isRemembered, "after a crash the next launch releases a raised microphone")
+        mixer.stop()
+
+        mixer = start()
+        HAL.devices = [10, 20]
+        HAL.levels[HAL.key(20)] = 0.8
+        HAL.mute[20] = 0
+        set(0, mixer)
+        mixer.setPreferredInputDeviceUID("device-20")
+        DispatchQueue.drain()
+        suite.expect(HAL.current == 20 && HAL.mute == [10: 1, 20: 0], "0% belongs to one microphone, not to the next one")
+        HAL.levels[gain] = 0.7
+        mixer.setPreferredInputDeviceUID("device-10")
+        DispatchQueue.drain()
+        suite.expect(HAL.mute == [10: 0, 20: 0], "returning to a microphone raised meanwhile releases it")
+        mixer.stop()
+
+        mixer = start()
+        set(0, mixer)
+        mixer.releaseZeroMutes(forgetting: true)
+        suite.expect(HAL.mute[10] == 0 && !isRemembered, "removing the app leaves no microphone muted at 0%")
+        mixer.stop()
+
+        mixer = start()
+        set(0, mixer)
+        let service = MicMuteService.shared
+        service.setMuted(true)
+        DispatchQueue.drain()
+        mixer.releaseZeroMutes()
+        suite.expect(service.isMuted && HAL.mute[10] == 1, "0% does not open its switch under an active Mic Mute")
+        service.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.levels[gain] == 0 && HAL.mute[10] == 1, "Mic Mute gives back a microphone still silent at 0%")
+        service.setMuted(true)
+        DispatchQueue.drain()
+        changeOutside(0.5)
+        suite.expect(MicMuteService.inputControls(10).isSilenced, "a call app raising 0% cannot open an active Mic Mute")
+        service.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.levels[gain] == 0.5, "Mic Mute restores the level the call app chose")
+        // Core Audio reports the restored level; the simulated HAL does not.
+        HAL.notifyIfRegistered(gain)
+        DispatchQueue.drain()
+        suite.expect(HAL.mute[10] == 0 && !isRemembered,
+                     "once Mic Mute restores an audible level, the mixer's switch opens with it")
         mixer.stop()
     }
 

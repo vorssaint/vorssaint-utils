@@ -188,6 +188,7 @@ enum DefaultsKey {
     static let audioPriorityInputUIDs = "audioPriorityInputUIDs"     // [String] ordered device UIDs
     static let audioPriorityDeviceNames = "audioPriorityDeviceNames" // [uid: name] last-known names
     static let preferredInputDevice = "preferredInputDevice" // audio input device UID
+    static let mixerZeroMutedInputs = "mixerZeroMutedInputs" // [input uid: mute switch elements] the mixer engaged at 0%
     static let finderCutPasteEnabled = "finderCutPasteEnabled"
     static let finderCutPasteShowHUD = "finderCutPasteShowHUD"
     static let finderRenameEnabled = "finderRenameEnabled"
