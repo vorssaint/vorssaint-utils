@@ -29,6 +29,7 @@ struct MetricsTests {
             }),
             ("clipboard", {
                 ClipboardFeatureTests.run(suite)
+                ClipboardKeyboardIntegrationTests.run(suite)
                 PastePlainTests.run(suite)
                 ThumbnailCacheTests.run(suite)
             }),
