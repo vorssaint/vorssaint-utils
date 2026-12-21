@@ -61,6 +61,7 @@ final class QuickLauncherService: ObservableObject {
     /// launcher, replacing the grid. Everything happens in this panel; the
     /// menu bar popover is never involved.
     @Published private(set) var activeUtility: QuickLauncherItem?
+    private(set) var scanHost = UUID()
     @Published private(set) var selectedIndex: Int?
     /// Where the keyboard moved the selection, which the island's rail
     /// scrolls to. Hover clears it: centering a hovered tile slid the next
@@ -178,7 +179,7 @@ final class QuickLauncherService: ObservableObject {
     }
 
     func refreshAvailability() {
-        if let activeUtility, !activeUtility.feature.isAvailable { self.activeUtility = nil }
+        if let activeUtility, !activeUtility.feature.isAvailable { closeUtility() }
         if let editingOptionsItem, !editingOptionsItem.feature.isAvailable { self.editingOptionsItem = nil }
         clampSelection()
     }
@@ -188,11 +189,12 @@ final class QuickLauncherService: ObservableObject {
         removeMonitors()
         isEditing = false
         editingOptionsItem = nil
-        activeUtility = nil
+        closeUtility()
         panel?.orderOut(nil)
     }
 
     func closeUtility() {
+        PanelInteractionState.cancelScanOnClose(of: activeUtility?.feature, from: scanHost)
         activeUtility = nil
     }
 
@@ -319,6 +321,7 @@ final class QuickLauncherService: ObservableObject {
                 CleaningModeManager.shared.activate()
             }
         case .windowLayout, .homebrew, .media, .urlCleaner, .uninstaller, .cleaner, .toggles:
+            scanHost = UUID()
             activeUtility = item
         }
     }
@@ -390,7 +393,7 @@ final class QuickLauncherService: ObservableObject {
             // next one.
             if (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true { return event }
             if activeUtility != nil {
-                activeUtility = nil
+                closeUtility()
             } else if editingOptionsItem != nil {
                 // An open options card closes first; a second Esc then
                 // leaves edit mode, and a third hides the panel.
