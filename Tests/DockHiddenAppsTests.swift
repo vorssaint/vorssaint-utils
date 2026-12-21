@@ -10,6 +10,7 @@ enum DockHiddenAppsTests {
         var stored: Any?
         var forced = false
         var writable = true
+        var restartable = true
         var events: [String] = []
 
         var system: DockHiddenAppsSystem {
@@ -24,7 +25,7 @@ enum DockHiddenAppsTests {
                 },
                 restartDock: {
                     self.events.append("restart")
-                    return true
+                    return self.restartable
                 })
         }
     }
@@ -78,6 +79,19 @@ enum DockHiddenAppsTests {
         suite.expect(failing.events == ["write true"], "a failed write leaves the Dock running")
         suite.expect(!unwritten.translucent && !unwritten.isApplying,
                      "a failed write puts the toggle back on the stored value")
+
+        let unrestarted = FakeDock()
+        unrestarted.restartable = false
+        let stuck = make(unrestarted)
+        stuck.setTranslucent(true)
+        suite.expect(unrestarted.events == ["write true", "restart", "write false"],
+                     "a failed Dock restart writes the old value back: \(unrestarted.events)")
+        suite.expect(!stuck.translucent && !stuck.isApplying,
+                     "a failed Dock restart settles the toggle on what the running Dock shows")
+        unrestarted.restartable = true
+        stuck.setTranslucent(true)
+        suite.expect(stuck.translucent && unrestarted.events.suffix(2) == ["write true", "restart"],
+                     "after a failed restart the same request is tried again: \(unrestarted.events)")
 
         let managed = FakeDock()
         managed.forced = true

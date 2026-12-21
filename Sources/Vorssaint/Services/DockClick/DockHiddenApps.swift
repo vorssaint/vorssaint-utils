@@ -95,14 +95,17 @@ final class DockHiddenApps: ObservableObject {
 
     /// Writes the preference and restarts the Dock off the main thread (the
     /// restart waits for killall). The Dock is left alone when the value
-    /// already matches or the write fails.
+    /// already matches or the write fails. When the restart fails the running
+    /// Dock keeps its old look, so the old value is written back and the
+    /// toggle settles where the Dock really is, ready to be tried again.
     func setTranslucent(_ value: Bool) {
         guard !isApplying, !isForced, value != translucent else { return }
+        let previous = system.read()
         isApplying = true
         translucent = value
         background {
-            if self.system.write(value) {
-                _ = self.system.restartDock()
+            if self.system.write(value), !self.system.restartDock() {
+                _ = self.system.write(DockHiddenAppsSupport.isTranslucent(raw: previous))
             }
             self.main {
                 self.isApplying = false
