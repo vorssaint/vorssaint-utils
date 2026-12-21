@@ -430,10 +430,10 @@ struct ScreenshotEditorView: View {
                     commitEditingTextIfNeeded()
                     model.beginDrag(at: imagePoint(from: value.startLocation, zoom: zoom))
                     if value.location != value.startLocation {
-                        model.continueDrag(to: point)
+                        model.continueDrag(to: point, constrained: NSEvent.modifierFlags.contains(.shift))
                     }
                 } else {
-                    model.continueDrag(to: point)
+                    model.continueDrag(to: point, constrained: NSEvent.modifierFlags.contains(.shift))
                 }
                 drag.update(to: value.location)
             }
@@ -577,6 +577,23 @@ struct ScreenshotEditorView: View {
                                     width: 8 * scale, height: 8 * scale)
                 cg.fillEllipse(in: handle)
                 cg.strokeEllipse(in: handle)
+            }
+            return
+        }
+        if let geometry = ScreenshotSupport.magnifierGeometry(selected) {
+            // Dashed rings around both ellipses, and grips on the source's
+            // right, bottom and lower-right edges that set its width, its
+            // height, or both at once; the lens follows at its zoom.
+            let pad = 3 * scale
+            cg.strokeEllipse(in: geometry.sourceRect.insetBy(dx: -pad, dy: -pad))
+            cg.strokeEllipse(in: geometry.lensRect.insetBy(dx: -pad, dy: -pad))
+            cg.setLineDash(phase: 0, lengths: [])
+            cg.setFillColor(CGColor(gray: 1, alpha: 1))
+            for handle in [geometry.widthHandle, geometry.heightHandle, geometry.sizeHandle] {
+                let dot = CGRect(x: handle.x - 4 * scale, y: handle.y - 4 * scale,
+                                 width: 8 * scale, height: 8 * scale)
+                cg.fillEllipse(in: dot)
+                cg.strokeEllipse(in: dot)
             }
             return
         }
@@ -990,7 +1007,7 @@ struct ScreenshotEditorView: View {
 
     private var showsColorControls: Bool {
         switch model.tool {
-        case .arrow, .line, .rect, .ellipse, .freehand, .highlight, .text, .counter, .redact:
+        case .arrow, .line, .rect, .ellipse, .freehand, .highlight, .text, .counter, .redact, .magnifier:
             return true
         case .select:
             guard let selectedID = model.selectedID,
@@ -1014,6 +1031,15 @@ struct ScreenshotEditorView: View {
               let selected = model.annotations.first(where: { $0.id == selectedID })
         else { return false }
         return selected.tool == .spotlight
+    }
+
+    private var showsMagnifierControls: Bool {
+        if model.tool == .magnifier { return true }
+        guard model.tool == .select,
+              let selectedID = model.selectedID,
+              let selected = model.annotations.first(where: { $0.id == selectedID })
+        else { return false }
+        return selected.tool == .magnifier
     }
 
     private var showsBlurControls: Bool {
@@ -1179,6 +1205,10 @@ struct ScreenshotEditorView: View {
             }
             if showsSpotlightControls {
                 spotlightDimControl
+                Divider().frame(height: 16)
+            }
+            if showsMagnifierControls {
+                magnificationControl
                 Divider().frame(height: 16)
             }
             if showsColorControls {
@@ -1505,6 +1535,43 @@ struct ScreenshotEditorView: View {
             @unknown default: break
             }
         }
+    }
+
+    /// How much the magnifier's lens enlarges, on half steps. The lens
+    /// grows around its center as the zoom goes up.
+    private var magnificationControl: some View {
+        let range = ScreenshotSupport.magnificationRange
+        let label = Double(model.magnification)
+            .formatted(.number.precision(.fractionLength(0...1))) + "×"
+        return HStack(spacing: 5) {
+            Image(systemName: "plus.magnifyingglass")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+            Slider(value: magnificationValue, in: range)
+                .controlSize(.mini)
+                .frame(width: 84)
+            Text(label)
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 26, alignment: .leading)
+        }
+        .frame(height: 24)
+        .screenshotSafeHelp(strings.magnifierZoomLabel)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(strings.magnifierZoomLabel)
+        .accessibilityValue(label)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: magnificationValue.wrappedValue = model.magnification + 0.5
+            case .decrement: magnificationValue.wrappedValue = model.magnification - 0.5
+            @unknown default: break
+            }
+        }
+    }
+
+    private var magnificationValue: Binding<CGFloat> {
+        Binding(get: { model.magnification },
+                set: { model.magnification = ScreenshotSupport.sanitizedMagnification($0) })
     }
 
     private var spotlightDimValue: Binding<CGFloat> {
@@ -1844,6 +1911,7 @@ extension ScreenshotSupport.Tool {
         case .redact: return "rectangle.fill"
         case .crop: return "crop"
         case .spotlight: return "viewfinder"
+        case .magnifier: return "plus.magnifyingglass"
         case .image: return "photo"
         case .expandCanvas: return "arrow.up.left.and.arrow.down.right"
         }
@@ -1865,6 +1933,7 @@ extension ScreenshotSupport.Tool {
         case .redact: return strings.toolRedact
         case .crop: return strings.toolCrop
         case .spotlight: return strings.toolSpotlight
+        case .magnifier: return strings.toolMagnifier
         case .image: return strings.pastedImage
         case .expandCanvas: return strings.toolExpandCanvas
         }
