@@ -35,12 +35,17 @@ final class QuitProtectionHUD {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = true
-            panel.level = .statusBar
+            // Same Space policy as the brightness and volume HUD: the
+            // confirmation is for whichever app is frontmost, so it has to
+            // show on every Space, including other apps' full-screen Spaces,
+            // not only on the Space the panel was first ordered in.
+            panel.level = .screenSaver
             panel.isReleasedWhenClosed = false
             panel.hidesOnDeactivate = false
             panel.becomesKeyOnlyIfNeeded = true
+            panel.animationBehavior = .none
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary,
-                                        .stationary, .ignoresCycle]
+                                        .canJoinAllApplications, .transient, .ignoresCycle]
             self.panel = panel
         }
 
