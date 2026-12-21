@@ -254,6 +254,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "Alle actieve apps blijven bereikbaar zolang ‘%@’ aanstaat. Schakel dit uit om te kiezen.",
         switcherNoOpenWindow: "Geen open venster",
         switcherOtherDesktop: "Ander bureaublad",
+        switcherSpaceOrdinalFormat: "Bureaublad %d",
+        switcherDisplayOrdinalFormat: "Beeldscherm %d",
         dockPreviewName: "Dock-voorvertoning",
         dockPreviewEnable: "Bekijk venstervoorvertoningen vanuit het Dock",
         dockPreviewEnableCaption: "Wijs een geopende app in het Dock aan om de vensters te zien en klik op het gewenste venster.",
