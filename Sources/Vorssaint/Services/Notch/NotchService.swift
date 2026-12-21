@@ -2895,6 +2895,10 @@ final class NotchService: ObservableObject {
             // so an activity bringing it into view has none to take over from.
             mascotRestedInView = mascotRestsInView && !expanded && !hiddenUntilHover
         }
+        if windowHost?.hiddenForMenuBar == true {
+            removeScreenEdgeClickMonitors()
+            return
+        }
         if hiddenUntilHover || (captureControls != nil && captureSelectionInProgress) {
             finishMusicDeparture()
             presentedMusic = nil
@@ -3519,6 +3523,8 @@ final class NotchService: ObservableObject {
             let (strip, size) = mirrorSurface(on: base, activity: activity)
             let mirror = mirrors[id] ?? makeMirror(geometry: base, size: size)
             mirrors[id] = mirror
+            mirror.host.syncMenuBarHiding(base)
+            guard !mirror.host.hiddenForMenuBar else { mirror.markHidden(); continue }
             mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
             defer {
                 if activity == nil {
@@ -3591,7 +3597,12 @@ final class NotchService: ObservableObject {
                                    geometry: geometry, size: size,
                                    background: { AnyView(NotchWindowBackground(presentation: $0)) })
         host.panel.title = FeatureStrings.notch(L10n.shared.language).title
-        return NotchMirror(host: host, model: model)
+        let mirror = NotchMirror(host: host, model: model)
+        host.menuBarDidRestore = { [weak self, weak model] in
+            model?.shown = false
+            self?.syncMirrors()
+        }
+        return mirror
     }
 
     private func closeMirrors() {
@@ -4285,10 +4296,18 @@ final class NotchService: ObservableObject {
             windowHost = NotchWindowHost(content: AnyView(NotchView(service: self)), geometry: geometry, size: surfaceSize,
                                         background: { AnyView(NotchWindowBackground(presentation: $0)) },
                                         quickAccess: { AnyView(NotchQuickAccessView(service: self, motion: $0, backdrop: $1)) })
+            windowHost?.menuBarDidRestore = { [weak self] in
+                self?.refreshPresentation(animated: true, transitionContent: .reveal)
+                DispatchQueue.main.async {
+                    guard let self, !self.inside, self.windowHost?.containsHover(NSEvent.mouseLocation) == true else { return }
+                    self.hover(true)
+                }
+            }
             windowHost?.missionControlDidRestore = { [weak self] in self?.missionControlDidRestore() }
             windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
             panel?.title = FeatureStrings.notch(L10n.shared.language).title
         }
+        windowHost?.syncMenuBarHiding(geometry)
         if modules.contains(.files), AppFeature.shelf.isAvailable {
             windowHost?.setFileDropActions(NotchFileDropActions(
                 canAccept: { [weak self] pasteboard in
