@@ -41,6 +41,9 @@ enum PointerOnDisplayContract {
         static var presses = 0
         static func topology() -> Topology? { current }
         static func spaces(of windowID: CGWindowID) -> [UInt64] { windowSpaces }
+        static func isParkedOnHiddenSpace(_ windowID: CGWindowID, visibleSpaces: Set<UInt64>) -> Bool {
+            SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: windowSpaces, visibleSpaces: visibleSpaces)
+        }
         static func spaceShortcut(_ direction: SpaceDirection) -> SpaceShortcut? { SpaceShortcut() }
         static func pressSpaceShortcut(_ shortcut: SpaceShortcut) {
             presses += 1
@@ -104,6 +107,7 @@ enum PointerOnDisplayContract {
         var warpedCursorLocation: CGPoint?
         var warps: [CGPoint] = []
         var appIsAlreadyHere = false
+        var isFullscreenVideo = false
         var focusCalls = 0
         var waits = 0
         var capturesTravel = false
@@ -130,6 +134,30 @@ enum PointerOnDisplayContract {
         }
         func CGDisplayBounds(_ display: CGDirectDisplayID) -> CGRect { Screen.bounds(of: display) }
         func CGWarpMouseCursorPosition(_ point: CGPoint) { warps.append(point) }
+    }
+
+    /// `SpaceHop` watching a slide, with polls that only run when told to.
+    final class Slide {
+        typealias SpaceWindowBridge = Bridge
+        enum DispatchQueue {
+            enum main {
+                static func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) {
+                    polls.append(work)
+                }
+            }
+        }
+        static var polls: [() -> Void] = []
+        static var lastTravel: (visibleBefore: Set<UInt64>, deadline: DispatchTime)?
+        static let arrivalPollInterval: TimeInterval = 0.05
+        static let arrivalTimeout: TimeInterval = 60
+        let windowID: CGWindowID = 1
+        var cancelled = false
+        func schedule(after delay: TimeInterval, _ work: @escaping () -> Void) { Self.polls.append(work) }
+        static func poll() {
+            let due = polls
+            polls = []
+            due.forEach { $0() }
+        }
     }
 
     /// One display's capture overlay deciding whether its guide shows.
@@ -228,6 +256,21 @@ enum PointerOnDisplayContract {
         suite.expect(visibleHop.app.unhides == 0 && hiddenHop.app.unhides == 1,
                      "a Space hop unhides its app only when the app is hidden")
 
+        // Safari accepts the raise for a full-screen video without travelling,
+        // so the move is asked for at once and no other window is fronted.
+        Bridge.windowSpaces = [11]
+        Event.mouseLocation = NSPoint(x: 700, y: 500)
+        for here in [false, true] {
+            HopCalls.values = []
+            Hop.Activator.raises = true
+            let videoHop = Hop()
+            videoHop.isFullscreenVideo = true
+            videoHop.appIsAlreadyHere = here
+            videoHop.start()
+            suite.expect(HopCalls.values == ["visible", "raise:1:1", "yield", "activate"] + (here ? ["press", "wait"] : ["wait"]),
+                         "a hop to a full-screen video, browser window visible=\(here), found \(HopCalls.values)")
+        }
+
         // The extracted production start must try the exact window before
         // deciding whether to replay a shortcut. Fronting a hidden window
         // through the window server can cancel the native travel.
@@ -309,6 +352,33 @@ enum PointerOnDisplayContract {
                      "a hop cancelled before its first step does not press or move the pointer")
         Hop.Activator.raises = false
         HopCalls.values = []
+
+        // Switching away mid slide cancels the hop, not the slide. When it
+        // lands, only a window it hid is gone back to, and only once.
+        func show(_ space: UInt64) {
+            Bridge.current = .init(displays: [.init(displayID: 1, spaces: [10, 11], fullscreenSpaces: [11],
+                                                    currentSpace: space)])
+        }
+        for (windowSpace, expected) in [(UInt64(10), 1), (11, 0)] {
+            show(10)
+            let slide = Slide()
+            var travelled = false
+            slide.waitForTravel(from: [10]) { _ in travelled = true }
+            slide.cancelled = true
+            Bridge.windowSpaces = [windowSpace]
+            var returns = 0
+            Slide.afterLeftoverTravel(hiding: 2) { returns += 1 }
+            Slide.poll()
+            let midSlide = returns
+            show(11)
+            Slide.poll()
+            Slide.poll()
+            suite.expect(midSlide == 0 && returns == expected && !travelled && Slide.polls.isEmpty,
+                         "a leftover slide to Space 11 goes back to a window on Space \(windowSpace) \(expected) times, found \(midSlide) then \(returns)")
+        }
+        Slide.lastTravel = ([10], .now())
+        Slide.afterLeftoverTravel(hiding: 2) {}
+        suite.expect(Slide.polls.isEmpty, "an activation long after a slide does not watch for one")
 
         // With 64-point icons the Dock's strip is 160 points deep, measured
         // from the edge of the display the pointer is on.
