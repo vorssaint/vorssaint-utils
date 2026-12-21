@@ -32,6 +32,11 @@ struct GeneralToolSettings: View {
                                 appDelegate()?.reshowStatusItem()
                             }
                         }
+                        if AppFeature.notchCalendar.isAvailable {
+                            Divider()
+                            MenuBarCalendarSettings()
+                                .settingsSectionAnchor(.menuBarCalendar, cornerRadius: 10)
+                        }
                     }
                     .settingsSectionAnchor(.panelConfiguration, cornerRadius: 16)
                 case .mixer:
