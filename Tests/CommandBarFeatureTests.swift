@@ -687,9 +687,21 @@ enum CommandBarFeatureTests {
                         "CommandBarPreferences.isActionRow($0.id, disabled: disabledCache)"),
                    "\(function) answers the actions list with the sources the person switched off, the same ones the empty bar and search drop")
         }
-        suite.expect(CommandBarSource.actions.isAlwaysOn
-                && CommandBarSource.allCases.filter(\.isAlwaysOn).count == 1,
-               "only the app's own actions cannot be switched off")
+        suite.expect(CommandBarPreferences.disabledSources(from: "actions") == [.actions],
+               "the app's own actions can be switched off like any other source")
+        suite.expect(!CommandBarPreferences.isOffered(.actions, stableKey: "action.screenshot",
+                                                      disabled: [.actions], pinned: [], named: [:])
+                && CommandBarPreferences.isOffered(.actions, stableKey: "action.screenshot",
+                                                   disabled: [.actions], pinned: ["action.screenshot"], named: [:])
+                && CommandBarPreferences.isOffered(.actions, stableKey: "action.screenshot",
+                                                   disabled: [.actions], pinned: [],
+                                                   named: ["action.screenshot": "shot"])
+                && CommandBarPreferences.isOffered(.actions, stableKey: "action.screenshot",
+                                                   disabled: [], pinned: [], named: [:]),
+               "with actions switched off, only the actions the person pinned or named stay")
+        suite.expect(!CommandBarPreferences.isOffered(.emoji, stableKey: "emoji.x", disabled: [.emoji],
+                                                      pinned: ["emoji.x"], named: ["emoji.x": "x"]),
+               "pinning or naming keeps only actions, not rows of other switched off sources")
         suite.expect(CommandBarClipboardAccess.canUseHistory(captureEnabled: true,
                                                        hasSavedItems: false),
                "clipboard capture makes the command bar history available")
@@ -1288,10 +1300,10 @@ enum CommandBarFeatureTests {
                "every row knows which source it came from")
         suite.expect(CommandBarPreferences.isEnabled(.folders, disabledRaw: "folders,emoji") == false
                 && CommandBarPreferences.isEnabled(.apps, disabledRaw: "folders,emoji") == true
-                && CommandBarPreferences.isEnabled(.actions, disabledRaw: "actions") == true,
-               "a switched off source stays off, and actions never can be")
+                && CommandBarPreferences.isEnabled(.actions, disabledRaw: "actions") == false,
+               "a switched off source stays off, actions included")
         suite.expect(CommandBarPreferences.storageValue(for: [.emoji, .folders, .actions])
-                == "emoji,folders",
+                == "actions,emoji,folders",
                "the disabled list writes the same way every time")
         suite.expect(CommandBarPreferences.disabledSources(from: "folders, nonsense ,emoji")
                 == Set([.folders, .emoji]),
