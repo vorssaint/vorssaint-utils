@@ -26,8 +26,10 @@ enum MiddleClickSupport {
     /// on the pad before the force builds up).
     static let minimumSettle: TimeInterval = 0.04
 
-    /// Window after a transformed click in which another qualifying click is
-    /// treated as a synthesizer bounce and dropped.
+    /// Window after a transformed click in which another qualifying click on
+    /// the same touch is treated as a synthesizer bounce and dropped. Fingers
+    /// that lifted or landed since then start a new touch, so a deliberate
+    /// rapid press is never dropped (issue #3987).
     static let repeatGuard: TimeInterval = 0.30
 
     /// Decides what an incoming press becomes. Only real presses count
@@ -45,8 +47,11 @@ enum MiddleClickSupport {
         guard fingerCount == pressFingers, frameAge >= 0, frameAge <= fingerFreshness else {
             return .passThrough
         }
+        // The bounce belongs to the touch that made the transformed click:
+        // the finger count has not changed since before that click ended.
         if let sinceLastTransformEnd, sinceLastTransformEnd >= 0,
-           sinceLastTransformEnd < repeatGuard {
+           sinceLastTransformEnd < repeatGuard,
+           settledFor >= sinceLastTransformEnd {
             return .swallow
         }
         guard settledFor >= minimumSettle else { return .passThrough }

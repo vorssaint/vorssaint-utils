@@ -5287,6 +5287,14 @@ enum SwitcherModelFeatureTests {
                                                  sinceLastTransformEnd: 0.5,
                                                  systemDragGestureEnabled: false) == .transform,
                "middle click accepts a deliberate second press after the guard window")
+        suite.expect(MiddleClickSupport.actionForClick(fingerCount: 3, frameAge: 0.05, settledFor: 0.08,
+                                                 sinceLastTransformEnd: 0.15,
+                                                 systemDragGestureEnabled: false) == .transform,
+               "middle click accepts a rapid press after the fingers lifted and landed again")
+        suite.expect(MiddleClickSupport.actionForClick(fingerCount: 3, frameAge: 0.05, settledFor: 0.02,
+                                                 sinceLastTransformEnd: 0.15,
+                                                 systemDragGestureEnabled: false) == .passThrough,
+               "middle click still rejects a click arriving with the new touchdown inside the guard window")
         suite.expect(MiddleClickSupport.actionForClick(fingerCount: 1, frameAge: 0.05, settledFor: 0,
                                                  sinceLastTransformEnd: 0.1,
                                                  systemDragGestureEnabled: false) == .passThrough,
