@@ -141,7 +141,7 @@ struct MenuBarCalendarSettings: View {
                     Text(preview)
                         .font(.system(
                             size: MenuBarRenderer.statusFontSize(stacked: preview.contains("\n")),
-                            weight: preview.contains("\n") ? .semibold : .medium)
+                            weight: preview.contains("\n") ? .bold : .medium)
                             .monospacedDigit())
                         .multilineTextAlignment(previewAlignment)
                 }

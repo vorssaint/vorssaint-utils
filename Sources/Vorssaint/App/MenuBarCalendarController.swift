@@ -88,7 +88,7 @@ final class MenuBarCalendarController: NSObject {
             layout: layout)
         let renderedTitle = title.isEmpty ? text.title : title
         let stacked = renderedTitle.contains("\n")
-        let font = MenuBarRenderer.statusFont(stacked: stacked)
+        let font = Self.font(stacked: stacked)
         let alignment = MenuBarCalendarSupport.alignment
         let showsIcon = MenuBarCalendarSupport.showsIcon
         let iconStyle = MenuBarCalendarSupport.iconStyle
@@ -159,6 +159,13 @@ final class MenuBarCalendarController: NSObject {
     }
 
     @objc private func clockTick() { refreshTitle() }
+
+    /// Bold on two lines, where the small size thins the strokes; one line
+    /// keeps the weight of the other menu bar items.
+    private static func font(stacked: Bool) -> NSFont {
+        NSFont.monospacedDigitSystemFont(ofSize: MenuBarRenderer.statusFontSize(stacked: stacked),
+                                         weight: stacked ? .bold : .medium)
+    }
 
     @objc private func clicked() {
         guard let button = statusItem?.button else { return }
