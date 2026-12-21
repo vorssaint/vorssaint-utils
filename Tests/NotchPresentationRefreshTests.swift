@@ -149,6 +149,8 @@ enum NotchPresentationRefreshContract {
         var missionControlDidRestore: (() -> Void)?
         var missionControlAlpha: CGFloat = 1
         var missionControlMouseEvents = false
+        var requestedClickThrough = false
+        var hiddenForMenuBar = false
         var desktopReadings = 0
         var mouseEventsBeforeHide: Bool?
         var hidesWhenSettled = false
@@ -888,6 +890,15 @@ enum NotchPresentationRefreshContract {
     }
 
     static func run(_ suite: TestSuite) {
+        let yielding = Service()
+        yielding.windowHost?.hiddenForMenuBar = true
+        yielding.refreshPresentation()
+        suite.expect(yielding.windowHost?.transitions.isEmpty == true,
+                     "a refresh cannot reopen the island over the menu bar")
+        yielding.windowHost?.hiddenForMenuBar = false
+        yielding.refreshPresentation(animated: true, transitionContent: .reveal)
+        suite.expect(yielding.windowHost?.transitions.last == .reveal,
+                     "leaving the menu bar reveals the current island")
         restingCameraChecks(suite)
         statusItemYieldChecks(suite)
         compactMusicDepartureChecks(suite)
