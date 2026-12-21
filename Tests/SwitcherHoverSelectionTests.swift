@@ -163,6 +163,7 @@ enum SwitcherHoverSelectionTests {
         static var activated: [String] = []
         static var onActivation: ((SwitcherItem) -> Void)?
         static var lastHandoffSourcePID: pid_t?
+        static var lastSourcePID: pid_t?
         static var lastSourceWindowID: CGWindowID?
         static var closed: [(item: SwitcherItem, completion: (Bool) -> Void)] = []
         static func focusedWindowID(for pid: pid_t) -> CGWindowID? {
@@ -174,6 +175,7 @@ enum SwitcherHoverSelectionTests {
                              windowServerSnapshot: Any? = nil) {
             activated.append(item.id)
             lastHandoffSourcePID = handoffSourcePID
+            lastSourcePID = sourcePID
             lastSourceWindowID = sourceWindowID
             onActivation?(item)
         }
@@ -454,6 +456,28 @@ enum SwitcherHoverSelectionTests {
         release(disappeared)
         suite.expect(Activator.activated == [heldIDs[2]] && Enumerator.reads == 0,
                      "modifier release skips a vanished selection using remembered state")
+
+        // H hides an app for good: no later commit in the session may show it again (#3699).
+        let hiddenFallback = fresh()
+        let hiddenIDs = hiddenFallback.windows.map(\.id)
+        hiddenFallback.hiddenByLetterPIDs = [hiddenFallback.windows[2].pid]
+        hiddenFallback.windowInventory.removedIDs.insert(hiddenIDs[1])
+        release(hiddenFallback)
+        suite.expect(Activator.activated == [hiddenIDs[3]],
+                     "a vanished selection falls back past an app hidden with H")
+        let hiddenSource = fresh()
+        hiddenSource.sessionSourceContext = SwitcherSourceContext(hiddenSource.windows[0])
+        hiddenSource.hiddenByLetterPIDs = [hiddenSource.windows[0].pid]
+        let hiddenSourceTarget = hiddenSource.windows[1].id
+        release(hiddenSource)
+        suite.expect(Activator.activated == [hiddenSourceTarget] && Activator.lastSourcePID == nil,
+                     "a source hidden with H is not restored when the new window is minimized")
+        let visibleSource = fresh()
+        visibleSource.sessionSourceContext = SwitcherSourceContext(visibleSource.windows[0])
+        let visibleSourcePID = visibleSource.windows[0].pid
+        release(visibleSource)
+        suite.expect(Activator.lastSourcePID == visibleSourcePID,
+                     "a source that was not hidden is still passed on for restoration")
 
         for ignore in [false, true] {
             defaults.set(ignore, forKey: key)

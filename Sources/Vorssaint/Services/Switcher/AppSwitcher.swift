@@ -2198,9 +2198,13 @@ final class AppSwitcher: ObservableObject {
         }
         // The current app supplied its own session list; the shared inventory can still be behind.
         let unavailableIDs = frontAppSession ? [] : Set(windows.filter { !windowInventory.contains($0) }.map(\.id))
+        // The selection is not hidden (checked above), so this only keeps the
+        // fallback for a vanished selection off an app hidden with H.
+        let hiddenIDs = Set(windows.filter { hiddenByLetterPIDs.contains($0.pid) }.map(\.id))
         let selection = SwitcherSupport.commitTargetID(itemIDs: windows.map(\.id),
                                                        selectedIndex: selectedIndex,
-                                                       closingItemIDs: closingItemIDs.union(unavailableIDs))
+                                                       closingItemIDs: closingItemIDs.union(unavailableIDs)
+                                                           .union(hiddenIDs))
             .flatMap { id in windows.first { $0.id == id } }
         var source = sessionSourceContext
         var previousWindowID = sessionStartWindowID
@@ -2233,6 +2237,8 @@ final class AppSwitcher: ObservableObject {
                 awaitsSourceDiscovery = grouped.awaitsDiscovery
             }
         }
+        // Returning to a source hidden with H would unhide it.
+        if let pid = source?.pid, hiddenByLetterPIDs.contains(pid) { source = nil }
         // The app that held the keyboard can be the source even without a listed window.
         let handoffSourcePID = sessionOrigin?.pid
         let quickCommit = routeLock.withLock { routeQuickWindowCommit }
