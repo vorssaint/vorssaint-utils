@@ -403,6 +403,8 @@ enum FeatureCatalogTests {
             .ja: ("メディアキー", "ワイヤレスヘッドフォン"),
             .ko: ("미디어 키", "무선 헤드폰"),
             .uk: ("медіаклавішам", "Бездротові навушники"),
+            .ar: ("مفاتيح الوسائط", "سماعات الرأس اللاسلكية"),
+            .fa: ("کلیدهای رسانه", "هدفون‌های بی‌سیم"),
             .zhHans: ("媒体键", "无线耳机"),
             .zhTW: ("媒體鍵", "無線耳機"),
             .zhHK: ("媒體鍵", "無線耳機"),
@@ -2161,6 +2163,8 @@ enum FeatureCatalogTests {
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
                 case .ca: return .ca
+                case .ar: return .ar
+                case .fa: return .fa
                 }
             }()
             suite.expect(!strings.obPurposeTitle.isEmpty && !strings.obPurposeBody.isEmpty

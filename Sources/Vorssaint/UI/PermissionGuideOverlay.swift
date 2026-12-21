@@ -62,7 +62,7 @@ final class PermissionGuideOverlay {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.staleAfter, execute: stale)
         }
 
-        let host = NSHostingView(rootView: view)
+        let host = NSHostingView(rootView: view.appLayoutDirection())
         let size = host.fittingSize
         let screen = NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? .zero
