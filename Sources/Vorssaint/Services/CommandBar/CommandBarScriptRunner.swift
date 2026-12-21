@@ -48,7 +48,7 @@ final class CommandBarScriptRunner {
     }
 
     /// A query that no longer names a script must not leave its delayed run
-    /// behind. Work already executing is bounded by Shell's timeout and its
+    /// behind. Work already executing is bounded by the link's timeout and its
     /// result is ignored unless this opening still owns it.
     func cancelPending() {
         pendingWorkItem?.cancel()
@@ -99,8 +99,12 @@ final class CommandBarScriptRunner {
         let path = (link.destination as NSString).expandingTildeInPath
         inFlight.insert(cacheKey)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let (status, output) = Shell.run(path, [argument], maxOutputBytes: 64 * 1024)
-            let text = CommandBarLinks.resultText(output)
+            let run = BoundedProcessRunner.run(path, [argument], timeout: link.timeout,
+                                               maxOutputBytes: 64 * 1024)
+            // A script stopped at its time limit may have printed part of an
+            // answer; it must not read as a finished one.
+            let text = run.timedOut
+                ? nil : CommandBarLinks.resultText(String(decoding: run.output, as: UTF8.self))
             // The hop back happens whatever the script printed: a run that
             // ends with nothing to show still has to stop counting as one in
             // flight, or that key would never be runnable again.
@@ -109,7 +113,8 @@ final class CommandBarScriptRunner {
                 guard self.generation == runGeneration else { return }
                 self.inFlight.remove(cacheKey)
                 let whenAnswered = self.answerHandlers.removeValue(forKey: cacheKey)
-                guard let text = text ?? (status == 0 ? nil : self.failureText) else { return }
+                guard let text = text ?? (run.timedOut ? self.timedOutText
+                                          : run.status == 0 ? nil : self.failureText) else { return }
                 let result = Result(text: text)
                 self.cache[cacheKey] = result
                 self.onResult?()
@@ -120,6 +125,10 @@ final class CommandBarScriptRunner {
 
     private var failureText: String {
         FeatureStrings.commandBar(L10n.shared.language).scriptRunFailed
+    }
+
+    private var timedOutText: String {
+        FeatureStrings.commandBar(L10n.shared.language).scriptTimedOut
     }
 
     private func key(_ linkID: UUID, _ argument: String) -> String {
