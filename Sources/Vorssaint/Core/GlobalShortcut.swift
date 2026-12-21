@@ -183,8 +183,10 @@ struct GlobalShortcut: Equatable, Hashable {
     // free control-option-command layer.
     static let pointerNextDisplayDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_Z),
                                                           modifiers: [.control, .option, .command])
-    // Quick tools. Paste plain follows the universal "Paste and Match Style"
-    // combination; the others use the free ⌃⌥⌘ letters.
+    // Quick tools. Paste as plain text keeps the universal "Paste and Match
+    // Style" combination, whose meaning it has always had here: with the
+    // clipboard kept plain the shortcut pastes the original formatting instead,
+    // which is only ever the case after that second, explicit opt-in.
     static let pastePlainDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_V),
                                                   modifiers: [.shift, .option, .command])
     static let finderRenameDefault = GlobalShortcut(keyCode: Int64(kVK_F2), modifiers: [])
