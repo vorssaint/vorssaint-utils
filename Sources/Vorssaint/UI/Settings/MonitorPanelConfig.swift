@@ -47,6 +47,7 @@ struct MonitorPanelConfig: View {
     @AppStorage(DefaultsKey.monitorPwrTimeRemaining) private var pwrTimeRemaining = true
     @AppStorage(DefaultsKey.monitorPwrHealth) private var pwrHealth = true
     @AppStorage(DefaultsKey.monitorPwrPeripherals) private var pwrPeripherals = false
+    @AppStorage(DefaultsKey.monitorPwrSleepBlockers) private var pwrSleepBlockers = false
 
     @AppStorage(DefaultsKey.monitorShowMixer) private var showMixer = true
 
@@ -256,6 +257,7 @@ struct MonitorPanelConfig: View {
                     }
                 }
                 Toggle(l10n.s.monitorShowPeripheralBattery, isOn: $pwrPeripherals)
+                Toggle(l10n.s.powerKeepAwakeTitle, isOn: $pwrSleepBlockers)
             }
         }
         // The mixer is a per-app list, so it has no sub-items — just show/hide.

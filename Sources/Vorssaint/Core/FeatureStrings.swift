@@ -378,7 +378,15 @@ extension MonitorAlertFeatureStrings {
         batteryTemperature: "높은 배터리 온도",
         batteryTemperatureThreshold: "온도",
         batteryTemperatureTitle: "배터리 과열",
-        batteryTemperatureBodyFormat: "배터리 온도가 %@에 도달했습니다."
+        batteryTemperatureBodyFormat: "배터리 온도가 %@에 도달했습니다.",
+        appCPU: "앱 하나가 CPU를 많이 사용합니다",
+        appCPUThreshold: "코어",
+        appCPUDuration: "분 동안",
+        appCPUIgnore: "앱 무시",
+        appCPUTitle: "한 앱의 CPU 사용량 높음",
+        appCPUBodyFormat: "%1$@이(가) 최소 %2$@ 코어를 %3$d분 동안 사용했습니다.",
+        appCPUOpenAction: "CPU 분석 열기",
+        appCPUIgnoreCaption: "이 목록의 앱은 이 알림을 절대 트리거하지 않습니다. 컴파일러, 렌더러 및 기타 무거운 작업을 여기에 추가하세요.",
     )
 }
 
@@ -3408,6 +3416,14 @@ struct MonitorAlertFeatureStrings {
     let batteryTemperatureThreshold: String
     let batteryTemperatureTitle: String
     let batteryTemperatureBodyFormat: String
+    let appCPU: String
+    let appCPUThreshold: String
+    let appCPUDuration: String
+    let appCPUIgnore: String
+    let appCPUTitle: String
+    let appCPUBodyFormat: String
+    let appCPUOpenAction: String
+    let appCPUIgnoreCaption: String
 
     static let enUS = MonitorAlertFeatureStrings(
         section: "Alerts",
@@ -3441,7 +3457,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "High battery temperature",
         batteryTemperatureThreshold: "Temperature above",
         batteryTemperatureTitle: "Hot battery",
-        batteryTemperatureBodyFormat: "Battery reached %@."
+        batteryTemperatureBodyFormat: "Battery reached %@.",
+        appCPU: "One app uses a lot of CPU",
+        appCPUThreshold: "Cores",
+        appCPUDuration: "For minutes",
+        appCPUIgnore: "Ignore apps",
+        appCPUTitle: "High CPU use by one app",
+        appCPUBodyFormat: "%1$@ has used at least %2$@ cores for %3$d minutes.",
+        appCPUOpenAction: "Open CPU breakdown",
+        appCPUIgnoreCaption: "Apps listed here never trigger this alert. Compilers, renderers and other heavy work belong here.",
     )
 
     static let nl = MonitorAlertFeatureStrings(
@@ -3476,7 +3500,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Hoge batterijtemperatuur",
         batteryTemperatureThreshold: "Temperatuur boven",
         batteryTemperatureTitle: "Hete batterij",
-        batteryTemperatureBodyFormat: "De batterij bereikte %@."
+        batteryTemperatureBodyFormat: "De batterij bereikte %@.",
+        appCPU: "Eén app gebruikt veel CPU",
+        appCPUThreshold: "Cores",
+        appCPUDuration: "Gedurende minuten",
+        appCPUIgnore: "Apps negeren",
+        appCPUTitle: "Hoog CPU-gebruik door één app",
+        appCPUBodyFormat: "%1$@ heeft minstens %2$@ cores gedurende %3$d minuten gebruikt.",
+        appCPUOpenAction: "CPU-uitsplitsing openen",
+        appCPUIgnoreCaption: "Apps in deze lijst activeren dit alarm nooit. Zet compilers, renderers en ander zwaar werk hier.",
     )
 
     static let ptBR = MonitorAlertFeatureStrings(
@@ -3511,7 +3543,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura alta da bateria",
         batteryTemperatureThreshold: "Temperatura acima de",
         batteryTemperatureTitle: "Bateria quente",
-        batteryTemperatureBodyFormat: "A bateria chegou a %@."
+        batteryTemperatureBodyFormat: "A bateria chegou a %@.",
+        appCPU: "Um app usa muito da CPU",
+        appCPUThreshold: "Núcleos",
+        appCPUDuration: "Durante minutos",
+        appCPUIgnore: "Ignorar apps",
+        appCPUTitle: "CPU alta por um app",
+        appCPUBodyFormat: "%1$@ usou pelo menos %2$@ núcleos durante %3$d minutos.",
+        appCPUOpenAction: "Abrir detalhes da CPU",
+        appCPUIgnoreCaption: "Apps desta lista nunca disparam este alerta. Coloque compiladores, renderizadores e outros trabalhos pesados aqui.",
     )
 
     static let tr = MonitorAlertFeatureStrings(
@@ -3546,7 +3586,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Yüksek pil sıcaklığı",
         batteryTemperatureThreshold: "Sıcaklık şu değerin üstünde",
         batteryTemperatureTitle: "Pil sıcak",
-        batteryTemperatureBodyFormat: "Pil %@ değerine ulaştı."
+        batteryTemperatureBodyFormat: "Pil %@ değerine ulaştı.",
+        appCPU: "Bir uygulama çok fazla CPU kullanıyor",
+        appCPUThreshold: "Çekirdek",
+        appCPUDuration: "Dakika boyunca",
+        appCPUIgnore: "Uygulamaları yoksay",
+        appCPUTitle: "Bir uygulama yüksek CPU kullanıyor",
+        appCPUBodyFormat: "%1$@ en az %2$@ çekirdeği %3$d dakika boyunca kullandı.",
+        appCPUOpenAction: "CPU dökümünü aç",
+        appCPUIgnoreCaption: "Bu listedeki uygulamalar bu uyarıyı asla tetiklemez. Derleyicileri, oluşturucuları ve diğer ağır işleri buraya ekleyin.",
     )
 
     static let ru = MonitorAlertFeatureStrings(
@@ -3581,7 +3629,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Высокая температура батареи",
         batteryTemperatureThreshold: "Температура выше",
         batteryTemperatureTitle: "Батарея перегрета",
-        batteryTemperatureBodyFormat: "Батарея достигла %@."
+        batteryTemperatureBodyFormat: "Батарея достигла %@.",
+        appCPU: "Одно приложение сильно нагружает CPU",
+        appCPUThreshold: "Ядра",
+        appCPUDuration: "В течение минут",
+        appCPUIgnore: "Игнорировать приложения",
+        appCPUTitle: "Высокая нагрузка CPU от одного приложения",
+        appCPUBodyFormat: "%1$@ использовало не менее %2$@ ядер в течение %3$d минут.",
+        appCPUOpenAction: "Открыть разбивку CPU",
+        appCPUIgnoreCaption: "Приложения из этого списка никогда не вызовут это оповещение. Добавьте сюда компиляторы, рендереры и другие тяжёлые задачи.",
     )
 
     static let es = MonitorAlertFeatureStrings(
@@ -3616,7 +3672,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura de la batería alta",
         batteryTemperatureThreshold: "Temperatura por encima de",
         batteryTemperatureTitle: "Batería caliente",
-        batteryTemperatureBodyFormat: "La batería llegó a %@."
+        batteryTemperatureBodyFormat: "La batería llegó a %@.",
+        appCPU: "Una app usa mucha CPU",
+        appCPUThreshold: "Núcleos",
+        appCPUDuration: "Durante minutos",
+        appCPUIgnore: "Ignorar apps",
+        appCPUTitle: "CPU alta por una app",
+        appCPUBodyFormat: "%1$@ ha usado al menos %2$@ núcleos durante %3$d minutos.",
+        appCPUOpenAction: "Abrir desglose de CPU",
+        appCPUIgnoreCaption: "Las apps de esta lista nunca activan esta alerta. Añade aquí compiladores, renderizadores y otras tareas pesadas.",
     )
 
     static let ca = MonitorAlertFeatureStrings(
@@ -3652,7 +3716,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura alta de la bateria",
         batteryTemperatureThreshold: "Temperatura per sobre de",
         batteryTemperatureTitle: "Bateria calenta",
-        batteryTemperatureBodyFormat: "La bateria ha arribat a %@."
+        batteryTemperatureBodyFormat: "La bateria ha arribat a %@.",
+        appCPU: "Una app fa servir molta CPU",
+        appCPUThreshold: "Nuclis",
+        appCPUDuration: "Durant minuts",
+        appCPUIgnore: "Ignora les apps",
+        appCPUTitle: "Ús alt de CPU per una app",
+        appCPUBodyFormat: "%1$@ ha fet servir almenys %2$@ nuclis durant %3$d minuts.",
+        appCPUOpenAction: "Obre el desglossament de CPU",
+        appCPUIgnoreCaption: "Les apps d'aquesta llista mai no activen aquesta alerta. Afegiu-hi compiladors, renderitzadors i altres tasques pesades.",
     )
 
     static let sk = MonitorAlertFeatureStrings(
@@ -3687,7 +3759,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Vysoká teplota batérie",
         batteryTemperatureThreshold: "Teplota nad",
         batteryTemperatureTitle: "Horúca batéria",
-        batteryTemperatureBodyFormat: "Batéria dosiahla %@."
+        batteryTemperatureBodyFormat: "Batéria dosiahla %@.",
+        appCPU: "Jedna aplikácia používa veľa CPU",
+        appCPUThreshold: "Jadrá",
+        appCPUDuration: "Počas minút",
+        appCPUIgnore: "Ignorovať aplikácie",
+        appCPUTitle: "Vysoké vyťaženie CPU jednou aplikáciou",
+        appCPUBodyFormat: "%1$@ použil aspoň %2$@ jadier počas %3$d minút.",
+        appCPUOpenAction: "Otvoriť rozpis CPU",
+        appCPUIgnoreCaption: "Aplikácie v tomto zozname nikdy nespustia toto upozornenie. Pridajte sem kompilátory, renderery a ďalšie náročné úlohy.",
     )
 
     static let cs = MonitorAlertFeatureStrings(
@@ -3722,7 +3802,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Vysoká teplota baterie",
         batteryTemperatureThreshold: "Teplota nad",
         batteryTemperatureTitle: "Horká baterie",
-        batteryTemperatureBodyFormat: "Baterie dosáhla %@."
+        batteryTemperatureBodyFormat: "Baterie dosáhla %@.",
+        appCPU: "Jedna aplikace používá hodně CPU",
+        appCPUThreshold: "Jádra",
+        appCPUDuration: "Po dobu minut",
+        appCPUIgnore: "Ignorovat aplikace",
+        appCPUTitle: "Vysoké vytížení CPU jednou aplikací",
+        appCPUBodyFormat: "%1$@ použil alespoň %2$@ jader po %3$d minut.",
+        appCPUOpenAction: "Otevřít rozpis CPU",
+        appCPUIgnoreCaption: "Aplikace v tomto seznamu nikdy nespustí toto upozornění. Přidejte sem kompilátory, renderery a další náročné úlohy.",
     )
 
     static let de = MonitorAlertFeatureStrings(
@@ -3757,7 +3845,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Hohe Akkutemperatur",
         batteryTemperatureThreshold: "Temperatur über",
         batteryTemperatureTitle: "Heißer Akku",
-        batteryTemperatureBodyFormat: "Der Akku hat %@ erreicht."
+        batteryTemperatureBodyFormat: "Der Akku hat %@ erreicht.",
+        appCPU: "Eine App nutzt viel CPU",
+        appCPUThreshold: "Kerne",
+        appCPUDuration: "Für Minuten",
+        appCPUIgnore: "Apps ignorieren",
+        appCPUTitle: "Hohe CPU-Last durch eine App",
+        appCPUBodyFormat: "%1$@ hat mindestens %2$@ Kerne %3$d Minuten lang verwendet.",
+        appCPUOpenAction: "CPU-Aufschlüsselung öffnen",
+        appCPUIgnoreCaption: "Apps in dieser Liste lösen diesen Alarm nie aus. Fügen Sie Compiler, Renderer und andere schwere Aufgaben hier hinzu.",
     )
 
     static let fr = MonitorAlertFeatureStrings(
@@ -3792,7 +3888,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Température de la batterie élevée",
         batteryTemperatureThreshold: "Température au-dessus de",
         batteryTemperatureTitle: "Batterie chaude",
-        batteryTemperatureBodyFormat: "La batterie a atteint %@."
+        batteryTemperatureBodyFormat: "La batterie a atteint %@.",
+        appCPU: "Une app utilise beaucoup de CPU",
+        appCPUThreshold: "Cœurs",
+        appCPUDuration: "Pendant minutes",
+        appCPUIgnore: "Ignorer les apps",
+        appCPUTitle: "Forte utilisation du CPU par une app",
+        appCPUBodyFormat: "%1$@ a utilisé au moins %2$@ cœurs pendant %3$d minutes.",
+        appCPUOpenAction: "Ouvrir la répartition du CPU",
+        appCPUIgnoreCaption: "Les apps de cette liste ne déclenchent jamais cette alerte. Ajoutez les compilateurs, les moteurs de rendu et les autres tâches lourdes ici.",
     )
 
     static let it = MonitorAlertFeatureStrings(
@@ -3827,7 +3931,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura batteria alta",
         batteryTemperatureThreshold: "Temperatura sopra",
         batteryTemperatureTitle: "Batteria calda",
-        batteryTemperatureBodyFormat: "La batteria ha raggiunto %@."
+        batteryTemperatureBodyFormat: "La batteria ha raggiunto %@.",
+        appCPU: "Un’app usa molta CPU",
+        appCPUThreshold: "Core",
+        appCPUDuration: "Per minuti",
+        appCPUIgnore: "Ignora le app",
+        appCPUTitle: "Uso elevato di CPU da parte di un’app",
+        appCPUBodyFormat: "%1$@ ha usato almeno %2$@ core per %3$d minuti.",
+        appCPUOpenAction: "Apri la suddivisione della CPU",
+        appCPUIgnoreCaption: "Le app in questo elenco non attivano mai questo avviso. Aggiungi qui compilatori, motori di rendering e altre attività pesanti.",
     )
 
     static let ja = MonitorAlertFeatureStrings(
@@ -3862,7 +3974,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "バッテリー温度が高い",
         batteryTemperatureThreshold: "温度が次を超過",
         batteryTemperatureTitle: "バッテリーが高温",
-        batteryTemperatureBodyFormat: "バッテリーが %@ に達しました。"
+        batteryTemperatureBodyFormat: "バッテリーが %@ に達しました。",
+        appCPU: "1 つのアプリが CPU を多用しています",
+        appCPUThreshold: "コア数",
+        appCPUDuration: "分間",
+        appCPUIgnore: "アプリを除外",
+        appCPUTitle: "1 つのアプリによる CPU の高負荷",
+        appCPUBodyFormat: "%1$@ は %2$@ コア以上を %3$d 分間使用しました。",
+        appCPUOpenAction: "CPU の内訳を開く",
+        appCPUIgnoreCaption: "このリストのアプリがこのアラートを発動することはありません。コンパイラ、レンダラー、その他の重い処理はここに追加してください。",
     )
 
     static let zhHans = MonitorAlertFeatureStrings(
@@ -3897,7 +4017,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "电池温度过高",
         batteryTemperatureThreshold: "温度高于",
         batteryTemperatureTitle: "电池过热",
-        batteryTemperatureBodyFormat: "电池已达到 %@。"
+        batteryTemperatureBodyFormat: "电池已达到 %@。",
+        appCPU: "一个 App 占用大量 CPU",
+        appCPUThreshold: "核心",
+        appCPUDuration: "持续分钟",
+        appCPUIgnore: "忽略 App",
+        appCPUTitle: "单个 App 的 CPU 占用过高",
+        appCPUBodyFormat: "%1$@ 已使用至少 %2$@ 个核心，持续 %3$d 分钟。",
+        appCPUOpenAction: "打开 CPU 明细",
+        appCPUIgnoreCaption: "此列表中的应用永远不会触发此提醒。将编译器、渲染器和其他繁重任务添加到此处。",
     )
 
     static let zhTW = MonitorAlertFeatureStrings(
@@ -3932,7 +4060,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "電池溫度過高",
         batteryTemperatureThreshold: "溫度高於",
         batteryTemperatureTitle: "電池過熱",
-        batteryTemperatureBodyFormat: "電池已達到 %@。"
+        batteryTemperatureBodyFormat: "電池已達到 %@。",
+        appCPU: "一個 App 佔用大量 CPU",
+        appCPUThreshold: "核心",
+        appCPUDuration: "持續分鐘",
+        appCPUIgnore: "忽略 App",
+        appCPUTitle: "單一 App 的 CPU 佔用過高",
+        appCPUBodyFormat: "%1$@ 已使用至少 %2$@ 個核心，持續 %3$d 分鐘。",
+        appCPUOpenAction: "開啟 CPU 明細",
+        appCPUIgnoreCaption: "此清單中的應用程式永遠不會觸發此提醒。將編譯器、渲染器和其他繁重工作加入此處。",
     )
 
     static let zhHK = MonitorAlertFeatureStrings(
@@ -3967,7 +4103,15 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "電池溫度過高",
         batteryTemperatureThreshold: "溫度高於",
         batteryTemperatureTitle: "電池過熱",
-        batteryTemperatureBodyFormat: "電池已達到 %@。"
+        batteryTemperatureBodyFormat: "電池已達到 %@。",
+        appCPU: "一個 App 佔用大量 CPU",
+        appCPUThreshold: "核心",
+        appCPUDuration: "持續分鐘",
+        appCPUIgnore: "忽略 App",
+        appCPUTitle: "單一 App 的 CPU 佔用過高",
+        appCPUBodyFormat: "%1$@ 已使用至少 %2$@ 個核心，持續 %3$d 分鐘。",
+        appCPUOpenAction: "開啟 CPU 明細",
+        appCPUIgnoreCaption: "此清單中的應用程式永遠不會觸發此提醒。將編譯器、渲染器和其他繁重工作加入此處。",
     )
 }
 
@@ -4186,7 +4330,15 @@ extension MonitorAlertFeatureStrings {
         batteryTemperature: "Висока температура акумулятора",
         batteryTemperatureThreshold: "Температура вище",
         batteryTemperatureTitle: "Гарячий акумулятор",
-        batteryTemperatureBodyFormat: "Акумулятор нагрівся до %@."
+        batteryTemperatureBodyFormat: "Акумулятор нагрівся до %@.",
+        appCPU: "Одна програма сильно навантажує CPU",
+        appCPUThreshold: "Ядра",
+        appCPUDuration: "Протягом хвилин",
+        appCPUIgnore: "Ігнорувати програми",
+        appCPUTitle: "Високе навантаження CPU від однієї програми",
+        appCPUBodyFormat: "%1$@ використала щонайменше %2$@ ядер протягом %3$d хвилин.",
+        appCPUOpenAction: "Відкрити розподіл CPU",
+        appCPUIgnoreCaption: "Програми з цього списку ніколи не спричинять це сповіщення. Додайте сюди компілятори, рендерери та інші важкі завдання.",
     )
 }
 

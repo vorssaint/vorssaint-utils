@@ -411,6 +411,13 @@ enum MetricFormat {
         return boundedPercentage(Double(currentNanoseconds - previousNanoseconds) / capacityNanoseconds * 100)
     }
 
+    /// Machine-share percent (100 = every core busy) as a core count, which
+    /// is the unit a per-app sustained-CPU threshold is stated in.
+    static func appCPUCores(percentage: Double, processorCount: Int) -> Double {
+        guard processorCount > 0, percentage.isFinite else { return 0 }
+        return percentage * Double(processorCount) / 100
+    }
+
     /// Sampling APIs do not share a clock and can briefly over-attribute work.
     /// Never let the process rows claim more than the matching aggregate meter.
     static func processReconciliationScale(sampledTotal: Double,

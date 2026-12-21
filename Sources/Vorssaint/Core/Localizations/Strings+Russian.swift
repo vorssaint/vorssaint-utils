@@ -829,6 +829,7 @@ extension Strings {
         diskNoDisks: "Смонтированные диски не найдены.",
 
         powerSection: "Питание",
+        powerKeepAwakeTitle: "Не даёт Mac уснуть",
         powerSystem: "Система",
         powerAdapter: "Адаптер",
         powerBattery: "Батарея",

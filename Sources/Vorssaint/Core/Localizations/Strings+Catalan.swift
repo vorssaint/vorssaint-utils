@@ -865,6 +865,7 @@ extension Strings {
         diskStorageSettings: "Emmagatzematge",
         diskNoDisks: "No s’ha trobat cap disc muntat.",
         powerSection: "Energia",
+        powerKeepAwakeTitle: "Mantenint el Mac despert",
         powerSystem: "Sistema",
         powerAdapter: "Adaptador",
         powerBattery: "Bateria",

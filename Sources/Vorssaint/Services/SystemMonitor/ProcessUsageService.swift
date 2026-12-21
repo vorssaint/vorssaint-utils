@@ -33,6 +33,17 @@ struct ProcessUsage: Identifiable, Equatable {
     }
 }
 
+/// One app-level CPU reading for the alert evaluator.
+struct AppCPUSample: Equatable {
+    /// Bundle identifier, or "pid:<pid>" when the owner is not a running app.
+    let key: String
+    let ownerPid: pid_t
+    let displayName: String
+    /// CPU used, in cores (100% of one core = 1.0).
+    let cores: Double
+    let sampledAt: TimeInterval
+}
+
 /// Answers "which apps are eating this resource?" for the panel's System
 /// section. CPU and GPU come from cumulative per-process counters sampled as
 /// deltas; memory uses `ps` to rank candidates before reading kernel footprint.
@@ -484,6 +495,63 @@ final class ProcessUsageService {
             perPid[pid] = nanoseconds
         }
         return perPid
+    }
+
+    // MARK: - App CPU Alerts
+
+    /// Baseline for `appCPUAlertSamples`, kept apart from `previousCPUSample`
+    /// so panel refreshes of `topCPU` cannot consume or overwrite it.
+    private var alertCPUPrevious: (time: TimeInterval, perPid: [pid_t: UInt64])?
+    private let alertCPUSampleLock = NSLock()
+
+    /// Drops the alert baseline so the next `appCPUAlertSamples()` call only primes.
+    func resetAppCPUAlertBaseline() {
+        alertCPUSampleLock.lock()
+        alertCPUPrevious = nil
+        alertCPUSampleLock.unlock()
+    }
+
+    /// App-level CPU shares for the alert evaluator, sampled against its own
+    /// baseline. Priming calls (no baseline yet, a stale one, or a clock that
+    /// did not advance) return [].
+    func appCPUAlertSamples() -> [AppCPUSample] {
+        let now = ProcessInfo.processInfo.systemUptime
+        let current = Self.cpuTimePerPid()
+        alertCPUSampleLock.lock()
+        let previous = alertCPUPrevious
+        alertCPUPrevious = (now, current)
+        alertCPUSampleLock.unlock()
+
+        guard let previous, now > previous.time, now - previous.time <= 30 else {
+            return []
+        }
+
+        let elapsed = now - previous.time
+        let processorCount = ProcessInfo.processInfo.activeProcessorCount
+        var rows: [ProcessUsage] = []
+        rows.reserveCapacity(current.count)
+        for (pid, total) in current {
+            guard let before = previous.perPid[pid] else { continue }
+            let percentage = MetricFormat.processCPUPercentage(previousNanoseconds: before,
+                                                                currentNanoseconds: total,
+                                                                elapsed: elapsed,
+                                                                processorCount: processorCount)
+            guard percentage >= 0.01 else { continue }
+            rows.append(ProcessUsage(pid: pid, name: "pid \(pid)", value: percentage))
+        }
+
+        return groupedByApp(rows, sampleStartedAt: nil).map { row in
+            AppCPUSample(key: NSRunningApplication(processIdentifier: row.pid)?.bundleIdentifier ?? "pid:\(row.pid)",
+                         ownerPid: row.pid,
+                         displayName: row.name,
+                         cores: Self.appCPUCores(percentage: row.value, processorCount: processorCount),
+                         sampledAt: now)
+        }
+    }
+
+    /// Converts a machine-share percentage (0–100) into CPU cores used.
+    static func appCPUCores(percentage: Double, processorCount: Int) -> Double {
+        MetricFormat.appCPUCores(percentage: percentage, processorCount: processorCount)
     }
 
     // MARK: - Memory

@@ -22,6 +22,11 @@ struct PowerSection: View {
     @AppStorage(DefaultsKey.monitorPwrBattery) private var pwrBattery = true
     @AppStorage(DefaultsKey.monitorPwrTimeRemaining) private var pwrTimeRemaining = true
     @AppStorage(DefaultsKey.monitorPwrHealth) private var pwrHealth = true
+    @AppStorage(DefaultsKey.monitorPwrSleepBlockers) private var showSleepBlockers = false
+    @AppStorage(DefaultsKey.monitorInterval) private var monitorInterval = 2
+    @State private var sleepBlockers: [SleepBlocker] = []
+    @State private var sleepBlockersLoading = false
+    @State private var lastSleepBlockersRefresh = Date.distantPast
     @AppStorage(DefaultsKey.panelPowerOrder) private var powerOrderRaw = ""
     @State private var draggingBlock: Block?
 
@@ -53,9 +58,89 @@ struct PowerSection: View {
             }
             .panelCard()
         }
+        .onAppear { refreshSleepBlockers(force: true) }
+        .onReceive(monitor.$snapshot) { _ in refreshSleepBlockers() }
+        .onChange(of: showSleepBlockers) { _, on in
+            if on {
+                refreshSleepBlockers(force: true)
+            } else {
+                sleepBlockers = []
+            }
+        }
     }
 
-    private enum Block: String, PanelOrderItem { case charge, temperature, system, adapter, battery, remaining, health, peripherals }
+    /// Sleep assertions are read off-main on the panel cadence, never per
+    /// render: the IOKit call is cheap but it is still an IPC to powerd.
+    private func refreshSleepBlockers(force: Bool = false) {
+        guard showSleepBlockers, !sleepBlockersLoading else { return }
+        if !force,
+           Date().timeIntervalSince(lastSleepBlockersRefresh) < Double(Defaults.sanitizedMonitorInterval(monitorInterval)) {
+            return
+        }
+        lastSleepBlockersRefresh = Date()
+        sleepBlockersLoading = true
+        DispatchQueue.global(qos: .utility).async {
+            let inputs = SleepAssertionReader.currentInputs()
+            let rows = SleepAssertionSupport.blockers(
+                from: inputs,
+                owner: { ResponsibleProcess.owner(of: $0) },
+                displayName: { pid, fallback in
+                    ResponsibleProcess.displayName(pid: pid, fallback: fallback ?? "pid \(pid)")
+                },
+                ownPid: ProcessInfo.processInfo.processIdentifier)
+            DispatchQueue.main.async {
+                sleepBlockersLoading = false
+                sleepBlockers = rows
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sleepBlockersContent(editing: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "moon.zzz")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Text(l10n.s.powerKeepAwakeTitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.primary.opacity(0.74))
+                Spacer(minLength: 8)
+                if editing {
+                    PanelInlineHideButton(isVisible: $showSleepBlockers)
+                }
+            }
+            ForEach(sleepBlockers) { blocker in
+                HStack(alignment: .top, spacing: 8) {
+                    Image(nsImage: ResponsibleProcess.icon(for: blocker.ownerPid, pointSize: 14))
+                        .resizable()
+                        .frame(width: 14, height: 14)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(blocker.displayName).lineLimit(1)
+                            if blocker.isSelf {
+                                Text(l10n.s.keepAwakeTitle)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        if !blocker.reasons.isEmpty {
+                            Text(blocker.reasons.joined(separator: " · "))
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                }
+                .padding(.leading, 24)
+            }
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(.secondary)
+    }
+
+    private enum Block: String, PanelOrderItem { case charge, temperature, system, adapter, battery, remaining, health, peripherals, sleepBlockers }
 
     private var orderedBlocks: [Block] {
         _ = powerOrderRaw
@@ -77,7 +162,7 @@ struct PowerSection: View {
 
     private func isAvailable(_ block: Block) -> Bool {
         switch block {
-        case .system, .adapter, .peripherals: return true
+        case .system, .adapter, .peripherals, .sleepBlockers: return true
         case .charge, .temperature, .battery, .remaining, .health: return PowerSampler.hasInternalBattery
         }
     }
@@ -92,6 +177,7 @@ struct PowerSection: View {
         case .remaining: return pwrTimeRemaining
         case .health: return pwrHealth
         case .peripherals: return showPeripherals
+        case .sleepBlockers: return showSleepBlockers
         }
     }
 
@@ -100,11 +186,12 @@ struct PowerSection: View {
         case .charge: return showCharge && monitor.snapshot.power?.chargePercent != nil
         case .temperature: return showTemperature && monitor.snapshot.batteryTemperature != nil
         case .peripherals: return showPeripherals && !monitor.snapshot.peripheralBatteries.isEmpty
+        case .sleepBlockers: return showSleepBlockers && !sleepBlockers.isEmpty
         default: break
         }
         guard let power = monitor.snapshot.power, !power.isEmpty else { return false }
         switch block {
-        case .charge, .temperature, .peripherals: return false
+        case .charge, .temperature, .peripherals, .sleepBlockers: return false
         case .system: return pwrSystem && power.systemWatts != nil
         case .adapter: return pwrAdapter && power.externalConnected && power.adapterWatts != nil
         case .battery: return pwrBattery && power.hasBattery && power.batteryWatts != nil
@@ -142,6 +229,13 @@ struct PowerSection: View {
                 PanelHiddenItemRow(title: l10n.s.monitorShowPeripheralBattery,
                                    systemImage: MenuBarMetric.peripheralBattery.symbolName,
                                    isVisible: $showPeripherals)
+            }
+        case .sleepBlockers:
+            if showSleepBlockers {
+                sleepBlockersContent(editing: editing)
+            } else if editing {
+                PanelHiddenItemRow(title: l10n.s.powerKeepAwakeTitle,
+                                   systemImage: "moon.zzz", isVisible: $showSleepBlockers)
             }
         case .system:
             if pwrSystem, let watts = power?.systemWatts {
@@ -333,6 +427,7 @@ struct PowerSection: View {
         pwrTimeRemaining = true
         pwrHealth = true
         showPeripherals = false
+        showSleepBlockers = false
     }
 
     private func adapterCaption(_ power: PowerReading) -> String {
