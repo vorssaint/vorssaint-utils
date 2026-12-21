@@ -169,7 +169,7 @@ enum CodexAccountUsageReader {
 
     private static func plan(_ account: [String: Any]) -> String? {
         ((account["account"] as? [String: Any])?["planType"] as? String).flatMap {
-            ["free", "go", "plus", "pro", "team", "business", "enterprise", "edu"].contains($0)
+            ["free", "go", "plus", "pro", "prolite", "team", "business", "enterprise", "edu"].contains($0)
                 ? AgentPlans.codex(planType: $0)?.name : nil
         }
     }

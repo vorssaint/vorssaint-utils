@@ -377,6 +377,8 @@ enum AgentPlans {
     static func codex(planType: String?, list: AgentPriceList = AgentPricing.list) -> AgentPlan? {
         guard let raw = planType?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
               !raw.isEmpty else { return nil }
+        // Codex reports Pro subscriptions as "prolite".
+        if raw == "prolite" { return AgentPlan(name: "Pro", monthlyPrice: nil) }
         if let plan = list.codexPlans.first(where: { $0.match == raw }) {
             return AgentPlan(name: plan.name, monthlyPrice: plan.monthly)
         }

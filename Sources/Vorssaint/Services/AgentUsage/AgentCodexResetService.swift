@@ -127,7 +127,9 @@ final class AgentCodexResetService: ObservableObject {
         self.summary = summary
         failure = nil
         attempted = summary.checkedAt
-        if let limits = summary.limits { AgentUsageService.shared.noteLimits(limits) }
+        if let limits = summary.limits {
+            AgentUsageService.shared.noteLimits(limits, codexPlan: summary.plan)
+        }
     }
 
     private func fail(_ failure: AgentCodexServer.Failure) {

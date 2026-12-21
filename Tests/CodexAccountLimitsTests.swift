@@ -185,7 +185,12 @@ enum CodexAccountLimitsTests {
     [ "$1" = -c ] && [ "$2" = features.plugins=false ] && [ "$3" = app-server ] || exit 1
     [ "$PWD" = / ] || exit 2
     [ -z "${OPENAI_API_KEY+x}${CODEX_ACCESS_TOKEN+x}${CODEX_SQLITE_HOME+x}" ] || exit 3
-    case "$CODEX_HOME" in *.codex-personal) USED=14; WEEK=61; PLAN=plus;; *.codex-work) USED=100; WEEK=41; PLAN=business;; *) exit 4;; esac
+    case "$CODEX_HOME" in
+        *.codex-personal) USED=14; WEEK=61; PLAN=plus;;
+        *.codex-pro) USED=7; WEEK=25; PLAN=prolite;;
+        *.codex-work) USED=100; WEEK=41; PLAN=business;;
+        *) exit 4;;
+    esac
     echo $$ > "$CODEX_HOME/server.pid"
     [ -f "$CODEX_HOME/silent" ] && { sleep 30 & echo $! >> "$CODEX_HOME/holder.pid"; }
     while IFS= read -r line; do
@@ -225,6 +230,14 @@ enum CodexAccountLimitsTests {
                         && readings.map { $0?.limits.windows.last?.usedPercent } == [61, 41]
                         && readings.map { $0?.plan } == ["Plus", "Business"],
                      "two Codex homes keep their own plans and limits, with no reset count needed")
+        let proDirectory = root.appendingPathComponent(".codex-pro")
+        try FileManager.default.createDirectory(at: proDirectory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        try Data().write(to: proDirectory.appendingPathComponent("config.toml"))
+        let proProfile = CodexAccountProfile(id: UUID().uuidString, name: "Pro", directory: proDirectory.path)
+        let proReading = try? read(proProfile).get()
+        suite.expect(proReading?.plan == "Pro" && proReading?.limits.windows.first?.usedPercent == 7,
+                     "the server's prolite identifier keeps the Pro name and the windows it reported")
         for profile in profiles {
             let log = try String(contentsOf: URL(fileURLWithPath: profile.directory).appendingPathComponent("rpc.log"), encoding: .utf8)
             let methods = log.split(separator: "\n").compactMap {
