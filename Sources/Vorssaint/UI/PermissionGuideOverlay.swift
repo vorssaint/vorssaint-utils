@@ -43,12 +43,22 @@ final class PermissionGuideOverlay {
         panel = nil
 
         let language = L10n.shared.language
-        let guide = FeatureStrings.permissionGuide(language)
+        let baseGuide = FeatureStrings.permissionGuide(language)
+        let scoped = kind == .accessibility && Permissions.supportsScopedAccess
+        // 27.0-27.2 still use the list toggle under the renamed pane; 27.3+
+        // use the scoped manual-add flow with localized appControl strings.
+        let guideOverride = kind == .accessibility && !scoped
+            ? AccessibilityPermissionNaming.currentGuideOverride : nil
+        let guide = baseGuide.applying(guideOverride)
+        let steps = scoped
+            ? [guide.appControlPath, guide.chooseApps, guide.stepReturn]
+            : baseGuide.steps(with: guideOverride)
         let permissionName = kind == .accessibility
-            ? (Permissions.supportsScopedAccess ? guide.appControlTitle : L10n.shared.s.permissionAccessibility)
+            ? (scoped ? guide.appControlTitle : L10n.shared.s.accessibilityPermissionDisplayName)
             : L10n.shared.s.permissionScreenRecording
         let model = PermissionGuideModel()
-        let view = PermissionGuideCard(guide: guide, permissionName: permissionName,
+        let view = PermissionGuideCard(guide: guide, steps: steps,
+                                       permissionName: permissionName,
                                        kind: kind, model: model,
                                        onStartOver: { Permissions.shared.startOver(kind) },
                                        onRelaunch: { appDelegate()?.relaunchApp() }) { [weak self] in
@@ -141,6 +151,7 @@ private final class PermissionGuideModel: ObservableObject {
 
 private struct PermissionGuideCard: View {
     let guide: PermissionGuideStrings
+    let steps: [String]
     let permissionName: String
     let kind: PermissionKind
     @ObservedObject var model: PermissionGuideModel
@@ -153,7 +164,9 @@ private struct PermissionGuideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: "hand.raised.fill")
+                Image(systemName: kind == .accessibility
+                        ? AccessibilityPermissionNaming.currentSymbolName
+                        : "hand.raised.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                 Text(guide.title)
@@ -173,9 +186,9 @@ private struct PermissionGuideCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                stepRow(1, scoped ? guide.appControlPath : guide.stepOpen)
-                stepRow(2, scoped ? guide.chooseApps : guide.stepToggle)
-                stepRow(3, guide.stepReturn)
+                ForEach(steps.indices, id: \.self) { index in
+                    stepRow(index + 1, steps[index])
+                }
             }
 
             HStack(spacing: 7) {

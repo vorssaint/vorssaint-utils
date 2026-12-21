@@ -44,54 +44,46 @@ enum PermissionSystemNamingTests {
         suite.expect(deviceGuide?.stepOpen.contains("Device Control & Data Access") == true
                 && deviceGuide?.stepToggle.contains("Device Control & Data Access") == true,
                      "27.0-27.2 guide names Device Control & Data Access")
-        let overrideGuide = AccessibilityPermissionNaming.guideOverride(for: version(27, 3))
-        suite.expect(overrideGuide?.stepOpen.contains("System & App Protection Override") == true
-                && overrideGuide?.stepToggle.contains("+") == true
-                && overrideGuide?.stepToggle.contains("Vorssaint") == true
-                && overrideGuide?.extraSteps.contains { $0.contains("Override System Protections") } == true
-                && overrideGuide?.extraSteps.contains { $0.contains("Touch ID") } == true,
-                     "27.3+ guide explains the manual add and override flow")
+        suite.expect(AccessibilityPermissionNaming.guideOverride(for: version(27, 3)) == nil,
+                     "27.3+ uses the localized scoped guide instead of an override")
 
         suite.expect(AccessibilityPermissionNaming.instruction(for: version(26, 6)) == nil,
                      "legacy rows do not add a second instruction")
         suite.expect(AccessibilityPermissionNaming.instruction(for: version(27, 0))?.contains("Device Control & Data Access") == true,
                      "27.0-27.2 row instruction names the renamed section")
-        suite.expect(AccessibilityPermissionNaming.instruction(for: version(27, 3))?.contains("System & App Protection Override") == true
-                && AccessibilityPermissionNaming.instruction(for: version(27, 3))?.contains("+") == true,
-                     "27.3+ row instruction explains manual add")
-
-        suite.expect(!AccessibilityPermissionNaming.requiresManualAdd(for: version(27, 2)),
-                     "27.0-27.2 still uses the list toggle")
-        suite.expect(AccessibilityPermissionNaming.requiresManualAdd(for: version(27, 3)),
-                     "27.3+ requires adding the app manually")
-
-        suite.expect(AccessibilityPermissionNaming.settingsDestination(for: version(26, 6)) == .accessibilityPane
-                && AccessibilityPermissionNaming.settingsDestination(for: version(27, 2)) == .accessibilityPane,
-                     "legacy anchor still serves macOS 26 and 27.0-27.2")
-        suite.expect(AccessibilityPermissionNaming.settingsDestination(for: version(27, 3)) == .privacySecurityRoot,
-                     "27.3+ avoids the old anchor and lands on Privacy & Security")
+        suite.expect(AccessibilityPermissionNaming.instruction(for: version(27, 3)) == nil,
+                     "27.3+ uses the localized scoped instructions")
 
         let localizedGuide = PermissionGuideStrings.enUS
         let legacyGuide = localizedGuide.applying(nil)
         suite.expect(legacyGuide.stepOpen == localizedGuide.stepOpen
                 && legacyGuide.stepToggle == localizedGuide.stepToggle
-                && legacyGuide.staleHint == localizedGuide.staleHint,
+                && legacyGuide.staleHint == localizedGuide.staleHint
+                && legacyGuide.appControlInstructions == localizedGuide.appControlInstructions,
                      "nil override preserves the localized guide")
-        let appliedOverride = AccessibilityPermissionNaming.guideOverride(for: version(27, 3))
+        let appliedOverride = AccessibilityPermissionNaming.guideOverride(for: version(27, 2))
         let overrideGuideStrings = localizedGuide.applying(appliedOverride)
-        suite.expect(overrideGuideStrings.stepOpen == overrideGuide?.stepOpen
-                && overrideGuideStrings.stepToggle == overrideGuide?.stepToggle
+        suite.expect(overrideGuideStrings.stepOpen == appliedOverride?.stepOpen
+                && overrideGuideStrings.stepToggle == appliedOverride?.stepToggle
                 && overrideGuideStrings.title == localizedGuide.title
-                && overrideGuideStrings.granted == localizedGuide.granted,
+                && overrideGuideStrings.granted == localizedGuide.granted
+                && overrideGuideStrings.chooseApps == localizedGuide.chooseApps,
                      "guide override replaces only the destination and action steps")
         let overrideSteps = localizedGuide.steps(with: appliedOverride)
-        suite.expect(overrideSteps.count == 7
-                && overrideSteps.first == overrideGuide?.stepOpen
-                && overrideSteps.last == localizedGuide.stepReturn,
-                     "27.3+ card shows the manual approval steps plus the localized return")
+        suite.expect(overrideSteps == [appliedOverride?.stepOpen ?? "",
+                                       appliedOverride?.stepToggle ?? "",
+                                       localizedGuide.stepReturn],
+                     "27.0-27.2 card names the renamed pane in three steps")
         suite.expect(localizedGuide.steps(with: nil) == [localizedGuide.stepOpen,
                 localizedGuide.stepToggle, localizedGuide.stepReturn],
                      "legacy card keeps its three localized steps")
+
+        for language in AppLanguage.allCases {
+            let guide = FeatureStrings.permissionGuide(language)
+            suite.expect(guide.appControlInstructions.contains("+")
+                    && guide.appControlInstructions.contains("Recently Requested"),
+                         "scoped instructions mention Recently Requested in \(language)")
+        }
 
         // Feature hub strings keep their per-language layout while the
         // current-system name helper falls back to the localized legacy copy.

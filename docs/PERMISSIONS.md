@@ -44,7 +44,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Optional.** Yes. macOS shows its prompt the first time a feature needs it, and you can also grant it later in System Settings, under Privacy and Security, Accessibility.
 
-**macOS 27 naming and flow.** macOS 27.0–27.2 lists the same permission as Device Control & Data Access. On macOS 27.3 and later it lives under Privacy and Security, System & App Protection Override: click `+` to add Vorssaint, select it, click Override System Protections, click OK on all confirmation warnings, select Allow, and authenticate with Touch ID or a password. Full Disk Access uses the same manual add-and-override flow on those versions.
+**macOS 27 naming and flow.** macOS 27.0–27.2 lists the same permission as Device Control & Data Access. On macOS 27.3 and later it lives under Privacy and Security, System & App Protection Override. Requesting access there no longer shows the old prompt; Vorssaint calls the legacy request API so it appears under Recently Requested in the `+` menu. Click `+` and choose Vorssaint under Recently Requested, select it, click Override System Protections, click OK on all confirmation warnings, select Allow, and authenticate with Touch ID or a password. Full Disk Access uses the same manual add-and-override flow on those versions.
 
 ## Screen Recording
 

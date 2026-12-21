@@ -1074,10 +1074,13 @@ private struct PermissionPortalRow: View {
     private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
 
     private var scopedInstructions: String? {
-        guard Permissions.supportsScopedAccess, status != .granted else { return nil }
+        guard status != .granted else { return nil }
         switch permission {
-        case .accessibility: return guide.appControlInstructions
-        case .fullDiskAccess: return guide.diskInstructions(hub)
+        case .accessibility:
+            return Permissions.supportsScopedAccess
+                ? guide.appControlInstructions : AccessibilityPermissionNaming.currentInstruction
+        case .fullDiskAccess:
+            return Permissions.supportsScopedAccess ? guide.diskInstructions(hub) : nil
         default: return nil
         }
     }
@@ -1436,7 +1439,8 @@ extension AppPermission {
         switch self {
         case .accessibility:
             return Permissions.supportsScopedAccess
-                ? FeatureStrings.permissionGuide(L10n.shared.language).appControlTitle : hub.permAccessibility
+                ? FeatureStrings.permissionGuide(L10n.shared.language).appControlTitle
+                : hub.accessibilityPermissionDisplayName
         case .screenRecording: return hub.permScreenRecording
         case .fullDiskAccess: return hub.permFullDisk
         case .filesAndFolders: return hub.permFilesAndFolders

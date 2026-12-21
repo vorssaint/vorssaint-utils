@@ -252,6 +252,10 @@ final class Permissions: ObservableObject {
 
     /// Several feature switches call this unconditionally. A partial grant
     /// is a valid choice, not an invitation to prompt for more on every toggle.
+    /// On macOS 27.3+ the legacy prompt box no longer appears, but calling
+    /// `AXIsProcessTrustedWithOptions(prompt:)` still registers the app under
+    /// "Recently Requested" in the System & App Protection Override add menu,
+    /// so it must stay in the flow before showing the guide card.
     func requestAccessibility() {
         guard !AXIsProcessTrusted() else {
             refreshActivePermissions()
