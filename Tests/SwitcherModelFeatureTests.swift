@@ -5458,6 +5458,10 @@ enum SwitcherModelFeatureTests {
             ("  https://example.com Indented", "  Indented"),
             ("- https://example.com\n- Item two", "- Item two"),
             ("one\r\nTitle - https://example.com\r\nthree", "one\r\nTitle\r\nthree"),
+            ("Read [Wiki](https://en.wikipedia.org/wiki/Foo_(bar)) now", "Read Wiki now"),
+            ("[Docs](https://example.com \"Reference\") here", "Docs here"),
+            ("[Docs](https://example.com 'Reference') here", "Docs here"),
+            ("[Docs](<https://example.com/a b>) here", "Docs here"),
         ] {
             suite.expect(QuickToolsSupport.textWithoutLinks(text) == expected,
                          "'\(text)' pastes without its link as '\(expected)'")
@@ -5467,6 +5471,19 @@ enum SwitcherModelFeatureTests {
                      "Bonjour ! Ça va ?", "  indented  code  "] {
             suite.expect(QuickToolsSupport.textWithoutLinks(text) == text,
                          "'\(text)' has no address to drop, or is only links, and pastes unchanged")
+        }
+        // Long runs of spaces run on the main queue at paste time and must
+        // stay linear, with or without an address on the line.
+        let spaces = String(repeating: " ", count: 20_000)
+        for (text, expected) in [("left" + spaces + "right", "left" + spaces + "right"),
+                                 ("left" + spaces + "right https://example.com", "left" + spaces + "right"),
+                                 (String(repeating: "[a", count: 5_000) + " https://example.com",
+                                  String(repeating: "[a", count: 5_000))] {
+            let started = Date()
+            let cleaned = QuickToolsSupport.textWithoutLinks(text)
+            let elapsed = Date().timeIntervalSince(started)
+            suite.expect(cleaned == expected && elapsed < 0.5,
+                         "a long line pastes without links in linear time, took \(elapsed)s")
         }
         // Paste plain delegates only to the universal ⌥⇧⌘V equivalent
         // (shift = 1, option = 2 in the AX modifier mask); anything else in

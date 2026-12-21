@@ -193,10 +193,10 @@ enum QuickToolsSupport {
             let carriageReturn = line.hasSuffix("\r") ? "\r" : ""
             let body = carriageReturn.isEmpty ? line : String(line.dropLast())
             var cleaned = replacing(markdownLinkPattern, in: body, with: "$1")
-            cleaned = replacing(webAddressPattern, in: cleaned, with: "")
+            cleaned = removingAddresses(from: cleaned)
             guard cleaned != body else { return line }
             removedAny = true
-            cleaned = replacing(trailingSeparatorPattern, in: cleaned, with: "")
+            cleaned = withoutTrailingSeparators(cleaned)
             let indentation = body.prefix { $0 == " " || $0 == "\t" }
             cleaned = String(indentation) + cleaned.drop { $0 == " " || $0 == "\t" }
             let remainder = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: "-–—|·•*+>:,; \t"))
@@ -207,16 +207,61 @@ enum QuickToolsSupport {
         return result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : result
     }
 
-    private static let markdownLinkPattern = linkRegex(#"\[([^\]\n]+)\]\((?:https?://|www\.)[^)\s]*\)"#)
+    // The whole Markdown link: an address with balanced parentheses or in
+    // angle brackets, and an optional title, so only the label is left.
+    private static let markdownLinkPattern = linkRegex(
+        #"\[([^\[\]\n]+)\]\([ \t]*(?:<(?:https?://|www\.)[^<>\n]*>|(?:https?://|www\.)(?:[^\s()]|\([^\s()]*\))*)"#
+            + #"(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)"#)
     // Balanced parentheses stay part of an address (Wikipedia titles); a
-    // closing mark of the sentence around it does not.
+    // closing mark of the sentence around it does not. The spaces before an
+    // address go with it, but are trimmed off each match rather than matched:
+    // a leading [ \t]* would rescan every run of spaces from each of its
+    // positions, quadratic on the main queue for a long line.
     private static let webAddressPattern: NSRegularExpression? = {
         let address = #"(?:https?://|www\.)(?:[^\s<>"()]|\([^\s<>"()]*\))*"#
             + #"(?:[^\s<>"()'.,;:!?\]}]|\([^\s<>"()]*\))"#
-        return linkRegex(#"[ \t]*(?:\([ \t]*"# + address + #"[ \t]*\)|<"# + address + #">|(?<![\p{L}\p{N}_@./-])"#
-                         + address + ")")
+        return linkRegex(#"\([ \t]*"# + address + #"[ \t]*\)|<"# + address + #">|(?<![\p{L}\p{N}_@./-])"#
+                         + address)
     }()
-    private static let trailingSeparatorPattern = linkRegex(#"(?:[ \t]+[-–—|·•]+)*[ \t]*$"#)
+
+    private static func isBlank(_ unit: unichar) -> Bool { unit == 0x20 || unit == 0x09 }
+
+    /// The line without its bare addresses and the spaces before each one.
+    private static func removingAddresses(from text: String) -> String {
+        guard let regex = webAddressPattern else { return text }
+        let source = text as NSString
+        let result = NSMutableString()
+        var cursor = 0
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            var start = match.range.location
+            while start > cursor, isBlank(source.character(at: start - 1)) { start -= 1 }
+            result.append(source.substring(with: NSRange(location: cursor, length: start - cursor)))
+            cursor = NSMaxRange(match.range)
+        }
+        guard cursor > 0 else { return text }
+        result.append(source.substring(from: cursor))
+        return result as String
+    }
+
+    /// Drops trailing spaces and any separators ("Title - ") they leave at
+    /// the end, scanning back once instead of matching from every position.
+    private static func withoutTrailingSeparators(_ text: String) -> String {
+        let separators: Set<Character> = ["-", "–", "—", "|", "·", "•"]
+        var end = text.endIndex
+        while true {
+            while end > text.startIndex, " \t".contains(text[text.index(before: end)]) {
+                end = text.index(before: end)
+            }
+            var marks = end
+            while marks > text.startIndex, separators.contains(text[text.index(before: marks)]) {
+                marks = text.index(before: marks)
+            }
+            guard marks < end, marks > text.startIndex else { break }
+            guard " \t".contains(text[text.index(before: marks)]) else { break }
+            end = marks
+        }
+        return String(text[..<end])
+    }
 
     private static func linkRegex(_ pattern: String) -> NSRegularExpression? {
         try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
