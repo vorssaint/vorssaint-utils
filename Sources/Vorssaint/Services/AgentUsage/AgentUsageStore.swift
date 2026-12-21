@@ -398,6 +398,12 @@ final class AgentUsageStore {
         for position in records.indices {
             guard !records[position].reportedCost else { continue }
             let billable = billables[position]
+            if records[position].provider == .antigravity,
+               billable.tokens.total == 0, billable.webSearches == 0 {
+                records[position].cost = nil
+                records[position].savings = 0
+                continue
+            }
             let date = billable.hasEventTimestamp ? records[position].date : nil
             let priced = AgentPricing.cost(billable, model: records[position].model, at: date)
             // A zero OpenCode recorded for a model the list still does not
@@ -639,9 +645,15 @@ struct AgentLogRoot: Equatable {
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
-         (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+        let pairs: [(AgentProvider, String)] = [
+            (.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+            (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
+            (.cursor, ".cursor/projects"),
+            (.antigravity, ".gemini/antigravity/brain"),
+            (.antigravity, ".gemini/antigravity-ide/brain"),
+            (.antigravity, ".gemini/antigravity-cli/brain"),
+        ]
+        return claude + pairs.compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -668,6 +680,10 @@ struct AgentLogRoot: Equatable {
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        if provider == .antigravity {
+            return parts.count == 4 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && parts[1] == ".system_generated" && parts[2] == "logs" && parts[3] == "transcript.jsonl"
+        }
         if provider == .copilot {
             return parts.count == 2 && !parts[0].isEmpty && !parts[0].hasPrefix(".") && parts[1] == "events.jsonl"
         }
@@ -777,10 +793,18 @@ final class AgentLogCursor {
     let cursorAccess: CursorTranscriptAccess?
     /// Subagents report to a turn another file tracks.
     var tracksTurns: Bool {
-        provider == .claude ? parent == nil : (provider == .codex ? !state.codexSubagent : true)
+        provider == .claude ? parent == nil : (provider == .antigravity ? !state.antigravitySubagent : (provider == .codex ? !state.codexSubagent : true))
     }
-    /// The session log a Claude subagent works for.
-    let parent: String?
+    private let claudeParent: String?
+    private let antigravitySession: String?
+    /// The session log a Claude or Antigravity subagent works for.
+    var parent: String? {
+        if provider == .claude { return claudeParent }
+        if provider == .antigravity, state.antigravitySubagent, !state.antigravityRoot.isEmpty {
+            return Self.antigravityParent(of: path, root: state.antigravityRoot)
+        }
+        return nil
+    }
     /// Replies still being written and the rows read last, for a database.
     var openCode = AgentOpenCodeProgress()
     var offset: UInt64 = 0
@@ -809,8 +833,10 @@ final class AgentLogCursor {
         self.path = path
         self.provider = provider
         cursorAccess = provider == .cursor ? cursorRoot.map { CursorTranscriptAccess(root: $0) } : nil
-        let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
-        self.parent = parent
+        self.claudeParent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
+        let session = provider == .antigravity ? AgentLogCursor.antigravitySession(of: path) : nil
+        self.antigravitySession = session
+        if let session { state.session = session }
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
     }
 
@@ -881,6 +907,7 @@ final class AgentLogCursor {
         pending = Data()
         discarding = false
         state = AgentLogState()
+        if let session = antigravitySession { state.session = session }
         cursorPromptFingerprint = nil
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
@@ -957,6 +984,7 @@ final class AgentLogCursor {
         discarding = saved.discarding
         modified = saved.modified
         state = saved.state
+        if state.session.isEmpty, let session = antigravitySession { state.session = session }
         fingerprinted = (saved.offset, saved.identity, sample)
         if provider == .cursor { cursorPrefix = CursorTranscriptPrefix(restoring: saved.fingerprint) }
     }
@@ -966,6 +994,27 @@ final class AgentLogCursor {
     static func parent(of path: String) -> String? {
         guard let range = path.range(of: "/subagents/", options: .backwards) else { return nil }
         return String(path[..<range.lowerBound]) + ".jsonl"
+    }
+
+    private static let antigravityTranscriptSuffix = "/.system_generated/logs/transcript.jsonl"
+
+    static func antigravitySession(of path: String) -> String? {
+        guard path.hasSuffix(antigravityTranscriptSuffix) else { return nil }
+        let folder = String(path.dropLast(antigravityTranscriptSuffix.count))
+        let id = (folder as NSString).lastPathComponent
+        guard !id.isEmpty, !id.hasPrefix("."), folder.contains("/") else { return nil }
+        return AgentLogParser.native(id)
+    }
+
+    static func antigravityParent(of path: String, root: String) -> String? {
+        guard path.hasSuffix(antigravityTranscriptSuffix),
+              !root.isEmpty, !root.hasPrefix("."), !root.contains("/") else { return nil }
+        let folder = String(path.dropLast(antigravityTranscriptSuffix.count))
+        let session = (folder as NSString).lastPathComponent
+        guard session != root else { return nil }
+        let brainRoot = (folder as NSString).deletingLastPathComponent
+        guard !brainRoot.isEmpty else { return nil }
+        return (brainRoot as NSString).appendingPathComponent(root) + antigravityTranscriptSuffix
     }
 }
 
@@ -1165,6 +1214,31 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // An Antigravity brain folder holds `scratch/` workspaces and media
+            // beside `.system_generated/logs/transcript.jsonl`. Probe the fixed
+            // shallow path directly and peek at its header so subagents sort
+            // after root conversations.
+            if root.provider == .antigravity {
+                let sessions = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for session in sessions {
+                    let transcript = session.appending(path: ".system_generated/logs/transcript.jsonl")
+                    guard root.accepts(transcript.path),
+                          let values = try? transcript.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                          let modified = values.contentModificationDate, modified >= horizon else { continue }
+                    var subagent = false
+                    if let handle = try? FileHandle(forReadingFrom: transcript) {
+                        defer { try? handle.close() }
+                        if let head = try? handle.read(upToCount: 512),
+                           AgentLogParser.contains(head, "SYSTEM_MESSAGE"),
+                           AgentLogParser.contains(head, "sender=") {
+                            subagent = true
+                        }
+                    }
+                    found.append((transcript.path, root.provider, modified, subagent))
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,

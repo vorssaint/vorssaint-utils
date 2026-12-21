@@ -386,6 +386,16 @@ enum AgentUsageArchive {
                     writer.optional(gap.undatedThrough) { $0.date($1) }
                 }
             }
+            if provider == .antigravity {
+                string(value.antigravityNamedWorkspace)
+                bool(value.antigravitySubagent)
+                string(value.antigravityRoot)
+                count(value.antigravityModels.count)
+                for change in value.antigravityModels {
+                    date(change.date)
+                    string(change.model)
+                }
+            }
         }
     }
 
@@ -580,6 +590,19 @@ enum AgentUsageArchive {
                         && (gap.minute == nil) != (gap.undatedThrough == nil) && gap.minute != Int.max
                 }) else { throw Malformed() }
                 value.restoreUnmeteredResponses(responses)
+            }
+            if provider == .antigravity {
+                value.antigravityNamedWorkspace = try string()
+                value.antigravitySubagent = try bool()
+                value.antigravityRoot = try string()
+                let changes = try count()
+                guard UInt64(changes) <= offset / 8 + 1 else { throw Malformed() }
+                for _ in 0..<changes {
+                    let changeDate = try date()
+                    let changeModel = try string()
+                    guard !changeModel.isEmpty, changeModel.utf8.count <= 256 else { throw Malformed() }
+                    value.antigravityModels.append(AntigravityModelChange(date: changeDate, model: changeModel))
+                }
             }
             return value
         }
