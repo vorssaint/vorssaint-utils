@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import Carbon.HIToolbox
+import CoreGraphics
 import Foundation
 
 /// Which key is ⌘X, ⌘C or ⌘V on the current keyboard (issue #4683).
@@ -46,7 +47,10 @@ enum FinderCutPasteKeySupport {
 
     /// The command a ⌘-key press means, or nil for any other key.
     static func command(forKeyCode keyCode: Int64,
+                        flags: CGEventFlags = .maskCommand,
                         label: CommandLabel = commandLabel) -> Command? {
+        guard flags.contains(.maskCommand), !flags.contains(.maskShift),
+              !flags.contains(.maskControl), !flags.contains(.maskAlternate) else { return nil }
         let commands: [Command] = [.cut, .copy, .paste]
         if let typed = label(keyCode),
            let command = commands.first(where: { $0.character == typed }) {
