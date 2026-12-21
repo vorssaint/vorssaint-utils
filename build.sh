@@ -631,6 +631,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Display/BrightnessSupport.swift
         Sources/Vorssaint/Services/Display/MonitorVolumeKeySettings.swift
         Sources/Vorssaint/Services/Display/LidDimmingSupport.swift
+        Sources/Vorssaint/Services/Display/LidBrightnessRestore.swift
         Sources/Vorssaint/Services/Display/DisplayArrangementSupport.swift
         Sources/Vorssaint/Core/NotchDisplayArrangementStrings.swift
         Sources/Vorssaint/Services/Cleaner/CleanerSupport.swift
