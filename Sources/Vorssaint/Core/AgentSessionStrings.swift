@@ -6,6 +6,8 @@ import Foundation
 struct AgentSessionStrings {
     let sessions: String
     let usage: String
+    let hideFinishedAfter: String
+    let never: String
     let working: String
     let waiting: String
     let idle: String
@@ -35,6 +37,8 @@ extension FeatureStrings {
         case .enUS: return .init(
             sessions: "Sessions",
             usage: "Usage",
+            hideFinishedAfter: "Hide finished tasks after",
+            never: "Never",
             working: "Working",
             waiting: "Needs input",
             idle: "Idle",
@@ -49,6 +53,8 @@ extension FeatureStrings {
         case .nl: return .init(
             sessions: "Sessies",
             usage: "Gebruik",
+            hideFinishedAfter: "Voltooide taken verbergen na",
+            never: "Nooit",
             working: "Bezig",
             waiting: "Invoer nodig",
             idle: "Inactief",
@@ -63,6 +69,8 @@ extension FeatureStrings {
         case .cs: return .init(
             sessions: "Relace",
             usage: "Využití",
+            hideFinishedAfter: "Skrýt dokončené úlohy po",
+            never: "Nikdy",
             working: "Probíhá",
             waiting: "Čeká na vstup",
             idle: "Nečinná",
@@ -77,6 +85,8 @@ extension FeatureStrings {
         case .ca: return .init(
             sessions: "Sessions",
             usage: "Ús",
+            hideFinishedAfter: "Amaga les tasques completades després de",
+            never: "Mai",
             working: "En curs",
             waiting: "Espera una resposta",
             idle: "Inactiva",
@@ -91,6 +101,8 @@ extension FeatureStrings {
         case .fr: return .init(
             sessions: "Sessions",
             usage: "Utilisation",
+            hideFinishedAfter: "Masquer les tâches terminées après",
+            never: "Jamais",
             working: "En cours",
             waiting: "Réponse attendue",
             idle: "Inactive",
@@ -105,6 +117,8 @@ extension FeatureStrings {
         case .ptBR: return .init(
             sessions: "Sessões",
             usage: "Uso",
+            hideFinishedAfter: "Ocultar tarefas concluídas após",
+            never: "Nunca",
             working: "Em andamento",
             waiting: "Aguardando resposta",
             idle: "Inativa",
@@ -119,6 +133,8 @@ extension FeatureStrings {
         case .es: return .init(
             sessions: "Sesiones",
             usage: "Uso",
+            hideFinishedAfter: "Ocultar tareas terminadas después de",
+            never: "Nunca",
             working: "En curso",
             waiting: "Espera respuesta",
             idle: "Inactiva",
@@ -133,6 +149,8 @@ extension FeatureStrings {
         case .de: return .init(
             sessions: "Sitzungen",
             usage: "Nutzung",
+            hideFinishedAfter: "Abgeschlossene Aufgaben ausblenden nach",
+            never: "Nie",
             working: "In Arbeit",
             waiting: "Eingabe erforderlich",
             idle: "Inaktiv",
@@ -147,6 +165,8 @@ extension FeatureStrings {
         case .it: return .init(
             sessions: "Sessioni",
             usage: "Utilizzo",
+            hideFinishedAfter: "Nascondi le attività completate dopo",
+            never: "Mai",
             working: "In corso",
             waiting: "Risposta richiesta",
             idle: "Inattiva",
@@ -161,6 +181,8 @@ extension FeatureStrings {
         case .ja: return .init(
             sessions: "セッション",
             usage: "使用状況",
+            hideFinishedAfter: "完了したタスクを非表示にするまで",
+            never: "非表示にしない",
             working: "実行中",
             waiting: "入力待ち",
             idle: "待機中",
@@ -175,6 +197,8 @@ extension FeatureStrings {
         case .ko: return .init(
             sessions: "세션",
             usage: "사용량",
+            hideFinishedAfter: "완료된 작업 숨김 시간",
+            never: "숨기지 않음",
             working: "진행 중",
             waiting: "응답 대기",
             idle: "대기 중",
@@ -189,6 +213,8 @@ extension FeatureStrings {
         case .zhHans: return .init(
             sessions: "会话",
             usage: "用量",
+            hideFinishedAfter: "已完成任务保留时间",
+            never: "永不",
             working: "运行中",
             waiting: "等待输入",
             idle: "空闲",
@@ -203,6 +229,8 @@ extension FeatureStrings {
         case .zhTW: return .init(
             sessions: "工作階段",
             usage: "用量",
+            hideFinishedAfter: "已完成任務保留時間",
+            never: "永不",
             working: "執行中",
             waiting: "等待輸入",
             idle: "閒置",
@@ -217,6 +245,8 @@ extension FeatureStrings {
         case .zhHK: return .init(
             sessions: "工作階段",
             usage: "用量",
+            hideFinishedAfter: "已完成工作保留時間",
+            never: "永不",
             working: "運行中",
             waiting: "等待輸入",
             idle: "閒置",
@@ -231,6 +261,8 @@ extension FeatureStrings {
         case .tr: return .init(
             sessions: "Oturumlar",
             usage: "Kullanım",
+            hideFinishedAfter: "Tamamlanan görevleri gizleme süresi",
+            never: "Asla",
             working: "Çalışıyor",
             waiting: "Yanıt bekliyor",
             idle: "Boşta",
@@ -245,6 +277,8 @@ extension FeatureStrings {
         case .ru: return .init(
             sessions: "Сеансы",
             usage: "Использование",
+            hideFinishedAfter: "Скрывать завершённые задачи через",
+            never: "Никогда",
             working: "В работе",
             waiting: "Ожидает ответа",
             idle: "Бездействует",
@@ -259,6 +293,8 @@ extension FeatureStrings {
         case .uk: return .init(
             sessions: "Сеанси",
             usage: "Використання",
+            hideFinishedAfter: "Приховувати завершені завдання через",
+            never: "Ніколи",
             working: "У роботі",
             waiting: "Очікує відповіді",
             idle: "Неактивний",
@@ -273,6 +309,8 @@ extension FeatureStrings {
         case .sk: return .init(
             sessions: "Relácie",
             usage: "Využitie",
+            hideFinishedAfter: "Skryť dokončené úlohy po",
+            never: "Nikdy",
             working: "Pracuje",
             waiting: "Čaká na odpoveď",
             idle: "Nečinná",

@@ -305,7 +305,7 @@ enum SettingsDirectory {
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
             .init([agentInteraction.title, agentInteraction.install, agentInteraction.uninstall,
                    agentInteractionProviders.completeSetup, agentInteractionProviders.manageIntegration,
-                   agentInteractionProviders.terminalAutomationTitle, agentInteractionProviders.terminalAutomationHint, agentSessions.sessions,
+                   agentInteractionProviders.terminalAutomationTitle, agentInteractionProviders.terminalAutomationHint, agentSessions.sessions, agentSessions.hideFinishedAfter,
                    agentInteractionProviders.claudeDesktopChat, agentInteractionProviders.codexDesktop,
                    agentInteractionProviders.openCodeDesktop, "OpenCode CLI", "Claude Code", "Codex CLI", "/hooks", "Terminal", "iTerm2"],
                   feature: .notchAgents, notch: .module(.agents)),

@@ -181,9 +181,17 @@ final class AgentInteractionService: ObservableObject {
         }
     }
 
-    private func syncSessions(now: Date = Date()) {
-        // Keep the monitor's baseline so an open tab cannot reannounce an old turn.
-        let next = desktopCodeWindows.applying(to: monitor.sessions).filter { $0.isVisible(at: now) }
+    func syncSessions(now: Date = Date(), hideAfter delay: AgentSessionHideDelay = .saved()) {
+        var next: [AgentSessionSnapshot] = []
+        for session in desktopCodeWindows.applying(to: monitor.sessions) {
+            if session.isVisible(at: now, hideAfter: delay) {
+                next.append(session)
+            } else if session.needsAttention && session.lastConfirmedPhase == .completed {
+                // Expire the alert with the card. Increasing the delay later must
+                // bring back the conversation without replaying its sound or banner.
+                monitor.acknowledge(session.key)
+            }
+        }
         if next != sessions { sessions = next }
     }
 

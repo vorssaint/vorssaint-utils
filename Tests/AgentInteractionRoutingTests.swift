@@ -24,6 +24,7 @@ enum AgentInteractionRoutingTests {
 
     static func run(_ suite: TestSuite) {
         finishedSessionVisibility(suite)
+        changeSessionHideDelay(suite)
         openCodeHistoryVisibility(suite)
         fastDesktopTurns(suite)
         desktopCode(suite)
@@ -76,29 +77,29 @@ enum AgentInteractionRoutingTests {
                                           process: client, startedAt: end.addingTimeInterval(-100_000))
         var attention = NotchSessionAttention()
         service.monitor.apply(finished, now: end)
-        service.syncSessions(now: cutoff.addingTimeInterval(-1))
+        service.syncSessions(now: cutoff.addingTimeInterval(-1), hideAfter: .oneDay)
         suite.expect(service.sessions.count == 1 && attention.update(service.sessions).sound == .completed,
                      "a long-running task remains visible until 24 hours after completion")
         service.monitor.prune(now: cutoff) { _ in .running }
-        service.syncSessions(now: cutoff)
+        service.syncSessions(now: cutoff, hideAfter: .oneDay)
         suite.expect(service.sessions.isEmpty && attention.update(service.sessions).sound == nil && !attention.hasPendingSessions,
                      "at 24 hours even a verified client loses its finished card and pending banner silently")
         service.monitor.apply(finished, now: cutoff.addingTimeInterval(15))
-        service.syncSessions(now: cutoff.addingTimeInterval(15))
+        service.syncSessions(now: cutoff.addingTimeInterval(15), hideAfter: .oneDay)
         suite.expect(service.sessions.isEmpty && service.monitor.sessions.first?.finishedAt == end,
                      "a plugin heartbeat cannot revive an expired completion")
         service.monitor.acknowledge(finished.key)
         service.monitor.apply(.init(provider: .opencode, sessionID: finished.sessionID, state: .unverified, process: client),
                               now: cutoff.addingTimeInterval(16))
-        service.syncSessions(now: cutoff.addingTimeInterval(16))
+        service.syncSessions(now: cutoff.addingTimeInterval(16), hideAfter: .oneDay)
         suite.expect(service.sessions.isEmpty, "acknowledgement and an uncertain read preserve the completion date")
         service.monitor.apply(.init(provider: .opencode, sessionID: finished.sessionID, state: .working, process: client),
                               now: cutoff.addingTimeInterval(17))
-        service.syncSessions(now: cutoff.addingTimeInterval(17))
+        service.syncSessions(now: cutoff.addingTimeInterval(17), hideAfter: .oneDay)
         suite.expect(service.sessions.first?.phase == .working && attention.update(service.sessions).sound == nil,
                      "resumption restores the same session without repeating its old sound")
         service.monitor.apply(finished, now: cutoff.addingTimeInterval(18))
-        service.syncSessions(now: cutoff.addingTimeInterval(18))
+        service.syncSessions(now: cutoff.addingTimeInterval(18), hideAfter: .oneDay)
         suite.expect(attention.update(service.sessions).sound == .completed, "a new finish has its own sound and 24-hour window")
 
         for provider in AgentProvider.allCases {
@@ -108,14 +109,43 @@ enum AgentInteractionRoutingTests {
             other.monitor.apply(.init(provider: provider, sessionID: "busy", state: .working), now: end)
             other.monitor.apply(.init(provider: provider, sessionID: "input", state: .waiting), now: end)
             other.monitor.apply(.init(provider: provider, sessionID: "child", state: .completed, isSubagent: true), now: end)
-            other.syncSessions(now: cutoff)
+            other.syncSessions(now: cutoff, hideAfter: .oneDay)
             suite.expect(Set(other.sessions.map(\.sessionID)) == ["busy", "input"],
                          "\(provider) retains work and questions while expiring acknowledged and silent completions")
             other.monitor.apply(.init(provider: provider, sessionID: "done", state: .waiting), now: cutoff)
-            other.syncSessions(now: cutoff)
+            other.syncSessions(now: cutoff, hideAfter: .oneDay)
             suite.expect(other.sessions.first?.sessionID == "done" && other.sessions.first?.needsAttention == true,
                          "\(provider) immediately restores an expired session asking a new question")
         }
+    }
+
+    private static func changeSessionHideDelay(_ suite: TestSuite) {
+        let end = Date(timeIntervalSince1970: 100_000)
+        let service = Service()
+        var attention = NotchSessionAttention()
+        let finished = AgentSessionUpdate(provider: .opencode, sessionID: "ses_Test", state: .completed)
+        service.monitor.apply(finished, now: end)
+        func display(_ delay: AgentSessionHideDelay, hours: Int) -> NotchSessionAttention.Changes {
+            service.syncSessions(now: end.addingTimeInterval(TimeInterval(hours * 3600)), hideAfter: delay)
+            return attention.update(service.sessions)
+        }
+        suite.expect(display(.oneDay, hours: 0).sound == .completed, "a fresh finish still rings")
+        suite.expect(display(.sixHours, hours: 6).sound == nil && service.sessions.isEmpty,
+                     "shortening the setting hides an existing card at the selected boundary")
+        let restored = display(.twelveHours, hours: 6)
+        suite.expect(service.sessions.first?.key == finished.key && restored.sound == nil && restored.completed == nil,
+                     "lengthening the setting restores the card without replaying its banner or sound")
+        _ = display(.oneWeek, hours: 168)
+        suite.expect(service.sessions.isEmpty, "a week is seven full days")
+        service.monitor.apply(.init(provider: .claude, sessionID: "question", state: .waiting),
+                              now: end.addingTimeInterval(720 * 3600))
+        let extended = display(.never, hours: 720)
+        suite.expect(service.sessions.count == 2 && extended.sound == .inputRequired && extended.completed == nil,
+                     "Never restores old cards and still announces a simultaneous new question")
+        service.monitor.apply(.init(provider: .opencode, sessionID: finished.sessionID, state: .working),
+                              now: end.addingTimeInterval(720 * 3600))
+        service.monitor.apply(finished, now: end.addingTimeInterval(721 * 3600))
+        suite.expect(display(.oneHour, hours: 721).sound == .completed, "a new finish in the restored session rings normally")
     }
 
     private static func openCodeHistoryVisibility(_ suite: TestSuite) {
@@ -127,14 +157,14 @@ enum AgentInteractionRoutingTests {
             let turn = OpenCodeDesktopTurn(messageID: message, started: start, completed: end)
             service.monitor.syncOpenCodeDocuments([id], metadata: [id: .init(title: "Open tab", turn: turn)],
                                                   complete: true, now: date)
-            service.syncSessions(now: date)
+            service.syncSessions(now: date, hideAfter: .oneDay)
         }
         let start = end.addingTimeInterval(-10)
         poll("old", start: start, end: end, at: now)
         suite.expect(service.sessions.isEmpty && service.monitor.sessions.first?.finishedAt == end,
                      "an already open Desktop tab uses the stored end date at launch")
         service.monitor.syncOpenCodeDocuments([id], metadata: [:], complete: false, now: now)
-        service.syncSessions(now: now)
+        service.syncSessions(now: now, hideAfter: .oneDay)
         suite.expect(service.sessions.isEmpty, "a temporary storage failure cannot bring back an expired tab")
         poll("old", start: start, end: end, at: now)
         suite.expect(service.sessions.isEmpty, "repeated discovery cannot recreate a hidden card")

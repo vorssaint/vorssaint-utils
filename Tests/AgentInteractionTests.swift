@@ -11,10 +11,37 @@ enum AgentInteractionTests {
     }
 
     static func run(_ suite: TestSuite) {
+        sessionHideDelay(suite)
         sessionEvents(suite)
         configuration(suite)
         providerSetup(suite)
         transport(suite)
+    }
+
+    private static func sessionHideDelay(_ suite: TestSuite) {
+        let name = "AgentSessionHideDelay." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let key = DefaultsKey.notchAgentHideFinishedAfterHours
+        suite.expect(AgentSessionHideDelay.saved(in: defaults) == .oneDay && Defaults.registeredDefaults[key] as? Int == 24,
+                     "new and upgraded installations hide finished sessions after 24 hours")
+        for value in [-1, 25, Int.max] {
+            defaults.set(value, forKey: key)
+            suite.expect(AgentSessionHideDelay.saved(in: defaults) == .oneDay, "unsupported delays fall back to 24 hours")
+        }
+        for delay in AgentSessionHideDelay.allCases {
+            defaults.set(delay.rawValue, forKey: key)
+            let payload = SettingsBackupSupport.payload(appVersion: "test") { $0 == key ? defaults.object(forKey: key) : nil }
+            suite.expect(AgentSessionHideDelay.saved(in: defaults) == delay &&
+                         SettingsBackupSupport.sanitizedSettings(from: payload)?[key] as? Int == delay.rawValue,
+                         "the selected delay survives storage and backup, including Never")
+        }
+        for language in AppLanguage.allCases {
+            let titles = Set(AgentSessionHideDelay.allCases.map { $0.title(in: language) })
+            suite.expect(!titles.contains("") && titles.count == AgentSessionHideDelay.allCases.count &&
+                         !FeatureStrings.agentSessions(language).hideFinishedAfter.isEmpty,
+                         "each delay has a distinct label in \(language)")
+        }
     }
 
     private static func packet(_ event: String, input: [String: Any] = [:], tool: String = "Bash",

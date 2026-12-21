@@ -6,6 +6,7 @@ import SwiftUI
 struct AgentInteractionSettings: View {
     let selectedProviders: [AgentProvider]
     @AppStorage(DefaultsKey.notchAgentSessionMonitor) private var enabled = false
+    @AppStorage(DefaultsKey.notchAgentHideFinishedAfterHours) private var hideAfter = AgentSessionHideDelay.oneDay
     @AppStorage(DefaultsKey.notchAgentSharedCodexSessions) private var sharedCodexSessions = false
     @AppStorage(DefaultsKey.notchAgentsClaudeDesktop) private var claudeDesktop = false
     @ObservedObject private var permissions = Permissions.shared
@@ -19,7 +20,8 @@ struct AgentInteractionSettings: View {
     private var selectedSessionProviders: [AgentProvider] { selectedProviders.filter(\.supportsSessionSetup) }
 
     var body: some View {
-        let title = FeatureStrings.agentSessions(l10n.language).sessions
+        let labels = FeatureStrings.agentSessions(l10n.language)
+        let title = labels.sessions
         SettingsCard {
             HStack {
                 Label(title, systemImage: "rectangle.stack").font(.headline)
@@ -48,6 +50,12 @@ struct AgentInteractionSettings: View {
                 Text(selectedSessionProviders.isEmpty ? capabilities.selectSupportedAgent : capabilities.sessionSetupHint)
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                SettingsMenuRow(symbol: "clock", title: labels.hideFinishedAfter, selection: $hideAfter) {
+                    ForEach(AgentSessionHideDelay.allCases, id: \.self) { delay in
+                        Text(delay.title(in: l10n.language)).tag(delay)
+                    }
+                }
+                .onChange(of: hideAfter) { _, delay in interaction.syncSessions(hideAfter: delay) }
                 ForEach(AgentProvider.allCases.filter(\.supportsSessionSetup)) { provider in
                     providerCard(provider)
                 }

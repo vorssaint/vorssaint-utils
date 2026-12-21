@@ -3,6 +3,22 @@
 
 import Foundation
 
+/// Elapsed hours since the end of the last turn, independent of calendar days.
+enum AgentSessionHideDelay: Int, CaseIterable {
+    case oneHour = 1, sixHours = 6, twelveHours = 12, oneDay = 24, twoDays = 48, oneWeek = 168, never = 0
+
+    static func saved(in defaults: UserDefaults = .standard) -> Self {
+        guard let hours = defaults.object(forKey: DefaultsKey.notchAgentHideFinishedAfterHours) as? Int else { return .oneDay }
+        return Self(rawValue: hours) ?? .oneDay
+    }
+
+    func title(in language: AppLanguage) -> String {
+        if self == .never { return FeatureStrings.agentSessions(language).never }
+        return Duration.seconds(rawValue * 3600).formatted(.units(
+            allowed: [rawValue > 24 ? .days : .hours], width: .wide).locale(language.formattingLocale()))
+    }
+}
+
 /// Native session IDs are meaningful only within their provider. They are
 /// deliberately unrelated to the log paths used by usage accounting.
 struct AgentSessionKey: Hashable, Identifiable {
@@ -84,9 +100,9 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     var isSubagent = false
     var pendingPermissionSince: Date?
 
-    func isVisible(at now: Date) -> Bool {
-        guard let finishedAt else { return true }
-        return now.timeIntervalSince(finishedAt) < 24 * 60 * 60
+    func isVisible(at now: Date, hideAfter delay: AgentSessionHideDelay) -> Bool {
+        guard delay != .never, let finishedAt else { return true }
+        return now.timeIntervalSince(finishedAt) < TimeInterval(delay.rawValue) * 3600
     }
 
     mutating func confirmPhase(at date: Date, newTurn: Bool = false) {

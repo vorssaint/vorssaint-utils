@@ -8,9 +8,11 @@ the closed island also shows its card for five seconds. Click it there or in
 hides the banner and leaves the card highlighted in **Sessions**. If the
 integration cannot identify a destination, you can acknowledge the alert on the card.
 
-The island hides a session 24 hours after its last task finishes, even if its tab
-stays open. Starting another task or receiving a question brings the card back.
-This leaves the conversation and its usage history intact.
+Under **Sessions**, use **Hide finished tasks after** to choose how long a card
+stays visible after a task finishes. The default is **24 hours**. Choose **Never**
+to keep finished cards visible while their sessions remain open. Increasing the
+delay restores hidden cards silently. New work and questions always bring the card
+back. Hiding a card leaves the conversation and usage history intact.
 
 ## Connect an agent
 
