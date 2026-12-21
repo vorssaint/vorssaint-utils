@@ -851,6 +851,12 @@ enum RepositoryFeatureTests {
         suite.expect(HomebrewCommandBuilder.uninstall(brewPath: brewPath, package: cask).arguments
                == ["uninstall", "--cask", "sample-tool"],
                "cask uninstall command uses --cask")
+        suite.expect(HomebrewCommandBuilder.uninstall(brewPath: brewPath, package: cask, zap: true).arguments
+               == ["uninstall", "--cask", "--zap", "sample-tool"],
+               "cask uninstall with zap adds --zap only when asked")
+        suite.expect(HomebrewPendingAction(action: .uninstall, package: cask).offersZap
+               && !HomebrewPendingAction(action: .install, package: cask).offersZap,
+               "only a cask uninstall offers to remove its data")
         suite.expect(HomebrewCommandBuilder.upgrade(brewPath: brewPath, package: cask).arguments
                == ["upgrade", "--cask", "sample-tool"],
                "cask upgrade command uses --cask")
@@ -860,6 +866,10 @@ enum RepositoryFeatureTests {
         suite.expect(HomebrewCommandBuilder.upgrade(brewPath: brewPath, package: formula).arguments
                == ["upgrade", "jq"],
                "formula upgrade command uses separated arguments")
+        suite.expect(HomebrewCommandBuilder.uninstall(brewPath: brewPath, package: formula, zap: true).arguments
+               == ["uninstall", "jq"]
+               && !HomebrewPendingAction(action: .uninstall, package: formula).offersZap,
+               "formulae have no zap: uninstall stays plain")
         suite.expect(HomebrewCommandBuilder.upgradeAll(brewPath: brewPath).arguments
                == ["upgrade"],
                "Homebrew update all command upgrades all outdated packages")

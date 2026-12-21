@@ -337,6 +337,11 @@ struct HomebrewPendingAction {
         self.action = action
         self.package = package
     }
+
+    /// Only a cask uninstall can also zap: a second, explicit choice next to the plain one.
+    var offersZap: Bool {
+        action == .uninstall && package?.kind == .cask
+    }
 }
 
 /// A command handed to the person's own terminal, never a named app: an
@@ -430,9 +435,13 @@ enum HomebrewCommandBuilder {
         return HomebrewCommand(executable: brewPath, arguments: args)
     }
 
-    static func uninstall(brewPath: String, package: HomebrewPackage) -> HomebrewCommand {
+    /// `zap` also removes the cask's settings, caches and support files; formulae have no zap stanza.
+    static func uninstall(brewPath: String, package: HomebrewPackage, zap: Bool = false) -> HomebrewCommand {
         var args = ["uninstall"]
-        if package.kind == .cask { args.append("--cask") }
+        if package.kind == .cask {
+            args.append("--cask")
+            if zap { args.append("--zap") }
+        }
         args.append(package.name)
         return HomebrewCommand(executable: brewPath, arguments: args)
     }

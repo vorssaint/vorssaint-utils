@@ -462,6 +462,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew 會下載並安裝 %@。亦可能安裝相依套件。",
         homebrewConfirmUninstallTitle: "使用 Homebrew 解除安裝？",
         homebrewConfirmUninstallBodyFormat: "Homebrew 會解除安裝 %@。設定檔可能仍會留在系統中。",
+        homebrewUninstallZap: "解除安裝並移除資料",
+        homebrewConfirmZapHint: "「解除安裝並移除資料」亦會刪除其設定、快取和支援檔案，這些檔案可能與同一開發者的其他 App 共用。",
         homebrewConfirmUpgradeTitle: "使用 Homebrew 更新？",
         homebrewConfirmUpgradeBodyFormat: "Homebrew 會下載並套用 %@ 的最新版本。相依套件亦可能會更新。",
         homebrewConfirmUpgradeAllTitle: "使用 Homebrew 全部更新？",
