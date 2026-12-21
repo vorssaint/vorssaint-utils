@@ -25,6 +25,8 @@ final class ShelfTooltipPopover {
     private var panel: NSPanel?
     private var textView: TextView?
     private var pendingWork: DispatchWorkItem?
+    /// The tile the pending or visible tooltip describes.
+    private var ownerID: ObjectIdentifier?
 
     private init() {}
 
@@ -37,6 +39,7 @@ final class ShelfTooltipPopover {
     /// cancellation would have arrived by then.
     func scheduleShow(text: String, for owner: NSView) {
         cancelPending()
+        ownerID = ObjectIdentifier(owner)
         let work = DispatchWorkItem { [weak self, weak owner] in
             guard let owner, owner.window?.isVisible == true else { return }
             self?.show(text: text, near: owner)
@@ -47,7 +50,15 @@ final class ShelfTooltipPopover {
 
     func hide() {
         cancelPending()
+        ownerID = nil
         panel?.orderOut(nil)
+    }
+
+    /// Hides the tooltip only if it belongs to `owner`, so a tile going away
+    /// never takes down the tooltip of the tile the pointer moved to.
+    func hide(ownedBy owner: NSView) {
+        guard ownerID == ObjectIdentifier(owner) else { return }
+        hide()
     }
 
     private func cancelPending() {

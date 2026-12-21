@@ -560,6 +560,13 @@ final class ShelfTileView: NSView, NSDraggingSource {
         ShelfTooltipPopover.shared.hide()
     }
 
+    /// AppKit sends no `mouseExited` to a view removed under the pointer,
+    /// which happens when the island closes or a rebuild replaces the tile.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { ShelfTooltipPopover.shared.hide(ownedBy: self) }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     // A window that is not key, like the reopened island, only passes the
