@@ -246,6 +246,8 @@ extension Strings {
         switcherInstantSelectionCaption: "アプリやウインドウを選ぶと、ハイライトとスクロール位置をすぐに切り替えます。",
         switcherIgnoreHoverSelection: "ホバーでは選択しない",
         switcherIgnoreHoverSelectionCaption: "アプリやウインドウの上にポインタを動かしても、ハイライトは動きません。クリックすると開きます。",
+        switcherIgnoreShiftAlone: "Shift単独を無視",
+        switcherIgnoreShiftAloneCaption: "Shiftキーだけを押してもハイライトは動きません。Shift＋Tabでは引き続き戻ります。",
         switcherMergeTabs: "アプリごとに1つにまとめて表示",
         switcherMergeTabsCaption: "スイッチャーで、アプリのすべてのウインドウをウインドウごとではなく1つの項目にまとめます。",
         switcherWindowlessApps: "ウインドウなしのアプリ",
