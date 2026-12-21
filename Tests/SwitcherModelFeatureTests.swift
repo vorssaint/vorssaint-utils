@@ -2722,6 +2722,105 @@ enum SwitcherModelFeatureTests {
                 && approach.y + dockRightTarget.height < 1080
                 && abs(approach.x) <= 4 && abs(approach.y - 31) <= 4,
                "the approach keeps the full target size clear of the Dock edge, a tolerance from the target")
+        suite.expect(WindowMaximizerSupport.shouldAnimateFrame(reduceMotion: false)
+                && !WindowMaximizerSupport.shouldAnimateFrame(reduceMotion: true),
+               "window maximizer skips frame interpolation when Reduce Motion is enabled")
+        suite.expect(registeredDefaults[DefaultsKey.windowMaximizeTitleBarDoubleClick] as? Bool == false,
+               "title-bar double-click maximize is opt-in")
+        let frontWindow: [String: Any] = [
+            kCGWindowBounds as String: ["X": 100.0, "Y": 100.0, "Width": 600.0, "Height": 400.0],
+            kCGWindowLayer as String: 0,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowOwnerPID as String: Int32(42),
+            kCGWindowNumber as String: UInt32(101),
+        ]
+        let behindWindow: [String: Any] = [
+            kCGWindowBounds as String: ["X": 100.0, "Y": 240.0, "Width": 600.0, "Height": 400.0],
+            kCGWindowLayer as String: 0,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowOwnerPID as String: Int32(43),
+            kCGWindowNumber as String: UInt32(102),
+        ]
+        let ownWindow: [String: Any] = [
+            kCGWindowBounds as String: ["X": 100.0, "Y": 100.0, "Width": 600.0, "Height": 400.0],
+            kCGWindowLayer as String: 0,
+            kCGWindowAlpha as String: 1.0,
+            kCGWindowOwnerPID as String: Int32(99),
+            kCGWindowNumber as String: UInt32(103),
+        ]
+        let titleBarHit = WindowServerSupport.titleBarCandidate(
+            in: [frontWindow, behindWindow],
+            at: CGPoint(x: 350, y: 120),
+            ownProcessID: 99,
+            pidIsEligible: { _ in true })
+        suite.expect(titleBarHit?.windowID == 101 && titleBarHit?.pid == 42,
+               "title-bar hit-test selects the frontmost window when the click lands in its top chrome")
+        let bodyBlocksBehindTitleBar = WindowServerSupport.titleBarCandidate(
+            in: [frontWindow, behindWindow],
+            at: CGPoint(x: 350, y: 255),
+            ownProcessID: 99,
+            pidIsEligible: { _ in true })
+        suite.expect(bodyBlocksBehindTitleBar == nil,
+               "a double-click on a front window body does not fall through to a behind window's title bar")
+        let ownWindowBlocksBehind = WindowServerSupport.titleBarCandidate(
+            in: [ownWindow, frontWindow],
+            at: CGPoint(x: 350, y: 120),
+            ownProcessID: 99,
+            pidIsEligible: { _ in true })
+        suite.expect(ownWindowBlocksBehind == nil,
+               "a double-click on our own window does not fall through to a window behind it")
+        let excludedBlocksBehind = WindowServerSupport.titleBarCandidate(
+            in: [frontWindow, behindWindow],
+            at: CGPoint(x: 350, y: 120),
+            ownProcessID: 99,
+            pidIsEligible: { $0 != 42 })
+        suite.expect(excludedBlocksBehind == nil,
+               "an excluded front window stops the title-bar scan")
+
+        let winRect = CGRect(x: 100, y: 100, width: 800, height: 600)
+        let closeBtn = CGRect(x: 112, y: 110, width: 12, height: 12)
+        let zoomBtn = CGRect(x: 152, y: 110, width: 12, height: 12)
+        let toolbarRect = CGRect(x: 100, y: 100, width: 800, height: 52)
+        suite.expect(WindowMaximizerSupport.isTitleBarPoint(CGPoint(x: 400, y: 116),
+                                                            inWindowFrame: winRect,
+                                                            toolbarFrame: nil,
+                                                            titleFrame: nil,
+                                                            buttonFrames: [closeBtn, zoomBtn])
+                && !WindowMaximizerSupport.isTitleBarPoint(CGPoint(x: 400, y: 220),
+                                                           inWindowFrame: winRect,
+                                                           toolbarFrame: nil,
+                                                           titleFrame: nil,
+                                                           buttonFrames: [closeBtn, zoomBtn])
+                && !WindowMaximizerSupport.isTitleBarPoint(CGPoint(x: 158, y: 116),
+                                                           inWindowFrame: winRect,
+                                                           toolbarFrame: nil,
+                                                           titleFrame: nil,
+                                                           buttonFrames: [closeBtn, zoomBtn]),
+               "standard title-bar geometry accepts empty bar space and rejects body clicks and traffic-light buttons")
+        suite.expect(WindowMaximizerSupport.isTitleBarPoint(CGPoint(x: 400, y: 148),
+                                                            inWindowFrame: winRect,
+                                                            toolbarFrame: toolbarRect,
+                                                            titleFrame: nil,
+                                                            buttonFrames: [closeBtn, zoomBtn])
+                && !WindowMaximizerSupport.isTitleBarPoint(CGPoint(x: 400, y: 116),
+                                                           inWindowFrame: winRect,
+                                                           toolbarFrame: nil,
+                                                           titleFrame: nil,
+                                                           buttonFrames: []),
+               "unified toolbars extend the title-bar zone while frameless windows without title chrome are rejected")
+        suite.expect(WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: [], isWindowTitleElement: false)
+                && WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXStaticText"], isWindowTitleElement: true)
+                && WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXToolbar"], isWindowTitleElement: false)
+                && WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXTabGroup"], isWindowTitleElement: false)
+                && WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXGroup", "AXToolbar"], isWindowTitleElement: false),
+               "empty title bar, window title text, toolbar and empty tab strip allow title-bar double-click maximize")
+        suite.expect(!WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXButton", "AXToolbar"], isWindowTitleElement: false)
+                && !WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXTextField", "AXToolbar"], isWindowTitleElement: false)
+                && !WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXStaticText", "AXRadioButton", "AXTabGroup"], isWindowTitleElement: false)
+                && !WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXImage", "AXToolbar"], isWindowTitleElement: false)
+                && !WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXStaticText", "AXWebArea"], isWindowTitleElement: false)
+                && !WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: ["AXGroup", "AXScrollArea"], isWindowTitleElement: false),
+               "interactive controls, tab labels, proxy icons and document content do not trigger title-bar maximize")
         suite.expect(registeredDefaults[DefaultsKey.keyboardDebounceEnabled] as? Bool == false,
                "keyboard debounce is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.keyboardDebounceWindowMs] as? Int == 5,
