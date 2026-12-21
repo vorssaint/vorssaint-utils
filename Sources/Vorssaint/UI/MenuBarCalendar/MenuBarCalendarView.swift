@@ -172,7 +172,7 @@ struct MenuBarCalendarView: View {
                     .padding(.vertical, 12)
             } else {
                 ScrollView {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 2) {
                         ForEach(events) { event in
                             eventRow(event)
                         }
@@ -193,37 +193,38 @@ struct MenuBarCalendarView: View {
         }
     }
 
+    /// One line per event, as a menu bar glance needs: calendar color,
+    /// start time and title. The full time range, the calendar and the
+    /// location are in the tooltip; a click opens the event in Calendar.
     private func eventRow(_ event: NotchCalendarEvent) -> some View {
         Button { openCalendar(showing: event) } label: {
-            HStack(alignment: .top, spacing: 8) {
-                RoundedRectangle(cornerRadius: 2)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(event.color.color)
-                    .frame(width: 3)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(event.title.isEmpty ? calendarText.untitled : event.title)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(2)
-                    Text(timeText(event))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 6) {
-                        Text(event.calendar).lineLimit(1)
-                        if !event.location.isEmpty {
-                            Text("·")
-                            Label(event.location, systemImage: "mappin")
-                                .lineLimit(1)
-                        }
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                }
+                    .frame(width: 8, height: 8)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
+                Text(event.allDay ? calendarText.allDay : startText(event))
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Text(event.title.isEmpty ? calendarText.untitled : event.title)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .padding(8)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(calendarText.openCalendar)
+        .help(eventDetail(event))
+    }
+
+    private func eventDetail(_ event: NotchCalendarEvent) -> String {
+        var lines = [event.title.isEmpty ? calendarText.untitled : event.title,
+                     timeText(event), event.calendar]
+        if !event.location.isEmpty { lines.append(event.location) }
+        lines.append(calendarText.openCalendar)
+        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     private var footer: some View {
@@ -304,6 +305,11 @@ struct MenuBarCalendarView: View {
         if Calendar.current.isDateInToday(selectedDay) { return calendarText.today }
         return selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day()
                                         .locale(l10n.language.formattingLocale()))
+    }
+
+    private func startText(_ event: NotchCalendarEvent) -> String {
+        event.start.formatted(.dateTime.hour().minute()
+                                .locale(l10n.language.formattingLocale()))
     }
 
     private func timeText(_ event: NotchCalendarEvent) -> String {
