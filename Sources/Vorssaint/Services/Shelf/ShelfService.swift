@@ -1393,15 +1393,50 @@ final class ShelfService: ObservableObject {
         guard pendingFileActions.begin(request) else { return }
         ShelfFileResolution.resolve([file], on: Self.fileResolutionQueue) { [weak self] result in
             let reference = file.openingURL(in: result)
+            let proposal = !result.cancelled && result.living.isEmpty ? file.replacementForConfirmation() : nil
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.pendingFileActions.finish(request)
-                guard origin.isCurrent, !result.cancelled, let reference,
-                      self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file else { return }
-                completion(reference)
-                self.applyHealedFiles(result, to: [item])
+                func isCurrent() -> Bool {
+                    origin.isCurrent && self.visibleItems.first(where: { $0.id == file.id })?.fileCandidate == file
+                }
+                if let reference {
+                    self.pendingFileActions.finish(request)
+                    guard !result.cancelled, isCurrent() else { return }
+                    completion(reference)
+                    self.applyHealedFiles(result, to: [item])
+                    return
+                }
+                guard let proposal, isCurrent(), self.confirmReplacement(proposal.url), isCurrent() else {
+                    self.pendingFileActions.finish(request)
+                    return
+                }
+                // The dialog can outlive another replacement or the entire
+                // presentation. Recheck the selected file off the main thread.
+                Self.fileResolutionQueue.async {
+                    let current = file.replacementForConfirmation()
+                    DispatchQueue.main.async {
+                        self.pendingFileActions.finish(request)
+                        guard let current, let confirmed = current.reference,
+                              confirmed == proposal.reference, isCurrent() else { return }
+                        completion(confirmed)
+                        self.applyHealedFiles(.init(living: [current]), to: [item])
+                    }
+                }
             }
         }
+    }
+
+    private func confirmReplacement(_ url: URL) -> Bool {
+        beginInteraction()
+        defer { endInteraction() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = ShelfReplacementStrings.question(L10n.shared.language)
+        alert.informativeText = url.path
+        alert.addButton(withTitle: L10n.shared.s.uninstallerCancel)
+        alert.addButton(withTitle: L10n.shared.s.shelfActionOpen)
+        alert.window.level = .popUpMenu
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     /// Only toolbar actions consume path URLs for the current selection.

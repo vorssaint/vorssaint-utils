@@ -1624,12 +1624,13 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, displays
+    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, audioDevice, displays
 
     var preferenceKey: String {
         switch self {
         case .displays: return DefaultsKey.notchDisplayArrangementEnabled
         case .microphone: return DefaultsKey.notchMicrophone
+        case .audioDevice: return DefaultsKey.notchAudioDeviceChange
         case .track: return DefaultsKey.notchTrackChange
         case .timer: return DefaultsKey.notchTimerEnabled
         case .watch: return DefaultsKey.notchWatchEnabled
@@ -1649,6 +1650,10 @@ enum NotchEvent: String, CaseIterable {
 
     var priority: Int {
         switch self {
+        // A device switch outranks the volume reading it can trigger a
+        // moment later, such as the auto-lowered level after headphones
+        // disconnect, so that reading never cuts the device notice short.
+        case .audioDevice: return 4
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
         case .capture, .timer, .watch: return 2
         case .battery, .systemNotification, .accessory, .agents, .displays: return 1
@@ -1662,7 +1667,7 @@ enum NotchEvent: String, CaseIterable {
         case .systemNotification, .track: return 3
         case .timer, .download, .watch: return 6
         case .agents: return 5
-        case .battery, .accessory, .displays: return 4
+        case .battery, .accessory, .audioDevice, .displays: return 4
         case .clipboard: return 2.5
         case .capture: return 12
         }
@@ -2075,6 +2080,7 @@ enum NotchSupport {
         case .systemNotification: return NotchNotificationSupport.isEnabled(in: defaults)
         case .keyboardLight: return AppFeature.brightness.isAvailable(in: defaults)
         case .volume: return AppFeature.mixer.isAvailable(in: defaults)
+        case .audioDevice: return AppFeature.mixer.isAvailable(in: defaults)
         case .microphone: return AppFeature.micMute.isAvailable(in: defaults)
         case .brightness:
             return AppFeature.brightness.isAvailable(in: defaults)
