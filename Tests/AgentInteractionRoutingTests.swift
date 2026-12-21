@@ -5,6 +5,14 @@ import Foundation
 
 /// Exercises the production monitor routing without touching a live session.
 enum AgentInteractionRoutingTests {
+    final class AgentUsageService {
+        static let shared = AgentUsageService()
+        var pending: [(thread: String, reply: (Bool) -> Void)] = []
+        func checkCodexAutoReview(threadID: String, completion: @escaping (Bool) -> Void) {
+            pending.append((threadID, completion))
+        }
+    }
+
     class Fixture {
         var sharedCodexThreads = Set<String>()
         var desktopSessions: [String: ClaudeDesktopSession] = [:]

@@ -117,6 +117,7 @@ struct AgentSessionMonitor {
             closed.removeValue(forKey: alias)
         }
 
+        if update.isSubagent { row.isSubagent = true }
         if let title = metadata(update.title, limit: 512) { row.title = title }
         if let project = metadata(update.project, limit: 4096) { row.project = project }
         if let detail = metadata(update.detail, limit: 2048) { row.detail = detail }
@@ -149,6 +150,9 @@ struct AgentSessionMonitor {
         case .idle:
             row.phase = [.working, .waiting, .completed].contains(last) ? .completed : .idle
         case .waiting: row.phase = .waiting
+        case .codexApproval:
+            // PermissionRequest precedes the reviewer's decision. Keep a real question pending.
+            row.phase = last == .waiting ? .waiting : .working
         case .working: row.phase = .working
         case .completed, .newCompletedTurn: row.phase = .completed
         case .unverified: row.phase = .unknown
@@ -160,6 +164,8 @@ struct AgentSessionMonitor {
             }
             row.lastConfirmedPhase = row.phase
         }
+        // A subagent can ask for input, but only the parent announces completion.
+        if row.isSubagent && row.lastConfirmedPhase == .completed { row.attentionDate = nil }
         records[key] = row
         boundAliases()
         return true
@@ -441,6 +447,7 @@ struct AgentSessionMonitor {
     }
 
     private func merge(_ prior: AgentSessionSnapshot, into row: inout AgentSessionSnapshot) {
+        if prior.isSubagent { row.isSubagent = true }
         if row.title.isEmpty { row.title = prior.title }
         if row.project.isEmpty { row.project = prior.project }
         if row.detail.isEmpty { row.detail = prior.detail }

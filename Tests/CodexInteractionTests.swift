@@ -56,6 +56,16 @@ enum CodexInteractionTests {
                      "metadata reads distinguish an idle chat and a child waiting for native input")
         suite.expect(Set(updates.map(\.sessionID)) == ["thread-1", "thread-2"],
                      "Guardian reviews produce no card or alert from either native source marker")
+        var monitor = AgentSessionMonitor()
+        var attention = NotchSessionAttention()
+        for update in updates { monitor.apply(update) }
+        suite.expect(attention.update(monitor.sessions).sound == .inputRequired,
+                     "a shared Codex child can still request input")
+        monitor.apply(.init(provider: .codex, sessionID: "thread-2", state: .idle))
+        let finished = attention.update(monitor.sessions)
+        suite.expect(finished.sound == nil && finished.completed == nil && !attention.hasPendingSessions
+                     && monitor.session(provider: .codex, sessionID: "runtime-session:agent:thread-2")?.status == .completed,
+                     "an idle child clears its input alert without announcing a finished conversation")
         let messages = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap {
             (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
         }

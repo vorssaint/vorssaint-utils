@@ -159,6 +159,7 @@ struct CodexLogTurn: Equatable {
     let threadID: String
     let started: Date
     let project: String
+    var autoReview = false
 }
 
 /// Something worth a moment in the closed island.

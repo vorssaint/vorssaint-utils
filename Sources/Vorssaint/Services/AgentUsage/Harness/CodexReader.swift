@@ -39,6 +39,7 @@ struct CodexReader: AgentHarnessReader {
             if state.codexSubagent, !root.isEmpty, root != state.session { state.codexRoot = AgentLogParser.native(root) }
             return []
         case "turn_context":
+            state.codexAutoReview = payload["approvals_reviewer"] as? String == "auto_review"
             if let model = payload["model"] as? String, !model.isEmpty { state.model = AgentLogParser.native(model) }
             if let cwd = payload["cwd"] as? String, !cwd.isEmpty { state.project = AgentLogParser.projectName(cwd) }
             if let tier = payload["service_tier"] as? String { state.serviceTier = AgentLogParser.serviceTier(tier) }
@@ -105,10 +106,12 @@ struct CodexReader: AgentHarnessReader {
             }
             return []
         case "task_started":
+            state.codexAutoReview = false
             state.turnOpen = true
             return [.turnBegan(AgentLogParser.seconds(payload["started_at"]) ?? date)]
         case "task_complete", "turn_aborted":
             let open = state.turnOpen
+            state.codexAutoReview = false
             state.turnOpen = false
             guard open else { return [] }
             let duration = (payload["duration_ms"] as? NSNumber).map { $0.doubleValue / 1000 }

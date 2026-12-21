@@ -158,7 +158,17 @@ final class AgentInteractionService: ObservableObject {
     }
 
     private func updateSession(_ update: AgentSessionUpdate) {
-        monitor.apply(update)
+        let now = Date()
+        guard monitor.apply(update, now: now), case .codexApproval(let sessionID) = update.state else { return }
+        let owner = monitor.resolveKey(provider: .codex, sessionID: sessionID)
+        AgentUsageService.shared.checkCodexAutoReview(threadID: owner.sessionID) { [weak self] automatic in
+            // A tool result, question, or closed session supersedes the pending check.
+            guard !automatic, let self,
+                  let row = self.monitor.session(provider: .codex, sessionID: update.sessionID),
+                  row.updatedAt == now, row.phase == .working else { return }
+            self.monitor.apply(.init(provider: .codex, sessionID: row.sessionID, state: .waiting))
+            self.syncSessions()
+        }
     }
 
     private func syncSessions() {

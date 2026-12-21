@@ -750,6 +750,15 @@ final class AgentUsageService: ObservableObject {
 
     // MARK: Alerts
 
+    /// Ask the reader after its startup scan and one log poll. A permission hook
+    /// can arrive before turn_context, or after a long command went quiet.
+    func checkCodexAutoReview(threadID: String, completion: @escaping (Bool) -> Void) {
+        queue.asyncAfter(deadline: .now() + Self.poll) { [self] in
+            let automatic = store.codexAutoReview(threadID: threadID, cursors: cursors, root: codexSessionLogs)
+            DispatchQueue.main.async { completion(automatic) }
+        }
+    }
+
     private func reportCodexEnd(_ turn: CodexLogTurn, date: Date, completed: Bool) {
         let session = readerSession
         DispatchQueue.main.async { [weak self] in

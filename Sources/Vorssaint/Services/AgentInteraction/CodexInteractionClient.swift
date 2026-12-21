@@ -319,7 +319,7 @@ final class CodexInteractionClient {
                 let created = (thread["createdAt"] as? TimeInterval).flatMap { $0.isFinite && $0 > 0 ? Date(timeIntervalSince1970: $0) : nil }
                 let context = Context(session: session, project: cwd.isEmpty ? "Codex" : URL(fileURLWithPath: cwd).lastPathComponent,
                     title: Self.metadata(thread["name"], limit: 512), aliases: aliases,
-                    state: Self.activity(thread["status"]) ?? .opened, startedAt: created)
+                    state: Self.activity(thread["status"], sessionID: session) ?? .opened, startedAt: created)
                 if context.state == .ended { closeThread(threadID); return }
                 guard context != contexts[threadID] else { return }
                 contexts[threadID] = context
@@ -331,7 +331,7 @@ final class CodexInteractionClient {
     private func publish(_ thread: String, context: Context, state: AgentSessionActivity? = nil) {
         let update = AgentSessionUpdate(provider: .codex, sessionID: thread, state: state ?? context.state,
             title: context.title, project: context.project, detail: context.detail,
-            aliases: context.aliases, startedAt: context.startedAt)
+            aliases: context.aliases, startedAt: context.startedAt, isSubagent: childThreads.contains(thread))
         DispatchQueue.main.async { [onUpdate] in onUpdate(update) }
     }
 
@@ -342,11 +342,12 @@ final class CodexInteractionClient {
         requestedThreads.remove(thread)
     }
 
-    private static func activity(_ value: Any?) -> AgentSessionActivity? {
+    static func activity(_ value: Any?, sessionID: String) -> AgentSessionActivity? {
         switch (value as? [String: Any])?["type"] as? String {
         case "active":
             let flags = (value as? [String: Any])?["activeFlags"] as? [String] ?? []
-            return flags.contains("waitingOnApproval") || flags.contains("waitingOnUserInput") ? .waiting : .working
+            if flags.contains("waitingOnUserInput") { return .waiting }
+            return flags.contains("waitingOnApproval") ? .codexApproval(sessionID: sessionID) : .working
         case "idle", "systemError": return .idle
         case "notLoaded": return .ended
         default: return nil

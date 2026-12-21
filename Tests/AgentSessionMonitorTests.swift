@@ -192,6 +192,16 @@ enum AgentSessionMonitorTests {
             return
         }
         suite.expect(turn.threadID == uuid && turn.project == "indigo", "the first header identifies the chat across copied history")
+        _ = reader.parse(Data(#"{"type":"turn_context","payload":{"approvals_reviewer":"auto_review"}}"#.utf8),
+                         state: &cursor.state, now: start)
+        suite.expect(cursor.codexLogTurn(live, in: root)?.autoReview == true, "a live turn carries its automatic reviewer")
+        let store = AgentUsageStore(saved: .init(waiting: [live]))
+        suite.expect(store.codexAutoReview(threadID: uuid, cursors: [cursor.path: cursor], root: root)
+                     && !store.codexAutoReview(threadID: "unrelated", cursors: [cursor.path: cursor], root: root),
+                     "a quiet turn keeps its reviewer for the exact owning thread")
+        _ = reader.parse(Data(#"{"type":"event_msg","payload":{"type":"task_started"}}"#.utf8),
+                         state: &cursor.state, now: start)
+        suite.expect(cursor.codexLogTurn(live, in: root)?.autoReview == false, "the next turn cannot inherit an automatic reviewer")
         let archives = AgentLogRoot(provider: .codex, url: URL(fileURLWithPath: "/fixture/archived_sessions"))
         suite.expect(cursor.codexLogTurn(live, in: archives) == nil, "archive and live log roots stay separate")
         cursor.state.codexSubagent = true

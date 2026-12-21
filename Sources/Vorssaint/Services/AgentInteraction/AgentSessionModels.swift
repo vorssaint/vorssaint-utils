@@ -13,6 +13,7 @@ struct AgentSessionKey: Hashable, Identifiable {
 
 enum AgentSessionActivity: Equatable {
     case opened, working, waiting, idle, completed, newCompletedTurn, unverified, ended
+    case codexApproval(sessionID: String)
 }
 
 enum AgentSessionStatus: Equatable {
@@ -51,6 +52,7 @@ struct AgentSessionUpdate {
     var aliases: [String] = []
     var startedAt: Date? = nil
     var fromOpenCodeDesktop = false
+    var isSubagent = false
 
     var key: AgentSessionKey { AgentSessionKey(provider: provider, sessionID: sessionID) }
 }
@@ -75,6 +77,7 @@ struct AgentSessionSnapshot: Equatable, Identifiable {
     /// While the usage reader is the sole source, identifies its most recent turn.
     var logTurnStart: Date? = nil
     var fromOpenCodeDesktop = false
+    var isSubagent = false
 
     var id: AgentSessionKey { key }
     var provider: AgentProvider { key.provider }

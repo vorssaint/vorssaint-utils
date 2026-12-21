@@ -5,6 +5,8 @@ import Foundation
 
 enum NotchSessionAttentionTests {
     static func run(_ suite: TestSuite) {
+        codexSubagentCompletion(suite)
+        codexApprovalSounds(suite)
         var monitor = AgentSessionMonitor()
         var attention = NotchSessionAttention()
         let start = Date(timeIntervalSince1970: 500)
@@ -43,5 +45,81 @@ enum NotchSessionAttentionTests {
         let batch = attention.update(monitor.sessions)
         suite.expect(batch.sound == .inputRequired && batch.completed?.target.key == otherClaude,
                      "the newest completion in a batch can be shown even if a newer session needs input")
+    }
+
+    private static func codexApprovalSounds(_ suite: TestSuite) {
+        let service = AgentInteractionRoutingTests.Service()
+        let usage = AgentInteractionRoutingTests.AgentUsageService.shared
+        defer { usage.pending.removeAll() }
+        var attention = NotchSessionAttention()
+        func sound() -> AgentAlertEvent? { attention.update(service.monitor.sessions).sound }
+        let origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+        func permission(_ id: String, agent: String? = nil) -> AgentSessionUpdate? {
+            var input = ["hook_event_name": "PermissionRequest", "session_id": id]
+            input["agent_id"] = agent
+            return AgentSessionEventDecoder.decode(input, provider: .codex, origin: origin)
+        }
+        guard let root = permission("root"), let child = permission("root", agent: "child"),
+              let other = permission("other") else {
+            suite.expect(false, "Codex permission hooks decode"); return
+        }
+        service.updateSession(.init(provider: .codex, sessionID: "native", state: .working, aliases: ["root"]))
+        service.updateSession(root)
+        service.updateSession(child)
+        suite.expect(usage.pending.map(\.thread) == ["native", "native"] && sound() == nil,
+                     "the root and its child wait for the same native thread's reviewer")
+        for check in usage.pending { check.reply(true) }
+        usage.pending.removeAll()
+        let approval: [String: Any] = ["type": "active", "activeFlags": ["waitingOnApproval"]]
+        suite.expect(CodexInteractionClient.activity(approval, sessionID: "root") == root.state
+                     && service.monitor.sessions.allSatisfy { $0.status == .working }
+                     && sound() == nil && !attention.hasPendingSessions,
+                     "automatic approval checks stay quiet for either source and for descendants")
+        let question: [String: Any] = ["type": "active", "activeFlags": ["waitingOnUserInput", "waitingOnApproval"]]
+        guard let state = CodexInteractionClient.activity(question, sessionID: "root") else {
+            suite.expect(false, "Codex user input has a state"); return
+        }
+        service.updateSession(.init(provider: .codex, sessionID: "root", state: state))
+        suite.expect(sound() == .inputRequired, "an actual question still rings during automatic review")
+        service.updateSession(other)
+        usage.pending.last?.reply(false)
+        suite.expect(sound() == .inputRequired, "an outstanding manual approval still sounds")
+        service.updateSession(child)
+        service.updateSession(.init(provider: .codex, sessionID: child.sessionID, state: .working))
+        usage.pending.last?.reply(false)
+        suite.expect(sound() == nil && service.monitor.session(provider: .codex, sessionID: child.sessionID)?.status == .working,
+                     "a late reviewer lookup cannot revive a permission request after work resumes")
+    }
+
+    private static func codexSubagentCompletion(_ suite: TestSuite) {
+        var monitor = AgentSessionMonitor()
+        var attention = NotchSessionAttention()
+        let origin = AgentPromptOrigin(terminal: "", tty: "", terminalSession: "")
+        func hook(_ name: String, agent: String? = nil) -> NotchSessionAttention.Changes {
+            var input = ["hook_event_name": name, "session_id": "root"]
+            input["agent_id"] = agent
+            if let update = AgentSessionEventDecoder.decode(input, provider: .codex, origin: origin) {
+                monitor.apply(update)
+            } else { suite.expect(false, "expected a Codex \(name) update") }
+            return attention.update(monitor.sessions)
+        }
+
+        _ = hook("UserPromptSubmit")
+        let stopped = hook("Stop", agent: "child")
+        suite.expect(stopped.sound == nil && stopped.completed == nil && !attention.hasPendingSessions
+                     && monitor.session(provider: .codex, sessionID: "root:agent:child")?.status == .completed
+                     && monitor.session(provider: .codex, sessionID: "root")?.status == .working,
+                     "a child Stop updates its card without announcing completion while the parent works")
+        _ = hook("SubagentStop", agent: "child")
+        _ = hook("PostToolUse", agent: "worker")
+        monitor.apply(.init(provider: .codex, sessionID: "worker", state: .idle, aliases: ["root:agent:worker"]))
+        let merged = attention.update(monitor.sessions)
+        suite.expect(merged.sound == nil && merged.completed == nil
+                     && monitor.session(provider: .codex, sessionID: "worker")?.status == .completed,
+                     "merging the hook row into its native thread preserves the child's scope")
+        let finished = hook("Stop")
+        let duplicate = hook("Stop")
+        suite.expect(finished.sound == .completed && finished.completed?.target.key.sessionID == "root"
+                     && duplicate.sound == nil, "only the parent announces completion, once")
     }
 }

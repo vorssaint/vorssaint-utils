@@ -45,6 +45,7 @@ enum AgentSessionEventDecoder {
         } else {
             switch name {
             case "SessionStart", "sessionStart": state = .opened
+            case "PermissionRequest" where provider == .codex: state = .codexApproval(sessionID: rawID)
             case "PermissionRequest", "permission.requested", "user_input.requested", "elicitation.requested",
                  "permission.asked", "question.asked", "form.created", "acp.session/request_permission",
                  "acp.cursor/ask_question", "acp.cursor/create_plan": state = .waiting
@@ -75,7 +76,8 @@ enum AgentSessionEventDecoder {
         let cwd = text(input["cwd"], 4096) ?? (input["workspace_roots"] as? [String])?.first.flatMap { text($0, 4096) }
         var update = AgentSessionUpdate(provider: provider, sessionID: session, state: state,
             title: text(input["title"], 256), project: cwd.flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0).lastPathComponent },
-            detail: generic ? text(input["detail"], 256) : text(input["tool_name"], 256), origin: origin)
+            detail: generic ? text(input["detail"], 256) : text(input["tool_name"], 256), origin: origin,
+            isSubagent: agent != nil)
         update.fromOpenCodeDesktop = provider == .opencode && input["source_app"] as? String == OpenCodeDesktopJump.bundleID
         if let pid = process?["pid"] as? Int, pid > 0, pid <= Int(Int32.max),
            let started = process?["started_at"] as? Double, started.isFinite, started > 0 {
