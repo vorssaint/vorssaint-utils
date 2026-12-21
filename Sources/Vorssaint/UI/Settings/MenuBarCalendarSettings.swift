@@ -138,6 +138,7 @@ struct MenuBarCalendarSettings: View {
             Divider()
             Text(calendarText.title)
                 .font(.headline)
+            Toggle(text.weekNumbers, isOn: $weekNumbers)
             Text(calendarText.permission)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -145,7 +146,6 @@ struct MenuBarCalendarSettings: View {
             if permissions.calendarAccess == .fullAccess {
                 MenuBarCalendarSelection()
             }
-            Toggle(text.weekNumbers, isOn: $weekNumbers)
             Button {
                 SettingsRouter.shared.request(
                     FeatureSettingsDestination(notch: .module(.calendar)))
