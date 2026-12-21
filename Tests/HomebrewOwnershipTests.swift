@@ -16,11 +16,13 @@ enum HomebrewOwnershipTests {
     final class Manager {
         typealias DispatchQueue = Queue
         var brewPath: String? = "/opt/homebrew/bin/brew"
+        var absentCaskrooms: Set<String> = []
         var ownershipLoads: [String: [(Lookup) -> Void]] = [:]
         var commands: [HomebrewCommand] = []
         var replies: [(Int32, String) -> Void] = []
 
         func detectBrewPath() -> String? { brewPath }
+        func caskroomIsAbsent(_ path: String) -> Bool { absentCaskrooms.contains(path) }
         func run(_ command: HomebrewCommand, completion: @escaping (Int32, String) -> Void) {
             commands.append(command)
             replies.append(completion)
@@ -88,6 +90,55 @@ enum HomebrewOwnershipTests {
         absent.packageManagingApplication(at: app) { answer = $0 }
         suite.expect(isUnmanaged(answer) && absent.commands.isEmpty,
                      "a Mac without Homebrew still supports ordinary removal")
+
+        let leftover = Manager()
+        leftover.absentCaskrooms = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
+        leftover.packageManagingApplication(at: app) { answer = $0 }
+        leftover.reply(1, "Error: Homebrew is not installed")
+        suite.expect(isUnmanaged(answer),
+                     "a leftover brew that fails with no Caskroom in any prefix still supports ordinary removal")
+        let mixed = Manager()
+        mixed.absentCaskrooms = ["/opt/homebrew/Caskroom"]
+        mixed.packageManagingApplication(at: app) { answer = $0 }
+        mixed.reply(1, "Error: Homebrew is not installed")
+        suite.expect(isUnavailable(answer),
+                     "a leftover Apple silicon brew does not hide an Intel installation that may own the app")
+
+        // Only a confirmed missing entry counts; the real lookup decides.
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-caskroom-\(UUID().uuidString)", isDirectory: true)
+        let missing = root.appendingPathComponent("missing/bin/brew").path
+        let present = root.appendingPathComponent("present/bin/brew").path
+        let dangling = root.appendingPathComponent("dangling/bin/brew").path
+        let denied = root.appendingPathComponent("denied/inner/bin/brew").path
+        for brew in [present, dangling, denied] {
+            try? FileManager.default.createDirectory(atPath: URL(fileURLWithPath: brew).deletingLastPathComponent().path,
+                                                     withIntermediateDirectories: true)
+        }
+        try? FileManager.default.createDirectory(atPath: HomebrewCommandBuilder.caskroomPath(brewPath: present),
+                                                 withIntermediateDirectories: true)
+        let danglingMade = symlink(root.appendingPathComponent("gone").path,
+                                   HomebrewCommandBuilder.caskroomPath(brewPath: dangling)) == 0
+        let lookup = { (path: String) in UninstallerSupport.isConfirmedAbsent(at: URL(fileURLWithPath: path)) }
+        suite.expect(isUnmanaged(HomebrewOwnershipSupport.failedInventoryResult(brewPaths: [missing], caskroomIsAbsent: lookup)),
+                     "a missing Caskroom confirms no cask owns the app")
+        suite.expect(isUnavailable(HomebrewOwnershipSupport.failedInventoryResult(brewPaths: [missing, present], caskroomIsAbsent: lookup)),
+                     "a Caskroom in either prefix keeps removal blocked")
+        suite.expect(danglingMade && isUnavailable(HomebrewOwnershipSupport.failedInventoryResult(
+            brewPaths: [dangling], caskroomIsAbsent: lookup)),
+                     "a dangling Caskroom link is not absence")
+        if geteuid() != 0 {
+            let deniedParent = root.appendingPathComponent("denied")
+            let restricted = chmod(deniedParent.path, 0) == 0
+            suite.expect(restricted && isUnavailable(HomebrewOwnershipSupport.failedInventoryResult(
+                brewPaths: [denied], caskroomIsAbsent: lookup)),
+                         "a Caskroom behind denied access is not absence")
+            _ = chmod(deniedParent.path, 0o700)
+        }
+        try? FileManager.default.removeItem(at: root)
+        suite.expect(HomebrewCommandBuilder.caskroomPath(brewPath: "/opt/homebrew/bin/brew") == "/opt/homebrew/Caskroom"
+                     && HomebrewCommandBuilder.caskroomPath(brewPath: "/usr/local/bin/brew") == "/usr/local/Caskroom",
+                     "the Caskroom sits beside the brew prefix")
 
         guard let records = try? HomebrewParser.parseInstalledCaskRecords(inventory) else {
             suite.expect(false, "valid installed metadata parses")
