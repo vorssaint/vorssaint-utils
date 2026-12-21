@@ -145,8 +145,8 @@ struct MenuBarMetricsPreview: View {
         case let .text(string):
             Text(string)
                 .font(.system(size: MenuBarRenderer.statusFontSize(stacked: stacked),
-                              weight: stacked ? .semibold : .medium)
-                    .monospacedDigit())
+                              weight: stacked ? .semibold : .medium,
+                              design: .monospaced))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
@@ -222,8 +222,8 @@ struct MenuBarMetricsPreview: View {
         case .separator:
             Text("│")
                 .font(.system(size: MenuBarRenderer.statusFontSize(stacked: stacked),
-                              weight: .medium)
-                    .monospacedDigit())
+                              weight: .medium,
+                              design: .monospaced))
                 .foregroundStyle(.white.opacity(0.28))
                 .padding(.horizontal, 5)
         }
