@@ -5,11 +5,53 @@ import Foundation
 import SQLite3
 
 enum NotchAgentTests {
+    private static func inputListener(_ suite: TestSuite) {
+        let center = NotificationCenter()
+        var heard: [AgentInputKind] = []
+        let listener = AgentInputListener(center: center, queue: nil) { heard.append($0) }
+        func post(_ kind: String, profile: String?) {
+            center.post(name: NotchAgentSupport.inputNotification, object: kind,
+                        userInfo: profile.map { ["profile": $0] })
+        }
+        listener.listen(profile: ClaudeAccountProfile())
+        post("question", profile: "")
+        post("permission", profile: nil)
+        suite.expect(heard == [.question, .permission], "a hook of the usual login is heard, naming its profile or not")
+        post("question", profile: "/Users/me/.claude-work")
+        suite.expect(heard.count == 2, "a hook of another Claude profile announces nothing")
+        listener.stop()
+        post("permission", profile: "")
+        suite.expect(heard.count == 2 && !listener.isListening, "while reading is paused an incoming question announces nothing")
+        listener.listen(profile: ClaudeAccountProfile(directory: "/Users/me/.claude-work/"))
+        post("permission", profile: "/Users/me/.claude-work")
+        post("question", profile: "")
+        suite.expect(heard == [.question, .permission, .permission],
+                     "after resuming only the chosen profile's hook is heard, however its folder is written")
+    }
+
     static func run(_ suite: TestSuite) {
         // Prices come from the list the app ships, the same file the project publishes.
         let previous = AgentPricing.list
         let shipped = (try? Data(contentsOf: URL(fileURLWithPath: "Resources/agent-prices.json"))).flatMap(AgentPriceList.decode)
         suite.expect(shipped != nil, "the price list that ships with the app is valid")
+        let tone = AgentAlertTone.cashRegister(rate: 8_000)
+        let pcm = tone.dropFirst(44).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        suite.expect(tone.prefix(4) == Data("RIFF".utf8) && tone.count == 44 + 8_000 * 9 / 10 * 2,
+                     "the finished sound is a complete WAV of nine tenths of a second")
+        suite.expect(pcm.contains { abs(Int($0)) > Int(Int16.max) / 2 } && pcm.allSatisfy { $0 != Int16.min },
+                     "the finished sound is loud enough to hear and never clips")
+        suite.expect(AgentInputKind(rawValue: "question") == .question && AgentInputKind(rawValue: "permission") == .permission
+                     && AgentInputKind(rawValue: "other") == nil,
+                     "only the two announced kinds of input reach the island")
+        inputListener(suite)
+        let asked = Date(timeIntervalSinceReferenceDate: 0)
+        suite.expect(NotchAgentSupport.announcesInput(.waiting, lastAnnounced: nil, now: asked)
+                        && NotchAgentSupport.announcesInput(.waiting, lastAnnounced: asked,
+                                                            now: asked.addingTimeInterval(NotchAgentSupport.inputEcho)),
+                     "a session record that turns to waiting is announced")
+        suite.expect(!NotchAgentSupport.announcesInput(.waiting, lastAnnounced: asked, now: asked.addingTimeInterval(2))
+                        && NotchAgentSupport.announcesInput(.question, lastAnnounced: asked, now: asked.addingTimeInterval(2)),
+                     "the record turning to waiting right after a hook's question is the same wait, announced once")
         AgentPricing.install(shipped ?? .empty)
         defer { AgentPricing.install(previous) }
         priceList(suite, shipped: shipped ?? .empty)
@@ -2707,19 +2749,23 @@ enum NotchAgentTests {
         func write(_ name: String, _ text: String) {
             FileManager.default.createFile(atPath: folder.appending(path: name).path, contents: Data(text.utf8))
         }
-        write("100.json", #"{"pid":100,"sessionId":"quit","cwd":"/p"}"#)
-        write("200.json", #"{"pid":200,"sessionId":"killed"}"#)
+        write("100.json", #"{"pid":100,"sessionId":"quit","cwd":"/p","status":"waiting"}"#)
+        write("200.json", #"{"pid":200,"sessionId":"killed","status":"waiting"}"#)
         write("300.json", #"{"pid":300,"sessionId":"killed"}"#)
         write("300.abc.key", "{}")
         write("500.json", #"{"pid":500,"sessionId":"contained","pidDomain":"linux:4f2ac19e:4026531836"}"#)
         write(".heartbeat", "1")
         let running: Set<Int32> = [100, 300]
         var registry = AgentSessionRegistry.read([folder, folder.appending(path: "missing")]) { running.contains($0) }
-        suite.expect(registry == AgentSessionRegistry(running: ["quit", "killed"], ended: [], complete: true, listed: true),
+        suite.expect(registry == AgentSessionRegistry(running: ["quit", "killed"], ended: [], waiting: ["quit"],
+                                                      complete: true, listed: true),
                      "a session with a running process reads as running, even beside a killed one's record, and a container's record proves nothing")
+        suite.expect(registry.waiting == ["quit"],
+                     "a running session whose record says waiting waits for the person; a dead process's record never does")
         write("400.json", #"{"pid":"#)
         registry = AgentSessionRegistry.read([folder]) { $0 == 100 }
-        suite.expect(registry.running == ["quit"] && registry.ended == ["killed"] && !registry.complete,
+        suite.expect(registry.running == ["quit"] && registry.ended == ["killed"] && registry.waiting == ["quit"]
+                        && !registry.complete,
                      "a killed process's record reads as ended, and a record being written leaves the list incomplete")
 
         let store = AgentUsageStore()

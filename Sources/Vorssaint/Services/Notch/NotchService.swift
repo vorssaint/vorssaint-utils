@@ -5013,7 +5013,27 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
     }
 
+    private static let questionSound = NSSound(contentsOfFile: "/System/Library/Sounds/Ping.aiff", byReference: true)
+    private static let permissionSound = NSSound(contentsOfFile: "/System/Library/Sounds/Funk.aiff", byReference: true)
+    private static let finishedSound = NSSound(data: AgentAlertTone.cashRegister())
+
+    /// A question, a permission request and a finished task each sound
+    /// different, so you know from across the room which one it is.
+    private func playAgentSound(_ event: AgentUsageEvent) {
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.notchAgentsSounds) else { return }
+        let sound: NSSound?
+        switch event {
+        case .needsInput(_, .question): sound = Self.questionSound
+        case .needsInput(_, .permission), .needsInput(_, .waiting): sound = Self.permissionSound
+        case .finished: sound = Self.finishedSound
+        default: sound = nil
+        }
+        sound?.stop()
+        sound?.play()
+    }
+
     private func showAgentEvent(_ event: AgentUsageEvent) {
+        playAgentSound(event)
         let text = FeatureStrings.notchAgents(L10n.shared.language)
         let locale = L10n.shared.language.formattingLocale()
         func window(_ window: AgentLimitWindow) -> String {
@@ -5046,6 +5066,16 @@ final class NotchService: ObservableObject {
             let amount = AgentFormat.cost(spent, partial: partial)
             show(NotchNotice(event: .agents, title: text.budgetTitle, detail: amount, symbol: "dollarsign.circle.fill",
                              accessibilityDetail: text.costDescription(amount, partial: partial)))
+        case .needsInput(let provider, let kind):
+            let alerts = FeatureStrings.agentAlerts(L10n.shared.language)
+            show(NotchNotice(event: .agents,
+                             title: kind == .question ? alerts.question(provider.displayName)
+                                : kind == .permission ? alerts.permission(provider.displayName)
+                                : alerts.needsYou(provider.displayName),
+                             detail: alerts.waiting,
+                             symbol: kind == .question ? "questionmark.bubble.fill" : "hand.raised.fill",
+                             agent: provider))
+            reactMascot(.surprised)
         }
     }
 
