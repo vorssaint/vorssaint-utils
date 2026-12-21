@@ -674,6 +674,8 @@ final class CommandBarService: ObservableObject {
         pasteTarget = nil
         savedHistoryCount = nil
         stopClipboardSearch()
+        // A password shown but not copied does not outlive the bar.
+        CommandBarPasswords.forgetShown()
         micMuteChanges = nil
         // Cleared first, so the island closing under the bar does not close it again.
         let presented = presentation
@@ -1164,7 +1166,7 @@ final class CommandBarService: ObservableObject {
             }
         case .killProcess:
             return AppFeature.killProcess.isAvailable
-        case .quitApps, .uninstallApps, .answers, .calculator, .selection, .files:
+        case .quitApps, .uninstallApps, .answers, .calculator, .selection, .files, .passwords:
             return false
         }
     }
@@ -1192,7 +1194,7 @@ final class CommandBarService: ObservableObject {
         case .clipboard:
             rows = CommandBarCatalog.clipboardBrowseEntries(limit: limit, bar: bar, paste: pasteClipboardEntry)
         case .killProcess: rows = killProcessEntries
-        case .quitApps, .answers, .calculator, .selection, .files:
+        case .quitApps, .answers, .calculator, .selection, .files, .passwords:
             rows = []
         }
         return rows.filter { !hidden.contains($0.stableKey) }
@@ -1229,6 +1231,7 @@ final class CommandBarService: ObservableObject {
         case .files: return bar.sourceFiles
         case .links: return bar.linksTitle
         case .killProcess: return FeatureStrings.killProcess(L10n.shared.language).pageTitle
+        case .passwords: return FeatureStrings.commandBarPasswords(L10n.shared.language).sourceTitle
         }
     }
 
@@ -1826,7 +1829,7 @@ final class CommandBarService: ObservableObject {
         case .snippets: return bar.kindSnippet
         case .folders: return bar.kindFolder
         case .actions, .apps, .menus, .windows, .quitApps, .uninstallApps, .settingsPages,
-             .macSettings, .clipboard, .emoji, .calculator, .selection, .files, .killProcess:
+             .macSettings, .clipboard, .emoji, .calculator, .selection, .files, .killProcess, .passwords:
             return entry.subtitle.isEmpty ? bar.everythingTitle : entry.subtitle
         }
     }
@@ -1972,6 +1975,7 @@ final class CommandBarService: ObservableObject {
         // the list carries on underneath. Its row carries no id prefix of its
         // own, so the switch has to be read here or it would do nothing.
         let answer = CommandBarCatalog.answerEntry(for: trimmed, bar: bar, enabled: isEnabled(.calculator))
+            ?? CommandBarCatalog.passwordEntry(for: trimmed, enabled: isEnabled(.passwords))
         // A web address typed into the bar is opened, not searched: the row
         // leads so Return opens it at once, the way a sum's answer does.
         let openURL = CommandBarCatalog.openURLEntry(for: trimmed, bar: bar)
