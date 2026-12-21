@@ -1417,6 +1417,41 @@ enum NotchMusicHardeningTests {
         service.queue.drain()
         suite.expect(requests().last == NotchPlaybackRequest(command: .seek(75), context: context),
                "the production seek and writer preserve the gesture's process and recording revision")
+        func lastSeek() -> Double? {
+            guard let last = requests().last, last.context == context, case .seek(let position) = last.command else { return nil }
+            return position
+        }
+        service.seekRelative(by: NotchPlayback.seekForwardInterval, context: context)
+        service.queue.drain()
+        suite.expect(lastSeek().map { abs($0 - 105) < 1 } == true,
+               "the forward seek button counts from a scrub the player has not reported yet")
+        // A paused episode at 100 seconds, pressed again before the player replies.
+        let episode = NotchPlayback(track: current.track, isPlaying: false, elapsed: 100, duration: 300, rate: 1,
+                                    sampledAt: Date(), canSeek: true, itemIdentifier: "A", commandContext: context,
+                                    canSendCommandsDirectly: true)
+        service.playback = episode
+        service.seekRelative(by: NotchPlayback.seekForwardInterval, context: context)
+        service.seekRelative(by: NotchPlayback.seekForwardInterval, context: context)
+        service.queue.drain()
+        suite.expect(lastSeek() == 160, "two forward presses before the player replies move 60 seconds, not 30")
+        service.seekRelative(by: -NotchPlayback.seekBackInterval, context: context)
+        service.queue.drain()
+        suite.expect(lastSeek() == 150, "a back press after pending forward presses counts from their target")
+        service.seekRelative(by: -NotchPlayback.seekForwardInterval * 10, context: context)
+        service.seekRelative(by: NotchPlayback.seekForwardInterval * 20, context: context)
+        service.queue.drain()
+        suite.expect(lastSeek() == 300, "pending presses add up and stay within the episode")
+        service.playback = NotchPlayback(track: current.track, isPlaying: false, elapsed: 100, duration: 300, rate: 1,
+                                         sampledAt: Date(), canSeek: true, itemIdentifier: "A",
+                                         commandContext: context, canSendCommandsDirectly: true)
+        service.seekRelative(by: NotchPlayback.seekForwardInterval, context: context)
+        service.queue.drain()
+        suite.expect(lastSeek() == 130, "the player's next reading replaces the pending target, even if it did not seek")
+        service.playback = current
+        let beforeStale = requests().count
+        service.seekRelative(by: -NotchPlayback.seekBackInterval, context: nil)
+        service.queue.drain()
+        suite.expect(requests().count == beforeStale, "a seek button without the current recording sends nothing")
         Adapter.command = nil
         Adapter.sendPlaybackCommand(requests().last!)
         suite.expect(Adapter.command == 24 && Adapter.destination === nativePath,

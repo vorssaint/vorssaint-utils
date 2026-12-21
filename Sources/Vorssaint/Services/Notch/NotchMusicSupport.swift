@@ -25,6 +25,22 @@ struct NotchArtworkTint: Equatable {
     }
 }
 
+/// The last seek sent to a player. The player's next reading replaces the
+/// one it was sent over, and with it the target, whether or not it seeked.
+struct NotchSeekTarget: Equatable {
+    let reading: NotchPlayback
+    let position: Double
+    let sentAt: Date
+
+    /// Where the seek has reached by `date`, while `playback` is still the
+    /// reading it was sent over.
+    func position(over playback: NotchPlayback, at date: Date) -> TimeInterval? {
+        guard playback == reading else { return nil }
+        let played = playback.isPlaying ? max(0, date.timeIntervalSince(sentAt)) * playback.rate : 0
+        return min(playback.duration, max(0, position + played))
+    }
+}
+
 struct NotchPlayback: Equatable {
     /// How long a song stays shown after a reading finds nothing playing,
     /// which a player moving on to its next song can report for a moment.
@@ -58,6 +74,20 @@ struct NotchPlayback: Equatable {
     func seekPosition(_ proposed: Double, allowed: Bool? = nil) -> Double? {
         guard allowed ?? canSeek, duration > 0, proposed.isFinite else { return nil }
         return min(duration, max(0, proposed))
+    }
+
+    /// How far the island's seek buttons move, as in Podcasts.
+    static let seekBackInterval: TimeInterval = 10
+    static let seekForwardInterval: TimeInterval = 30
+
+    /// Where a seek by `offset` from the current position lands, within the
+    /// track. A seek already sent over this same reading counts as the current
+    /// position, so quick presses add up before the player replies.
+    func seekPosition(by offset: TimeInterval, at date: Date, after sent: NotchSeekTarget? = nil,
+                      allowed: Bool? = nil) -> Double? {
+        guard offset.isFinite else { return nil }
+        let current = sent.flatMap { $0.position(over: self, at: date) } ?? position(at: date)
+        return seekPosition(current + offset, allowed: allowed)
     }
 
     static func decode(_ data: Data, now: Date = Date(), previousArtwork: Data? = nil,
