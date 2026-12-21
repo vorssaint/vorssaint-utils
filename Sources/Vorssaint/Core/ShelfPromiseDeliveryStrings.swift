@@ -134,3 +134,27 @@ struct ShelfPromiseDeliveryStrings {
         }
     }
 }
+
+enum ShelfReplacementStrings {
+    static func question(_ language: AppLanguage) -> String {
+        switch language {
+        case .enUS: return "A different file is here. Open it and update the Shelf?"
+        case .nl: return "Hier staat een ander bestand. Openen en de bestandsplank bijwerken?"
+        case .ptBR: return "Há outro arquivo neste local. Abrir e atualizar a prateleira?"
+        case .tr: return "Burada başka bir dosya var. Açılsın ve raf güncellensin mi?"
+        case .ru: return "Здесь другой файл. Открыть его и обновить полку?"
+        case .es: return "Hay otro archivo en esta ubicación. ¿Abrirlo y actualizar la bandeja?"
+        case .ca: return "Hi ha un altre arxiu aquí. Vols obrir-lo i actualitzar el prestatge?"
+        case .sk: return "Na tomto mieste je iný súbor. Otvoriť ho a aktualizovať policu?"
+        case .cs: return "Na tomto místě je jiný soubor. Otevřít ho a aktualizovat polici?"
+        case .de: return "Hier liegt eine andere Datei. Öffnen und die Ablage aktualisieren?"
+        case .fr: return "Un autre fichier se trouve ici. L’ouvrir et mettre à jour l’étagère ?"
+        case .it: return "Qui si trova un altro file. Aprirlo e aggiornare lo scaffale?"
+        case .ja: return "この場所には別のファイルがあります。開いてシェルフを更新しますか？"
+        case .ko: return "이 위치에 다른 파일이 있습니다. 열고 선반을 업데이트할까요?"
+        case .zhHans: return "此位置已有其他文件。要打开它并更新文件架吗？"
+        case .zhTW, .zhHK: return "此位置有其他檔案。要打開並更新檔案架嗎？"
+        case .uk: return "Тут інший файл. Відкрити його й оновити полицю?"
+        }
+    }
+}
