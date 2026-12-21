@@ -9,6 +9,23 @@ enum WindowLayoutTargetCapability: Equatable {
     case position
     case frame
     case fullScreen
+    case displayMove
+
+    func accepts(isFullScreen: Bool,
+                 canSetPosition: () -> Bool,
+                 canSetFrame: () -> Bool,
+                 canSetFullScreen: () -> Bool) -> Bool {
+        switch self {
+        case .position:
+            return !isFullScreen && canSetPosition()
+        case .frame:
+            return !isFullScreen && canSetFrame()
+        case .fullScreen:
+            return canSetFullScreen()
+        case .displayMove:
+            return isFullScreen ? canSetFullScreen() : canSetFrame()
+        }
+    }
 }
 
 enum WindowLayoutShortcutConflict: Equatable {
@@ -63,6 +80,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
             return .position
         case .fullScreen:
             return .fullScreen
+        case .previousDisplay, .nextDisplay:
+            return .displayMove
         default:
             return .frame
         }
