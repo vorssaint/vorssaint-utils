@@ -789,6 +789,7 @@ extension Strings {
         networkMeasuring: "Meten…",
         networkApps: "Apps die het netwerk gebruiken",
         networkAppsIdle: "Geen apps gebruiken nu het netwerk",
+        networkAppsUnavailable: "Netwerkgegevens per app niet beschikbaar",
 
         diskSection: "Schijven",
         diskUsed: "gebruikt",
