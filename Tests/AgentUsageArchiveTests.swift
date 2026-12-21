@@ -67,13 +67,13 @@ enum AgentUsageArchiveTests {
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(sourced, build: build), build: build) == sourced,
                      "limits keep their source and preserve the estimate separately from the expiry deadline")
         suite.expect(!first.saved.records.isEmpty && !first.saved.limits.isEmpty && first.saved.codexPlan != nil
-                        && !first.saved.turns.isEmpty && cursor.state.fast && !cursor.state.model.isEmpty,
+                        && !first.saved.turns.isEmpty && cursor.state.serviceTier == .fast && !cursor.state.model.isEmpty,
                      "the fixture saves records, limits, a plan, an open turn and parser context")
 
         // The next launch picks up there while the agent keeps writing.
         write(firstHalf + secondHalf)
         let resumed = AgentUsageStore(saved: decoded?.store ?? .init())
-        let restored = decoded?.cursors.first.flatMap(AgentLogCursor.init(saved:))
+        let restored = decoded?.cursors.first.flatMap { AgentLogCursor(saved: $0) }
         var resumedLines = 0
         if let restored {
             AgentLogReader.readAppended(restored) { line in
@@ -149,6 +149,50 @@ enum AgentUsageArchiveTests {
         }
         func saving(_ read: (store: AgentUsageStore, cursors: [AgentLogCursor])) -> AgentUsageArchive.Contents {
             AgentUsageArchive.Contents(providers: [.codex], store: read.store.saved, cursors: read.cursors.map(\.saved))
+        }
+        let beforeCutoff = "2027-03-01T07:59:59Z"
+        let afterCutoff = "2027-03-01T08:00:00Z"
+        let promotion = [
+            codex(beforeCutoff, #""turn_context","payload":{"model":"gpt-6.2-sol","service_tier":"ultrafast"}"#),
+            codex(beforeCutoff, #""event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":10000}}}"#),
+            codex("invalid", #""token_usage_record","payload":{"response_id":"undated","usage":{"input_tokens":10000}}"#)
+        ]
+        write(promotion)
+        let promotionData = AgentUsageArchive.encode(saving(readFresh([log])), build: build)
+        if let saved = AgentUsageArchive.decode(promotionData, build: build) {
+            let resumed = AgentUsageArchive.resume(saved, logs: [log.path], since: .distantPast)
+            if let cursor = resumed.cursors[log.path] {
+                let later = codex(afterCutoff, #""token_usage_record","payload":{"response_id":"later","usage":{"input_tokens":10000}}"#)
+                var copyState = AgentLogState(model: "gpt-6.2-sol")
+                let copy = AgentLogParser.parseCodex(Data(later.utf8), state: &copyState, now: now)
+                resumed.store.apply(copy, file: "copy", provider: .codex, tracksTurns: false, modified: now)
+                // A later copy can carry an earlier valid timestamp across the pricing boundary.
+                // Replaying files in either order must use the first observed response time.
+                let earlierCopy = later.replacingOccurrences(of: afterCutoff, with: beforeCutoff)
+                let fullRate = later.replacingOccurrences(of: "\"later\"", with: "\"full-rate\"")
+                write(promotion + [later, earlierCopy, fullRate])
+                read(cursor, into: resumed.store)
+                resumed.store.reprice()
+                let records = resumed.store.records
+                suite.expect(cursor.state.serviceTier == .ultrafast && records.count == 4,
+                             "resuming preserves the thread tier and counts a duplicate response once")
+                suite.expect(records.map(\.cost) == [0.06, nil, 0.06, 0.12],
+                             "restored 10K Sol requests keep the event-date rate and undated requests stay unpriced")
+                let reversedStore = AgentUsageStore()
+                for event in [earlierCopy, later] {
+                    let parsed = AgentLogParser.parseCodex(Data(event.utf8), state: &copyState, now: now)
+                    reversedStore.apply(parsed, file: "copy", provider: .codex, tracksTurns: false, modified: now)
+                }
+                copyState.serviceTier = .ultrafast
+                let explicit = AgentLogParser.parseCodex(Data(later.utf8), state: &copyState, now: now)
+                reversedStore.apply(explicit, file: "original", provider: .codex, tracksTurns: false, modified: now)
+                suite.expect(reversedStore.records.map(\.cost) == [0.06],
+                             "the original and copied response use the same tariff in either file order")
+            } else {
+                suite.expect(false, "the Ultrafast log resumes from its saved cursor")
+            }
+        } else {
+            suite.expect(false, "the archive preserves Ultrafast responses")
         }
         write(firstHalf + secondHalf)
         let original = saving(readFresh([log]))
@@ -236,6 +280,7 @@ enum AgentUsageArchiveTests {
                      "a log written again in place while the app runs is read again at once, and the next launch counts only what it holds")
 
         openCode(suite, now: now)
+        currentMainFormat8AndAntigravity(suite, now: now)
 
         // Developer builds keep the version of their release, and each one
         // may parse differently.
@@ -286,30 +331,36 @@ enum AgentUsageArchiveTests {
         let layouts: [(name: String, stored: [String], written: [String])] = [
             ("AgentUsageArchive.Contents", labels(contents), ["providers", "store", "cursors"]),
             ("AgentUsageStore", labels(first),
-             ["records", "billables", "sources", "index", "summary", "limits", "codexPlan", "codexPlanObserved",
-              "turns", "waiting", "registered", "settled", "replies", "reportsTransitions"]),
+             ["records", "billables", "sources", "index", "cursorCopies", "cursorUsageRevisions", "cursorUsageGeneration",
+              "summary", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting", "registered", "settled", "replies", "reportsTransitions"]),
             ("AgentUsageStore.Saved", labels(sample),
              ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting"]),
             ("AgentUsageStore.Saved.Record", labels(sampleRecord), ["key", "record", "billable", "sources"]),
             ("AgentUsageRecord", labels(sampleRecord.record),
              ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "reportedCost"]),
             ("AgentBillable", labels(sampleRecord.billable),
-             ["tokens", "isAggregate", "longCacheWrite", "fast", "domestic", "webSearches"]),
+             ["tokens", "isAggregate", "longCacheWrite", "serviceTier", "hasEventTimestamp", "assumesStandardTier", "domestic", "webSearches"]),
             ("AgentTokens", labels(sampleRecord.record.tokens), ["input", "cacheWrite", "cacheRead", "output", "reasoning"]),
             ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source"]),
             ("AgentLimitWindow", labels(sampleWindow), ["id", "kind", "minutes", "scope", "usedPercent", "resetsAt", "estimatedResetsAt"]),
             ("AgentLiveSession", labels(sampleTurn),
              ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost"]),
             ("AgentLogCursor", labels(cursor),
-             ["path", "provider", "claudeParent", "antigravitySession", "openCode", "offset", "identity", "pending",
-              "discarding", "state", "modified", "restarted", "codexParentLog", "codexParentSearch", "fingerprinted"]),
+             ["path", "provider", "cursorAccess", "claudeParent", "antigravitySession", "openCode", "offset", "identity",
+              "pending", "discarding", "state", "cursorPromptFingerprint", "cursorPrefix", "coverageStore",
+              "cachedCoverage", "needsUsageReplay", "modified", "restarted", "codexParentLog", "codexParentSearch",
+              "fingerprinted"]),
             ("AgentLogCursor.Saved", labels(cursor.saved),
-             ["path", "provider", "offset", "identity", "discarding", "modified", "state", "fingerprint"]),
+             ["path", "provider", "offset", "identity", "discarding", "modified", "state", "fingerprint", "cursorSample"]),
+            ("CursorUnmeteredResponse", labels(CursorUnmeteredResponse()), ["minute", "model", "undatedThrough"]),
             ("AgentLogState", labels(cursor.state),
-             ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "fast",
+             ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "serviceTier",
               "codexSubagent", "codexHeaderRead", "codexRoot", "codexTotalsSession",
               "copilotTotals", "copilotRequests", "copilotRequestModels", "copilotReportedRequests",
-              "copilotTurnID", "copilotFinalResponse", "parentSession", "openCodeSessions", "runningCommands",
+              "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
+              "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
+              "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
+              "parentSession", "openCodeSessions", "runningCommands",
               "antigravityNamedWorkspace", "antigravitySubagent", "antigravityRoot", "antigravityModels"])
         ]
         for layout in layouts {
@@ -387,6 +438,143 @@ enum AgentUsageArchiveTests {
                      "the database read again counts each reply once, at the cost OpenCode recorded, as a fresh read does")
         suite.expect(saving(store, again) == contents, "with only OpenCode read again, the next save holds what the last one did")
     }
+
+    /// Current main writes format 8 with provider-scoped Cursor state and no
+    /// Antigravity bytes in non-Antigravity cursors. Opening such an archive
+    /// keeps surviving logs and account limits while cleaning up historical
+    /// usage whose source transcripts are no longer present, and format 8 also
+    /// preserves Antigravity state for Antigravity cursors.
+    private static func currentMainFormat8AndAntigravity(_ suite: TestSuite, now: Date) {
+        let folder = AgentLogRoot.canonical(FileManager.default.temporaryDirectory)
+            .appending(path: "vorss-archive-f8-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let keptLog = folder.appending(path: "kept-codex.jsonl")
+        let missingLog = folder.appending(path: "removed-codex.jsonl")
+        let cursorRoot = folder.appending(path: ".cursor/projects", directoryHint: .isDirectory)
+        let cursorLog = cursorRoot.appending(path: "Users-me-app/agent-transcripts/c1/c1.jsonl")
+        let brain = folder.appending(path: ".gemini/antigravity/brain", directoryHint: .isDirectory)
+        let rootID = "11111111-1111-4111-8111-111111111111"
+        let childID = "22222222-2222-4222-8222-222222222222"
+        let agRoot = brain.appending(path: "\(rootID)/.system_generated/logs/transcript.jsonl")
+        let agChild = brain.appending(path: "\(childID)/.system_generated/logs/transcript.jsonl")
+        do {
+            try FileManager.default.createDirectory(at: cursorLog.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: agRoot.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: agChild.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data((firstHalf.joined(separator: "\n") + "\n").utf8).write(to: keptLog)
+            let goneLines = [
+                codex("2026-09-22T14:10:00.000Z", #""session_meta","payload":{"id":"s-gone","cwd":"/Users/me/code/old"}"#),
+                codex("2026-09-22T14:10:01.000Z", #""turn_context","payload":{"model":"gpt-6-astra","cwd":"/Users/me/code/old"}"#),
+                codex("2026-09-22T14:10:05.000Z", #""token_usage_record","payload":{"response_id":"r-gone","usage":{"input_tokens":400,"output_tokens":20}}"#)
+            ]
+            try Data((goneLines.joined(separator: "\n") + "\n").utf8).write(to: missingLog)
+            let cursorLine = #"{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Wednesday, Nov 18, 2026, 6:00 PM (UTC+0)</timestamp>\n<user_query>hi</user_query>"}]}}"# + "\n"
+            try Data(cursorLine.utf8).write(to: cursorLog)
+            let agRootLines = [
+                #"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-10T10:00:00Z","content":"<USER_REQUEST>\nwork\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nActive Workspaces:\n- /Users/me/app\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 4 Carbon (High). No need to comment.\n</USER_SETTINGS_CHANGE>"}"#,
+                #"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-10T10:00:05Z","input_tokens":500,"output_tokens":100}"#
+            ]
+            try Data((agRootLines.joined(separator: "\n") + "\n").utf8).write(to: agRoot)
+            let agChildLines = [
+                #"{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-10T10:00:10Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-10T10:00:10Z sender=\#(rootID) priority=HIGH content=sub"}"#,
+                #"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-10T10:00:15Z","input_tokens":300,"output_tokens":60}"#
+            ]
+            try Data((agChildLines.joined(separator: "\n") + "\n").utf8).write(to: agChild)
+        } catch {
+            suite.expect(false, "the format-8 compatibility fixture writes: \(error)")
+            return
+        }
+
+        // Build an archive with only current-main providers (Codex + Cursor, no Antigravity cursors).
+        let store = AgentUsageStore()
+        var cursors: [AgentLogCursor] = []
+        for url in [keptLog, missingLog] {
+            let cursor = AgentLogCursor(path: url.path, provider: .codex)
+            AgentLogReader.readAppended(cursor) { line in
+                let entries = AgentLogParser.parseCodex(line, state: &cursor.state, now: now)
+                store.apply(entries, file: cursor.path, provider: .codex, tracksTurns: cursor.tracksTurns,
+                            parent: cursor.parent, modified: cursor.modified, now: now)
+            }
+            cursors.append(cursor)
+        }
+        let cursorCursor = AgentLogCursor(path: cursorLog.path, provider: .cursor, cursorRoot: cursorRoot)
+        _ = AgentLogReader.readCursor(cursorCursor, into: store, now: now, since: .distantPast,
+                                      shouldContinue: { true }, report: { _ in })
+        cursors.append(cursorCursor)
+        let mainArchiveContents = AgentUsageArchive.Contents(
+            providers: [.codex, .cursor], store: store.saved, cursors: cursors.map(\.saved))
+        let mainBytes = AgentUsageArchive.encode(mainArchiveContents, build: build)
+
+        // Format header byte sits right after the 4-byte "VAUA" magic (zigzag-encoded 8 -> 16).
+        // Recompute the trailing FNV-1a checksum so decode actually exercises the format check.
+        suite.expect(mainBytes.count > 13 && mainBytes[4] == 16,
+                     "the archive stays on current main's format 8")
+        for wrongFormat: UInt8 in [12, 14, 18] { // zigzag(6), zigzag(7), zigzag(9)
+            var mutated = mainBytes
+            mutated[4] = wrongFormat
+            let payload = mutated.dropFirst(4).dropLast(8)
+            var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+            for byte in payload { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
+            var sumBytes = Data()
+            withUnsafeBytes(of: hash.littleEndian) { sumBytes.append(contentsOf: $0) }
+            mutated.replaceSubrange((mutated.count - 8)..<mutated.count, with: sumBytes)
+            suite.expect(AgentUsageArchive.decode(mutated, build: build) == nil,
+                         "mismatched archive formats with valid checksums are rejected")
+        }
+
+        // Remove the historical source transcript before opening the current-main archive.
+        try? FileManager.default.removeItem(at: missingLog)
+        let decodedMain = AgentUsageArchive.decode(mainBytes, build: build)
+        suite.expect(decodedMain == mainArchiveContents,
+                     "a current-main format-8 archive with Codex and Cursor decodes intact")
+        if let decodedMain {
+            let resumed = AgentUsageArchive.resume(decodedMain, logs: [keptLog.path, cursorLog.path],
+                                                   since: .distantPast, cursorRoot: cursorRoot)
+            suite.expect(!resumed.unchanged
+                            && resumed.cursors.keys.sorted() == [cursorLog.path, keptLog.path].sorted()
+                            && resumed.cursors[cursorLog.path]?.state.cursorPromptCount == 1
+                            && resumed.store.records.count == 1
+                            && resumed.store.records.first?.session == "s9"
+                            && resumed.store.limits == store.limits
+                            && resumed.store.codexPlan == store.codexPlan,
+                         "resuming a current-main archive keeps surviving Codex/Cursor state and account limits when a historical transcript is gone")
+
+            // Add Antigravity root and subagent cursors into the same format-8 archive.
+            let rootCursor = AgentLogCursor(path: agRoot.path, provider: .antigravity)
+            let childCursor = AgentLogCursor(path: agChild.path, provider: .antigravity)
+            for cursor in [rootCursor, childCursor] {
+                AgentLogReader.readAppended(cursor) { line in
+                    let entries = AgentLogParser.parseAntigravity(line, state: &cursor.state, now: now)
+                    resumed.store.apply(entries, file: cursor.path, provider: .antigravity,
+                                        tracksTurns: cursor.tracksTurns, parent: cursor.parent,
+                                        modified: cursor.modified, now: now)
+                }
+            }
+            let combined = AgentUsageArchive.Contents(
+                providers: [.codex, .cursor, .antigravity],
+                store: resumed.store.saved,
+                cursors: (Array(resumed.cursors.values) + [rootCursor, childCursor]).map(\.saved))
+            let combinedDecoded = AgentUsageArchive.decode(AgentUsageArchive.encode(combined, build: build), build: build)
+            let savedRoot = combinedDecoded?.cursors.first { $0.path == agRoot.path }?.state
+            let savedChild = combinedDecoded?.cursors.first { $0.path == agChild.path }?.state
+            suite.expect(combinedDecoded == combined
+                            && savedRoot?.antigravityNamedWorkspace == "app"
+                            && savedRoot?.antigravityModels.count == 1
+                            && savedChild?.antigravitySubagent == true
+                            && savedChild?.antigravityRoot == rootID,
+                         "format 8 round-trips Antigravity workspace, model history and subagent state beside Cursor and Codex")
+            if let combinedDecoded {
+                try? FileManager.default.removeItem(at: agChild)
+                let afterChildGone = AgentUsageArchive.resume(combinedDecoded,
+                                                              logs: [keptLog.path, cursorLog.path, agRoot.path],
+                                                              since: .distantPast, cursorRoot: cursorRoot)
+                suite.expect(!afterChildGone.unchanged
+                                && afterChildGone.cursors.keys.sorted() == [agRoot.path, cursorLog.path, keptLog.path].sorted()
+                                && afterChildGone.store.records.count == 2,
+                             "an Antigravity transcript removed on disk is dropped on resume without disturbing surviving Cursor/Codex logs")
+            }
+        }
+    }
 }
 
 /// The production settle method against a recording archive: turning the
@@ -437,7 +625,6 @@ enum AgentUsageArchiveSaveTests {
 
     class Fixture {
         var readerSession = 1
-        var progressMark = 0
         var lastSave = Date.distantPast
         var savedMark: Int?
         var enabled: Set<AgentProvider> = [.claude]
@@ -456,9 +643,6 @@ enum AgentUsageArchiveSaveTests {
                      "the first save of a reading replaces the file even with nothing read, dropping agents now off")
         host.saveProgress()
         suite.expect(AgentUsageArchive.saved.count == 1, "a save with nothing new since writes nothing")
-        host.progressMark = 1
-        host.saveProgress()
-        suite.expect(AgentUsageArchive.saved.count == 2, "a save after reading moved on writes again")
 
         // A log replaced while the app ran still counts what its old contents
         // gave, so it is left out and the next launch reads it as rewritten.
@@ -472,6 +656,9 @@ enum AgentUsageArchiveSaveTests {
         let kept = AgentLogCursor(path: keptLog.path, provider: .codex)
         let replaced = AgentLogCursor(path: replacedLog.path, provider: .codex)
         AgentLogReader.readAppended(kept) { _ in }
+        host.cursors[kept.path] = kept
+        host.saveProgress()
+        suite.expect(AgentUsageArchive.saved.count == 2, "a save after reading moved on writes again")
         AgentLogReader.readAppended(replaced) { _ in }
         try? Data("{}\n{}\n".utf8).write(to: replacedLog, options: .atomic)
         AgentLogReader.readAppended(replaced) { _ in }
@@ -485,7 +672,6 @@ enum AgentUsageArchiveSaveTests {
         host.store.apply([.usage(key: "opencode:s:a", record: reply, billable: AgentBillable(tokens: reply.tokens))],
                          file: "\(database.path)#s", provider: .opencode, tracksTurns: true, modified: Date())
         host.cursors = [keptLog.path: kept, replacedLog.path: replaced, database.path: database]
-        host.progressMark = 2
         host.saveProgress()
         suite.expect(replaced.restarted && !kept.restarted
                         && AgentUsageArchive.saved.last?.cursors.map(\.path) == [keptLog.path],

@@ -232,6 +232,11 @@ enum RecorderExportRenderingTests {
             document.backdrop = ""
             document.showsPointer = false
             document.zoomEnabled = false
+            let plain = RecorderComposer.makePlan(document: document, track: RecorderPointerTrack(),
+                sourceSize: sourceSize, frameRate: 60, duration: 1,
+                outputScale: CGFloat(document.outputScale(for: .gif)), outputFormat: .gif)
+            suite.expect(scale == 100 ? plain == nil : plain?.isScaleOnly == true,
+                         "an unedited GIF only needs composition when resized")
             // Force the compositor just as a pointer, overlay or cut does in a real recording.
             document.cuts = [.init(start: 0.4, end: 0.5)]
             guard let plan = RecorderComposer.makePlan(document: document,
@@ -240,6 +245,7 @@ enum RecorderExportRenderingTests {
                 suite.expect(false, "opaque scaling fixture creates a compositor")
                 continue
             }
+            suite.expect(!plan.isScaleOnly, "scaling a cut recording preserves its edited decoding path")
             let bounds = CGRect(origin: .zero, size: plan.canvasSize)
             let composer = RecorderComposer(plan: plan)
             let rendered = composer.render(opaque, at: 0)
@@ -931,6 +937,11 @@ enum RecorderExportRenderingTests {
         let pasteboard = NSPasteboard.withUniqueName()
         pasteboard.clearContents()
         pasteboard.setString("keep me", forType: .string)
+        let originalChangeCount = pasteboard.changeCount
+        suite.expect(!RecorderGIFClipboard.publish(fileURL: gifURL, to: pasteboard, shouldPublish: { false })
+                        && pasteboard.changeCount == originalChangeCount
+                        && pasteboard.string(forType: .string) == "keep me",
+                     "cancelling after GIF preparation leaves the clipboard untouched")
         suite.expect(RecorderGIFClipboard.publish(fileURL: gifURL, to: pasteboard),
                      "the production GIF publishes to a private pasteboard")
         let nativeGIFType = NSPasteboard.PasteboardType("com.compuserve.gif")
@@ -1294,8 +1305,8 @@ enum RecorderExportRenderingTests {
         writer.add(input)
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
-        for frame in 0..<(seconds * 60) {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+        let framesPerPhase = seconds * 15
+        func makeFrame(_ frame: Int) throws -> CVPixelBuffer {
             var maybe: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, adapter.pixelBufferPool!, &maybe)
             guard let pixel = maybe else { throw FixtureFailure.writeFailed }
@@ -1314,7 +1325,7 @@ enum RecorderExportRenderingTests {
                     pointer[offset + 3] = 255
                     continue
                 }
-                switch frame / (seconds * 15) {
+                switch frame / framesPerPhase {
                 case 0: pointer[offset] = 0; pointer[offset + 1] = 0; pointer[offset + 2] = value
                 case 1: pointer[offset] = 0; pointer[offset + 1] = value; pointer[offset + 2] = 0
                 case 2: pointer[offset] = value; pointer[offset + 1] = 0; pointer[offset + 2] = 0
@@ -1324,9 +1335,18 @@ enum RecorderExportRenderingTests {
                 pointer[offset + 3] = 255
             } }
             CVPixelBufferUnlockBaseAddress(pixel, [])
-            guard adapter.append(pixel,
-                                 withPresentationTime: CMTime(value: Int64(frame), timescale: 60))
-            else { throw FixtureFailure.writeFailed }
+            return pixel
+        }
+        // The checkerboard only changes colour at phase boundaries. Reuse
+        // each immutable buffer while still encoding every timestamp at 60 fps.
+        var pixel: CVPixelBuffer?
+        for frame in 0..<(seconds * 60) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            if movingSquare || frame.isMultiple(of: framesPerPhase) {
+                pixel = try makeFrame(frame)
+            }
+            let time = CMTime(value: Int64(frame), timescale: 60)
+            guard let pixel, adapter.append(pixel, withPresentationTime: time) else { throw FixtureFailure.writeFailed }
         }
         input.markAsFinished()
         await writer.finishWriting()

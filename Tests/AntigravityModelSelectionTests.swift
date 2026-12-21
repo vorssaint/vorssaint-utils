@@ -64,6 +64,50 @@ enum AntigravityModelSelectionTests {
             + "Claude Opus 4.6 (Thinking). No need to comment on this change.\n</USER_SETTINGS_CHANGE>")
         suite.expect(changed.model == "Claude Opus 4.6 (Thinking)",
                      "a change from one model to another names the new one")
+
+        // agy 1.5.23+ writes effort-suffixed model slugs directly on PLANNER_RESPONSE.
+        func replyModel(_ slug: String) -> (model: String?, cost: Double?) {
+            var state = AgentLogState()
+            state.session = "slug-session"
+            let explicitReply = line(["step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                                      "created_at": "2026-12-20T11:00:05Z", "model": slug,
+                                      "input_tokens": 1_000, "output_tokens": 200, "cache_read_tokens": 5_000])
+            for entry in AntigravityReader().parse(explicitReply, state: &state, now: now) {
+                if case .usage(_, let record, _) = entry {
+                    return (record.model.isEmpty ? nil : record.model, record.cost)
+                }
+            }
+            return (nil, nil)
+        }
+        let fableSlug = replyModel("fable-5.2-xhigh")
+        let neonSlug = replyModel("gemini-4-neon-xhigh")
+        let opusSlug = replyModel("opus-5.5-max")
+        let autoSlug = replyModel("auto")
+        suite.expect(fableSlug.model == "claude-fable-5.2" && fableSlug.cost != nil
+                        && neonSlug.model == "gemini-4-neon" && neonSlug.cost != nil
+                        && opusSlug.model == "claude-opus-5.5" && opusSlug.cost != nil
+                        && autoSlug.model == nil && autoSlug.cost == nil,
+                     "PLANNER_RESPONSE model slugs strip effort suffixes, price Claude/Gemini families and leave auto unpriced")
+
+        // Switching from a concrete model to "auto" clears the carried model.
+        var switchState = AgentLogState()
+        switchState.session = "auto-switch"
+        _ = AntigravityReader().parse(line(["step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                                            "created_at": "2026-12-20T11:00:05Z", "model": "gemini-4-neon-xhigh",
+                                            "input_tokens": 1_000, "output_tokens": 200]),
+                                      state: &switchState, now: now)
+        let afterAuto = AntigravityReader().parse(line(["step_index": 2, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                                                        "created_at": "2026-12-20T11:00:10Z", "model": "auto",
+                                                        "input_tokens": 1_000, "output_tokens": 200]),
+                                                  state: &switchState, now: now)
+        var clearedAfterAuto = false
+        for entry in afterAuto {
+            if case .usage(_, let record, _) = entry {
+                clearedAfterAuto = record.model.isEmpty && record.cost == nil
+            }
+        }
+        suite.expect(clearedAfterAuto && switchState.model.isEmpty,
+                     "switching from a concrete model to auto clears the carried model")
     }
 
     // MARK: Helpers

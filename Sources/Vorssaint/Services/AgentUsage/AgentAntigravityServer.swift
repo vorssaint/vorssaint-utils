@@ -30,6 +30,7 @@ enum AgentAntigravityServer {
         "com.google.antigravity",
         "com.google.antigravity-ide",
         "com.google.antigravity.ide",
+        "com.google.GeminiMacOS",
     ]
 
     private static let inheritedKeys = [
@@ -141,6 +142,7 @@ enum AgentAntigravityServer {
             NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)
         }
         for bundle in bundles {
+            add(bundle.appending(path: "Contents/Helpers/agy"))
             add(bundle.appending(path: "Contents/Resources/app/bin/agy"))
             add(bundle.appending(path: "Contents/Resources/bin/agy"))
         }

@@ -276,7 +276,7 @@ enum AntigravityAgentTests {
                      "Active Workspaces outranks Command Working Directory and run_command Cwd and stays locked")
     }
 
-    // MARK: 4. Session Identity, Cursor startOver & Archive v5 Round-Trip
+    // MARK: 4. Session Identity, Cursor startOver & Archive Format 8 Round-Trip
 
     private static func sessionCursorAndArchive(_ suite: TestSuite) {
         let folder = FileManager.default.temporaryDirectory
@@ -345,9 +345,9 @@ enum AntigravityAgentTests {
 
             let contents = AgentUsageArchive.Contents(providers: [.antigravity], store: store.saved,
                                                       cursors: [rootCursor.saved, subCursor.saved])
-            let encoded = AgentUsageArchive.encode(contents, build: "antigravity-v5-test")
-            let decoded = AgentUsageArchive.decode(encoded, build: "antigravity-v5-test")
-            suite.expect(decoded == contents, "Archive v5 encodes and decodes Antigravity cursor state losslessly")
+            let encoded = AgentUsageArchive.encode(contents, build: "antigravity-f8-test")
+            let decoded = AgentUsageArchive.decode(encoded, build: "antigravity-f8-test")
+            suite.expect(decoded == contents, "Archive format 8 encodes and decodes Antigravity cursor state losslessly")
 
             if let decoded {
                 let resumed = AgentUsageArchive.resume(decoded, logs: [rootFile.path, subFile.path],
@@ -362,7 +362,7 @@ enum AntigravityAgentTests {
                                 && resumedSub?.state.antigravityRoot == "conv-uuid-42"
                                 && resumedSub?.tracksTurns == false
                                 && resumedSub?.parent == rootFile.path,
-                             "resuming Archive v5 restores named workspaces, subagent flags and parent transcript links")
+                             "resuming Archive format 8 restores named workspaces, subagent flags and parent transcript links")
             }
         } catch {
             suite.expect(false, "Antigravity cursor/archive fixture: \(error)")
@@ -387,7 +387,7 @@ enum AntigravityAgentTests {
                                modified: now, now: now)
         }
 
-        // Open parent turn on Gemini 4 Argon ($2/M input, $10/M output): 1M in + 100k out = $3.00.
+        // Open parent turn on Gemini 4 Argon ($4/M input, $20/M output): 1M in + 100k out = $6.00.
         _ = apply(parentCursor, [
             "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
             "created_at": "2026-10-31T20:18:00Z",
@@ -430,7 +430,7 @@ enum AntigravityAgentTests {
                         && liveDuringSubagent.first?.project == "main-project"
                         && liveDuringSubagent.first?.model == "Gemini 4 Argon (High)"
                         && liveDuringSubagent.first?.tokens.total == 2_300_000
-                        && abs((liveDuringSubagent.first?.cost ?? 0) - 4.5) < 1e-6,
+                        && abs((liveDuringSubagent.first?.cost ?? 0) - 7.5) < 1e-6,
                      "subagent tokens and API value roll into the parent live session without opening a second turn or altering its model/project")
 
         // Finishing the parent turn includes the subagent's rolled-up tokens and cost.
@@ -442,7 +442,7 @@ enum AntigravityAgentTests {
         if parentFinish.count == 1,
            case .finished(let provider, _, let cost, let tokens, let project) = parentFinish[0] {
             rollupFinished = provider == .antigravity && tokens == 2_350_000
-                && abs(cost - 5.0) < 1e-6 && project == "main-project"
+                && abs(cost - 8.5) < 1e-6 && project == "main-project"
         }
         suite.expect(rollupFinished && store.live.isEmpty,
                      "completing the parent turn reports combined parent and subagent tokens and API value")
@@ -478,7 +478,7 @@ enum AntigravityAgentTests {
             AgentBillable(tokens: AgentTokens(input: 1_000_000, output: 100_000)),
             model: "Claude Sonnet 4.6 (Thinking)")
 
-        suite.expect(abs((argon.cost ?? -1) - 3.10) < 1e-9 && abs(argon.savings - 1.90) < 1e-9
+        suite.expect(abs((argon.cost ?? -1) - 6.20) < 1e-9 && abs(argon.savings - 3.80) < 1e-9
                         && abs((flash38.cost ?? -1) - 1.20) < 1e-9
                         && abs((pro25Standard.cost ?? -1) - 0.23125) < 1e-9
                         && abs((pro25Long.cost ?? -1) - 0.55) < 1e-9
@@ -488,16 +488,24 @@ enum AntigravityAgentTests {
         let carbon = AgentPricing.cost(
             AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheRead: 1_000_000, output: 100_000)),
             model: "Gemini 4 Carbon (High)")
+        let neon = AgentPricing.cost(
+            AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheRead: 1_000_000, output: 100_000)),
+            model: "Gemini 4 Neon (XHigh)")
+        let helium = AgentPricing.cost(
+            AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheRead: 1_000_000, output: 100_000)),
+            model: "Gemini Helium (High)")
         let fable52 = AgentPricing.cost(
             AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheRead: 1_000_000, output: 100_000)),
             model: "Claude Fable 5.2 (Medium)")
         let hydrogen = AgentPricing.cost(
             AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheRead: 1_000_000, output: 100_000)),
             model: "Gemini 4 Hydrogen (Medium)")
-        suite.expect(abs((carbon.cost ?? -1) - 3.10) < 1e-9 && abs(carbon.savings - 1.90) < 1e-9
+        suite.expect(abs((carbon.cost ?? -1) - 6.20) < 1e-9 && abs(carbon.savings - 3.80) < 1e-9
+                        && abs((neon.cost ?? -1) - 4.65) < 1e-9 && abs(neon.savings - 2.85) < 1e-9
+                        && abs((helium.cost ?? -1) - 2.325) < 1e-9 && abs(helium.savings - 1.425) < 1e-9
                         && abs((hydrogen.cost ?? -1) - 2.325) < 1e-9 && abs(hydrogen.savings - 1.425) < 1e-9
                         && abs((fable52.cost ?? -1) - 12.20) < 1e-9 && abs(fable52.savings - 7.80) < 1e-9,
-                     "Gemini 4 Carbon, Gemini 4 Hydrogen and Claude Fable 5.2 are priced from their Antigravity Model Selection labels")
+                     "Gemini 4 Carbon, Neon, Helium, Hydrogen and Claude Fable 5.2 are priced from their Antigravity Model Selection labels")
 
         // Unpriced models & legacy tokenless transcripts must remain cost == nil even after store.reprice().
         suite.expect(AgentPricing.price(for: "gemini-experimental-preview") == nil
@@ -717,12 +725,21 @@ enum AntigravityAgentTests {
                                                     withIntermediateDirectories: true)
             try Data("#!/bin/sh\nexit 0\n".utf8).write(to: bundledBin)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bundledBin.path)
+            let fakeGeminiApp = folder.appending(path: "Gemini.app", directoryHint: .isDirectory)
+            let geminiHelperBin = fakeGeminiApp.appending(path: "Contents/Helpers/agy")
+            try FileManager.default.createDirectory(at: geminiHelperBin.deletingLastPathComponent(),
+                                                    withIntermediateDirectories: true)
+            try Data("#!/bin/sh\nexit 0\n".utf8).write(to: geminiHelperBin)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: geminiHelperBin.path)
             let emptyHome = folder.appending(path: "empty-home", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: emptyHome, withIntermediateDirectories: true)
-            let discoveredAppBin = AgentAntigravityServer.candidates(home: emptyHome, searchPath: "relative/bin", appURLs: [fakeApp])
+            let discoveredAppBin = AgentAntigravityServer.candidates(
+                home: emptyHome, searchPath: "relative/bin", appURLs: [fakeApp, fakeGeminiApp])
             suite.expect(discoveredAppBin.contains(bundledBin.standardizedFileURL)
+                            && discoveredAppBin.contains(geminiHelperBin.standardizedFileURL)
+                            && AgentAntigravityServer.appBundleIdentifiers.contains("com.google.GeminiMacOS")
                             && !discoveredAppBin.contains { $0.path.contains("relative/bin") },
-                         "agy candidate lookup finds installed app bundle binaries and ignores relative PATH entries")
+                         "agy candidate lookup finds Antigravity and Gemini.app bundled binaries and ignores relative PATH entries")
 
             func makeScript(_ name: String, _ body: String) throws -> URL {
                 let url = folder.appending(path: name)
@@ -800,7 +817,7 @@ enum AntigravityAgentTests {
             suite.expect(false, "Antigravity CLI fixture: \(error)")
         }
 
-        // All 15 locales provide non-empty, distinct failure strings without em-dashes.
+        // All supported locales provide non-empty, distinct failure strings without em-dashes.
         let failures: [AgentAntigravityServer.Failure] = [.missing, .needsSignIn, .outdated, .unreachable]
         let allLocalesValid = AppLanguage.allCases.allSatisfy { language in
             let text = FeatureStrings.notchAgents(language)

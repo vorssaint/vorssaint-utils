@@ -10,13 +10,16 @@ enum AntigravityLaunchTests {
         swarmModelNames(suite)
         launchMessages(suite)
         modelsOfStartedConversations(suite)
+        deterministicLargeFolderAndBudget(suite)
+        boundedReadsAndInPlaceCompletion(suite)
     }
 
     // MARK: Swarm model names
 
     private static func swarmModelNames(_ suite: TestSuite) {
         let named: [(String, String?)] = [
-            ("opus-5.5-max", "claude-opus-5.5"), ("fable-5.1-xhigh", "claude-fable-5.1"),
+            ("opus-5.5-max", "claude-opus-5.5"), ("OPUS-5.5-MAX", "claude-opus-5.5"),
+            ("fable-5.1-xhigh", "claude-fable-5.1"), ("gpt-5.1-codex-max", "gpt-5.1-codex-max"),
             ("gemini-4-argon-high", "gemini-4-argon"), ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite"),
             ("Claude Opus 5.5 (High)", "Claude Opus 5.5 (High)"), ("auto", nil), ("  ", nil)
         ]
@@ -154,6 +157,142 @@ enum AntigravityLaunchTests {
         suite.expect(host.cursors[transcript(child)]?.state.antigravitySubagent == true
                         && host.cursors[transcript(child)]?.parent == transcript(root),
                      "a subagent whose transcript opens with a notice still counts toward its parent")
+    }
+
+    // MARK: Large folders, byte bounds and in-place writes
+
+    private static func deterministicLargeFolderAndBudget(_ suite: TestSuite) {
+        let home = FileManager.default.temporaryDirectory
+            .appending(path: "vorssaint-agy-launch-large-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let session = "77777777-7777-4777-8777-777777777777"
+        let parent = "11111111-1111-4111-8111-111111111111"
+        let folder = home.appending(path: ".gemini/antigravity/brain/\(session)/.system_generated", directoryHint: .isDirectory)
+        let messages = folder.appending(path: "messages", directoryHint: .isDirectory)
+        let transcript = folder.appending(path: "logs/transcript.jsonl").path
+        do {
+            try FileManager.default.createDirectory(at: messages, withIntermediateDirectories: true)
+            let noise = message(from: parent, tool: "send_message", arguments: ["Recipient": session],
+                                content: "ping", at: "2026-11-11T19:00:00Z")
+            let base = Date(timeIntervalSince1970: 1_794_423_600)
+            for index in 0..<550 {
+                let file = messages.appending(path: String(format: "%04d.json", index))
+                try noise.write(to: file)
+                try FileManager.default.setAttributes([.modificationDate: base.addingTimeInterval(Double(index))],
+                                                      ofItemAtPath: file.path)
+            }
+            // Place the launch outside the first 500 by both filename and mtime.
+            let lateLaunch = messages.appending(path: "zzz-launch.json")
+            let payload = message(from: parent, tool: "invoke_subagent",
+                                  arguments: ["Model": "inherit", "Prompt": "work"],
+                                  content: "work", at: "2026-11-11T18:59:00Z")
+            try payload.write(to: lateLaunch)
+            try FileManager.default.setAttributes([.modificationDate: base.addingTimeInterval(600)],
+                                                  ofItemAtPath: lateLaunch.path)
+        } catch {
+            suite.expect(false, "Antigravity large messages fixture: \(error)")
+            return
+        }
+
+        let found = AgentAntigravityLaunch.launch(forTranscript: transcript)
+        suite.expect(found?.parent == parent && found?.model == .inherited,
+                     "a launch outside the first 500 message files is still found deterministically")
+
+        // A small per-scan byte budget continues across passes rather than caching a miss.
+        let budgetedSession = "88888888-8888-4888-8888-888888888888"
+        let budgetedFolder = home.appending(path: ".gemini/antigravity/brain/\(budgetedSession)/.system_generated",
+                                            directoryHint: .isDirectory)
+        let budgetedMessages = budgetedFolder.appending(path: "messages", directoryHint: .isDirectory)
+        let budgetedTranscript = budgetedFolder.appending(path: "logs/transcript.jsonl").path
+        do {
+            try FileManager.default.createDirectory(at: budgetedMessages, withIntermediateDirectories: true)
+            let filler = String(repeating: "x", count: 800)
+            let noise = message(from: parent, tool: "send_message", arguments: ["Recipient": budgetedSession],
+                                content: filler, at: "2026-11-11T19:00:00Z")
+            let base = Date(timeIntervalSince1970: 1_794_423_600)
+            for index in 0..<5 {
+                let file = budgetedMessages.appending(path: String(format: "%02d.json", index))
+                try noise.write(to: file)
+                try FileManager.default.setAttributes([.modificationDate: base.addingTimeInterval(Double(index))],
+                                                      ofItemAtPath: file.path)
+            }
+            let lateLaunch = budgetedMessages.appending(path: "99-launch.json")
+            let payload = message(from: parent, tool: "swarm",
+                                  arguments: ["action": "add", "name": "worker", "model": "opus-5.5-max"],
+                                  content: "work", at: "2026-11-11T18:59:00Z")
+            try payload.write(to: lateLaunch)
+            try FileManager.default.setAttributes([.modificationDate: base.addingTimeInterval(20)],
+                                                  ofItemAtPath: lateLaunch.path)
+        } catch {
+            suite.expect(false, "Antigravity budgeted messages fixture: \(error)")
+            return
+        }
+        let firstPass = AgentAntigravityLaunch.launch(forTranscript: budgetedTranscript, maximumScanBytes: 2_500)
+        var resolved = firstPass
+        for _ in 0..<6 where resolved == nil {
+            resolved = AgentAntigravityLaunch.launch(forTranscript: budgetedTranscript, maximumScanBytes: 2_500)
+        }
+        suite.expect(firstPass == nil && resolved?.model == .named("claude-opus-5.5"),
+                     "a scan stopped by its byte budget resumes on later passes without caching a permanent miss")
+    }
+
+    private static func boundedReadsAndInPlaceCompletion(_ suite: TestSuite) {
+        let home = FileManager.default.temporaryDirectory
+            .appending(path: "vorssaint-agy-launch-bounded-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let session = "99999999-9999-4999-8999-999999999999"
+        let parent = "11111111-1111-4111-8111-111111111111"
+        let folder = home.appending(path: ".gemini/antigravity/brain/\(session)/.system_generated", directoryHint: .isDirectory)
+        let messages = folder.appending(path: "messages", directoryHint: .isDirectory)
+        let transcript = folder.appending(path: "logs/transcript.jsonl").path
+        let inPlace = messages.appending(path: "launch.json")
+        let oversized = messages.appending(path: "huge.json")
+        do {
+            try FileManager.default.createDirectory(at: messages, withIntermediateDirectories: true)
+            // Oversized message above the per-file byte limit is skipped without loading it in full.
+            let hugeBody = Data("{\"id\":\"big\",\"content\":\"".utf8)
+                + Data(repeating: 0x61, count: AgentAntigravityLaunch.maximumMessageBytes + 4096)
+                + Data("\"}".utf8)
+            try hugeBody.write(to: oversized)
+            // Partially written launch message (truncated JSON).
+            try Data("{\"id\":\"1\",\"sourceMetadata\":{\"tool\":".utf8).write(to: inPlace)
+        } catch {
+            suite.expect(false, "Antigravity bounded fixture: \(error)")
+            return
+        }
+
+        var dirBefore = stat()
+        guard stat(messages.path, &dirBefore) == 0 else {
+            suite.expect(false, "Antigravity bounded fixture: stat folder")
+            return
+        }
+        suite.expect(AgentAntigravityLaunch.launch(forTranscript: transcript) == nil,
+                     "a partially written message yields no launch yet")
+
+        // Complete the file in place without changing the directory's modification time.
+        let complete = message(from: parent, tool: "invoke_subagent",
+                               arguments: ["Model": "inherit", "Prompt": "work"],
+                               content: "work", at: "2026-11-11T19:08:54Z")
+        do {
+            let handle = try FileHandle(forWritingTo: inPlace)
+            try handle.truncate(atOffset: 0)
+            try handle.write(contentsOf: complete)
+            try handle.close()
+        } catch {
+            suite.expect(false, "Antigravity bounded fixture in-place write: \(error)")
+            return
+        }
+        let dirTimes = [dirBefore.st_atimespec, dirBefore.st_mtimespec]
+        _ = utimensat(AT_FDCWD, messages.path, dirTimes, 0)
+        var dirAfter = stat()
+        suite.expect(stat(messages.path, &dirAfter) == 0
+                        && dirAfter.st_mtimespec.tv_sec == dirBefore.st_mtimespec.tv_sec
+                        && dirAfter.st_mtimespec.tv_nsec == dirBefore.st_mtimespec.tv_nsec,
+                     "completing a message in place leaves the folder timestamp unchanged")
+
+        let retried = AgentAntigravityLaunch.launch(forTranscript: transcript)
+        suite.expect(retried?.parent == parent && retried?.model == .inherited,
+                     "an incomplete message completed in place is retried and decoded without a folder mtime change")
     }
 
     // MARK: Helpers

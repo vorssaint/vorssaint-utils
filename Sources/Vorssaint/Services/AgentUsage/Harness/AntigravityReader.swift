@@ -40,7 +40,11 @@ struct AntigravityReader: AgentHarnessReader {
             let content = object.string("content") ?? ""
             Self.adoptWorkspace(from: content, into: &state)
             if let selected = Self.extractModelSelection(from: content) {
-                state.adoptAntigravityModel(AgentLogParser.native(selected), at: date)
+                if let resolved = AgentAntigravityLaunch.model(named: selected) {
+                    state.adoptAntigravityModel(resolved, at: date)
+                } else if selected.lowercased() == "auto" {
+                    state.model = ""
+                }
             }
             guard !state.antigravitySubagent else { return [] }
             var entries: [AgentLogEntry] = []
@@ -57,7 +61,11 @@ struct AntigravityReader: AgentHarnessReader {
         case "PLANNER_RESPONSE":
             if let explicit = (object.string("model") ?? object.string("modelName"))?
                 .trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
-                state.adoptAntigravityModel(AgentLogParser.native(explicit), at: date)
+                if let resolved = AgentAntigravityLaunch.model(named: explicit) {
+                    state.adoptAntigravityModel(resolved, at: date)
+                } else if explicit.lowercased() == "auto" {
+                    state.model = ""
+                }
             }
             let toolCalls = object.hasItems("tool_calls")
                 ? (object.value("tool_calls") as? [[String: Any]] ?? []) : []
