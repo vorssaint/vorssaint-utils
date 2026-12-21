@@ -9,6 +9,7 @@ import ImageIO
 enum ScreenshotClipboardTests {
     static let defaultsDomain = "com.vorssaint.tests.screenshot-clipboard.\(UUID().uuidString)"
     static var copyDirectory: URL?
+    static var saveDirectory: URL?
 
     enum UserDefaults {
         static let standard = Foundation.UserDefaults(suiteName: defaultsDomain)!
@@ -61,6 +62,7 @@ enum ScreenshotClipboardTests {
     class State {
         let model = Model()
         let strings = ScreenshotFeatureStrings.enUS
+        var sourceFormat = MediaImageFormat.png
         var window: Window? = Window()
     }
 
@@ -191,6 +193,7 @@ enum ScreenshotClipboardTests {
                              "a rejected edited-image copy stays open without claiming success")
                 pasteboard.acceptsWrites = true
             }
+            saveAndCopy(suite, folder: folder)
         } catch {
             suite.expect(false, "screenshot clipboard fixture can be written: \(error)")
         }
@@ -201,6 +204,89 @@ enum ScreenshotClipboardTests {
             && pasteboard.contents.string(forType: .string) == "keep this copy",
                      "an empty image payload fails without destroying the current clipboard")
         recentCaptures(suite)
+    }
+
+    /// Save & Copy in the editor writes the same file as Save and publishes
+    /// it, and only closes once both have happened.
+    private static func saveAndCopy(_ suite: TestSuite, folder: URL) {
+        guard let export = editedImage(scale: 2) else {
+            suite.expect(false, "the edited screenshot renders for Save & Copy")
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        let saved = folder.appendingPathComponent("Saved", isDirectory: true)
+        try? FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true)
+        saveDirectory = saved
+        defer { saveDirectory = nil }
+        UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotCopyImageOnly)
+        func published() -> URL? {
+            pasteboard.contents.string(forType: .fileURL).flatMap { URL(string: $0) }
+        }
+
+        let plain = Editor()
+        plain.model.output = export
+        let countBefore = pasteboard.contents.changeCount
+        plain.save()
+        suite.expect(plain.model.exports == 1 && plain.window?.closes == 1
+            && pasteboard.contents.changeCount == countBefore
+            && QuickToolHUD.messages.last == "Saved to Saved",
+                     "Save alone still writes the file without touching the clipboard")
+
+        let editor = Editor()
+        editor.model.output = export
+        editor.saveAndCopy()
+        let file = published()
+        suite.expect(editor.model.exports == 1 && editor.window?.closes == 1
+            && file?.deletingLastPathComponent().standardizedFileURL == saved.standardizedFileURL
+            && file?.pathExtension == "png"
+            && file.flatMap { try? Data(contentsOf: $0) } == pasteboard.contents.data(forType: .png)
+            && QuickToolHUD.messages.last == "Saved to Saved and copied",
+                     "Save & Copy publishes the saved PNG and closes the editor")
+        checkImage(suite, type: .png, scale: 2)
+
+        let jpeg = Editor()
+        jpeg.model.output = export
+        jpeg.sourceFormat = .jpeg
+        jpeg.saveAndCopy()
+        let savedJPEG = (try? FileManager.default.contentsOfDirectory(at: saved, includingPropertiesForKeys: nil))?
+            .first { $0.pathExtension == "jpg" || $0.pathExtension == "jpeg" }
+        suite.expect(jpeg.window?.closes == 1 && savedJPEG != nil
+            && published()?.pathExtension == "png" && published() != savedJPEG,
+                     "a JPEG save is kept as JPEG while the clipboard gets the PNG it describes")
+        checkImage(suite, type: .png, scale: 2)
+
+        UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
+        let imageOnly = Editor()
+        imageOnly.model.output = export
+        imageOnly.saveAndCopy()
+        suite.expect(imageOnly.window?.closes == 1, "Save & Copy honors image-only copying")
+        checkImageOnly(suite)
+        UserDefaults.standard.set(false, forKey: DefaultsKey.screenshotCopyImageOnly)
+
+        pasteboard.acceptsWrites = false
+        let rejected = Editor()
+        rejected.model.output = export
+        let filesBefore = (try? FileManager.default.contentsOfDirectory(atPath: saved.path))?.count ?? 0
+        let beepsBefore = NSSound.beeps
+        rejected.saveAndCopy()
+        suite.expect(rejected.model.exports == 1 && rejected.window?.closes == 0
+            && NSSound.beeps == beepsBefore + 1
+            && QuickToolHUD.messages.last == "Saved to Saved"
+            && (try? FileManager.default.contentsOfDirectory(atPath: saved.path))?.count == filesBefore + 1,
+                     "a rejected copy keeps the saved file and the editor open without claiming a copy")
+        pasteboard.acceptsWrites = true
+
+        saveDirectory = folder.appendingPathComponent("Missing", isDirectory: true)
+        let unwritable = Editor()
+        unwritable.model.output = export
+        let rewoundBefore = ScreenshotService.rewound.count
+        let failedBeeps = NSSound.beeps
+        let failedCount = pasteboard.contents.changeCount
+        unwritable.saveAndCopy()
+        suite.expect(unwritable.model.exports == 0 && unwritable.window?.closes == 0
+            && NSSound.beeps == failedBeeps + 1 && ScreenshotService.rewound.count == rewoundBefore + 1
+            && pasteboard.contents.changeCount == failedCount,
+                     "a failed save copies nothing, gives its number back and keeps the editor open")
     }
 
     private static func editedImage(scale: CGFloat) -> ScreenshotRenderer.Export? {
@@ -259,4 +345,19 @@ enum ScreenshotClipboardTests {
             && (dpiHeight == expectedDPI || (dpiHeight == nil && permitsImplicitDPI)),
                      "the clipboard \(type.rawValue) preserves the \(scale)x image density in both axes")
     }
+}
+
+extension ScreenshotClipboardTests.ScreenshotService {
+    static var saved = 0
+    static var rewound: [Int] = []
+
+    static func saveDestination(strings: ScreenshotFeatureStrings,
+                                fileExtension: String = "png") -> (url: URL, consumedNumber: Int?) {
+        saved += 1
+        let folder = ScreenshotClipboardTests.saveDirectory
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("Missing-\(UUID().uuidString)")
+        return (folder.appendingPathComponent("Screenshot \(saved).\(fileExtension)"), saved)
+    }
+
+    static func rewindNumberSequence(toReuse consumed: Int) { rewound.append(consumed) }
 }
