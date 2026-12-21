@@ -344,7 +344,7 @@ enum MenuBarCalendarStatusRenderer {
     static let canvasHeight: CGFloat = 22
     private static let iconGap: CGFloat = 4
     private static let horizontalPadding: CGFloat = 0.75
-    private static let stackedLineHeight: CGFloat = 10.2
+    private static let stackedLineHeight: CGFloat = 11
 
     static func image(title: String, font: NSFont, alignment: MenuBarCalendarAlignment,
                       icon: NSImage? = nil) -> NSImage {
