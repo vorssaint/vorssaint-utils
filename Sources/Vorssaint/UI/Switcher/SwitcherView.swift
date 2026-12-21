@@ -86,6 +86,8 @@ struct SwitcherView: View {
     @AppStorage(DefaultsKey.switcherShowShortcutHints) private var showsShortcutHints = true
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
     @AppStorage(DefaultsKey.switcherWindowShortcut) private var switcherWindowShortcutStorage = GlobalShortcut.switcherWindowDefault.storageValue
+    @AppStorage(DefaultsKey.switcherReverseWithTildeEnabled) private var reverseWithTildeEnabled = false
+    @AppStorage(DefaultsKey.switcherReverseShortcut) private var switcherReverseShortcutStorage = GlobalShortcut.switcherWindowDefault.storageValue
 
     var body: some View {
         if SwitcherSupport.usesIconRowLayout(iconRowMode: iconRowMode,
@@ -310,10 +312,12 @@ struct SwitcherView: View {
     private var shortcutHintBar: some View {
         let shortcut = GlobalShortcut(storageValue: switcherShortcutStorage) ?? .switcherDefault
         let windowShortcut = GlobalShortcut(storageValue: switcherWindowShortcutStorage) ?? .switcherWindowDefault
+        let reverseShortcut = GlobalShortcut(storageValue: switcherReverseShortcutStorage) ?? .switcherWindowDefault
         let hints = SwitcherSupport.shortcutHints(for: shortcut, windowShortcut: windowShortcut)
+        let shortcutsText = FeatureStrings.switcherShortcuts(l10n.language)
         return HStack(spacing: 12) {
             if switcher.sessionScope == .allWindows {
-                shortcutHint(label: FeatureStrings.switcherShortcuts(l10n.language).allWindows,
+                shortcutHint(label: shortcutsText.allWindows,
                              value: (switcher.sessionShortcut ?? GlobalShortcutRole.switcherAllWindows.savedShortcut).displayString)
             } else if usesWindowRow {
                 shortcutHint(label: l10n.s.switcherShortcutHintWindows, value: hints.apps)
@@ -322,7 +326,10 @@ struct SwitcherView: View {
                 Divider()
                     .frame(height: 16)
                     .overlay(Color.primary.opacity(0.18))
-                shortcutHint(label: l10n.s.switcherShortcutHintWindows, value: hints.windows)
+                shortcutHint(label: reverseWithTildeEnabled && reverseShortcut == windowShortcut
+                                 ? shortcutsText.reverseShortcutLabel
+                                 : l10n.s.switcherShortcutHintWindows,
+                             value: hints.windows)
             }
         }
         .padding(.horizontal, 12)

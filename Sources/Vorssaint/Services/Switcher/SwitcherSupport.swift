@@ -1120,6 +1120,49 @@ enum SwitcherSupport {
         positionalMatch && shiftIsNavigationModifier && shiftHeld ? -1 : 1
     }
 
+    enum ReverseShortcutConflict: Equatable {
+        case apps
+        case allWindows
+    }
+
+    /// Whether a key press while an app or all-windows switcher session is open
+    /// (or starting) should step selection backward via the configured reverse
+    /// shortcut. Leaves current-app window sessions (.frontmostApp) untouched
+    /// so `windowShortcut` still advances through the frontmost app's windows.
+    static func matchesReverseShortcut(
+        event: CGEvent,
+        enabled: Bool,
+        sessionScope: SwitcherSessionScope,
+        sessionModifiers: GlobalShortcutModifiers,
+        reverseShortcut: GlobalShortcut = .switcherWindowDefault
+    ) -> Bool {
+        guard enabled, sessionScope != .frontmostApp else { return false }
+        if reverseShortcut.matches(event: event,
+                                   allowingExtraShift: false,
+                                   tolerating: sessionModifiers) {
+            return true
+        }
+        // Layout-tolerant character matching keeps the default ⌘` working on
+        // non-US keyboards where ` sits on another physical key, without letting
+        // Shift turn an ordinary letter shortcut into an unintended match.
+        return reverseShortcut.keyCode == GlobalShortcut.switcherWindowDefault.keyCode
+            && reverseShortcut.matchesByCharacter(event: event,
+                                                  tolerating: sessionModifiers)
+    }
+
+    /// Prevents binding the in-session reverse shortcut to the active forward
+    /// switcher triggers while still allowing overlap with `windowShortcut`
+    /// (such as the default `⌘\``).
+    static func reverseShortcutConflict(
+        for candidate: GlobalShortcut,
+        appsShortcut: GlobalShortcut,
+        allWindowsShortcut: GlobalShortcut?
+    ) -> ReverseShortcutConflict? {
+        if candidate == appsShortcut { return .apps }
+        if let allWindowsShortcut, candidate == allWindowsShortcut { return .allWindows }
+        return nil
+    }
+
     /// Whether a process looks like a compatibility layer hosting a program
     /// built for another platform. Those processes own real on-screen windows
     /// but run from a bare loader executable with no bundle identity: either
