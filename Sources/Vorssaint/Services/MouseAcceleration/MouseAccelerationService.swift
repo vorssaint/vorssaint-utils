@@ -12,7 +12,7 @@ final class MouseAccelerationService {
 
     private let defaults = UserDefaults.standard
     private var client: IOHIDEventSystemClient?
-    private var hidManager: IOHIDManager?
+    private var deviceObservation: MouseServiceObservation?
     private var reapplySchedule = MouseAccelerationReapplySchedule()
     private var reapplyWork: DispatchWorkItem?
     private var recoveryGuard: MouseAccelerationGuard.Handle?
@@ -146,12 +146,6 @@ final class MouseAccelerationService {
 
     // MARK: - Device lifecycle
 
-    private static let deviceChanged: IOHIDDeviceCallback = { context, _, _, _ in
-        guard let context else { return }
-        let service = Unmanaged<MouseAccelerationService>.fromOpaque(context).takeUnretainedValue()
-        service.scheduleDeviceReapplication()
-    }
-
     private func scheduleDeviceReapplication() {
         guard client != nil, featureWanted, sessionIsActive, systemIsAwake else { return }
         reapplyWork?.cancel()
@@ -165,8 +159,7 @@ final class MouseAccelerationService {
             self.reapplyWork = nil
             guard self.client != nil, self.featureWanted,
                   self.sessionIsActive, self.systemIsAwake else { return }
-            // Physical-device callbacks can precede the event-system service, and
-            // its initial settings can arrive later still. Read a fresh service list.
+            // The service can appear before its settings settle. Query it afresh.
             let client = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
             self.client = client
             _ = MouseAccelerationRecovery.restorePending(using: client,
@@ -179,38 +172,17 @@ final class MouseAccelerationService {
     }
 
     private func startDeviceObservation() {
-        guard hidManager == nil else { return }
-        let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
-        let match: [String: Any] = [
-            kIOHIDDeviceUsagePageKey as String: kHIDPage_GenericDesktop,
-            kIOHIDDeviceUsageKey as String: kHIDUsage_GD_Mouse,
-        ]
-        IOHIDManagerSetDeviceMatching(manager, match as CFDictionary)
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        IOHIDManagerRegisterDeviceMatchingCallback(manager, Self.deviceChanged, context)
-        IOHIDManagerRegisterDeviceRemovalCallback(manager, Self.deviceChanged, context)
-        IOHIDManagerScheduleWithRunLoop(manager,
-                                        CFRunLoopGetMain(),
-                                        CFRunLoopMode.commonModes.rawValue)
-        guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
-            IOHIDManagerUnscheduleFromRunLoop(manager,
-                                              CFRunLoopGetMain(),
-                                              CFRunLoopMode.commonModes.rawValue)
-            return
+        guard deviceObservation == nil else { return }
+        deviceObservation = MouseServiceObservation { [weak self] in
+            self?.scheduleDeviceReapplication()
         }
-        hidManager = manager
     }
 
     private func stopDeviceObservation() {
+        deviceObservation = nil
         reapplyWork?.cancel()
         reapplyWork = nil
         reapplySchedule.cancel()
-        guard let manager = hidManager else { return }
-        IOHIDManagerUnscheduleFromRunLoop(manager,
-                                          CFRunLoopGetMain(),
-                                          CFRunLoopMode.commonModes.rawValue)
-        IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        hidManager = nil
     }
 
     // MARK: - Session and sleep lifecycle
