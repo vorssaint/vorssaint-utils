@@ -13,6 +13,7 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
+        case .antigravity: return Color(red: 0.20, green: 0.68, blue: 0.96)
         }
     }
 }
@@ -343,28 +344,56 @@ enum AgentMarks {
     }
 
     private static var found: [AgentProvider: Mark?] = [:]
+    private static var byBundle: [String: Mark?] = [:]
 
     static func mark(for provider: AgentProvider) -> Mark? {
+        if provider == .antigravity { return antigravityMark(provider) }
         if let mark = found[provider] { return mark }
         let mark = lookUp(provider)
         found[provider] = .some(mark)
         return mark
     }
 
+    /// Antigravity and Antigravity IDE share the same conversation logs.
+    /// Prefer the icon of the app that is currently active or running.
+    private static func antigravityMark(_ provider: AgentProvider) -> Mark? {
+        let identifiers = provider.appIdentifiers
+        let running = identifiers.compactMap { id -> (String, NSRunningApplication)? in
+            guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == id }) else {
+                return nil
+            }
+            return (id, app)
+        }
+        let preferred = running.first(where: { $0.1.isActive })?.0
+            ?? running.first?.0
+            ?? identifiers.first(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil })
+        guard let preferred else { return nil }
+        if let cached = byBundle[preferred] { return cached }
+        let mark = lookUp(bundleIdentifier: preferred, menuBarImageNames: provider.menuBarImageNames)
+        byBundle[preferred] = .some(mark)
+        return mark
+    }
+
     private static func lookUp(_ provider: AgentProvider) -> Mark? {
         for identifier in provider.appIdentifiers {
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else { continue }
-            if let bundle = Bundle(url: url) {
-                for name in provider.menuBarImageNames {
-                    if let image = bundle.image(forResource: name) {
-                        image.isTemplate = true
-                        return .template(image)
-                    }
-                }
+            if let mark = lookUp(bundleIdentifier: identifier, menuBarImageNames: provider.menuBarImageNames) {
+                return mark
             }
-            return .icon(NSWorkspace.shared.icon(forFile: url.path))
         }
         return nil
+    }
+
+    private static func lookUp(bundleIdentifier identifier: String, menuBarImageNames: [String]) -> Mark? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else { return nil }
+        if let bundle = Bundle(url: url) {
+            for name in menuBarImageNames {
+                if let image = bundle.image(forResource: name) {
+                    image.isTemplate = true
+                    return .template(image)
+                }
+            }
+        }
+        return .icon(NSWorkspace.shared.icon(forFile: url.path))
     }
 }
 
@@ -377,6 +406,7 @@ private extension AgentProvider {
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        case .antigravity: return ["com.google.antigravity", "com.google.antigravity-ide"]
         }
     }
 
@@ -393,6 +423,7 @@ private extension AgentProvider {
         case .opencode: return []
         case .copilot: return []
         case .cursor: return []
+        case .antigravity: return []
         }
     }
 }

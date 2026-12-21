@@ -308,6 +308,7 @@ final class AgentUsageService: ObservableObject {
                     return
                 }
                 (store, cursors) = (resumed.store, resumed.cursors)
+                store.reprice()
                 // What the resume took back leaves the disk at the next save.
                 if resumed.unchanged { savedMark = progressMark }
             }
