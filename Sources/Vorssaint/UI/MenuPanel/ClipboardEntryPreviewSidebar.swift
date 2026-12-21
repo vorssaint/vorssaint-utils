@@ -295,7 +295,7 @@ struct ClipboardEntryPreviewSidebar: View {
                         ClipboardHistoryService.shared.editImage(entry)
                     }
                 }
-                if AppFeature.screenOCR.isAvailable, let url = imageURL(entry) {
+                if AppFeature.screenOCR.isAvailable, let url = ClipboardImageStore.imageURL(for: entry) {
                     Button(FeatureStrings.screenshot(l10n.language).copyTextButton) {
                         copyText(in: url, of: entry)
                     }
@@ -310,16 +310,6 @@ struct ClipboardEntryPreviewSidebar: View {
         .controlSize(.mini)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-    }
-
-    /// The picture an image entry or a single copied image file holds.
-    private func imageURL(_ entry: ClipboardHistoryEntry) -> URL? {
-        if entry.kind == .image, let name = entry.imageFile {
-            return ClipboardImageStore.directory?.appendingPathComponent(name)
-        }
-        guard entry.kind == .files, entry.filePaths.count == 1,
-              ClipboardImageStore.isImageFile(atPath: entry.filePaths[0]) else { return nil }
-        return URL(fileURLWithPath: entry.filePaths[0])
     }
 
     /// Screen OCR's recognition and answer, on a picture already in the

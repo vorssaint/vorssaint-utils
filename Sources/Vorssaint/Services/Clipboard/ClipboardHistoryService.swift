@@ -67,8 +67,12 @@ final class ClipboardHistoryService: ObservableObject {
     /// The highlighted entry itself, not its row: a copy arriving while the
     /// window is open inserts above it, and a position would then point at
     /// a different entry than the one Return is about to paste.
-    @Published private(set) var quickSelectionID: UUID?
-    @Published private(set) var quickSelectionIsVisible = false
+    @Published private(set) var quickSelectionID: UUID? {
+        didSet { syncQuickLook() }
+    }
+    @Published private(set) var quickSelectionIsVisible = false {
+        didSet { syncQuickLook() }
+    }
     @Published private(set) var quickWindowPresentationID = UUID()
     @Published private(set) var quickPreviewPresented = UserDefaults.standard.bool(
         forKey: DefaultsKey.clipboardHistoryQuickPreview
@@ -109,6 +113,8 @@ final class ClipboardHistoryService: ObservableObject {
     private var panelSizeLimit: ClipboardPanelSizeLimit?
     private var keyMonitor: Any?
     private var modifierMonitor: Any?
+    private var shiftTap = ClipboardHistoryShiftTap(held: [])
+    private let quickLook = ClipboardQuickLookController()
     private var localClickMonitor: Any?
     private var outsideClickMonitor: Any?
     private var activationObserver: NSObjectProtocol?
@@ -1421,6 +1427,60 @@ final class ClipboardHistoryService: ObservableObject {
                around: previousFrame, animated: true)
     }
 
+    private func quickLookItem(for entry: ClipboardHistoryEntry) -> ClipboardQuickLookItem? {
+        guard let url = ClipboardImageStore.imageURL(for: entry) else { return nil }
+        // A stored image's file name is an identifier; a copied file keeps its own.
+        let title = entry.kind == .image
+            ? "\(FeatureStrings.clipboard(L10n.shared.language).imageEntryLabel) · \(entry.imageDimensionsLabel)"
+            : nil
+        return ClipboardQuickLookItem(url: url, title: title)
+    }
+
+    private func handleShiftTap() {
+        let item = selectedQuickEntry.flatMap(quickLookItem(for:))
+        switch ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: quickLook.isOpen,
+                                                      selectionIsVisible: quickSelectionIsVisible,
+                                                      selectionHasImage: item != nil) {
+        case .openQuickLook:
+            if let item, let panel { quickLook.show(item, above: panel) }
+        case .closeQuickLook:
+            quickLook.close()
+        case .none:
+            break
+        }
+    }
+
+    /// Quick Look follows the highlight, as it follows Finder's selection,
+    /// and closes on an entry with no picture to show.
+    private func syncQuickLook() {
+        guard quickLook.isOpen else { return }
+        guard quickSelectionIsVisible, let panel,
+              let item = selectedQuickEntry.flatMap(quickLookItem(for:))
+        else {
+            quickLook.close()
+            return
+        }
+        quickLook.show(item, above: panel)
+    }
+
+    /// Keys that reach the Quick Look panel once a click has given it the
+    /// keyboard: the arrows still walk the history, and Esc and Space close
+    /// it as they do in Finder.
+    private func handleQuickLookKey(_ event: NSEvent) -> NSEvent? {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if event.keyCode == UInt16(kVK_Escape) || (event.keyCode == UInt16(kVK_Space) && modifiers.isEmpty) {
+            quickLook.close()
+            return nil
+        }
+        if let step = ClipboardHistoryNavigation.step(keyCode: event.keyCode, modifiers: modifiers,
+                                                      key: event.charactersIgnoringModifiers?.lowercased(),
+                                                      layout: quickLayout) {
+            moveQuickSelection(step)
+            return nil
+        }
+        return event
+    }
+
     func toggleHistoryWindow() {
         if NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard(toggle: true) { return }
         if panel?.isVisible == true, !shelfIsSlidingOut {
@@ -1528,6 +1588,7 @@ final class ClipboardHistoryService: ObservableObject {
         if !forPlainPaste, panel?.isVisible == true { captureIfChanged(historyPanelClosing: true) }
         removeKeyMonitor()
         removeDismissMonitors()
+        quickLook.close()
         // Ordering out keeps an open confirmation attached, and it would come
         // back with its old count the next time the window opens.
         if let panel, let sheet = panel.attachedSheet { panel.endSheet(sheet) }
@@ -1881,13 +1942,29 @@ final class ClipboardHistoryService: ObservableObject {
 
     private func installKeyMonitor(for panel: NSPanel) {
         removeKeyMonitor()
+        shiftTap = ClipboardHistoryShiftTap(held: NSEvent.modifierFlags)
         modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self, weak panel] event in
-            guard let self, let panel, event.window === panel else { return event }
+            guard let self, let panel, event.window === panel || self.quickLook.owns(event.window) else {
+                self?.shiftTap.cancel()
+                return event
+            }
             let held = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.command]
             if held != self.quickCommandHeld { self.quickCommandHeld = held }
+            // A multiline editor keeps Shift to itself, as it keeps its keys.
+            let editorOwnsKeys = (panel.firstResponder as? NSTextView).map {
+                ClipboardHistoryFocus.textViewOwnsKeys(isComposing: $0.hasMarkedText(),
+                                                       isFieldEditor: $0.isFieldEditor,
+                                                       isEditable: $0.isEditable)
+            } ?? false
+            if self.shiftTap.flagsChanged(event.modifierFlags, at: event.timestamp),
+               panel.attachedSheet == nil, !editorOwnsKeys {
+                self.handleShiftTap()
+            }
             return event
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
+            self?.shiftTap.cancel()
+            if let self, self.quickLook.owns(event.window) { return self.handleQuickLookKey(event) }
             // An open confirmation owns Return and Escape.
             guard let self, let panel, event.window === panel, panel.attachedSheet == nil else { return event }
             // A multiline editor owns its normal editing keys, and any field
@@ -1903,7 +1980,9 @@ final class ClipboardHistoryService: ObservableObject {
             }
             let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
             if event.keyCode == UInt16(kVK_Escape) {
-                switch ClipboardHistoryEscape.action(batchCount: self.quickBatchCount) {
+                switch ClipboardHistoryEscape.action(batchCount: self.quickBatchCount,
+                                                     quickLookIsOpen: self.quickLook.isOpen) {
+                case .closeQuickLook: self.quickLook.close()
                 case .clearBatchSelection: self.clearQuickBatchSelection()
                 case .hideWindow: self.hideHistoryWindow()
                 }
@@ -1979,6 +2058,9 @@ final class ClipboardHistoryService: ObservableObject {
         let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible else { return event }
+            self.shiftTap.cancel()
+            // Quick Look sits over the history: a click in it is no click away.
+            if self.quickLook.owns(event.window) { return event }
             // The note dialog is app-modal: clicks in it are no click outside.
             if !Self.window(event.window, belongsTo: panel), !Self.mouseIsInside(panel),
                NSApp.modalWindow == nil {
@@ -2154,6 +2236,16 @@ enum ClipboardImageStore {
             return nil
         }
         return name
+    }
+
+    /// The picture an image entry or a single copied image file holds.
+    static func imageURL(for entry: ClipboardHistoryEntry) -> URL? {
+        if entry.kind == .image, let name = entry.imageFile {
+            return directory?.appendingPathComponent(name)
+        }
+        guard entry.kind == .files, entry.filePaths.count == 1,
+              isImageFile(atPath: entry.filePaths[0]) else { return nil }
+        return URL(fileURLWithPath: entry.filePaths[0])
     }
 
     static func imageData(named name: String) -> Data? {

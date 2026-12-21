@@ -1635,10 +1635,49 @@ enum ClipboardFeatureTests {
                "clipboard preview uses Space after keyboard navigation")
         suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionIsVisible: true, hasModifiers: true),
                "clipboard preview never steals modified Space shortcuts")
-        suite.expect(ClipboardHistoryEscape.action(batchCount: 0) == .hideWindow,
+        suite.expect(ClipboardHistoryEscape.action(batchCount: 0, quickLookIsOpen: false) == .hideWindow,
                "Esc closes the panel when nothing is selected")
-        suite.expect(ClipboardHistoryEscape.action(batchCount: 2) == .clearBatchSelection,
+        suite.expect(ClipboardHistoryEscape.action(batchCount: 2, quickLookIsOpen: false) == .clearBatchSelection,
                "Esc clears a batch selection before it closes the panel")
+        suite.expect(ClipboardHistoryEscape.action(batchCount: 2, quickLookIsOpen: true) == .closeQuickLook
+                     && ClipboardHistoryEscape.action(batchCount: 0, quickLookIsOpen: true) == .closeQuickLook,
+               "Esc closes Quick Look before the selection or the panel")
+
+        suite.expect(ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: false, selectionIsVisible: true,
+                                                            selectionHasImage: true) == .openQuickLook,
+               "a Shift tap opens Quick Look on the image the arrow keys chose")
+        suite.expect(ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: false, selectionIsVisible: false,
+                                                            selectionHasImage: true) == .none
+                     && ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: false, selectionIsVisible: true,
+                                                               selectionHasImage: false) == .none,
+               "a Shift tap does nothing before keyboard navigation or on an entry without a picture")
+        suite.expect(ClipboardHistoryPreview.shiftTapAction(quickLookIsOpen: true, selectionIsVisible: false,
+                                                            selectionHasImage: false) == .closeQuickLook,
+               "a second Shift tap always closes Quick Look")
+
+        var shiftTap = ClipboardHistoryShiftTap(held: [])
+        suite.expect(!shiftTap.flagsChanged([.shift], at: 10) && shiftTap.flagsChanged([], at: 10.1),
+               "Shift pressed and released on its own is a tap")
+        suite.expect(!shiftTap.flagsChanged([.shift, .capsLock], at: 11) && shiftTap.flagsChanged([.capsLock], at: 11.1),
+               "Caps Lock does not hide a Shift tap")
+        suite.expect(!shiftTap.flagsChanged([.shift], at: 20) && !shiftTap.flagsChanged([], at: 21),
+               "Shift held and let go is not a tap")
+        _ = shiftTap.flagsChanged([.shift], at: 30)
+        shiftTap.cancel()
+        suite.expect(!shiftTap.flagsChanged([], at: 30.1),
+               "a key or click while Shift is down makes it a chord, not a tap")
+        _ = shiftTap.flagsChanged([.command], at: 40)
+        _ = shiftTap.flagsChanged([.command, .shift], at: 40.1)
+        suite.expect(!shiftTap.flagsChanged([.shift], at: 40.2) && !shiftTap.flagsChanged([], at: 40.3),
+               "letting go of a longer chord through Shift is not a tap")
+        _ = shiftTap.flagsChanged([.shift], at: 50)
+        _ = shiftTap.flagsChanged([.shift, .option], at: 50.1)
+        suite.expect(!shiftTap.flagsChanged([.shift], at: 50.2) && !shiftTap.flagsChanged([], at: 50.3),
+               "Shift that picked up another modifier on the way is not a tap")
+        var openedByShortcut = ClipboardHistoryShiftTap(held: [.command, .shift])
+        suite.expect(!openedByShortcut.flagsChanged([.shift], at: 60) && !openedByShortcut.flagsChanged([], at: 60.1)
+                     && !openedByShortcut.flagsChanged([.shift], at: 61) && openedByShortcut.flagsChanged([], at: 61.1),
+               "letting go of the shortcut that opened the history is not a tap, and the next one is")
         suite.expect(ClipboardHistoryFocus.textViewOwnsKeys(isComposing: true,
                                                       isFieldEditor: true,
                                                       isEditable: true),
