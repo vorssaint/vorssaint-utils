@@ -340,6 +340,10 @@ struct QuickToolsSettings: View {
                 }
                 .settingsFormSectionAnchor(.cleaningMode)
             }
+
+            if AppFeature.agentLock.isAvailable {
+                AgentLockSettingsSection()
+            }
         }
         .formStyle(.grouped)
     }
