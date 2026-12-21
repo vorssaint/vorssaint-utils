@@ -1289,7 +1289,7 @@ enum NotchTests {
                            && geometry.cameraHeight == physical.cameraHeight
                            && geometry.safeContentTop == physical.safeContentTop,
                            "a simulated notch keeps the physical profile and content clearance without claiming hardware exists")
-                    suite.expect(geometry.restingSize(showsContent: false) == physical.restingSize(showsContent: false)
+                    suite.expect(geometry.restingSize(showsContent: false) == physical.bareCutout
                            && geometry.notice == physical.notice && geometry.expanded.width == physical.expanded.width
                            && geometry.contentSize(for: geometry.expanded) == physical.contentSize(for: physical.expanded),
                            "simulated and physical cutouts share compact proportions and the same usable page budget")
@@ -1509,8 +1509,14 @@ enum NotchTests {
         let outlinedCutout = CGRect(x: 661.5, y: 948, width: 189, height: 34)
         let shrunk = notched(fit: NotchCameraFit(width: -10, height: -6))
         let cameraless = NotchGeometry(screen: notchedScreen, safeAreaTop: 0, cameraWidth: 0)
-        suite.expect(notched().restingCutout == realCamera && shrunk.restingCutout == realCamera
-                     && outlined.restingCutout == outlinedCutout && cameraless.restingCutout == nil,
+        func close(_ a: CGRect?, _ b: CGRect?) -> Bool {
+            guard let a, let b else { return false }
+            return [a.minX - b.minX, a.minY - b.minY, a.width - b.width, a.height - b.height].allSatisfy { abs($0) < 0.01 }
+        }
+        let shoulders = { (height: CGFloat) in -NotchLayout.shoulder(height: height) }
+        suite.expect(close(notched().restingCutout, realCamera.insetBy(dx: shoulders(32), dy: 0))
+                     && close(shrunk.restingCutout, realCamera.union(shrunk.frame(for: shrunk.restingSize(showsContent: false))))
+                     && close(outlined.restingCutout, outlinedCutout.insetBy(dx: shoulders(34), dy: 0)) && cameraless.restingCutout == nil,
                      "a resting island keeps the camera and the bare cutout it draws around it, and nothing without a camera")
         suite.expect([edgeSlot, tuckedSlot, parkedItem].allSatisfy { slot in
             !yields(outlined, to: slot) && !yields(outlined, hovered: true, to: slot)
@@ -1730,7 +1736,7 @@ enum NotchTests {
                       fitted.compactTimerGeometry(showsDownloads: true).compactActivitySize]
         suite.expect(strips.allSatisfy { $0.height == 32.5 && $0.height == fitted.stripHeight },
                "every strip beside the camera, the volume and brightness notice included, follows the fitted height")
-        suite.expect(fitted.restingSize(showsContent: false).width == 181
+        suite.expect(fitted.restingSize(showsContent: false).width == 181 + NotchLayout.shoulder(height: 32.5) * 2
                && fitted.noticeCameraGap == 181 && fitted.musicCameraGap == 181,
                "the closed island and the gap between wings follow the fitted width")
         suite.expect(fitted.notice.width == reported.notice.width + 2
@@ -1791,14 +1797,15 @@ enum NotchTests {
         let outlined = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179,
                                      menuBarHeight: 33, compactSideRoom: 100, outline: true)
         suite.expect(bare.outlineRoom == 0 && outlined.outlineRoom == room
-               && outlined.restingSize(showsContent: false) == CGSize(width: 179 + room * 2, height: 32 + room),
+               && outlined.restingSize(showsContent: false)
+                   == CGSize(width: 179 + room * 2 + NotchLayout.shoulder(height: 32 + room) * 2, height: 32 + room),
                "an outlined island reaches past the camera by the line's width, so the line shows around the notch")
         suite.expect([outlined.restingSize(showsContent: true), outlined.notice,
                       outlined.compactMusicGeometry.compactActivitySize].allSatisfy { $0.height == 32 + room },
                "every strip beside the camera keeps its line clear of the housing")
         suite.expect(!outlined.hasSameMenuBar(as: bare), "turning the outline on measures the menus again for the wider island")
-        suite.expect(outlined.bareCutout == bare.restingSize(showsContent: false)
-               && bare.bareCutout == bare.restingSize(showsContent: false),
+        suite.expect(outlined.bareCutout == CGSize(width: 179, height: 32)
+               && bare.bareCutout == CGSize(width: 179, height: 32),
                "full screen and the Lock Screen draw no outline, so their cutout keeps to the camera")
         let fitted = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179,
                                    cameraFit: NotchCameraFit(width: -3, height: -1), outline: true)
@@ -2602,7 +2609,7 @@ enum NotchTests {
         let idleGeometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1470, height: 956),
                                         safeAreaTop: 32, cameraWidth: 180, compactSideRoom: 100)
         suite.expect(idleGeometry.restingSize(showsContent: NotchSupport.visibleIdleContent(isPlaying: false, in: defaults) != .none)
-               == CGSize(width: 180, height: 32),
+               == CGSize(width: 180 + NotchLayout.shoulder(height: 32) * 2, height: 32),
                "stopped idle music shrinks to the physical camera without reserving empty side space")
         defaults.set(NotchIdleContent.none.rawValue, forKey: DefaultsKey.notchIdleContent)
         defaults.set(true, forKey: DefaultsKey.notchShowPlayingMusic)
@@ -3341,7 +3348,7 @@ enum NotchTests {
                        == NotchLayout.musicPlayerHeight(band: music.musicBandHeight),
                        "compact music is the player wrapped around the camera, no taller")
                 let quiet = geometry.restingSize(showsContent: false)
-                suite.expect(quiet.width == geometry.cameraWidth && quiet.height <= geometry.menuBarHeight,
+                suite.expect(quiet.width == geometry.restingCutoutWidth && quiet.height <= geometry.menuBarHeight,
                        "empty idle does not reserve wings or a footer for unsolicited widgets")
                 suite.expect(geometry.contentSize(for: geometry.expanded).height
                        == geometry.expanded.height - geometry.headerTopInset - geometry.headerRowHeight
@@ -3673,9 +3680,9 @@ enum NotchTests {
                 && NotchGlassFade.plan(from: .nan, to: 100, endsInGlass: false, current: 1) == .open,
                "glass resizing into glass, or an unreadable height, stays fully open")
         let compactMusic = roomy.compactMusicGeometry
-        suite.expect(compactMusic.compactActivityWingWidth == 34
+        suite.expect(compactMusic.compactActivityWingWidth == 35
                && compactMusic.compactActivityCameraGap == roomy.cameraWidth
-               && compactMusic.compactActivitySize.width == roomy.cameraWidth + 68,
+               && compactMusic.compactActivitySize.width == roomy.cameraWidth + 70,
                "compact music wings beside a physical camera hold only the cover and the bars")
         for safeArea: CGFloat in [32, 33, 37.5, 38] {
             let music = NotchGeometry(screen: menuScreen, safeAreaTop: safeArea, cameraWidth: 185,
@@ -4424,6 +4431,21 @@ enum NotchTests {
                          && solo.compactActivityTopPadding == base.cameraHeight
                          && abs(size.height - base.cameraHeight - row.height - 2 * gap) <= 1,
                          "a lone countdown below a crowded camera adds just one line and its edge gaps")
+            let path = NotchShape.island(height: size.height, geometry: solo)
+                .path(in: CGRect(origin: .zero, size: size))
+            suite.expect([CGFloat(0.5), size.width - 0.5].allSatisfy {
+                path.contains(CGPoint(x: $0, y: base.cameraHeight + 1))
+            } && size.width - 2 * solo.compactActivityShoulder == base.cameraWidth,
+                         "the countdown body spans the physical notch at zero fit")
+            let hover = NotchHoverEmphasis.size(from: size, geometry: base)
+            let hoverPath = NotchShape.island(height: hover.height, geometry: solo)
+                .path(in: CGRect(origin: .zero, size: hover))
+            let hoverShoulder = NotchLayout.shoulder(in: hover, minimumBodyWidth: solo.minimumBodyWidth)
+            suite.expect(hover.height > size.height && hoverShoulder > 0
+                         && hover.width - 2 * hoverShoulder >= base.cameraWidth
+                         && [hoverShoulder + 0.5, hover.width - hoverShoulder - 0.5].allSatisfy {
+                             hoverPath.contains(CGPoint(x: $0, y: base.cameraHeight + 1))
+                         }, "hover grows the countdown down with its shoulders beside the physical notch")
             let inset = solo.compactActivityHorizontalPadding + solo.compactActivityEdgeInset(boxHeight: 9, radius: 0)
             suite.expect(row.width + 2 * inset <= size.width,
                          "a short event and its full countdown fit between the footer's corners")
