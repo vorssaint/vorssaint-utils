@@ -238,6 +238,17 @@ final class RecorderPauseClock {
 /// decided without a stream, a writer or a window, so it can be reasoned about
 /// and tested on its own.
 enum RecorderSupport {
+    /// Only a new quit request can interrupt a stalled video. Count awake
+    /// time from the first refusal, even if the Mac sleeps after Stop.
+    static func shouldCancelVideoQuit(isFinishing: Bool, isAudioOnly: Bool?,
+                                      deadline: inout SuspendingClock.Instant?,
+                                      now: SuspendingClock.Instant = SuspendingClock.now) -> Bool {
+        guard isFinishing, isAudioOnly == false else { return false }
+        if let deadline { return now < deadline }
+        deadline = now + .seconds(20)
+        return true
+    }
+
     static func pendingStartIsAuthorized(requestGeneration: Int,
                                          currentGeneration: Int,
                                          featureIsAvailable: Bool) -> Bool {
@@ -382,31 +393,33 @@ enum RecorderSupport {
 
     // MARK: - Quality
 
-    /// Three named outcomes instead of a codec form. Screen content is
-    /// low-entropy, so the encoder undershoots these ceilings hard, and the
-    /// ceiling only caps the busy moments. Only Small trades pixels for size:
-    /// a recording is mostly text, and a picture written at two thirds and
-    /// stretched back over the same display reads as blurry next to the
-    /// system recorder, which keeps every pixel. Balanced keeps them too and
-    /// saves on bits instead, which flat screen content barely misses.
+    enum ExportFormat: String, Codable, CaseIterable {
+        case video, gif
+    }
+
+    /// What the person picks when saving a video, from the smallest file to
+    /// the best picture. Saving waits on the encoder, so each preset is also
+    /// a choice of how long it takes: High gives every frame the encoder's
+    /// full care, Balanced asks it to put speed first, Fast does that for
+    /// half of the frames and Small file for a quarter of the pixels. On an
+    /// M4, a minute of a Retina recording made at 60 frames a second takes
+    /// 43 s to save on High, 26 s on Balanced, 13 s on Fast and 9 s on Small
+    /// file.
     enum Quality: String, CaseIterable {
-        case small, balanced, high
+        case small, fast, balanced, high
 
         var outputScale: CGFloat {
             switch self {
             case .small: return 0.5
-            case .balanced, .high: return 1
+            case .fast, .balanced, .high: return 1
             }
         }
 
-        /// Bits per pixel per frame. Small and High come from measurements on
-        /// real screen content; Balanced sits between them now that it writes
-        /// the full picture, where each pixel carries less detail than in a
-        /// scaled-down one.
+        /// Video bits per pixel per frame, applied after spatial scaling.
         var bitsPerPixel: Double {
             switch self {
             case .small: return 0.05
-            case .balanced: return 0.06
+            case .fast, .balanced: return 0.06
             case .high: return 0.09
             }
         }
@@ -415,22 +428,50 @@ enum RecorderSupport {
         /// still; the high preset keeps it short so scrubbing stays snappy.
         var keyframeSeconds: Double {
             switch self {
-            case .small, .balanced: return 10
+            case .small, .fast, .balanced: return 10
             case .high: return 2
             }
         }
+
+        /// Whether the encoder is asked to put speed before the picture.
+        /// Only High waits for its full care.
+        var prioritizesEncodingSpeed: Bool { self != .high }
     }
 
     static func sanitizedQuality(_ raw: String?) -> Quality {
         Quality(rawValue: raw ?? "") ?? .balanced
     }
 
+    /// The most frames a second the Fast preset saves. Fewer frames, not
+    /// fewer pixels, because text has to stay as sharp as it was recorded: a
+    /// page of small code saved at three quarters of the size measured 28 dB
+    /// against the full picture, and 39.6 dB at full size with half of the
+    /// frames. Neither H.264 nor any other encoder request was faster.
+    static let fastFrameRate = 30
+
+    /// The rate a video is saved at from a recording captured at `captured`.
+    /// Every preset keeps every frame except Fast, which saves no more than
+    /// `fastFrameRate`: half of the frames of a 60 frames a second recording,
+    /// in half of the time. A recording made at 30 already is that fast.
+    static func exportFrameRate(captured: Int, quality: Quality) -> Int {
+        quality == .fast ? min(fastFrameRate, captured) : captured
+    }
+
+    /// How many more bits each frame gets when a video is saved with fewer
+    /// frames than were captured. The frames left are further apart, so each
+    /// takes more to look the same. Half as many again keeps a page of code
+    /// within 1 dB of Balanced and still makes the file a quarter smaller.
+    static func exportBitScale(captured: Int, saved: Int) -> Double {
+        saved < captured ? 1.5 : 1
+    }
+
     /// The encoder ceiling for a given output size, floored so a tiny area
     /// still gets a usable stream and capped so a full Retina display cannot
     /// ask for more than the media engine sustains.
-    static func averageBitRate(width: Int, height: Int, fps: Int, quality: Quality) -> Int {
+    static func averageBitRate(width: Int, height: Int, fps: Int, quality: Quality,
+                               scale: Double = 1) -> Int {
         let pixels = Double(max(1, width)) * Double(max(1, height))
-        let raw = pixels * Double(max(1, fps)) * quality.bitsPerPixel
+        let raw = pixels * Double(max(1, fps)) * quality.bitsPerPixel * scale
         return Int(min(max(raw, 800_000), 60_000_000).rounded())
     }
 
@@ -780,7 +821,7 @@ enum RecorderSupport {
     static let gifFrameRates = [8, 12, 15]
 
     static func sanitizedGIFFrameRate(_ raw: Int) -> Int {
-        gifFrameRates.contains(raw) ? raw : 12
+        (1...50).contains(raw) ? raw : 12
     }
 
     static func gifFrameCount(duration: Double, fps: Int) -> Int {
@@ -788,6 +829,16 @@ enum RecorderSupport {
         let count = (duration * Double(fps)).rounded(.down)
         guard count.isFinite, count < Double(Int.max) else { return 0 }
         return max(1, Int(count))
+    }
+
+    /// Raise both axes uniformly when the requested scale is too small for
+    /// the GIF encoder, preserving the source aspect before even rounding.
+    static func gifOutputSize(source: CGSize, scalePercent: Int) -> CGSize {
+        let requested = CGFloat(min(100, max(1, scalePercent))) / 100
+        let shortest = min(source.width, source.height)
+        guard shortest.isFinite, shortest > 0 else { return evenSize(source) }
+        let scale = min(1, max(requested, minimumSide / shortest))
+        return evenSize(CGSize(width: source.width * scale, height: source.height * scale))
     }
 
     static func gifOutputSize(source: CGSize, size: GIFSize) -> CGSize {

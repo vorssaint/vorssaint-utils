@@ -17,6 +17,7 @@ private final class SettingsDirectoryCache {
     private(set) var sections: [SettingsSidebarSection] = []
     private(set) var items: [SettingsSidebarItem] = []
     private var searchKey: Key?
+    private var searchState: SettingsSearchState?
     private var searchItems: [SettingsSearchItem] = []
 
     func navigation(strings: Strings, language: AppLanguage,
@@ -35,13 +36,15 @@ private final class SettingsDirectoryCache {
     }
 
     func search(strings: Strings, language: AppLanguage,
-                superKeySource: SuperKeySource, featureRevision: Int) -> [SettingsSearchItem] {
+                superKeySource: SuperKeySource, featureRevision: Int,
+                state: SettingsSearchState) -> [SettingsSearchItem] {
         let key = Key(language: language, superKeySource: superKeySource,
                       featureRevision: featureRevision)
-        if searchKey != key {
+        if searchKey != key || searchState != state {
             searchItems = SettingsDirectory.searchItems(
-                strings, language: language, superKeySource: superKeySource)
+                strings, language: language, superKeySource: superKeySource, state: state)
             searchKey = key
+            searchState = state
         }
         return searchItems
     }
@@ -50,12 +53,14 @@ private final class SettingsDirectoryCache {
 /// Settings window with named tools in the sidebar. The detail keeps each
 /// tool's existing settings and section anchor.
 struct SettingsView: View {
+    @State private var mediaHost = MediaWorkspaceHost()
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var router = SettingsRouter.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @AppStorage(DefaultsKey.superKeySource) private var superKeySourceRaw =
         SuperKeySource.capsLock.rawValue
     @State private var searchQuery = ""
+    @State private var searchState: SettingsSearchState?
     @State private var activeSearchIndex: Int?
     @State private var directoryCache = SettingsDirectoryCache()
     @State private var collapsedSectionIDs: Set<Int> = []
@@ -140,7 +145,7 @@ struct SettingsView: View {
                     items: directoryCache.search(
                         strings: l10n.s, language: l10n.language,
                         superKeySource: SuperKeySource.sanitized(superKeySourceRaw),
-                        featureRevision: features.revision),
+                        featureRevision: features.revision, state: searchState ?? .current),
                     isAvailable: { features.isAvailable($0) }))
         }()
 
@@ -203,6 +208,14 @@ struct SettingsView: View {
             expandSelectedSection()
         }
         .onChange(of: features.revision) { _, _ in ensureVisiblePage() }
+        .onChange(of: hasSearchQuery) { _, searching in
+            searchState = searching ? .current : nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
+            .receive(on: RunLoop.main)) { _ in
+                if hasSearchQuery { searchState = .current }
+            }
         .onChange(of: searchResults, initial: true) { previous, current in
             updateSearchSelection(previous: previous, current: current)
         }
@@ -596,7 +609,7 @@ struct SettingsView: View {
         case .cleaner: CleanerSettings()
         case .homebrew: HomebrewSettings()
         case .appUpdates: AppUpdatesSettings()
-        case .media: MediaSettings()
+        case .media: MediaSettings(host: mediaHost)
         case .clipboard: ClipboardSettings()
         case .quickTools: QuickToolsSettings()
         case .screenshot: ScreenCaptureSettings()
@@ -1050,6 +1063,12 @@ struct PermissionRow: View {
         }
     }
 
+    private var partial: Bool {
+        kind == .accessibility && permissions.accessibilityIsPartial
+    }
+
+    private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
+
     private var monitorsActivePermission: Bool {
         switch kind {
         case .accessibility, .screenRecording: return true
@@ -1059,7 +1078,8 @@ struct PermissionRow: View {
 
     private var name: String {
         switch kind {
-        case .accessibility: return l10n.s.permissionAccessibility
+        case .accessibility: return Permissions.supportsScopedAccess
+            ? guide.appControlTitle : l10n.s.permissionAccessibility
         case .screenRecording: return l10n.s.permissionScreenRecording
         case .microphone:
             return FeatureStrings.recorder(l10n.language).microphonePermissionName
@@ -1069,24 +1089,33 @@ struct PermissionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(granted ? .green : .orange)
+                Image(systemName: partial ? "circle.lefthalf.filled" :
+                        (granted ? "checkmark.circle.fill" : "exclamationmark.circle.fill"))
+                    .foregroundStyle(granted && !partial ? .green : .orange)
                 Text(name)
                 Spacer()
-                Text(granted ? l10n.s.permissionGranted : l10n.s.permissionMissing)
+                Text(partial ? guide.partial : (granted ? l10n.s.permissionGranted : l10n.s.permissionMissing))
                     .font(.caption)
-                    .foregroundStyle(granted ? .green : .orange)
+                    .foregroundStyle(granted && !partial ? .green : .orange)
             }
-            if !granted {
+            if !granted || partial {
+                if kind == .accessibility, Permissions.supportsScopedAccess {
+                    Text(guide.appControlInstructions)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 8) {
-                    Button(l10n.s.permissionRequest) {
-                        switch kind {
-                        case .accessibility:
-                            permissions.requestAccessibility()
-                        case .screenRecording:
-                            permissions.requestScreenRecording()
-                        case .microphone:
-                            permissions.requestMicrophone()
+                    if !granted {
+                        Button(l10n.s.permissionRequest) {
+                            switch kind {
+                            case .accessibility:
+                                permissions.requestAccessibility()
+                            case .screenRecording:
+                                permissions.requestScreenRecording()
+                            case .microphone:
+                                permissions.requestMicrophone()
+                            }
                         }
                     }
                     Button(l10n.s.permissionOpenSettings) {
