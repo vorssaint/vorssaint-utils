@@ -287,6 +287,12 @@ if (( TEST )); then
         Sources/Vorssaint/Core/CalendarPermissionReader.swift
         Sources/Vorssaint/Core/Defaults.swift
         Sources/Vorssaint/Core/DefaultsChangeObserver.swift
+        Sources/Vorssaint/Services/Weather/WeatherModels.swift
+        Sources/Vorssaint/Core/WeatherStrings.swift
+        Sources/Vorssaint/Core/WeatherStrings+*.swift
+        Sources/Vorssaint/Services/Weather/WeatherSupport.swift
+        Sources/Vorssaint/Services/Weather/WeatherAlertSupport.swift
+        Sources/Vorssaint/Services/Weather/WeatherRadarSupport.swift
         Sources/Vorssaint/Core/NotchStrings.swift
         Sources/Vorssaint/Core/NotchTourStrings.swift
         Sources/Vorssaint/Core/NotchEditorStrings.swift
