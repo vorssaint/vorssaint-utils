@@ -207,6 +207,7 @@ enum WhatsNewInfo {
         "quickLauncher", "quickToggles", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
         "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview", "radialMenu",
         "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager",
+        "meetingReminder",
         "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories",
         "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch",
         "notchMascot",
