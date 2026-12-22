@@ -718,14 +718,38 @@ enum SwitcherModelFeatureTests {
             Defaults.hideKeyboardLightControlOnce(in: migrationDefaults)
             suite.expect(migrationDefaults.string(forKey: DefaultsKey.notchHiddenControls) == "microphone,panel",
                    "showing the keyboard light level afterwards is kept")
+            migrationDefaults.set("microphone,panel", forKey: DefaultsKey.notchHiddenControls)
+            Defaults.hideColorPickerControlOnce(in: migrationDefaults)
+            Defaults.hideScreenOCRControlOnce(in: migrationDefaults)
+            suite.expect(migrationDefaults.string(forKey: DefaultsKey.notchHiddenControls)
+                   == "microphone,panel,colorPicker,screenOCR"
+                   && migrationDefaults.bool(forKey: DefaultsKey.notchColorPickerControlHidden)
+                   && migrationDefaults.bool(forKey: DefaultsKey.notchScreenOCRControlHidden),
+                   "a hidden-controls list saved before the capture tiles existed hides them once")
+            migrationDefaults.set("microphone,panel", forKey: DefaultsKey.notchHiddenControls)
+            Defaults.hideColorPickerControlOnce(in: migrationDefaults)
+            Defaults.hideScreenOCRControlOnce(in: migrationDefaults)
+            suite.expect(migrationDefaults.string(forKey: DefaultsKey.notchHiddenControls) == "microphone,panel",
+                   "showing the capture tiles afterwards is kept")
+            migrationDefaults.removeObject(forKey: DefaultsKey.notchColorPickerControlHidden)
+            migrationDefaults.removeObject(forKey: DefaultsKey.notchScreenOCRControlHidden)
+            migrationDefaults.removeObject(forKey: DefaultsKey.notchHiddenControls)
+            Defaults.hideColorPickerControlOnce(in: migrationDefaults)
+            Defaults.hideScreenOCRControlOnce(in: migrationDefaults)
+            suite.expect(migrationDefaults.object(forKey: DefaultsKey.notchHiddenControls) == nil
+                   && migrationDefaults.bool(forKey: DefaultsKey.notchColorPickerControlHidden)
+                   && migrationDefaults.bool(forKey: DefaultsKey.notchScreenOCRControlHidden),
+                   "a setup that never customized the controls keeps the registered default")
             migrationDefaults.removeObject(forKey: DefaultsKey.notchKeyboardLightControlHidden)
             migrationDefaults.removeObject(forKey: DefaultsKey.notchHiddenControls)
             let hiddenControlsKey = DefaultsKey.notchHiddenControls
-            let scratchpadMigrationKey = DefaultsKey.notchScratchpadControlHidden
-            suite.expect(SettingsBackupSupport.exportKeys().contains(scratchpadMigrationKey),
-                   "the migration marker travels with a later choice to show the Scratchpad tile")
-            suite.expect(!SettingsBackupSupport.valueLooksRight(scratchpadMigrationKey, "true"),
-                   "an imported migration marker must be a boolean")
+            for marker in [DefaultsKey.notchScratchpadControlHidden, DefaultsKey.notchKeyboardLightControlHidden,
+                           DefaultsKey.notchColorPickerControlHidden, DefaultsKey.notchScreenOCRControlHidden] {
+                suite.expect(SettingsBackupSupport.exportKeys().contains(marker),
+                       "the migration marker travels with a later choice to show its control tile: \(marker)")
+                suite.expect(!SettingsBackupSupport.valueLooksRight(marker, "true"),
+                       "an imported migration marker must be a boolean: \(marker)")
+            }
             for shown in [false, true] {
                 migrationDefaults.set(shown ? "microphone,panel" : "microphone,panel,scratchpad",
                                       forKey: hiddenControlsKey)
