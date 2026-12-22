@@ -1567,6 +1567,8 @@ enum FeatureCatalogTests {
                          "current fan speed format stays valid for \(language.rawValue)")
             expectFormat(strings.targetRPMFormat, ["d"],
                          "target fan speed format stays valid for \(language.rawValue)")
+            expectFormat(strings.returnsToSystemFormat, ["@"],
+                         "timed fan control countdown format stays valid for \(language.rawValue)")
         }
         suite.expect(FanControlFeatureStrings.ru.rpmFormat == "%d об/мин"
                 && FanControlFeatureStrings.de.rpmFormat == "%d U/min"

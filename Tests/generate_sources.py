@@ -787,6 +787,12 @@ def main():
     write("FanControlCard.swift", (ROOT / fan_panel / "FanControlCurveEditor.swift").read_text()
           + "\nextension FanControlResumeContract {\ntypealias FanControlService = Service\n"
           + declaration(fan_panel + "/FanControlSection.swift", "struct FanControlCardContent:")
+          + declaration(fan_panel + "/FanControlSection.swift", "struct FanControlDurationLabels {")
+          + declaration(menu_panel, "enum DurationPicker {")
+          + declaration(menu_panel, "struct KeepAwakeChipStyle:")
+          + "enum KeepAwakeCard {\n"
+          + declaration(menu_panel, "    static func countdownText(until end: Date)")
+          + "}\n"
           + "struct Section {\nlet service: Service\n@Binding var modeRaw: String\n"
           + declaration(fan_panel + "/FanControlSection.swift", "    private var modeBinding:")
               .replace("private var modeBinding:", "var modeBinding:", 1)
@@ -797,7 +803,8 @@ def main():
           + declaration("Sources/Vorssaint/Services/FanControl/FanControlXPC.swift", "enum FanControlIPC {")
           + "final class Service: Fixture {\n"
           + declaration(fan_control, "    func applyConfiguration(_ configuration:")
-          .replace("applyConfiguration(configuration, resuming:", "sendConfiguration(configuration, resuming:", 1)
+          .replace("applyConfiguration(configuration, timed: timed, resuming:",
+                   "sendConfiguration(configuration, timed: timed, resuming:", 1)
           + declaration(fan_control, "    private func applyConfiguration(_ configuration:")
           .replace("private func applyConfiguration", "func sendConfiguration", 1)
           + "".join(declaration(fan_control, prefix, closing="}()").replace("@Published ", "", 1)
@@ -806,6 +813,7 @@ def main():
           + "".join(declaration(fan_control, prefix)
                     .replace("@objc private func", "func", 1)
                     .replace("private static var", "static var", 1)
+                    .replace("private static func", "static func", 1)
                     .replace("private var", "var", 1)
                     .replace("private func", "func", 1) for prefix in [
                         "    static func recoverIfNeeded(", "    func syncWithPreferences(",
@@ -816,6 +824,11 @@ def main():
                         "    func resumePreferenceDidChange(",
                         "    private static var resumableConfiguration:", "    private func resume(",
                         "    private static var helperAwaitsRegistration:",
+                        "    func applyManual(", "    private static var keptTimedManual:",
+                        "    private static func resumableNow()",
+                        "    private func resumableCheckingEnd()",
+                        "    private static func showSystemAfterTimedManual()",
+                        "    private func expireTimedManualIfNeeded()",
                         "    private func rememberForResume(", "    private func stopIdleWorkIfPossible(",
                         "    @objc private func workspaceDidWake(", "    @objc private func workspaceWillSleep(",
                         "    private func beginResume(", "    private func cancelResumeRetry(",
@@ -835,6 +848,7 @@ def main():
                         "    private func poll(", "    private func heartbeat(",
                         "    private func requestStatus(", "    private func connectionLost(",
                         "    private func beginRequest(", "    private func finishRequest("])
+          .replace("Date()", "Environment.now")
           + "}\n}\n")
     write("FanControlRecovery.swift", "import Foundation\n"
           + "extension FanControlRecoveryContract {\ntypealias FanControlIPC = FanControlResumeContract.FanControlIPC\n"

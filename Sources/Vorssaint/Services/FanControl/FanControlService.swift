@@ -20,6 +20,9 @@ final class FanControlService: ObservableObject {
     @Published private(set) var snapshot: FanControlSnapshot = .empty
     @Published private(set) var error: FanControlErrorCode?
     @Published private(set) var isWorking = false
+    /// The running timed manual speed. It lives exactly as long as this
+    /// connection's control does.
+    @Published private(set) var timedManual: FanControlTimedManual?
     @Published private(set) var interruption: FanControlInterruption? = {
         if let dismissed = UserDefaults.standard.string(forKey: DefaultsKey.fanControlDismissedStop) {
             return .dismissed(FanControlStopReason(rawValue: dismissed))
@@ -103,7 +106,7 @@ final class FanControlService: ObservableObject {
             // A previous process cannot own this connection. Observe its helper's recovery.
             if shared.awaitingSystemControl { shared.startTimerIfNeeded() }
             else { shared.observeFailedHandoff(nil) }
-        } else if let configuration = resumableConfiguration {
+        } else if let configuration = resumableNow() {
             _ = shared.beginResume(configuration)
         } else if let stored = UserDefaults.standard.string(forKey: DefaultsKey.fanControlResumeConfiguration),
                   !stored.isEmpty, FanControlConfiguration.decodeResume(stored) == nil {
@@ -188,14 +191,23 @@ final class FanControlService: ObservableObject {
         startTimerIfNeeded()
     }
 
-    func applyConfiguration(_ configuration: FanControlConfiguration) {
+    func applyConfiguration(_ configuration: FanControlConfiguration,
+                            timed: FanControlTimedManual? = nil) {
         guard !isWorking, !awaitingSystemControl else { return }
         // The user's own choice replaces any resume still waiting to retry.
         cancelResumeRetry(keepingInterruption: interruptedStop != nil)
-        applyConfiguration(configuration, resuming: false)
+        applyConfiguration(configuration, timed: timed, resuming: false)
     }
 
-    private func applyConfiguration(_ configuration: FanControlConfiguration, resuming: Bool) {
+    /// A manual speed that holds for `minutes`, or until the user changes it
+    /// when `minutes` is `FanControlManualDuration.untilChanged`.
+    func applyManual(level: Int, minutes: Int) {
+        applyConfiguration(.manual(level: level),
+                           timed: FanControlManualDuration.timed(minutes: minutes, from: Date()))
+    }
+
+    private func applyConfiguration(_ configuration: FanControlConfiguration,
+                                    timed: FanControlTimedManual?, resuming: Bool) {
         guard FanControlPolicy.validConfiguration(configuration) else {
             error = .controlFailed
             return
@@ -239,6 +251,7 @@ final class FanControlService: ObservableObject {
             if response.succeeded, response.snapshot.isCooling {
                 self.supportsOwnedRestore = response.supportsOwnedRestore == true
                 self.activeConfiguration = configuration
+                self.timedManual = timed
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlResumeConfiguration)
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlInterruptedStop)
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlDismissedStop)
@@ -310,6 +323,7 @@ final class FanControlService: ObservableObject {
             guard self.finishRequest(generation, response: response) else { return }
             self.isWorking = false
             let configuration = self.activeConfiguration
+            let timed = self.timedManual
             let failure = refusal.map { $0.error ?? .controlFailed }
             guard let response, response.succeeded, !response.snapshot.isCooling else {
                 if let response { self.apply(response) }
@@ -321,7 +335,7 @@ final class FanControlService: ObservableObject {
             }
             self.apply(response)
             if owned, resumeAfterRelease, let configuration {
-                self.rememberForResume(configuration)
+                self.rememberForResume(configuration, timed: timed)
             }
             if self.snapshot.fans.isEmpty, let retrySnapshot {
                 self.snapshot.fans = retrySnapshot.fans
@@ -335,7 +349,7 @@ final class FanControlService: ObservableObject {
             guard !self.workspaceIsSleeping else { return }
             if resuming, let refusal {
                 self.resumeDidFail(refusal)
-            } else if resumeAfterRelease, let configuration = Self.resumableConfiguration {
+            } else if resumeAfterRelease, let configuration = self.resumableCheckingEnd() {
                 _ = self.beginResume(configuration)
             }
         }
@@ -376,6 +390,7 @@ final class FanControlService: ObservableObject {
         let canRelease = supportsOwnedRestore == true && !awaitingSystemControl
             && requestInFlight != .apply && requestInFlight != .restore
         let configuration = activeConfiguration
+        let timed = timedManual
         timer?.invalidate()
         timer = nil
         requestGeneration += 1
@@ -385,7 +400,7 @@ final class FanControlService: ObservableObject {
         if !awaitingSystemControl { recordInterruption(nil) }
         if canRelease, let response = restoreOwnedBeforeExit(), response.succeeded, !response.snapshot.isCooling {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlInterruptedStop)
-            if let configuration { rememberForResume(configuration) }
+            if let configuration { rememberForResume(configuration, timed: timed) }
             UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlRecoveryNeeded)
         }
         connection?.invalidate()
@@ -518,12 +533,69 @@ final class FanControlService: ObservableObject {
             UserDefaults.standard.string(forKey: DefaultsKey.fanControlResumeConfiguration) ?? "")
     }
 
+    /// The end kept in the same record as the speed it bounds.
+    private static var keptTimedManual: FanControlTimedManual? {
+        FanControlConfiguration.decodeTimedManual(
+            UserDefaults.standard.string(forKey: DefaultsKey.fanControlResumeConfiguration) ?? "")
+    }
+
+    /// The kept control that may resume at this moment. A timed speed whose
+    /// end passed while it waited is dropped here, so every launch, wake and
+    /// retry checks the original end again.
+    private static func resumableNow() -> FanControlConfiguration? {
+        guard let configuration = resumableConfiguration else { return nil }
+        guard let timed = keptTimedManual,
+              FanControlManualDuration.hasEnded(timed, now: Date()) else { return configuration }
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlResumeConfiguration)
+        showSystemAfterTimedManual()
+        return nil
+    }
+
+    /// `resumableNow()` for the running app. When the end is what drops the
+    /// kept speed, a refusal that resume met is moot and, with the panel
+    /// closed, nothing is left to watch for.
+    private func resumableCheckingEnd() -> FanControlConfiguration? {
+        guard Self.resumableConfiguration != nil else { return nil }
+        if let configuration = Self.resumableNow() { return configuration }
+        if error == .controlFailed { error = nil }
+        stopIdleWorkIfPossible()
+        return nil
+    }
+
+    /// A timed speed that ran out leaves the card on System, where its end
+    /// hands the fans. A curve picked meanwhile stays.
+    private static func showSystemAfterTimedManual() {
+        guard UserDefaults.standard.string(forKey: DefaultsKey.fanControlMode)
+                == FanControlMode.manual.rawValue else { return }
+        UserDefaults.standard.set(FanControlMode.system.rawValue, forKey: DefaultsKey.fanControlMode)
+    }
+
+    /// Releases this connection's own control once its timed speed ends, so a
+    /// session another client holds by then is left alone. A pending Apply
+    /// already replaces the speed, and every way it can fail ends the old
+    /// control too.
+    private func expireTimedManualIfNeeded() -> Bool {
+        guard let timedManual, requestInFlight != .apply,
+              FanControlManualDuration.hasEnded(timedManual, now: Date()) else { return false }
+        // The end the user picked leaves nothing to resume, even for a sleep
+        // release still waiting for its reply.
+        activeConfiguration = nil
+        Self.showSystemAfterTimedManual()
+        let releasesOwned = supportsOwnedRestore == true
+        restoreAutomatic(supersedingCurrentRequest: true)
+        // An older helper cannot release one session, so the connection closes
+        // instead. The user picked this end: it is not a stop to report.
+        if !releasesOwned { dismissStop(nil) }
+        return true
+    }
+
     /// A resume never asks for approval or opens System Settings: without an
     /// enabled helper the fans stay with the system until the user acts.
     private func resume(_ configuration: FanControlConfiguration) -> Bool {
         refreshAccessState()
         guard accessState == .enabled, !Self.helperAwaitsRegistration else { return false }
-        applyConfiguration(configuration, resuming: true)
+        // A timed speed comes back for the time it had left, never a new one.
+        applyConfiguration(configuration, timed: Self.keptTimedManual, resuming: true)
         return true
     }
 
@@ -548,7 +620,7 @@ final class FanControlService: ObservableObject {
     /// One refused resume used to leave the fans on System for good while the
     /// card still showed the curve, so a hot Mac kept its fans at idle speed.
     private func resumeDidFail(_ refusal: FanControlResponse) {
-        guard Self.resumableConfiguration != nil else { return }
+        guard resumableCheckingEnd() != nil else { return }
         guard refusal.retryableApply == true, refusal.error == .controlFailed, refusal.localStopReason == nil else {
             interruption = .resumeFailed
             return
@@ -568,7 +640,7 @@ final class FanControlService: ObservableObject {
     }
 
     private func retryResume() {
-        guard !workspaceIsSleeping, let configuration = Self.resumableConfiguration else { return }
+        guard !workspaceIsSleeping, let configuration = resumableCheckingEnd() else { return }
         guard !isWorking,
               !FanControlResumePolicy.defersResume(thermalState: ProcessInfo.processInfo.thermalState) else {
             scheduleResumeAttempt(after: FanControlResumePolicy.retryDelays[0])
@@ -624,11 +696,12 @@ final class FanControlService: ObservableObject {
         return !installed.isEmpty && installed != helperVersion
     }
 
-    private func rememberForResume(_ configuration: FanControlConfiguration) {
+    private func rememberForResume(_ configuration: FanControlConfiguration,
+                                   timed: FanControlTimedManual?) {
         guard AppFeature.fanControl.isAvailable,
               UserDefaults.standard.bool(forKey: DefaultsKey.fanControlResume),
               UserDefaults.standard.string(forKey: DefaultsKey.fanControlMode) != FanControlMode.system.rawValue,
-              let stored = FanControlConfiguration.encodeResume(configuration) else { return }
+              let stored = FanControlConfiguration.encodeResume(configuration, timed: timed) else { return }
         UserDefaults.standard.set(stored, forKey: DefaultsKey.fanControlResumeConfiguration)
     }
 
@@ -755,6 +828,7 @@ final class FanControlService: ObservableObject {
         if !response.snapshot.isCooling || response.error == .alreadyControlled {
             supportsOwnedRestore = nil
             activeConfiguration = nil
+            timedManual = nil
         }
         snapshot = response.snapshot
         error = response.error
@@ -764,6 +838,7 @@ final class FanControlService: ObservableObject {
         interruption = applyFailed ? .applyFailed : .stopped(reason)
         supportsOwnedRestore = nil
         activeConfiguration = nil
+        timedManual = nil
         let stored = applyFailed ? FanControlInterruption.refusedApply : reason.map { "local." + $0.rawValue } ?? ""
         UserDefaults.standard.set(stored, forKey: DefaultsKey.fanControlInterruptedStop)
         UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlDismissedStop)
@@ -1092,7 +1167,7 @@ final class FanControlService: ObservableObject {
             }
             recoveryPollInterval = min(recoveryPollInterval * 2, 60)
         } else if snapshot.isCooling {
-            heartbeat()
+            if !expireTimedManualIfNeeded() { heartbeat() }
         } else if panelIsVisible, error != .controlFailed, tickCount.isMultiple(of: 2) {
             refresh()
         }
@@ -1145,7 +1220,7 @@ final class FanControlService: ObservableObject {
         guard workspaceIsSleeping else { return }
         workspaceIsSleeping = false
         guard !hadActiveControl, requestInFlight != .apply, requestInFlight != .restore else { return }
-        if let configuration = Self.resumableConfiguration, beginResume(configuration) { return }
+        if let configuration = resumableCheckingEnd(), beginResume(configuration) { return }
         if UserDefaults.standard.bool(forKey: DefaultsKey.fanControlRecoveryNeeded) {
             restoreAutomatic(supersedingCurrentRequest: true)
         } else if panelIsVisible {
