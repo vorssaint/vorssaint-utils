@@ -2353,6 +2353,24 @@ enum NotchAgentTests {
                         && all.filter { if case .turnEnded = $0 { return true }; return false }
                             == [.turnEnded(at(1_790_092_410), completed: true, duration: 1010)],
                      "a prompt sent while a long command runs joins the task, which ends once")
+
+        // Same queued-prompt sequence in OpenCode 2, where rows omit parentID.
+        var longTwo = AgentLogState()
+        var allTwo: [AgentLogEntry] = []
+        for json in [
+            #"{"id":"u1","session_id":"s_l2","time_created":1790091400,"role":"user"}"#,
+            #"{"id":"a1","session_id":"s_l2","time_created":1790091401,"role":"assistant","version":2,"tokens":{"input":5}}"#,
+            #"{"id":"u2","session_id":"s_l2","time_created":1790091460,"role":"user"}"#,
+            #"{"id":"a1","session_id":"s_l2","time_created":1790091401,"role":"assistant","version":2,"tokens":{"input":9},"finish":"tool-calls","time":{"completed":1790091500000}}"#,
+            #"{"id":"a2","session_id":"s_l2","time_created":1790091501,"role":"assistant","version":2,"tokens":{"input":5},"finish":"stop","time":{"completed":1790091520000}}"#,
+        ] {
+            allTwo += AgentLogParser.parseOpenCode(line(json), state: &longTwo, now: now)
+        }
+        suite.expect(allTwo.filter { if case .turnBegan = $0 { return true }; return false }.count == 1
+                        && allTwo.filter { if case .turnEnded = $0 { return true }; return false }
+                            == [.turnEnded(at(1_790_091_520), completed: true, duration: 120)]
+                        && longTwo.openCodeSessions["s_l2"]?.writingReplyID == "",
+                     "an OpenCode 2 prompt sent while a reply is still being written joins the task, which ends once")
     }
 
     // MARK: OpenCode quiet sessions
