@@ -872,6 +872,22 @@ enum MenuBarRenderer {
         return NSAttributedString(attachment: attachment)
     }
 
+    /// Width reserved for a metric block's numeric value. The settings preview
+    /// uses this too, so its fixed-width frame follows the same reserve (and
+    /// the same grown high-water mark) as the drawn status item.
+    static func metricValueReservedWidth(value: String,
+                                         minimumValue: String,
+                                         style: MenuBarBlockStyle) -> CGFloat {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: style == .readable ? 13.0 : 12.0,
+                                                    weight: .semibold)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let valueWidth = (value as NSString).size(withAttributes: attributes).width
+        let reserveWidth = (minimumValue as NSString).size(withAttributes: attributes).width
+        // Keep the unceiled width so standard and compact drawing stay exactly
+        // as wide as before; the status item applies its own outer ceil.
+        return max(valueWidth, reserveWidth)
+    }
+
     private static func metricBlockImage(label: String,
                                          value: String,
                                          minimumValue reservedValue: String,
@@ -880,11 +896,12 @@ enum MenuBarRenderer {
                                          warning: BatteryWarning) -> NSImage {
         // Compact spacing hugs the value's digit count (with a stability
         // floor, see MenuBarSpacingSupport) instead of the metric's absolute
-        // maximum; the reserve participates in the cache key, so both modes
-        // cache correctly side by side.
-        let minimumValue = MenuBarMetricSpacing.current == .compact
-            ? MenuBarSpacingSupport.compactReserve(label: label, value: value)
-            : reservedValue
+        // maximum; ultra hugs the current digit count with a one-digit floor.
+        // The reserve participates in the cache key, so all three modes cache
+        // correctly side by side and keep their own high-water marks.
+        let minimumValue = MenuBarSpacingSupport.reserve(label: label,
+                                                        value: value,
+                                                        standard: reservedValue)
         let pressureKey = pressure.map(String.init(describing:)) ?? "none"
         let cacheKey = "metric|\(label)|\(value)|\(minimumValue)|\(style)|\(pressureKey)|\(warning)" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
@@ -896,10 +913,11 @@ enum MenuBarRenderer {
         let sizingValueAttrs: [NSAttributedString.Key: Any] = [.font: valueFont]
         let labelSize = (label as NSString).size(withAttributes: sizingLabelAttrs)
         let valueSize = (value as NSString).size(withAttributes: sizingValueAttrs)
-        let minimumValueSize = (minimumValue as NSString).size(withAttributes: sizingValueAttrs)
         let dotDiameter: CGFloat = pressure == nil ? 0 : (style == .readable ? 5.2 : 4.8)
         let dotGap: CGFloat = pressure == nil || value.isEmpty ? 0 : 4
-        let reservedValueWidth = max(valueSize.width, minimumValueSize.width)
+        let reservedValueWidth = Self.metricValueReservedWidth(value: value,
+                                                               minimumValue: minimumValue,
+                                                               style: style)
         let reservedGroupWidth = dotDiameter + dotGap + reservedValueWidth
         let drawnGroupWidth = dotDiameter + dotGap + valueSize.width
         let width = ceil(max(labelSize.width, reservedGroupWidth) + (style == .readable ? 2 : 0.5))
