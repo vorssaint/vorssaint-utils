@@ -10,8 +10,13 @@ import Vision
 /// document (image, annotations, undo history) and the export paths. The
 /// SwiftUI editor view observes this model; geometry is in image pixels.
 final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
-    @Published private(set) var baseImage: CGImage
+    @Published private(set) var baseImage: CGImage {
+        didSet { inspector.setImage(baseImage, scale: scale) }
+    }
     @Published var annotations: [ScreenshotSupport.Annotation] = []
+    /// Pointer and live measurement readings. Its own object, so a moving
+    /// pointer redraws the readouts and never the whole canvas.
+    let inspector = ScreenshotEditorInspector()
     /// How dark a spotlight turns everything outside its regions,
     /// remembered between captures like the blur strength.
     @Published var spotlightDimStrength: CGFloat {
@@ -46,6 +51,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 selectedID = nil
                 editingTextID = nil
             }
+            // Picking a tool means drawing with it, not measuring.
+            if tool != oldValue { inspector.liveMode = nil }
             if tool == .crop, oldValue != .crop {
                 selectedID = nil
                 cropDraft = CGRect(origin: .zero, size: imageSize)
@@ -286,6 +293,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         watermarkPresets = ScreenshotSupport.decodedWatermarkPresets(
             defaults.string(forKey: DefaultsKey.screenshotWatermarkPresets))
         pixelated = [:]
+        inspector.setImage(image, scale: scale)
         reloadBackdropImageIfNeeded()
         reloadWatermarkImageIfNeeded()
         recordCleanState()
@@ -859,10 +867,11 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             } else if let draft = cropDraft, draft.contains(point) {
                 cropMoveOrigin = draft
             }
-        case .arrow, .line:
+        case .arrow, .line, .ruler:
+            // A ruler keeps its unit, and its length follows its ends.
             let annotation = ScreenshotSupport.Annotation(
-                tool: tool, points: [point, point], color: color, stroke: stroke,
-                arrowStyle: arrowStyle)
+                tool: tool, points: [point, point], text: tool == .ruler ? inspector.unit.rawValue : "",
+                color: color, stroke: stroke, arrowStyle: arrowStyle)
             annotations.append(annotation)
             draftID = annotation.id
         case .freehand:
@@ -885,7 +894,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 rect: CGRect(origin: .zero, size: imageSize),
                 tolerance: ScreenshotCanvasSupport.expansionGripReach / max(currentDisplayZoom, 0.001))
             expansionStartPoint = expansionHandle == nil ? nil : point
-        case .text, .sticker, .counter, .image:
+        case .text, .sticker, .counter, .image, .guide:
             break
         }
     }
@@ -957,6 +966,10 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             }
         case .arrow, .line:
             updateDraft { $0.points = [dragStart, point] }
+        case .ruler:
+            let end = ScreenshotInspectionSupport.constrainedEnd(
+                from: dragStart, to: point, axisLocked: NSEvent.modifierFlags.contains(.shift))
+            updateDraft { $0.points = [dragStart, end] }
         case .freehand:
             updateDraft { $0.points.append(point) }
         case .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight:
@@ -968,7 +981,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 expansionDraft = ScreenshotCanvasSupport.expandedRect(size: imageSize, handle: handle, point: target)
                 expansionRejected = expansionDraft == nil
             }
-        case .text, .sticker, .counter, .image:
+        case .text, .sticker, .counter, .image, .guide:
             break
         }
     }
@@ -1070,7 +1083,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             annotations.append(annotation)
             annotations = ScreenshotSupport.renumberingCounters(annotations)
             selectedID = annotation.id
-        case .arrow, .line, .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight, .freehand:
+        case .arrow, .line, .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight, .freehand,
+             .ruler:
             if let draftID { finishDrawing(draftID, isTap: isTap) }
             if isTap { _ = selectExistingAnnotation(at: point) }
         case .expandCanvas:
@@ -1080,7 +1094,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 if !commitCanvasExpansion(to: draft) { NSSound.beep() }
             }
             cancelCanvasExpansion()
-        case .image:
+        case .image, .guide:
             break
         case .select:
             finishSelectDrag(at: point, isTap: isTap)
@@ -1176,7 +1190,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         let tolerance = 10 * scale
         for annotation in annotations.reversed() {
             switch annotation.tool {
-            case .arrow, .line:
+            case .arrow, .line, .ruler, .guide:
                 guard annotation.points.count >= 2 else { continue }
                 if ScreenshotSupport.distance(from: point,
                                               toSegment: annotation.points[0],
@@ -1415,6 +1429,30 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     }
 }
 
+// MARK: - Inspection
+
+extension ScreenshotEditorModel {
+    /// Marks what the live measurement shows: a ruler with its length, or a
+    /// guide across the capture. False when there is nothing to mark.
+    @discardableResult
+    func imprintLiveMeasurement() -> Bool {
+        guard let mode = inspector.liveMode, let span = inspector.liveSpan, span.length > 0 else { return false }
+        registerUndo()
+        let annotation: ScreenshotSupport.Annotation
+        switch mode {
+        case .guide:
+            annotation = ScreenshotSupport.Annotation(tool: .guide, points: [span.start, span.end],
+                                                      color: color, stroke: stroke)
+        case .distance:
+            annotation = ScreenshotSupport.Annotation(tool: .ruler, points: [span.start, span.end],
+                                                      text: inspector.unit.rawValue,
+                                                      color: color, stroke: stroke)
+        }
+        annotations.append(annotation)
+        return true
+    }
+}
+
 // MARK: - Window controller
 
 /// Hosts one editor window per capture and owns everything with a side
@@ -1581,6 +1619,13 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             return true
         }
 
+        // Option-S and Option-D lay a guide through the pointer.
+        if flags.intersection([.command, .control, .option, .shift]) == .option,
+           key == kVK_ANSI_S || key == kVK_ANSI_D,
+           toggleLiveMode(.guide(key == kVK_ANSI_S ? .vertical : .horizontal), isRepeat: event.isARepeat) {
+            return true
+        }
+
         if flags.contains(.command) {
             switch key {
             case kVK_ANSI_C:
@@ -1616,6 +1661,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             }
         }
         guard flags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        if handleInspectionKey(key, shift: flags.contains(.shift), isRepeat: event.isARepeat) {
+            return true
+        }
 
         switch key {
         case kVK_Delete, kVK_ForwardDelete:
@@ -1644,6 +1692,42 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         default:
             return false
         }
+    }
+
+    // MARK: Inspection keys
+
+    /// The measuring keys. Each answers only where it means something.
+    private func handleInspectionKey(_ key: Int, shift: Bool, isRepeat: Bool) -> Bool {
+        let inspector = model.inspector
+        switch key {
+        case kVK_LeftArrow, kVK_RightArrow:
+            return toggleLiveMode(.distance(.horizontal), isRepeat: isRepeat)
+        case kVK_UpArrow, kVK_DownArrow:
+            return toggleLiveMode(.distance(.vertical), isRepeat: isRepeat)
+        case kVK_ANSI_P where !shift:
+            guard inspector.liveMode != nil || model.tool == .ruler else { return false }
+            inspector.unit = inspector.unit.toggled
+            return true
+        case kVK_Escape:
+            // Escape ends a running measurement before anything else it does.
+            guard inspector.liveMode != nil else { return false }
+            inspector.liveMode = nil
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// A key starts a measurement only with the pointer over the capture, so
+    /// elsewhere it keeps its usual meaning; a running one still answers, to
+    /// end or switch. A held key toggles once.
+    private func toggleLiveMode(_ mode: ScreenshotInspectionSupport.LiveMode, isRepeat: Bool) -> Bool {
+        let inspector = model.inspector
+        guard inspector.liveMode != nil || inspector.pointer != nil else { return false }
+        if !isRepeat {
+            inspector.liveMode = ScreenshotInspectionSupport.toggledMode(inspector.liveMode, pressing: mode)
+        }
+        return true
     }
 
     // MARK: Export actions
