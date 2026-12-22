@@ -19,6 +19,7 @@ enum NotchActivityTests {
         compactDownloadContracts(suite)
         keepAwakeContracts(suite)
         accessoryContracts(suite)
+        USBPowerNoticeTests.run(suite)
         NotchAccessoryConnectionTests.run(suite)
         PeripheralBatteryLifecycleTests.run(suite)
         gateContracts(suite)

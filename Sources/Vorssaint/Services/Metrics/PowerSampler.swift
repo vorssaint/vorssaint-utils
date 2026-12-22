@@ -72,6 +72,12 @@ final class PowerSampler {
         }
     }
 
+    /// One off-main read for a plug-in banner, independent of monitor cadence.
+    static func adapterInputOnConnect() async -> Double? {
+        guard let smc = SMCClient() else { return nil }
+        return PowerSampler(smc: smc).plausibleWatts(smc.key(named: adapterPowerKey))
+    }
+
     func sample() -> PowerReading {
         var reading = PowerReading()
         var dcInRailWatts: Double?
