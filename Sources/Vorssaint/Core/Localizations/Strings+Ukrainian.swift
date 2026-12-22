@@ -184,6 +184,7 @@ extension Strings {
         ocrCopied: "Текст скопійовано",
         copiedToClipboard: "Скопійовано в буфер обміну",
         ocrNoText: "Текст не знайдено",
+        ocrPickToCopyHint: "Клацніть або перетягніть слова, щоб скопіювати",
         qrScanName: "Сканувати QR-код",
         qrScanCaption: "Виділіть область екрана. QR-код у ній буде показано, щоб скопіювати або відкрити посилання.",
         qrScanNone: "QR-код не знайдено",

@@ -246,6 +246,7 @@ extension Strings {
         ocrCopied: "Text copiat",
         copiedToClipboard: "Copiat al porta-retalls",
         ocrNoText: "No s’ha trobat cap text",
+        ocrPickToCopyHint: "Feu clic a les paraules o arrossegueu-hi el cursor per copiar-les",
         qrScanName: "Llegeix un codi QR",
         qrScanCaption: "Selecciona una àrea de la pantalla. Si conté un codi QR, se’n mostra el contingut per copiar-lo o obrir l’enllaç.",
         qrScanNone: "No s’ha trobat cap codi QR",

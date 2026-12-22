@@ -193,6 +193,7 @@ extension Strings {
         ocrCopied: "텍스트를 복사했습니다",
         copiedToClipboard: "클립보드에 복사했습니다",
         ocrNoText: "텍스트를 찾을 수 없습니다",
+        ocrPickToCopyHint: "단어를 클릭하거나 드래그하면 복사됩니다",
         qrScanName: "QR 코드 스캔",
         qrScanCaption: "화면의 영역을 선택합니다. QR 코드가 있으면 복사하거나 링크를 열 수 있도록 내용을 보여 줍니다.",
         qrScanNone: "QR 코드를 찾지 못했습니다",
