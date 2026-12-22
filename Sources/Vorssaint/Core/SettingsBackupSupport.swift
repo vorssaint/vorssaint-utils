@@ -259,7 +259,7 @@ enum SettingsBackupSupport {
 
     static func portableSettings(_ settings: [String: Any]) -> [String: Any] {
         let media = portableMediaSettings(portableNotchDisplay(settings))
-        let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(media))
+        let exceptions = portableTrackpadEdges(portableWindowLayoutIgnoredApps(portableMouseExceptions(media)))
         return exportedAppVolumes(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
     }
 
@@ -273,7 +273,8 @@ enum SettingsBackupSupport {
         else { return nil }
         let allowed = exportKeys()
         let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
-        let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(portableMediaSettings(filtered)))
+        let exceptions = portableTrackpadEdges(
+            portableWindowLayoutIgnoredApps(portableMouseExceptions(portableMediaSettings(filtered))))
         return portableNotchDisplay(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
     }
 
@@ -359,7 +360,7 @@ enum SettingsBackupSupport {
             guard let lhs = value as? String, let rhs = local as? String else { return false }
             incoming = Data(lhs.utf8)
             current = Data(rhs.utf8)
-        case DefaultsKey.recorderEditorPresets:
+        case DefaultsKey.recorderEditorPresets, DefaultsKey.trackpadEdgesSettings:
             guard let lhs = value as? Data, let rhs = local as? Data else { return false }
             incoming = lhs
             current = rhs
@@ -504,6 +505,14 @@ enum SettingsBackupSupport {
             settings[DefaultsKey.windowLayoutIgnoredApps] = apps.filter {
                 !MouseAppExceptionSupport.isExecutablePathIdentity($0)
             }
+        }
+        return settings
+    }
+
+    private static func portableTrackpadEdges(_ source: [String: Any]) -> [String: Any] {
+        var settings = source
+        if let edges = settings[DefaultsKey.trackpadEdgesSettings] as? Data {
+            settings[DefaultsKey.trackpadEdgesSettings] = TrackpadEdgeSettings.withoutCommands(edges)
         }
         return settings
     }

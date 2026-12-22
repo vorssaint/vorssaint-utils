@@ -185,6 +185,28 @@ struct TrackpadEdgeSettings: Codable, Equatable {
 
     func encoded() -> Data? { try? JSONEncoder().encode(self) }
 
+    /// The form a settings file carries. A command runs with the user's
+    /// rights, so its text stays on this Mac and its section waits for one.
+    static func withoutCommands(_ data: Data) -> Data {
+        var settings = decode(data)
+        guard settings.sections.values.contains(where: { $0.kind == .command && !$0.payload.isEmpty })
+        else { return data }
+        settings.sections = settings.sections.mapValues {
+            $0.kind == .command ? TrackpadSectionAction(kind: .command) : $0
+        }
+        return settings.encoded() ?? Data()
+    }
+
+    /// Puts this Mac's own commands back where a restored file left them out.
+    static func keepingCommands(restored: Data, local: Data?) -> Data {
+        var settings = decode(restored)
+        let mine = decode(local).sections.filter { $0.value.kind == .command }
+        let waiting = settings.sections.filter { $0.value.kind == .command && mine[$0.key] != nil }
+        guard !waiting.isEmpty else { return restored }
+        settings.sections.merge(mine.filter { waiting[$0.key] != nil }) { _, own in own }
+        return settings.encoded() ?? restored
+    }
+
     func level(for slider: TrackpadSlider) -> TrackpadLevel {
         slider == .leading ? leading : trailing
     }
