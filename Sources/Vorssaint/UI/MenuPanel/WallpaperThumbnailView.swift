@@ -5,14 +5,17 @@ import AppKit
 import SwiftUI
 
 struct WallpaperThumbnailView: View {
+    static let cellHeight: CGFloat = 56
+    static let cornerRadius: CGFloat = 8
+
     let image: NSImage?
-    var height: CGFloat = 54
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius)
+        shape
             .fill(Color.secondary.opacity(0.15))
             .frame(maxWidth: .infinity)
-            .frame(height: height)
+            .frame(height: Self.cellHeight)
             // The cell owns its size; an aspect-fill image must not widen it.
             .overlay {
                 if let image {
@@ -25,6 +28,6 @@ struct WallpaperThumbnailView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .clipShape(shape)
     }
 }

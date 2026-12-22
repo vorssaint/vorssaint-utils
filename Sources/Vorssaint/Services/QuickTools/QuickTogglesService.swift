@@ -85,7 +85,11 @@ final class QuickTogglesService: ObservableObject {
     /// Current system appearance, read from the same WindowServer switch the
     /// toggle flips; nil when the symbol is unavailable.
     var systemAppearanceIsDark: Bool? {
-        Self.appearanceTheme?.get()
+        Self.readSystemAppearanceIsDark()
+    }
+
+    static func readSystemAppearanceIsDark() -> Bool? {
+        appearanceTheme?.get()
     }
 
     var desktopIconsShown: Bool {
