@@ -1045,7 +1045,8 @@ def main():
           + "".join(declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", prefix)
                     .replace("private func", "func", 1)
                     for prefix in ["    private func afterShelfLeaves(", "    private func shelfDidLeave(",
-                                   "    private func pasteStillLands("])
+                                   "    private func pasteStillLands(", "    private func rememberKeyHolder(",
+                                   "    private func orderOutReturningKeys("])
           + "}\n")
     write("ClipboardEntryMenu.swift", "import Foundation\nextension ClipboardPlainPasteTests.Menu {\n"
           + declaration("Sources/Vorssaint/UI/MenuPanel/ClipboardQuickPanelView.swift",
