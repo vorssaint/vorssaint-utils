@@ -45,6 +45,7 @@ enum NotchAgentTests {
         agentDefaults(suite)
         formatting(suite)
         AgentUsageEventDeliveryTests.run(suite)
+        AgentMeterSessionTests.run(suite)
         NotchAgentAnimationTests.run { suite.expect($0, $1) }
     }
 
