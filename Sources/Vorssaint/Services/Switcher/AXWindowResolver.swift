@@ -43,6 +43,35 @@ enum AXWindowResolver {
     /// the deadline ends the scan and the limit is only a safety bound.
     static let chosenWindowIDLimit: UInt64 = 100_000
     static let chosenWindowBudget: TimeInterval = 0.5
+    /// A search ahead of the click runs off the main thread, so it may take
+    /// as long as an app with very many elements needs.
+    static let preparationBudget: TimeInterval = 3
+    static let preparationIDLimit: UInt64 = 1_000_000
+
+    static let hiddenWindows = HiddenWindowMemory<AXUIElement>()
+    private static let preparationQueue = DispatchQueue(label: "com.vorssaint.hidden-window-search",
+                                                        qos: .userInitiated, attributes: .concurrent)
+
+    /// Finds the windows of a preview that sit on hidden Spaces before one is
+    /// chosen, so choosing it can raise it directly. Main thread only.
+    static func prepareHiddenWindows(_ items: [SwitcherItem]) {
+        guard Permissions.shared.accessibility,
+              let visibleSpaces = SpaceWindowBridge.topology()?.visibleSpaces else { return }
+        for (pid, items) in Dictionary(grouping: items, by: \.windowOwnerPID) {
+            let current = Set(items.compactMap(\.windowID))
+            let hidden = current.filter { SpaceWindowBridge.isParkedOnHiddenSpace($0, visibleSpaces: visibleSpaces) }
+            let wanted = hiddenWindows.beginSearch(hidden: hidden, current: current, pid: pid,
+                                                   now: ProcessInfo.processInfo.systemUptime)
+            guard !wanted.isEmpty else { continue }
+            preparationQueue.async {
+                let found = elementsOnHiddenSpace(windowIDs: wanted, pid: pid,
+                                                  budget: preparationBudget, limit: preparationIDLimit,
+                                                  outlastsTimeouts: true)
+                hiddenWindows.finishSearch(for: wanted, found: found, pid: pid,
+                                           now: ProcessInfo.processInfo.systemUptime)
+            }
+        }
+    }
 
     /// Resolves the Accessibility element representing `windowID` within `axApp`.
     /// Some apps omit off-Space and fullscreen windows from their published list.
@@ -150,6 +179,10 @@ enum AXWindowResolver {
     /// Restore their ordinary timeout after the short lookup requests.
     private static func resolveRemoteElement(windowID: CGWindowID, pid: pid_t,
                                              searchesLonger: Bool) -> AXUIElement? {
+        if let known = hiddenWindows.element(for: windowID, pid: pid) {
+            if let window = actionElement(known, matching: windowID, ownerPID: pid) { return window }
+            hiddenWindows.forget(windowID)
+        }
         guard let element = elementsOnHiddenSpace(
                 windowIDs: [windowID], pid: pid,
                 budget: searchesLonger ? chosenWindowBudget : remoteLookupBudget,
@@ -163,10 +196,13 @@ enum AXWindowResolver {
     /// Each IPC uses the remaining deadline; an unresponsive app discards the
     /// batch so callers cannot start title reads against that same stalled app.
     /// The deadline cannot interrupt a synchronous system call already in flight.
+    /// `outlastsTimeouts` is for a search nobody waits for: one missed answer
+    /// of a busy app then costs that element, not the windows already found.
     /// Partial answers retain short timeouts so title reads can share this budget.
     static func elementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
                                       budget: TimeInterval = remoteLookupBudget,
                                       limit: UInt64 = remoteElementIDLimit,
+                                      outlastsTimeouts: Bool = false,
                                       isCancelled: () -> Bool = { false }) -> [CGWindowID: AXUIElement] {
         let requestedIDs = windowIDs.subtracting([0])
         guard let createWithRemoteToken, !requestedIDs.isEmpty, budget.isFinite, budget > 0,
@@ -186,12 +222,12 @@ enum AXWindowResolver {
                   !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
             var windowID: CGWindowID = 0
             let result = _AXUIElementGetWindow(element, &windowID)
-            if result == .cannotComplete { return [:] }
+            if result == .cannotComplete, !outlastsTimeouts { return [:] }
             guard result == .success, requestedIDs.contains(windowID), found[windowID] == nil,
                   !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
             var role: CFTypeRef?
             let roleResult = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-            if roleResult == .cannotComplete { return [:] }
+            if roleResult == .cannotComplete, !outlastsTimeouts { return [:] }
             guard roleResult == .success, role as? String == kAXWindowRole as String else { continue }
             found[windowID] = element
             if found.count == requestedIDs.count { break }
