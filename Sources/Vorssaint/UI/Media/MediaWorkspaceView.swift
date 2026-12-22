@@ -3,6 +3,7 @@
 
 import AppKit
 import AVFoundation
+import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -22,6 +23,20 @@ struct PanelMediaView: View {
     var body: some View {
         // Both the menu panel and launcher already scroll their utility content.
         MediaWorkspaceView(compact: true, onClose: onClose, host: host, scrollsContent: false)
+            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
+            .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
+    }
+}
+
+struct PanelPDFCompressorView: View {
+    let host: MediaWorkspaceHost
+    var onClose: () -> Void
+
+    var body: some View {
+        // Keeps its tool in its own workspace, so opening it does not change
+        // the tool the Media panel remembers.
+        MediaWorkspaceView(compact: true, onClose: onClose, initialTool: .pdfCompressor,
+                           preservesServiceState: true, host: host, scrollsContent: false)
             .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
             .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
     }
@@ -50,6 +65,52 @@ private enum MediaCompressionLevel: String, CaseIterable, Identifiable {
 
     static func nearest(to quality: Double) -> MediaCompressionLevel {
         allCases.min { abs($0.quality - quality) < abs($1.quality - quality) } ?? .medium
+    }
+}
+
+private struct MediaPDFPreviewSnapshot {
+    let outputs: [URL: URL]
+    let bytes: [URL: Int64]
+}
+
+private final class MediaPDFPreviewCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func launch(_ process: Process) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !cancelled else { return false }
+        self.process = process
+        do {
+            try process.run()
+            return true
+        } catch {
+            self.process = nil
+            throw error
+        }
+    }
+
+    func clear(_ process: Process) {
+        lock.lock()
+        if self.process === process { self.process = nil }
+        lock.unlock()
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let process = self.process
+        self.process = nil
+        lock.unlock()
+        if process?.isRunning == true { process?.terminate() }
     }
 }
 
@@ -95,6 +156,8 @@ struct MediaWorkspaceView: View {
     @AppStorage(DefaultsKey.mediaImageProfiles) private var imageProfilesRaw = "[]"
     @AppStorage(DefaultsKey.mediaImageSelectedProfileID) private var imageSelectedProfileID = ""
 
+    @AppStorage(DefaultsKey.mediaPDFQuality) private var pdfQuality = 80
+
     @AppStorage(DefaultsKey.mediaTextAccurate) private var textAccurate = true
 
     @StateObject private var workspace: MediaWorkspaceSelection
@@ -126,6 +189,13 @@ struct MediaWorkspaceView: View {
     /// logo from disk on every redraw, so dragging the opacity slider was
     /// re-reading a file for each frame.
     @State private var watermarkLogo: NSImage?
+    @State private var pdfPreviewTask: Task<Void, Never>?
+    @State private var pdfPreviewGeneration = UUID()
+    @State private var pdfPreviewOutputs: [URL: URL] = [:]
+    @State private var pdfEstimatedBytes: [URL: Int64] = [:]
+    @State private var pdfPreviewKey: MediaPDFPreviewKey?
+    @State private var pdfPreviewCancellation = MediaPDFPreviewCancellation()
+    @State private var isEstimatingPDF = false
 
     var compact: Bool
     var onClose: (() -> Void)?
@@ -169,6 +239,8 @@ struct MediaWorkspaceView: View {
     private var imageText: MediaImageConverterStrings {
         MediaImageConverterStrings.localized(l10n.language)
     }
+
+    private var pdfText: MediaPDFStrings { MediaPDFStrings.localized(l10n.language) }
 
     private var screenshotText: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
@@ -238,6 +310,10 @@ struct MediaWorkspaceView: View {
             }
             outputURL = defaultOutputURL(for: inputURLs, tool: .imageCompressor)
         }
+        .onChange(of: pdfQuality) { _, _ in
+            guard selectedTool == .pdfCompressor else { return }
+            schedulePDFPreview()
+        }
         .onDisappear {
             workspace.pendingDrop = nil
             if inNotch && acceptsDirectDrops && !notchPreview,
@@ -247,6 +323,7 @@ struct MediaWorkspaceView: View {
             mediaDefaultsTask?.cancel()
             workspace.durationLoading.cancel()
             cancelVideoImport()
+            discardPDFPreview()
         }
         .onChange(of: featureRuntime.revision) {
             if !AppFeature.mediaTools.isAvailable {
@@ -477,6 +554,37 @@ struct MediaWorkspaceView: View {
                     .padding(.top, 6)
                     .disclosureIndent()
                 }
+            }
+            .panelCard()
+        case .pdfCompressor:
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 6) {
+                    ForEach(MediaPDFCompressionPreset.allCases) { preset in
+                        Button(pdfPresetTitle(preset)) { pdfQuality = preset.quality }
+                            .buttonStyle(.bordered)
+                            .tint(MediaPDFSupport.preset(for: pdfQuality) == preset ? .accentColor : nil)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(pdfText.quality).font(.system(size: compact ? 10 : 11, weight: .semibold))
+                        Spacer()
+                        Text("\(pdfQuality)%")
+                            .font(.system(size: compact ? 10 : 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: Binding(get: { Double(pdfQuality) },
+                                          set: { pdfQuality = Int($0.rounded()) }),
+                           in: 10...100, step: 1)
+                    let options = MediaPDFSupport.options(for: pdfQuality)
+                    Text("\(options.maxImagePPI) ppi · JPEG \(options.jpegQuality)%")
+                        .font(.system(size: compact ? 9.5 : 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                pdfEstimateRow
+                Label(pdfText.signatureWarning, systemImage: "signature")
+                    .font(.system(size: compact ? 9.5 : 10.5))
+                    .foregroundStyle(.secondary)
             }
             .panelCard()
         case .textExtractor:
@@ -1136,10 +1244,157 @@ struct MediaWorkspaceView: View {
         }
     }
 
+    @ViewBuilder
+    private var pdfEstimateRow: some View {
+        if !inputURLs.isEmpty {
+            HStack(spacing: 7) {
+                if isEstimatingPDF {
+                    ProgressView().controlSize(.small)
+                    Text(pdfText.estimating)
+                } else if !pdfEstimatedBytes.isEmpty {
+                    // Only the files the estimate covers, so a skipped file does not inflate the saving.
+                    let original = pdfEstimatedBytes.keys.reduce(Int64(0)) {
+                        $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                    }
+                    let estimated = pdfEstimatedBytes.values.reduce(Int64(0), +)
+                    // Like a finished result, a file that would grow says so instead of showing a saving.
+                    let shrinks = estimated < original
+                    Image(systemName: shrinks ? "arrow.down.right.circle.fill" : "arrow.up.right.circle.fill")
+                        .foregroundStyle(shrinks ? .green : .secondary)
+                    Text("\(pdfText.expected): \(Self.byteString(original)) → \(Self.byteString(estimated))")
+                    if original > 0 {
+                        let change = Int((abs(Double(estimated - original)) / Double(original) * 100).rounded())
+                        Text("\(shrinks ? "−" : "+")\(change)%")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(shrinks ? .green : .secondary)
+                    }
+                }
+            }
+            .font(.system(size: compact ? 9.5 : 10.5))
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func pdfPresetTitle(_ preset: MediaPDFCompressionPreset) -> String {
+        switch preset {
+        case .best: return pdfText.best
+        case .high: return pdfText.high
+        case .balanced: return pdfText.balanced
+        case .small: return pdfText.small
+        }
+    }
+
+    private func schedulePDFPreview() {
+        discardPDFPreview()
+        guard selectedTool == .pdfCompressor, !inputURLs.isEmpty else { return }
+        guard MediaPDFSupport.ghostscriptURL() != nil else {
+            localMessage = pdfText.engineMissing
+            return
+        }
+        let generation = UUID()
+        pdfPreviewGeneration = generation
+        let urls = inputURLs
+        let options = MediaPDFSupport.options(for: pdfQuality)
+        guard let identities = try? urls.map(MediaPDFSupport.inputIdentity(for:)) else { return }
+        let previewKey = MediaPDFPreviewKey(inputs: identities, options: options)
+        let cancellation = MediaPDFPreviewCancellation()
+        pdfPreviewCancellation = cancellation
+        isEstimatingPDF = true
+        pdfPreviewTask = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            let snapshot = await Task.detached(priority: .utility) {
+                Self.makePDFPreview(inputURLs: urls, options: options, cancellation: cancellation)
+            }.value
+            guard !Task.isCancelled, pdfPreviewGeneration == generation,
+                  selectedTool == .pdfCompressor else {
+                Self.removePDFPreview(snapshot.outputs)
+                return
+            }
+            pdfPreviewOutputs = snapshot.outputs
+            pdfEstimatedBytes = snapshot.bytes
+            pdfPreviewKey = previewKey
+            isEstimatingPDF = false
+            pdfPreviewTask = nil
+        }
+    }
+
+    private func discardPDFPreview() {
+        pdfPreviewTask?.cancel()
+        pdfPreviewTask = nil
+        pdfPreviewCancellation.cancel()
+        pdfPreviewGeneration = UUID()
+        Self.removePDFPreview(pdfPreviewOutputs)
+        pdfPreviewOutputs = [:]
+        pdfEstimatedBytes = [:]
+        pdfPreviewKey = nil
+        isEstimatingPDF = false
+    }
+
+    nonisolated private static func makePDFPreview(inputURLs: [URL],
+                                                   options: MediaPDFCompressionOptions,
+                                                   cancellation: MediaPDFPreviewCancellation) -> MediaPDFPreviewSnapshot {
+        guard let executableURL = MediaPDFSupport.ghostscriptURL() else {
+            return MediaPDFPreviewSnapshot(outputs: [:], bytes: [:])
+        }
+        var outputs: [URL: URL] = [:]
+        var sizes: [URL: Int64] = [:]
+        for inputURL in inputURLs {
+            guard !cancellation.isCancelled, let inputDocument = PDFDocument(url: inputURL),
+                  !inputDocument.isEncrypted, !inputDocument.isLocked,
+                  inputDocument.pageCount > 0 else { continue }
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("vorssaint-pdf-preview-\(UUID().uuidString)", isDirectory: true)
+            let outputURL = directory.appendingPathComponent("Output.pdf")
+            let process = Process()
+            process.executableURL = executableURL
+            process.arguments = MediaPDFSupport.ghostscriptArguments(
+                inputURL: inputURL, outputURL: outputURL, options: options)
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try FileManager.default.createDirectory(at: directory,
+                                                        withIntermediateDirectories: false)
+                guard try cancellation.launch(process) else {
+                    try? FileManager.default.removeItem(at: directory)
+                    continue
+                }
+                process.waitUntilExit()
+                cancellation.clear(process)
+                guard !cancellation.isCancelled, process.terminationStatus == 0,
+                      let outputDocument = PDFDocument(url: outputURL),
+                      MediaPDFSupport.validatedPageCount(input: inputDocument.pageCount,
+                                                         output: outputDocument.pageCount),
+                      let size = try outputURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                      size > 0 else {
+                    try? FileManager.default.removeItem(at: directory)
+                    continue
+                }
+                outputs[inputURL] = outputURL
+                sizes[inputURL] = Int64(size)
+            } catch {
+                cancellation.clear(process)
+                try? FileManager.default.removeItem(at: directory)
+            }
+        }
+        return MediaPDFPreviewSnapshot(outputs: outputs, bytes: sizes)
+    }
+
+    nonisolated private static func removePDFPreview(_ outputs: [URL: URL]) {
+        for url in outputs.values { MediaSupport.discardStagedOutput(url) }
+    }
+
+    private static func byteString(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
     private var inputTitle: String {
         guard !inputURLs.isEmpty else { return l10n.s.mediaSelectFile }
         if selectedTool == .imageCompressor, inputURLs.count > 1 {
             return String(format: imageText.filesSelectedFormat, inputURLs.count)
+        }
+        if selectedTool == .pdfCompressor, inputURLs.count > 1 {
+            return String(format: pdfText.filesSelectedFormat, inputURLs.count)
         }
         return inputURLs[0].lastPathComponent
     }
@@ -1265,6 +1520,7 @@ struct MediaWorkspaceView: View {
             return MediaImageFormat.sanitized(imageFormatRaw) == .pdf
                 ? l10n.s.mediaStartConvertPDF
                 : l10n.s.mediaStartImage
+        case .pdfCompressor: return pdfText.compress
         case .textExtractor: return l10n.s.mediaStartText
         }
     }
@@ -1274,6 +1530,7 @@ struct MediaWorkspaceView: View {
         case .videoCompressor: return l10n.s.mediaToolVideo
         case .gifMaker: return l10n.s.mediaToolGIF
         case .imageCompressor: return l10n.s.mediaToolImage
+        case .pdfCompressor: return pdfText.toolTitle
         case .textExtractor: return l10n.s.mediaToolText
         }
     }
@@ -1314,7 +1571,7 @@ struct MediaWorkspaceView: View {
     private func chooseInput() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = selectedTool == .imageCompressor
+        panel.allowsMultipleSelection = selectedTool.supportsBatch
         panel.allowedContentTypes = selectedTool.inputTypes
         pickFile(panel) { setInputs(panel.urls) }
     }
@@ -1322,7 +1579,7 @@ struct MediaWorkspaceView: View {
     private func chooseOutput() {
         guard let inputURL else { return }
         let type = outputType
-        if selectedTool == .imageCompressor, inputURLs.count > 1 {
+        if selectedTool.supportsBatch, inputURLs.count > 1 {
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
@@ -1460,6 +1717,8 @@ struct MediaWorkspaceView: View {
         outputURL = defaultOutputURL(for: inputURLs, tool: tool)
         outputWasChosenManually = false
         localMessage = nil
+        // Covers new inputs, a tool switch and clearing: any of them makes an estimate stale.
+        if tool == .pdfCompressor { schedulePDFPreview() } else { discardPDFPreview() }
     }
 
     private func clearInput() {
@@ -1606,6 +1865,23 @@ struct MediaWorkspaceView: View {
                                     outputURL: outputURL,
                                     options: currentImageOptions, workspace: workspace)
             }
+        case .pdfCompressor:
+            pdfPreviewTask?.cancel()
+            pdfPreviewTask = nil
+            pdfPreviewCancellation.cancel()
+            let currentKey = try? MediaPDFPreviewKey(
+                inputs: inputURLs.map(MediaPDFSupport.inputIdentity(for:)),
+                options: MediaPDFSupport.options(for: pdfQuality))
+            let prepared = currentKey == pdfPreviewKey ? pdfPreviewOutputs : [:]
+            if prepared.isEmpty { Self.removePDFPreview(pdfPreviewOutputs) }
+            pdfPreviewOutputs = [:]
+            pdfEstimatedBytes = [:]
+            pdfPreviewKey = nil
+            media.compressPDF(inputURLs: inputURLs,
+                              outputDirectory: inputURLs.count > 1 && outputWasChosenManually ? outputURL : nil,
+                              explicitOutputURL: inputURLs.count == 1 && outputWasChosenManually ? outputURL : nil,
+                              options: MediaPDFSupport.options(for: pdfQuality),
+                              preparedOutputs: prepared, workspace: workspace)
         case .textExtractor:
             media.extractText(inputURL: inputURL, outputURL: outputURL,
                               options: MediaTextOptions(accurate: textAccurate,
@@ -1626,6 +1902,7 @@ struct MediaWorkspaceView: View {
             case .png: return .png
             case .pdf: return .pdf
             }
+        case .pdfCompressor: return .pdf
         case .textExtractor: return .plainText
         }
     }
@@ -1647,6 +1924,9 @@ struct MediaWorkspaceView: View {
                                                options: currentImageOptions,
                                                index: 1,
                                                outputSize: currentResizeMode.targetSize(for: sourceSize))
+        case .pdfCompressor:
+            if inputURLs.count > 1 { return inputURL.deletingLastPathComponent() }
+            return MediaPDFSupport.outputURL(for: inputURL, outputDirectory: nil)
         case .textExtractor:
             return MediaSupport.uniqueOutputURL(for: inputURL, suffix: "-text", fileExtension: "txt")
         }
@@ -1664,6 +1944,10 @@ struct MediaWorkspaceView: View {
                           maxSeconds)
         case .targetTooSmall: return l10n.s.mediaErrorTargetTooSmall
         case .watermarkUnavailable: return imageText.noLogo
+        case .pdfEngineMissing: return pdfText.engineMissing
+        case .pdfEncrypted: return pdfText.encrypted
+        case .pdfInvalid: return pdfText.invalid
+        case .pdfPageMismatch: return pdfText.pageMismatch
         case .cancelled: return l10n.s.mediaCancelled
         case let .failed(message): return message.isEmpty ? l10n.s.mediaErrorUnsupported : message
         }
