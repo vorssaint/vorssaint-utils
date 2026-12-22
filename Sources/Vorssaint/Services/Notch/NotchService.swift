@@ -941,7 +941,7 @@ final class NotchService: ObservableObject {
                         detail: selectedMetric != nil, panel: showingAppPanel,
                         detailHeight: selectedMetric == .fan ? fanDetailHeight : nil,
                         musicExtraHeight: musicExtras && musicDetailVisible ? geometry.musicExtrasHeight : 0,
-                        musicSourcesHeight: musicSourcesHeight,
+                        musicOtherSources: musicOtherSources,
                         fileMediaHeight: !choosingFileDropDestination && AppFeature.mediaTools.isAvailable
                             && NotchFileToolsService.shared.mediaPresented ? NotchFileToolsService.shared.mediaContentHeight : nil,
                         toolCount: launcher.isEditing || launcher.activeUtility != nil ? nil : launcher.visibleItems.count,
@@ -952,7 +952,7 @@ final class NotchService: ObservableObject {
     /// detail, app panel, capture or media editor in front of the page.
     func previewSize(for module: NotchModule) -> CGSize {
         pageSize(in: previewGeometry(for: module), module: module, detail: false, panel: false, detailHeight: nil, musicExtraHeight: 0,
-                 musicSourcesHeight: musicSourcesHeight,
+                 musicOtherSources: musicOtherSources,
                  fileMediaHeight: nil, toolCount: QuickLauncherService.shared.visibleItems.count, capturePreviewHeight: nil)
     }
 
@@ -982,7 +982,7 @@ final class NotchService: ObservableObject {
     var previewLargestSize: CGSize { previewGeometry(for: .calendar).expandedSize(module: .calendar) }
 
     private func pageSize(in geometry: NotchGeometry, module: NotchModule, detail: Bool, panel: Bool,
-                          detailHeight: CGFloat?, musicExtraHeight: CGFloat, musicSourcesHeight: CGFloat,
+                          detailHeight: CGFloat?, musicExtraHeight: CGFloat, musicOtherSources: Int,
                           fileMediaHeight: CGFloat?, toolCount: Int?,
                           capturePreviewHeight: CGFloat?) -> CGSize {
         let controls = NotchSupport.controls()
@@ -992,7 +992,7 @@ final class NotchService: ObservableObject {
                                      shortcutCount: shortcuts,
                                      sliderCount: sliders, controlsHaveMusic: controls.contains(.music), musicHasContent: NotchMusicService.shared.playback != nil,
                                      musicShowsVolume: musicShowsVolume,
-                                     musicExtraHeight: musicExtraHeight, musicSourcesHeight: musicSourcesHeight,
+                                     musicExtraHeight: musicExtraHeight, musicOtherSources: musicOtherSources,
                                      fileMediaHeight: fileMediaHeight,
                                      systemCards: NotchSupport.systemCardCount(hasBattery: PowerSampler.hasInternalBattery,
                                                                                fans: SystemMonitor.shared.snapshot.fanSpeeds.count),
@@ -1695,19 +1695,28 @@ final class NotchService: ObservableObject {
         mutatePresentation { musicDetailVisible = visible }
     }
 
-    /// The music page lists `count` other sound sources below its player;
-    /// the island grows for the rows that show without scrolling.
+    /// The music page knows `count` sound sources besides its player's own.
+    /// From two sources in all it lists them in place of the player, and the
+    /// island fits the rows that show without scrolling.
     func setMusicSourceRows(_ count: Int) {
-        let rows = min(max(0, count), NotchSoundSourcesSupport.maxVisibleRows)
+        // Past the rows in view the list scrolls, so more changes nothing.
+        let rows = min(max(0, count), NotchSoundSourcesSupport.listMaxVisibleRows)
         guard rows != musicSourceRows else { return }
         // Only the open music page resizes; elsewhere the count waits for it.
         guard expanded, selected == .music else { musicSourceRows = rows; return }
         mutatePresentation { musicSourceRows = rows }
     }
 
-    /// Nothing while the list is turned off.
-    private var musicSourcesHeight: CGFloat {
-        NotchSoundSourcesSupport.isEnabled() ? NotchSoundSourcesSupport.pageHeight(rows: musicSourceRows) : 0
+    /// No other source while the option is off.
+    private var musicOtherSources: Int {
+        NotchSoundSourcesSupport.isEnabled() ? musicSourceRows : 0
+    }
+
+    /// Whether the music page lists every source in place of its player.
+    var musicUsesList: Bool {
+        NotchSoundSourcesSupport.usesList(hasMainPlayer: NotchMusicService.shared.playback != nil,
+                                          otherSources: musicSourceRows,
+                                          showAllSources: NotchSoundSourcesSupport.isEnabled())
     }
 
     /// A level reading below the page takes a row of its own, and the island

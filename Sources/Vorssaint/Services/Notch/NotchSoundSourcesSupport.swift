@@ -4,7 +4,7 @@
 import CoreGraphics
 import Foundation
 
-/// One sound source the music page lists under its player: another Now
+/// One sound source the music page lists besides its player: another Now
 /// Playing app, a Safari tab or an app that only plays sound. Ids stay the
 /// same while the source lasts, so rows keep their place.
 struct NotchSoundSource: Identifiable, Equatable {
@@ -34,46 +34,74 @@ struct NotchAudioOnlyApp: Equatable, Sendable {
     let isMuted: Bool
 }
 
-/// Pure decisions for the music page's list of other sound sources: no
-/// process, Accessibility or audio calls here, so all of it can be tested.
+/// Pure decisions for the music page's sound sources: no process,
+/// Accessibility or audio calls here, so all of it can be tested.
+///
+/// With one source the page keeps its big player. With two or more it
+/// lists them all instead, the player's own source first, in rows of one
+/// height.
 enum NotchSoundSourcesSupport {
     /// How long a source that stopped stays listed.
     static let retention: TimeInterval = 10
-    /// Rows shown before the list scrolls.
-    static let maxVisibleRows = 3
+
+    // The idle page lists its one other source below itself, under a header.
     static let headerHeight: CGFloat = 16
     static let headerSpacing: CGFloat = 4
     static let rowHeight: CGFloat = 36
-    static let rowSpacing: CGFloat = 2
+
+    // The list that takes the player's place.
+    /// A row is as tall as its cover or icon.
+    static let listRowHeight: CGFloat = 40
+    static let listRowSpacing: CGFloat = 2
+    /// Rows shown before the list scrolls.
+    static let listMaxVisibleRows = 4
+    /// The toggles' own row above the list, where no camera's row holds them.
+    static let listTopRowHeight: CGFloat = 28
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: DefaultsKey.notchMusicShowAllSources) as? Bool ?? true
     }
 
-    /// The header and the rows that show without scrolling.
+    /// Every source the page knows: the player's own, then the others.
+    static func sourceCount(hasMainPlayer: Bool, otherSources: Int) -> Int {
+        (hasMainPlayer ? 1 : 0) + max(0, otherSources)
+    }
+
+    /// Two sources or more are listed in place of the player.
+    static func usesList(hasMainPlayer: Bool, otherSources: Int, showAllSources: Bool) -> Bool {
+        showAllSources && sourceCount(hasMainPlayer: hasMainPlayer, otherSources: otherSources) >= 2
+    }
+
+    /// The rows that show without scrolling.
     static func listHeight(rows count: Int) -> CGFloat {
-        let rows = min(max(0, count), maxVisibleRows)
+        let rows = min(max(0, count), listMaxVisibleRows)
         guard rows > 0 else { return 0 }
-        return headerHeight + headerSpacing + CGFloat(rows) * rowHeight + CGFloat(rows - 1) * rowSpacing
+        return CGFloat(rows) * listRowHeight + CGFloat(rows - 1) * listRowSpacing
     }
 
-    /// What the list adds to the music page: the list and the gap above it.
-    static func pageHeight(rows count: Int) -> CGFloat {
-        let list = listHeight(rows: count)
-        return list > 0 ? list + NotchLayout.rowSpacing : 0
+    /// What sits above the list and its gap: the camera's row `band` high,
+    /// or the toggles' own row where there is none.
+    static func listTopRoom(band: CGFloat) -> CGFloat {
+        band > 0 ? band + NotchLayout.spacing : listTopRowHeight + NotchLayout.rowSpacing
     }
 
-    /// Below this the list is not legible and the page leaves it out.
-    static var minimumListHeight: CGFloat { listHeight(rows: 1) }
+    /// The whole page in list mode: the room above, the rows in view and
+    /// the room the player keeps below.
+    static func listPageHeight(rows count: Int, band: CGFloat) -> CGFloat {
+        listTopRoom(band: band) + listHeight(rows: count) + NotchLayout.musicBottomRoom
+    }
 
-    /// The list's share of a page `height` tall whose player rests at
-    /// `resting`: all it asks for where the island grew for it, less where
-    /// a custom size holds it short, and nothing below one legible row.
-    static func pageShare(height: CGFloat, resting: CGFloat, rows count: Int) -> CGFloat {
-        let wanted = pageHeight(rows: count)
-        guard wanted > 0 else { return 0 }
-        let share = min(wanted, max(0, height - resting))
-        return share - NotchLayout.rowSpacing >= minimumListHeight ? share : 0
+    /// The header and the one row below the idle page.
+    static var idleListHeight: CGFloat { headerHeight + headerSpacing + rowHeight }
+
+    /// What that row adds to the idle page: the list and the gap above it.
+    static var idlePageHeight: CGFloat { idleListHeight + NotchLayout.rowSpacing }
+
+    /// The row's share of an idle page `height` tall whose player rests at
+    /// `resting`: all it asks for where the island grew for it, and nothing
+    /// where a custom size holds it short.
+    static func idleShare(height: CGFloat, resting: CGFloat) -> CGFloat {
+        height - resting >= idlePageHeight ? idlePageHeight : 0
     }
 
     /// Every other source playing now, or that stopped less than

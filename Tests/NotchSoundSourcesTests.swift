@@ -13,6 +13,7 @@ enum NotchSoundSourcesTests {
         mainSourceNeverListed(suite)
         unsplitSafari(suite)
         ordering(suite)
+        listMode(suite)
         heights(suite)
         islandLimits(suite)
     }
@@ -172,28 +173,67 @@ enum NotchSoundSourcesTests {
 
     // MARK: - Geometry
 
+    private static func listMode(_ suite: TestSuite) {
+        typealias S = NotchSoundSourcesSupport
+        suite.expect(!S.usesList(hasMainPlayer: true, otherSources: 0, showAllSources: true),
+                     "the player alone keeps its page")
+        suite.expect(!S.usesList(hasMainPlayer: false, otherSources: 1, showAllSources: true),
+                     "one other source alone keeps the idle page and its row")
+        suite.expect(!S.usesList(hasMainPlayer: false, otherSources: 0, showAllSources: true)
+                     && !S.usesList(hasMainPlayer: false, otherSources: -3, showAllSources: true),
+                     "nothing playing keeps the idle page")
+        suite.expect(S.usesList(hasMainPlayer: true, otherSources: 1, showAllSources: true),
+                     "the player and one other source are listed")
+        suite.expect(S.usesList(hasMainPlayer: false, otherSources: 2, showAllSources: true),
+                     "two other sources are listed without a player")
+        for main in [false, true] {
+            for others in 0...6 {
+                suite.expect(!S.usesList(hasMainPlayer: main, otherSources: others, showAllSources: false),
+                             "with the setting off the page never lists: main \(main), \(others) others")
+            }
+        }
+        suite.expect(S.sourceCount(hasMainPlayer: true, otherSources: 3) == 4
+                     && S.sourceCount(hasMainPlayer: false, otherSources: 3) == 3
+                     && S.sourceCount(hasMainPlayer: false, otherSources: -1) == 0,
+                     "the player counts as one source")
+    }
+
     private static func heights(_ suite: TestSuite) {
         typealias S = NotchSoundSourcesSupport
-        suite.expect(S.listHeight(rows: 0) == 0 && S.pageHeight(rows: 0) == 0 && S.listHeight(rows: -2) == 0,
-                     "an empty list takes no room")
-        suite.expect(S.listHeight(rows: 1) == 56 && S.pageHeight(rows: 1) == 56 + NotchLayout.rowSpacing,
-                     "one row is a header and a row: \(S.listHeight(rows: 1))")
-        suite.expect(S.listHeight(rows: 3) == 132 && S.pageHeight(rows: 3) == 132 + NotchLayout.rowSpacing,
-                     "three rows: \(S.listHeight(rows: 3))")
-        suite.expect(S.listHeight(rows: 5) == S.listHeight(rows: 3) && S.pageHeight(rows: 5) == S.pageHeight(rows: 3),
-                     "past three rows the list scrolls instead of growing")
-        suite.expect(S.pageShare(height: 300, resting: 100, rows: 2) == S.pageHeight(rows: 2)
-                     && S.pageShare(height: 100 + S.minimumListHeight, resting: 100, rows: 3) == 0
-                     && S.pageShare(height: 100 + S.pageHeight(rows: 1), resting: 100, rows: 3) == S.pageHeight(rows: 1),
-                     "a short page keeps one legible row or none")
+        suite.expect(S.listRowHeight == 40 && S.listMaxVisibleRows == 4, "rows are 40 pt, four in view")
+        suite.expect(S.listHeight(rows: 0) == 0 && S.listHeight(rows: -2) == 0, "an empty list takes no room")
+        let expected: [CGFloat] = [40, 82, 124, 166, 166, 166]
+        for rows in 1...6 {
+            suite.expect(S.listHeight(rows: rows) == expected[rows - 1],
+                         "\(rows) rows take \(expected[rows - 1]) pt: \(S.listHeight(rows: rows))")
+        }
+        suite.expect(S.listHeight(rows: 9) == S.listHeight(rows: S.listMaxVisibleRows),
+                     "past four rows the list scrolls instead of growing")
+        for band: CGFloat in [0, 32, 38] {
+            let top = band > 0 ? band + NotchLayout.spacing : S.listTopRowHeight + NotchLayout.rowSpacing
+            suite.expect(S.listTopRoom(band: band) == top, "the room above the list: band \(band)")
+            for rows in 1...6 {
+                suite.expect(S.listPageHeight(rows: rows, band: band)
+                             == top + S.listHeight(rows: rows) + NotchLayout.musicBottomRoom,
+                             "the list's page is its rows and the room around them: band \(band), \(rows) rows")
+            }
+        }
+
+        suite.expect(S.idleListHeight == 56 && S.idlePageHeight == 56 + NotchLayout.rowSpacing,
+                     "the idle page's one row is a header and a row: \(S.idleListHeight)")
+        suite.expect(S.idleShare(height: 300, resting: 100) == S.idlePageHeight
+                     && S.idleShare(height: 100 + S.idlePageHeight, resting: 100) == S.idlePageHeight
+                     && S.idleShare(height: 100 + S.idlePageHeight - 1, resting: 100) == 0,
+                     "a short idle page keeps its row whole or leaves it out")
 
         let name = "vorss.tests.notch-sound-sources"
         if let defaults = UserDefaults(suiteName: name) {
             defaults.removePersistentDomain(forName: name)
             suite.expect(S.isEnabled(in: defaults), "listing every source is on by default")
             defaults.set(false, forKey: DefaultsKey.notchMusicShowAllSources)
-            let height = S.isEnabled(in: defaults) ? S.pageHeight(rows: 3) : 0
-            suite.expect(!S.isEnabled(in: defaults) && height == 0, "with the setting off the list adds no height")
+            suite.expect(!S.isEnabled(in: defaults)
+                         && !S.usesList(hasMainPlayer: true, otherSources: 3, showAllSources: S.isEnabled(in: defaults)),
+                         "with the setting off the player keeps its page")
             defaults.removePersistentDomain(forName: name)
         } else {
             suite.expect(false, "a test defaults suite can be made")
@@ -201,26 +241,50 @@ enum NotchSoundSourcesTests {
     }
 
     private static func islandLimits(_ suite: TestSuite) {
+        typealias S = NotchSoundSourcesSupport
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let sources = NotchSoundSourcesSupport.pageHeight(rows: 3)
         for notched in [false, true] {
             for layout: NotchSize in [.compact, .spacious] {
                 var geometry = NotchGeometry(screen: screen, safeAreaTop: notched ? 32 : 0,
                                              cameraWidth: notched ? 210 : 0, layout: layout, silhouette: .capsule)
                 geometry.pageTop = NotchModule.music.pageTop
+                let band = geometry.musicBandHeight
+                let limit = screen.height - 48
+                let content = { (size: CGSize) in geometry.contentSize(for: size).height }
+
+                // One source: the island is exactly as tall as before.
                 let rest = geometry.expandedSize(module: .music)
-                let grown = geometry.expandedSize(module: .music, musicSourcesHeight: sources)
-                let both = geometry.expandedSize(module: .music, musicExtraHeight: geometry.musicExtrasHeight,
-                                                 musicSourcesHeight: sources)
-                suite.expect(grown.height == min(rest.height + sources, screen.height - 48)
-                             && grown.width == rest.width,
-                             "the island grows by the list: \(layout), notched \(notched)")
-                suite.expect(both.height <= screen.height - 48, "the island never passes the screen's limit: \(layout)")
+                suite.expect(geometry.expandedSize(module: .music, musicOtherSources: 0) == rest,
+                             "the player alone keeps its island: \(layout), notched \(notched)")
+                let idle = geometry.expandedSize(module: .music, musicHasContent: false)
+                let idleWithSource = geometry.expandedSize(module: .music, musicHasContent: false, musicOtherSources: 1)
+                suite.expect(idleWithSource.height == min(idle.height + S.idlePageHeight, limit)
+                             && idleWithSource.width == idle.width,
+                             "the idle page grows by its one row: \(layout), notched \(notched)")
+
+                // Two sources or more: as tall as the rows in view.
+                for (main, others) in [(true, 1), (false, 2), (true, 2), (true, 3), (false, 5), (true, 5)] {
+                    let rows = S.sourceCount(hasMainPlayer: main, otherSources: others)
+                    let size = geometry.expandedSize(module: .music, musicHasContent: main, musicOtherSources: others)
+                    suite.expect(content(size) == S.listPageHeight(rows: rows, band: band) && size.width == rest.width,
+                                 "the island fits \(min(rows, 4)) rows: main \(main), \(others) others, \(layout), notched \(notched): \(content(size))")
+                }
+                let four = geometry.expandedSize(module: .music, musicHasContent: true, musicOtherSources: 3)
+                let six = geometry.expandedSize(module: .music, musicHasContent: true, musicOtherSources: 5)
+                suite.expect(four == six, "past four rows the island stops growing: \(layout)")
+                let volume = geometry.expandedSize(module: .music, musicShowsVolume: true, musicOtherSources: 1)
+                suite.expect(volume == geometry.expandedSize(module: .music, musicOtherSources: 1),
+                             "the list has no volume row to grow for: \(layout)")
+
+                let extras = geometry.musicExtrasHeight
+                let both = geometry.expandedSize(module: .music, musicExtraHeight: extras, musicOtherSources: 5)
+                suite.expect(both.height == min(six.height + extras, limit),
+                             "an open extra grows the island below the list: \(layout), notched \(notched)")
+                suite.expect(both.height <= limit, "the island never passes the screen's limit: \(layout)")
 
                 geometry.quickAccessBottomInset = 700
-                let capped = geometry.expandedSize(module: .music, musicExtraHeight: geometry.musicExtrasHeight,
-                                                   musicSourcesHeight: sources)
-                suite.expect(capped.height <= screen.height - 48 - 700,
+                let capped = geometry.expandedSize(module: .music, musicExtraHeight: extras, musicOtherSources: 5)
+                suite.expect(capped.height <= limit - 700,
                              "the list never pushes the island under the quick access bar: \(capped.height)")
             }
         }
@@ -229,10 +293,15 @@ enum NotchSoundSourcesTests {
                                          customWidth: NotchSize.defaultWidth, customHeight: Double(height),
                                          silhouette: .capsule)
             geometry.pageTop = NotchModule.music.pageTop
-            let size = geometry.expandedSize(module: .music, musicExtraHeight: geometry.musicExtrasHeight,
-                                             musicSourcesHeight: sources)
-            suite.expect(size.height <= geometry.customHeight && geometry.customHeight == CGFloat(height),
-                         "a custom island at \(height) pt keeps its height with the list: \(size.height)")
+            for others in [1, 5] {
+                let size = geometry.expandedSize(module: .music, musicExtraHeight: geometry.musicExtrasHeight,
+                                                 musicOtherSources: others)
+                suite.expect(size.height <= geometry.customHeight && geometry.customHeight == CGFloat(height),
+                             "a custom island at \(height) pt keeps its height with \(others + 1) sources: \(size.height)")
+            }
+            let idle = geometry.expandedSize(module: .music, musicHasContent: false, musicOtherSources: 1)
+            suite.expect(idle.height <= geometry.customHeight,
+                         "a custom island at \(height) pt keeps its height with the idle row: \(idle.height)")
         }
     }
 }

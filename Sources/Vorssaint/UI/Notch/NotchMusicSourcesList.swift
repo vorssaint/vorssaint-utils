@@ -4,15 +4,11 @@
 import AppKit
 import SwiftUI
 
-/// The other sound sources, under the player: one compact row each, the
-/// first few in view and the rest a scroll away.
+/// The one other sound source below the idle page, under a header.
 struct NotchMusicSourcesList: View {
-    let sources: [NotchSoundSource]
-    /// The list's own height, header included.
-    let height: CGFloat
+    let source: NotchSoundSource
     @ObservedObject private var service = NotchSoundSourcesService.shared
     @ObservedObject private var l10n = L10n.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var text: SafariTabAudioStrings { SafariTabAudioStrings.localized(l10n.language) }
 
@@ -24,23 +20,49 @@ struct NotchMusicSourcesList: View {
                 .lineLimit(1)
                 .frame(height: NotchSoundSourcesSupport.headerHeight)
                 .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                LazyVStack(spacing: NotchSoundSourcesSupport.rowSpacing) {
-                    ForEach(sources) { source in
-                        NotchSoundSourceRow(source: source, text: text, service: service)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: sources.map(\.id))
-            }
-            .scrollIndicators(.automatic)
-            .notchScrollEdgeFade()
+            NotchSoundSourceRow(source: source, text: text, service: service,
+                                height: NotchSoundSourcesSupport.rowHeight, iconSize: 24)
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: NotchSoundSourcesSupport.idleListHeight, alignment: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text.alsoPlaying)
+    }
+}
+
+/// Every sound source in place of the player, one row each: the player's
+/// own first, the first few in view and the rest a scroll away.
+struct NotchMusicAllSourcesList<Main: View>: View {
+    let sources: [NotchSoundSource]
+    /// The list's own height.
+    let height: CGFloat
+    /// The player's own row, when there is one.
+    @ViewBuilder let main: () -> Main
+    @ObservedObject private var service = NotchSoundSourcesService.shared
+    @ObservedObject private var l10n = L10n.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var text: SafariTabAudioStrings { SafariTabAudioStrings.localized(l10n.language) }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: NotchSoundSourcesSupport.listRowSpacing) {
+                main()
+                ForEach(sources) { source in
+                    NotchSoundSourceRow(source: source, text: text, service: service,
+                                        height: NotchSoundSourcesSupport.listRowHeight,
+                                        iconSize: NotchSoundSourcesSupport.listRowHeight)
+                        .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: sources.map(\.id))
+        }
+        .scrollIndicators(.automatic)
+        .notchScrollEdgeFade()
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(height: max(0, height), alignment: .top)
         .clipped()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(text.alsoPlaying)
     }
 }
 
@@ -48,6 +70,8 @@ private struct NotchSoundSourceRow: View {
     let source: NotchSoundSource
     let text: SafariTabAudioStrings
     let service: NotchSoundSourcesService
+    let height: CGFloat
+    let iconSize: CGFloat
 
     private var isTab: Bool {
         if case .safariTab = source.kind { return true }
@@ -82,9 +106,10 @@ private struct NotchSoundSourceRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // A source that stopped stays a while, dimmed.
                 .opacity(source.isPlaying ? 1 : 0.6)
                 .padding(.horizontal, 4)
-                .frame(height: NotchSoundSourcesSupport.rowHeight)
+                .frame(height: height)
                 .contentShape(Rectangle())
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 8, lifts: false))
@@ -108,7 +133,7 @@ private struct NotchSoundSourceRow: View {
                     .accessibilityLabel(text.goToTab)
             }
         }
-        .frame(height: NotchSoundSourcesSupport.rowHeight)
+        .frame(height: height)
         .contextMenu {
             if source.canPlayPause { Button(playTitle) { service.togglePlayPause(source) } }
             if source.canMute { Button(muteTitle) { service.toggleMute(source) } }
@@ -118,16 +143,16 @@ private struct NotchSoundSourceRow: View {
 
     @ViewBuilder private var icon: some View {
         if let pid = source.iconPID, pid > 0 {
-            Image(nsImage: ResponsibleProcess.icon(for: pid, pointSize: 24))
+            Image(nsImage: ResponsibleProcess.icon(for: pid, pointSize: iconSize))
                 .resizable()
                 .interpolation(.high)
-                .frame(width: 24, height: 24)
+                .frame(width: iconSize, height: iconSize)
                 .accessibilityHidden(true)
         } else {
             Image(systemName: "speaker.wave.2")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: iconSize >= 40 ? 16 : 12, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
+                .frame(width: iconSize, height: iconSize)
                 .accessibilityHidden(true)
         }
     }

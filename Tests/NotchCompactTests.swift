@@ -41,6 +41,7 @@ enum NotchCompactTests {
         var contentSize = CGSize(width: 304, height: 122)
         var selected = NotchModule.controls
         var musicShowsVolume = false
+        var musicUsesList = false
         var notice: NotchNotice?
         @Published var showingSections = false
         @Published var pinned = false
@@ -1222,6 +1223,15 @@ enum NotchCompactTests {
                         }
                     }
                 }
+                // A list of sources scrolls, so the page only keeps one row of it in reach.
+                page.service.musicUsesList = true
+                let row = NotchSoundSourcesSupport.listPageHeight(rows: 1, band: page.service.expandedGeometry.musicBandHeight)
+                for available: CGFloat in [40, row, 300] {
+                    page.service.contentSize = CGSize(width: 304, height: available)
+                    suite.expect(page.pageSize == CGSize(width: 304, height: max(available, row)),
+                                 "the sources list keeps one row reachable: \(layout), notched \(notched), \(available)")
+                }
+                page.service.musicUsesList = false
             }
         }
     }

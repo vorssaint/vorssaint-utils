@@ -473,9 +473,12 @@ struct NotchView: View {
             // Shorten the tracks before pushing mute and level controls offscreen.
             size.height = max(size.height, NotchLayout.mixerMinimumHeight)
         case .music:
-            size.height = max(size.height, NotchLayout.musicPlayerHeight(band: service.expandedGeometry.musicBandHeight,
-                                                                         playing: music.playback != nil,
-                                                                         showVolume: service.musicShowsVolume))
+            // A list of sources scrolls, so one row of it is enough.
+            let band = service.expandedGeometry.musicBandHeight
+            size.height = max(size.height, service.musicUsesList
+                ? NotchSoundSourcesSupport.listPageHeight(rows: 1, band: band)
+                : NotchLayout.musicPlayerHeight(band: band, playing: music.playback != nil,
+                                                showVolume: service.musicShowsVolume))
         case .files:
             // One shelf tile and its vertical insets; the actions are in the top row.
             size.height = max(size.height, 88 + 8)
