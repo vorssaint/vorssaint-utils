@@ -1903,15 +1903,6 @@ enum WindowActivator {
                   in: axApp)
     }
 
-    fileprivate static func elementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID()
-        else { return nil }
-        return (value as! AXUIElement)
-    }
-
     fileprivate static func boolAttribute(_ element: AXUIElement, _ attribute: String, default defaultValue: Bool) -> Bool {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
@@ -2245,7 +2236,7 @@ fileprivate final class SwitcherWindowMinimizeRestore {
                                                       kAXMainWindowChangedNotification as CFString,
                                                       refcon)
         _ = mainAddResult
-        let minimizeButton = WindowActivator.elementAttribute(windowElement,
+        let minimizeButton = elementAttribute(windowElement,
                                                               kAXMinimizeButtonAttribute as String)
         if let minimizeButton {
             let minimizeButtonAddResult = AXObserverAddNotification(observer,

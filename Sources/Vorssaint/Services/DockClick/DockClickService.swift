@@ -661,7 +661,7 @@ final class DockClickService {
             // the app's own main window is the best guess at where the user
             // left off.
             let preferredFront = frontToBack.isEmpty
-                ? Self.elementAttribute(axApp, kAXMainWindowAttribute as String)
+                ? elementAttribute(axApp, kAXMainWindowAttribute as String)
                     .flatMap(AXWindowResolver.windowID)
                 : nil
             let sequence = DockClickSupport.restoreSequence(ids: ids,
@@ -850,15 +850,6 @@ final class DockClickService {
               let array = value as? [AXUIElement]
         else { return nil }
         return array
-    }
-
-    private static func elementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
-              let value,
-              CFGetTypeID(value) == AXUIElementGetTypeID()
-        else { return nil }
-        return (value as! AXUIElement)
     }
 
     private static func roleString(_ element: AXUIElement) -> String? {
