@@ -175,12 +175,11 @@ enum NotchVolumeRoutingTests {
             Hardware.requiresQuantizedKeys = true
             Hardware.supportsScalarConversion = false
             output.selectOutput(1, volume: 0.5, muted: false, uid: "usb")
-            handKeysToMacOS()
             let lifetime = output.currentOutputControlLifetime
             let physical = route(.volumeDown, states: tap)
             suite.expect(output.outputControlListenerDevice == nil && physical.consumed == [false, false]
                          && physical.events.allSatisfy { $0.posts == 0 } && Hardware.writes.isEmpty,
-                         "an output handed to macOS keeps the physical press even if every listener fails")
+                         "a virtual-only output leaves the physical press to macOS when every listener fails")
             output.selectOutput(1, volume: 0.5, muted: false, uid: "usb")
             suite.expect(output.currentOutputControlLifetime == lifetime,
                          "retrying failed listeners leaves the confirmed output identity intact")

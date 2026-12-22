@@ -369,6 +369,7 @@ final class AppVolumeMixer: ObservableObject {
         let muted: Bool?
         let volumeWritten: Bool
         var muteWritten = false
+        var roundedVolume: Double?
     }
     private var queuedOutputSteps: [OutputStep] = []
     private var outputStepReadInFlight = false
@@ -729,7 +730,7 @@ final class AppVolumeMixer: ObservableObject {
         guard key != .play, !outputIsMonitorSpeakers, outputControlDeviceID != nil,
               queuedOutputSteps.isEmpty, !outputStepReadInFlight,
               outputWriteInFlight == nil, pendingOutputAdjustment == nil else { return false }
-        return (!islandHandlesKey && volumeStepsNeedNativeKeys
+        return ((!islandHandlesKey || outputControlListenerDevice == nil) && volumeStepsNeedNativeKeys
                 && coreAudioOutputVolume != nil && key.rollerDirection != nil)
             || outputControlLock.withLock { nativeOutputKeyLifetime == outputControlLifetime }
     }
@@ -1039,7 +1040,8 @@ final class AppVolumeMixer: ObservableObject {
                 self?.confirmDirectOutputAdjustment(adjustment, remainingReads: remainingReads - 1)
             }
         } else {
-            let settled = adjustment.volume != nil && volume?.isFinite == true
+            let isNear = adjustment.volume.flatMap { expected in volume.map { abs($0 - expected) < 1.0 / 16 } } == true
+            let settled = isNear
                 && (adjustment.muted == nil || muted == adjustment.muted)
                 && Self.volumeStepsNeedNativeKeys(for: adjustment.device)
             finishOutputAdjustment(adjustment, result: settled ? .applied : .unconfirmed)
@@ -1162,6 +1164,12 @@ final class AppVolumeMixer: ObservableObject {
             scheduleOutputKeyConfirmation(write, remainingReads: remainingReads)
             return
         }
+        if let expected = write.expectedVolume, let actual, write.muted != true,
+           abs(actual - expected) >= 0.005, write.roundedVolume != actual {
+            write.roundedVolume = actual
+            scheduleOutputKeyConfirmation(write, remainingReads: remainingReads)
+            return
+        }
         var actualMuted = Self.outputMuted(for: device)
         if let muted = write.muted, actualMuted != muted {
             if !write.muteWritten {
@@ -1202,7 +1210,8 @@ final class AppVolumeMixer: ObservableObject {
 
     /// Some USB drivers expose plateaus through scalar/dB conversion. Use
     /// those only as a target hint, with mandatory readback after the write.
-    /// Continuous or missing USB conversions go native before any write;
+    /// Continuous or missing USB conversions go native before any write,
+    /// unless the output only has a virtual main volume to write and read back;
     /// regular outputs keep their ordinary scalar request and balance.
     private static func outputKeyVolumeTarget(for device: AudioObjectID, from volume: Double,
                                               muted: Bool?, level: (Double) -> Double)

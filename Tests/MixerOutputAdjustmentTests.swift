@@ -827,6 +827,25 @@ enum MixerOutputAdjustmentContract {
         suite.expect(ignoredKeys == [.unconfirmed, .fallback] && Hardware.writes.count == 1,
                      "a virtual-only USB output that ignores a key gets native handling from the next one")
 
+        mixer = makeVirtualOnly(0.8)
+        Hardware.accepts = { _ in 0.8 }
+        var staleSlider: [Mixer.OutputKeyResult] = []
+        mixer.requestOutputAdjustment(volume: 0.2)
+        mixer.requestOutputStep(level: step(-1.0 / 16)) { staleSlider.append($0) }
+        finish(mixer)
+        suite.expect(staleSlider == [.unconfirmed] && Hardware.writes.compactMap(\.volume) == [0.2],
+                     "a key behind a slider the output has not applied cannot step from the old level")
+
+        mixer = makeVirtualOnly(0.5)
+        Hardware.accepts = { $0 }
+        var ramp: [Float32] = [0.51, 0.54, 0.5625]
+        Hardware.afterVolumeWrite = { Hardware.readVolume = { ramp.count > 1 ? ramp.removeFirst() : ramp[0] } }
+        keyResult = nil
+        mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+        finish(mixer)
+        suite.expect(keyResult == .applied && mixer.systemOutputVolume == 0.5625,
+                     "a USB output that ramps publishes the level it reaches, not one it passes through")
+
         for level in [0.4416, 0.51] {
             mixer = makeVirtualOnly(0.5041)
             var sliderApplied: Bool?
