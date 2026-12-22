@@ -162,8 +162,11 @@ enum CursorTranscriptReadTests {
             log.store.snapshot(plans: [:], providers: [.cursor], now: start,
                                cursorActivity: [log.cursor.transcriptActivity(in: log.store)])
         }
-        try log.write([measured("old", 15), gap], at: -400 * 86_400)
+        let malformed = measured("invalid", 999).replacingOccurrences(of: date, with: "1900-01-01T00:00:00Z")
+        try log.write([measured("old", 15), gap, malformed], at: -400 * 86_400)
         log.read(at: 0)
+        suite.expect(log.store.records.count == 1 && log.store.records.first?.tokens.total == 15,
+                     "a malformed pre-Unix timestamp never reaches the usage store or archive")
         let initial = snapshot()
         suite.expect(initial.usage(.allTime).total.tokens.total == 15 && initial.usage(.allTime).total.hasPartialCost
                      && initial.usage(.month).total.tokens.total == 0 && !initial.historyTotal.hasPartialCost,
