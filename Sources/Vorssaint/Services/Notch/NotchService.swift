@@ -225,6 +225,7 @@ final class NotchService: ObservableObject {
     private var awaitsTrackNotice = false
     private var powerSource: CFRunLoopSource?
     private var powerSampler: PowerSampler?
+    private var plugInTask: Task<Void, Never>?
     private var captureID: UUID?
     private var captureFallback: (() -> Void)?
     private var captureClose: (() -> Void)?
@@ -5216,6 +5217,7 @@ final class NotchService: ObservableObject {
     }
 
     private func stopPower() {
+        plugInTask?.cancel(); plugInTask = nil
         if let source = powerSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             CFRunLoopSourceInvalidate(source)
@@ -5239,11 +5241,33 @@ final class NotchService: ObservableObject {
                 ? text.charged : L10n.shared.s.powerPluggedIn) : text.onBattery
         let charged = next.externalConnected && before.isCharging && !next.isCharging && next.chargePercent == 100
         let reaction = NotchMascotSupport.powerReaction(pluggedIn: pluggedIn, charged: charged, low: low)
-        show(NotchNotice(event: .battery, title: title,
-                         detail: next.chargePercent.map { "\($0)%" } ?? "",
-                         symbol: next.externalConnected ? "battery.100percent.bolt" : "battery.25percent",
-                         mascot: reaction))
+        plugInTask?.cancel()
+        let percent = next.chargePercent.map { "\($0)%" } ?? ""
+        let symbol = next.externalConnected ? "battery.100percent.bolt" : "battery.25percent"
+        let banner = NotchNotice(event: .battery, title: title, detail: percent, symbol: symbol, mascot: reaction)
+        let presented = show(banner)
         if let reaction { reactMascot(reaction) }
+        guard presented, pluggedIn, !low, NotchAccessorySupport.isEnabled() else { return }
+
+        // Input can start near zero while the adapter negotiates. Update only
+        // this four-second banner, without restarting its dismissal timer.
+        plugInTask = Task { @MainActor [weak self] in
+            var shown = banner
+            for delay in NotchAccessorySupport.adapterReadDelaysMS {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, self.notice == shown, self.power.externalConnected,
+                      NotchAccessorySupport.isEnabled(), NotchSupport.routes(.battery) else { return }
+                let watts = await PowerSampler.adapterInputOnConnect()
+                guard !Task.isCancelled, self.notice == shown, self.power.externalConnected,
+                      self.running, !self.suspended, NotchAccessorySupport.isEnabled(),
+                      NotchSupport.routes(.battery) else { return }
+                let detail = NotchAccessorySupport.adapterDetail(watts: watts, percent: percent)
+                guard detail != shown.detail else { continue }
+                shown = NotchNotice(event: .battery, title: title, detail: detail, symbol: symbol, mascot: reaction)
+                self.noticeFitsInPlace = true
+                self.mutatePresentation { self.notice = shown }
+            }
+        }
     }
 
     private func syncVisibleConsumers() {

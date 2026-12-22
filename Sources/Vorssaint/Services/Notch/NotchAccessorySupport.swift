@@ -12,6 +12,15 @@ enum NotchAccessorySupport {
             && defaults.bool(forKey: DefaultsKey.notchAccessoriesEnabled)
     }
 
+    /// Allow negotiation, then refresh while the original battery notice is visible.
+    static let adapterReadDelaysMS = [1400, 900, 900]
+
+    static func adapterDetail(watts: Double?, percent: String) -> String {
+        guard let watts, watts.isFinite, watts > 0 else { return percent }
+        let input = "↓ " + MetricFormat.watts(watts)
+        return percent.isEmpty ? input : input + " · " + percent
+    }
+
     static func symbol(for kind: PeripheralBatteryKind, name: String) -> String {
         let kind = kind == .device
             ? PeripheralBatterySupport.kind(product: name, primaryUsagePage: nil, primaryUsage: nil, usagePairs: [])
