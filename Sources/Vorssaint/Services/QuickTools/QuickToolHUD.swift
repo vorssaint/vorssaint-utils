@@ -4,13 +4,13 @@
 import AppKit
 import SwiftUI
 
-/// Small floating confirmation used by the quick tools (color picked, text
-/// copied, mic muted): a non-activating panel near the top of the screen with
-/// the mouse, fading out on its own. Purely visual; never takes focus.
+/// Non-activating panels near the pointer. Only scrolling controls take
+/// key focus. A countdown must leave typing with the current app.
 enum QuickToolHUD {
     private static var panel: NSPanel?
     private static var scrollingPanel: ScrollingCapturePanel?
     private static var scrollingModel: ScrollingCaptureHUDModel?
+    private static var countdowns: [ScreenCaptureTool: CountdownHUD] = [:]
     private static var dismissWork: DispatchWorkItem?
     /// Confirmations size to their text up to this width. Persistent capture
     /// instructions wrap at this width and grow vertically to remain readable.
@@ -103,22 +103,25 @@ enum QuickToolHUD {
         present(AnyView(content), dismissAfter: showsFullMessage ? 4 : 1.5)
     }
 
-    static func showCountdown(_ value: Int) {
-        guard Thread.isMainThread else {
-            DispatchQueue.main.async { showCountdown(value) }
+    static var currentCountdownWindowNumbers: [Int] {
+        countdowns.values.map { $0.panel.windowNumber }
+    }
+
+    /// A delayed screenshot can overlap a video start. Each keeps its own
+    /// button and position until it ends, even when the other one goes away.
+    static func showCountdown(_ value: Int, for tool: ScreenCaptureTool, onCancel: @escaping () -> Void) {
+        if let countdown = countdowns[tool] {
+            countdown.update(value)
             return
         }
-        let startedAt = Date()
-        let content = TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let progress = ScreenshotSupport.countdownRingProgress(
-                elapsed: context.date.timeIntervalSince(startedAt))
-            QuickToolCountdownView(value: value, progress: progress)
-        }
-        .frame(width: 82, height: 82)
-        .background(.regularMaterial, in: Circle())
-        .padding(12)
+        let lower = countdowns.values.contains { !$0.lower }
+        let hud = CountdownHUD(panel: makePanel(), tool: tool, lower: lower, value: value, onCancel: onCancel)
+        countdowns[tool] = hud
+        hud.show()
+    }
 
-        present(AnyView(content), dismissAfter: 0.92, windowShadow: false)
+    static func endCountdown(for tool: ScreenCaptureTool) {
+        countdowns.removeValue(forKey: tool)?.dismiss()
     }
 
     /// The scrolling capture stays visible while the person moves the target.
@@ -152,7 +155,7 @@ enum QuickToolHUD {
                                                   onFinish()
                                               },
                                               onCancel: onCancel)
-        let host = ScrollingCaptureHostingView(rootView: AnyView(content))
+        let host = FirstMouseHostingView(rootView: AnyView(content))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         let panel = ensureScrollingPanel()
@@ -187,7 +190,6 @@ enum QuickToolHUD {
 
     private static func present(_ content: AnyView,
                                 dismissAfter: Double,
-                                windowShadow: Bool = true,
                                 acceptsMouse: Bool = false,
                                 collapses: Bool = false) {
         let host = NSHostingController(rootView: content)
@@ -195,7 +197,6 @@ enum QuickToolHUD {
         let size = host.view.fittingSize
 
         let panel = ensurePanel()
-        panel.hasShadow = windowShadow
         panel.ignoresMouseEvents = !acceptsMouse
         collapsesOnDismiss = collapses
         panel.contentViewController = host
@@ -336,23 +337,110 @@ private struct CopiedConfirmationView: View {
     }
 }
 
+private final class CountdownHUD: ObservableObject {
+    static let diameter: CGFloat = 82
+    let panel: NSPanel
+    let tool: ScreenCaptureTool
+    let lower: Bool
+    let onCancel: () -> Void
+    @Published var value: Int
+    private(set) var startedAt = Date()
+
+    init(panel: NSPanel, tool: ScreenCaptureTool, lower: Bool, value: Int, onCancel: @escaping () -> Void) {
+        self.panel = panel
+        self.tool = tool
+        self.lower = lower
+        self.value = value
+        self.onCancel = onCancel
+    }
+
+    func show() {
+        let language = L10n.shared.language
+        let cancel = FeatureStrings.screenshot(language).cancel
+        let name = tool.settingsTitle(L10n.shared.s, language: language)
+        let content = CountdownHUDView(model: self, cancelTitle: "\(cancel) \(name)")
+        panel.hasShadow = false
+        panel.animationBehavior = .none
+        panel.ignoresMouseEvents = false
+        panel.contentView = FirstMouseHostingView(rootView: AnyView(content))
+        update(value)
+        panel.orderFrontRegardless()
+    }
+
+    func update(_ remaining: Int) {
+        startedAt = Date()
+        value = remaining
+        let screen = NSScreen.pointerVisibleFrame
+        let size = Self.diameter
+        let offset = lower ? size + 8 : 0
+        let frame = NSRect(x: screen.midX - size / 2, y: screen.maxY - size - 36 - offset,
+                           width: size, height: size)
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+    }
+
+    func dismiss() {
+        panel.ignoresMouseEvents = true
+        panel.close()
+        panel.contentView = nil
+        CATransaction.flush()
+    }
+}
+
+private struct CountdownHUDView: View {
+    @ObservedObject var model: CountdownHUD
+    let cancelTitle: String
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: model.onCancel) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let progress = ScreenshotSupport.countdownRingProgress(
+                    elapsed: context.date.timeIntervalSince(model.startedAt))
+                QuickToolCountdownView(value: model.value, progress: progress, showsCancel: isHovered)
+            }
+            .frame(width: CountdownHUD.diameter, height: CountdownHUD.diameter)
+            // Fill the whole hit target. No invisible corners or padding
+            // over another app, even on a click with no prior mouse move.
+            .background(.regularMaterial, in: Rectangle())
+            .overlay(alignment: .topLeading) {
+                Image(systemName: model.tool.systemImageName)
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(4)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(cancelTitle)
+        .accessibilityValue("\(model.value)")
+    }
+}
+
 private struct QuickToolCountdownView: View {
     let value: Int
     let progress: CGFloat
+    let showsCancel: Bool
 
     var body: some View {
         ZStack {
             Circle()
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                .fill(Color.white.opacity(showsCancel ? 0.08 : 0))
+            Circle()
+                .strokeBorder(Color.white.opacity(showsCancel ? 0.22 : 0.12), lineWidth: 1)
             Circle()
                 .trim(from: 0.04, to: 0.04 + progress * 0.92)
                 .stroke(Color.accentColor,
                         style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(6)
-            Text("\(value)")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .monospacedDigit()
+            if showsCancel {
+                Image(systemName: "xmark")
+                    .font(.system(size: 24, weight: .bold))
+            } else {
+                Text("\(value)")
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
         }
     }
 }
@@ -363,7 +451,7 @@ private final class ScrollingCapturePanel: OverlayPanel {
     override var canBecomeKey: Bool { true }
 }
 
-private final class ScrollingCaptureHostingView: NSHostingView<AnyView> {
+private final class FirstMouseHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
