@@ -3359,6 +3359,108 @@ enum ScreenshotFeatureTests {
                 && customScreenshotTools.count == 15
                 && Set(customScreenshotTools).count == 15,
                "a saved screenshot tool order drops invalid duplicates and appends missing tools")
+        let defaultOrderRaw = ScreenshotSupport.Tool.defaultOrderStorage
+        suite.expect(ScreenshotSupport.Tool.ordered(from: defaultOrderRaw)
+                    == ScreenshotSupport.Tool.editorTools
+                && ScreenshotSupport.Tool.visible(from: defaultOrderRaw)
+                    == ScreenshotSupport.Tool.editorTools
+                && ScreenshotSupport.Tool.hidden(from: defaultOrderRaw).isEmpty
+                && ScreenshotSupport.Tool.storage(order: ScreenshotSupport.Tool.editorTools,
+                                                  hidden: []) == defaultOrderRaw,
+               "the default order storage round-trips with every tool visible")
+        suite.expect(ScreenshotSupport.Tool.hidden(from: nil).isEmpty
+                && ScreenshotSupport.Tool.hidden(from: "").isEmpty
+                && ScreenshotSupport.Tool.hidden(from: "!unknown,unknown").isEmpty
+                && ScreenshotSupport.Tool.visible(from: "!unknown,unknown")
+                    == ScreenshotSupport.Tool.editorTools,
+               "empty and unknown stored tool names leave every tool visible")
+        let hiddenArrowRaw = ScreenshotSupport.Tool.settingVisibility(
+            false, for: .arrow, orderRaw: defaultOrderRaw)
+        suite.expect(hiddenArrowRaw != defaultOrderRaw
+                && ScreenshotSupport.Tool.ordered(from: hiddenArrowRaw)
+                    == ScreenshotSupport.Tool.editorTools
+                && ScreenshotSupport.Tool.hidden(from: hiddenArrowRaw) == [.arrow]
+                && !ScreenshotSupport.Tool.visible(from: hiddenArrowRaw).contains(.arrow)
+                && ScreenshotSupport.Tool.visible(from: hiddenArrowRaw).count
+                    == ScreenshotSupport.Tool.editorTools.count - 1
+                && ScreenshotSupport.Tool.settingVisibility(
+                    true, for: .arrow, orderRaw: hiddenArrowRaw) == defaultOrderRaw,
+               "hiding a tool keeps its place in settings and showing it restores the default string")
+        let hiddenMarkerState = ScreenshotSupport.Tool.orderState(from: "crop,!arrow,unknown,!image")
+        suite.expect(hiddenMarkerState.order.prefix(2) == [.crop, .arrow]
+                && hiddenMarkerState.order.count == 15
+                && hiddenMarkerState.hidden == [.arrow],
+               "hidden markers load beside a saved order while unknown and content-only ids stay out")
+        let duplicateHiddenState = ScreenshotSupport.Tool.orderState(from: "!select,select,!select")
+        suite.expect(duplicateHiddenState.order.first == .select
+                && duplicateHiddenState.hidden == [.select],
+               "the first stored occurrence decides a tool's visibility")
+        let allHiddenRaw = ScreenshotSupport.Tool.editorTools
+            .map { "!" + $0.rawValue }.joined(separator: ",")
+        suite.expect(ScreenshotSupport.Tool.orderState(from: allHiddenRaw).hidden.count == 14
+                && ScreenshotSupport.Tool.visible(from: allHiddenRaw)
+                    == [ScreenshotSupport.Tool.editorTools[0]]
+                && ScreenshotSupport.Tool.ordered(from: allHiddenRaw)
+                    == ScreenshotSupport.Tool.editorTools,
+               "a stored string hiding every tool reveals the first tool in saved order")
+        var onlyArrowRaw = defaultOrderRaw
+        for tool in ScreenshotSupport.Tool.editorTools where tool != .arrow {
+            onlyArrowRaw = ScreenshotSupport.Tool.settingVisibility(
+                false, for: tool, orderRaw: onlyArrowRaw)
+        }
+        let stillOnlyArrowRaw = ScreenshotSupport.Tool.settingVisibility(
+            false, for: .arrow, orderRaw: onlyArrowRaw)
+        suite.expect(ScreenshotSupport.Tool.visible(from: onlyArrowRaw) == [.arrow]
+                && ScreenshotSupport.Tool.visible(from: stillOnlyArrowRaw) == [.arrow]
+                && ScreenshotSupport.Tool.hidden(from: stillOnlyArrowRaw)
+                    == ScreenshotSupport.Tool.hidden(from: onlyArrowRaw),
+               "the last visible tool cannot be hidden")
+        let movedHiddenRaw = ScreenshotSupport.Tool.moving(
+            .arrow, by: 1, orderRaw: hiddenArrowRaw)
+        suite.expect(ScreenshotSupport.Tool.ordered(from: movedHiddenRaw).prefix(3)
+                    == [.select, .pixelate, .arrow]
+                && ScreenshotSupport.Tool.hidden(from: movedHiddenRaw) == [.arrow],
+               "reordering tools preserves which ones are hidden")
+        let hiddenShortcutKey = GlobalShortcut(
+            keyCode: Int64(kVK_ANSI_H), modifiers: [.control, .option])
+        let assignedHiddenRaw = ScreenshotSupport.Tool.assigningBinding(
+            hiddenShortcutKey, to: .arrow, orderRaw: hiddenArrowRaw, bindingsRaw: "")
+        let movedHiddenShortcut = ScreenshotSupport.Tool.assigningBinding(
+            hiddenShortcutKey, digit: 1, to: .text, orderRaw: hiddenArrowRaw, bindingsRaw: "")
+        suite.expect(ScreenshotSupport.Tool.hidden(from: assignedHiddenRaw.orderRaw) == [.arrow]
+                && ScreenshotSupport.Tool.ordered(from: assignedHiddenRaw.orderRaw)
+                    == ScreenshotSupport.Tool.ordered(from: hiddenArrowRaw)
+                && ScreenshotSupport.Tool.hidden(from: movedHiddenShortcut.orderRaw) == [.arrow]
+                && ScreenshotSupport.Tool.ordered(from: movedHiddenShortcut.orderRaw).first == .text,
+               "shortcut edits preserve hidden tools and their positions")
+        suite.expect(ScreenshotSupport.Tool.shortcutTool(
+                    number: 1, orderRaw: hiddenArrowRaw, enabled: true) == .select
+                && ScreenshotSupport.Tool.shortcutTool(
+                    number: 2, orderRaw: hiddenArrowRaw, enabled: true) == .pixelate
+                && ScreenshotSupport.Tool.shortcutNumber(
+                    for: .arrow, orderRaw: hiddenArrowRaw, enabled: true) == nil
+                && ScreenshotSupport.Tool.shortcutNumber(
+                    for: .pixelate, orderRaw: hiddenArrowRaw, enabled: true) == 2,
+               "position shortcuts count only visible tools")
+        suite.expect(ScreenshotSupport.Tool.shortcutTool(
+                    keyCode: hiddenShortcutKey.keyCode, modifiers: hiddenShortcutKey.modifiers,
+                    orderRaw: hiddenArrowRaw, bindingsRaw: assignedHiddenRaw.bindingsRaw,
+                    enabled: true) == nil
+                && ScreenshotSupport.Tool.shortcutTool(
+                    keyCode: hiddenShortcutKey.keyCode, modifiers: hiddenShortcutKey.modifiers,
+                    orderRaw: defaultOrderRaw, bindingsRaw: assignedHiddenRaw.bindingsRaw,
+                    enabled: true) == .arrow,
+               "a hidden tool's recorded key stays silent until the tool is shown again")
+        suite.expect(ScreenshotSupport.Tool.startingTool(
+                    remembered: "arrow", orderRaw: hiddenArrowRaw) == .select
+                && ScreenshotSupport.Tool.startingTool(
+                    remembered: "text", orderRaw: hiddenArrowRaw) == .text
+                && ScreenshotSupport.Tool.startingTool(
+                    remembered: "text", orderRaw: ScreenshotSupport.Tool.settingVisibility(
+                        false, for: .text, orderRaw: hiddenArrowRaw)) == .select
+                && ScreenshotSupport.Tool.startingTool(
+                    remembered: nil, orderRaw: onlyArrowRaw) == .arrow,
+               "the editor never opens on a hidden tool")
         suite.expect(ScreenshotSupport.Tool.shortcutTool(number: 1,
                                                    orderRaw: nil,
                                                    enabled: true) == .select

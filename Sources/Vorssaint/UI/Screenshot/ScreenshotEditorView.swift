@@ -77,6 +77,12 @@ struct ScreenshotEditorView: View {
         .onChange(of: model.tool) { old, new in
             if old == .expandCanvas, new != .expandCanvas { expansionDragZoom = nil }
         }
+        .onChange(of: toolOrderRaw) { _, raw in
+            if !ScreenshotSupport.Tool.visible(from: raw).contains(model.tool) {
+                model.tool = ScreenshotSupport.Tool.startingTool(
+                    remembered: model.tool.rawValue, orderRaw: raw)
+            }
+        }
         .onChange(of: model.expansionDraft) { _, draft in
             if draft == nil, !model.expansionRejected { expansionDragZoom = nil }
         }
@@ -675,12 +681,12 @@ struct ScreenshotEditorView: View {
 
     // MARK: - Tool rail
 
-    private var orderedTools: [ScreenshotSupport.Tool] {
-        ScreenshotSupport.Tool.ordered(from: toolOrderRaw)
+    private var visibleTools: [ScreenshotSupport.Tool] {
+        ScreenshotSupport.Tool.visible(from: toolOrderRaw)
     }
 
     private var toolRail: some View {
-        let tools = orderedTools
+        let tools = visibleTools
         let layout = ScreenshotSupport.ToolRailLayout(
             toolCount: tools.count,
             height: ScreenshotSupport.toolRailHeight(column: railColumnHeight, footer: footerHeight))

@@ -27,6 +27,14 @@ struct ScreenshotToolOrderControls: View {
         ScreenshotSupport.Tool.ordered(from: orderRaw)
     }
 
+    private var hiddenTools: Set<ScreenshotSupport.Tool> {
+        ScreenshotSupport.Tool.hidden(from: orderRaw)
+    }
+
+    private var visibleTools: [ScreenshotSupport.Tool] {
+        ScreenshotSupport.Tool.visible(from: orderRaw)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsTitle {
@@ -36,6 +44,10 @@ struct ScreenshotToolOrderControls: View {
 
             Toggle(strings.toolShortcutsToggle, isOn: $shortcutsEnabled)
             Text(strings.toolShortcutsCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(strings.toolVisibilityCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -74,14 +86,32 @@ struct ScreenshotToolOrderControls: View {
 
     private func toolRow(_ tool: ScreenshotSupport.Tool) -> some View {
         let index = orderedTools.firstIndex(of: tool) ?? 0
+        let isHidden = hiddenTools.contains(tool)
+        let isLastVisible = !isHidden && visibleTools.count <= 1
 
         return HStack(spacing: 7) {
             Image(systemName: tool.screenshotSymbolName)
                 .foregroundStyle(.secondary)
+                .opacity(isHidden ? 0.45 : 1)
                 .frame(width: 20)
             Text(tool.screenshotTitle(strings))
                 .lineLimit(1)
+                .opacity(isHidden ? 0.55 : 1)
             Spacer(minLength: 4)
+
+            Toggle("", isOn: Binding(
+                get: { !hiddenTools.contains(tool) },
+                set: { isVisible in
+                    orderRaw = ScreenshotSupport.Tool.settingVisibility(
+                        isVisible, for: tool, orderRaw: orderRaw)
+                    errorText = nil
+                }))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .disabled(isLastVisible)
+            .help(strings.toolVisibilityToggle)
+            .accessibilityLabel(tool.screenshotTitle(strings) + ": " + strings.toolVisibilityToggle)
 
             Group {
                 if ScreenshotSupport.Tool.bindings(from: bindingsRaw)[tool] != nil {
@@ -107,7 +137,7 @@ struct ScreenshotToolOrderControls: View {
             }
 
             shortcutRecorder(for: tool)
-                .opacity(shortcutsEnabled ? 1 : 0.48)
+                .opacity(shortcutsEnabled && !isHidden ? 1 : 0.48)
 
             Button {
                 move(tool, by: -1)
@@ -164,13 +194,8 @@ struct ScreenshotToolOrderControls: View {
     }
 
     private func move(_ tool: ScreenshotSupport.Tool, by offset: Int) {
-        var order = orderedTools
-        guard let index = order.firstIndex(of: tool) else { return }
-        let destination = index + offset
-        guard order.indices.contains(destination) else { return }
         withAnimation(.easeInOut(duration: 0.14)) {
-            order.swapAt(index, destination)
-            persist(order)
+            orderRaw = ScreenshotSupport.Tool.moving(tool, by: offset, orderRaw: orderRaw)
         }
     }
 
@@ -206,10 +231,6 @@ struct ScreenshotToolOrderControls: View {
         orderRaw = assignment.orderRaw
         bindingsRaw = assignment.bindingsRaw
         errorText = nil
-    }
-
-    private func persist(_ order: [ScreenshotSupport.Tool]) {
-        orderRaw = order.map(\.rawValue).joined(separator: ",")
     }
 }
 
