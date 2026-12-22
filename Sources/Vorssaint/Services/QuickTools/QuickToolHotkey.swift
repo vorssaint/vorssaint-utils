@@ -10,6 +10,7 @@ import Foundation
 final class QuickToolHotkey {
     private static var instances: [UInt32: QuickToolHotkey] = [:]
     private static var sharedHandler: EventHandlerRef?
+    private static var releaseHandler: EventHandlerRef?
 
     private let hotKeyID: UInt32
     private var hotKeyRef: EventHotKeyRef?
@@ -18,6 +19,7 @@ final class QuickToolHotkey {
     /// hears about this hotkey coming and going.
     private var claimedKey: String?
     var onPress: (() -> Void)?
+    var onRelease: (() -> Void)?
     var isRegistered: Bool { hotKeyRef != nil }
 
     init(id: UInt32) {
@@ -57,6 +59,7 @@ final class QuickToolHotkey {
     func unregister() {
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
+            onRelease?()
         }
         if let claimedKey {
             SystemShortcutTakeover.release(claimedKey)
@@ -91,5 +94,24 @@ final class QuickToolHotkey {
             DispatchQueue.main.async { instance.onPress?() }
             return noErr
         }, 1, &spec, nil, &sharedHandler)
+        var releaseSpec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyReleased))
+        InstallEventHandler(
+            GetEventDispatcherTarget(),
+            { _, event, _ -> OSStatus in
+                var id = EventHotKeyID()
+                if let event {
+                    GetEventParameter(
+                        event, EventParamName(kEventParamDirectObject),
+                        EventParamType(typeEventHotKeyID), nil,
+                        MemoryLayout<EventHotKeyID>.size, nil, &id)
+                }
+                guard id.signature == 0x5655_5154,
+                    let instance = QuickToolHotkey.instances[id.id]
+                else { return OSStatus(eventNotHandledErr) }
+                DispatchQueue.main.async { instance.onRelease?() }
+                return noErr
+            }, 1, &releaseSpec, nil, &releaseHandler)
     }
 }
