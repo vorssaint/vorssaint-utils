@@ -719,6 +719,13 @@ final class RadialMenuService: ObservableObject {
 
     // MARK: - Actions
 
+    /// Runs an item that was never on a wheel, for the trackpad's sections.
+    /// What an item opens beside the wheel opens beside the pointer instead.
+    func perform(_ item: RadialMenuItem) {
+        if stack.isEmpty { wheelCenter = NSEvent.mouseLocation }
+        run(item)
+    }
+
     private func run(_ item: RadialMenuItem) {
         switch item.kind {
         case .app:

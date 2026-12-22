@@ -1116,7 +1116,7 @@ struct UtilitiesSection: View {
 private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
     case mouseScroll, smoothScroll, linearScroll, focusFollowsMouse, mouseAcceleration, mouseNavigation, switcher, cutPaste, autoQuit, shelf, windowMaximize, dockPreview, keyDebounce,
          dockClick, dockClickHide, dockClickCycle, middleClick, textSnippets, radialMenu, mouseButtonShortcuts, superKey,
-         mouseClickDebounce, notch, spacesOrder
+         mouseClickDebounce, notch, spacesOrder, trackpadEdges
 
     var id: String { rawValue }
 
@@ -1139,6 +1139,7 @@ private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
         case .keyDebounce: return .keyboardDebounce
         case .dockClick, .dockClickHide, .dockClickCycle: return .dockClick
         case .middleClick: return .middleClick
+        case .trackpadEdges: return .trackpadEdges
         case .textSnippets: return .textSnippets
         case .notch: return .notch
         case .spacesOrder: return .spacesOrder
@@ -1163,7 +1164,7 @@ private enum ControlCategory: String, CaseIterable, Identifiable {
              .spacesOrder:
             return .windows
         case .mouseScroll, .smoothScroll, .linearScroll, .focusFollowsMouse, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick, .keyDebounce,
-             .textSnippets, .radialMenu, .superKey, .mouseClickDebounce:
+             .textSnippets, .radialMenu, .superKey, .mouseClickDebounce, .trackpadEdges:
             return .inputDevices
         case .cutPaste, .shelf:
             return .files
@@ -1183,6 +1184,7 @@ struct QuickControlsSection: View {
     @ObservedObject private var windowMaximizer = WindowMaximizer.shared
     @ObservedObject private var keyDebounce = KeyboardDebounceService.shared
     @ObservedObject private var middleClick = MiddleClickService.shared
+    @ObservedObject private var trackpadEdges = TrackpadEdgeService.shared
     @ObservedObject private var shelf = ShelfService.shared
     @AppStorage(DefaultsKey.scrollInverterEnabled) private var invertVertical = false
     @AppStorage(DefaultsKey.scrollInverterHorizontalEnabled) private var invertHorizontal = false
@@ -1204,6 +1206,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.dockClickCycleWindows) private var dockClickCycleEnabled = false
     @AppStorage(DefaultsKey.spacesOrderEnabled) private var spacesOrderEnabled = false
     @AppStorage(DefaultsKey.middleClickEnabled) private var middleClickEnabled = false
+    @AppStorage(DefaultsKey.trackpadEdgesEnabled) private var trackpadEdgesEnabled = false
     @AppStorage(DefaultsKey.textSnippetsEnabled) private var textSnippetsEnabled = false
     @AppStorage(DefaultsKey.notchEnabled) private var notchEnabled = false
     @AppStorage(DefaultsKey.panelControlNotch) private var showNotch = true
@@ -1236,6 +1239,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.panelControlDockClickCycle) private var showDockClickCycle = true
     @AppStorage(DefaultsKey.panelControlSpacesOrder) private var showSpacesOrder = true
     @AppStorage(DefaultsKey.panelControlMiddleClick) private var showMiddleClick = true
+    @AppStorage(DefaultsKey.panelControlTrackpadEdges) private var showTrackpadEdges = true
     @AppStorage(DefaultsKey.panelControlTextSnippets) private var showTextSnippets = true
     @AppStorage(DefaultsKey.panelControlRadialMenu) private var showRadialMenu = true
     @AppStorage(DefaultsKey.panelControlMouseButtonShortcuts) private var showMouseButtonShortcuts = true
@@ -1360,6 +1364,7 @@ struct QuickControlsSection: View {
         case .dockClickCycle: return dockClickCycleEnabled
         case .spacesOrder: return spacesOrderEnabled
         case .middleClick: return middleClickEnabled
+        case .trackpadEdges: return trackpadEdgesEnabled
         case .textSnippets: return textSnippetsEnabled
         case .notch: return notchEnabled
         case .radialMenu: return radialMenuEnabled
@@ -1441,6 +1446,7 @@ struct QuickControlsSection: View {
         case .dockClickCycle: return showDockClickCycle
         case .spacesOrder: return showSpacesOrder
         case .middleClick: return showMiddleClick
+        case .trackpadEdges: return showTrackpadEdges
         case .textSnippets: return showTextSnippets
         case .notch: return showNotch
         case .radialMenu: return showRadialMenu
@@ -1724,6 +1730,25 @@ struct QuickControlsSection: View {
                     MiddleClickService.shared.syncWithPreferences()
                     requestAccessibilityIfNeeded(enabled)
                 }
+        case .trackpadEdges:
+            PanelToggleRow(title: FeatureStrings.trackpadEdges(l10n.language).title,
+                           caption: trackpadEdges.padMissing
+                               ? l10n.s.middleClickNoTrackpad
+                               : caption(FeatureStrings.trackpadEdges(l10n.language).caption,
+                                         needsAccessibility: trackpadEdgesEnabled),
+                           systemImage: AppFeature.trackpadEdges.symbolName,
+                           isOn: $trackpadEdgesEnabled,
+                           isEditing: editing,
+                           showsDragHandle: true,
+                           visibility: $showTrackpadEdges,
+                           needsAttention: trackpadEdgesEnabled
+                               && (!permissions.accessibility || trackpadEdges.padMissing),
+                           permissionButtonTitle: l10n.s.permissionRequest,
+                           permissionAction: accessibilityPermissionAction(trackpadEdgesEnabled))
+                .onChange(of: trackpadEdgesEnabled) { _, enabled in
+                    TrackpadEdgeService.shared.syncWithPreferences()
+                    requestAccessibilityIfNeeded(enabled)
+                }
         case .textSnippets:
             let snippetStrings = FeatureStrings.snippets(l10n.language)
             PanelToggleRow(title: snippetStrings.pageTitle,
@@ -1929,6 +1954,7 @@ struct QuickControlsSection: View {
         showDockClickCycle = true
         showSpacesOrder = true
         showMiddleClick = true
+        showTrackpadEdges = true
         showTextSnippets = true
         showRadialMenu = true
         showMouseButtonShortcuts = true
