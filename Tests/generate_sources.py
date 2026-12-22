@@ -345,6 +345,44 @@ def main():
           + declaration("Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
                         "    static func postExpansion(")
           + "}\n")
+    snippet_library = "Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift"
+    # The generated fixture reads secure input from the host instance so it
+    # needs no global function shadowing the system symbol.
+    snippet_host = (
+        "import AppKit\nimport Foundation\n"
+        + "extension SnippetShortcutInsertTests {\nfinal class Host: Fixture {\n"
+        + declaration(snippet_library, "    func insert(_ snippet:")
+        + declaration(snippet_library, "    private func postImmediately(")
+        + declaration(snippet_library, "    private func postWhenModifiersReleased(")
+        + "}\n}\n"
+    )
+    write("SnippetShortcutInsert.swift",
+          snippet_host.replace("IsSecureEventInputEnabled()", "self.secureInput"))
+    write("SnippetShortcutCatalog.swift", "import Foundation\n"
+          + "extension SnippetShortcutInsertTests {\nfinal class Catalog {\n"
+          + "typealias CommandBarEntry = SnippetShortcutInsertTests.CommandBarEntry\n"
+          + "typealias CommandBarFeatureStrings = SnippetShortcutInsertTests.CommandBarFeatureStrings\n"
+          + "typealias AppFeature = SnippetShortcutInsertTests.AppFeature\n"
+          + "typealias Permissions = SnippetShortcutInsertTests.Permissions\n"
+          + "typealias SnippetLibraryService = SnippetShortcutInsertTests.SnippetLibraryService\n"
+          + "typealias UserDefaults = SnippetShortcutInsertTests.UserDefaults\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
+                        "    private static func snippetEntries(").replace("private static func", "static func", 1)
+          + "}\n}\n")
+    command_bar = "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift"
+    write("CommandBarPasteRowHotkey.swift", "import Foundation\n"
+          + "extension SnippetShortcutInsertTests {\nfinal class CommandBarHotkeyHost: Fixture {\n"
+          + "var rowShortcuts: [String: GlobalShortcut] = [:]\n"
+          + "var rowHotkeys: [String: QuickToolHotkey] = [:]\n"
+          + "var releasedStandardPasteRowKey: String?\n"
+          + "var syncCount = 0\n"
+          + "func syncRowHotkeys() {\n"
+          + "    syncCount += 1\n"
+          + "    for hotkey in rowHotkeys.values { hotkey.isRegistered = true }\n"
+          + "}\n"
+          + declaration(command_bar, "    func releaseRowShortcutForStandardPaste()")
+          + declaration(command_bar, "    func restoreRowShortcutAfterStandardPaste()")
+          + "}\n}\n")
     general = "Sources/Vorssaint/UI/Settings/GeneralSettings.swift"
     write("LaunchAtLoginSettings.swift", "import Foundation\n"
           + "extension LaunchAtLoginSettingsTests.View {\n"

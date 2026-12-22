@@ -16,6 +16,7 @@ struct TextSnippetsSettings: View {
     @AppStorage(DefaultsKey.snippetLibraryEnabled) private var libraryEnabled = false
     @AppStorage(DefaultsKey.snippetSoundEnabled) private var soundEnabled = false
     @AppStorage(DefaultsKey.snippetSoundName) private var soundName = Defaults.defaultSnippetSoundName
+    @AppStorage(DefaultsKey.snippetImmediateShortcutInsert) private var immediateShortcutInsert = false
     @State private var snippets: [TextSnippet] = TextSnippetSupport.decode(
         UserDefaults.standard.data(forKey: DefaultsKey.textSnippets))
     @State private var editing: TextSnippet?
@@ -93,11 +94,20 @@ struct TextSnippetsSettings: View {
                 Text(text.libraryTitle)
             }
 
-            // The library beeps under secure input whether or not trigger
-            // expansion is on, so either toggle earns the explanation. It
-            // answers to both, so it sits under both rather than inside the
-            // section for one of them.
-            if enabled || libraryEnabled, secureInput.holder != .off {
+            Section {
+                Toggle(text.shortcutInsertToggle, isOn: $immediateShortcutInsert)
+                Text(text.shortcutInsertCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text(text.shortcutInsertTitle)
+            }
+
+            // The library and the immediate shortcut path beep under secure
+            // input whether or not trigger expansion is on, so any of these
+            // toggles earns the explanation. It answers to all three, so it
+            // sits beneath them rather than inside one section.
+            if enabled || libraryEnabled || immediateShortcutInsert, secureInput.holder != .off {
                 Section { SecureInputRow() }
             }
 
@@ -131,7 +141,7 @@ struct TextSnippetsSettings: View {
             }
         }
         .formStyle(.grouped)
-        .observesSecureInput(isActive: enabled || libraryEnabled)
+        .observesSecureInput(isActive: enabled || libraryEnabled || immediateShortcutInsert)
         .sheet(isPresented: $creating) {
             SnippetEditor(text: text,
                           snippet: TextSnippet(),

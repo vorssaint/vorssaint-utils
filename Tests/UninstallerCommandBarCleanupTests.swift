@@ -98,6 +98,7 @@ enum UninstallerCommandBarCleanupTests {
         let hotkey = Hotkey(id: 20)
         let emojiHotkey = Hotkey(id: 11)
         var rowHotkeys: [String: Hotkey] = [:]
+        var releasedStandardPasteRowKey: String?
         var refusedRowShortcutKeys: Set<String> = []
         var refreshes = 0
         static func spotlightApplicationPaths() -> [String] { [] }
