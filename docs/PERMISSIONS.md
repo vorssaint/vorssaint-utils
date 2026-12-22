@@ -6,7 +6,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 | Permission | Optional | Powers |
 |---|---|---|
-| Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
+| System & App Protection Override | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
 | Microphone | Yes | Microphone audio in audio-only and screen recordings, only when you turn it on |
@@ -20,9 +20,13 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Automation | Yes | Finder actions and supported music playback controls |
 | App Management | Yes | App installs, updates and removal |
 
-## Accessibility
+## Privacy
 
-**Why it comes up.** macOS keeps control of keyboard and pointer input, along with the ability to read other apps' windows, behind the **Accessibility** permission (listed as **Device Control & Data Access** on macOS 27.0–27.2, and **System & App Protection Override** on macOS 27.3 and later).
+Vorssaint is local-first: there is no account, no analytics and no automatic telemetry. Access granted through these permissions is used only for the features described in this guide. Captured content leaves the Mac only when you explicitly share it, such as from the Share menu or with a temporary link. macOS shows broad warnings for permissions such as System & App Protection Override because they let features control other apps, simulate shortcuts and read window information. The [privacy guide](PRIVACY.md) lists everything the app reads and every connection it opens.
+
+## System & App Protection Override
+
+**Why it comes up.** macOS keeps control of keyboard and pointer input, along with the ability to read other apps' windows, behind the **System & App Protection Override** permission (listed as **Device Control & Data Access** on macOS 27.0–27.2, and **Accessibility** on macOS 26 and earlier).
 
 **What uses it.**
 
@@ -44,7 +48,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 **Optional.** Yes. How you grant it depends on your macOS version:
 
-* **macOS 27.2 and earlier:** macOS shows a system prompt the first time a feature needs it. You can also grant it later in **System Settings → Privacy & Security** under **Accessibility** (or **Device Control & Data Access** on macOS 27.0–27.2).
+* **macOS 27.2 and earlier:** macOS shows a system prompt the first time a feature needs it. You can also grant it later in **System Settings → Privacy & Security**, under **Device Control & Data Access** on macOS 27.0–27.2 or **Accessibility** on macOS 26 and earlier.
 * **macOS 27.3 and later:** macOS no longer shows the legacy prompt. Requesting access registers Vorssaint under **Recently Requested** in **System Settings → Privacy & Security → System & App Protection Override**. Open that pane, click **`+`**, choose **Vorssaint** under **Recently Requested** (or **`+` → Choose App… → Vorssaint** if it is not listed), then click **Override System Protections**. macOS will warn that Vorssaint can control other apps and settings and read your data; read the warning and decide whether to continue. Vorssaint needs this access to work with **Dock** and **Finder**. macOS also lets you choose only the apps it may control instead.
 
 ## Screen Recording
@@ -127,7 +131,7 @@ Download monitoring watches only the folder you choose in the system picker. Fol
 - **Updates**, with a one time note when a new version shows up, and only while automatic update checks are on.
 - **App updates**, with a note when other apps on the Mac have a newer version, and only while the background check is on.
 
-**If you say no.** These system notifications are not posted. Status remains available inside the app, and alarms from timers you start still work. Mirroring existing system banners uses Accessibility instead of this permission.
+**If you say no.** These system notifications are not posted. Status remains available inside the app, and alarms from timers you start still work. Mirroring existing system banners uses System & App Protection Override instead of this permission.
 
 **Optional.** Yes.
 

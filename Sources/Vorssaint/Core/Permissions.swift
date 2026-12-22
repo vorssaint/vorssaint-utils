@@ -315,7 +315,7 @@ final class Permissions: ObservableObject {
     }
 
     func openAccessibilitySettings() {
-        AccessibilityRequestFlow.registerBeforeOpening(
+        _ = AccessibilityRequestFlow.registerBeforeOpening(
             version: AccessibilityPermissionNaming.currentVersion,
             trusted: AXIsProcessTrusted()) {
                 _ = Self.registerAccessibilityRequest()

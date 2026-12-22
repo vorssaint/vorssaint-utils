@@ -78,12 +78,12 @@ enum PermissionSystemNamingTests {
             for: version(27, 3), language: .enUS, localizedLegacy: "Legacy",
             scope: .missing, guide: enGuide)
         suite.expect(missingOverride.name == enGuide.appControl
-                && missingOverride.name != "App control"
+                && missingOverride.name == "System & App Protection Override"
                 && missingOverride.steps == [enGuide.appControlPath,
                                               enGuide.overrideProtections, enGuide.stepReturn]
                 && missingOverride.instruction == enGuide.appControlInstructions
                 && missingOverride.partialHint == nil,
-                     "27.3+ presentation shows System & App Protection Override, not App control")
+                     "27.3+ presentation shows the exact System & App Protection Override label")
 
         let partialOverride = AccessibilityPermissionNaming.presentation(
             for: version(27, 3), language: .enUS, localizedLegacy: "Legacy",
@@ -202,10 +202,19 @@ enum PermissionSystemNamingTests {
             suite.expect(strings.accessibilityNamed(sample, language: language) == "\(current) text",
                          "alert replacement names the current permission in \(language.rawValue)")
             if current != legacy {
-                for raw in [strings.cleaningNeedsAxTitle, strings.cleaningNeedsAxBody,
-                            strings.musicBlockCaption, strings.advancedResetDescription] {
-                    suite.expect(!strings.accessibilityNamed(raw, language: language).contains(legacy),
-                                 "legacy permission name is replaced in \(language.rawValue)")
+                let windowLayout = FeatureStrings.windowLayout(language)
+                let raw = [strings.cleaningNeedsAxTitle, strings.cleaningNeedsAxBody,
+                           strings.musicBlockCaption, strings.advancedResetDescription,
+                           windowLayout.permissionCaption, windowLayout.missingPermission,
+                           FeatureStrings.radialMenu(language).permissionCaption,
+                           FeatureStrings.notch(language).menuBarAccessHint,
+                           FeatureStrings.screenshot(language).scrollingAutoScrollCaption,
+                           FeatureStrings.quitProtection(language).accessibilityCaption,
+                           FeatureStrings.superKey(language).keyboardTapRetry]
+                for template in raw {
+                    suite.expect(template.contains(legacy)
+                             && !strings.accessibilityNamed(template, language: language).contains(legacy),
+                                 "legacy permission name is replaced in every user-facing caption in \(language.rawValue)")
                 }
             }
         }

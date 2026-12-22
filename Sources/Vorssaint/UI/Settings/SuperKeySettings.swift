@@ -52,7 +52,7 @@ struct SuperKeySettings: View {
                     .foregroundStyle(.secondary)
                 diagram
                 if enabled, let failure = superKey.mappingFailure {
-                    Label(text.mappingFailure(failure),
+                    Label(l10n.s.accessibilityNamed(text.mappingFailure(failure), language: l10n.language),
                           systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
