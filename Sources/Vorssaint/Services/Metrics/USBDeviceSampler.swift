@@ -5,7 +5,19 @@ import Foundation
 import IOKit
 import IOKit.usb
 
-/// An external USB device plugged into the Mac.
+/// How a device reaches the Mac.
+enum ConnectedDeviceTransport: Equatable, Hashable {
+    case usb
+    case bluetooth
+}
+
+/// What kind of Bluetooth device it is, from its class of device, for its icon.
+enum ConnectedDeviceKind: Equatable, Hashable {
+    case other, headphones, speaker, mouse, keyboard, trackpad, gamepad, phone, tablet, computer, watch
+}
+
+/// An external device connected to the Mac: plugged in over USB, or a paired
+/// Bluetooth device that is connected now.
 struct ConnectedUSBDevice: Identifiable, Equatable, Hashable {
     let id: String
     let name: String
@@ -13,6 +25,24 @@ struct ConnectedUSBDevice: Identifiable, Equatable, Hashable {
     let vendorId: Int
     let productId: Int
     let locationId: UInt32
+    var transport: ConnectedDeviceTransport = .usb
+    /// An Android phone with USB debugging on: it exposes the ADB interface.
+    var debugging = false
+    var kind: ConnectedDeviceKind = .other
+}
+
+/// The order the list shows: phones in USB debugging first, then the rest of
+/// USB, then Bluetooth, each by name.
+enum ConnectedDeviceOrder {
+    static func sorted(_ devices: [ConnectedUSBDevice]) -> [ConnectedUSBDevice] {
+        func rank(_ device: ConnectedUSBDevice) -> Int {
+            device.debugging ? 0 : device.transport == .usb ? 1 : 2
+        }
+        return devices.sorted {
+            rank($0) != rank($1) ? rank($0) < rank($1)
+                : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
 }
 
 /// Samples connected external USB peripherals via IOKit on demand.
@@ -40,7 +70,35 @@ final class USBDeviceSampler {
             scan(className: kIOUSBDeviceClassName)
         }
 
-        return Self.deduplicated(devices).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return ConnectedDeviceOrder.sorted(Self.deduplicated(devices))
+    }
+
+    /// The Android Debug Bridge interface: vendor class 255, subclass 66, protocol 1.
+    static func isDebugInterface(class interfaceClass: Int, subclass: Int, protocol interfaceProtocol: Int) -> Bool {
+        interfaceClass == 255 && subclass == 66 && interfaceProtocol == 1
+    }
+
+    /// Whether any interface below the device is the ADB one. Interfaces sit a
+    /// level or two down (under a configuration), so the walk is bounded.
+    private func hasDebugInterface(_ entry: io_registry_entry_t, depth: Int = 0) -> Bool {
+        guard depth < 3 else { return false }
+        var children: io_iterator_t = 0
+        guard IORegistryEntryGetChildIterator(entry, kIOServicePlane, &children) == KERN_SUCCESS else { return false }
+        defer { IOObjectRelease(children) }
+        while case let child = IOIteratorNext(children), child != 0 {
+            defer { IOObjectRelease(child) }
+            func number(_ key: String) -> Int? {
+                (IORegistryEntryCreateCFProperty(child, key as CFString, kCFAllocatorDefault, 0)?
+                    .takeRetainedValue() as? NSNumber)?.intValue
+            }
+            if let interfaceClass = number("bInterfaceClass"), let subclass = number("bInterfaceSubClass"),
+               let interfaceProtocol = number("bInterfaceProtocol"),
+               Self.isDebugInterface(class: interfaceClass, subclass: subclass, protocol: interfaceProtocol) {
+                return true
+            }
+            if hasDebugInterface(child, depth: depth + 1) { return true }
+        }
+        return false
     }
 
     static func deduplicated(_ devices: [ConnectedUSBDevice]) -> [ConnectedUSBDevice] {
@@ -58,12 +116,12 @@ final class USBDeviceSampler {
             entryID = 0
         }
 
-        return Self.parseDevice(properties: dict, registryEntryID: entryID)
+        return Self.parseDevice(properties: dict, registryEntryID: entryID, debugging: hasDebugInterface(entry))
     }
 
     /// Pure parser for testability.
     static func parseDevice(properties dict: [String: Any],
-                            registryEntryID: UInt64 = 0) -> ConnectedUSBDevice? {
+                            registryEntryID: UInt64 = 0, debugging: Bool = false) -> ConnectedUSBDevice? {
         func isTruthy(_ val: Any?) -> Bool {
             if let b = val as? Bool { return b }
             if let n = val as? NSNumber { return n.boolValue }
@@ -131,7 +189,9 @@ final class USBDeviceSampler {
             vendorName: finalVendor,
             vendorId: vendorId,
             productId: productId,
-            locationId: locationIdNumber
+            locationId: locationIdNumber,
+            debugging: debugging,
+            kind: debugging ? .phone : .other
         )
     }
 }
