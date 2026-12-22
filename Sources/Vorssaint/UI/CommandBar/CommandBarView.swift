@@ -170,6 +170,9 @@ struct CommandBarView: View {
             case .confirm(let entryID):
                 Divider()
                 confirmCard(entryID: entryID)
+            case .definition(let definition):
+                Divider()
+                definitionCard(definition)
             case .uninstallReview:
                 Divider()
                 uninstallReviewCard
@@ -1043,6 +1046,87 @@ struct CommandBarView: View {
         }
     }
 
+    /// The definition card: the word, what the Mac's dictionaries say, and the
+    /// two things a definition is for — copying it whole or opening the same
+    /// word in Dictionary.app. The text is selectable, so a sentence can be
+    /// taken out of the middle without copying all of it first.
+    private func definitionCard(_ definition: CommandBarDefinition.State) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.14))
+                    .frame(width: 30, height: 30)
+                    .overlay(
+                        Image(systemName: "character.book.closed")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    )
+                VStack(alignment: .leading, spacing: 1.5) {
+                    Text(definition.word)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                    if definition.isLoading {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text(text.definitionKind)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Text(definition.text == nil ? text.definitionNotFound : text.definitionKind)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(definition.text == nil ? AnyShapeStyle(Color.orange)
+                                                                     : AnyShapeStyle(.secondary))
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 17)
+
+            if let body = definition.text {
+                ScrollView {
+                    Text(body)
+                        .font(.system(size: 12))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 17)
+                }
+                .frame(maxHeight: 300)
+            } else if !definition.isLoading {
+                Text(text.definitionNotFound)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 17)
+            }
+
+            HStack(spacing: 8) {
+                if definition.text != nil {
+                    Text(text.definitionHint)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 8)
+                Button(text.definitionOpen) {
+                    service.openSelectedDefinitionInDictionary()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button(text.definitionCopy) {
+                    service.runSelected()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(definition.text == nil)
+                .help(definition.text == nil ? text.definitionNotFound : text.definitionCopy)
+            }
+            .padding(.horizontal, 17)
+        }
+        .padding(.vertical, 12)
+    }
+
     // MARK: - Uninstall review
 
     /// The full leftover-files checklist, in place for `.uninstallReview` -
@@ -1362,6 +1446,13 @@ struct CommandBarView: View {
 
     // MARK: - Footer
 
+    /// The card is read, not walked: it has no list behind it, so the footer
+    /// does not offer the keys that move one.
+    private var showsListKeys: Bool {
+        if case .definition = service.mode { return false }
+        return true
+    }
+
     private var footer: some View {
         HStack(spacing: 5) {
             Image(systemName: "keyboard")
@@ -1381,10 +1472,12 @@ struct CommandBarView: View {
                     .foregroundStyle(.tertiary)
                     .padding(.trailing, 4)
             }
-            Text(service.isShowingSuggestions && !service.categoryChips.isEmpty ? "⌃P ⌃N ↑↓ ←→" : "⌃P ⌃N ↑↓")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.tertiary)
-            if service.selectedEntry?.reusableExpression != nil {
+            if showsListKeys {
+                Text(service.isShowingSuggestions && !service.categoryChips.isEmpty ? "⌃P ⌃N ↑↓ ←→" : "⌃P ⌃N ↑↓")
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.tertiary)
+            }
+            if service.selectedEntry?.reusableExpression != nil, showsListKeys {
                 Text("⇥")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .foregroundStyle(.tertiary)
