@@ -18,7 +18,15 @@ enum DeepLinkSupport {
         let argument: Int?
     }
 
-    static let scheme = "vorssaint"
+    /// The Developer app answers its own scheme, so it and the official app
+    /// never compete for a link.
+    static var scheme: String {
+        #if VORSSAINT_DEVELOPMENT
+        return "vorssaint-dev"
+        #else
+        return "vorssaint"
+        #endif
+    }
 
     private static let runVerb = "run"
 

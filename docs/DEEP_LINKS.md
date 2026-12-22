@@ -19,7 +19,7 @@ open 'vorssaint://run/<id>?v=<number>'
 - An app or System Settings row works before the Command Bar has opened. An app link waits for the app scan. A System Settings link opens the Command Bar, which runs the row once the panes load.
 - A saved script runs from a link only when its entry in Settings has **Run from vorssaint:// links without opening the bar** on. This mark is separate from the global-shortcut mark, because any app can send a link. Without it, a link to the script beeps and runs nothing.
 
-A link that runs nothing logs why. The Developer build logs under `com.vorssaint.utils.dev`.
+A link that runs nothing logs why. The Developer build answers `vorssaint-dev://` instead, so it never takes a link meant for the official app, and logs under `com.vorssaint.utils.dev`.
 
 ```sh
 /usr/bin/log stream --predicate 'subsystem == "com.vorssaint.utils" AND category == "deeplink"'
