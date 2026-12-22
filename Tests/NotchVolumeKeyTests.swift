@@ -8,10 +8,11 @@ enum NotchVolumeKeyTests {
         NotchVolumeFeedbackTests.run(suite)
         NotchVolumeRoutingTests.run(suite)
         var gate = NotchVolumeKeyGate()
+        var outputLifetime = UUID()
         func press(_ key: Int32 = 0, state: Int = 0x0a, enabled: Bool = true, visible: Bool = true,
                    volume: Bool = true, mute: Bool = true, option: Bool = false,
                    shift: Bool = false, modified: Bool = false, repeated: Bool = false) -> NotchVolumeKeyGate.Action {
-            gate.handle(keyCode: key, state: state, isRepeat: repeated,
+            gate.handle(keyCode: key, state: state, isRepeat: repeated, outputLifetime: outputLifetime,
                         enabled: enabled, acceptsNewPress: visible, hasVolume: volume, hasMute: mute,
                         option: option, shift: shift, commandOrControl: modified)
         }
@@ -63,6 +64,12 @@ enum NotchVolumeKeyTests {
             suite.expect(press(key, state: 0x0b, visible: false) == .consume,
                    "the island releases its held key after hiding")
         }
+        suite.expect(press(1) == .step(-1), "a volume hold starts on the selected output")
+        outputLifetime = UUID()
+        suite.expect(press(1, repeated: true) == .cancelFeedback && press(1, state: 0x0b) == .cancelFeedback,
+                     "the old hold consumes its repeat and release without adopting the new output")
+        suite.expect(press(1, repeated: true) == .passThrough, "the release ends ownership of the old hold")
+
         for unavailable: () -> NotchVolumeKeyGate.Action in [
             { press(enabled: false, repeated: true) }, { press(volume: false, repeated: true) },
             { press(option: true, repeated: true) }, { press(modified: true, repeated: true) }
