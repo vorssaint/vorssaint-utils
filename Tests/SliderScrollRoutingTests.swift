@@ -53,8 +53,36 @@ enum SliderScrollRoutingTests {
         return NSEvent(cgEvent: cg)!
     }
 
+    /// Sliders follow the wheel itself, so neither natural scrolling nor
+    /// Scroll Direction may change which way a notch moves them.
+    private static func invertedWheel(_ suite: TestSuite) {
+        for vertical in [false, true] {
+            for natural in [false, true] {
+                for inverts in [false, true] {
+                    for turnsUp in [false, true] {
+                        // Natural scrolling delivers a notch up as a negative delta.
+                        let notch = event(nil, delta: turnsUp == natural ? -1 : 1, units: .line).cgEvent!
+                        notch.setIntegerValueField(ScrollWheelSupport.directionInvertedField, value: natural ? 1 : 0)
+                        ScrollWheelSupport.applyDirection(to: notch, isContinuous: false,
+                                                          invertVertical: inverts, invertHorizontal: false,
+                                                          horizontalModifier: nil)
+                        let slider = NotchLevelControl(frame: NSRect(x: 0, y: 0, width: 80, height: 80))
+                        slider.minValue = 0
+                        slider.maxValue = 1
+                        slider.doubleValue = 0.5
+                        slider.isVertical = vertical
+                        slider.scrollWheel(with: NSEvent(cgEvent: notch)!)
+                        suite.expect(turnsUp ? slider.doubleValue > 0.5 : slider.doubleValue < 0.5,
+                                     "a wheel turned \(turnsUp ? "up raises" : "down lowers") a level (natural \(natural), inverted \(inverts), vertical \(vertical), value \(slider.doubleValue))")
+                    }
+                }
+            }
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         _ = NSApplication.shared
+        invertedWheel(suite)
         let slider = NotchLevelControl(frame: NSRect(x: 0, y: 0, width: 28, height: 80))
         slider.minValue = 0
         slider.maxValue = 1

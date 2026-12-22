@@ -403,6 +403,11 @@ final class SmoothScrollService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
+        // The replay copies this event's metadata, so a flipped glide has to
+        // say so the way the inverter's own events do.
+        if (abs(horizontal) > abs(vertical) ? invertHorizontal : invertVertical) < 0 {
+            ScrollWheelSupport.toggleDirectionInverted(template)
+        }
         let retargeted = targetLatch.update(.init(
             point: event.location, processID: processID, windowNumber: windowNumber))
         targetEvent = template
