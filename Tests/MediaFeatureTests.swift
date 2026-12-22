@@ -12,6 +12,39 @@ import ImageIO
 import VMStatisticsCompat
 
 enum MediaFeatureTests {
+    /// Writes a tagged photo, decodes it upright as the compressor does and
+    /// saves it with its metadata. Returns how the result reads back.
+    private static func keptMetadata(orientation: Int, format: String)
+        -> (size: CGSize, expected: CGSize, make: String?)? {
+        func write(_ image: CGImage, _ type: String, _ properties: [CFString: Any]) -> CGImageSource? {
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(data, type as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return CGImageSourceCreateWithData(data, nil)
+        }
+        func properties(_ source: CGImageSource) -> [CFString: Any]? {
+            CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        }
+        guard let context = CGContext(data: nil, width: 60, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let pixels = context.makeImage(),
+              let photo = write(pixels, "public.jpeg", [
+                  kCGImagePropertyOrientation: orientation,
+                  kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "Camera"],
+              ]),
+              let source = properties(photo),
+              source[kCGImagePropertyOrientation] as? Int == orientation,
+              let upright = MediaImageProcessing.decode(photo, maximumDimension: 60),
+              let output = write(upright, format, MediaSupport.sanitizedImageProperties(source, image: upright)),
+              let saved = properties(output),
+              (saved[kCGImagePropertyOrientation] as? Int ?? 1) == 1,
+              let size = MediaSupport.imageDisplaySize(properties: saved) else { return nil }
+        let tiff = saved[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        return (size, CGSize(width: upright.width, height: upright.height), tiff?[kCGImagePropertyTIFFMake] as? String)
+    }
+
     static func run(_ suite: TestSuite) {
         suite.expect(MediaImageFormat.sanitized("pdf") == .pdf,
                "Image converter accepts the PDF format")
@@ -62,6 +95,15 @@ enum MediaFeatureTests {
         suite.expect(MediaSupport.imageDisplaySize(properties: rotatedImageProperties)
                == CGSize(width: 480, height: 640),
                "Image dimensions follow the source orientation used by the renderer")
+        for format in ["public.jpeg", "public.png"] {
+            for orientation in [3, 6, 8] {
+                let kept = keptMetadata(orientation: orientation, format: format)
+                suite.expect(kept.map { $0.size == $0.expected } == true,
+                             "\(format) from orientation \(orientation) opens upright when metadata is kept")
+                suite.expect(kept?.make == "Camera",
+                             "\(format) from orientation \(orientation) keeps the camera metadata")
+            }
+        }
         let oversizedImageProperties: [CFString: Any] = [
             kCGImagePropertyPixelWidth: Double.greatestFiniteMagnitude,
             kCGImagePropertyPixelHeight: 1,
