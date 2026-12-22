@@ -50,7 +50,7 @@ enum AXWindowResolver {
 
     static let hiddenWindows = HiddenWindowMemory<AXUIElement>()
     private static let preparationQueue = DispatchQueue(label: "com.vorssaint.hidden-window-search",
-                                                        qos: .userInitiated)
+                                                        qos: .userInitiated, attributes: .concurrent)
 
     /// Finds the windows of a preview that sit on hidden Spaces before one is
     /// chosen, so choosing it can raise it directly. Main thread only.
@@ -65,7 +65,8 @@ enum AXWindowResolver {
             guard !wanted.isEmpty else { continue }
             preparationQueue.async {
                 let found = elementsOnHiddenSpace(windowIDs: wanted, pid: pid,
-                                                  budget: preparationBudget, limit: preparationIDLimit)
+                                                  budget: preparationBudget, limit: preparationIDLimit,
+                                                  outlastsTimeouts: true)
                 hiddenWindows.finishSearch(for: wanted, found: found, pid: pid,
                                            now: ProcessInfo.processInfo.systemUptime)
             }
@@ -195,10 +196,13 @@ enum AXWindowResolver {
     /// Each IPC uses the remaining deadline; an unresponsive app discards the
     /// batch so callers cannot start title reads against that same stalled app.
     /// The deadline cannot interrupt a synchronous system call already in flight.
+    /// `outlastsTimeouts` is for a search nobody waits for: one missed answer
+    /// of a busy app then costs that element, not the windows already found.
     /// Partial answers retain short timeouts so title reads can share this budget.
     static func elementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
                                       budget: TimeInterval = remoteLookupBudget,
                                       limit: UInt64 = remoteElementIDLimit,
+                                      outlastsTimeouts: Bool = false,
                                       isCancelled: () -> Bool = { false }) -> [CGWindowID: AXUIElement] {
         let requestedIDs = windowIDs.subtracting([0])
         guard let createWithRemoteToken, !requestedIDs.isEmpty, budget.isFinite, budget > 0,
@@ -218,12 +222,12 @@ enum AXWindowResolver {
                   !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
             var windowID: CGWindowID = 0
             let result = _AXUIElementGetWindow(element, &windowID)
-            if result == .cannotComplete { return [:] }
+            if result == .cannotComplete, !outlastsTimeouts { return [:] }
             guard result == .success, requestedIDs.contains(windowID), found[windowID] == nil,
                   !isCancelled(), prepareForRequest(element, deadline: deadline) else { continue }
             var role: CFTypeRef?
             let roleResult = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-            if roleResult == .cannotComplete { return [:] }
+            if roleResult == .cannotComplete, !outlastsTimeouts { return [:] }
             guard roleResult == .success, role as? String == kAXWindowRole as String else { continue }
             found[windowID] = element
             if found.count == requestedIDs.count { break }

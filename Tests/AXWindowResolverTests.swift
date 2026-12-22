@@ -347,6 +347,18 @@ enum AXWindowResolverTests {
                             : "a lookup that can repeat keeps the short budget")
         }
 
+        // A busy app misses single answers. A search nobody waits for keeps
+        // what it has and goes on; one that a click waits for gives up.
+        for outlasts in [true, false] {
+            Resolver.reset()
+            let first = Element(windowID: 77), last = Element(windowID: 78), busy = Element(windowID: 90)
+            busy.windowResult = .cannotComplete
+            Resolver.remote = [0: first, 1: busy, 2: last]
+            let found = Resolver.elementsOnHiddenSpace(windowIDs: [77, 78], pid: 10, outlastsTimeouts: outlasts)
+            suite.expect(outlasts ? found[77] === first && found[78] === last : found.isEmpty,
+                         outlasts ? "a background search survives a missed answer" : "a waited-for search stops at one")
+        }
+
         // Found while the preview opened, the window needs no search at all.
         func remember(_ element: Element) {
             Resolver.reset()

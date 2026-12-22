@@ -1885,6 +1885,9 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
             closePreviewPanel()
             return
         }
+        // A pinned preview outlives a change of Space, which turns windows
+        // that were right here into hidden ones.
+        AXWindowResolver.prepareHiddenWindows(refreshed)
 
         let refreshedIDs = refreshed.compactMap(\.windowID)
         let windowIDsChanged = refreshedIDs != previousIDs
