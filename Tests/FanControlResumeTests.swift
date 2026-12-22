@@ -10,6 +10,8 @@ import os
 enum FanControlResumeContract {
     enum Environment {
         static var available = true
+        // The clock a timed manual speed reads, so a test can reach its end.
+        static var now = Date()
     }
     enum ProcessInfo {
         static let processInfo = Thermal()
@@ -153,7 +155,13 @@ enum FanControlResumeContract {
             }
         }
         static let appService = Registration()
-        static var shared = Service()
+        // Reads show whether a launch needed the service at all.
+        static var sharedReads = 0
+        private static var instance = Service()
+        static var shared: Service {
+            get { sharedReads += 1; return instance }
+            set { instance = newValue }
+        }
         static var helperVersion = "bundled"
         static let log = Logger(subsystem: "com.vorssaint.tests", category: "FanControlResume")
         var accessState = AccessState.enabled
@@ -164,6 +172,7 @@ enum FanControlResumeContract {
         let proxy = StatusProxy()
         var tickCount = 0
         var activeConfiguration: FanControlConfiguration?
+        var timedManual: FanControlTimedManual?
         var supportsOwnedRestore: Bool?
         var workspaceIsSleeping = false
         var recoveryPollInterval = 2
@@ -181,7 +190,8 @@ enum FanControlResumeContract {
         var resumeFailures = 0
         var scheduledResumes: [TimeInterval] = []
         var applied: [FanControlConfiguration] = []
-        var onResume: ((FanControlConfiguration) -> Void)?
+        var appliedEnds: [FanControlTimedManual?] = []
+        var onResume: ((FanControlConfiguration, FanControlTimedManual?) -> Void)?
         var events: [String] = []
         func send(_ operation: (StatusProxy, @escaping () -> Void) -> Void,
                   completion: @escaping (FanControlResponse?) -> Void) {
@@ -190,9 +200,11 @@ enum FanControlResumeContract {
         func refreshAccessState() {
             if let status = Self.appService.status { accessState = status }
         }
-        func applyConfiguration(_ configuration: FanControlConfiguration, resuming: Bool) {
+        func applyConfiguration(_ configuration: FanControlConfiguration,
+                                timed: FanControlTimedManual?, resuming: Bool) {
             applied.append(configuration)
-            onResume?(configuration)
+            appliedEnds.append(timed)
+            onResume?(configuration, timed)
         }
         func scheduleResumeAttempt(after delay: TimeInterval) { scheduledResumes.append(delay) }
         func cancelResumeAttempt() { scheduledResumes.removeAll() }
@@ -213,6 +225,7 @@ enum FanControlResumeContract {
         func reset(resume: Bool = true, stored: FanControlConfiguration? = manual,
                    recovery: Bool = false) {
             Environment.available = true
+            Environment.now = Date()
             Service.appService.unregisterCalls = 0
             Service.appService.registerCalls = 0
             Service.appService.unregisterAttempts = 0
@@ -282,6 +295,17 @@ enum FanControlResumeContract {
         defaults.values[DefaultsKey.fanControlHelperVersion] = Service.helperVersion
         Service.recoverIfNeeded()
         suite.expect(service.applied == [manual], "the registered helper resumes as before")
+        reset(stored: nil)
+        Service.sharedReads = 0
+        Service.recoverIfNeeded()
+        suite.expect(Service.sharedReads == 0, "a launch with nothing kept does not create the service")
+        reset(stored: nil)
+        let keptEnd = FanControlTimedManual(end: Environment.now.addingTimeInterval(60), minutes: 5)
+        defaults.values[DefaultsKey.fanControlResumeConfiguration] =
+            FanControlConfiguration.encodeResume(manual, timed: keptEnd)
+        Service.recoverIfNeeded()
+        suite.expect(service.applied == [manual] && service.appliedEnds == [keptEnd],
+                     "a launch resumes a timed speed with the end it already had")
 
         reset(recovery: true)
         defaults.values[DefaultsKey.fanControlHelperVersion] = "previous"
@@ -333,10 +357,10 @@ enum FanControlResumeContract {
                      "a fresh snapshot from a refused request replaces the lost sample and keeps its error")
 
         reset(resume: false, stored: nil)
-        service.rememberForResume(manual)
+        service.rememberForResume(manual, timed: nil)
         suite.expect(storedResume == nil, "applied control is not kept while resume is off")
         reset(stored: nil)
-        service.rememberForResume(.manual(level: 60))
+        service.rememberForResume(.manual(level: 60), timed: nil)
         suite.expect(FanControlConfiguration.decodeResume(storedResume ?? "") == .manual(level: 60),
                      "applied control is kept while resume is on")
 
@@ -837,6 +861,43 @@ enum FanControlResumeContract {
                 checkRepeatedEvent(suite, event: event, beforeReply: beforeReply)
             }
         }
+        checkTimedRecord(suite)
+        reset(stored: nil)
+        checkTimedEnd(suite)
+        reset(stored: nil)
+        checkTimedEndDuringSleepRelease(suite)
+        for connectionClosed in [false, true] {
+            reset(stored: nil)
+            checkTimedEndAfterTakeover(suite, connectionClosed: connectionClosed)
+        }
+        for ended in [false, true] {
+            reset(stored: nil)
+            checkTimedThermalWait(suite, ended: ended)
+            for exiting in [false, true] {
+                reset(stored: nil)
+                checkTimedHandoff(suite, exiting: exiting, ended: ended)
+            }
+        }
+        for end in [EndPasses.never, .beforeReply, .beforeRetry] {
+            reset(stored: nil)
+            checkTimedRefusedResume(suite, end: end)
+        }
+        for loss in [TimedLoss.safetyStop, .connectionLost, .replyLost] {
+            reset(stored: nil)
+            checkTimedLoss(suite, loss: loss)
+        }
+        reset(stored: nil)
+        checkTimedWakeBeforeReply(suite)
+        for next in [TimedReplacement.timed, .untimed, .curve] {
+            reset(stored: nil)
+            checkTimedReplacement(suite, with: next)
+        }
+        reset(stored: nil)
+        checkTimedRefusedReplacement(suite)
+        for scenario: CardScenario in [.timedManual, .timedEndOlderHelper] {
+            reset(stored: nil)
+            MainActor.assumeIsolated { checkCardFeedback(suite, scenario: scenario) }
+        }
         reset()
     }
 
@@ -845,6 +906,7 @@ enum FanControlResumeContract {
     private enum CardScenario {
         case sensorStop(panelOpen: Bool), failedFirstApply, acceptedApplyReplyLost(sleepDuringApply: Bool), confirm(Confirmation)
         case activeConnectionLost(statusInFlight: Bool), applyAvailability(FanControlMode), otherClientStop(FirstObservation)
+        case timedManual, timedEndOlderHelper
     }
 
     @MainActor private static func checkCardFeedback(_ suite: TestSuite, scenario: CardScenario) {
@@ -877,6 +939,7 @@ enum FanControlResumeContract {
             )).modeBinding
         }
         func renderCard(apply: ((FanControlConfiguration) -> Void)? = nil) -> NSHostingView<FanControlCardContent> {
+            let client = service
             let card = FanControlCardContent(
                 strings: strings, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: [],
                 accessState: service.accessState, error: service.error, isWorking: service.isWorking,
@@ -884,8 +947,20 @@ enum FanControlResumeContract {
                 mode: mode, coolingLevel: .constant(defaults.values[DefaultsKey.fanControlCoolingLevel] as? Int ?? 100),
                 curves: .constant([FanControlConfiguration.defaultCurve]),
                 resume: .constant(defaults.bool(forKey: DefaultsKey.fanControlResume)),
-                temperatureUnit: .celsius, authorize: {}, applyConfiguration: apply ?? service.applyConfiguration,
-                stopCooling: service.returnToSystem
+                manualMinutes: Binding(
+                    get: { defaults.values[DefaultsKey.fanControlManualMinutes] as? Int
+                        ?? FanControlManualDuration.untilChanged },
+                    set: { defaults.set($0, forKey: DefaultsKey.fanControlManualMinutes) }),
+                timedManual: client.timedManual,
+                durationLabels: FanControlDurationLabels.labels(for: .enUS, .enUS,
+                                                                untilChanged: strings.untilChanged),
+                temperatureUnit: .celsius, authorize: {},
+                applyConfiguration: apply ?? { client.applyConfiguration($0) },
+                applyManual: { level, minutes in
+                    if let apply { apply(.manual(level: level)) }
+                    else { client.applyManual(level: level, minutes: minutes) }
+                },
+                stopCooling: client.returnToSystem
             )
             let host: NSHostingView<FanControlCardContent>
             if let mounted = window.contentView as? NSHostingView<FanControlCardContent> {
@@ -963,6 +1038,70 @@ enum FanControlResumeContract {
             service.isWorking = false
             service.snapshot.temperatures = []
             expectApply(enabled: manual, "without a curve sensor")
+            return
+        case .timedManual:
+            mode.wrappedValue = .manual
+            let helper = idleHelper()
+            connect(service, to: helper, session: UUID())
+            service.requestStatus()
+            let labels = FanControlDurationLabels.labels(for: .enUS, .enUS, untilChanged: strings.untilChanged)
+            func press(_ label: String?) {
+                let pressed = button(labeled: label ?? "", in: renderCard())?.accessibilityPerformPress?() ?? false
+                suite.expect(pressed, "the card offers \(label ?? "a missing label")")
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            func expectCountdown(_ shown: Bool, caption: String, _ context: String) {
+                let rendered = texts(renderCard()).map { $0.text }
+                let prefix = String(format: strings.returnsToSystemFormat, "")
+                suite.expect(rendered.contains { $0.hasPrefix(prefix) } == shown && rendered.contains(caption),
+                             "\(context): got \(rendered)")
+            }
+            expectCountdown(false, caption: strings.safetyCaption, "no countdown with nothing running")
+            press(labels.spoken[15])
+            expectCountdown(false, caption: strings.timedSafetyCaption, "a timed choice is described before Apply")
+            press(strings.applyManual)
+            let timed = FanControlTimedManual(end: Environment.now.addingTimeInterval(900), minutes: 15)
+            suite.expect(service.timedManual == timed && helper.isCooling,
+                         "Apply starts the speed with the minutes of the picked chip")
+            expectCountdown(true, caption: strings.timedSafetyCaption, "a running timed speed counts down")
+            press(labels.spoken[FanControlManualDuration.untilChanged])
+            press(strings.applyManual)
+            suite.expect(service.timedManual == nil && helper.isCooling, "the untimed chip starts a speed with no end")
+            expectCountdown(false, caption: strings.safetyCaption, "an untimed speed has no countdown")
+            press(labels.spoken[15])
+            press(strings.applyManual)
+            mode.wrappedValue = .system
+            suite.expect(service.timedManual == timed && helper.isCooling && service.proxy.ownedRestores == 0,
+                         "picking System in the selector leaves the fans and their end running")
+            expectCountdown(true, caption: strings.timedSafetyCaption, "the countdown stays under System")
+            Environment.now = timed.end
+            service.timer?.fire()
+            suite.expect(service.proxy.ownedRestores == 1 && service.proxy.restores == 0 && !helper.isCooling,
+                         "the end still releases the speed after System was picked")
+            expectFeedback(status: strings.systemControl, message: nil, "the chosen end reports no interruption")
+            expectCountdown(false, caption: strings.safetyCaption, "the countdown leaves with the speed")
+            return
+        case .timedEndOlderHelper:
+            mode.wrappedValue = .manual
+            let (helper, _, timed) = startTimedSpeed(suite, legacy: true)
+            Environment.now = timed.end
+            service.timer?.fire()
+            suite.expect(helper.owner == nil && !helper.isCooling && service.proxy.restores == 0
+                            && service.proxy.ownedRestores == 0 && service.awaitingSystemControl
+                            && keptRecord == nil && cardMode == FanControlMode.system.rawValue,
+                         "an older helper ends the speed by losing its owning connection")
+            expectFeedback(status: strings.controlUnconfirmed, message: strings.awaitingSystemControl,
+                           "the card still waits for system control")
+            pollUntilStatusRead()
+            suite.expect(!service.awaitingSystemControl, "the helper confirms system control")
+            expectFeedback(status: strings.systemControl, message: nil,
+                           "the chosen end reports no stop once confirmed")
+            Service.shared = Service()
+            connect(service, to: helper, session: UUID(), legacy: true)
+            Service.recoverIfNeeded()
+            service.requestStatus()
+            expectFeedback(status: strings.systemControl, message: nil, "nor after a relaunch")
+            suite.expect(keptRecord == nil && service.proxy.writes.isEmpty, "the relaunch applies nothing")
             return
         case .otherClientStop(let observation):
             checkOtherClientStop(suite, observation: observation, expect: expectFeedback)
@@ -1337,7 +1476,7 @@ enum FanControlResumeContract {
         client.proxy.onOwnedRestore = { [unowned client] in
             helper.restore(session: session) { client.statusResponse = FanControlIPC.decode($0) }
         }
-        client.onResume = { [unowned client] in client.sendConfiguration($0, resuming: true) }
+        client.onResume = { [unowned client] in client.sendConfiguration($0, timed: $1, resuming: true) }
     }
 
     private static func deliverRegistrationCallbacks() {
@@ -2422,5 +2561,330 @@ enum FanControlResumeContract {
             expect(strings.systemControl, strings.controlStopped,
                    "a sensor stop saved by an older client carries no proof of local ownership")
         }
+    }
+
+    /// Client A with a timed manual speed running on the production helper.
+    private static func startTimedSpeed(_ suite: TestSuite, minutes: Int = 5, legacy: Bool = false)
+        -> (helper: FanControlRecoveryContract.Controller, session: UUID, timed: FanControlTimedManual) {
+        let helper = idleHelper()
+        let service = Service.shared
+        let session = UUID()
+        connect(service, to: helper, session: session, legacy: legacy)
+        service.applyManual(level: 65, minutes: minutes)
+        let timed = FanControlTimedManual(end: Environment.now.addingTimeInterval(TimeInterval(minutes * 60)),
+                                          minutes: minutes)
+        suite.expect(helper.owner == session && service.timedManual == timed && keptRecord == nil,
+                     "an accepted speed carries its end and keeps nothing before a release")
+        return (helper, session, timed)
+    }
+
+    private static var keptRecord: String? {
+        UserDefaults.standard.string(forKey: DefaultsKey.fanControlResumeConfiguration)
+    }
+
+    private static var cardMode: String? {
+        UserDefaults.standard.string(forKey: DefaultsKey.fanControlMode)
+    }
+
+    private static func checkTimedRecord(_ suite: TestSuite) {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000.25)
+        let manual = FanControlConfiguration.manual(level: 60)
+        let timed = FanControlTimedManual(end: now.addingTimeInterval(900), minutes: 15)
+        let stored = FanControlConfiguration.encodeResume(manual, timed: timed) ?? ""
+        suite.expect(FanControlConfiguration.decodeResume(stored) == manual
+                        && FanControlConfiguration.decodeTimedManual(stored) == timed
+                        && !stored.contains("releasedConfiguration"),
+                     "a timed speed travels with its end, out of reach of a version that would drop it")
+        let untimed = #"{"releasedConfiguration":{"curves":[],"manualLevel":60,"mode":"manual"}}"#
+        suite.expect(FanControlConfiguration.encodeResume(manual) == untimed
+                        && FanControlConfiguration.decodeResume(untimed) == manual
+                        && FanControlConfiguration.decodeTimedManual(untimed) == nil,
+                     "a record without an end stays a speed without a limit")
+        let speed = #"{"timedConfiguration":{"curves":[],"manualLevel":60,"mode":"manual"}"#
+        for damaged in ["", #","timedManual":{"minutes":15}"#, #","timedManual":{"end":"soon","minutes":15}"#,
+                        #","timedManual":"soon""#] {
+            suite.expect(FanControlConfiguration.decodeResume(speed + damaged + "}") == nil,
+                         "a missing or unreadable end discards the speed instead of lifting its limit: \(damaged)")
+        }
+
+        func ended(after seconds: TimeInterval, minutes: Int) -> Bool {
+            FanControlManualDuration.hasEnded(.init(end: now.addingTimeInterval(seconds), minutes: minutes), now: now)
+        }
+        suite.expect(!ended(after: 300, minutes: 5) && ended(after: 0, minutes: 5) && ended(after: -1, minutes: 5),
+                     "a timed speed ends at its end")
+        suite.expect(ended(after: 301, minutes: 5), "a clock moved back past the picked minutes ends the speed")
+        suite.expect(ended(after: 60, minutes: 7) && ended(after: 60, minutes: 0),
+                     "minutes that are not a timed choice bound no speed")
+        suite.expect(FanControlManualDuration.timed(minutes: 0, from: now) == nil
+                        && FanControlManualDuration.timed(minutes: 7, from: now) == nil,
+                     "only a timed choice starts a speed with an end")
+    }
+
+    private static func checkTimedEnd(_ suite: TestSuite) {
+        let service = Service.shared
+        let (helper, session, timed) = startTimedSpeed(suite)
+        Environment.now = timed.end.addingTimeInterval(-1)
+        service.timer?.fire()
+        suite.expect(service.proxy.heartbeats == 1 && service.proxy.ownedRestores == 0 && helper.owner == session,
+                     "until its end a timed speed keeps its heartbeat")
+        Environment.now = timed.end
+        service.timer?.fire()
+        suite.expect(service.proxy.ownedRestores == 1 && service.proxy.restores == 0 && helper.owner == nil
+                        && !helper.isCooling && service.timedManual == nil && service.interruption == nil
+                        && !service.awaitingSystemControl && keptRecord == nil
+                        && cardMode == FanControlMode.system.rawValue,
+                     "the end releases this session's control and leaves the card on System")
+        service.timer?.fire()
+        service.timer?.fire()
+        service.workspaceWillSleep()
+        service.workspaceDidWake()
+        suite.expect(service.proxy.ownedRestores == 1 && service.proxy.heartbeats == 1
+                        && service.proxy.writes.count == 1,
+                     "an ended speed is released once and never written again")
+    }
+
+    private static func checkTimedEndDuringSleepRelease(_ suite: TestSuite) {
+        let service = Service.shared
+        let (helper, _, timed) = startTimedSpeed(suite)
+        service.proxy.holdRestore = true
+        service.workspaceWillSleep()
+        let reply = service.proxy.heldRestore
+        service.proxy.heldRestore = nil
+        UserDefaults.standard.set(FanControlMode.curve.rawValue, forKey: DefaultsKey.fanControlMode)
+        Environment.now = timed.end
+        service.timer?.fire()
+        reply?()
+        suite.expect(reply != nil && service.proxy.ownedRestores == 1 && helper.owner == nil && keptRecord == nil
+                        && cardMode == FanControlMode.curve.rawValue,
+                     "an end passing while sleep's release is pending keeps nothing and leaves a picked curve alone")
+    }
+
+    /// A loses its control, B takes it, and A's end arrives before A reads anything.
+    private static func checkTimedEndAfterTakeover(_ suite: TestSuite, connectionClosed: Bool) {
+        let service = Service.shared
+        let (helper, _, timed) = startTimedSpeed(suite)
+        helper.lastHeartbeatUptime -= FanControlPolicy.heartbeatLimit + 1
+        helper.watchdogTick()
+        let sessionB = UUID(), other = FanControlConfiguration.manual(level: 80)
+        let accepted = helper.applyConfiguration(session: sessionB, configuration: other, duration: nil)
+        if connectionClosed { service.connection?.invalidate() }
+        let restores = helper.hardware?.restores
+        suite.expect(accepted.succeeded && helper.owner == sessionB && service.proxy.heartbeats == 0
+                        && service.proxy.statusReads == 0, "B owns the fans before A hears of it")
+        Environment.now = timed.end
+        service.timer?.fire()
+        suite.expect(helper.owner == sessionB && helper.activeConfiguration == other
+                        && helper.hardware?.restores == restores && service.proxy.restores == 0
+                        && service.proxy.ownedRestores == (connectionClosed ? 0 : 1)
+                        && service.proxy.heartbeats == 0 && service.proxy.statusReads == 0
+                        && service.proxy.writes.count == 1 && service.timedManual == nil && keptRecord == nil,
+                     "A's end leaves B's session alone (connectionClosed=\(connectionClosed))")
+    }
+
+    /// Wake waits out thermal pressure and the retry looks at the end again.
+    private static func checkTimedThermalWait(_ suite: TestSuite, ended: Bool) {
+        let service = Service.shared
+        let (helper, session, timed) = startTimedSpeed(suite)
+        service.workspaceWillSleep()
+        ProcessInfo.processInfo.thermalState = .serious
+        service.workspaceDidWake()
+        suite.expect(service.proxy.writes.count == 1 && service.scheduledResumes.count == 1,
+                     "wake under thermal pressure waits before writing")
+        ProcessInfo.processInfo.thermalState = .nominal
+        Environment.now = ended ? timed.end : timed.end.addingTimeInterval(-60)
+        service.panelIsVisible = !ended
+        service.retryResume()
+        if ended {
+            suite.expect(service.proxy.writes.count == 1 && helper.owner == nil && keptRecord == nil
+                            && cardMode == FanControlMode.system.rawValue && service.interruption == nil
+                            && !service.observing,
+                         "an end passing during the thermal wait cancels the resume and stops watching")
+        } else {
+            suite.expect(service.proxy.writes.count == 2 && helper.owner == session && service.timedManual == timed,
+                         "the deferred retry keeps the original end")
+        }
+    }
+
+    private enum EndPasses { case never, beforeReply, beforeRetry }
+
+    private static func checkTimedRefusedResume(_ suite: TestSuite, end: EndPasses) {
+        let service = Service.shared
+        let (helper, session, timed) = startTimedSpeed(suite)
+        service.workspaceWillSleep()
+        let device = helper.hardware
+        device?.writeError = .operationFailed
+        service.proxy.onStatus = { [unowned service] in
+            // A rolled-back start closes the device. The new status handle reads the same fans.
+            helper.hardware = device
+            service.statusResponse = helper.statusResponse()
+        }
+        service.proxy.holdNextStatus = end == .beforeReply
+        service.panelIsVisible = end == .never
+        service.workspaceDidWake()
+        if end == .beforeReply {
+            let reply = service.proxy.heldStatus
+            service.proxy.heldStatus = nil
+            Environment.now = timed.end
+            reply?()
+            suite.expect(reply != nil && service.scheduledResumes.isEmpty && keptRecord == nil
+                            && cardMode == FanControlMode.system.rawValue && service.interruption != .resumeFailed
+                            && service.error == nil && !service.observing,
+                         "a refusal arriving after the end schedules no retry and leaves no failure behind")
+        } else {
+            suite.expect(service.scheduledResumes == [FanControlResumePolicy.retryDelays[0]]
+                            && service.error == .controlFailed,
+                         "a retryable refusal of a timed speed is tried again")
+            Environment.now = end == .beforeRetry ? timed.end : timed.end.addingTimeInterval(-60)
+        }
+        device?.writeError = nil
+        helper.hardware = device
+        service.retryResume()
+        if end == .never {
+            suite.expect(service.proxy.writes.count == 3 && helper.owner == session && service.timedManual == timed,
+                         "a retry before the end applies the speed with the same end")
+        } else {
+            suite.expect(service.proxy.writes.count == 2 && helper.owner == nil && keptRecord == nil
+                            && cardMode == FanControlMode.system.rawValue && service.interruption != .resumeFailed
+                            && service.error == nil && !service.observing,
+                         "a retry after the end writes nothing and leaves no failure behind (\(end))")
+        }
+    }
+
+    private static func checkTimedHandoff(_ suite: TestSuite, exiting: Bool, ended: Bool) {
+        let original = Service.shared
+        let manual = FanControlConfiguration.manual(level: 65)
+        let (helper, _, timed) = startTimedSpeed(suite, minutes: 15)
+        if ended { original.panelIsVisible = false }
+        if exiting { Service.restoreBeforeTerminationIfNeeded() } else { original.workspaceWillSleep() }
+        let stored = keptRecord ?? ""
+        suite.expect(helper.owner == nil && FanControlConfiguration.decodeResume(stored) == manual
+                        && FanControlConfiguration.decodeTimedManual(stored) == timed,
+                     "a confirmed release keeps the speed with its end (exiting=\(exiting))")
+        Environment.now = ended ? timed.end : timed.end.addingTimeInterval(-60)
+        if exiting {
+            Service.shared = Service()
+            let relaunched = Service.shared
+            connect(relaunched, to: helper, session: UUID())
+            Service.sharedReads = 0
+            Service.recoverIfNeeded()
+            let reads = Service.sharedReads
+            suite.expect((reads == 0) == ended, "only a speed still running needs the service at launch")
+        } else {
+            original.workspaceDidWake()
+        }
+        let current = Service.shared
+        let context = "exiting=\(exiting), ended=\(ended)"
+        if ended {
+            suite.expect(current.proxy.writes == (exiting ? [] : [manual]) && helper.owner == nil && keptRecord == nil
+                            && cardMode == FanControlMode.system.rawValue && (exiting || !original.observing),
+                         "an end that passed meanwhile resumes nothing and keeps watching nothing (\(context))")
+            return
+        }
+        suite.expect(current.proxy.writes == (exiting ? [manual] : [manual, manual]) && helper.owner != nil
+                        && current.timedManual == timed, "the speed comes back with the same end (\(context))")
+        Environment.now = timed.end
+        current.timer?.fire()
+        suite.expect(helper.owner == nil && current.proxy.restores == 0,
+                     "the resumed speed still ends on time (\(context))")
+    }
+
+    private enum TimedLoss { case safetyStop, connectionLost, replyLost }
+
+    private static func checkTimedLoss(_ suite: TestSuite, loss: TimedLoss) {
+        let original = Service.shared
+        let (helper, _, timed) = startTimedSpeed(suite)
+        switch loss {
+        case .safetyStop:
+            _ = helper.performRestore(reason: .thermalPressure)
+            original.timer?.fire()
+        case .connectionLost:
+            original.connection?.invalidate()
+        case .replyLost:
+            let apply = original.proxy.onApply
+            original.proxy.onApply = { [unowned original] choice in
+                apply?(choice)
+                original.statusResponse = nil
+            }
+            original.applyManual(level: 80, minutes: 15)
+        }
+        suite.expect(original.timedManual == nil && keptRecord == nil,
+                     "losing a timed speed forgets its end and keeps nothing (\(loss))")
+        Environment.now = timed.end.addingTimeInterval(-60)
+        Service.shared = Service()
+        let relaunched = Service.shared
+        connect(relaunched, to: helper, session: UUID())
+        Service.recoverIfNeeded()
+        relaunched.workspaceWillSleep()
+        relaunched.workspaceDidWake()
+        suite.expect(relaunched.proxy.writes.isEmpty, "the next launch applies no lost timed speed (\(loss))")
+    }
+
+    private static func checkTimedWakeBeforeReply(_ suite: TestSuite) {
+        let service = Service.shared
+        let (helper, _, timed) = startTimedSpeed(suite)
+        service.panelIsVisible = false
+        service.proxy.holdRestore = true
+        service.workspaceWillSleep()
+        let reply = service.proxy.heldRestore
+        service.proxy.heldRestore = nil
+        service.workspaceDidWake()
+        Environment.now = timed.end
+        reply?()
+        suite.expect(reply != nil && service.proxy.writes.count == 1 && helper.owner == nil && keptRecord == nil
+                        && cardMode == FanControlMode.system.rawValue && service.timedManual == nil && !service.observing,
+                     "a sleep release confirmed after wake and past the end resumes nothing")
+    }
+
+    /// A curve with no sensor is refused while the helper keeps cooling.
+    private static func checkTimedRefusedReplacement(_ suite: TestSuite) {
+        let service = Service.shared
+        let (helper, _, timed) = startTimedSpeed(suite)
+        helper.hardware?.temperatures = []
+        service.proxy.holdNextApply = true
+        service.applyConfiguration(.curve([FanControlConfiguration.defaultCurve]))
+        let reply = service.proxy.heldApply
+        service.proxy.heldApply = nil
+        Environment.now = timed.end
+        service.timer?.fire()
+        suite.expect(reply != nil && helper.isCooling && service.proxy.ownedRestores == 0,
+                     "the old speed still runs while its replacement is unanswered")
+        reply?()
+        service.timer?.fire()
+        suite.expect(service.proxy.ownedRestores == 1 && service.proxy.restores == 0 && helper.owner == nil
+                        && service.timedManual == nil && keptRecord == nil,
+                     "a refused replacement past the old end releases it once and keeps nothing")
+    }
+
+    private enum TimedReplacement { case timed, untimed, curve }
+
+    /// The old end arrives while the Apply that replaces it waits for its reply.
+    private static func checkTimedReplacement(_ suite: TestSuite, with next: TimedReplacement) {
+        let service = Service.shared
+        let (helper, session, timed) = startTimedSpeed(suite)
+        let connection = service.connection
+        service.proxy.holdNextApply = true
+        Environment.now = timed.end.addingTimeInterval(-1)
+        var replacement: FanControlTimedManual?
+        switch next {
+        case .timed:
+            replacement = FanControlTimedManual(end: Environment.now.addingTimeInterval(900), minutes: 15)
+            service.applyManual(level: 80, minutes: 15)
+        case .untimed:
+            service.applyManual(level: 80, minutes: FanControlManualDuration.untilChanged)
+        case .curve:
+            service.applyConfiguration(.curve([FanControlConfiguration.defaultCurve]))
+        }
+        let reply = service.proxy.heldApply
+        service.proxy.heldApply = nil
+        Environment.now = timed.end
+        service.timer?.fire()
+        suite.expect(reply != nil && service.proxy.ownedRestores == 0 && service.connection === connection
+                        && connection?.invalidated == false && helper.owner == session,
+                     "the old end does not cut an Apply in flight (\(next))")
+        reply?()
+        service.timer?.fire()
+        suite.expect(service.timedManual == replacement && service.proxy.ownedRestores == 0
+                        && service.proxy.heartbeats == 1 && helper.owner == session,
+                     "the confirmed Apply decides when, if ever, control ends (\(next))")
     }
 }
