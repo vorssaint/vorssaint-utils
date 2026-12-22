@@ -131,6 +131,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// only a store-file write that really landed retires that blob, so a
     /// crash mid-migration never loses entries.
     private var migrateLegacyBlob = false
+    private var unreadableEntries: [ClipboardUnreadableEntry] = []
 
     private init() {
         load()
@@ -477,6 +478,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// removed.
     func clearRecent(_ confirmed: [UUID: Date]) {
         entries.removeAll { !$0.isPinned && confirmed[$0.id] == $0.copiedAt }
+        discardUnreadableHistory()
         pruneQuickBatchSelection()
         save()
     }
@@ -1226,8 +1228,50 @@ final class ClipboardHistoryService: ObservableObject {
         return data
     }
 
+    /// Where a history file that could not be read at all waits, instead of
+    /// being overwritten by the next copy.
+    private static var unreadableStoreURL: URL? {
+        storeURL?.deletingPathExtension().appendingPathExtension("unreadable.json")
+    }
+
+    private static func setAsideUnreadableStore() {
+        guard let storeURL, let unreadableStoreURL,
+              (try? FileManager.default.attributesOfItem(atPath: storeURL.path)) != nil else { return }
+        try? FileManager.default.removeItem(at: unreadableStoreURL)
+        try? FileManager.default.moveItem(at: storeURL, to: unreadableStoreURL)
+    }
+
+    /// The file keeps the date of its last save, so nothing in it outlives
+    /// the retention window by more than the time to the next launch.
+    private static func expireUnreadableStore(retentionDays: Int) {
+        guard let url = unreadableStoreURL,
+              let saved = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+              Date().timeIntervalSince(saved) > Double(retentionDays > 0 ? retentionDays : 30) * 86_400
+        else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Clearing the history covers what this build cannot show, too. Pinned
+    /// entries stay, as the readable ones do.
+    private func discardUnreadableHistory() {
+        unreadableEntries.removeAll { !$0.isPinned }
+        if let url = Self.unreadableStoreURL { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// Images of entries that could not be read look like orphans; they stay
+    /// for as long as those entries do.
+    private func sweepImages() {
+        if let url = Self.unreadableStoreURL, FileManager.default.fileExists(atPath: url.path) { return }
+        ClipboardImageStore.cleanup(keeping: Set(entries.compactMap(\.imageFile) + unreadableEntries.compactMap(\.imageFile)),
+                                    filePaths: Set(entries.flatMap(\.filePaths)))
+    }
+
     private func load() {
+        let retentionDays = Defaults.sanitizedClipboardHistoryRetentionDays(
+            UserDefaults.standard.integer(forKey: DefaultsKey.clipboardHistoryRetentionDays))
+        Self.expireUnreadableStore(retentionDays: retentionDays)
         let fileData = Self.storeURL.flatMap { Self.storedHistoryData(at: $0) }
+        if fileData == nil { Self.setAsideUnreadableStore() }
         var data = fileData
         if data == nil,
            let legacy = UserDefaults.standard.data(forKey: DefaultsKey.clipboardHistoryEntries) {
@@ -1236,8 +1280,14 @@ final class ClipboardHistoryService: ObservableObject {
         }
         guard let data,
               ClipboardHistoryEditing.canLoadEncodedHistory(byteCount: data.count),
-              let decoded = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: data)
-        else { return }
+              let decoded = SavedList.decode(ClipboardHistoryEntry.self, from: data)
+        else {
+            if fileData != nil { Self.setAsideUnreadableStore() }
+            return
+        }
+        if !decoded.isWhole {
+            unreadableEntries = ClipboardUnreadableEntry.entries(in: data, retentionDays: retentionDays)
+        }
         if fileData != nil,
            UserDefaults.standard.object(forKey: DefaultsKey.clipboardHistoryEntries) != nil {
             // The file decoded and is the durable source. A legacy blob still
@@ -1245,7 +1295,7 @@ final class ClipboardHistoryService: ObservableObject {
             // round trip) would sit in the preferences plist forever.
             UserDefaults.standard.removeObject(forKey: DefaultsKey.clipboardHistoryEntries)
         }
-        entries = ClipboardHistoryEntry.restoringUniqueIDs(decoded)
+        entries = ClipboardHistoryEntry.restoringUniqueIDs(decoded.items)
         normalizeEntryOrder()
         trimToLimit()
         // latestPasteboardEntry is deliberately left nil here rather than
@@ -1258,8 +1308,7 @@ final class ClipboardHistoryService: ObservableObject {
         // pasteboard's real content against entries and sets this correctly
         // — or leaves it nil when nothing matches.
         // Sweep image files that lost their entry (crash between write and save).
-        ClipboardImageStore.cleanup(keeping: Set(entries.compactMap(\.imageFile)),
-                                    filePaths: Set(entries.flatMap(\.filePaths)))
+        sweepImages()
         // A history read from the legacy blob migrates right away instead of
         // waiting for the next copy: launching once is enough to leave
         // UserDefaults behind.
@@ -1282,10 +1331,11 @@ final class ClipboardHistoryService: ObservableObject {
 
     private func persist() {
         let snapshot = entries
+        let unreadable = unreadableEntries
         let generation = persistenceGeneration
         let retireLegacyBlob = migrateLegacyBlob
         Self.persistQueue.async { [weak self] in
-            guard let encoded = ClipboardHistoryEditing.encodedHistory(snapshot) else { return }
+            guard let encoded = ClipboardHistoryEditing.encodedHistory(snapshot, unreadable: unreadable) else { return }
             let data = encoded.data
             // The PNG sweep waits for the JSON to land and runs back on the
             // main thread against the list as it is then. Sweeping first
@@ -1300,8 +1350,7 @@ final class ClipboardHistoryService: ObservableObject {
                        encoded.entries != snapshot {
                         self.entries = encoded.entries
                     }
-                    ClipboardImageStore.cleanup(keeping: Set(self.entries.compactMap(\.imageFile)),
-                                                filePaths: Set(self.entries.flatMap(\.filePaths)))
+                    self.sweepImages()
                 }
             }
             guard let url = Self.storeURL else {

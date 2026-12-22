@@ -383,7 +383,8 @@ enum SettingsBackupSupport {
                 return isInteger(value)
             case DefaultsKey.textSnippets:
                 guard let data = value as? Data else { return false }
-                return (try? JSONDecoder().decode([TextSnippet].self, from: data)) != nil
+                // The list can carry entries only a newer build reads.
+                return SavedList.decode(TextSnippet.self, from: data).map { $0.isWhole || !$0.items.isEmpty } ?? false
             case DefaultsKey.recorderEditorPresets:
                 guard let data = value as? Data else { return false }
                 return data.isEmpty || (try? JSONDecoder().decode([RecorderEditPreset].self, from: data)) != nil

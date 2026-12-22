@@ -504,11 +504,11 @@ struct CommandBarSettings: View {
         } else {
             next.append(link)
         }
-        linksData = CommandBarLinks.encode(next) ?? Data()
+        linksData = CommandBarLinks.encode(next, replacing: linksData) ?? linksData
     }
 
     private func removeLink(_ link: CommandBarLink) {
-        linksData = CommandBarLinks.encode(links.filter { $0.id != link.id }) ?? Data()
+        linksData = CommandBarLinks.encode(links.filter { $0.id != link.id }, replacing: linksData) ?? linksData
     }
 
     // MARK: - The lists, resolved to something readable

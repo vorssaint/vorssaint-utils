@@ -2855,6 +2855,16 @@ enum CommandBarFeatureTests {
         suite.expect(roundTripped.first?.runsWithoutArgument == true,
                "the flag survives being saved and loaded again")
 
+        let futureLink = #"[{"name":"gh","kind":"link","destination":"https://x"},"#
+            + #"{"name":"new","kind":"future","destination":"y"}]"#
+        let readableLinks = CommandBarLinks.decode(Data(futureLink.utf8))
+        suite.expect(readableLinks.map(\.name) == ["gh"],
+               "a saved place of an unknown kind leaves the others in place")
+        let savedLinks = CommandBarLinks.encode(readableLinks, replacing: Data(futureLink.utf8))
+        suite.expect(savedLinks.map { String(decoding: $0, as: UTF8.self).contains("future") } == true
+                && CommandBarLinks.decode(savedLinks) == readableLinks,
+               "saving the list carries the unreadable place over")
+
         // MARK: Open what was typed as a URL
         for address in ["example.com", "example.com/x", "https://example.com",
                         "example.com:8080/path", "http://example.com/path?q=1",

@@ -101,14 +101,16 @@ enum CommandBarLinks {
     static let limit = 60
 
     static func decode(_ data: Data?) -> [CommandBarLink] {
-        guard let data, let links = try? JSONDecoder().decode([CommandBarLink].self, from: data)
+        guard let data, let links = SavedList.decode(CommandBarLink.self, from: data)?.items
         else { return [] }
         return links.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty
             && !$0.destination.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
-    static func encode(_ links: [CommandBarLink]) -> Data? {
-        try? JSONEncoder().encode(Array(links.prefix(limit)))
+    /// `stored` is the list being replaced; what this build cannot read in it
+    /// is carried over.
+    static func encode(_ links: [CommandBarLink], replacing stored: Data? = nil) -> Data? {
+        SavedList.encode(Array(links.prefix(limit)), keepingUnreadableFrom: stored)
     }
 
     /// The destination with every placeholder filled in. A value going into a
