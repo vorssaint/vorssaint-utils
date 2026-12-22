@@ -651,8 +651,14 @@ if (( TEST )); then
         "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" \
         "${TEST_SOURCES[@]}" "${GIF_CODEC_OBJECTS[@]}" -o build/metrics-tests
     test_status=0
-    ./build/metrics-tests "${TEST_ARGS[@]}" || test_status=$?
-    if (( ${#TEST_ARGS} == 0 )); then
+    if (( ${#TEST_ARGS} )); then
+        ./build/metrics-tests "${TEST_ARGS[@]}" || test_status=$?
+    else
+        # Each suite gets a process of its own, three at a time: most of the
+        # run is spent waiting, but some suites measure time, so the machine
+        # must not be crowded. Both notch subsets already run in notch.
+        ./build/metrics-tests --list | grep -vxE 'notch-music|notch-level' \
+            | xargs -P 3 -I {} ./build/metrics-tests --suite={} || test_status=1
         ./Tests/PreferenceCleanupTests.sh || test_status=1
         ./Tests/UninstallSpacesTests.sh || test_status=1
         ./Tests/FinderExtensionUninstallTests.sh || test_status=1
