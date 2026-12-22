@@ -114,6 +114,7 @@ enum ReleaseChangeAliases {
             "brightness overlay", "brightness panel"]
         case .extraBrightness: return ["extra brightness", "xdr"]
         case .bluetoothSleep: return ["bluetooth on sleep", "bluetooth power", "bluetooth off during sleep"]
+        case .bluetoothMenu: return ["bluetooth devices", "bluetooth in menu bar", "bluetooth battery"]
         case .quickLauncher: return ["quick panel", "quick launcher"]
         case .quickToggles: return ["quick toggles"]
         case .quitApps: return ["quit apps", "quit all apps"]
