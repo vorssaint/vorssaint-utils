@@ -86,9 +86,8 @@ struct NotchQuickAccessView: View {
         let buttons = ZStack(alignment: .topLeading) {
             ForEach(motion.placements) { placement in
                 bubble(placement.button)
-                    .scaleEffect(0.4 + 0.6 * motion.progress)
-                    .opacity(Double(motion.progress))
-                    .position(placement.center(progress: motion.progress))
+                    .modifier(NotchQuickAccessEmergence(progress: motion.progress, index: placement.index,
+                                                        edge: placement.edge, top: placement.top, side: placement.side))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -160,6 +159,26 @@ struct NotchQuickAccessView: View {
         .accessibilityValue(warning ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("notch.quickAccess.\(button.id.uuidString)")
+    }
+}
+
+/// Make a buttons scale, opacity and position match its drop, preventing a desync on busy close.
+private struct NotchQuickAccessEmergence: ViewModifier, Animatable {
+    var progress: CGFloat
+    let index: Int
+    var edge: CGFloat
+    var top: CGFloat
+    let side: NotchQuickAccessSide
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(progress, AnimatablePair(edge, top)) }
+        set { progress = newValue.first; edge = newValue.second.first; top = newValue.second.second }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(0.4 + 0.6 * progress)
+            .opacity(Double(progress))
+            .position(NotchQuickAccessLayout.center(index: index, progress: progress, edge: edge, top: top, side: side))
     }
 }
 
