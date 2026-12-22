@@ -1819,8 +1819,21 @@ enum ScreenshotSupport {
 
         static let shortcutLimit = 9
 
+        private static let hiddenPrefix = "!"
+
+        /// Stored tool order plus which entries are hidden from the editor rail.
+        struct OrderState: Equatable {
+            var order: [Tool]
+            var hidden: Set<Tool>
+        }
+
         static var defaultOrderStorage: String {
-            editorTools.map(\.rawValue).joined(separator: ",")
+            storage(order: editorTools, hidden: [])
+        }
+
+        static func storage(order: [Tool], hidden: Set<Tool>) -> String {
+            order.map { hidden.contains($0) && $0 != .select ? hiddenPrefix + $0.rawValue : $0.rawValue }
+                .joined(separator: ",")
         }
 
         /// Tools that create an annotation by dragging a rectangle.
@@ -1838,35 +1851,113 @@ enum ScreenshotSupport {
         }
 
         /// The tool a new editor opens with. Select, crop and expand canvas
-        /// act on the capture as a whole and an image is never picked by
-        /// hand, so each falls back to arrow and the editor opens ready to draw.
-        static func startingTool(remembered raw: String?) -> Tool {
+        /// act on the capture as a whole and an image is never picked by hand,
+        /// so they prefer arrow when it is visible. A hidden remembered tool
+        /// or a hidden arrow falls back to the first visible tool.
+        static func startingTool(remembered raw: String?, orderRaw: String? = nil) -> Tool {
+            let visible = visible(from: orderRaw)
             let tool = Tool(rawValue: raw ?? "") ?? .arrow
-            return [.select, .crop, .expandCanvas, .image].contains(tool) ? .arrow : tool
+            if visible.contains(tool), ![.select, .crop, .expandCanvas, .image].contains(tool) {
+                return tool
+            }
+            return visible.contains(.arrow) ? .arrow : (visible.first ?? .arrow)
         }
 
         /// Saved ids first, then any tools added by a later version in the
-        /// canonical order. Invalid and duplicate ids never reach the UI.
-        static func ordered(from raw: String?) -> [Tool] {
+        /// canonical order. Invalid ids never reach the UI, and a later
+        /// duplicate decides visibility while the first keeps the tool's slot.
+        /// A leading "!" marks a tool hidden from the editor rail, except for
+        /// Select, which always stays visible. A stored string that hides
+        /// every hideable tool still reveals the first tool.
+        static func orderState(from raw: String?) -> OrderState {
             var seen = Set<Tool>()
-            var result: [Tool] = []
-            for id in (raw ?? "").split(separator: ",") {
-                guard let tool = Tool(rawValue: String(id)), tool != .image,
-                      seen.insert(tool).inserted
-                else { continue }
-                result.append(tool)
+            var order: [Tool] = []
+            var hidden = Set<Tool>()
+            for token in (raw ?? "").split(separator: ",") {
+                let text = String(token)
+                let isHidden = text.hasPrefix(hiddenPrefix)
+                let name = isHidden ? String(text.dropFirst()) : text
+                guard let tool = Tool(rawValue: name), tool != .image else { continue }
+                if seen.insert(tool).inserted {
+                    order.append(tool)
+                }
+                guard tool != .select else { continue }
+                if isHidden {
+                    hidden.insert(tool)
+                } else {
+                    hidden.remove(tool)
+                }
             }
             for tool in editorTools where seen.insert(tool).inserted {
-                result.append(tool)
+                order.append(tool)
             }
-            return result
+            if let first = order.first, hidden.count == order.count {
+                hidden.remove(first)
+            }
+            return OrderState(order: order, hidden: hidden)
+        }
+
+        static func ordered(from raw: String?) -> [Tool] {
+            orderState(from: raw).order
+        }
+
+        static func hidden(from raw: String?) -> Set<Tool> {
+            orderState(from: raw).hidden
+        }
+
+        static func visible(from raw: String?) -> [Tool] {
+            let state = orderState(from: raw)
+            return state.order.filter { !state.hidden.contains($0) }
+        }
+
+        /// Shows or hides one tool, preserving its place in the settings list.
+        /// Select and the last visible tool cannot be hidden.
+        static func settingVisibility(_ visible: Bool, for tool: Tool,
+                                      orderRaw: String?) -> String {
+            let state = orderState(from: orderRaw)
+            guard state.order.contains(tool), tool != .select else {
+                return storage(order: state.order, hidden: state.hidden)
+            }
+            var hidden = state.hidden
+            if visible {
+                hidden.remove(tool)
+            } else {
+                let remaining = state.order.filter { !hidden.contains($0) && $0 != tool }
+                guard !hidden.contains(tool), !remaining.isEmpty else {
+                    return storage(order: state.order, hidden: hidden)
+                }
+                hidden.insert(tool)
+            }
+            return storage(order: state.order, hidden: hidden)
+        }
+
+        /// Removing a tool's recorded key, e.g. when the tool is hidden.
+        static func clearingBinding(for tool: Tool, orderRaw: String? = nil,
+                                    bindingsRaw: String?) -> String {
+            var bindings = bindings(from: bindingsRaw, orderRaw: orderRaw)
+            bindings[tool] = nil
+            return bindingsStorage(bindings)
+        }
+
+        static func moving(_ tool: Tool, by offset: Int, orderRaw: String?) -> String {
+            let state = orderState(from: orderRaw)
+            guard let index = state.order.firstIndex(of: tool) else {
+                return storage(order: state.order, hidden: state.hidden)
+            }
+            let destination = index + offset
+            guard state.order.indices.contains(destination) else {
+                return storage(order: state.order, hidden: state.hidden)
+            }
+            var order = state.order
+            order.swapAt(index, destination)
+            return storage(order: order, hidden: state.hidden)
         }
 
         static func shortcutTool(number: Int,
                                  orderRaw: String?,
                                  enabled: Bool) -> Tool? {
             guard enabled, (1...shortcutLimit).contains(number) else { return nil }
-            let order = ordered(from: orderRaw)
+            let order = visible(from: orderRaw)
             let index = number - 1
             return order.indices.contains(index) ? order[index] : nil
         }
@@ -1875,23 +1966,25 @@ enum ScreenshotSupport {
                                    orderRaw: String?,
                                    enabled: Bool) -> Int? {
             guard enabled,
-                  let index = ordered(from: orderRaw).firstIndex(of: tool),
+                  let index = visible(from: orderRaw).firstIndex(of: tool),
                   index < shortcutLimit
             else { return nil }
             return index + 1
         }
 
-        static func bindings(from raw: String?) -> [Tool: GlobalShortcut] {
+        static func bindings(from raw: String?, orderRaw: String? = nil) -> [Tool: GlobalShortcut] {
+            let hidden = orderRaw.map { hidden(from: $0) } ?? []
             var result: [Tool: GlobalShortcut] = [:]
             for entry in (raw ?? "").split(separator: ",") {
                 let pair = entry.split(separator: "=", maxSplits: 1)
                 guard pair.count == 2, let tool = Tool(rawValue: String(pair[0])), tool != .image,
+                      !hidden.contains(tool),
                       let shortcut = GlobalShortcut(storageValue: String(pair[1]), requiringModifier: false),
                       !isReservedEditorKey(shortcut) else { continue }
                 result[tool] = shortcut
             }
-            // Edited backups can contain duplicate bindings. Keep one owner,
-            // in rail-default order, so routing and the displayed keys agree.
+            // Edited backups can contain duplicate bindings. Keep one visible
+            // owner, in rail-default order, so routing and the displayed keys agree.
             var seen = Set<GlobalShortcut>()
             for tool in editorTools {
                 if let shortcut = result[tool], !seen.insert(shortcut).inserted {
@@ -1903,8 +1996,10 @@ enum ScreenshotSupport {
 
         /// A layout or Caps Lock change can make a saved symbol type a rail
         /// digit. Suspend it in that context without erasing the saved choice.
-        static func activeBindings(from raw: String?, capsLockOn: Bool = false) -> [Tool: GlobalShortcut] {
-            bindings(from: raw).filter { shortcutDigit($0.value, capsLockOn: capsLockOn) == nil }
+        static func activeBindings(from raw: String?, capsLockOn: Bool = false,
+                                   orderRaw: String? = nil) -> [Tool: GlobalShortcut] {
+            bindings(from: raw, orderRaw: orderRaw)
+                .filter { shortcutDigit($0.value, capsLockOn: capsLockOn) == nil }
         }
 
         static func bindingsStorage(_ bindings: [Tool: GlobalShortcut]) -> String {
@@ -1930,7 +2025,8 @@ enum ScreenshotSupport {
                                  number: Int? = nil, orderRaw: String?,
                                  bindingsRaw: String?, enabled: Bool, capsLockOn: Bool = false) -> Tool? {
             guard enabled else { return nil }
-            let bindings = activeBindings(from: bindingsRaw, capsLockOn: capsLockOn)
+            let bindings = activeBindings(from: bindingsRaw, capsLockOn: capsLockOn,
+                                          orderRaw: orderRaw)
             // The event's printed digit is authoritative, including input
             // methods whose output differs from the underlying keycap table.
             if !modifiers.hasPrimaryModifier, let number, (1...shortcutLimit).contains(number) {
@@ -1939,7 +2035,7 @@ enum ScreenshotSupport {
                 return tool
             }
             let shortcut = GlobalShortcut(keyCode: keyCode, modifiers: modifiers)
-            return editorTools.first(where: { bindings[$0] == shortcut })
+            return visible(from: orderRaw).first(where: { bindings[$0] == shortcut })
         }
 
         /// The rail slot a recorded key names, read from what the key types
@@ -1964,7 +2060,8 @@ enum ScreenshotSupport {
         static func shortcutLabel(for tool: Tool, orderRaw: String?,
                                   bindingsRaw: String?, enabled: Bool, capsLockOn: Bool = false) -> String? {
             guard enabled else { return nil }
-            if let binding = activeBindings(from: bindingsRaw, capsLockOn: capsLockOn)[tool] {
+            if let binding = activeBindings(from: bindingsRaw, capsLockOn: capsLockOn,
+                                            orderRaw: orderRaw)[tool] {
                 return binding.displayString
             }
             return shortcutNumber(for: tool, orderRaw: orderRaw, enabled: true).map(String.init)
@@ -1989,12 +2086,13 @@ enum ScreenshotSupport {
 
         static func bindingRejection(
             for shortcut: GlobalShortcut, excluding tool: Tool, bindingsRaw: String?,
+            orderRaw: String? = nil,
             roleConflict: (GlobalShortcut) -> GlobalShortcutRole?,
             windowLayoutConflict: (GlobalShortcut) -> String?,
             systemConflict: (GlobalShortcut) -> Bool
         ) -> BindingRejection? {
             if isReservedEditorKey(shortcut) { return .reserved }
-            let bindings = bindings(from: bindingsRaw)
+            let bindings = bindings(from: bindingsRaw, orderRaw: orderRaw)
             if let other = editorTools.first(where: { $0 != tool && bindings[$0] == shortcut }) {
                 return .tool(other)
             }
@@ -2008,31 +2106,42 @@ enum ScreenshotSupport {
         static func assigningBinding(_ shortcut: GlobalShortcut?, digit: Int? = nil,
                                      to tool: Tool, orderRaw: String?, bindingsRaw: String?)
             -> (orderRaw: String, bindingsRaw: String) {
-            var bindings = bindings(from: bindingsRaw)
+            var bindings = bindings(from: bindingsRaw, orderRaw: orderRaw)
             bindings[tool] = digit == nil ? shortcut : nil
+            let state = orderState(from: orderRaw)
             let order = shortcut == nil || digit != nil
                 ? assigningShortcut(digit, to: tool, orderRaw: orderRaw)
-                : ordered(from: orderRaw)
-            return (order.map(\.rawValue).joined(separator: ","), bindingsStorage(bindings))
+                : state.order
+            return (storage(order: order, hidden: state.hidden), bindingsStorage(bindings))
         }
 
         /// Assigning a number is the same operation as moving the tool into
-        /// that numbered rail slot. Choosing no shortcut moves it just below
-        /// the first nine, where it remains available without a key.
+        /// that numbered visible rail slot. Choosing no shortcut moves it just
+        /// below the first nine visible tools, where it remains available
+        /// without a key. Hidden tools keep their relative order around it.
         static func assigningShortcut(_ number: Int?,
                                       to tool: Tool,
                                       orderRaw: String?) -> [Tool] {
-            var order = ordered(from: orderRaw)
+            let state = orderState(from: orderRaw)
+            var order = state.order
             guard let current = order.firstIndex(of: tool) else { return order }
-            if number == nil, current >= shortcutLimit { return order }
+            let visibleIndex = order.filter { !state.hidden.contains($0) }.firstIndex(of: tool)
+            if number == nil, state.hidden.contains(tool) { return order }
+            if number == nil, let visibleIndex, visibleIndex >= shortcutLimit { return order }
             order.remove(at: current)
+            let remainingVisible = order.filter { !state.hidden.contains($0) }
             let destination: Int
             if let number, (1...shortcutLimit).contains(number) {
-                destination = min(number - 1, order.count)
+                destination = min(number - 1, remainingVisible.count)
             } else {
-                destination = min(shortcutLimit, order.count)
+                destination = min(shortcutLimit, remainingVisible.count)
             }
-            order.insert(tool, at: destination)
+            if destination < remainingVisible.count,
+               let anchor = order.firstIndex(of: remainingVisible[destination]) {
+                order.insert(tool, at: anchor)
+            } else {
+                order.append(tool)
+            }
             return order
         }
     }
