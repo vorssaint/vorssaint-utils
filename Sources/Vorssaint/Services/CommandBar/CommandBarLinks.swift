@@ -50,6 +50,13 @@ struct CommandBarLink: Codable, Identifiable, Equatable {
     /// whose work is the effect, not the answer.
     var runsDirectly = false
 
+    /// Whether a `vorssaint://` link may run the script the same way, at once
+    /// with nothing on screen. Off unless the person says otherwise, and apart
+    /// from `runsDirectly`: any app can open a link, so a script the person
+    /// bound to their own key is not one they agreed to let other apps run.
+    /// Without this mark a link to the script runs nothing.
+    var runsFromDeepLinks = false
+
     /// True when the destination waits for whatever is typed after the name,
     /// which is what turns a link into a search.
     var takesQuery: Bool {
@@ -78,6 +85,8 @@ extension CommandBarLink {
                                                             forKey: .runsWithoutArgument) ?? false
         runsDirectly = try container.decodeIfPresent(Bool.self,
                                                      forKey: .runsDirectly) ?? false
+        runsFromDeepLinks = try container.decodeIfPresent(Bool.self,
+                                                          forKey: .runsFromDeepLinks) ?? false
     }
 }
 
@@ -204,18 +213,27 @@ enum CommandBarLinks {
         return ""
     }
 
-    /// The script a global shortcut should run with nothing on screen, if the
-    /// row it is bound to is one. A saved link's row id is the links source's
-    /// prefix plus the link's UUID; anything else — another kind of row, a
-    /// stale id, a script not marked for it — answers nil, and the shortcut
-    /// falls back to opening the bar as it always has.
-    static func directRunScript(forStableKey key: String,
-                                in links: [CommandBarLink]) -> CommandBarLink? {
+    /// The saved script a row id names, if it names one. A saved link's row id
+    /// is the links source's prefix plus the link's UUID; anything else —
+    /// another kind of row, a stale id, a link that is not a script —
+    /// answers nil.
+    static func script(forStableKey key: String, in links: [CommandBarLink]) -> CommandBarLink? {
         let prefix = CommandBarSource.links.idPrefix ?? "link."
         guard key.hasPrefix(prefix),
               let id = UUID(uuidString: String(key.dropFirst(prefix.count))),
               let link = links.first(where: { $0.id == id }),
-              link.kind == .script, link.runsDirectly else { return nil }
+              link.kind == .script else { return nil }
+        return link
+    }
+
+    /// The script a global shortcut, or a `vorssaint://` link when
+    /// `viaDeepLink` is true, should run with nothing on screen, if the row it
+    /// names is one marked for that way in. Anything else answers nil, and a
+    /// shortcut falls back to opening the bar as it always has.
+    static func directRunScript(forStableKey key: String, in links: [CommandBarLink],
+                                viaDeepLink: Bool = false) -> CommandBarLink? {
+        guard let link = script(forStableKey: key, in: links),
+              viaDeepLink ? link.runsFromDeepLinks : link.runsDirectly else { return nil }
         return link
     }
 
