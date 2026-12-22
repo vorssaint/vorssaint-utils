@@ -25,7 +25,7 @@ enum FeatureRegistryContractTests {
     private static let availabilityExclusions: Set<AppFeature> = [
         .focusFollowsMouse, .scrollHorizontal, .scrollZoom, .linearScroll, .scrollSpeed,
         .diskImageInstaller, .audioPriority, .wallpaper, .killProcess, .portManager,
-        .fanControl, .notchMascot, .spacesOrder, .quitApps,
+        .fanControl, .notchMascot, .spacesOrder, .quitApps, .finderNewFile,
     ]
 
     /// Features no Settings page gate lists because their controls live on a
