@@ -49,13 +49,18 @@ enum WindowGestureTargetRuntimeTests {
     static var queries: [Query] = []
     static var readIDs: [CGWindowID] = []
     static var regular = true
+    static var helperOwner: pid_t?
     static var terminated = false
 
+    enum ResponsibleProcess {
+        static func regularAppOwnerPid(of pid: pid_t) -> pid_t? { helperOwner }
+    }
     final class NSRunningApplication {
-        enum ActivationPolicy { case regular, prohibited }
+        enum ActivationPolicy { case regular, accessory, prohibited }
         var isTerminated: Bool { terminated }
-        var activationPolicy: ActivationPolicy { regular ? .regular : .prohibited }
-        init?(processIdentifier: pid_t) {}
+        var activationPolicy: ActivationPolicy { regular ? .regular : .accessory }
+        let processIdentifier: pid_t
+        init?(processIdentifier: pid_t) { self.processIdentifier = processIdentifier }
     }
     enum WindowServerSupport {
         static func receivingWindow(at point: CGPoint) -> CGWindowID? { receivingID }
@@ -153,6 +158,7 @@ enum WindowGestureTargetRuntimeTests {
             readIDs = []
             ProcessInfo.processInfo = ProcessInfo()
             regular = true
+            helperOwner = nil
             terminated = false
             return window
         }
@@ -173,6 +179,15 @@ enum WindowGestureTargetRuntimeTests {
                     "a missing child hit arms the exact receiving window for move or resize")
             }
         }
+        let helper = reset()
+        regular = false
+        helperOwner = 2002
+        let host = Host()
+        suite.expect(press(host, resize: true) && host.pendingGesture?.window === helper,
+                     "resize targets the accessory window owned by a regular app")
+        helper.resizable = false
+        suite.expect(!press(Host(), resize: true), "fixed helper windows still reject resize")
+
         let linked = reset()
         let child = Element()
         child.role = kAXStaticTextRole as String

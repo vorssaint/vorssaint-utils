@@ -223,8 +223,11 @@ enum WindowEdgeSnapRuntimeTests {
             return windowExists && id == windowID ? currentFrame : nil
         }
     }
+    enum ResponsibleProcess {
+        static func regularAppOwnerPid(of pid: pid_t) -> pid_t? { nil }
+    }
     final class NSRunningApplication: NSObject {
-        enum ActivationPolicy { case regular }
+        enum ActivationPolicy { case regular, accessory, prohibited }
         let processIdentifier: pid_t
         let launchDate: Date? = launch
         let activationPolicy = ActivationPolicy.regular
