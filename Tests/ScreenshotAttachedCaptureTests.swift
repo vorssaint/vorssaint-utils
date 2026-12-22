@@ -44,13 +44,17 @@ enum ScreenshotAttachedCaptureTests {
     struct SCContentFilter {
         let windowIDs: [CGWindowID]
         let pointPixelScale: CGFloat
+        /// The display a filtered display capture draws, as window-server points.
+        let displayFrame: CGRect?
         init(desktopIndependentWindow window: Window) {
             windowIDs = [window.windowID]
             pointPixelScale = 1
+            displayFrame = nil
         }
         init(display: NSScreen.Screen, including windows: [Window]) {
             windowIDs = windows.map(\.windowID)
             pointPixelScale = display.backingScaleFactor
+            displayFrame = display.frame
         }
     }
     enum SCScreenshotManager {
@@ -61,12 +65,43 @@ enum ScreenshotAttachedCaptureTests {
         }
         enum Failure: Error { case missing }
         static var images: [CGWindowID: CGImage] = [:]
+        /// What a filtered display capture draws, back to front, as
+        /// window-server frames and colours. It can hold windows the filter
+        /// did not name: macOS draws the window a sheet hangs from with it.
+        static var scene: [(frame: CGRect, color: [CGFloat])] = []
         static var requests: [Request] = []
         static func captureImage(contentFilter: SCContentFilter,
                                   configuration: SCStreamConfiguration) async throws -> CGImage {
             requests.append(Request(windowIDs: contentFilter.windowIDs, configuration: configuration))
+            if let display = contentFilter.displayFrame {
+                guard !scene.isEmpty else { throw Failure.missing }
+                return drawScene(on: display, scale: contentFilter.pointPixelScale, configuration: configuration)
+            }
             guard let id = contentFilter.windowIDs.first, let image = images[id] else { throw Failure.missing }
             return image
+        }
+
+        /// As macOS 27 draws a filtered display: an area asked for through
+        /// `sourceRect` keeps the windows where they sit, while the whole
+        /// display packs everything drawn into its top-left corner.
+        private static func drawScene(on display: CGRect, scale: CGFloat,
+                                      configuration: SCStreamConfiguration) -> CGImage {
+            let drawn = scene.map(\.frame).reduce(CGRect.null) { $0.union($1) }
+            let origin = configuration.sourceRect.isEmpty
+                ? drawn.origin
+                : CGPoint(x: display.minX + configuration.sourceRect.minX,
+                          y: display.minY + configuration.sourceRect.minY)
+            let space = CGColorSpace(name: CGColorSpace.sRGB)!
+            let context = CGContext(data: nil, width: configuration.width, height: configuration.height,
+                                    bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            for (frame, color) in scene {
+                context.setFillColor(CGColor(colorSpace: space, components: color + [1])!)
+                context.fill(CGRect(x: (frame.minX - origin.x) * scale,
+                                    y: CGFloat(configuration.height) - (frame.maxY - origin.y) * scale,
+                                    width: frame.width * scale, height: frame.height * scale))
+            }
+            return context.makeImage()!
         }
     }
 
@@ -103,6 +138,7 @@ enum ScreenshotAttachedCaptureTests {
         SCShareableContent.ids = [1, 2, 3]
         SCShareableContent.calls = 0
         SCScreenshotManager.images = [:]
+        SCScreenshotManager.scene = []
         SCScreenshotManager.requests = []
     }
 
@@ -179,81 +215,52 @@ enum ScreenshotAttachedCaptureTests {
     }
 
     @MainActor private static func filteredDisplayCrops(_ suite: TestSuite) async {
-        reset()
-        let screen = CGRect(x: 0, y: 0, width: 64, height: 48)
-        NSScreen.screens = [.init(backingScaleFactor: 2, frame: screen)]
-        let width = 128, height = 96
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        let offset = CGPoint(x: 31.5, y: 17.5)
-        let size = CGSize(width: 16, height: 8)
-        let samples: [(x: Int, y: Int, color: [UInt8])] = [
-            (0, 0, [255, 0, 0, 255]), (1, 0, [0, 128, 0, 128]),
-            (2, 0, [0, 0, 0, 0]), (31, 15, [0, 0, 255, 255])
-        ]
-        let cases: [(layout: String, origin: CGPoint, drawnAt: CGPoint, ids: [CGWindowID])] = [
-            ("top-left", .zero, .zero, [1]), ("placed", offset, offset, [1]), ("packed", offset, .zero, [1, 2])
-        ]
-        for (layout, origin, drawnAt, ids) in cases {
-            let plan = ScreenshotCapturePolicy.AttachedCapturePlan(windowIDs: ids,
-                                                                   bounds: CGRect(origin: origin, size: size))
-            weak var displayBytes: NSMutableData?
-            autoreleasepool {
-                let bytes = NSMutableData(length: width * height * 4)!
-                displayBytes = bytes
-                for (x, y, color) in samples {
-                    let column = Int(drawnAt.x * 2) + x
-                    let row = Int(drawnAt.y * 2) + y
-                    color.withUnsafeBytes { source in
-                        bytes.mutableBytes.advanced(by: (row * width + column) * 4)
-                            .copyMemory(from: source.baseAddress!, byteCount: 4)
-                    }
-                }
-                // The provider alone owns the display's bytes after this pool drains.
-                let provider = CGDataProvider(dataInfo: Unmanaged.passRetained(bytes).toOpaque(),
-                                              data: bytes.bytes, size: bytes.length) { info, _, _ in
-                    Unmanaged<NSMutableData>.fromOpaque(info!).release()
-                }!
-                SCScreenshotManager.images[1] = CGImage(
-                    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                    space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        let red: [CGFloat] = [1, 0, 0], blue: [CGFloat] = [0, 0, 1]
+        // A display beside the main one, so its window-server origin is not zero.
+        for display in [CGRect(x: 0, y: 0, width: 64, height: 48), CGRect(x: -64, y: -48, width: 64, height: 48)] {
+            reset()
+            NSScreen.screens = [.init(backingScaleFactor: 2, frame: display)]
+            let parent = CGRect(x: display.minX + 4, y: display.minY + 4, width: 40, height: 30)
+            let sheet = CGRect(x: parent.minX + 10, y: parent.minY, width: 16, height: 8)
+            SCScreenshotManager.scene = [(parent, red), (sheet, blue)]
+            let place = "on a display at \(display.origin)"
+
+            // Clicking the sheet itself: macOS draws its parent with it.
+            let sheetOnly = await Engine.captureAttached(.init(windowIDs: [2], bounds: sheet))
+            let request = SCScreenshotManager.requests.last
+            suite.expect(request?.windowIDs == [2] && request?.configuration.sourceRect
+                            == sheet.offsetBy(dx: -display.minX, dy: -display.minY)
+                            && request?.configuration.width == 32 && request?.configuration.height == 16
+                            && request?.configuration.showsCursor == false,
+                         "a clicked sheet \(place) asks for its own area at the display's scale")
+            if let sheetOnly, sheetOnly.scale == 2, sheetOnly.image.width == 32, sheetOnly.image.height == 16 {
+                suite.expect([(0, 0), (31, 0), (0, 15), (31, 15)].allSatisfy {
+                    rgba(sheetOnly.image, x: $0.0, y: $0.1) == [0, 0, 255, 255]
+                }, "a clicked sheet \(place) is not replaced by the corner of the window it hangs from")
+            } else {
+                suite.expect(false, "a clicked sheet \(place) comes back whole at the display's scale")
             }
-            suite.expect(displayBytes != nil, "the display provider owns the source before capture")
-            let capture = await Engine.captureAttached(plan)
-            SCScreenshotManager.images = [:]
-            guard let capture, capture.image.width == 32, capture.image.height == 16 else {
-                suite.expect(false, "the filtered display returns the complete \(layout) Retina crop")
-                continue
+
+            // Clicking the parent: the sheet lands where it sits on it.
+            let whole = await Engine.captureAttached(.init(windowIDs: [1, 2], bounds: parent))
+            if let whole, whole.image.width == 80, whole.image.height == 60 {
+                suite.expect(rgba(whole.image, x: 0, y: 0) == [255, 0, 0, 255]
+                                && rgba(whole.image, x: 20, y: 0) == [0, 0, 255, 255]
+                                && rgba(whole.image, x: 51, y: 15) == [0, 0, 255, 255]
+                                && rgba(whole.image, x: 52, y: 16) == [255, 0, 0, 255],
+                             "a window \(place) keeps its sheet in place")
+            } else {
+                suite.expect(false, "a window with a sheet \(place) comes back whole")
             }
-            suite.expect(displayBytes == nil, "the \(layout) crop releases the filtered display's backing storage")
-            suite.expect(capture.scale == 2 && SCScreenshotManager.requests.last?.windowIDs == ids
-                         && capture.image.colorSpace.map { CFEqual($0, space) } == true,
-                         "the \(layout) crop keeps the filter's windows, scale and colour space")
-            suite.expect(samples.allSatisfy { rgba(capture.image, x: $0.x, y: $0.y) == $0.color },
-                         "the \(layout) crop keeps the top-left and bottom-right pixels, single-pixel detail and alpha")
         }
 
-        let full = ScreenshotCapturePolicy.AttachedCapturePlan(windowIDs: [1], bounds: screen)
-        let unavailable = await Engine.captureAttached(full)
+        reset()
+        NSScreen.screens = [.init(backingScaleFactor: 2, frame: CGRect(x: 0, y: 0, width: 64, height: 48))]
+        let unavailable = await Engine.captureAttached(.init(windowIDs: [1], bounds: CGRect(x: 4, y: 4, width: 40, height: 30)))
         suite.expect(unavailable == nil, "an unavailable filtered display leaves the window fallback to answer")
-        let whole = solid(width: width, height: height, channel: 0)
-        SCScreenshotManager.images[1] = whole
-        let fullCapture = await Engine.captureAttached(full)
-        suite.expect(fullCapture?.image === whole && fullCapture?.scale == 2,
-                     "a window covering the full display reuses the acquired image")
-
-        // An indexed image can be cropped, though its colour space cannot back a bitmap context.
-        let palette = CGColorSpace(indexedBaseSpace: space, last: 1, colorTable: [0, 0, 0, 255, 0, 0])!
-        let indices = Data(repeating: 0xFF, count: width / 8 * height)
-        SCScreenshotManager.images[1] = CGImage(
-            width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: width / 8,
-            space: palette, bitmapInfo: [], provider: CGDataProvider(data: indices as CFData)!,
-            decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        let indexed = await Engine.captureAttached(.init(windowIDs: [1], bounds: CGRect(origin: .zero, size: size)))
-        suite.expect(indexed?.image.colorSpace?.model == .indexed && indexed?.scale == 2
-                     && indexed?.image.width == 32 && indexed?.image.height == 16
-                     && indexed.map { rgba($0.image, x: 0, y: 0) } == [255, 0, 0, 255],
-                     "an unavailable bitmap copy returns the window crop in its original indexed format")
+        let offDisplay = await Engine.captureAttached(.init(windowIDs: [1], bounds: CGRect(x: 40, y: 4, width: 40, height: 30)))
+        suite.expect(offDisplay == nil && SCScreenshotManager.requests.count == 1,
+                     "a window reaching past the display is left to the composite before any capture")
     }
 
     private static func expectPixels(_ capture: (image: CGImage, scale: CGFloat)?,
