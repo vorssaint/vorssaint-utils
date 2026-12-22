@@ -3236,7 +3236,14 @@ enum NotchAgentTests {
         defaults.set(false, forKey: DefaultsKey.notchAgentsLiveActivity)
         let liveOff = !used(page: false)
         defaults.set(NotchIdleContent.agents.rawValue, forKey: DefaultsKey.notchIdleContent)
-        suite.expect(alerts && unused && card && readout && liveOff && used(page: false),
+        let resting = used(page: false)
+        defaults.set(true, forKey: DefaultsKey.notchAgentsLimitAlert)
+        defaults.set("", forKey: DefaultsKey.notchAgentsHiddenCards)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        let islandOffHidden = !used(page: false)
+        let islandOffShown = used(page: true)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        suite.expect(alerts && unused && card && readout && liveOff && resting && islandOffHidden && islandOffShown,
                      "limits are in use for their alerts, a live limit reading, the resting island or the page's Limits card, and only then")
     }
 
@@ -3269,6 +3276,36 @@ enum NotchAgentTests {
                         && NotchSupport.compactActivity(timer: false, downloads: false, agents: true, music: true) == .agents
                         && NotchCompactActivity.agents.module == .agents,
                      "a working agent outranks music but not a download")
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        suite.expect((Defaults.registeredDefaults[DefaultsKey.panelShowAgents] as? Bool) == true
+                        && !NotchAgentSupport.isEnabled(in: defaults)
+                        && NotchAgentSupport.panelShows(in: defaults)
+                        && NotchAgentSupport.serviceRuns(in: defaults),
+                     "the panel tab runs the agents service with the island off")
+        defaults.set(false, forKey: DefaultsKey.panelShowAgents)
+        suite.expect(!NotchAgentSupport.panelShows(in: defaults) && !NotchAgentSupport.serviceRuns(in: defaults),
+                     "hiding the panel tab stops the service with the island off")
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        defaults.set(false, forKey: DefaultsKey.notchAgentsEnabled)
+        suite.expect(!NotchAgentSupport.panelShows(in: defaults) && !NotchAgentSupport.serviceRuns(in: defaults),
+                     "turning AI agents off stops the panel tab")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+        defaults.set(false, forKey: AppFeature.notchAgents.availabilityKey)
+        suite.expect(!NotchAgentSupport.panelShows(in: defaults) && !NotchAgentSupport.serviceRuns(in: defaults),
+                     "uninstalling AI agents stops the panel tab")
+        defaults.set(true, forKey: AppFeature.notchAgents.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(false, forKey: DefaultsKey.panelShowAgents)
+        suite.expect(NotchAgentSupport.isEnabled(in: defaults) && NotchAgentSupport.serviceRuns(in: defaults),
+                     "the island arm alone runs the agents service with the panel tab hidden")
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        defaults.removeObject(forKey: DefaultsKey.panelShowAgents)
+        suite.expect(NotchAgentSupport.panelShows(in: defaults) && NotchAgentSupport.serviceRuns(in: defaults),
+                     "a missing panel tab choice keeps the panel tab showing")
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
 
         defaults.set("trend,unknown,trend,spend", forKey: DefaultsKey.notchAgentsCardOrder)
         defaults.set("activity,projects", forKey: DefaultsKey.notchAgentsHiddenCards)
@@ -3291,6 +3328,13 @@ enum NotchAgentTests {
                                                      in: defaults) == [.claude],
                      "an existing directory or prior activity cannot bring a disabled Cursor back onto the page")
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "multiple agents can be left out")
+        let page = NotchAgentSupport.pageTiles(snapshot: installed, codexAccountIDs: ["account"], claudeAccountID: nil, in: defaults)
+        let pageProviders = NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: true, hasClaudeAccount: false, in: defaults)
+        suite.expect(page.providers == pageProviders
+                        && page.tiles == NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(in: defaults), providers: pageProviders,
+                                                                   codexAccounts: ["account"], claudeAccount: nil, snapshot: installed)
+                        && !page.tiles.contains { $0.provider == .codex },
+                     "the page tiles match its providers, and a disabled Codex leaves no Codex tile")
         defaults.set("unknown", forKey: DefaultsKey.notchAgentsLimitFocus)
         suite.expect(NotchAgentSupport.limitFocus(in: defaults) == .mostUsed, "an unknown limit choice shows the most used")
         defaults.set(NotchAgentLimitFocus.weekly.rawValue, forKey: DefaultsKey.notchAgentsLimitFocus)

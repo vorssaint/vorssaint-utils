@@ -325,6 +325,16 @@ enum CodexAccountLimitsTests {
         defaults.set(true, forKey: DefaultsKey.notchEnabled)
         defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
 
+        let panelOnly = CodexProfileLimitsService(defaults: defaults, reader: Probe().read, loginShellPath: { nil })
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        let panelOn = panelOnly.isEnabled
+        defaults.set(false, forKey: DefaultsKey.panelShowAgents)
+        let panelOff = !panelOnly.isEnabled
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        suite.expect(panelOn && panelOff, "Codex account checks follow the panel tab while the island is off")
+
         let empty = CodexProfileLimitsService(defaults: defaults, reader: Probe().read, loginShellPath: { nil })
         empty.pageDidAppear()
         suite.expect(empty.isEnabled && empty.states.isEmpty && empty.timer == nil,

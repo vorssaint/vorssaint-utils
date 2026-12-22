@@ -78,8 +78,9 @@ final class AgentUsageService: ObservableObject {
     private var claudeAccountUnreachable = 0
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
-    /// The AI page is on the island, which asks Claude Code more often.
-    private var pageVisible = false
+    /// How many surfaces show the AI page, which asks Claude Code more often.
+    private var pageVisibleCount = 0
+    private var pageVisible: Bool { pageVisibleCount > 0 }
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -123,10 +124,10 @@ final class AgentUsageService: ObservableObject {
 
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
-        guard NotchAgentSupport.isEnabled() else { stop(); return }
+        guard NotchAgentSupport.serviceRuns() else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
-        let showingPage = pageVisible
+        let showingPage = pageVisibleCount
         // An agent turned off is no longer read at all, and one turned on is
         // read from its start: both take a fresh reading, which would not
         // resume progress saved for the old set, so it goes at once. Codex
@@ -135,7 +136,7 @@ final class AgentUsageService: ObservableObject {
             stop(keepingProgress: false, pausingAccounts: false)
         }
         if claudeProfile != profile { claudeProfile = profile }
-        pageVisible = showingPage
+        pageVisibleCount = showingPage
         if !running {
             running = true
             session += 1
@@ -156,7 +157,7 @@ final class AgentUsageService: ObservableObject {
         CodexProfileLimitsService.shared.pause()
         // A page torn down with the island never reports leaving, so the
         // minute cadence would outlive it.
-        pageVisible = false
+        pageVisibleCount = 0
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
@@ -188,11 +189,11 @@ final class AgentUsageService: ObservableObject {
 
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
         if pausingAccounts { CodexProfileLimitsService.shared.pause() }
-        pageVisible = false
+        pageVisibleCount = 0
         // A first read still going stops at its next chunk, so the wait
         // below is short.
         if running { cancellation.cancel() }
-        settleArchive(keeping: keeps && NotchAgentSupport.isEnabled())
+        settleArchive(keeping: keeps && NotchAgentSupport.serviceRuns())
         guard running else { return }
         running = false
         cancelClaudeLimits()
@@ -250,7 +251,7 @@ final class AgentUsageService: ObservableObject {
     /// Reads local fallbacks immediately and asks Claude for fresh account
     /// limits. A Settings preview reads too, without counting as the page.
     func pageDidAppear(preview: Bool = false) {
-        if !preview { pageVisible = true }
+        if !preview { pageVisibleCount += 1 }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
         queue.async { [self] in
@@ -263,7 +264,7 @@ final class AgentUsageService: ObservableObject {
     }
 
     func pageDidDisappear() {
-        pageVisible = false
+        pageVisibleCount = max(0, pageVisibleCount - 1)
     }
 
     /// A deliberate retry after choosing or signing in to an account.

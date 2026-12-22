@@ -391,8 +391,9 @@ final class FeatureRuntime: ObservableObject {
             else { NotchCalendarService.shared.stop() }
         },
         .notchAgents: {
-            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { AgentUsageService.shared.stop() }
+            if AppFeature.notch.isAvailable, NotchSupport.isEnabled() { NotchService.shared.syncWithPreferences() }
+            // With the island off, the panel alone drives the agents service.
+            else { AgentUsageService.shared.syncWithPreferences() }
         },
         .notchWatch: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
