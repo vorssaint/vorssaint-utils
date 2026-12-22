@@ -25,14 +25,19 @@ struct AgentTotals: Equatable {
     var unpriced = 0
     /// A Cursor reply in this total's scope had no usable counters.
     var includesUnmeteredCursorActivity = false
+    /// A T3 Code response whose model has no price. Like Cursor activity
+    /// it makes the cost partial without turning every total into tokens.
+    var includesUnpricedT3Code = false
 
-    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity }
+    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity || includesUnpricedT3Code }
 
     mutating func add(_ record: AgentUsageRecord) {
         tokens += record.tokens
         requests += max(0, record.requests)
         savings += record.savings
-        if let price = record.cost { cost += price } else { unpriced += 1 }
+        if let price = record.cost { cost += price }
+        else if record.provider == .t3code { includesUnpricedT3Code = true }
+        else { unpriced += 1 }
     }
 
     static func += (lhs: inout AgentTotals, rhs: AgentTotals) {
@@ -42,6 +47,7 @@ struct AgentTotals: Equatable {
         lhs.requests += rhs.requests
         lhs.unpriced += rhs.unpriced
         lhs.includesUnmeteredCursorActivity = lhs.includesUnmeteredCursorActivity || rhs.includesUnmeteredCursorActivity
+        lhs.includesUnpricedT3Code = lhs.includesUnpricedT3Code || rhs.includesUnpricedT3Code
     }
 
     /// Cost when every response had a price, tokens otherwise, so shares
@@ -471,7 +477,7 @@ final class AgentUsageSummaryCache {
             delta.cost -= previous.cost ?? 0
             delta.savings -= previous.savings
             delta.requests -= previous.requests
-            delta.unpriced -= previous.cost == nil ? 1 : 0
+            delta.unpriced -= previous.cost == nil && previous.provider != .t3code ? 1 : 0
         }
         history!.days[day].byProvider[record.provider, default: AgentTotals()] += delta
         if day == starts.count - 1, let hour = AgentUsageSummary.index(of: record.date, in: hourStarts) {
