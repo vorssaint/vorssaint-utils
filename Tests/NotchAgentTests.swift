@@ -1084,6 +1084,7 @@ enum NotchAgentTests {
         openCodeTwoUpgrade(suite, now: now)
         openCodeTwoHistory(suite)
         openCodeTwoCutStep(suite, now: now)
+        openCodeTwoCutStepNewPrompt(suite, now: now)
         openCodeTwoSlowStep(suite, now: now)
     }
 
@@ -1846,6 +1847,62 @@ enum NotchAgentTests {
                      "a step OpenCode 2 cut short and closed as the next one started does not finish the task")
     }
 
+    /// A new prompt after a step was cut short must not join the abandoned task.
+    private static func openCodeTwoCutStepNewPrompt(_ suite: TestSuite, now: Date) {
+        func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+        let model = #""model":{"id":"ox-alpha","providerID":"stealth","variant":"default"}"#
+        let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-opencode2-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appending(path: "opencode.db").path
+        guard openCodeExec(path, openCodeTwoTables + """
+        INSERT INTO session_v2 (id, project_id, slug, directory, version, time_created, time_updated)
+          VALUES ('ses_cut_new', 'global', 'cut-new', '/Users/me/code/cut', '2.0.27', 1790092000000, 1790092000000);
+        INSERT INTO session_message VALUES ('msg_u', 'ses_cut_new', 'user', 0, 1790092000000, 1790092000000,
+          '{"text":"","time":{"created":1790092000000}}');
+        INSERT INTO session_message VALUES ('msg_a1', 'ses_cut_new', 'assistant', 1, 1790092001000, 1790092001000,
+          '{"agent":"build",\(model),"content":[],"time":{"created":1790092001000}}');
+        """) else {
+            suite.expect(false, "an OpenCode 2 database opens with a step being written")
+            return
+        }
+        let cursor = AgentLogCursor(path: path, provider: .opencode)
+        let store = AgentUsageStore()
+        store.reportsTransitions = true
+        var events: [AgentUsageEvent] = []
+        func read(at seconds: TimeInterval) {
+            AgentOpenCodeReader.readAppended(cursor) { data in
+                let entries = AgentLogParser.parseOpenCode(data, state: &cursor.state, now: at(seconds))
+                events += store.apply(entries, file: "\(path)#\(cursor.state.session)", provider: .opencode,
+                                      tracksTurns: true, modified: now, now: at(seconds))
+            }
+        }
+        read(at: 1_790_092_002)
+        guard openCodeExec(path, """
+        UPDATE session_message SET time_updated = 1790092300000,
+          data = '{"agent":"build",\(model),"content":[],"time":{"created":1790092001000,"completed":1790092300000}}'
+          WHERE id = 'msg_a1';
+        """) else {
+            suite.expect(false, "OpenCode 2 closes the step it cut short")
+            return
+        }
+        read(at: 1_790_092_301)
+        suite.expect(events.isEmpty && store.live.count == 1 && cursor.state.openCodeSessions["ses_cut_new"]?.writingReplyID == "",
+                     "a cut-short step closes no turn, but no longer counts as being written")
+        guard openCodeExec(path, """
+        INSERT INTO session_message VALUES ('msg_u2', 'ses_cut_new', 'user', 2, 1790092901000, 1790092901000,
+          '{"text":"","time":{"created":1790092901000}}');
+        INSERT INTO session_message VALUES ('msg_a2', 'ses_cut_new', 'assistant', 3, 1790092902000, 1790092912000,
+          '{"agent":"build",\(model),"content":[],"finish":"stop","cost":0.125,"tokens":{"input":200,"output":40,"reasoning":0,"cache":{"read":0,"write":0}},"time":{"created":1790092902000,"completed":1790092912000}}');
+        """) else {
+            suite.expect(false, "OpenCode 2 saves a new prompt after the abandoned step")
+            return
+        }
+        read(at: 1_790_092_913)
+        suite.expect(events == [.finished(provider: .opencode, duration: 11, cost: 0.125, tokens: 240, project: "cut")],
+                     "a prompt after the idle wait closes the abandoned task quietly and measures only its own reply")
+    }
+
     private static func openCodeRead(_ cursor: AgentLogCursor, since horizon: Date = .distantPast) -> [[String: Any]] {
         var rows: [[String: Any]] = []
         AgentOpenCodeReader.readAppended(cursor, since: horizon) { data in
@@ -2268,6 +2325,18 @@ enum NotchAgentTests {
                         && restarted.contains(.turnEnded(at(1_790_178_010), completed: true, duration: 10)),
                      "a reply to a newer prompt while an older reply never completed starts the task over from that prompt")
 
+        // OpenCode 2 killed in the middle of a reply has no parentID to match.
+        var killedTwo = AgentLogState()
+        _ = AgentLogParser.parseOpenCode(line(#"{"id":"u1","session_id":"s_k2","time_created":1790091300,"role":"user"}"#), state: &killedTwo, now: now)
+        _ = AgentLogParser.parseOpenCode(line(#"{"id":"a1","session_id":"s_k2","time_created":1790091301,"role":"assistant","version":2,"tokens":{"input":5}}"#), state: &killedTwo, now: now)
+        let laterTwo = AgentLogParser.parseOpenCode(line(#"{"id":"u2","session_id":"s_k2","time_created":1790178000,"role":"user"}"#), state: &killedTwo, now: now)
+        let restartedTwo = AgentLogParser.parseOpenCode(line(#"{"id":"a2","session_id":"s_k2","time_created":1790178001,"role":"assistant","version":2,"tokens":{"input":5},"finish":"stop","time":{"completed":1790178010000}}"#), state: &killedTwo, now: now)
+        suite.expect(laterTwo == [.turnActive(at(1_790_178_000))]
+                        && restartedTwo.starts(with: [.turnEnded(nil, completed: false, duration: nil), .turnBegan(at(1_790_178_000))])
+                        && restartedTwo.contains(.turnEnded(at(1_790_178_010), completed: true, duration: 10))
+                        && killedTwo.openCodeSessions["s_k2"]?.writingReplyID == "",
+                     "an OpenCode 2 reply that arrives completed after a killed reply restarts from the newer prompt and leaves none writing")
+
         // A prompt sent during a long command joins the task.
         var long = AgentLogState()
         var all: [AgentLogEntry] = []
@@ -2284,6 +2353,24 @@ enum NotchAgentTests {
                         && all.filter { if case .turnEnded = $0 { return true }; return false }
                             == [.turnEnded(at(1_790_092_410), completed: true, duration: 1010)],
                      "a prompt sent while a long command runs joins the task, which ends once")
+
+        // Same queued-prompt sequence in OpenCode 2, where rows omit parentID.
+        var longTwo = AgentLogState()
+        var allTwo: [AgentLogEntry] = []
+        for json in [
+            #"{"id":"u1","session_id":"s_l2","time_created":1790091400,"role":"user"}"#,
+            #"{"id":"a1","session_id":"s_l2","time_created":1790091401,"role":"assistant","version":2,"tokens":{"input":5}}"#,
+            #"{"id":"u2","session_id":"s_l2","time_created":1790091460,"role":"user"}"#,
+            #"{"id":"a1","session_id":"s_l2","time_created":1790091401,"role":"assistant","version":2,"tokens":{"input":9},"finish":"tool-calls","time":{"completed":1790091500000}}"#,
+            #"{"id":"a2","session_id":"s_l2","time_created":1790091501,"role":"assistant","version":2,"tokens":{"input":5},"finish":"stop","time":{"completed":1790091520000}}"#,
+        ] {
+            allTwo += AgentLogParser.parseOpenCode(line(json), state: &longTwo, now: now)
+        }
+        suite.expect(allTwo.filter { if case .turnBegan = $0 { return true }; return false }.count == 1
+                        && allTwo.filter { if case .turnEnded = $0 { return true }; return false }
+                            == [.turnEnded(at(1_790_091_520), completed: true, duration: 120)]
+                        && longTwo.openCodeSessions["s_l2"]?.writingReplyID == "",
+                     "an OpenCode 2 prompt sent while a reply is still being written joins the task, which ends once")
     }
 
     // MARK: OpenCode quiet sessions
