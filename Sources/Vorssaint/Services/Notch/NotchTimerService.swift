@@ -26,7 +26,7 @@ final class NotchTimerService: ObservableObject {
         guard NotchTimerSupport.isEnabled() else { stop(); return }
         suspended = false
         finishIfDue()
-        if session.completed { alert.start(enabled: NotchTimerSupport.isSoundEnabled()) }
+        if session.completed { alert.resume(enabled: NotchTimerSupport.isSoundEnabled()) }
         scheduleCompletion()
     }
 
@@ -47,13 +47,14 @@ final class NotchTimerService: ObservableObject {
         scheduleCompletion()
     }
 
-    func startNext() {
+    func advance() {
         guard !suspended, NotchTimerSupport.isEnabled() else { return }
-        guard session.canStartNext else { return }
+        guard session.canAdvance else { return }
         alert.stop()
-        session.startNext(at: now)
+        NotchService.shared.endMascotCountdown(retreating: false)
+        session.advance(at: now)
         scheduleCompletion()
-        NotchService.shared.reactMascot(.ready)
+        if session.isRunning { NotchService.shared.reactMascot(.ready) }
     }
 
     func cancel() {
