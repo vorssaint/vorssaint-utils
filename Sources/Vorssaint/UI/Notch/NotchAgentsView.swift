@@ -6,6 +6,7 @@ import SwiftUI
 /// The AI page: cards the person picked, paired across the strip.
 struct NotchAgentsView: View {
     let size: CGSize
+    var embeddedInPanel = false
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var accounts = CodexProfileLimitsService.shared
     @ObservedObject private var l10n = L10n.shared
@@ -55,7 +56,7 @@ struct NotchAgentsView: View {
                     ProgressView().controlSize(.small)
                     Text(text.loading).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: embeddedInPanel ? nil : .infinity)
             } else if providers.isEmpty {
                 NotchEmptyView(symbol: "sparkles", message: text.empty)
             } else if rows.isEmpty {
@@ -63,7 +64,7 @@ struct NotchAgentsView: View {
             } else {
                 let rows = rows
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    if NotchAgentSupport.contentHeight(rows) > size.height + 0.5 {
+                    if !embeddedInPanel && NotchAgentSupport.contentHeight(rows) > size.height + 0.5 {
                         ScrollView { grid(rows, now: context.date) }
                             .scrollIndicators(.automatic)
                     } else {
@@ -71,13 +72,14 @@ struct NotchAgentsView: View {
                     }
                 }
                 // The period drives several cards, so it sits in the island's
-                // top row, beside the camera, while any of them shows.
+                // top row, beside the camera, while any of them shows. In the
+                // panel the caller provides the period picker instead.
                 .notchBand(leading: {
-                    if rows.joined().contains(where: { $0.card.followsPeriod }) { periodMenu }
+                    if !embeddedInPanel && rows.joined().contains(where: { $0.card.followsPeriod }) { periodMenu }
                 })
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .top)
+        .frame(width: size.width, height: embeddedInPanel ? nil : size.height, alignment: .top)
         .environment(\.locale, l10n.language.formattingLocale())
         .onAppear {
             usage.pageDidAppear(preview: preview)

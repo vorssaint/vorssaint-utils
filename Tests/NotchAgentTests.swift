@@ -3269,6 +3269,27 @@ enum NotchAgentTests {
                         && NotchSupport.compactActivity(timer: false, downloads: false, agents: true, music: true) == .agents
                         && NotchCompactActivity.agents.module == .agents,
                      "a working agent outranks music but not a download")
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        suite.expect((Defaults.registeredDefaults[DefaultsKey.panelShowAgents] as? Bool) == true
+                        && !NotchAgentSupport.isEnabled(in: defaults)
+                        && NotchAgentSupport.panelShows(in: defaults)
+                        && NotchAgentSupport.serviceRuns(in: defaults),
+                     "the panel tab runs the agents service with the island off")
+        defaults.set(false, forKey: DefaultsKey.panelShowAgents)
+        suite.expect(!NotchAgentSupport.panelShows(in: defaults) && !NotchAgentSupport.serviceRuns(in: defaults),
+                     "hiding the panel tab stops the service with the island off")
+        defaults.set(true, forKey: DefaultsKey.panelShowAgents)
+        defaults.set(false, forKey: DefaultsKey.notchAgentsEnabled)
+        suite.expect(!NotchAgentSupport.panelShows(in: defaults) && !NotchAgentSupport.serviceRuns(in: defaults),
+                     "turning AI agents off stops the panel tab")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
+        defaults.set(false, forKey: AppFeature.notchAgents.availabilityKey)
+        suite.expect(!NotchAgentSupport.panelShows(in: defaults) && !NotchAgentSupport.serviceRuns(in: defaults),
+                     "uninstalling AI agents stops the panel tab")
+        defaults.set(true, forKey: AppFeature.notchAgents.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
 
         defaults.set("trend,unknown,trend,spend", forKey: DefaultsKey.notchAgentsCardOrder)
         defaults.set("activity,projects", forKey: DefaultsKey.notchAgentsHiddenCards)

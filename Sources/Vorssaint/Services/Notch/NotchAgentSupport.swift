@@ -85,6 +85,18 @@ enum NotchAgentSupport {
             && NotchSupport.modules(in: defaults).contains(.agents)
     }
 
+    /// The menu panel tab shows the agents cards without the island: the
+    /// feature installed and switched on, and the tab not hidden.
+    static func panelShows(in defaults: UserDefaults = .standard) -> Bool {
+        AppFeature.notchAgents.isAvailable(in: defaults) && defaults.bool(forKey: DefaultsKey.notchAgentsEnabled)
+            && defaults.bool(forKey: DefaultsKey.panelShowAgents)
+    }
+
+    /// Whether the usage service should run: either surface shows the cards.
+    static func serviceRuns(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) || panelShows(in: defaults)
+    }
+
     static func providers(in defaults: UserDefaults = .standard) -> [AgentProvider] {
         AgentProvider.allCases.filter {
             defaults.object(forKey: key(for: $0)) as? Bool ?? true
