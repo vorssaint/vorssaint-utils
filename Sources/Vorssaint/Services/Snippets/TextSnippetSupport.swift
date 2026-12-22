@@ -656,10 +656,12 @@ enum TextSnippetSupport {
 
     static func decode(_ data: Data?) -> [TextSnippet] {
         guard let data else { return [] }
-        return (try? JSONDecoder().decode([TextSnippet].self, from: data)) ?? []
+        return SavedList.decode(TextSnippet.self, from: data)?.items ?? []
     }
 
-    static func encode(_ snippets: [TextSnippet]) -> Data? {
-        try? JSONEncoder().encode(snippets)
+    /// `stored` is the list being replaced; what this build cannot read in it
+    /// is carried over.
+    static func encode(_ snippets: [TextSnippet], replacing stored: Data? = nil) -> Data? {
+        SavedList.encode(snippets, keepingUnreadableFrom: stored)
     }
 }
