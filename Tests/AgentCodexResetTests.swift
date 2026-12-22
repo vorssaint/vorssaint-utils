@@ -61,6 +61,20 @@ enum AgentCodexResetTests {
                         && business?.windows.first?.resetsAt == Date(timeIntervalSince1970: 1793491201),
                      "a Business account's individual allowance is used when its legacy windows are empty")
 
+        // A window starts with its first request. Until then the server places
+        // its end a whole window after each reading, so it never comes closer.
+        func session(_ used: Int, endsIn seconds: Int) -> AgentLimitWindow? {
+            AgentCodexServer.limits(json("""
+            {"rateLimits":{"limitId":"codex","primary":{"usedPercent":\(used),"windowDurationMins":300,"resetsAt":\(1_790_629_708 + seconds)}}}
+            """), observed: now)?.windows.first
+        }
+        suite.expect(session(0, endsIn: 18_000)?.usedPercent == 0 && session(0, endsIn: 18_000)?.resetsAt == nil
+                        && session(0, endsIn: 17_998)?.resetsAt == nil,
+                     "a window nothing was spent on yet has no renewal to count down to")
+        suite.expect(session(0, endsIn: 17_000)?.resetsAt == now.addingTimeInterval(17_000)
+                        && session(1, endsIn: 18_000)?.resetsAt == now.addingTimeInterval(18_000),
+                     "a window under way keeps its renewal, even while its use still rounds to zero")
+
         let countOnly = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":{"availableCount":2,"credits":null}}"#), now: now)
         let none = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":null}"#), now: now)
         suite.expect(countOnly?.available == 2 && countOnly?.resets.isEmpty == true && countOnly?.nextExpiry == nil

@@ -168,7 +168,18 @@ enum AgentCodexServer {
                                                         keys: ("usedPercent", "windowDurationMins", "resetsAt",
                                                                "individualLimit", "remainingPercent")),
               !windows.isEmpty else { return nil }
-        return AgentLimits(provider: .codex, windows: windows, observedAt: observed, source: .account)
+        return AgentLimits(provider: .codex, windows: windows.map { started($0, observed: observed) },
+                           observedAt: observed, source: .account)
+    }
+
+    /// A window starts with its first request. Until then the server places
+    /// its end a whole window after every reading, a countdown that would
+    /// start over at each check, so an unspent one has no renewal yet.
+    private static func started(_ window: AgentLimitWindow, observed: Date) -> AgentLimitWindow {
+        guard window.usedPercent == 0, let minutes = window.minutes, let resets = window.resetsAt,
+              resets.timeIntervalSince(observed) > TimeInterval(minutes) * 60 - 60 else { return window }
+        return AgentLimitWindow(id: window.id, kind: window.kind, minutes: minutes, scope: window.scope,
+                                usedPercent: 0, resetsAt: nil)
     }
 
     static func outcome(_ result: [String: Any]) -> Outcome? {
