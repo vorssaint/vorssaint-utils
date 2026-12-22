@@ -651,6 +651,20 @@ enum NotchVolumeRoutingTests {
                      && Service.forwardedReleases == [PreciseVolumeMediaKey.mute.rawValue],
                      "precise roller mode adds no fine-step modifiers to a native mute fallback")
 
+        service = reset()
+        Hardware.requiresQuantizedKeys = true
+        Hardware.thirdPartyPlugIn = true
+        Hardware.quantizes = { _ in nil }
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: false)
+        for (key, level) in [(PreciseVolumeMediaKey.volumeUp, 0.5625), (.volumeDown, 0.5)] {
+            let virtualKey = route(key, states: tap)
+            drain()
+            suite.expect(virtualKey.consumed == [true, true] && virtualKey.events.allSatisfy { $0.posts == 0 }
+                         && Service.forwardedReleases.isEmpty && Hardware.volume.map(Double.init) == level
+                         && NotchService.shared.shownLevels.last == level,
+                         "a virtual USB device without a conversion keeps its volume keys and shows the level")
+        }
+
         for missingConversion in [false, true] {
             service = reset()
             Hardware.requiresQuantizedKeys = true
