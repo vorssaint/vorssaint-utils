@@ -80,6 +80,7 @@ struct SystemSnapshot {
     var diskWriteHistory: [Double] = []    // bytes/sec
     var systemPowerHistory: [Double] = []  // watts
     var batteryHistory: [Double] = []      // 0...1 charge level
+    var chipTemperatureHistory: [Double] = []  // °C, the hotter chip at each sample
 }
 
 /// What parts of the menu panel are actually visible right now. The popover can
@@ -227,6 +228,7 @@ final class SystemMonitor: ObservableObject {
     private var diskWriteHistory: MetricHistory
     private var powerHistory: MetricHistory
     private var batteryHistory: MetricHistory
+    private var chipTemperatureHistory: MetricHistory
     private var powerSourceRunLoopSource: CFRunLoopSource?
 
     private init() {
@@ -240,6 +242,7 @@ final class SystemMonitor: ObservableObject {
         diskWriteHistory = MetricHistory(capacity: historyCapacity)
         powerHistory = MetricHistory(capacity: historyCapacity)
         batteryHistory = MetricHistory(capacity: historyCapacity)
+        chipTemperatureHistory = MetricHistory(capacity: historyCapacity)
         if PowerSampler.hasInternalBattery {
             installPowerSourceObserver()
         }
@@ -503,6 +506,10 @@ final class SystemMonitor: ObservableObject {
         var needGPUTemperature = false
         var needBatteryTemperature = false
         var needChipTemperatureMenuBar = false
+        /// A surface showing both chips' temperatures reads them on the same
+        /// ticks, so those ticks also record the hotter one for the
+        /// Temperatures card's graph.
+        var needTemperatureGraph = false
         var needFanSpeed = false
         var needFanSpeedMenuBar = false
         var needConnectedDevices = false
@@ -558,7 +565,8 @@ final class SystemMonitor: ObservableObject {
         let panelMemory = (panelNeedsSystem && defaults.bool(forKey: DefaultsKey.monitorSysMemory)) || menuPanelNeeds.memory || notchVisible
         let panelBattery = hasInternalBattery
             && ((panelNeedsPower && defaults.bool(forKey: DefaultsKey.monitorSysBattery)) || menuPanelNeeds.battery)
-        let panelTemps = panelNeedsSystem && defaults.bool(forKey: DefaultsKey.monitorSysTemps)
+        // The island's System page shows the panel's temperatures as a card of its own.
+        let panelTemps = (panelNeedsSystem || notchVisible) && defaults.bool(forKey: DefaultsKey.monitorSysTemps)
         let alertCPU = defaults.bool(forKey: DefaultsKey.monitorAlertCPU)
         let alertCPUTemperature = defaults.bool(forKey: DefaultsKey.monitorAlertCPUTemperature)
         let alertBatteryTemperature = hasInternalBattery
@@ -631,6 +639,9 @@ final class SystemMonitor: ObservableObject {
         plan.needChipTemperatureMenuBar =
             (available(.monitorCPU) && defaults.bool(forKey: DefaultsKey.menuBarCPUTemperature))
             || (available(.monitorGPU) && defaults.bool(forKey: DefaultsKey.menuBarGPUTemperature))
+        // A CPU-only read for the alert or a pin stays out of the graph, where
+        // it would pair with a GPU reading from another time.
+        plan.needTemperatureGraph = panelTemps && (plan.needCPUTemperature || plan.needGPUTemperature)
         if !available(.monitorMemory) { plan.needMemory = false }
         if !available(.monitorNetwork) { plan.needNetwork = false }
         if !available(.monitorDisk) { plan.needDisk = false }
@@ -924,6 +935,13 @@ final class SystemMonitor: ObservableObject {
                     next.gpuTemperature = self.gpuTemperatureCache?.value
                 }
             }
+            // The Temperatures card graphs the hotter chip at each sample. Only
+            // a tick that read every chip the card shows records a point, and
+            // skipped ticks would only repeat the last one.
+            if plan.needTemperatureGraph, take(plan.temperatureKind),
+               let hotter = [next.cpuTemperature, next.gpuTemperature].compactMap({ $0 }).max() {
+                self.chipTemperatureHistory.push(hotter)
+            }
             if plan.needBatteryTemperature {
                 if take(plan.temperatureKind) {
                     next.batteryTemperature = TemperatureSensorSelector.stabilizedTemperature(
@@ -977,6 +995,8 @@ final class SystemMonitor: ObservableObject {
                 ? self.powerHistory.publishedValues(whileVisible: foregroundSampling) : []
             next.batteryHistory = plan.needPower
                 ? self.batteryHistory.publishedValues(whileVisible: foregroundSampling) : []
+            next.chipTemperatureHistory = plan.needTemperatureGraph
+                ? self.chipTemperatureHistory.publishedValues(whileVisible: foregroundSampling) : []
 
             DispatchQueue.main.async {
                 // Skip pure carry-over publishes (nothing sampled, same plan,
