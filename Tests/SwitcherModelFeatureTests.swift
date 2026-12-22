@@ -4479,6 +4479,25 @@ enum SwitcherModelFeatureTests {
                 && DockClickSupport.newlyOpenedWindowID(before: [10, 20], afterFrontToBack: [20, 10]) == nil
                 && DockClickSupport.newlyOpenedWindowID(before: [], afterFrontToBack: [50]) == 50,
                "Dock middle-click identifies the newly created window on the front of the screen")
+        let crossSpaceSnapshot: [[String: Any]] = [
+            [kCGWindowOwnerPID as String: pid_t(77), kCGWindowLayer as String: 25,
+             kCGWindowNumber as String: CGWindowID(99), kCGWindowIsOnscreen as String: true],
+            [kCGWindowOwnerPID as String: pid_t(77), kCGWindowLayer as String: 0,
+             kCGWindowNumber as String: CGWindowID(42), kCGWindowIsOnscreen as String: false],
+            [kCGWindowOwnerPID as String: pid_t(77), kCGWindowLayer as String: 0,
+             kCGWindowNumber as String: CGWindowID(10), kCGWindowIsOnscreen as String: false],
+            [kCGWindowOwnerPID as String: pid_t(88), kCGWindowLayer as String: 0,
+             kCGWindowNumber as String: CGWindowID(55), kCGWindowIsOnscreen as String: true],
+        ]
+        let afterAllSpaces = DockClickSupport.normalWindowIDs(pid: 77, windowInfo: crossSpaceSnapshot)
+        suite.expect(afterAllSpaces == [42, 10]
+                && DockClickSupport.newlyOpenedWindowID(before: [10], afterFrontToBack: afterAllSpaces) == 42,
+               "Dock middle-click resolves a new normal window even when the app opens it on another Space")
+        suite.expect(DockClickSupport.shouldPollForNewWindow(menuOutcome: .performed, shortcutSent: false)
+                && !DockClickSupport.shouldPollForNewWindow(menuOutcome: .shortcutUnsafe, shortcutSent: false)
+                && !DockClickSupport.shouldPollForNewWindow(menuOutcome: .unavailable, shortcutSent: false)
+                && DockClickSupport.shouldPollForNewWindow(menuOutcome: .unavailable, shortcutSent: true),
+               "Dock middle-click only polls for a new window when a command was actually sent")
 
         // Bottom Dock reserving ~70 pt: only the reserved strip counts, so a
         // click on a preview panel floating just above the Dock passes through.

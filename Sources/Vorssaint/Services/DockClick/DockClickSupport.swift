@@ -13,6 +13,17 @@ enum DockClickAction: Equatable {
     case passThrough
 }
 
+enum MinimizeMenuOutcome: Equatable {
+    /// A menu action ran: the app is animating its own batch.
+    case performed
+    /// Nothing ran and the synthetic shortcut is unsafe (conflicting or
+    /// disabled item); only per-window sets may proceed.
+    case shortcutUnsafe
+    /// The menu hierarchy exposed no usable action; the shortcut is a
+    /// safe last resort alongside the per-window sets.
+    case unavailable
+}
+
 /// What a click should do given the app's last handled click.
 enum DockClickRepeatDecision: Equatable {
     /// Inside the double-click gap: do nothing, or an accidental double-click
@@ -78,10 +89,35 @@ enum DockClickSupport {
     }
 
     /// The frontmost window in `after` that was not listed in `before`: the
-    /// window a New Window command just opened on the current Space.
+    /// window a New Window command just opened across any Space.
     static func newlyOpenedWindowID(before: Set<CGWindowID>,
                                     afterFrontToBack after: [CGWindowID]) -> CGWindowID? {
         after.first { !before.contains($0) }
+    }
+
+    /// Normal-layer (`kCGWindowLayer == 0`) window IDs owned by `pid` from a
+    /// `CGWindowListCopyWindowInfo` snapshot, preserving front-to-back order.
+    static func normalWindowIDs(pid: pid_t, windowInfo: [[String: Any]]) -> [CGWindowID] {
+        windowInfo.compactMap { entry -> CGWindowID? in
+            guard entry[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  entry[kCGWindowLayer as String] as? Int == 0,
+                  let number = entry[kCGWindowNumber as String] as? CGWindowID else { return nil }
+            return number
+        }
+    }
+
+    /// Only poll for a newly created window when a New Window command was
+    /// actually sent (menu press succeeded, or fallback shortcut was posted).
+    static func shouldPollForNewWindow(menuOutcome: MinimizeMenuOutcome,
+                                       shortcutSent: Bool) -> Bool {
+        switch menuOutcome {
+        case .performed:
+            return true
+        case .shortcutUnsafe:
+            return false
+        case .unavailable:
+            return shortcutSent
+        }
     }
 
     /// Clicks closer together than this count as one intent.

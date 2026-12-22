@@ -517,17 +517,6 @@ final class DockClickService {
         pendingSweeps.removeValue(forKey: pid)?.cancel()
     }
 
-    private enum MinimizeMenuOutcome {
-        /// A menu action ran: the app is animating its own batch.
-        case performed
-        /// Nothing ran and the synthetic shortcut is unsafe (conflicting or
-        /// disabled item); only per-window sets may proceed.
-        case shortcutUnsafe
-        /// The menu hierarchy exposed no usable action; the shortcut is a
-        /// safe last resort alongside the per-window sets.
-        case unavailable
-    }
-
     private func postMinimizeAll(pid: pid_t, fallbackWindows: [AXUIElement], actionTime: CFAbsoluteTime) {
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
             // Pressing the app's own Minimize All menu item beats synthesizing
@@ -676,7 +665,7 @@ final class DockClickService {
     /// Triggers the target application's "New Window" command via its menu bar
     /// (or `⌘N` fallback) while keeping the user on the current Space.
     private static func postNewWindow(pid: pid_t, clickPoint: CGPoint) {
-        let beforeWindows = allWindowIDs(pid: pid)
+        let beforeWindows = Set(allNormalWindowIDs(pid: pid))
         let wasFrontmost = NSRunningApplication(processIdentifier: pid)?.isActive == true
         if !wasFrontmost {
             // Activate the process without switching Spaces or ordering its existing windows (kCPSNoWindows).
@@ -694,14 +683,18 @@ final class DockClickService {
                     Thread.sleep(forTimeInterval: 0.015)
                 }
             }
-            switch handleNewWindowMenu(pid: pid) {
-            case .performed, .shortcutUnsafe:
-                break
-            case .unavailable:
-                DispatchQueue.main.async {
-                    guard NSRunningApplication(processIdentifier: pid)?.isActive == true else { return }
+            let menuOutcome = handleNewWindowMenu(pid: pid)
+            var shortcutSent = false
+            if menuOutcome == .unavailable {
+                shortcutSent = DispatchQueue.main.sync {
+                    guard NSRunningApplication(processIdentifier: pid)?.isActive == true else { return false }
                     postNewWindowShortcut()
+                    return true
                 }
+            }
+            guard DockClickSupport.shouldPollForNewWindow(menuOutcome: menuOutcome,
+                                                          shortcutSent: shortcutSent) else {
+                return
             }
 
             // Bring the newly opened window onto the current Space so that macOS
@@ -709,7 +702,7 @@ final class DockClickService {
             var newlyCreatedID: CGWindowID?
             for _ in 0 ..< 12 {
                 Thread.sleep(forTimeInterval: 0.035)
-                let currentFrontToBack = onScreenWindowIDs(pid: pid)
+                let currentFrontToBack = allNormalWindowIDs(pid: pid)
                 if let candidate = DockClickSupport.newlyOpenedWindowID(before: beforeWindows,
                                                                         afterFrontToBack: currentFrontToBack) {
                     newlyCreatedID = candidate
@@ -1165,23 +1158,15 @@ final class DockClickService {
     private static func onScreenWindowIDs(pid: pid_t) -> [CGWindowID] {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return info.compactMap { entry -> CGWindowID? in
-            guard entry[kCGWindowOwnerPID as String] as? pid_t == pid,
-                  entry[kCGWindowLayer as String] as? Int == 0,
-                  let number = entry[kCGWindowNumber as String] as? CGWindowID else { return nil }
-            return number
-        }
+        return DockClickSupport.normalWindowIDs(pid: pid, windowInfo: info)
     }
 
-    /// All window IDs owned by the process across every Space, including off-screen and other desktops.
-    private static func allWindowIDs(pid: pid_t) -> Set<CGWindowID> {
+    /// Normal window IDs owned by the process across every Space, including
+    /// off-screen windows on other desktops, in front-to-back order.
+    private static func allNormalWindowIDs(pid: pid_t) -> [CGWindowID] {
         guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
                                                     kCGNullWindowID) as? [[String: Any]] else { return [] }
-        return Set(info.compactMap { entry -> CGWindowID? in
-            guard entry[kCGWindowOwnerPID as String] as? pid_t == pid,
-                  let number = entry[kCGWindowNumber as String] as? CGWindowID else { return nil }
-            return number
-        })
+        return DockClickSupport.normalWindowIDs(pid: pid, windowInfo: info)
     }
 
     /// Whether the window server lists any normal on-screen window for the
