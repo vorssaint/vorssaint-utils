@@ -90,7 +90,99 @@ enum AgentUsageSummaryCacheTests {
         for index in records.indices { records[index].cost = 0.5 }
         cache.invalidate()
         check("repricing rebuilds cost, savings and unpriced totals")
+        allTime(suite, now: now, calendar: calendar)
+        largeHistory(suite, now: now, calendar: calendar)
         storeIntegration(suite, now: now, calendar: calendar)
+    }
+
+    private static func allTime(_ suite: TestSuite, now: Date, calendar: Calendar) {
+        let cache = AgentUsageSummaryCache()
+        var records = [AgentUsageRecord(provider: .claude, date: now, model: "m", project: "recent",
+            session: "s", tokens: AgentTokens(input: 10), cost: 1, savings: 0)]
+        func snapshot() -> AgentUsageSnapshot {
+            cache.snapshot(records: records, limits: [:], live: [], plans: [:],
+                           providers: [.claude], now: now, calendar: calendar)
+        }
+        _ = snapshot()
+        let old = AgentUsageRecord(provider: .claude,
+            date: calendar.date(byAdding: .day, value: -400, to: now)!, model: "m", project: "old",
+            session: "s", tokens: AgentTokens(input: 10), cost: 4, savings: 0)
+        cache.recordChanged(at: records.count, previous: nil)
+        records.append(old)
+        let result = snapshot()
+        suite.expect(result.usage(.allTime).total.cost == 5, "all time includes responses older than 91 days")
+        suite.expect(result.usage(.month).total.cost == 1, "all time does not widen the 30-day filter")
+        suite.expect(result.historyTotal.cost == 1, "the activity map total remains limited to thirteen weeks")
+        suite.expect(result.usage(.allTime).projects.contains { $0.name == "old" }, "all time includes historical projects")
+        suite.expect(result == AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
+            providers: [.claude], now: now, calendar: calendar), "late older history rebuilds the cache correctly")
+        let bars = result.trendBuckets(.allTime)
+        suite.expect(bars.count <= 30 && bars.reduce(0) { $0 + $1.total.cost } == 5,
+                     "all-time trend stays readable without losing historical cost")
+        cache.recordChanged(at: 1, previous: records[1])
+        records[1].cost = 6
+        suite.expect(snapshot().usage(.allTime).total.cost == 7, "historical corrections update all-time totals once")
+        suite.expect(result.trendBuckets(.month).count == 30, "month trend keeps thirty daily bars")
+        let checkpoint = AgentUsageRecord(provider: .copilot, date: old.date, model: "m", project: "checkpoint",
+            session: "s", requests: 0, tokens: AgentTokens(input: 25), cost: 2, savings: 0)
+        let checkpointSnapshot = AgentUsageSummary.snapshot(records: [checkpoint], limits: [:], live: [], plans: [:],
+            providers: [.copilot], now: now, calendar: calendar)
+        let checkpointBars = checkpointSnapshot.trendBuckets(.allTime)
+        suite.expect(checkpointBars.reduce(0) { $0 + $1.total.tokens.total } == 25
+                        && checkpointBars.reduce(0) { $0 + $1.total.cost } == 2,
+                     "all-time trend retains token checkpoints with no additional requests")
+        suite.expect(checkpointBars.first?.start == calendar.startOfDay(for: old.date),
+                     "all-time trend starts at the first recorded usage, including zero-request checkpoints")
+        let empty = AgentUsageSummary.snapshot(records: [], limits: [:], live: [], plans: [:],
+            providers: [.claude], now: now, calendar: calendar)
+        suite.expect(empty.trendBuckets(.allTime).isEmpty, "all-time trend is empty when no history is available")
+        let invalidDates: [Date] = [.distantPast, Date(timeIntervalSince1970: 0), .distantFuture,
+            Date(timeIntervalSince1970: .nan), Date(timeIntervalSince1970: .infinity)]
+        for date in invalidDates {
+            var corrupted = old
+            corrupted.date = date
+            cache.recordChanged(at: records.count, previous: nil)
+            records.append(corrupted)
+        }
+        let safe = snapshot()
+        suite.expect(safe.days.count < 500 && safe.usage(.allTime).total.cost == 7 && cache.accumulatedRecords == 0,
+                     "invalid epoch, ancient, future and nonfinite timestamps neither expand history nor enter totals")
+        suite.expect(safe == AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
+            providers: [.claude], now: now, calendar: calendar), "cache and full summary both ignore invalid timestamps")
+        let cursorMinute = Int(now.timeIntervalSince1970 / 60)
+        var cursorOnly = AgentUsageSummary.snapshot(records: [], limits: [:], live: [], plans: [:],
+            providers: [.cursor], now: now, calendar: calendar)
+        cursorOnly.includeCursorActivity([CursorTranscriptActivity(project: "cursor", minutes: IndexSet(integer: cursorMinute))], calendar: calendar)
+        suite.expect(cursorOnly.trendBuckets(.allTime).last?.observedCursorActivity == true
+                        && cursorOnly.hasPartialCost(.allTime),
+                     "all-time trend preserves unmetered Cursor activity and partial cost")
+    }
+
+    private static func largeHistory(_ suite: TestSuite, now: Date, calendar: Calendar) {
+        let cache = AgentUsageSummaryCache()
+        let count = 100_000
+        var records = (0..<count).map { index in
+            AgentUsageRecord(provider: .claude, date: now.addingTimeInterval(-Double(index) * 1_200),
+                model: "claude-opus-5-5", project: "p\(index % 30)", session: "s",
+                tokens: AgentTokens(input: 10), cost: 1, savings: 0)
+        }
+        func snapshot() -> AgentUsageSnapshot {
+            cache.snapshot(records: records, limits: [:], live: [], plans: [:], providers: [.claude],
+                           now: now, calendar: calendar)
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        let initial = snapshot()
+        let cold = ProcessInfo.processInfo.systemUptime - start
+        suite.expect(initial.usage(.allTime).total.requests == count && initial.trendBuckets(.allTime).count <= 30,
+                     "100,000 responses over multiple years retain their complete history in at most thirty bars")
+        let deltaStart = ProcessInfo.processInfo.systemUptime
+        cache.recordChanged(at: 0, previous: records[0])
+        records[0].tokens.input += 5
+        let updated = snapshot()
+        let warm = ProcessInfo.processInfo.systemUptime - deltaStart
+        suite.expect(updated.usage(.allTime).total.tokens.total == count * 10 + 5 && cache.accumulatedRecords == 1,
+                     "one live correction after large-history loading touches only one response")
+        print(String(format: "All-time summary performance (100,000 records): %.3fs initial, %.3fs correction", cold, warm))
     }
 
     private static func storeIntegration(_ suite: TestSuite, now: Date, calendar: Calendar) {
@@ -100,7 +192,7 @@ enum AgentUsageSummaryCacheTests {
             let actual = store.snapshot(plans: [:], providers: providers, now: now, calendar: calendar, cursorActivity: activity)
             var expected = AgentUsageSummary.snapshot(records: store.records, limits: store.limits, live: store.live,
                                                        plans: [:], providers: providers, now: now, calendar: calendar)
-            expected.includeCursorActivity(activity)
+            expected.includeCursorActivity(activity, calendar: calendar)
             suite.expect(actual == expected, message)
             return actual
         }

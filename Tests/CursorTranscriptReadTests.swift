@@ -56,6 +56,7 @@ enum CursorTranscriptReadTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try history(suite, directory)
             try meteredReplies(suite, directory)
+            try lifetimeReplies(suite, directory)
             try streamedCoverage(suite, directory)
             try unmeteredReplies(suite, directory)
             try inactiveCoverage(suite, directory)
@@ -98,21 +99,28 @@ enum CursorTranscriptReadTests {
         suite.expect(quietActivity.minutes.count == 1 && quietActivity.modelMinutes["old-model"] != nil
                      && quietActivity.undatedThrough == start.addingTimeInterval(10)
                      && active.cursor.transcriptActivity(in: host.store).minutes.count == 2,
-                     "both transcripts publish their dated gaps before the first one expires")
+                     "both transcripts publish their dated gaps before they move outside the activity map")
 
         let later = start.addingTimeInterval(window + 60)
         host.saveProgress(now: later)
         let saved = Archive.saved.last?.cursors
         let quietState = saved?.first { $0.path == quiet.file.path }?.state
-        suite.expect(Archive.saved.count == prior.count + 2
-                     && quietState?.cursorUnmeteredResponses.isEmpty == true && quietState?.cursorUnmeteredMinutes.isEmpty == true
-                     && quietState?.cursorUnmeteredModelMinutes.isEmpty == true && quietState?.cursorUndatedResponseThrough == nil
-                     && saved?.first(where: { $0.path == active.file.path })?.state.cursorUnmeteredResponses.keys.sorted() == ["recent"]
-                     && quiet.cursor.transcriptActivity(in: host.store).minutes.isEmpty
-                     && active.cursor.transcriptActivity(in: host.store).minutes.count == 1,
-                     "the save expires quiet and active transcripts from the checkpoint and their cached coverage without another read")
+        suite.expect(Archive.saved.count == prior.count + 1
+                     && quietState?.cursorUnmeteredResponses.keys.sorted() == ["old"]
+                     && quietState?.cursorUnmeteredMinutes.count == 1
+                     && quietState?.cursorUnmeteredModelMinutes["old-model"] != nil
+                     && quietState?.cursorUndatedResponseThrough == start.addingTimeInterval(10)
+                     && saved?.first(where: { $0.path == active.file.path })?.state.cursorUnmeteredResponses.keys.sorted() == ["old", "recent"]
+                     && quiet.cursor.transcriptActivity(in: host.store).minutes.count == 1
+                     && active.cursor.transcriptActivity(in: host.store).minutes.count == 2,
+                     "the checkpoint retains historical gaps and does not rewrite an unchanged archive")
+        let quietSnapshot = host.store.snapshot(plans: [:], providers: [.cursor, .codex], now: later,
+            cursorActivity: [quiet.cursor.transcriptActivity(in: host.store)])
+        suite.expect(quietSnapshot.usage(.allTime).total.hasPartialCost
+                     && !quietSnapshot.usage(.month).total.hasPartialCost && !quietSnapshot.historyTotal.hasPartialCost,
+                     "inactive old gaps qualify lifetime cost without leaking into the month or activity map")
         host.saveProgress(now: later)
-        suite.expect(Archive.saved.count == prior.count + 2, "the same checkpoint stays clean after the expiry was saved")
+        suite.expect(Archive.saved.count == prior.count + 1, "the same checkpoint stays clean as history grows older")
     }
 
     private static func history(_ suite: TestSuite, _ directory: URL) throws {
@@ -141,6 +149,50 @@ enum CursorTranscriptReadTests {
         loading.read(at: 62)
         suite.expect(loading.events == [.finished(provider: .cursor, duration: 6, cost: 0, tokens: 0, project: "workspace")],
                      "attaching just before the minute changes does not announce a short turn as a long task")
+    }
+
+    private static func lifetimeReplies(_ suite: TestSuite, _ directory: URL) throws {
+        let log = Log(directory, "lifetime")
+        let date = "2025-01-01T00:00:00Z"
+        func measured(_ id: String, _ tokens: Int) -> String {
+            #"{"role":"assistant","timestamp":"\#(date)","message":{"id":"\#(id)","model":"gpt-5.2","usage":{"output_tokens":\#(tokens)}}}"#
+        }
+        let gap = #"{"role":"assistant","timestamp":"\#(date)","message":{"id":"gap","model":"gpt-5.2"}}"#
+        func snapshot() -> AgentUsageSnapshot {
+            log.store.snapshot(plans: [:], providers: [.cursor], now: start,
+                               cursorActivity: [log.cursor.transcriptActivity(in: log.store)])
+        }
+        let malformed = measured("invalid", 999).replacingOccurrences(of: date, with: "1900-01-01T00:00:00Z")
+        try log.write([measured("old", 15), gap, malformed], at: -400 * 86_400)
+        log.read(at: 0)
+        suite.expect(log.store.records.count == 1 && log.store.records.first?.tokens.total == 15,
+                     "a malformed pre-Unix timestamp never reaches the usage store or archive")
+        let initial = snapshot()
+        suite.expect(initial.usage(.allTime).total.tokens.total == 15 && initial.usage(.allTime).total.hasPartialCost
+                     && initial.usage(.month).total.tokens.total == 0 && !initial.historyTotal.hasPartialCost,
+                     "older Cursor replies contribute known usage and mark only lifetime cost incomplete")
+        try log.write([measured("gap", 5)], at: 1, append: true)
+        log.read(at: 2)
+        let corrected = snapshot()
+        suite.expect(corrected.usage(.allTime).total.tokens.total == 20 && !corrected.usage(.allTime).total.hasPartialCost,
+                     "a late metered update resolves its old gap without double counting")
+        let saved = AgentUsageArchive.Contents(providers: [.cursor], store: log.store.saved, cursors: [log.cursor.saved])
+        guard let decoded = AgentUsageArchive.decode(AgentUsageArchive.encode(saved, build: "lifetime"), build: "lifetime") else {
+            return suite.expect(false, "historical Cursor coverage and records survive the cache")
+        }
+        let resumed = AgentUsageArchive.resume(decoded, logs: [log.file.path], since: .distantPast, cursorRoot: log.root)
+        guard let cursor = resumed.cursors[log.file.path] else {
+            return suite.expect(false, "historical Cursor checkpoint restores")
+        }
+        log.cursor = cursor
+        log.store = resumed.store
+        log.read(at: 3)
+        suite.expect(snapshot().usage(.allTime).total.tokens.total == 20,
+                     "resuming an old Cursor transcript preserves each metered reply once")
+        try FileManager.default.removeItem(at: log.file)
+        log.read(at: 4)
+        suite.expect(snapshot().usage(.allTime).total.tokens.total == 0 && !snapshot().usage(.allTime).total.hasPartialCost,
+                     "deleting a Cursor transcript removes its historical usage and gaps")
     }
 
     private static func meteredReplies(_ suite: TestSuite, _ directory: URL) throws {
@@ -322,7 +374,8 @@ enum CursorTranscriptReadTests {
         // Local midnight in UTC+05:45 splits these two minutes.
         let before = AgentTimestamp.parse("2026-11-17T18:14:00Z")!
         let after = before.addingTimeInterval(60)
-        let minutes = IndexSet([minute(before), minute(after), minute(start)])
+        let historical = AgentTimestamp.parse("2025-01-01T00:00:00Z")!
+        let minutes = IndexSet([minute(historical), minute(before), minute(after), minute(start)])
         let stable = CursorUnmeteredResponse(minute: minute(start), model: "named", undatedThrough: nil)
         try log.write([reply("2026-11-17T18:14:59.999Z", model: "first"), reply("2026-11-17T18:15:00Z", model: "first"),
                        reply("2026-11-17T18:15:32Z"), reply("2026-11-18T12:00:01Z", model: "second"),
@@ -336,8 +389,9 @@ enum CursorTranscriptReadTests {
         suite.expect(log.cursor.state.cursorUnmeteredMinutes == minutes
                      && log.cursor.state.cursorUnmeteredModelMinutes == ["first": minute(after), "second": minute(start)]
                      && log.cursor.state.cursorUndatedResponseThrough == start.addingTimeInterval(-1)
-                     && log.cursor.state.cursorUnmeteredResponses == ["stream": stable]
-                     && log.cursor.state.cursorEarliestUnmeteredResponse == start
+                     && log.cursor.state.cursorUnmeteredResponses == ["stream": stable,
+                         "expired": CursorUnmeteredResponse(minute: minute(historical))]
+                     && log.cursor.state.cursorEarliestUnmeteredResponse == historical
                      && log.store.records.isEmpty && log.events.isEmpty,
                      "dated unmetered replies keep their own minutes and an undated reply keeps only the observed upper bound")
         let saved = AgentUsageArchive.Contents(providers: [.cursor], store: log.store.saved, cursors: [log.cursor.saved])
@@ -347,6 +401,28 @@ enum CursorTranscriptReadTests {
         inconsistent.cursors = [log.cursor.saved]
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(inconsistent, build: "unmetered"), build: "unmetered") == nil,
                      "the cache rejects a response with both a dated minute and an undated bound even under a valid checksum")
+        func rangeArchive(_ range: Range<Int>) -> AgentUsageArchive.Contents {
+            var fixture = saved
+            let original = saved.cursors[0]
+            var state = original.state
+            state.cursorUnmeteredMinutes = IndexSet(integersIn: range)
+            state.cursorUnmeteredModelMinutes = [:]
+            state.cursorUndatedResponseThrough = nil
+            state.restoreUnmeteredResponses([:])
+            fixture.cursors = [AgentLogCursor.Saved(path: original.path, provider: .cursor, offset: UInt64(range.count) * 8 + 1024,
+                identity: original.identity, discarding: false, modified: original.modified, state: state,
+                fingerprint: original.fingerprint, cursorSample: original.cursorSample)]
+            return fixture
+        }
+        let early = Int(AgentUsageSummary.earliestUsageDate.timeIntervalSince1970 / 60)
+        let validRange = rangeArchive(early..<(early + 200_000))
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(validRange, build: "range"), build: "range") == validRange,
+                     "a compact valid historical coverage range larger than 91 days restores intact")
+        for invalidRange in [0..<1, early..<(early + 50_000_000)] {
+            let invalid = rangeArchive(invalidRange)
+            suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(invalid, build: "range"), build: "range") == nil,
+                         "an impossible epoch or excessively long coverage range is rejected even with a valid checksum")
+        }
         guard let decoded = AgentUsageArchive.decode(data, build: "unmetered"), decoded == saved,
               let cursor = AgentUsageArchive.resume(decoded, logs: [log.file.path], since: .distantPast,
                                                     cursorRoot: log.root).cursors[log.file.path] else {
@@ -382,8 +458,8 @@ enum CursorTranscriptReadTests {
         let unix = Int(recent.timeIntervalSince1970)
         try log.write([#"{"role":"assistant","timestamp":\#(unix),"message":{}}"#], at: 7, append: true)
         log.read(at: later + 1)
-        suite.expect(cursor.state.cursorUnmeteredMinutes == IndexSet(integer: minute(recent)) && cursor.state.cursorUndatedResponseThrough == nil,
-                     "a long-lived transcript drops expired minutes even when its append preserves the modification time")
+        suite.expect(cursor.state.cursorUnmeteredMinutes == IndexSet([appended, minute(recent)]) && cursor.state.cursorUndatedResponseThrough == nil,
+                     "a long-lived transcript retains earlier minutes for all-time coverage even when its append preserves the modification time")
         try FileManager.default.removeItem(at: log.file)
         log.read(at: later + 2)
         suite.expect(cursor.state.cursorUndatedResponseThrough == nil && cursor.state.cursorUnmeteredMinutes.isEmpty,

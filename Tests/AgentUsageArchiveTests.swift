@@ -133,6 +133,15 @@ enum AgentUsageArchiveTests {
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(negative, build: build), build: build) == nil,
                      "a negative count is rejected even under a valid checksum, as the parser rejects it")
+        var invalidDate = contents
+        if let first = invalidDate.store.records.first {
+            var record = first.record
+            record.date = Date(timeIntervalSince1970: 0)
+            invalidDate.store.records[0] = .init(key: first.key, record: record, billable: first.billable,
+                                                 sources: first.sources)
+        }
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(invalidDate, build: build), build: build) == nil,
+                     "an epoch placeholder cannot be restored as real usage from a valid checksum")
 
         // A log cut short and written again in place keeps its inode but
         // not its contents, and here grows past where reading stopped. The
@@ -280,6 +289,7 @@ enum AgentUsageArchiveTests {
                      "a log written again in place while the app runs is read again at once, and the next launch counts only what it holds")
 
         openCode(suite, now: now)
+        largeHistory(suite, now: now, folder: folder)
 
         // Developer builds keep the version of their release, and each one
         // may parse differently.
@@ -363,6 +373,45 @@ enum AgentUsageArchiveTests {
         for layout in layouts {
             suite.expect(layout.stored == layout.written,
                          "every stored property of \(layout.name) has its place in the archive's layout or is listed as not kept")
+        }
+    }
+
+    private static func largeHistory(_ suite: TestSuite, now: Date, folder: URL) {
+        let count = 100_000
+        let log = folder.appending(path: "large-history.jsonl")
+        let checkpoint = folder.appending(path: "large-history.bin")
+        do {
+            try Data("fixture\n".utf8).write(to: log)
+            let cursor = AgentLogCursor(path: log.path, provider: .claude)
+            AgentLogReader.readAppended(cursor) { _ in }
+            let tokens = AgentTokens(input: 10)
+            let billable = AgentBillable(tokens: tokens)
+            let records = (0..<count).map { index in
+                AgentUsageStore.Saved.Record(key: "claude:archive-fixture-\(index)",
+                    record: AgentUsageRecord(provider: .claude, date: now.addingTimeInterval(-Double(index) * 1_200),
+                        model: "claude-opus-5-5", project: "p\(index % 30)", session: "s", tokens: tokens, cost: 1, savings: 0),
+                    billable: billable, sources: [log.path])
+            }
+            let store = AgentUsageStore(saved: .init(records: records))
+            let encodeStart = ProcessInfo.processInfo.systemUptime
+            let source = AgentUsageArchive.Contents(providers: [.claude], store: store.saved, cursors: [cursor.saved])
+            let data = AgentUsageArchive.encode(source, build: build)
+            try data.write(to: checkpoint, options: .atomic)
+            let encodeAndWrite = ProcessInfo.processInfo.systemUptime - encodeStart
+            let decodeStart = ProcessInfo.processInfo.systemUptime
+            guard let restored = AgentUsageArchive.decode(try Data(contentsOf: checkpoint), build: build) else {
+                return suite.expect(false, "a synthetic 100,000-record checkpoint round-trips")
+            }
+            let readAndDecode = ProcessInfo.processInfo.systemUptime - decodeStart
+            let resumeStart = ProcessInfo.processInfo.systemUptime
+            let resumed = AgentUsageArchive.resume(restored, logs: [log.path], since: .distantPast)
+            let resumeDuration = ProcessInfo.processInfo.systemUptime - resumeStart
+            suite.expect(restored.store.records == records && resumed.store.records.count == count && resumed.cursors.count == 1,
+                         "a large archive preserves every historical record once after restoring progress")
+            print(String(format: "All-time archive performance (100,000 records): %.2f MiB, %.3fs snapshot/encode/write, %.3fs read/decode, %.3fs resume",
+                         Double(data.count) / 1_048_576, encodeAndWrite, readAndDecode, resumeDuration))
+        } catch {
+            suite.expect(false, "large-history archive fixture failed: \(error)")
         }
     }
 

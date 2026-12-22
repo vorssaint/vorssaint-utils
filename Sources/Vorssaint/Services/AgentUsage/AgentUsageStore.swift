@@ -85,7 +85,7 @@ final class AgentUsageStore {
                                       providers: providers, now: now, calendar: calendar)
         if providers.contains(.cursor) {
             result.cursorProjectsFound = cursorProjectsFound
-            result.includeCursorActivity(cursorActivity)
+            result.includeCursorActivity(cursorActivity, calendar: calendar)
             if let cursorLastActivity {
                 result.seen.insert(.cursor)
                 result.lastActivity[.cursor] = max(result.lastActivity[.cursor] ?? .distantPast, cursorLastActivity)
@@ -103,6 +103,7 @@ final class AgentUsageStore {
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
+                guard AgentUsageSummary.validUsageDate(record.date) else { continue }
                 // Copilot's session totals and Cursor's occasional metered replies
                 // do not describe a complete live turn.
                 let historyOnly = provider == .copilot || (provider == .cursor && key.hasPrefix("cursor-transcript:"))
@@ -999,7 +1000,7 @@ enum AgentLogReader {
             cursor.startOver(identity: 0)
             return store.forget(files: [cursor.path]) || hadActivity
         }
-        let coverageStart = max(horizon, now.addingTimeInterval(-AgentUsageSnapshot.historyDuration))
+        let coverageStart = horizon
         var changed = cursor.dropCursorCoverage(before: coverageStart)
         let previous = (turnOpen: cursor.state.turnOpen, cursorPromptCount: cursor.state.cursorPromptCount,
                         cursorPromptTimestamp: cursor.state.cursorPromptTimestamp, cursorLastActivity: cursor.state.cursorLastActivity)

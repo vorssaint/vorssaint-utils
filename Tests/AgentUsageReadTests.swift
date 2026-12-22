@@ -66,7 +66,7 @@ enum AgentUsageReadTests {
     }
 
     class Fixture {
-        static let horizon = TimeInterval(AgentUsageSnapshot.dayCount) * 86_400
+        static let historyStart = Date.distantPast
         let queue = Queue()
         var home = FileManager.default.temporaryDirectory
         var readerSession = 1
@@ -128,9 +128,12 @@ enum AgentUsageReadTests {
             try handle.close()
             suite.expect(!host.pollOpenLogs(within: 86_400) && host.store.turns.isEmpty,
                          "a day-long window misses a log quiet for days that grew again")
+            host.cursors[resumed.path]?.modified = now.addingTimeInterval(-400 * 86_400)
+            suite.expect(!host.pollOpenLogs(within: AgentUsageSnapshot.historyDuration) && host.store.turns.isEmpty,
+                         "the ordinary sweep avoids polling a long-idle historical log")
             suite.expect(host.pollOpenLogs(within: AgentUsageProductionLogReader.sweepWindow)
                             && host.store.turns[resumed.path]?.provider == .codex,
-                         "the slow sweep reads a log quiet for days that grew again, and its Codex turn shows")
+                         "the full fallback sweep notices a log quiet for 400 days that grew again")
         } catch {
             suite.expect(false, "the resumed-log fixture writes: \(error)")
         }
@@ -523,6 +526,30 @@ enum AgentUsageReadTests {
         stopped.start(session: 2, providers: [.copilot], cancellation: cancellation)
         suite.expect(!stopped.snapshot.loaded && stopped.publications.isEmpty && stopped.store.records.isEmpty,
                      "an already cancelled startup cannot publish an empty loaded snapshot")
+
+        // Discovery must include logs whose modification time is outside the old horizon.
+        let oldHome = folder.appending(path: "old-home")
+        guard let root = AgentLogRoot.all(home: oldHome).first(where: { $0.provider == .claude }) else {
+            suite.expect(false, "the old-history fixture has a Claude root")
+            return
+        }
+        let oldDate = Date().addingTimeInterval(-400 * 86_400)
+        let oldFile = root.url.appending(path: "project/old.jsonl")
+        let oldLine = #"{"type":"assistant","timestamp":\#(oldDate.timeIntervalSince1970),"sessionId":"old","requestId":"old","message":{"id":"old","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5}}}"#
+        let corruptLine = #"{"type":"assistant","timestamp":"1900-01-01T00:00:00Z","sessionId":"bad","requestId":"bad","message":{"id":"bad","model":"claude-opus-5-5","usage":{"input_tokens":999,"output_tokens":999}}}"#
+        do {
+            try FileManager.default.createDirectory(at: oldFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data((oldLine + "\n" + corruptLine + "\n").utf8).write(to: oldFile)
+            try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: oldFile.path)
+        } catch { suite.expect(false, "the old-history fixture writes its log: \(error)"); return }
+        let historical = Host()
+        historical.home = oldHome
+        historical.start(session: 1, providers: [.claude], cancellation: Cancellation())
+        suite.expect(historical.snapshot.loaded && historical.snapshot.usage(.allTime).total.tokens.total == 15
+                        && historical.snapshot.usage(.month).total.tokens.total == 0,
+                     "startup discovers and reads old logs into all-time totals without widening the month")
+        suite.expect(historical.store.records.count == 1,
+                     "startup ignores invalid ancient usage before storing it, not only when displaying totals")
 
         let empty = Host()
         empty.home = folder.appending(path: "empty-home")

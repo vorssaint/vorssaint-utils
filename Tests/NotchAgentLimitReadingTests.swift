@@ -95,7 +95,7 @@ enum NotchAgentLimitReadingTests {
         func snapshot(_ records: [AgentUsageRecord], missing: [CursorTranscriptActivity] = []) -> AgentUsageSnapshot {
             var result = AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
                                                     providers: Set(records.map(\.provider)), now: now, calendar: calendar)
-            result.includeCursorActivity(missing)
+            result.includeCursorActivity(missing, calendar: calendar)
             return result
         }
         func nodes<V: View>(_ view: V) -> [AnyObject] {
@@ -156,7 +156,12 @@ enum NotchAgentLimitReadingTests {
                                                     minutes: IndexSet(integer: Int(today.timeIntervalSince1970 / 60)))
         let mixedToday = snapshot(records, missing: [missingToday])
         for period in AgentPeriod.allCases {
-            let label = period == .today ? today.formatted(.dateTime.hour().locale(locale)) : day
+            let label: String
+            switch period {
+            case .today: label = today.formatted(.dateTime.hour().locale(locale))
+            case .allTime: label = today.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+            case .week, .month: label = day
+            }
             for (sample, reading) in [
                 (cursorHistory, "— · " + text.tokens(AgentFormat.tokens(0)) + " · " + text.partialCostNote),
                 (measuredZero, AgentFormat.cost(0) + " · " + tokens),
@@ -168,6 +173,26 @@ enum NotchAgentLimitReadingTests {
                 suite.expect(announces(trend, label + " · " + reading),
                              "the selected bar in \(period) announces its own cost and tokens: \(reading)")
             }
+        }
+        let singleDay = nodes(NotchAgentTrendCard(snapshot: snapshot([records[1]]), providers: [.codex],
+                                                    period: .allTime, text: text))
+        let axisLabel = today.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+        suite.expect(singleDay.filter { $0.accessibilityLabel?() == axisLabel || readingText($0) == axisLabel }.count == 1,
+                     "an all-time chart with one day shows its date only once")
+        let old = calendar.date(byAdding: .day, value: -400, to: today)!
+        let longHistory = snapshot([reply(.codex, "historical", old, 1), records[1]])
+        let grouped = longHistory.trendBuckets(.allTime)
+        if grouped.count > 1 {
+            let start = grouped[0].start
+            let end = Calendar.current.date(byAdding: .day, value: -1, to: grouped[1].start)!
+            let style = Date.FormatStyle.dateTime.day().month(.abbreviated).year().locale(locale)
+            let hovered = nodes(NotchAgentTrendCard(snapshot: longHistory, providers: [.codex], period: .allTime,
+                                                     text: text, hovered: start))
+            let span = start.formatted(style) + " – " + end.formatted(style)
+            suite.expect(announces(hovered, span + " · " + AgentFormat.cost(1) + " · " + tokens),
+                         "an all-time grouped bar announces the dates and totals it actually represents")
+        } else {
+            suite.expect(false, "the long-history chart has multiple grouped bars")
         }
         for (date, amount, note) in [(yesterday, "≥ " + AgentFormat.cost(1.25), " · " + text.partialCostNote),
                                      (today, AgentFormat.cost(2), "")] {

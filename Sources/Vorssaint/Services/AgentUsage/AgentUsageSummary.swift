@@ -4,15 +4,22 @@
 import Foundation
 
 enum AgentPeriod: String, CaseIterable, Identifiable {
-    case today, week, month
+    case today, week, month, allTime
 
     var id: String { rawValue }
-    var days: Int {
+    /// Nil means the period has no age cutoff.
+    var days: Int? {
         switch self {
         case .today: return 1
         case .week: return 7
         case .month: return 30
+        case .allTime: return nil
         }
+    }
+
+    func contains(day: Int, lastDay: Int) -> Bool {
+        guard let days else { return true }
+        return day > lastDay - days
     }
 }
 
@@ -120,10 +127,27 @@ struct AgentUsageSnapshot: Equatable {
     private(set) var hasUndatedCursorActivity = false
 
     func usage(_ period: AgentPeriod) -> AgentPeriodUsage { periods[period] ?? AgentPeriodUsage() }
+    /// At most thirty bars across the complete history, preserving provider totals.
+    func trendBuckets(_ period: AgentPeriod) -> [AgentBucket] {
+        if period == .today { return hours }
+        if let count = period.days { return Array(days.suffix(count)) }
+        let history = days.drop(while: { $0.byProvider.isEmpty && !$0.observedCursorActivity })
+        let daysPerBar = max(1, (history.count + 29) / 30)
+        var result: [AgentBucket] = []
+        for (index, day) in history.enumerated() {
+            if index % daysPerBar == 0 { result.append(AgentBucket(start: day.start)) }
+            if day.observedCursorActivity { result[result.count - 1].observedCursorActivity = true }
+            for (provider, total) in day.byProvider {
+                result[result.count - 1].byProvider[provider, default: AgentTotals()] += total
+            }
+        }
+        return result
+    }
+
     func working(_ provider: AgentProvider) -> [AgentLiveSession] { live.filter { $0.provider == provider } }
 
     var historyTotal: AgentTotals {
-        days.reduce(into: AgentTotals(includesUnmeteredCursorActivity: hasUndatedCursorActivity)) { $0 += $1.total }
+        days.suffix(Self.dayCount).reduce(into: AgentTotals(includesUnmeteredCursorActivity: hasUndatedCursorActivity)) { $0 += $1.total }
     }
 
     func hasPartialCost(_ period: AgentPeriod) -> Bool {
@@ -136,8 +160,25 @@ struct AgentUsageSnapshot: Equatable {
     }
 
     /// Apply transcript observations to the publication, leaving measured records and their rankings intact.
-    mutating func includeCursorActivity(_ activity: [CursorTranscriptActivity]) {
-        guard !activity.isEmpty else { return }
+    mutating func includeCursorActivity(_ activity: [CursorTranscriptActivity], calendar: Calendar = .current) {
+        guard !activity.isEmpty, let first = days.first?.start else { return }
+        // Older transcript gaps are needed for honest lifetime cost estimates,
+        // even when that part of the log supplied no metered responses.
+        let through = now
+        let earliest = activity.lazy.flatMap { source -> [Date] in
+            let dated = source.minutes.first.map { Date(timeIntervalSince1970: Double($0) * 60) }
+            return [dated, source.undatedThrough].compactMap { $0 }
+        }.filter { AgentUsageSummary.validUsageDate($0) && $0 <= through }.min()
+        if let earliest, earliest < first {
+            let start = calendar.startOfDay(for: earliest)
+            let count = calendar.dateComponents([.day], from: start, to: first).day ?? 0
+            if count > 0 {
+                let previous = (1...count).reversed().compactMap { offset in
+                    calendar.date(byAdding: .day, value: -offset, to: first).map { AgentBucket(start: $0) }
+                }
+                days.insert(contentsOf: previous, at: 0)
+            }
+        }
         let dayStarts = days.map(\.start)
         let hourStarts = hours.map(\.start)
         let lastMinute = Int((now.timeIntervalSince1970 / 60).rounded(.down))
@@ -165,7 +206,7 @@ struct AgentUsageSnapshot: Equatable {
         for source in activity {
             if let through = source.undatedThrough, through <= now,
                let day = AgentUsageSummary.index(of: through, in: dayStarts) {
-                hasUndatedCursorActivity = true
+                if day >= max(0, days.count - Self.dayCount) { hasUndatedCursorActivity = true }
                 lastDay = max(lastDay, day)
             }
             guard let day = mark(&days, starts: dayStarts, minutes: source.minutes) else { continue }
@@ -185,7 +226,7 @@ struct AgentUsageSnapshot: Equatable {
         guard lastDay >= 0 else { return }
         seen.insert(.cursor)
         for period in AgentPeriod.allCases {
-            let firstDay = max(0, days.count - period.days)
+            let firstDay = max(0, days.count - (period.days ?? days.count))
             guard lastDay >= firstDay, var usage = periods[period] else { continue }
             usage.total.includesUnmeteredCursorActivity = true
             usage.byProvider[.cursor]?.includesUnmeteredCursorActivity = true
@@ -207,6 +248,14 @@ enum AgentUsageSummary {
     /// short lands on other hours; a day of history covers any real stretch.
     static let blockHistory: TimeInterval = 24 * 3600
     static let burnWindow: TimeInterval = 30 * 60
+    // These agents did not exist before 2020. Reject sentinel and implausible
+    // dates before a damaged log can expand coverage across decades.
+    static let earliestUsageDate = Date(timeIntervalSince1970: 1_577_836_800) // 2020-01-01 UTC
+    static let latestUsageDate = Date(timeIntervalSince1970: 4_102_444_800) // 2100-01-01 UTC
+
+    static func validUsageDate(_ date: Date) -> Bool {
+        date >= earliestUsageDate && date < latestUsageDate
+    }
 
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                          live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
@@ -219,9 +268,7 @@ enum AgentUsageSummary {
         snapshot.seen = Set(snapshot.limits.keys).union(snapshot.live.map(\.provider))
 
         let today = calendar.startOfDay(for: now)
-        let starts: [Date] = (0..<AgentUsageSnapshot.dayCount).reversed().compactMap {
-            calendar.date(byAdding: .day, value: -$0, to: today)
-        }
+        let starts = dayStarts(records: records, providers: providers, now: now, calendar: calendar)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
         let hourStarts: [Date] = (0..<24).compactMap { calendar.date(byAdding: .hour, value: $0, to: today) }
         var days = starts.map { AgentBucket(start: $0) }
@@ -234,7 +281,7 @@ enum AgentUsageSummary {
         let recent = now.addingTimeInterval(-burnWindow)
         let lastDay = starts.count - 1
 
-        for record in records where providers.contains(record.provider) {
+        for record in records where providers.contains(record.provider) && validUsageDate(record.date) {
             snapshot.seen.insert(record.provider)
             snapshot.lastActivity[record.provider] = max(snapshot.lastActivity[record.provider] ?? .distantPast, record.date)
             if record.provider == .claude, record.date > now.addingTimeInterval(-blockHistory), record.date <= now {
@@ -259,7 +306,7 @@ enum AgentUsageSummary {
                 names[record.model] = name
             }
             let modelID = record.provider.rawValue + ":" + name
-            for period in AgentPeriod.allCases where day > lastDay - period.days {
+            for period in AgentPeriod.allCases where period.contains(day: day, lastDay: lastDay) {
                 periods[period, default: AgentPeriodUsage()].total.add(record)
                 periods[period, default: AgentPeriodUsage()].byProvider[record.provider, default: AgentTotals()].add(record)
                 models[period, default: [:]][modelID, default: AgentShare(
@@ -296,6 +343,17 @@ enum AgentUsageSummary {
         snapshot.hours = hours
         snapshot.claudeBlock = currentBlock(claude, now: now)
         return snapshot
+    }
+
+    /// Keep the activity map's minimum span, but never discard older usage.
+    static func dayStarts(records: [AgentUsageRecord], providers: Set<AgentProvider>,
+                          now: Date, calendar: Calendar) -> [Date] {
+        let today = calendar.startOfDay(for: now)
+        let oldest = records.lazy.filter { providers.contains($0.provider) && validUsageDate($0.date) && $0.date <= now }
+            .map(\.date).min() ?? today
+        let count = max(AgentUsageSnapshot.dayCount,
+                        (calendar.dateComponents([.day], from: calendar.startOfDay(for: oldest), to: today).day ?? 0) + 1)
+        return (0..<count).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
     }
 
     /// Whether a snapshot reads differently at `now` with nothing new read:
@@ -384,7 +442,11 @@ final class AgentUsageSummaryCache {
                   providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
         accumulatedRecords = 0
-        let rebuild = history == nil || self.calendar != calendar || self.providers != providers
+        let olderHistory = changes.keys.contains { position in
+            providers.contains(records[position].provider) && AgentUsageSummary.validUsageDate(records[position].date)
+                && records[position].date < (starts.first ?? .distantPast)
+        }
+        let rebuild = olderHistory || history == nil || self.calendar != calendar || self.providers != providers
             || now < lastTime || !calendar.isDate(lastTime, inSameDayAs: now)
         if rebuild {
             self.calendar = calendar
@@ -395,7 +457,8 @@ final class AgentUsageSummaryCache {
             recentPositions.removeAll(keepingCapacity: true)
             history = AgentUsageSummary.snapshot(records: [], limits: [:], live: [], plans: [:],
                                                  providers: providers, now: now, calendar: calendar)
-            starts = history!.days.map(\.start)
+            starts = AgentUsageSummary.dayStarts(records: records, providers: providers, now: now, calendar: calendar)
+            history!.days = starts.map { AgentBucket(start: $0) }
             hourStarts = history!.hours.map(\.start)
             let today = calendar.startOfDay(for: now)
             tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
@@ -450,14 +513,14 @@ final class AgentUsageSummaryCache {
     }
 
     private func isRecent(_ record: AgentUsageRecord, now: Date) -> Bool {
-        guard providers.contains(record.provider) else { return false }
+        guard providers.contains(record.provider), AgentUsageSummary.validUsageDate(record.date) else { return false }
         return record.provider == .claude
             ? record.date > now.addingTimeInterval(-AgentUsageSummary.blockHistory)
             : record.date >= now.addingTimeInterval(-AgentUsageSummary.burnWindow)
     }
 
     private func accumulate(_ record: AgentUsageRecord, previous: AgentUsageRecord?) {
-        guard providers.contains(record.provider) else { return }
+        guard providers.contains(record.provider), AgentUsageSummary.validUsageDate(record.date) else { return }
         accumulatedRecords += 1
         history!.seen.insert(record.provider)
         history!.lastActivity[record.provider] = max(history!.lastActivity[record.provider] ?? .distantPast, record.date)
@@ -480,7 +543,7 @@ final class AgentUsageSummaryCache {
         let name = names[record.model] ?? AgentPricing.displayName(record.model)
         names[record.model] = name
         let modelID = record.provider.rawValue + ":" + name
-        for period in AgentPeriod.allCases where day > starts.count - 1 - period.days {
+        for period in AgentPeriod.allCases where period.contains(day: day, lastDay: starts.count - 1) {
             history!.periods[period]!.total += delta
             history!.periods[period]!.byProvider[record.provider, default: AgentTotals()] += delta
             models[period, default: [:]][modelID, default: AgentShare(

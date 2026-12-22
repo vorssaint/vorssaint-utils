@@ -315,7 +315,10 @@ enum NotchAgentSupport {
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
-        let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
+        let activityOnly = providers == [.cursor]
+            && (snapshot.usage(.allTime).byProvider[.cursor]?.tokens.total ?? 0) == 0
+            && !snapshot.usage(.allTime).total.includesUnmeteredCursorActivity
+            && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 || $0.observedCursorActivity }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {

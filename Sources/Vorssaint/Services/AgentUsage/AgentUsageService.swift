@@ -32,8 +32,8 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
 
-    /// The history the island can show: thirteen weeks for the activity map.
-    static let horizon = AgentUsageSnapshot.historyDuration
+    /// Read all available logs; only the activity map has a fixed display span.
+    static let historyStart = Date.distantPast
     private static let tick: TimeInterval = 30
     /// File events report a written file only once it closes, and some
     /// agents keep their log open for the whole session: logs written in the
@@ -295,7 +295,7 @@ final class AgentUsageService: ObservableObject {
             // Prices first, so the first read is already priced.
             loadPrices()
             // Keep the loading state until all initial history has been read.
-            let horizon = Date().addingTimeInterval(-Self.horizon)
+            let horizon = Self.historyStart
             let roots = AgentLogRoot.all(home: home, claudeProfile: claudeProfile, providers: providers)
             let cursorRoot = roots.first { $0.provider == .cursor }?.url
             let files = AgentLogReader.discover(roots, since: horizon)
@@ -356,11 +356,6 @@ final class AgentUsageService: ObservableObject {
         // Restored copies have no individual readings until replay. A stop
         // between them must keep the archive that still contains their total.
         guard readerSession >= 0, !cursors.values.contains(where: \.needsUsageReplay) else { return }
-        // Quiet transcripts can age out without another read.
-        let horizon = now.addingTimeInterval(-AgentUsageSnapshot.historyDuration)
-        for cursor in cursors.values where cursor.provider == .cursor {
-            cursor.dropCursorCoverage(before: horizon)
-        }
         let mark = progressMark
         lastSave = now
         guard mark != savedMark else { return }
@@ -549,7 +544,7 @@ final class AgentUsageService: ObservableObject {
             let cursor = cursors[path] ?? AgentLogCursor(path: path, provider: .cursor, cursorRoot: root)
             cursors[path] = cursor
             let now = Date()
-            return AgentLogReader.readCursor(cursor, into: store, now: now, since: now.addingTimeInterval(-Self.horizon),
+            return AgentLogReader.readCursor(cursor, into: store, now: now, since: Self.historyStart,
                                              shouldContinue: { !cancellation.isCancelled }, report: report) || selection.changed
         }
         let path = changedPath
@@ -579,7 +574,7 @@ final class AgentUsageService: ObservableObject {
         if provider.reader.readsFullHistoryFirst && cursor.offset == 0 {
             AgentLogReader.readCopilotHistory(cursor, shouldContinue: { !cancellation.isCancelled }, line: consume)
         } else {
-            AgentLogReader.readAppended(cursor, since: now.addingTimeInterval(-Self.horizon),
+            AgentLogReader.readAppended(cursor, since: Self.historyStart,
                                         shouldContinue: { !cancellation.isCancelled }, line: consume)
         }
         return changed
@@ -607,7 +602,7 @@ final class AgentUsageService: ObservableObject {
         defer { syncPolling() }
         var changed = false
         if rescan {
-            let files = AgentLogReader.discover(watchedRoots, since: Date().addingTimeInterval(-Self.horizon))
+            let files = AgentLogReader.discover(watchedRoots, since: Self.historyStart)
             let cursorFiles = Set(files.lazy.filter { $0.provider == .cursor }.map(\.path))
             for (path, cursor) in cursors where cursor.provider == .cursor && !cursorFiles.contains(path) {
                 cursors[path] = nil
@@ -651,18 +646,20 @@ final class AgentUsageService: ObservableObject {
             defer { syncPolling(now: now) }
             let before = inputs
             store.closeIdleTurns(now: now, after: NotchAgentSupport.idleTurn)
-            store.dropRecords(before: now.addingTimeInterval(-Self.horizon))
-            // A log kept open through a long pause reports nothing when work
-            // resumes; every log is looked at less often than recent ones.
-            var changed = pollOpenLogs(within: AgentLogReader.sweepWindow)
+            // Keep the existing sweep cadence for recent history and working
+            // turns. Older, idle logs are still watched for file events, with
+            // a full fallback sweep alongside the five-minute root check.
+            let checkRoots = now.timeIntervalSince(lastRootCheck) > 300
+            let window = checkRoots ? AgentLogReader.sweepWindow : AgentUsageSnapshot.historyDuration
+            var changed = pollOpenLogs(within: window)
             // A folder that appears later, like a first Codex session, is
             // picked up without a restart.
-            if now.timeIntervalSince(lastRootCheck) > 300 {
+            if checkRoots {
                 let roots = AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile, providers: enabled)
                 if roots.filter(\.exists) != watchedRoots {
                     changed = true
                     let cursorRoot = roots.first { $0.provider == .cursor }?.url
-                    for file in AgentLogReader.discover(roots, since: now.addingTimeInterval(-Self.horizon)) {
+                    for file in AgentLogReader.discover(roots, since: Self.historyStart) {
                         if read(file.path, provider: file.provider, cursorRoot: cursorRoot) { changed = true }
                     }
                     watch(roots)

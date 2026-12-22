@@ -694,13 +694,10 @@ private struct NotchAgentTrendCard: View {
     @State private var hovered: Date?
     @Environment(\.locale) private var locale
 
-    private var buckets: [AgentBucket] {
-        period == .today ? snapshot.hours : Array(snapshot.days.suffix(period.days))
-    }
-
     var body: some View {
+        let buckets = snapshot.trendBuckets(period)
         let byCost = snapshot.usage(period).fullyPriced
-        let caption = self.caption(byCost: byCost)
+        let caption = self.caption(byCost: byCost, buckets: buckets)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.trendCard, symbol: NotchAgentCard.trend.symbol) {
@@ -712,20 +709,29 @@ private struct NotchAgentTrendCard: View {
                         .accessibilityLabel(text.costDescription(caption.reading, partial: caption.partial))
                 }
                 NotchAgentBars(buckets: buckets, providers: providers, byCost: byCost, hovered: $hovered)
-                axis
+                axis(buckets: buckets)
             }
         }
     }
 
-    private func caption(byCost: Bool) -> (reading: String, partial: Bool) {
-        let buckets = self.buckets
-        if let hovered, let bucket = buckets.first(where: { $0.start == hovered }) {
+    private func caption(byCost: Bool, buckets: [AgentBucket]) -> (reading: String, partial: Bool) {
+        if let hovered, let index = buckets.firstIndex(where: { $0.start == hovered }) {
+            let bucket = buckets[index]
             // A pointed-at bar reads its tokens beside its cost.
             let total = bucket.total
             let partial = byCost && snapshot.hasPartialCost(total, byProvider: bucket.byProvider)
             let tokens = text.tokens(AgentFormat.tokens(total.tokens.total))
             let value = byCost ? AgentFormat.cost(total.cost, partial: partial) + " · " + tokens : tokens
-            return (label(bucket.start, long: true) + " · " + value, partial)
+            var span = label(bucket.start, long: true)
+            if period == .allTime {
+                let end = index + 1 < buckets.count
+                    ? Calendar.current.date(byAdding: .day, value: -1, to: buckets[index + 1].start) ?? bucket.start
+                    : snapshot.now
+                if !Calendar.current.isDate(bucket.start, inSameDayAs: end) {
+                    span += " – " + label(end, long: true)
+                }
+            }
+            return (span + " · " + value, partial)
         }
         let total = snapshot.usage(period).total
         let partial = byCost && snapshot.hasPartialCost(period)
@@ -736,14 +742,15 @@ private struct NotchAgentTrendCard: View {
 
     private func label(_ date: Date, long: Bool) -> String {
         if period == .today { return date.formatted(.dateTime.hour().locale(locale)) }
+        if period == .allTime { return date.formatted(.dateTime.day().month(.abbreviated).year().locale(locale)) }
         if period == .week, !long { return date.formatted(.dateTime.weekday(.narrow).locale(locale)) }
         return date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
     }
 
     /// Every bar a letter over a week; the ends and the middle otherwise.
-    private var axis: some View {
-        let marks: [Int] = period == .week ? Array(buckets.indices)
-            : buckets.isEmpty ? [] : [0, buckets.count / 2, buckets.count - 1]
+    private func axis(buckets: [AgentBucket]) -> some View {
+        let marks = period == .week || buckets.count < 3 ? Array(buckets.indices)
+            : [0, buckets.count / 2, buckets.count - 1]
         return HStack(spacing: 0) {
             if period == .week {
                 ForEach(marks, id: \.self) { index in
@@ -826,6 +833,8 @@ private struct NotchAgentActivityCard: View {
     @State private var hovered: Date?
     @Environment(\.locale) private var locale
 
+    private var days: [AgentBucket] { Array(snapshot.days.suffix(AgentUsageSnapshot.dayCount)) }
+
     private func hasActivity(_ day: AgentBucket) -> Bool {
         day.observedCursorActivity || day.byProvider.values.contains { $0.requests > 0 }
     }
@@ -833,9 +842,9 @@ private struct NotchAgentActivityCard: View {
     /// Days in a row with any use, counting today only once it has some.
     private var streak: Int {
         var count = 0
-        for day in snapshot.days.reversed() {
+        for day in days.reversed() {
             if hasActivity(day) { count += 1 }
-            else if count > 0 || day.id != snapshot.days.last?.id { break }
+            else if count > 0 || day.id != days.last?.id { break }
         }
         return count
     }
@@ -857,9 +866,9 @@ private struct NotchAgentActivityCard: View {
                     }
                 }
                 GeometryReader { proxy in
-                    let map = NotchAgentHeatmap.width(height: proxy.size.height, days: snapshot.days)
+                    let map = NotchAgentHeatmap.width(height: proxy.size.height, days: days)
                     HStack(alignment: .top, spacing: 14) {
-                        NotchAgentHeatmap(days: snapshot.days, byCost: byCost, hovered: $hovered)
+                        NotchAgentHeatmap(days: days, byCost: byCost, hovered: $hovered)
                             .frame(width: map, height: proxy.size.height)
                         figures(total: total, byCost: byCost)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -872,10 +881,10 @@ private struct NotchAgentActivityCard: View {
     /// The total for the whole map, its active days and its busiest day; a
     /// hovered day takes the place of the busiest one.
     private func figures(total: AgentTotals, byCost: Bool) -> some View {
-        let activeDays = snapshot.days.lazy.filter(hasActivity).count
-        let busiest = snapshot.days.lazy.filter { $0.total.requests > 0 }
+        let activeDays = days.lazy.filter(hasActivity).count
+        let busiest = days.lazy.filter { $0.total.requests > 0 }
             .max { $0.total.weight(byCost: byCost) < $1.total.weight(byCost: byCost) }
-        let pointed = hovered.flatMap { date in snapshot.days.first { $0.start == date } }
+        let pointed = hovered.flatMap { date in days.first { $0.start == date } }
         let partial = byCost && total.hasPartialCost
         let amount = value(total, byCost: byCost, partial: partial)
         return VStack(alignment: .leading, spacing: 2) {
@@ -885,7 +894,7 @@ private struct NotchAgentActivityCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityLabel(text.costDescription(amount, partial: partial))
-            Text(AgentFormat.span(days: snapshot.days.count, locale: locale))
+            Text(AgentFormat.span(days: days.count, locale: locale))
                 .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
             figure(text.activeDays, "\(activeDays)")

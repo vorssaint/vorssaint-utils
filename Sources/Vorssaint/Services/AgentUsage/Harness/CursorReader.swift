@@ -64,11 +64,11 @@ struct CursorReader: AgentHarnessReader {
 
         let minute: Int?
         if let date {
-            guard date >= window.from, date <= window.through,
+            guard AgentUsageSummary.validUsageDate(date), date >= window.from, date <= window.through,
                   let index = Int(exactly: (date.timeIntervalSince1970 / 60).rounded(.down)), index >= 0, index < Int.max else { return nil }
             minute = index
         } else {
-            guard now >= window.from else { return nil }
+            guard AgentUsageSummary.validUsageDate(now), now >= window.from else { return nil }
             minute = nil
         }
         if let id {

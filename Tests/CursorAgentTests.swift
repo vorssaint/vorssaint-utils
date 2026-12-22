@@ -186,7 +186,7 @@ enum CursorAgentTests {
         var full = AgentUsageSummary.snapshot(records: store.records, limits: [:], live: [], plans: [:],
                                               providers: providers, now: now, calendar: calendar)
         full.cursorProjectsFound = true
-        full.includeCursorActivity(activity)
+        full.includeCursorActivity(activity, calendar: calendar)
         suite.expect(mixed == full, "publishing cached usage and rebuilding give identical coverage for both sources")
         let unknown = snapshot([CursorTranscriptActivity(project: "current", undatedThrough: now)])
         suite.expect(unknown.hasPartialCost(.today) && unknown.historyTotal.hasPartialCost
@@ -195,8 +195,9 @@ enum CursorAgentTests {
                      "a replay without a reliable date qualifies the period and map without guessing its day, hour or project row")
         let expiredMinute = Int(mixed.days[0].start.timeIntervalSince1970 / 60) - 1
         let outside = snapshot([CursorTranscriptActivity(project: "previous", minutes: IndexSet(integer: expiredMinute))])
-        suite.expect(!outside.hasPartialCost(.month) && !outside.historyTotal.hasPartialCost,
-                     "activity outside the retained history leaves all displayed costs complete")
+        suite.expect(!outside.hasPartialCost(.month) && !outside.historyTotal.hasPartialCost
+                     && outside.hasPartialCost(.allTime) && outside.trendBuckets(.allTime).first?.observedCursorActivity == true,
+                     "older activity qualifies lifetime cost and trend while the activity map and month stay complete")
     }
 
     private static func reconciledCoverage(_ suite: TestSuite) {
