@@ -351,7 +351,16 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             return
         }
         if canAnimate {
-            canvas.transitionContent(revealing ? .reveal : transitionContent)
+            // The departing fade follows the shape's own settle time rather
+            // than a fixed duration, so content never outlives its island.
+            var settle: CFTimeInterval? = nil
+            if !revealing, transitionContent == .dismiss {
+                let from = canvas.visibleSize ?? CGSize(width: targetSize.width, height: targetSize.height)
+                if from.width != size.width || from.height != size.height {
+                    settle = min(0.7, max(0.2, NotchMotion.settlingTime(from: from, to: size, steady: steady)))
+                }
+            }
+            canvas.transitionContent(revealing ? .reveal : transitionContent, settlingDuration: settle)
         } else if canTransition, !revealing, transitionContent == .slideNext || transitionContent == .slidePrevious {
             canvas.transitionContent(.replace)
         } else if animated && changesFrame && (revealing || transitionContent == .reveal) {
@@ -1700,7 +1709,8 @@ private final class NotchCanvas: NSView {
 
     deinit { backdropDisplayLink?.invalidate() }
 
-    func transitionContent(_ kind: NotchContentTransition, shapeSnaps: Bool = false) {
+    func transitionContent(_ kind: NotchContentTransition, shapeSnaps: Bool = false,
+                           settlingDuration: CFTimeInterval? = nil) {
         guard kind != .none else { return }
         let currentOpacity = contentVisibility.presentation()?.opacity ?? contentVisibility.opacity
         let presentedArrival = self.presentedArrival
@@ -1735,9 +1745,12 @@ private final class NotchCanvas: NSView {
             // needs its first frames drawn.
             let keyTimes: [NSNumber] = kind == .dismiss ? [0, 0.65, 1] : shapeSnaps ? [0, 0.25, 1] : [0, 0.35, 1]
             let duration: CFTimeInterval = kind == .dismiss ? 0.40 : shapeSnaps ? 0.2 : 0.45
+            // A dismissal's content motion runs the shape's own settle time,
+            // so content never outlives its island.
+            let fade = settlingDuration ?? duration
             animation.values = [start, start, 1]
             animation.keyTimes = keyTimes
-            animation.duration = duration
+            animation.duration = fade
             animation.calculationMode = .linear
             animation.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
             if kind == .depart {
@@ -1752,10 +1765,27 @@ private final class NotchCanvas: NSView {
                 animation.setValue(true, forKey: Self.departureKey)
             }
             contentVisibility.opacity = 1
-            contentVisibility.add(animation, forKey: "notch.opacity")
+            // A dismissal crossfades instead: masking the arriving content
+            // would hide the departing pixels the fade is keeping on screen.
+            if kind != .dismiss {
+                contentVisibility.add(animation, forKey: "notch.opacity")
+            }
+            if kind == .dismiss {
+                // The closing page fades and blurs out with the shape instead
+                // of vanishing in the frame that swaps the hosting view's
+                // content. Its fade runs the shape's own settle time, so the
+                // two end together however far the island travelled.
+                let transition = CATransition()
+                transition.type = .fade
+                transition.duration = fade
+                transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                host.layer?.add(transition, forKey: kCATransition)
+                beginDeparture(duration: fade, resuming: presentedArrival?.blur ?? 0)
+            }
             // A fade is not motion; a shape that snaps into place brings no
-            // blur or growth, and departing content only leaves.
-            if !shapeSnaps, kind != .depart {
+            // blur or growth, departing content only leaves, and a dismissal
+            // blurs through beginDeparture instead.
+            if !shapeSnaps, kind != .depart, kind != .dismiss {
                 beginArrival(opening: kind == .reveal, keyTimes: keyTimes, duration: duration,
                              resuming: start > 0 ? presentedArrival ?? (blur: 0, scale: 1) : nil)
             }
@@ -1867,6 +1897,32 @@ private final class NotchCanvas: NSView {
             arrival = Arrival(begin: begin, duration: duration, scale: scale)
             installArrivalScale()
         }
+        // A filter left in place, even at no radius, keeps an extra render pass.
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.arrivalGeneration == generation else { return }
+            self.endArrival()
+        }
+    }
+
+    /// Departing content blurs as it fades with the closing shape, and the
+    /// content that takes its place sharpens as it arrives: the arrival's
+    /// blur in reverse, over the same closing duration.
+    private func beginDeparture(duration: CFTimeInterval, resuming radius: CGFloat) {
+        guard let layer = host.layer, let filter = Self.makeArrivalBlur() else { return }
+        arrivalGeneration += 1
+        let generation = arrivalGeneration
+        let begin = layer.convertTime(CACurrentMediaTime(), from: nil)
+        layer.filters = [filter]
+        let blur = CAKeyframeAnimation(keyPath: "filters.\(Self.arrivalBlurName).inputRadius")
+        // The peak comes early, while the departing content is still mostly
+        // opaque, so its blur-out reads; it is back to zero by the end, so
+        // the arriving content fades in sharp.
+        blur.values = [radius, 12, 0]
+        blur.keyTimes = [0, 0.35, 1]
+        blur.timingFunctions = [CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeOut)]
+        blur.beginTime = begin
+        blur.duration = duration
+        layer.add(blur, forKey: Self.arrivalBlurKey)
         // A filter left in place, even at no radius, keeps an extra render pass.
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             guard let self, self.arrivalGeneration == generation else { return }

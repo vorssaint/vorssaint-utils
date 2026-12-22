@@ -3166,12 +3166,13 @@ struct NotchMotionTimeline: Equatable {
     }
 }
 
-/// How open the glass lip is at each height of a resize. The page leaves the
-/// island as soon as it starts closing, so glass closing into a black strip
-/// shuts at once: open, the empty glass showed the windows beneath it through
-/// the whole collapse. Glass leaving a black strip stays shut until the last
+/// How open the glass lip is at each height of a resize. The departing page
+/// now lingers as the island closes, so glass closing into a black strip
+/// stays open until the last stretch and shuts as the strip arrives — the
+/// opening's mirror. Glass leaving a black strip stays shut until the last
 /// stretch, where the page fades in over it. An opening that interrupts a
-/// close starts from the openness already on screen.
+/// close starts from the openness already on screen, and so does a close
+/// that interrupts an opening.
 struct NotchGlassFade: Equatable {
     /// Where the lip is shut, and the height over which it opens from there.
     var solidHeight: CGFloat = 0
@@ -3199,7 +3200,20 @@ struct NotchGlassFade: Equatable {
             let range = travel / (1 - current)
             return NotchGlassFade(solidHeight: start - current * range, range: max(1, range))
         }
-        return NotchGlassFade(solidHeight: max(start, end), range: 1)
+        // Glass already shut stays shut; there is nothing to fade out.
+        guard current > 0, travel > 0 else {
+            return NotchGlassFade(solidHeight: max(start, end), range: 1)
+        }
+        if current >= 1 {
+            // Fully open glass stays open until the last stretch, then shuts
+            // as the strip arrives, mirroring how it opened.
+            let range = min(stretch, travel)
+            return NotchGlassFade(solidHeight: end, range: max(1, range))
+        }
+        // A partly open glass finishes shutting in proportion to the travel
+        // it has left, so an interrupted close never snaps its openness.
+        let range = travel / current
+        return NotchGlassFade(solidHeight: end, range: max(1, range))
     }
 }
 
