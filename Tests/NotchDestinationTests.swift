@@ -92,6 +92,7 @@ enum NotchDestinationContract {
 
     class State {
         var acceptsUserInteraction = true
+        func visitPointerDisplayIfNeeded() {}
         func collapse() { expanded = false }
         var hiddenInFullscreen = false
         var running = true

@@ -368,6 +368,23 @@ final class NotchService: ObservableObject {
     private var followsPointer = false
     /// Every other display shows a copy of the closed island.
     private var showsOnAllDisplays = false
+    /// The island rests on its own display and opens on the pointer's.
+    private var visitsPointerDisplay = false
+    /// The display the island is open on, away from the one it rests on.
+    /// That one shows a copy of the closed island meanwhile, and the island
+    /// goes back there once it has closed.
+    private var visitingDisplayID: CGDirectDisplayID?
+    /// The menus' room the island had on its own display as it left.
+    private var homeSideRoom: CGFloat?
+    /// Bumped on each measurement of those menus, so only the latest applies.
+    private var homeMenuSpaceGeneration = 0
+    /// Movement watched for a pointer pushed against the top of a display
+    /// the island visits, where no window is there to report it.
+    private var visitEdgeMonitors: [Any] = []
+    private var visitEdgeWork: DispatchWorkItem?
+    /// Set while the pointer is in a visited display's resting place, so it
+    /// opens the island only by arriving there, not by staying after a close.
+    private var pointerAtVisitEdge = false
     /// A capsule names a song only for a moment as it starts.
     @Published private(set) var capsuleMusicTitleShown = false
     /// The part of the closed music strip under the pointer, as the strip reports it.
@@ -533,8 +550,13 @@ final class NotchService: ObservableObject {
     /// Full-screen hover is opt-in independently of the opening mode used
     /// on the desktop. Hiding full-screen content alone never enables it.
     private var hoverOpeningEnabled: Bool {
-        hiddenInFullscreen ? UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverInFullscreen)
-            : UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
+        hoverOpens(inFullscreen: hiddenInFullscreen)
+    }
+
+    private func hoverOpens(inFullscreen: Bool) -> Bool {
+        NotchSupport.hoverOpens(inFullscreen: inFullscreen,
+                                openOnHover: UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover),
+                                hoverInFullscreen: UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverInFullscreen))
     }
 
     private var closesAfterClick: Bool {
@@ -1297,10 +1319,14 @@ final class NotchService: ObservableObject {
         AgentUsageService.shared.syncWithPreferences()
         followsPointer = displayPreference == .pointer || displayPreference == .all
         showsOnAllDisplays = displayPreference == .all
+        visitsPointerDisplay = displayPreference == .openAtPointer
+        // Another choice brings a visiting island back to the display it chooses.
+        if !visitsPointerDisplay { visitingDisplayID = nil }
         updateFullscreenDisplays()
         updateScreen()
         syncAppFullscreenMonitoring()
         syncPointerFollowing()
+        syncVisitEdgeMonitoring()
         syncGestures()
         NotchTimerService.shared.syncWithPreferences()
         NotchAccessoryService.shared.syncWithPreferences()
@@ -1486,6 +1512,8 @@ final class NotchService: ObservableObject {
         removeHoverExitMonitors()
         removeStatusItemPointerMonitors()
         removePointerMonitors()
+        removeVisitEdgeMonitors()
+        visitingDisplayID = nil
         releaseMonitor()
         musicTitleWork?.cancel(); musicTitleWork = nil
         capsuleMusicTitleShown = false
@@ -1574,6 +1602,9 @@ final class NotchService: ObservableObject {
         if !running || self.panel == nil { syncWithPreferences() }
         else { refreshModules() }
         guard let panel else { return }
+        // Every way of opening comes through here, so each one opens on the
+        // pointer's display when the island visits it.
+        if !expanded { visitPointerDisplayIfNeeded() }
         let reopening = reopeningDestination
         let useReopeningSurface = module == nil && !expanded && !appPanel && !sections && metric == nil
         let destination = module.flatMap { modules.contains($0) ? $0 : nil } ?? reopening.module
@@ -2889,6 +2920,7 @@ final class NotchService: ObservableObject {
         // on other displays follow what it shows closed.
         defer {
             schedulePointerFollow()
+            scheduleReturnHome()
             syncMirrors()
             flushMascotReaction()
             // Hidden until hover, the closed island shows no companion either,
@@ -2907,7 +2939,10 @@ final class NotchService: ObservableObject {
             return
         }
         let open = expanded || peeking || notice != nil || dragPlaceholder || captureControls != nil
-        guard open || (!hiddenAtRestInFullscreen && (geometry.isNotched || geometry.compactSideRoom != nil)) else {
+        // A visited display keeps no closed island: it shrinks away there,
+        // while the display it rests on shows its copy.
+        guard open || (visitingDisplayID == nil && !hiddenAtRestInFullscreen
+                       && (geometry.isNotched || geometry.compactSideRoom != nil)) else {
             finishMusicDeparture()
             presentedMusic = nil
             if heldMusic != nil { heldMusic = nil }
@@ -2968,7 +3003,9 @@ final class NotchService: ObservableObject {
                             transitionContent: contentTransition,
                             quickAccess: expanded && captureControls == nil && !showingCommandBar && !access.buttons.isEmpty
                                 ? access : nil,
-                            revealFromHidden: !hiddenInFullscreen && captureControls == nil
+                            // Visiting, it grows out of the top of that display.
+                            revealFromHidden: visitingDisplayID != nil
+                                || !hiddenInFullscreen && captureControls == nil
                                 && (revealingFromAppFullscreen
                                     || UserDefaults.standard.bool(forKey: DefaultsKey.notchHideUntilHover)
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
@@ -3091,6 +3128,119 @@ final class NotchService: ObservableObject {
         pointerMonitors.forEach(NSEvent.removeMonitor)
         pointerMonitors.removeAll()
         pointerFollowWork?.cancel(); pointerFollowWork = nil
+    }
+
+    /// No window waits at the top of a display the island only visits, so
+    /// movement is watched while there is such a display, and each event
+    /// first checks only whether it is near a display's top edge.
+    private func syncVisitEdgeMonitoring() {
+        guard running, !suspended, visitsPointerDisplay, windowHost != nil, NSScreen.screens.count > 1 else {
+            removeVisitEdgeMonitors()
+            return
+        }
+        guard visitEdgeMonitors.isEmpty else { return }
+        if let token = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
+            self?.visitEdgeMoved()
+        }) { visitEdgeMonitors.append(token) }
+        if let token = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] event in
+            self?.visitEdgeMoved()
+            return event
+        }) { visitEdgeMonitors.append(token) }
+    }
+
+    private func removeVisitEdgeMonitors() {
+        visitEdgeMonitors.forEach(NSEvent.removeMonitor)
+        visitEdgeMonitors.removeAll()
+        visitEdgeWork?.cancel(); visitEdgeWork = nil
+        pointerAtVisitEdge = false
+    }
+
+    /// The display whose island's resting place `point` is in, when that is
+    /// a display the island visits rather than the one it rests on.
+    private func visitEdgeScreen(at point: CGPoint) -> NSScreen? {
+        let screens = NSScreen.screens
+        // A closed island and its floating gap stay within the menu bar's
+        // tallest height, so moves below that never measure anything.
+        guard let pointer = screens.firstIndex(where: { NSMouseInRect(point, $0.frame, false) }),
+              screens[pointer].frame.maxY - point.y <= 64 else { return nil }
+        let layout = Self.displayLayout(screens)
+        guard NotchSupport.visitIndex(preference: .openAtPointer, builtIn: layout.builtIn, notched: layout.notched,
+                                      main: layout.main, pointer: pointer, hasLid: Self.hasLid) == pointer,
+              NSMouseInRect(point, baseGeometry(for: screens[pointer]).restingPlace, false) else { return nil }
+        return screens[pointer]
+    }
+
+    /// What a hover opening asks of the island, asked again at its deadline.
+    /// A visited display is a desktop's, so its hover choice decides, and in
+    /// full screen there, where the island would hide, the full-screen one.
+    private func opensFromVisitEdge(on id: CGDirectDisplayID) -> Bool {
+        running && !suspended && visitsPointerDisplay && hoverOpens(inFullscreen: fullscreenDisplays.contains(id))
+            && !expanded && !peeking && !pinned && !trackingMenu
+            && !heldDrag && !keepsWorkingSurface && captureControls == nil && notice == nil && !dragPlaceholder
+    }
+
+    /// The pointer reaching the place where the island would rest on a
+    /// display it visits opens it there after the usual hover delay. Staying
+    /// there, as after closing it, opens nothing until the pointer comes back.
+    private func visitEdgeMoved() {
+        let screen = visitEdgeScreen(at: NSEvent.mouseLocation)
+        let arrived = screen != nil && !pointerAtVisitEdge
+        pointerAtVisitEdge = screen != nil
+        guard let screen else { visitEdgeWork?.cancel(); visitEdgeWork = nil; return }
+        let id = screen.notchDisplayID
+        guard arrived, opensFromVisitEdge(on: id) else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.visitEdgeWork = nil
+            self.openFromVisitEdge(on: id)
+        }
+        visitEdgeWork?.cancel()
+        visitEdgeWork = work
+        let delay = NotchSupport.sanitizedHoverDelay(UserDefaults.standard.double(forKey: DefaultsKey.notchHoverDelay))
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// The island opens on a visited display only where it would rest there:
+    /// never over an open menu or a status item, and on a bar it may not
+    /// cover, only once that display's menus are measured to leave it room.
+    private func openFromVisitEdge(on id: CGDirectDisplayID, measured: Bool = false) {
+        let point = NSEvent.mouseLocation
+        guard opensFromVisitEdge(on: id), let screen = visitEdgeScreen(at: point), screen.notchDisplayID == id,
+              windowHost?.isConcealedForMissionControl == false else { return }
+        let base = baseGeometry(for: screen)
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? base.screen.maxY
+        let window = panel?.windowNumber ?? -1
+        // At the top screen row, test just inside the bar's half-open frame.
+        let barPoint = CGPoint(x: point.x, y: min(point.y, base.screen.maxY - 0.5))
+        let overStatusItem = NotchMenuBarSpace.statusItem(at: barPoint, screen: base.screen, barHeight: base.menuBarHeight,
+                                                          primaryTop: primaryTop, ownWindow: window) != nil
+        let menuBar = NSScreen.screensHaveSeparateSpaces || NSScreen.withMenuBar == screen
+        switch NotchSupport.visitEdge(menuOpen: Self.menuIsOpen(), overStatusItem: overStatusItem, menuBar: menuBar,
+                                      coversMenus: NotchSupport.coversMenus()) {
+        case .stays: return
+        case .opens: open(takeFocus: false)
+        case .measuresMenus:
+            // Measured to leave room, it opens if the pointer is still there.
+            if measured { open(takeFocus: false); return }
+            guard let pid = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier else { return }
+            menuSpaceQueue.async { [weak self] in
+                let room = NotchMenuBarSpace.measure(pid: pid, geometry: base, primaryTop: primaryTop, ownWindow: window)
+                DispatchQueue.main.async {
+                    guard room != nil else { return }
+                    self?.openFromVisitEdge(on: id, measured: true)
+                }
+            }
+        }
+    }
+
+    /// Any app's menu on screen, whether opened from the bar or as a context
+    /// menu. The island never opens over one.
+    private static func menuIsOpen() -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else {
+            return true
+        }
+        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        return windows.contains { $0[kCGWindowLayer as String] as? Int == level }
     }
 
     /// Only a closed island moves. A file dragged toward it brings the drop
@@ -3469,8 +3619,13 @@ final class NotchService: ObservableObject {
     /// when it only follows it, and each other display shows a copy of what
     /// it shows closed. The copies are drawn for their own displays, a
     /// capsule or a notch, and they do not open on hover or receive notices.
+    /// Opening at the pointer, the display the island rests on shows the same
+    /// copy while the island is open on another.
     private func syncMirrors() {
-        guard showsOnAllDisplays, running, !suspended, windowHost != nil else { closeMirrors(); return }
+        guard showsOnAllDisplays || visitsPointerDisplay, running, !suspended, windowHost != nil else {
+            closeMirrors(); return
+        }
+        let home = visitsPointerDisplay ? homeDisplayID : nil
         let screens = NSScreen.screens
         for (id, mirror) in mirrors where !screens.contains(where: { $0.notchDisplayID == id }) {
             mirror.close()
@@ -3485,9 +3640,13 @@ final class NotchService: ObservableObject {
         for screen in screens {
             let id = screen.notchDisplayID
             var base: NotchGeometry?
-            if id != displayID || id == mirrorHeldForArrival, !hidesAtRest, !fullscreenDisplays.contains(id) {
+            if NotchSupport.showsCopy(display: id, island: displayID, heldForArrival: mirrorHeldForArrival,
+                                      allDisplays: showsOnAllDisplays, home: home, visiting: visitingDisplayID),
+               !hidesAtRest, !fullscreenDisplays.contains(id) {
                 var geometry = baseGeometry(for: screen)
-                geometry.compactSideRoom = mirrorSideRoom(on: screen, geometry: geometry)
+                // The island's own display keeps the room it measured there,
+                // so its copy matches what the island showed before it left.
+                geometry.compactSideRoom = id == home ? homeSideRoom : mirrorSideRoom(on: screen, geometry: geometry)
                 if activity == nil {
                     let resting = mirrorSurface(on: geometry, activity: nil).size
                     if hostedStatusItemOverlaps(geometry.frame(for: resting), geometry: geometry, displayID: id) {
@@ -3607,7 +3766,7 @@ final class NotchService: ObservableObject {
     /// Only the copies ask which displays are in full screen, and only when
     /// the island hides there; the island asks for its own display.
     private func updateFullscreenDisplays() {
-        guard showsOnAllDisplays, UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
+        guard showsOnAllDisplays || visitsPointerDisplay, UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
         else { fullscreenDisplays = []; fullscreenSpaceDisplays = []; return }
         let covered = NotchAppFullscreen.coveredDisplays()
         guard let topology = SpaceWindowBridge.topology() else {
@@ -3624,8 +3783,14 @@ final class NotchService: ObservableObject {
     /// A click on a copy brings the island to its display, open, closing it
     /// on the display it was open on.
     private func bringIsland(to id: CGDirectDisplayID) {
-        guard running, !suspended, showsOnAllDisplays, id != displayID else { return }
+        guard running, !suspended, showsOnAllDisplays || visitsPointerDisplay, id != displayID else { return }
         if expanded || peeking { collapse() }
+        // The copy of a visiting island is on the display it rests on: opening
+        // there brings it straight back, without waiting for it to close.
+        guard !visitsPointerDisplay else {
+            if compactActivity == .calendar { openCountdownEvent() } else { open() }
+            return
+        }
         windowHost?.whenSettled { [weak self] in
             guard let self, self.running, !self.suspended, self.canFollowPointer,
                   let screen = NSScreen.screens.first(where: { $0.notchDisplayID == id }) else { return }
@@ -3850,6 +4015,37 @@ final class NotchService: ObservableObject {
                 self.applyMenuSpace(room)
             }
         }
+    }
+
+    /// While the island visits another display, the one it rests on still
+    /// changes menus with the active app. Its copy is measured again as the
+    /// island would be there, and gives way to menus that leave no room.
+    private func remeasureHomeMenuSpace() {
+        guard visitingDisplayID != nil, let homeID = homeDisplayID,
+              let screen = NSScreen.screens.first(where: { $0.notchDisplayID == homeID }),
+              // A display without a bar has no menus to change.
+              NSScreen.screensHaveSeparateSpaces || NSScreen.withMenuBar == screen else { return }
+        homeMenuSpaceGeneration += 1
+        let generation = homeMenuSpaceGeneration
+        guard let pid = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
+            ?? (NSApp.isActive ? getpid() : nil) else { applyHomeMenuSpace(nil, generation: generation); return }
+        let base = baseGeometry(for: screen)
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? base.screen.maxY
+        let window = panel?.windowNumber ?? -1
+        // The copy at home sits where the island would rest; counted as a
+        // status item it would take its own wings away on every app switch.
+        let copy = Set([mirrors[homeID]?.host.panel.windowNumber].compactMap { $0 }.filter { $0 > 0 })
+        menuSpaceQueue.async { [weak self] in
+            let room = NotchMenuBarSpace.measure(pid: pid, geometry: base, primaryTop: primaryTop, ownWindow: window,
+                                                 otherOwnWindows: copy)
+            DispatchQueue.main.async { self?.applyHomeMenuSpace(room, generation: generation) }
+        }
+    }
+
+    private func applyHomeMenuSpace(_ room: CGFloat?, generation: Int) {
+        guard generation == homeMenuSpaceGeneration, visitingDisplayID != nil, homeSideRoom != room else { return }
+        homeSideRoom = room
+        syncMirrors()
     }
 
     private func applyMenuSpace(_ room: CGFloat?) {
@@ -4227,9 +4423,90 @@ final class NotchService: ObservableObject {
             pointer = screens.firstIndex { $0.notchDisplayID == displayID }
                 ?? screens.firstIndex { NSMouseInRect(mouse, $0.frame, false) }
         }
+        // A visited display that went away leaves the island where it rests.
+        if let visitingDisplayID, !screens.contains(where: { $0.notchDisplayID == visitingDisplayID }) {
+            self.visitingDisplayID = nil
+        }
+        let visiting = screens.firstIndex { $0.notchDisplayID == visitingDisplayID }
         let layout = Self.displayLayout(screens)
         return NotchSupport.screenIndex(preference: preference, builtIn: layout.builtIn, notched: layout.notched,
-                                        main: layout.main, pointer: pointer, hasLid: Self.hasLid)
+                                        main: layout.main, pointer: pointer, visiting: visiting, hasLid: Self.hasLid)
+    }
+
+    /// The display the island rests on when it opens at the pointer.
+    private var homeDisplayID: CGDirectDisplayID? {
+        let screens = NSScreen.screens
+        let layout = Self.displayLayout(screens)
+        return NotchSupport.screenIndex(preference: .openAtPointer, builtIn: layout.builtIn, notched: layout.notched,
+                                        main: layout.main, hasLid: Self.hasLid).map { screens[$0].notchDisplayID }
+    }
+
+    /// Opening while the pointer is on another display than the one the
+    /// island rests on takes the island there, out of sight, so it grows
+    /// open from that display's top edge. The copy appears on the display it
+    /// rests on before the island leaves, so that one never blinks empty.
+    /// Opening on the display it rests on while still away brings it back.
+    private func visitPointerDisplayIfNeeded() {
+        guard visitsPointerDisplay, running, !suspended,
+              NotchSupport.visitsOnOpening(expanded: expanded, peeking: peeking, notice: notice != nil,
+                                           holds: captureControls != nil || heldDrag || choosingFileDropDestination
+                                               || keepsWorkingSurface || heldMusic != nil),
+              let host = windowHost,
+              // Mission Control spans the displays; the island opens where it is.
+              !host.isConcealedForMissionControl else { return }
+        let screens = NSScreen.screens
+        let layout = Self.displayLayout(screens)
+        let mouse = NSEvent.mouseLocation
+        let pointer = screens.firstIndex { NSMouseInRect(mouse, $0.frame, false) }
+        let target = NotchSupport.visitIndex(preference: .openAtPointer, builtIn: layout.builtIn,
+                                             notched: layout.notched, main: layout.main, pointer: pointer,
+                                             hasLid: Self.hasLid)
+        let targetID = target.map { screens[$0].notchDisplayID }
+        guard targetID != visitingDisplayID else { return }
+        let leavesHome = visitingDisplayID == nil
+        if leavesHome {
+            homeSideRoom = geometry.compactSideRoom
+            // A measurement from an earlier visit must not replace this one.
+            homeMenuSpaceGeneration += 1
+        }
+        // The opening replaces a peek; the copy left behind shows the island closed.
+        if peeking { peeking = false }
+        visitingDisplayID = targetID
+        guard let index = screenIndex(in: screens) else { return }
+        // A return still on its way is overtaken, so the island grows out of
+        // the display it visits instead of arriving there already open.
+        if mirrorHeldForArrival != nil {
+            cancelRelocation()
+            host.cancelRelocation()
+        }
+        // Leaving, the copy goes up first; coming back, the island is drawn
+        // closed there by the move, and the copy steps aside after it.
+        // The copy is laid out before the island uncovers it, as a move does.
+        if leavesHome {
+            syncMirrors()
+            if let home = homeDisplayID { holdMusicWave(on: home) }
+        }
+        host.hide(animated: false)
+        move(to: screens[index])
+    }
+
+    /// Once the island has closed on the display it visited, it goes back,
+    /// out of sight, to the display it rests on and takes its copy's place.
+    private func scheduleReturnHome() {
+        guard visitingDisplayID != nil, canFollowPointer else { return }
+        windowHost?.whenSettled { [weak self] in self?.returnHome() }
+    }
+
+    private func returnHome() {
+        // Opened again, or holding a notice or a drag, the island stays.
+        guard visitingDisplayID != nil, running, !suspended, canFollowPointer, let host = windowHost else { return }
+        visitingDisplayID = nil
+        let screens = NSScreen.screens
+        guard let index = screenIndex(in: screens) else { return }
+        // Arriving as a moved window does, the copy stays until the island
+        // has been drawn for its display and ordered in over it.
+        host.prepareHiddenArrival()
+        move(to: screens[index])
     }
 
     /// Whether `preference` lets the island reach a connected display without
@@ -4512,6 +4789,7 @@ final class NotchService: ObservableObject {
         guard !suspended else { return }
         fullscreenEnvironmentDidChange()
         invalidateMenuSpace()
+        remeasureHomeMenuSpace()
         let identifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         guard identifier != Bundle.main.bundleIdentifier, identifier != AssistiveKeyboard.bundleID else { return }
         panel?.resignKey()

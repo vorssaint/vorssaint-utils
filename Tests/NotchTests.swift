@@ -3432,6 +3432,10 @@ enum NotchTests {
         let overflow = NotchMenuBarLayout.completeFrames([0, 1], limit: 1) { _ in primaryStatus }
         suite.expect(partial == nil && overflow == nil, "an unreadable or over-limit item cannot silently free its space")
         let probeGeometry = NotchGeometry(screen: menuScreen, safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32)
+        suite.expect(NotchMenuBarSpace.isOwn(7, ownWindow: 7, otherOwnWindows: [])
+                     && NotchMenuBarSpace.isOwn(9, ownWindow: 7, otherOwnWindows: [9])
+                     && !NotchMenuBarSpace.isOwn(8, ownWindow: 7, otherOwnWindows: [9]),
+                     "the copy resting at home while the island visits is never measured as a status item")
         suite.expect(NotchMenuBarSpace.measure(pid: getpid(), geometry: probeGeometry, primaryTop: 956,
                                                ownWindow: -1, hasAccessibility: { false }) == nil,
                      "an unavailable AX grant leaves the island without menu clearance")
@@ -3876,7 +3880,91 @@ enum NotchTests {
                      && !NotchSupport.reachesDisplayWithoutNotch(preference: .main, builtIn: [true, false],
                                                                  notched: [true, false], main: 0),
                "the main display choice reaches a monitor only when it has the menu bar")
-        for preference in [NotchDisplay.pointer, .all] {
+        // Opening at the pointer rests as automatic does and visits the pointer's display only while open.
+        for (builtIn, notched, main) in layouts {
+            suite.expect(NotchSupport.screenIndex(preference: .openAtPointer, builtIn: builtIn, notched: notched,
+                                                  main: main, pointer: 1)
+                         == NotchSupport.screenIndex(preference: .automatic, builtIn: builtIn, notched: notched, main: main),
+                         "opening at the pointer rests where automatic does, wherever the pointer is")
+        }
+        suite.expect(NotchSupport.screenIndex(preference: .openAtPointer, builtIn: [true, false, false],
+                                              notched: [true, false, false], main: 2, visiting: 1) == 1
+                     && NotchSupport.screenIndex(preference: .openAtPointer, builtIn: [true, false],
+                                                 notched: [true, false], main: 0, visiting: 4) == 0
+                     && NotchSupport.screenIndex(preference: .automatic, builtIn: [true, false],
+                                                 notched: [true, false], main: 0, visiting: 1) == 0,
+               "only the island opening at the pointer takes the display it visits, and only one that is connected")
+        suite.expect(NotchSupport.visitIndex(preference: .openAtPointer, builtIn: [true, false, false],
+                                             notched: [true, false, false], main: 1, pointer: 2) == 2
+                     && NotchSupport.visitIndex(preference: .openAtPointer, builtIn: [true, false, false],
+                                                notched: [true, false, false], main: 1, pointer: 0) == nil,
+               "an opening visits the pointer's display, unless that is the one the island rests on")
+        suite.expect(NotchSupport.visitIndex(preference: .openAtPointer, builtIn: [true, false],
+                                             notched: [true, false], main: 0, pointer: nil) == nil
+                     && NotchSupport.visitIndex(preference: .openAtPointer, builtIn: [true, false],
+                                                notched: [true, false], main: 0, pointer: 3) == nil
+                     && NotchSupport.visitIndex(preference: .openAtPointer, builtIn: [false],
+                                                notched: [false], main: 0, pointer: 0) == nil,
+               "without a pointer on another connected display, the island opens where it rests")
+        for preference in NotchDisplay.allCases where preference != .openAtPointer {
+            suite.expect(NotchSupport.visitIndex(preference: preference, builtIn: [true, false],
+                                                 notched: [true, false], main: 0, pointer: 1) == nil,
+                         "only opening at the pointer visits another display: \(preference)")
+        }
+        suite.expect(!NotchSupport.showsCopy(display: 1, island: 1, heldForArrival: nil, allDisplays: false, home: 1, visiting: nil)
+                     && !NotchSupport.showsCopy(display: 2, island: 1, heldForArrival: nil, allDisplays: false, home: 1, visiting: nil),
+               "an island resting at home has no copy anywhere")
+        suite.expect(NotchSupport.showsCopy(display: 1, island: 1, heldForArrival: nil, allDisplays: false, home: 1, visiting: 2)
+                     && NotchSupport.showsCopy(display: 1, island: 2, heldForArrival: nil, allDisplays: false, home: 1, visiting: 2)
+                     && !NotchSupport.showsCopy(display: 2, island: 2, heldForArrival: nil, allDisplays: false, home: 1, visiting: 2)
+                     && !NotchSupport.showsCopy(display: 3, island: 2, heldForArrival: nil, allDisplays: false, home: 1, visiting: 2),
+               "while the island visits, only its own display shows the copy, from before it leaves")
+        suite.expect(NotchSupport.showsCopy(display: 1, island: 1, heldForArrival: 1, allDisplays: false, home: 1, visiting: nil)
+                     && !NotchSupport.showsCopy(display: 2, island: 1, heldForArrival: 2, allDisplays: false, home: 1, visiting: nil),
+               "the copy at home stays until the returning island arrives, and a visited display keeps none")
+        suite.expect(NotchSupport.showsCopy(display: 2, island: 1, heldForArrival: nil, allDisplays: true, home: nil, visiting: nil)
+                     && !NotchSupport.showsCopy(display: 1, island: 1, heldForArrival: nil, allDisplays: true, home: nil, visiting: nil)
+                     && NotchSupport.showsCopy(display: 2, island: 2, heldForArrival: 2, allDisplays: true, home: nil, visiting: nil),
+               "on every display, each one but the island's shows a copy, and the one it arrives on until it is there")
+        let capsuleDisplay = NotchGeometry(screen: CGRect(x: 1470, y: -86, width: 1920, height: 1080), safeAreaTop: 0,
+                                           cameraWidth: 0, menuBarHeight: 24, silhouette: .capsule,
+                                           capsuleFit: NotchCapsuleFit(width: 0, height: 0, drop: 8))
+        let restingPlace = capsuleDisplay.restingPlace
+        let restingFrame = capsuleDisplay.frame(for: capsuleDisplay.collapsed)
+        suite.expect(capsuleDisplay.floatingDrop > 0 && restingPlace.maxY == capsuleDisplay.screen.maxY
+                     && restingPlace.minY == restingFrame.minY && restingPlace.width == restingFrame.width
+                     && restingPlace.midX == capsuleDisplay.screen.midX
+                     && NSMouseInRect(CGPoint(x: restingPlace.midX, y: capsuleDisplay.screen.maxY - 0.5), restingPlace, false)
+                     && !NSMouseInRect(CGPoint(x: restingPlace.midX, y: restingFrame.minY - 2), restingPlace, false)
+                     && !NSMouseInRect(CGPoint(x: restingPlace.maxX + 2, y: capsuleDisplay.screen.maxY - 0.5), restingPlace, false),
+               "the pointer pushed against the top edge above a floating capsule's place reaches it, and nothing beside or below")
+        suite.expect(NotchSupport.visitsOnOpening(expanded: false, peeking: true, notice: false, holds: false)
+                     && NotchSupport.visitsOnOpening(expanded: false, peeking: false, notice: false, holds: false),
+               "an explicit opening leaves a peek behind for the pointer's display, as it does a closed island")
+        suite.expect(!NotchSupport.visitsOnOpening(expanded: true, peeking: false, notice: false, holds: false)
+                     && !NotchSupport.visitsOnOpening(expanded: false, peeking: false, notice: true, holds: false)
+                     && !NotchSupport.visitsOnOpening(expanded: false, peeking: true, notice: false, holds: true),
+               "an open page, a notice, or a capture or drag the island holds keeps it where it is")
+        suite.expect(NotchSupport.hoverOpens(inFullscreen: false, openOnHover: true, hoverInFullscreen: false)
+                     && !NotchSupport.hoverOpens(inFullscreen: true, openOnHover: true, hoverInFullscreen: false)
+                     && NotchSupport.hoverOpens(inFullscreen: true, openOnHover: false, hoverInFullscreen: true)
+                     && !NotchSupport.hoverOpens(inFullscreen: false, openOnHover: false, hoverInFullscreen: true),
+               "in full screen only the full-screen hover choice opens the island, on the desktop only the desktop's")
+        suite.expect(NotchSupport.visitEdge(menuOpen: true, overStatusItem: false, menuBar: false, coversMenus: true) == .stays
+                     && NotchSupport.visitEdge(menuOpen: false, overStatusItem: true, menuBar: false, coversMenus: true) == .stays,
+               "an open menu or a status item under the pointer keeps a visited display's island away")
+        suite.expect(NotchSupport.visitEdge(menuOpen: false, overStatusItem: false, menuBar: true, coversMenus: false) == .measuresMenus
+                     && NotchSupport.visitEdge(menuOpen: false, overStatusItem: false, menuBar: true, coversMenus: true) == .opens
+                     && NotchSupport.visitEdge(menuOpen: false, overStatusItem: false, menuBar: false, coversMenus: false) == .opens,
+               "a bar the island may not cover is measured first; one it may cover, or none, lets it open")
+        let openAtPointerBackup: [String: Any] = [
+            SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
+            SettingsBackupSupport.settingsKey: [DefaultsKey.notchDisplay: NotchDisplay.openAtPointer.rawValue],
+        ]
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: openAtPointerBackup)?[DefaultsKey.notchDisplay] as? String
+                    == NotchDisplay.openAtPointer.rawValue,
+               "a backup keeps the choice to open at the pointer")
+        for preference in [NotchDisplay.pointer, .all, .openAtPointer] {
             suite.expect(NotchSupport.reachesDisplayWithoutNotch(preference: preference, builtIn: [true, false],
                                                                  notched: [true, false], main: 0),
                    "the pointer can take the island to a monitor: \(preference)")

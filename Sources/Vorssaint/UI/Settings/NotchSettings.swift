@@ -752,6 +752,8 @@ struct NotchSettings: View {
                     choice(text.mainDisplay, symbol: "display", selected: display == NotchDisplay.main.rawValue) { display = NotchDisplay.main.rawValue }
                     choice(text.followPointer, symbol: "cursorarrow.motionlines",
                            selected: display == NotchDisplay.pointer.rawValue) { display = NotchDisplay.pointer.rawValue }
+                    choice(text.openAtPointer, symbol: "cursorarrow.rays",
+                           selected: display == NotchDisplay.openAtPointer.rawValue) { display = NotchDisplay.openAtPointer.rawValue }
                     choice(text.allDisplays, symbol: "rectangle.on.rectangle",
                            selected: display == NotchDisplay.all.rawValue) { display = NotchDisplay.all.rawValue }
                 }
