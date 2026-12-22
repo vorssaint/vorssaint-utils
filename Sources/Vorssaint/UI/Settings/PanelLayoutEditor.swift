@@ -135,7 +135,7 @@ private extension PanelSectionID {
         case .controls: return text.sectionControls
         case .toggles: return text.sectionToggles
         case .wallpaper: return FeatureStrings.wallpaper(L10n.shared.language).panelDescription
-        case .agents: return FeatureStrings.notchAgents(L10n.shared.language).hubDescription
+        case .agents: return FeatureStrings.notchAgents(L10n.shared.language).settingsDescription
         }
     }
 }

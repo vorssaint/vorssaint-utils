@@ -301,6 +301,12 @@ final class StatusItemController {
             ClaudeAccountProfile.selected(in: defaults).directory,
             defaults.string(forKey: DefaultsKey.notchAgentsCodexProfiles) ?? "",
             defaults.string(forKey: DefaultsKey.notchAgentsHiddenCards) ?? "",
+            String(defaults.object(forKey: DefaultsKey.notchAgentsLimitAlert) as? Bool ?? true),
+            String(defaults.double(forKey: DefaultsKey.notchAgentsLimitThreshold)),
+            defaults.string(forKey: DefaultsKey.notchAgentsReadout) ?? "",
+            String(defaults.object(forKey: DefaultsKey.notchAgentsLiveActivity) as? Bool ?? true),
+            NotchSupport.idleContent(in: defaults).rawValue,
+            String(defaults.object(forKey: DefaultsKey.notchAgentsPriceUpdates) as? Bool ?? true),
         ].joined(separator: "|")
     }
 

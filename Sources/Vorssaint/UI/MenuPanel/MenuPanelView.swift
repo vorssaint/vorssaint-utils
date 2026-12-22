@@ -126,6 +126,8 @@ struct MenuPanelView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .menuPanelWillShow)) { _ in
             syncMonitorSampling()
+            // A popover left open behind the lock screen gets no onAppear on return.
+            if activeSection == .agents { AgentUsageService.shared.syncWithPreferences() }
         }
         .onDisappear {
             if !panelFocus.isSwitchingMetricAnchor {
@@ -352,6 +354,7 @@ struct MenuPanelView: View {
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
         case .agents:
+            // The popover keeps its host after closing, so agents joins only while it shows.
             if showAgents, notchSize != nil || panelFocus.popoverIsVisible {
                 AgentsPanelSection(collapsible: collapsible)
             }

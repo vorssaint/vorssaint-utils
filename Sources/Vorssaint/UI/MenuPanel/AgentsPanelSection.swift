@@ -3,6 +3,25 @@
 
 import SwiftUI
 
+/// Provider pastels are tuned for the dark island; on the light panel card
+/// they take the darker variants `PanelMetricColor` uses for its own colors.
+private func panelAgentTint(_ provider: AgentProvider, for scheme: ColorScheme) -> Color {
+    guard scheme == .light else { return provider.tint }
+    switch provider {
+    case .claude: return Color(red: 0.65, green: 0.25, blue: 0.12)
+    case .codex: return Color(red: 0.10, green: 0.25, blue: 0.80)
+    case .opencode: return Color(red: 0.00, green: 0.42, blue: 0.28)
+    case .copilot: return Color(red: 0.00, green: 0.40, blue: 0.35)
+    case .cursor: return Color(red: 0.20, green: 0.25, blue: 0.65)
+    }
+}
+
+private func panelAgentLimitTint(_ provider: AgentProvider, usedFraction: Double, for scheme: ColorScheme) -> Color {
+    if usedFraction >= 0.95 { return PanelMetricColor.red(for: scheme) }
+    if usedFraction >= 0.8 { return PanelMetricColor.orange(for: scheme) }
+    return panelAgentTint(provider, for: scheme)
+}
+
 /// The AI agents cards in the menu panel, for people who do not use the
 /// island. Panel-native restyle of the island cards: one panel card, blocks
 /// separated by dividers, adaptive type and compact meters.
@@ -23,6 +42,11 @@ struct AgentsPanelSection: View {
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var chosenPeriod: AgentPeriod { AgentPeriod(rawValue: period) ?? .today }
+
+    /// An unknown stored raw value selects Today instead of nothing.
+    private var periodBinding: Binding<String> {
+        Binding(get: { chosenPeriod.rawValue }, set: { period = $0 })
+    }
 
     private var codexAccounts: [CodexProfileLimitsState] {
         _ = (codex, hiddenCards)
@@ -54,13 +78,16 @@ struct AgentsPanelSection: View {
         PanelSection(.agents, title: text.title, collapsible: collapsible) {
             VStack(alignment: .leading, spacing: 10) {
                 if showsPeriodPicker {
-                    Picker(text.period(chosenPeriod), selection: $period) {
+                    Picker(text.period(chosenPeriod), selection: periodBinding) {
                         ForEach(AgentPeriod.allCases) { option in
                             Text(text.period(option)).tag(option.rawValue)
                         }
                     }
                     .pickerStyle(.segmented)
+                    .controlSize(.small)
                     .labelsHidden()
+                    .accessibilityLabel(text.period(chosenPeriod))
+                    Divider()
                 }
                 bodyContent
             }
@@ -83,7 +110,7 @@ struct AgentsPanelSection: View {
             HStack(spacing: 7) {
                 ProgressView().controlSize(.small)
                 Text(text.loading)
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
         } else if providers.isEmpty {
@@ -92,15 +119,26 @@ struct AgentsPanelSection: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Text(text.empty)
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else if page.tiles.isEmpty {
-            Text(text.noCards)
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(text.noCards)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    NotchService.shared.openSettings(showing: .agents)
+                } label: {
+                    Label(l10n.s.panelSettings, systemImage: "gearshape")
+                        .font(.system(size: 11, weight: .medium))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
+            }
         } else {
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 VStack(alignment: .leading, spacing: 10) {
@@ -209,11 +247,13 @@ private struct PanelAgentHeader<Accessory: View>: View {
             if let provider {
                 NotchAgentMark(provider: provider, size: 11, tint: tint)
                     .frame(width: 15, height: 15)
+                    .accessibilityHidden(true)
             } else if !symbol.isEmpty {
                 Image(systemName: symbol)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(tint)
                     .frame(width: 15)
+                    .accessibilityHidden(true)
             }
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
@@ -236,7 +276,7 @@ private struct PanelAgentChip: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 9, weight: .semibold))
+            .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(tint)
             .lineLimit(1)
             .padding(.horizontal, 5)
@@ -284,6 +324,54 @@ private func panelCaption(_ string: String, color: Color = .secondary) -> some V
 
 // MARK: - Limits
 
+/// The share keeps its meaning at every width: the countdown uses spare
+/// room, otherwise the full date stays in the row's tooltip.
+private struct PanelAgentLimitReading: View {
+    let title: String
+    let share: String
+    let countdown: String?
+    let tint: Color
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 5) {
+                heading.fixedSize()
+                if let countdown {
+                    Label(countdown, systemImage: "arrow.clockwise")
+                        .labelStyle(PanelAgentInlineLabel())
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                }
+                Spacer(minLength: 2)
+                reading
+            }
+            HStack(spacing: 5) {
+                heading.minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                reading
+            }
+        }
+    }
+
+    private var heading: some View {
+        Text(title)
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+    }
+
+    private var reading: some View {
+        Text(share)
+            .font(.system(size: 11, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(tint)
+            .fixedSize()
+            .contentTransition(.numericText())
+            .accessibilityIdentifier("notch.agentLimitShare")
+    }
+}
+
 private struct PanelAgentLimitsBlock: View {
     let provider: AgentProvider
     let snapshot: AgentUsageSnapshot
@@ -293,6 +381,7 @@ private struct PanelAgentLimitsBlock: View {
     var account: PanelAgentAccount? = nil
     var accountName: String? = nil
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
 
     private var limits: AgentLimits? {
         guard let account else { return snapshot.limits[provider] }
@@ -303,11 +392,13 @@ private struct PanelAgentLimitsBlock: View {
         NotchAgentSupport.limitsAreStale(limits, provider: provider, account: account != nil, now: now)
     }
 
+    /// Three rows fit: the session and the two longer windows nearest running out.
     private var windows: [AgentLimitWindow] {
         let all = (limits?.windows ?? []).map { AgentLimitSupport.current($0, at: now) }
         let session = all.first { $0.kind == .session }
-        let longer = all.filter { $0.kind != .session }.max { $0.usedPercent < $1.usedPercent }
-        return [session, longer].compactMap { $0 }
+        let longer = all.filter { $0.kind != .session }
+            .sorted { $0.usedPercent > $1.usedPercent }.prefix(2)
+        return [session].compactMap { $0 } + Array(longer)
     }
 
     var body: some View {
@@ -315,23 +406,26 @@ private struct PanelAgentLimitsBlock: View {
         VStack(alignment: .leading, spacing: 5) {
             PanelAgentHeader(title: (account?.name ?? accountName).map { provider.displayName + " · " + $0 }
                              ?? provider.displayName,
-                             tint: provider.tint, provider: provider) {
+                             tint: panelAgentTint(provider, for: colorScheme), provider: provider) {
                 HStack(spacing: 4) {
                     if let account {
-                        if let plan = account.plan { PanelAgentChip(text: plan, tint: provider.tint) }
+                        if let plan = account.plan { PanelAgentChip(text: plan, tint: panelAgentTint(provider, for: colorScheme)) }
                         if account.checking {
                             ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
                         } else {
                             Button(action: account.refresh) {
                                 Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                                    .frame(width: 22, height: 22)
+                                    .background(PanelSurface.controlFill(for: colorScheme), in: Capsule(style: .continuous))
+                                    .contentShape(Capsule(style: .continuous))
                             }
                             .buttonStyle(.plain)
                             .help(account.checkLabel)
                             .accessibilityLabel(account.checkLabel)
                         }
                     } else {
-                        if let plan = snapshot.plans[provider] { PanelAgentChip(text: plan.name, tint: provider.tint) }
-                        if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
+                        if let plan = snapshot.plans[provider] { PanelAgentChip(text: plan.name, tint: panelAgentTint(provider, for: colorScheme)) }
+                        if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: panelAgentTint(provider, for: colorScheme), size: 5) }
                     }
                 }
             }
@@ -359,7 +453,7 @@ private struct PanelAgentLimitsBlock: View {
                 if windows.count == 1 { caption }
             }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private func meters(_ windows: [AgentLimitWindow]) -> some View {
@@ -380,34 +474,17 @@ private struct PanelAgentLimitsBlock: View {
 
     private func row(_ window: AgentLimitWindow) -> some View {
         let pace = AgentLimitSupport.pace(for: window, now: now)
-        let tint = agentLimitTint(provider, usedFraction: window.usedFraction)
+        let tint = panelAgentLimitTint(provider, usedFraction: window.usedFraction, for: colorScheme)
         let remaining = display == .remaining
         let fraction = remaining ? window.remainingFraction : window.usedFraction
         let reset = AgentLimitSupport.displayedReset(window, now: now).map {
             (window.estimatedResetsAt == nil ? "" : "≈ ") + countdown(to: $0)
         }
         return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                Text(label(window))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if let reset {
-                    Label(reset, systemImage: "arrow.clockwise")
-                        .labelStyle(PanelAgentInlineLabel())
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 2)
-                Text(NotchAgentSupport.limitShare(window, display: display, text: text))
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(tint == provider.tint ? Color.primary : tint)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
-                    .accessibilityIdentifier("notch.agentLimitShare")
-            }
+            PanelAgentLimitReading(title: label(window),
+                                   share: NotchAgentSupport.limitShare(window, display: display, text: text),
+                                   countdown: reset,
+                                   tint: tint == panelAgentTint(provider, for: colorScheme) ? Color.primary : tint)
             PanelAgentMeter(value: fraction, pace: pace.map { remaining ? 1 - $0.elapsed : $0.elapsed }, tint: tint)
         }
         .help(help(window))
@@ -429,8 +506,8 @@ private struct PanelAgentLimitsBlock: View {
     }
 
     private func help(_ window: AgentLimitWindow) -> String {
-        var parts = [label(window), text.usedShare(AgentFormat.percent(window.usedFraction)),
-                     text.left(AgentFormat.percent(window.remainingFraction))]
+        var parts = [label(window), text.usedShare(AgentFormat.percent(window.usedFraction, locale: locale)),
+                     text.left(AgentFormat.percent(window.remainingFraction, locale: locale))]
         if let resets = AgentLimitSupport.displayedReset(window, now: now) {
             parts.append(resets.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))
             if window.estimatedResetsAt != nil { parts.append(text.estimated) }
@@ -444,7 +521,7 @@ private struct PanelAgentLimitsBlock: View {
     @ViewBuilder private var estimate: some View {
         if provider == .claude, let block = snapshot.claudeBlock {
             let length = block.end.timeIntervalSince(block.start)
-            let amount = AgentFormat.cost(block.totals)
+            let amount = AgentFormat.cost(block.totals, locale: locale)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(text.session)
@@ -461,7 +538,7 @@ private struct PanelAgentLimitsBlock: View {
                         .accessibilityLabel(text.costDescription(amount, partial: block.totals.hasPartialCost))
                 }
                 PanelAgentMeter(value: length > 0 ? now.timeIntervalSince(block.start) / length : 0,
-                                tint: provider.tint, dimmed: true)
+                                tint: panelAgentTint(provider, for: colorScheme), dimmed: true)
             }
             .help(text.costDescription(text.estimated, partial: block.totals.hasPartialCost))
             setUpLimits
@@ -471,7 +548,7 @@ private struct PanelAgentLimitsBlock: View {
         } else if provider == .opencode {
             let todayUsage = snapshot.usage(.today).byProvider[.opencode]
             if let todayUsage, todayUsage.tokens.total > 0 || todayUsage.requests > 0 || todayUsage.cost > 0 {
-                let amount = AgentFormat.cost(todayUsage)
+                let amount = AgentFormat.cost(todayUsage, locale: locale)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Text(text.period(.today))
@@ -485,9 +562,9 @@ private struct PanelAgentLimitsBlock: View {
                     }
                     .help(todayUsage.hasPartialCost ? text.partialCostNote : text.valueNote)
                     HStack(spacing: 4) {
-                        panelCaption(AgentFormat.tokens(todayUsage.tokens.total))
+                        panelCaption(AgentFormat.tokens(todayUsage.tokens.total, locale: locale))
                         if let rate = todayUsage.tokens.cacheHitRate, rate > 0 {
-                            panelCaption("· " + text.cached(AgentFormat.percent(rate)))
+                            panelCaption("· " + text.cached(AgentFormat.percent(rate, locale: locale)))
                         }
                         Spacer()
                         lastUsed
@@ -510,7 +587,7 @@ private struct PanelAgentLimitsBlock: View {
             Label(text.claudeLimitsHint, systemImage: "arrow.up.forward")
                 .labelStyle(PanelAgentInlineLabel())
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(provider.tint)
+                .foregroundStyle(panelAgentTint(provider, for: colorScheme))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .contentShape(Rectangle())
@@ -544,35 +621,36 @@ private struct PanelAgentSpendBlock: View {
     let period: AgentPeriod
     let text: NotchAgentStrings
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let usage = snapshot.usage(period)
         let partial = snapshot.hasPartialCost(period)
-        let amount = AgentFormat.cost(snapshot, for: period)
+        let amount = AgentFormat.cost(snapshot, for: period, locale: locale)
         VStack(alignment: .leading, spacing: 5) {
             PanelAgentHeader(title: text.spendCard, symbol: NotchAgentCard.spend.symbol) {
+                if period == .month { multiples(usage) }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(amount)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .lineLimit(1)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(text.apiValue)
-                    .accessibilityValue(text.costDescription(amount, partial: partial))
-                    .help(partial ? text.partialCostNote : text.valueNote)
-            }
-            HStack(spacing: 6) {
                 panelCaption(text.apiValue)
-                Spacer(minLength: 4)
-                if period == .month { multiples(usage) }
+                Spacer(minLength: 0)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text.apiValue)
+            .accessibilityValue(text.costDescription(amount, partial: partial))
+            .help(partial ? text.partialCostNote : text.valueNote)
             split(usage)
             Text(footer(usage))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .help(text.saved(AgentFormat.cost(usage.total.savings)))
+                .help(text.saved(AgentFormat.cost(usage.total.savings, locale: locale)))
         }
     }
 
@@ -582,8 +660,8 @@ private struct PanelAgentSpendBlock: View {
                 if let plan = snapshot.plans[provider], let price = plan.monthlyPrice, price > 0,
                    let totals = usage.byProvider[provider], !totals.hasPartialCost, totals.cost > 0 {
                     let ratio = totals.cost / price
-                    let multiple = ratio.formatted(.number.precision(.fractionLength(ratio < 10 ? 1 : 0))) + "×"
-                    PanelAgentChip(text: multiple, tint: provider.tint)
+                    let multiple = ratio.formatted(.number.precision(.fractionLength(ratio < 10 ? 1 : 0)).locale(locale)) + "×"
+                    PanelAgentChip(text: multiple, tint: panelAgentTint(provider, for: colorScheme))
                         .help(text.planMultiple(multiple, plan: "\(provider.displayName) \(plan.name)"))
                 }
             }
@@ -604,7 +682,7 @@ private struct PanelAgentSpendBlock: View {
                 } else {
                     ForEach(providers.indices, id: \.self) { index in
                         if parts[index] > 0 {
-                            Capsule(style: .continuous).fill(providers[index].tint.opacity(0.9))
+                            Capsule(style: .continuous).fill(panelAgentTint(providers[index], for: colorScheme).opacity(0.9))
                                 .frame(width: 4 + room * parts[index] / total)
                         }
                     }
@@ -616,9 +694,8 @@ private struct PanelAgentSpendBlock: View {
     }
 
     private func footer(_ usage: AgentPeriodUsage) -> String {
-        var parts = [text.tokens(AgentFormat.tokens(usage.total.tokens.total))]
-        if let rate = usage.total.tokens.cacheHitRate, rate > 0 { parts.append(text.cached(AgentFormat.percent(rate))) }
-        parts.append(text.saved(AgentFormat.cost(usage.total.savings)))
+        var parts = [text.tokens(AgentFormat.tokens(usage.total.tokens.total, locale: locale))]
+        if let rate = usage.total.tokens.cacheHitRate, rate > 0 { parts.append(text.cached(AgentFormat.percent(rate, locale: locale))) }
         return parts.joined(separator: " · ")
     }
 }
@@ -630,15 +707,16 @@ private struct PanelAgentLiveBlock: View {
     let providers: [AgentProvider]
     let text: NotchAgentStrings
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let live = snapshot.live.filter { providers.contains($0.provider) }
         VStack(alignment: .leading, spacing: 5) {
             PanelAgentHeader(title: text.liveCard, symbol: NotchAgentCard.live.symbol,
-                             tint: live.first?.provider.tint ?? .secondary) {
+                             tint: live.first.map { panelAgentTint($0.provider, for: colorScheme) } ?? .secondary) {
                 HStack(spacing: 4) {
-                    if live.count > 2 { PanelAgentChip(text: "+\(live.count - 2)") }
-                    if let first = live.first { NotchAgentPulse(tint: first.provider.tint, size: 5) }
+                    if live.count > 3 { PanelAgentChip(text: "+\(live.count - 3)") }
+                    if let first = live.first { NotchAgentPulse(tint: panelAgentTint(first.provider, for: colorScheme), size: 5) }
                 }
             }
             if live.isEmpty {
@@ -648,7 +726,7 @@ private struct PanelAgentLiveBlock: View {
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     VStack(alignment: .leading, spacing: 5) {
-                        ForEach(live.prefix(2)) { row($0, now: context.date) }
+                        ForEach(live.prefix(3)) { row($0, now: context.date) }
                     }
                 }
             }
@@ -667,20 +745,20 @@ private struct PanelAgentLiveBlock: View {
                 Text(AgentFormat.clock(now.timeIntervalSince(session.started)))
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(session.provider.tint)
+                    .foregroundStyle(panelAgentTint(session.provider, for: colorScheme))
             }
             if session.provider != .cursor {
                 Text([AgentPricing.displayName(session.model),
-                      session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
-                      session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
+                      session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output, locale: locale)) : "",
+                      session.cost > 0 ? AgentFormat.cost(session.cost, locale: locale) : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         }
-        .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
-              + text.cached(AgentFormat.percent(session.tokens.cacheHitRate ?? 0)))
+        .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total, locale: locale)) + " · "
+              + text.cached(AgentFormat.percent(session.tokens.cacheHitRate ?? 0, locale: locale)))
     }
 
     private func idleRow(_ provider: AgentProvider) -> some View {
@@ -729,7 +807,7 @@ private struct PanelAgentBars: View {
                                 ForEach(providers.indices.reversed(), id: \.self) { slot in
                                     if parts[slot] > 0 {
                                         Rectangle()
-                                            .fill(providers[slot].tint.opacity(hovered == nil || hovered == bucket.start ? 0.95 : 0.5))
+                                            .fill(panelAgentTint(providers[slot], for: colorScheme).opacity(hovered == nil || hovered == bucket.start ? 0.95 : 0.5))
                                             .frame(height: max(1, proxy.size.height * parts[slot] / peak))
                                     }
                                 }
@@ -784,14 +862,14 @@ private struct PanelAgentTrendBlock: View {
         if let hovered, let bucket = buckets.first(where: { $0.start == hovered }) {
             let total = bucket.total
             let partial = byCost && snapshot.hasPartialCost(total, byProvider: bucket.byProvider)
-            let tokens = text.tokens(AgentFormat.tokens(total.tokens.total))
-            let value = byCost ? AgentFormat.cost(total.cost, partial: partial) + " · " + tokens : tokens
+            let tokens = text.tokens(AgentFormat.tokens(total.tokens.total, locale: locale))
+            let value = byCost ? AgentFormat.cost(total.cost, partial: partial, locale: locale) + " · " + tokens : tokens
             return (label(bucket.start, long: true) + " · " + value, partial)
         }
         let total = snapshot.usage(period).total
         let partial = byCost && snapshot.hasPartialCost(period)
-        let value = byCost ? AgentFormat.cost(total.cost, partial: partial)
-            : text.tokens(AgentFormat.tokens(total.tokens.total))
+        let value = byCost ? AgentFormat.cost(total.cost, partial: partial, locale: locale)
+            : text.tokens(AgentFormat.tokens(total.tokens.total, locale: locale))
         return (text.period(period) + " · " + value, partial)
     }
 
@@ -820,6 +898,7 @@ private struct PanelAgentTrendBlock: View {
         .foregroundStyle(.tertiary)
         .lineLimit(1)
         .frame(height: 10)
+        .accessibilityHidden(true)
     }
 }
 
@@ -831,9 +910,11 @@ private struct PanelAgentShareBlock: View {
     let shares: [AgentShare]
     let byCost: Bool
     let text: NotchAgentStrings
+    @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let shown = Array(shares.prefix(3))
+        let shown = Array(shares.prefix(4))
         let peak = max(shown.map { $0.totals.weight(byCost: byCost) }.max() ?? 0, .leastNonzeroMagnitude)
         VStack(alignment: .leading, spacing: 5) {
             PanelAgentHeader(title: title, symbol: symbol)
@@ -849,9 +930,9 @@ private struct PanelAgentShareBlock: View {
 
     private func row(_ share: AgentShare, peak: Double) -> some View {
         let weight = share.totals.weight(byCost: byCost)
-        let tint = share.provider?.tint ?? Color.primary
-        let tokens = AgentFormat.tokens(share.totals.tokens.total)
-        let amount = AgentFormat.cost(share.totals)
+        let tint = share.provider.map { panelAgentTint($0, for: colorScheme) } ?? Color.primary
+        let tokens = AgentFormat.tokens(share.totals.tokens.total, locale: locale)
+        let amount = AgentFormat.cost(share.totals, locale: locale)
         let reading = text.costDescription([share.name, text.tokens(tokens), amount].joined(separator: " · "),
                                            partial: share.totals.hasPartialCost)
         return HStack(spacing: 6) {
@@ -926,7 +1007,8 @@ private struct PanelAgentHeatmap: View {
     private func fill(_ value: Double, levels: [Double]) -> Color {
         guard value > 0 else { return PanelSurface.controlFill(for: colorScheme) }
         let level = levels.filter { value > $0 }.count
-        return Color.accentColor.opacity([0.25, 0.45, 0.65, 0.9][min(3, level)])
+        let steps: [Double] = colorScheme == .light ? [0.45, 0.6, 0.8, 0.95] : [0.25, 0.45, 0.65, 0.9]
+        return Color.accentColor.opacity(steps[min(3, level)])
     }
 
     private var thresholds: [Double] {
@@ -1022,7 +1104,7 @@ private struct PanelAgentActivityBlock: View {
     }
 
     private func value(_ totals: AgentTotals, byCost: Bool, partial: Bool) -> String {
-        byCost ? AgentFormat.cost(totals.cost, partial: partial) : AgentFormat.tokens(totals.tokens.total)
+        byCost ? AgentFormat.cost(totals.cost, partial: partial, locale: locale) : AgentFormat.tokens(totals.tokens.total, locale: locale)
     }
 }
 
@@ -1038,8 +1120,9 @@ private struct PanelAgentResetsBlock: View {
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
 
-    private let tint = AgentProvider.codex.tint
+    private var tint: Color { panelAgentTint(.codex, for: colorScheme) }
 
+    /// What a use did stays on the card for a minute.
     private var finished: AgentCodexResetService.Finished? {
         resets.finished.flatMap { now.timeIntervalSince($0.date) < 60 ? $0 : nil }
     }
@@ -1094,6 +1177,7 @@ private struct PanelAgentResetsBlock: View {
             }
         } else if let summary = resets.summary {
             if summary.available > 0 {
+                // A reset a day from expiring is worth using soon.
                 let soon = summary.nextExpiry.map { $0.timeIntervalSince(now) < 86_400 } ?? false
                 action(summary.nextExpiry.map(expiry) ?? "", tint: soon ? .orange : nil) { useButton }
             } else {

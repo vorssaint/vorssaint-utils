@@ -392,6 +392,7 @@ final class FeatureRuntime: ObservableObject {
         },
         .notchAgents: {
             if AppFeature.notch.isAvailable, NotchSupport.isEnabled() { NotchService.shared.syncWithPreferences() }
+            // With the island off, the panel alone drives the agents service.
             else { AgentUsageService.shared.syncWithPreferences() }
         },
         .notchWatch: {

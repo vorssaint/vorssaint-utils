@@ -238,13 +238,13 @@ enum NotchAgentSupport {
         defaults.object(forKey: DefaultsKey.notchAgentsPriceUpdates) as? Bool ?? true
     }
 
-    /// Whether anything shows or alerts on the plan limits: their alerts, the
-    /// live reading when it shows a limit, the resting island's allowance or,
-    /// while the AI page shows, its Limits card. Nothing asks for them otherwise.
+    /// Whether anything shows or alerts on the plan limits. Alerts and the
+    /// resting allowance count only while the island is enabled; the panel
+    /// Limits card still counts through `pageShown`. Nothing asks otherwise.
     static func limitsInUse(pageShown: Bool, in defaults: UserDefaults = .standard) -> Bool {
         (isEnabled(in: defaults) && limitThreshold(in: defaults) != nil)
             || (showsLiveActivity(in: defaults) && readout(in: defaults) == .limit)
-            || NotchSupport.idleContent(in: defaults) == .agents
+            || (isEnabled(in: defaults) && NotchSupport.idleContent(in: defaults) == .agents)
             || (pageShown && !hiddenCards(in: defaults).contains(.limits))
     }
 
