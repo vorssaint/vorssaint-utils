@@ -792,6 +792,23 @@ private struct RadialItemDropDelegate: DropDelegate {
 
 // MARK: - Editor sheet
 
+/// The wheel's own editor for a single action kept somewhere else.
+struct RadialMenuActionEditor: View {
+    let item: RadialMenuItem
+    let save: (RadialMenuItem) -> Void
+    @ObservedObject private var l10n = L10n.shared
+
+    init(item: RadialMenuItem, save: @escaping (RadialMenuItem) -> Void) {
+        self.item = item
+        self.save = save
+    }
+
+    var body: some View {
+        RadialItemEditor(text: FeatureStrings.radialMenu(l10n.language), item: item,
+                         isNew: item.payload.isEmpty, allowsSubmenu: false, save: save, delete: nil)
+    }
+}
+
 private struct RadialItemEditor: View {
     let text: RadialMenuFeatureStrings
     @State var item: RadialMenuItem

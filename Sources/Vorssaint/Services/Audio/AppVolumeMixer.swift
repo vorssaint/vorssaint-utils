@@ -3247,6 +3247,13 @@ final class AppVolumeMixer: ObservableObject {
         return applied
     }
 
+    /// The level `setSystemOutputVolume` changes, read from the output itself.
+    /// Nil when it has no software volume control.
+    static func systemOutputLevel() -> Double? {
+        guard let device = defaultOutputDeviceID(), hasSettableOutputVolume(for: device) else { return nil }
+        return outputVolume(for: device).map(Double.init)
+    }
+
     /// Whether the sound is currently cut, or nil when this output has no
     /// mute switch of its own.
     static func systemOutputIsMuted() -> Bool? {

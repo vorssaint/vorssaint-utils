@@ -26,6 +26,7 @@ enum OverlayPanelTests {
             "Sources/Vorssaint/App/AppDelegate.swift",
             "Sources/Vorssaint/UI/PermissionGuideOverlay.swift",
             "Sources/Vorssaint/UI/QuitProtection/QuitProtectionHUD.swift",
+            "Sources/Vorssaint/UI/TrackpadEdgeBar.swift",
             "Sources/Vorssaint/Services/QuickTools/QuickToolHUD.swift",
             "Sources/Vorssaint/Services/QuickTools/CaptureRegionGuide.swift",
             "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift",

@@ -53,6 +53,10 @@ struct MetricsTests {
                 DragSelectionWheelTests.run(suite)
             }),
             ("scroll-speed", { ScrollSpeedTests.run(suite) }),
+            ("trackpad-edges", {
+                TrackpadEdgeRecognizerTests.run(suite)
+                TrackpadEdgeFeatureTests.run(suite)
+            }),
             ("linear-scroll", { LinearScrollTapTests.run(suite) }),
             ("preferences", {
                 PreferencesFeatureTests.run(suite)

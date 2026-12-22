@@ -139,6 +139,7 @@ struct BrightnessOSDView: View {
         case brightness
         case volume
         case mutedVolume
+        case keyboardLight
     }
 
     let level: Double
@@ -157,6 +158,7 @@ struct BrightnessOSDView: View {
         case .brightness: "sun.max.fill"
         case .volume: "speaker.wave.2.fill"
         case .mutedVolume: "speaker.slash.fill"
+        case .keyboardLight: "light.max"
         }
     }
 
@@ -202,7 +204,8 @@ struct BrightnessOSDView: View {
         )
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind == .brightness ? labels.brightness : labels.volume)
+        .accessibilityLabel(kind == .brightness ? labels.brightness
+            : kind == .keyboardLight ? FeatureStrings.brightness(language).keyboardLight : labels.volume)
         .accessibilityValue(kind == .mutedVolume
             ? FeatureStrings.brightness(language).mutedVolumeDescription(percent: percentage) : "\(percentage)%")
     }
