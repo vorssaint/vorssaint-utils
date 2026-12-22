@@ -52,6 +52,9 @@ struct FanControlFeatureStrings {
     let gpuIdle: String
     let helperUnavailable: String
     let resumeAfterRestart: String
+    /// Short label for the read-only fan cell beside the CPU and GPU
+    /// temperatures in the panel's System card.
+    let panelFans: String
 }
 
 extension FeatureStrings {
@@ -128,7 +131,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "Hottest GPU",
         gpuIdle: "GPU idle",
         helperUnavailable: "The protected fan controller is unavailable. Allow Vorssaint in Login Items, then try again.",
-        resumeAfterRestart: "Resume after restart or sleep"
+        resumeAfterRestart: "Resume after restart or sleep",
+        panelFans: "Fans"
     )
 
     static let nl = FanControlFeatureStrings(
@@ -179,7 +183,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "Warmste GPU",
         gpuIdle: "GPU inactief",
         helperUnavailable: "De beveiligde ventilatorregelaar is niet beschikbaar. Sta Vorssaint toe bij ‘Inlogonderdelen en extensies’ en probeer het opnieuw.",
-        resumeAfterRestart: "Hervat na herstart of sluimerstand"
+        resumeAfterRestart: "Hervat na herstart of sluimerstand",
+        panelFans: "Ventilatoren"
     )
 
     static let ptBR = FanControlFeatureStrings(
@@ -230,7 +235,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU mais quente",
         gpuIdle: "GPU em repouso",
         helperUnavailable: "O controlador protegido das ventoinhas não está disponível. Permita o Vorssaint nos Itens de Início e tente novamente.",
-        resumeAfterRestart: "Retomar depois de reiniciar ou repousar"
+        resumeAfterRestart: "Retomar depois de reiniciar ou repousar",
+        panelFans: "Ventoinhas"
     )
 
     static let tr = FanControlFeatureStrings(
@@ -281,7 +287,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "En sıcak GPU",
         gpuIdle: "GPU boşta",
         helperUnavailable: "Korumalı fan denetleyicisi kullanılamıyor. Giriş Öğeleri’nde Vorssaint’e izin verip yeniden deneyin.",
-        resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür"
+        resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür",
+        panelFans: "Fanlar"
     )
 
     static let ru = FanControlFeatureStrings(
@@ -332,7 +339,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "Самая горячая GPU",
         gpuIdle: "GPU в режиме ожидания",
         helperUnavailable: "Защищённый контроллер вентиляторов недоступен. Разрешите Vorssaint в Объектах входа и повторите попытку.",
-        resumeAfterRestart: "Возобновлять после перезагрузки или сна"
+        resumeAfterRestart: "Возобновлять после перезагрузки или сна",
+        panelFans: "Вентиляторы"
     )
 
     static let es = FanControlFeatureStrings(
@@ -383,7 +391,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU más caliente",
         gpuIdle: "GPU en reposo",
         helperUnavailable: "El controlador protegido de los ventiladores no está disponible. Permite Vorssaint en Ítems de inicio e inténtalo de nuevo.",
-        resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo"
+        resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo",
+        panelFans: "Ventiladores"
     )
 
     static let ca = FanControlFeatureStrings(
@@ -434,7 +443,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU més calenta",
         gpuIdle: "GPU en repòs",
         helperUnavailable: "El controlador protegit dels ventiladors no està disponible. Permet el Vorssaint a “Ítems d’inici de sessió” i torna-ho a provar.",
-        resumeAfterRestart: "Reprèn després de reiniciar o de sortir del repòs"
+        resumeAfterRestart: "Reprèn després de reiniciar o de sortir del repòs",
+        panelFans: "Ventiladors"
     )
 
     static let sk = FanControlFeatureStrings(
@@ -485,7 +495,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "Najteplejší GPU",
         gpuIdle: "GPU v pokoji",
         helperUnavailable: "Chránený ovládač ventilátorov nie je dostupný. Povoľte Vorssaint v časti Položky a rozšírenia spúšťané pri prihlásení a skúste to znova.",
-        resumeAfterRestart: "Pokračovať po reštarte alebo spánku"
+        resumeAfterRestart: "Pokračovať po reštarte alebo spánku",
+        panelFans: "Ventilátory"
     )
 
     static let cs = FanControlFeatureStrings(
@@ -536,7 +547,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "Nejteplejší GPU",
         gpuIdle: "GPU v klidu",
         helperUnavailable: "Chráněný ovladač ventilátorů není dostupný. Povolte Vorssaint v části Položky otevírané při přihlášení a rozšíření a zkuste to znovu.",
-        resumeAfterRestart: "Pokračovat po restartu nebo spánku"
+        resumeAfterRestart: "Pokračovat po restartu nebo spánku",
+        panelFans: "Ventilátory"
     )
 
     static let de = FanControlFeatureStrings(
@@ -587,7 +599,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "Heißeste GPU",
         gpuIdle: "GPU im Leerlauf",
         helperUnavailable: "Die geschützte Lüftersteuerung ist nicht verfügbar. Erlaube Vorssaint unter Anmeldeobjekte und versuche es erneut.",
-        resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen"
+        resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen",
+        panelFans: "Lüfter"
     )
 
     static let fr = FanControlFeatureStrings(
@@ -638,7 +651,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU le plus chaud",
         gpuIdle: "GPU au repos",
         helperUnavailable: "Le contrôleur protégé des ventilateurs est indisponible. Autorisez Vorssaint dans Ouverture, puis réessayez.",
-        resumeAfterRestart: "Reprendre après un redémarrage ou la veille"
+        resumeAfterRestart: "Reprendre après un redémarrage ou la veille",
+        panelFans: "Ventilateurs"
     )
 
     static let it = FanControlFeatureStrings(
@@ -689,7 +703,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU più calda",
         gpuIdle: "GPU a riposo",
         helperUnavailable: "Il controller protetto delle ventole non è disponibile. Consenti Vorssaint negli elementi di login e riprova.",
-        resumeAfterRestart: "Riprendi dopo il riavvio o lo stop"
+        resumeAfterRestart: "Riprendi dopo il riavvio o lo stop",
+        panelFans: "Ventole"
     )
 
     static let ja = FanControlFeatureStrings(
@@ -740,7 +755,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "最高GPU",
         gpuIdle: "GPU はアイドル状態",
         helperUnavailable: "保護されたファンコントローラを利用できません。ログイン項目でVorssaintを許可してから、もう一度お試しください。",
-        resumeAfterRestart: "再起動やスリープのあとに再開"
+        resumeAfterRestart: "再起動やスリープのあとに再開",
+        panelFans: "ファン"
     )
 
     static let ko = FanControlFeatureStrings(
@@ -791,7 +807,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "가장 뜨거운 GPU",
         gpuIdle: "GPU 유휴 상태",
         helperUnavailable: "보호된 팬 컨트롤러를 사용할 수 없습니다. 로그인 항목에서 Vorssaint를 허용한 다음 다시 시도하세요.",
-        resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용"
+        resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용",
+        panelFans: "팬"
     )
 
     static let zhHans = FanControlFeatureStrings(
@@ -842,7 +859,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高温度",
         gpuIdle: "GPU 空闲",
         helperUnavailable: "受保护的风扇控制器不可用。请在登录项中允许 Vorssaint，然后重试。",
-        resumeAfterRestart: "重新启动或睡眠后恢复"
+        resumeAfterRestart: "重新启动或睡眠后恢复",
+        panelFans: "风扇"
     )
 
     static let zhTW = FanControlFeatureStrings(
@@ -893,7 +911,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高溫度",
         gpuIdle: "GPU 閒置",
         helperUnavailable: "受保護的風扇控制器無法使用。請在登入項目中允許 Vorssaint，然後再試一次。",
-        resumeAfterRestart: "重新開機或睡眠後恢復"
+        resumeAfterRestart: "重新開機或睡眠後恢復",
+        panelFans: "風扇"
     )
 
     static let zhHK = FanControlFeatureStrings(
@@ -944,7 +963,8 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高溫度",
         gpuIdle: "GPU 閒置",
         helperUnavailable: "受保護的風扇控制器無法使用。請在登入項目允許 Vorssaint，然後再試一次。",
-        resumeAfterRestart: "重新啟動或睡眠後恢復"
+        resumeAfterRestart: "重新啟動或睡眠後恢復",
+        panelFans: "風扇"
     )
     static let uk = FanControlFeatureStrings(
         title: "Керування вентиляторами",
@@ -994,6 +1014,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Найгарячіший GPU",
         gpuIdle: "GPU у стані спокою",
         helperUnavailable: "Захищений контролер вентиляторів недоступний. Дозвольте Vorssaint у розділі «Автозапуск» і спробуйте знову.",
-        resumeAfterRestart: "Відновлювати після перезавантаження або сну"
+        resumeAfterRestart: "Відновлювати після перезавантаження або сну",
+        panelFans: "Вентилятори"
     )
 }
