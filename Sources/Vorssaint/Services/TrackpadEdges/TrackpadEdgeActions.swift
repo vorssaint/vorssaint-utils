@@ -54,8 +54,9 @@ enum TrackpadEdgeActions {
         RadialMenuService.shared.perform(RadialMenuItem(kind: .media, payload: key.rawValue))
     }
 
+    /// Opened by the system: macOS kills it when an app runs it directly.
     private static func overview(_ arguments: [String]) {
-        launch("/System/Applications/Mission Control.app/Contents/MacOS/Mission Control", arguments)
+        launch("/usr/bin/open", ["-b", "com.apple.exposelauncher", "--args"] + arguments)
     }
 
     /// The person's own command may run for as long as it likes, so nothing

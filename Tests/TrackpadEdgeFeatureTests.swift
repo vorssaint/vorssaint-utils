@@ -40,5 +40,12 @@ enum TrackpadEdgeFeatureTests {
             suite.expect(source.contains("TrackpadEdgeService.shared.suspend()"),
                          "\(path) lets go of the trackpad and gives the pointer back")
         }
+
+        let actions = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/TrackpadEdges/TrackpadEdgeActions.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(actions.contains("com.apple.exposelauncher")
+                     && !actions.contains("Mission Control.app/Contents/MacOS"),
+                     "Mission Control and Show Desktop go through the system, which kills a direct launch")
     }
 }
