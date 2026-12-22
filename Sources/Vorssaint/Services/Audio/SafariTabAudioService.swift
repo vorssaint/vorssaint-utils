@@ -12,8 +12,9 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
 /// Safari itself. All of Safari's audio leaves through one WebKit GPU
 /// process, so a per-tab tap is impossible: tabs are found with
 /// Accessibility, and volume, mute and play/pause go through page scripts
-/// sent with Apple Events. Nothing runs while the setting is off, and
-/// nothing but two notification observers while Safari is closed or silent.
+/// sent with Apple Events. Nothing runs while the setting is off, nothing
+/// but two notification observers while Safari is closed, and only a light
+/// Core Audio check every two seconds while Safari is silent.
 @MainActor
 final class SafariTabAudioService: ObservableObject {
     static let shared = SafariTabAudioService()
@@ -845,8 +846,8 @@ private final class SafariTabAudioWorker {
 // MARK: - Core Audio
 
 /// Says whether any audio process Safari is responsible for (its WebKit GPU
-/// process, in practice) is sending sound out. Listeners exist only while
-/// Safari runs and the setting is on.
+/// process, in practice) is sending sound out. Listeners and the poll exist
+/// only while Safari runs and the setting is on.
 private final class SafariAudioActivityMonitor {
     private let queue = DispatchQueue(label: "com.vorssaint.safari-tab-audio-activity", qos: .utility)
     // Touched only on `queue`.
@@ -856,14 +857,26 @@ private final class SafariAudioActivityMonitor {
     private var outputListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     private var safariOwned: [AudioObjectID: Bool] = [:]
     private var running = false
+    private var poll: DispatchSourceTimer?
+
+    /// Some HAL versions change IsRunningOutput without notifying its
+    /// listeners, so IsRunning and the output device list are watched too,
+    /// and a slow poll catches whatever still slips through.
+    private static let watchedAddresses: [AudioObjectPropertyAddress] = [
+        AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningOutput,
+                                   mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain),
+        AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunning,
+                                   mScope: kAudioObjectPropertyScopeGlobal,
+                                   mElement: kAudioObjectPropertyElementMain),
+        AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyDevices,
+                                   mScope: kAudioObjectPropertyScopeOutput,
+                                   mElement: kAudioObjectPropertyElementMain),
+    ]
+    private static let pollInterval: TimeInterval = 2
 
     private static let processListAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyProcessObjectList,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain)
-
-    private static let runningOutputAddress = AudioObjectPropertyAddress(
-        mSelector: kAudioProcessPropertyIsRunningOutput,
         mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
 
@@ -881,6 +894,11 @@ private final class SafariAudioActivityMonitor {
             } else {
                 log.error("Process list listener failed, OSStatus \(status, privacy: .public)")
             }
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now() + Self.pollInterval, repeating: Self.pollInterval, leeway: .milliseconds(500))
+            timer.setEventHandler { [weak self] in self?.evaluate() }
+            timer.resume()
+            self.poll = timer
             self.refresh()
         }
     }
@@ -895,10 +913,9 @@ private final class SafariAudioActivityMonitor {
             AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, listener)
         }
         listListener = nil
-        for (object, listener) in outputListeners {
-            var address = Self.runningOutputAddress
-            AudioObjectRemovePropertyListenerBlock(object, &address, queue, listener)
-        }
+        poll?.cancel()
+        poll = nil
+        for (object, listener) in outputListeners { removeListeners(object, listener) }
         outputListeners = [:]
         safariOwned = [:]
         safariPID = 0
@@ -911,8 +928,7 @@ private final class SafariAudioActivityMonitor {
         let objects = Self.processObjects()
         let present = Set(objects)
         for (object, listener) in outputListeners where !present.contains(object) {
-            var address = Self.runningOutputAddress
-            AudioObjectRemovePropertyListenerBlock(object, &address, queue, listener)
+            removeListeners(object, listener)
             outputListeners[object] = nil
         }
         safariOwned = safariOwned.filter { present.contains($0.key) }
@@ -931,10 +947,14 @@ private final class SafariAudioActivityMonitor {
             guard owned else { continue }
             if outputListeners[object] == nil {
                 let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.evaluate() }
-                var address = Self.runningOutputAddress
-                if AudioObjectAddPropertyListenerBlock(object, &address, queue, listener) == noErr {
-                    outputListeners[object] = listener
+                var added = false
+                for watched in Self.watchedAddresses {
+                    var address = watched
+                    if AudioObjectAddPropertyListenerBlock(object, &address, queue, listener) == noErr { added = true }
                 }
+                // Kept even when no listener took: the poll still reads it.
+                outputListeners[object] = listener
+                if !added { log.debug("No audio listener on Safari process object \(object, privacy: .public)") }
             }
             var isRunning: UInt32 = 0
             if Self.read(object, kAudioProcessPropertyIsRunningOutput, &isRunning), isRunning != 0 { anyRunning = true }
@@ -949,6 +969,13 @@ private final class SafariAudioActivityMonitor {
             return Self.read(object, kAudioProcessPropertyIsRunningOutput, &isRunning) && isRunning != 0
         }
         report(anyRunning)
+    }
+
+    private func removeListeners(_ object: AudioObjectID, _ listener: @escaping AudioObjectPropertyListenerBlock) {
+        for watched in Self.watchedAddresses {
+            var address = watched
+            AudioObjectRemovePropertyListenerBlock(object, &address, queue, listener)
+        }
     }
 
     private func report(_ anyRunning: Bool) {
