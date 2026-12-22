@@ -162,6 +162,9 @@ extension FeatureStrings {
         case .zhHans: return .zhHans
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         }
     }
 }
