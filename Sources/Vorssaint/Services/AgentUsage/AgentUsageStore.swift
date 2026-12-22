@@ -220,6 +220,11 @@ final class AgentUsageStore {
             }
             if !sources[position].contains(source) { sources[position].append(source) }
             let old = records[position]
+            if let service = record.serviceID, service != old.serviceID {
+                records[position].serviceID = service
+                // A streamed row can acquire its route after its first usage.
+                summary.invalidate()
+            }
             let previous = billables[position]
             let merged = old.tokens.merged(with: record.tokens)
             let tier = mergedServiceTier(previous, billable, provider: record.provider)
