@@ -1452,7 +1452,7 @@ final class NotchService: ObservableObject {
         NotchDownloadService.shared.stop()
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
-        AgentUsageService.shared.pause()
+        if !NotchAgentSupport.serviceRuns() { AgentUsageService.shared.pause() }
         settingsSignature = ""
         expanded = false
         peeking = false

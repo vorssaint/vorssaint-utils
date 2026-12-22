@@ -10,15 +10,26 @@ struct AgentsPanelSection: View {
     let width: CGFloat
     var collapsible = true
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var usage = AgentUsageService.shared
+    @ObservedObject private var accounts = CodexProfileLimitsService.shared
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
     @AppStorage(DefaultsKey.notchAgentsHiddenCards) private var hiddenCards = ""
+    @AppStorage(DefaultsKey.notchAgentsClaude) private var claude = true
+    @AppStorage(DefaultsKey.notchAgentsCodex) private var codex = true
+    @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
+    @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
+    @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
 
     private var showsPeriodPicker: Bool {
-        _ = (cardOrder, hiddenCards)
-        return NotchAgentSupport.cards().contains(where: \.followsPeriod)
+        _ = (cardOrder, hiddenCards, claude, codex, opencode, copilot, cursor)
+        guard usage.snapshot.loaded else { return false }
+        let codexAccountIDs = NotchAgentSupport.showsCodexAccounts() ? accounts.states.map(\.id) : []
+        let page = NotchAgentSupport.pageTiles(snapshot: usage.snapshot, codexAccountIDs: codexAccountIDs,
+                                               claudeAccountID: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id)
+        return !page.providers.isEmpty && page.tiles.contains { $0.card.followsPeriod }
     }
 
     private var cardWidth: CGFloat { max(0, width - 20) }
@@ -32,7 +43,7 @@ struct AgentsPanelSection: View {
                             Text(text.period(option)).tag(option.rawValue)
                         }
                     }
-                    .pickerStyle(.menu)
+                    .pickerStyle(.segmented)
                     .labelsHidden()
                 }
                 NotchAgentsView(size: CGSize(width: cardWidth, height: 0), embeddedInPanel: true)

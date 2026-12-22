@@ -42,10 +42,9 @@ struct NotchAgentsView: View {
     private var rows: [[NotchAgentTile]] {
         // The strings are read here so a change in Settings redraws the page.
         _ = (cardOrder, hiddenCards)
-        return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
-                                                              codexAccounts: codexAccounts.map(\.id),
-                                                              claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
-                                                              snapshot: usage.snapshot),
+        return NotchAgentSupport.rows(NotchAgentSupport.pageTiles(snapshot: usage.snapshot,
+                                                                  codexAccountIDs: codexAccounts.map(\.id),
+                                                                  claudeAccountID: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id).tiles,
                                       width: size.width)
     }
 

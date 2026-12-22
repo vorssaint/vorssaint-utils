@@ -307,7 +307,7 @@ struct MenuPanelView: View {
         case .controls: return 360
         case .toggles: return 420
         case .wallpaper: return 480
-        case .agents: return 640
+        case .agents: return 960
         }
     }
 
@@ -352,7 +352,7 @@ struct MenuPanelView: View {
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
         case .agents:
-            if showAgents {
+            if showAgents, notchSize != nil || panelFocus.popoverIsVisible {
                 AgentsPanelSection(width: notchSize?.width ?? 308, collapsible: collapsible)
             }
         }

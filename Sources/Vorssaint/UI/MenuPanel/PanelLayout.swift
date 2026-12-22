@@ -168,13 +168,13 @@ enum PanelLayout {
     }
 
     /// Whether the section earns a tab in the panel right now: installed and
-    /// shown, and for brightness and agents also switched on, since those
-    /// tabs are enabled from Settings rather than from an empty panel screen. The
-    /// one rule the live panel and its preview in Settings both read.
+    /// shown, and for brightness also switched on, since that tab is enabled
+    /// from Settings rather than from an empty panel screen. Agents delegates
+    /// to `NotchAgentSupport.panelShows`, which carries its own switches.
     static func isVisibleInPanel(_ id: PanelSectionID) -> Bool {
         guard id.isAvailable, isShown(id) else { return false }
         if id == .brightness { return defaults.bool(forKey: DefaultsKey.brightnessControlEnabled) }
-        if id == .agents { return defaults.bool(forKey: DefaultsKey.notchAgentsEnabled) }
+        if id == .agents { return NotchAgentSupport.panelShows(in: defaults) }
         return true
     }
 

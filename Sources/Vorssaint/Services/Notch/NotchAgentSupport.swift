@@ -88,8 +88,9 @@ enum NotchAgentSupport {
     /// The menu panel tab shows the agents cards without the island: the
     /// feature installed and switched on, and the tab not hidden.
     static func panelShows(in defaults: UserDefaults = .standard) -> Bool {
-        AppFeature.notchAgents.isAvailable(in: defaults) && defaults.bool(forKey: DefaultsKey.notchAgentsEnabled)
-            && defaults.bool(forKey: DefaultsKey.panelShowAgents)
+        AppFeature.notchAgents.isAvailable(in: defaults)
+            && (defaults.object(forKey: DefaultsKey.notchAgentsEnabled) as? Bool ?? true)
+            && (defaults.object(forKey: DefaultsKey.panelShowAgents) as? Bool ?? true)
     }
 
     /// Whether the usage service should run: either surface shows the cards.
@@ -111,6 +112,18 @@ enum NotchAgentSupport {
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
         }
+    }
+
+    /// The page's providers and their cards together, so a surface that only
+    /// asks which cards follow the period derives them the same way.
+    static func pageTiles(snapshot: AgentUsageSnapshot, codexAccountIDs: [String],
+                          claudeAccountID: String?, in defaults: UserDefaults = .standard)
+        -> (providers: [AgentProvider], tiles: [NotchAgentTile]) {
+        let pageProviders = pageProviders(snapshot: snapshot, hasCodexAccounts: !codexAccountIDs.isEmpty,
+                                          hasClaudeAccount: claudeAccountID != nil, in: defaults)
+        return (pageProviders, tiles(cards: cards(in: defaults), providers: pageProviders,
+                                     codexAccounts: codexAccountIDs, claudeAccount: claudeAccountID,
+                                     snapshot: snapshot))
     }
 
     static func key(for provider: AgentProvider) -> String {
@@ -228,7 +241,7 @@ enum NotchAgentSupport {
     /// live reading when it shows a limit, the resting island's allowance or,
     /// while the AI page shows, its Limits card. Nothing asks for them otherwise.
     static func limitsInUse(pageShown: Bool, in defaults: UserDefaults = .standard) -> Bool {
-        limitThreshold(in: defaults) != nil
+        (isEnabled(in: defaults) && limitThreshold(in: defaults) != nil)
             || (showsLiveActivity(in: defaults) && readout(in: defaults) == .limit)
             || NotchSupport.idleContent(in: defaults) == .agents
             || (pageShown && !hiddenCards(in: defaults).contains(.limits))

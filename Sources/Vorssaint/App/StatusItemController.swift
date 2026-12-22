@@ -44,6 +44,9 @@ final class StatusItemController {
     private var heldKeepAwakeSignal: Bool?
     /// A settings reply already waiting for the next turn of the run loop.
     private var settingsSyncScheduled = false
+    /// The agent preferences the usage service last synced from, so an
+    /// unrelated defaults write does not run its stop-and-settle again.
+    private var agentsSyncFingerprint: String?
     /// How many readings in a row each metric has failed to render, so an
     /// item is kept through a hiccup but not forever.
     private var metricEmptyRenders: [String: Int] = [:]
@@ -269,12 +272,29 @@ final class StatusItemController {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.settingsSyncScheduled = false
+            self.syncAgentsIfPreferencesChanged()
             self.syncMonitorMode()
             self.updateIconAppearance()
             self.refresh()
             self.bindClipboardPreviewIfAvailable()
             self.syncClipboardPreviewItem()
         }
+    }
+
+    /// The island's own observer stops with it, so agent preferences reach
+    /// the service from here while it is off. `FeatureRuntime.sync` skips an
+    /// uninstalled feature, so its service is never built by this path.
+    private func syncAgentsIfPreferencesChanged() {
+        let defaults = UserDefaults.standard
+        let fingerprint = [
+            String(NotchAgentSupport.serviceRuns(in: defaults)),
+            NotchAgentSupport.providers(in: defaults).map(\.rawValue).joined(separator: ","),
+            ClaudeAccountProfile.selected(in: defaults).directory,
+            defaults.string(forKey: DefaultsKey.notchAgentsCodexProfiles) ?? "",
+        ].joined(separator: "|")
+        guard fingerprint != agentsSyncFingerprint else { return }
+        agentsSyncFingerprint = fingerprint
+        FeatureRuntime.shared.sync([.notchAgents])
     }
 
     /// Wires up the clipboard preview's own subscriptions the first time the
