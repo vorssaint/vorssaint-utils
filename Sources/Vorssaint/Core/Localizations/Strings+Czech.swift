@@ -1148,6 +1148,8 @@ extension Strings {
         spacesOrderName: "Udržet plochy v pevném pořadí",
         spacesOrderCaption: "Zabrání systému macOS měnit pořadí ploch podle posledního použití, takže zůstanou v pořadí, které jste nastavili. Po vypnutí se vrátí předchozí nastavení. Dock se může jednou restartovat, aby se změna použila.",
         quitAppsName: "Ukončení aplikací",
-        quitAppsCaption: "Zobrazí otevřené aplikace, abyste je mohli ukončit jednu po druhé, všechny najednou nebo všechny kromě té vepředu. Seznam se vždy zobrazí dříve, než se cokoli ukončí."
+        quitAppsCaption: "Zobrazí otevřené aplikace, abyste je mohli ukončit jednu po druhé, všechny najednou nebo všechny kromě té vepředu. Seznam se vždy zobrazí dříve, než se cokoli ukončí.",
+        dockClickNewWindow: "Otevřít nové okno kliknutím prostředním tlačítkem v Docku",
+        dockClickNewWindowCaption: "Kliknutím prostředním tlačítkem na ikonu jakékoli aplikace v Docku otevřete nové okno, i když už jedno otevřené je. Běžné kliknutí dál dělá to, co nastavují volby výše."
     )
 }

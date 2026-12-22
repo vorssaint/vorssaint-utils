@@ -1147,6 +1147,8 @@ extension Strings {
         spacesOrderName: "Houd Spaces in een vaste volgorde",
         spacesOrderCaption: "Voorkomt dat macOS Spaces op recent gebruik herschikt, zodat je eigen volgorde blijft staan. Je vorige instelling keert terug als je dit uitschakelt. Het Dock kan eenmalig herstarten om de wijziging toe te passen.",
         quitAppsName: "Stop apps",
-        quitAppsCaption: "Toont je geopende apps om ze afzonderlijk, allemaal of allemaal behalve de voorste te stoppen. Toont altijd de lijst voordat er iets stopt."
+        quitAppsCaption: "Toont je geopende apps om ze afzonderlijk, allemaal of allemaal behalve de voorste te stoppen. Toont altijd de lijst voordat er iets stopt.",
+        dockClickNewWindow: "Middelklik op het Dock-symbool om een nieuw venster te openen",
+        dockClickNewWindowCaption: "Middelklik op het Dock-symbool van elke app om een nieuw venster te openen, ook als er al een openstaat. Een normale klik blijft doen wat de bovenstaande opties instellen."
     )
 }

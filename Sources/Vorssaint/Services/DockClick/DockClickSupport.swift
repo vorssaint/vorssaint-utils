@@ -9,7 +9,19 @@ enum DockClickAction: Equatable {
     case restore
     case hide
     case cycleWindows
+    case newWindow
     case passThrough
+}
+
+enum MinimizeMenuOutcome: Equatable {
+    /// A menu action ran: the app is animating its own batch.
+    case performed
+    /// Nothing ran and the synthetic shortcut is unsafe (conflicting or
+    /// disabled item); only per-window sets may proceed.
+    case shortcutUnsafe
+    /// The menu hierarchy exposed no usable action; the shortcut is a
+    /// safe last resort alongside the per-window sets.
+    case unavailable
 }
 
 /// What a click should do given the app's last handled click.
@@ -62,6 +74,50 @@ enum DockClickSupport {
         commandCharacter?.uppercased() == "M"
             && modifiers == 2
             && identifier == "miniaturizeAll:"
+    }
+
+    /// Standard Cocoa action identifiers for opening a new window.
+    static func isVerifiedNewWindow(identifier: String?) -> Bool {
+        identifier == "newWindow:" || identifier == "newWindowForTab:"
+    }
+
+    /// Whether a menu item carries the standard ⌘N (New / New Window) shortcut
+    /// with no extra modifiers (Shift, Option, Control or No-Command bit).
+    static func isPlainNewCommand(commandCharacter: String?,
+                                  modifiers: Int?) -> Bool {
+        commandCharacter?.uppercased() == "N" && (modifiers ?? 0) == 0
+    }
+
+    /// The frontmost window in `after` that was not listed in `before`: the
+    /// window a New Window command just opened across any Space.
+    static func newlyOpenedWindowID(before: Set<CGWindowID>,
+                                    afterFrontToBack after: [CGWindowID]) -> CGWindowID? {
+        after.first { !before.contains($0) }
+    }
+
+    /// Normal-layer (`kCGWindowLayer == 0`) window IDs owned by `pid` from a
+    /// `CGWindowListCopyWindowInfo` snapshot, preserving front-to-back order.
+    static func normalWindowIDs(pid: pid_t, windowInfo: [[String: Any]]) -> [CGWindowID] {
+        windowInfo.compactMap { entry -> CGWindowID? in
+            guard entry[kCGWindowOwnerPID as String] as? pid_t == pid,
+                  entry[kCGWindowLayer as String] as? Int == 0,
+                  let number = entry[kCGWindowNumber as String] as? CGWindowID else { return nil }
+            return number
+        }
+    }
+
+    /// Only poll for a newly created window when a New Window command was
+    /// actually sent (menu press succeeded, or fallback shortcut was posted).
+    static func shouldPollForNewWindow(menuOutcome: MinimizeMenuOutcome,
+                                       shortcutSent: Bool) -> Bool {
+        switch menuOutcome {
+        case .performed:
+            return true
+        case .shortcutUnsafe:
+            return false
+        case .unavailable:
+            return shortcutSent
+        }
     }
 
     /// Clicks closer together than this count as one intent.
@@ -170,7 +226,7 @@ enum DockClickSupport {
         switch lastAction {
         case .minimize: return .toggle(.restore)
         case .restore: return .toggle(.minimize)
-        case .hide, .cycleWindows: return .deriveFromState
+        case .hide, .cycleWindows, .newWindow: return .deriveFromState
         case .passThrough: return .deriveFromState
         }
     }
@@ -250,6 +306,15 @@ enum DockClickSupport {
         if minimizeEnabled, appIsFrontmost, hasUnminimizedWindows { return .minimize }
         if minimizeEnabled, ownsMinimize, !hasUnminimizedWindows, hasMinimizedWindows { return .restore }
         return .passThrough
+    }
+
+    /// Dock middle-click action: opens a new window in the clicked app
+    /// regardless of whether it is frontmost or already has windows open.
+    /// Modifier clicks keep their native behavior.
+    static func middleClickAction(hasModifiers: Bool,
+                                  newWindowEnabled: Bool) -> DockClickAction {
+        guard newWindowEnabled, !hasModifiers else { return .passThrough }
+        return .newWindow
     }
 
     /// Cheap geometric gate that runs before any Accessibility hit-test, in the

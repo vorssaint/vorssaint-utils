@@ -1184,6 +1184,8 @@ extension Strings {
         spacesOrderName: "Ordre dels Spaces",
         spacesOrderCaption: "Impedeix que el macOS reordeni els Spaces per l’ús recent. Si ho desactives, torna la configuració anterior. El Dock es pot reiniciar un cop.",
         quitAppsName: "Surt de les apps",
-        quitAppsCaption: "Mostra les apps obertes per sortir-ne d’una en una, de totes o de totes menys la del davant. Sempre veus la llista abans que se’n tanqui cap."
+        quitAppsCaption: "Mostra les apps obertes per sortir-ne d’una en una, de totes o de totes menys la del davant. Sempre veus la llista abans que se’n tanqui cap.",
+        dockClickNewWindow: "Fes clic amb el botó central al Dock per obrir una finestra nova",
+        dockClickNewWindowCaption: "Fes clic amb el botó central a la icona del Dock de qualsevol app per obrir una finestra nova, fins i tot quan ja n’hi ha una d’oberta. El clic normal continua fent el que indiquen les opcions anteriors."
     )
 }
