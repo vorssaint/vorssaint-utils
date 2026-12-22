@@ -104,7 +104,8 @@ enum BrightnessKeyRoutingTests {
         func AXIsProcessTrusted() -> Bool { true }
         func tapsAreSuspended() -> Bool { inputTapsSuspended }
         func syncKeyTap() {}
-        func scheduleKeyboardLightNotice() {}
+        func answersKeyboardLightKey(_ key: BrightnessSupport.KeyboardLightKey,
+                                     modifiers: AppKit.NSEvent.ModifierFlags) -> Bool { false }
         static func postSystemQuarterSteps(increase: Bool, count: Int) { forwardedSteps += count }
         func currentSystemBrightness(for id: UInt32, fallback: Double?) -> Double? { fallback }
         func setBrightness(_ value: Double, for id: UInt32, showOSD: Bool, smooth: Bool) { steps += 1 }
