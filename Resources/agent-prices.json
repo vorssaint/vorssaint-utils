@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-12",
+  "updated": "2026-12-21",
   "sources": [
     "https://platform.claude.com/docs/en/about-claude/pricing",
     "https://platform.claude.com/docs/en/models/overview",
@@ -8,6 +8,8 @@
     "https://platform.claude.com/docs/en/models/mythos-5-2/overview",
     "https://platform.claude.com/docs/en/build-with-claude/fast-mode",
     "https://github.com/anthropics/anthropic-sdk-python/blob/v0.54.0/src/anthropic/types/model_param.py",
+    "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+    "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
     "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
     "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
     "https://platform.claude.com/docs/en/about-claude/model-deprecations",
@@ -164,6 +166,7 @@
       { "id": "claude-fable-5", "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "cacheWriteLong": 20 },
       { "id": "claude-mythos-5", "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5, "cacheWriteLong": 20 },
       { "id": "claude-mythos-preview", "input": 25, "output": 125, "cacheRead": 2.5, "cacheWrite": 31.25, "cacheWriteLong": 50 },
+      { "id": "claude-opus-5-6", "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5, "cacheWriteLong": 8, "fastMultiplier": 2 },
       { "id": "claude-opus-5-5", "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5, "cacheWriteLong": 8, "fastMultiplier": 2 },
       { "id": "claude-opus-5-5-fast", "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10, "cacheWriteLong": 16 },
       { "id": "claude-opus-5", "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25, "cacheWriteLong": 10, "fastMultiplier": 2 },
@@ -175,6 +178,7 @@
       { "id": "claude-opus-4", "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75, "cacheWriteLong": 30 },
       { "id": "claude-opus-4-0", "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75, "cacheWriteLong": 30 },
       { "id": "claude-4-opus-20250514", "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75, "cacheWriteLong": 30 },
+      { "id": "claude-sonnet-5-6", "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "cacheWriteLong": 4 },
       { "id": "claude-sonnet-5-5", "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5, "cacheWriteLong": 4 },
       { "id": "claude-sonnet-5", "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5, "cacheWriteLong": 4 },
       { "id": "claude-sonnet-4-6", "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75, "cacheWriteLong": 6 },
