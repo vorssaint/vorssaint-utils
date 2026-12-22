@@ -66,6 +66,15 @@ enum AgentUsageArchiveTests {
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(sourced, build: build), build: build) == sourced,
                      "limits keep their source and preserve the estimate separately from the expiry deadline")
+        var credited = contents
+        credited.store.limits = [AgentLimits(provider: .kiro, windows: [AgentLimitWindow(
+            id: "kiro.credits", kind: .other, minutes: nil, scope: nil, usedPercent: 100,
+            resetsAt: now.addingTimeInterval(86_400),
+            credits: AgentCredits(used: 1_250.5, limit: 1_000, overage: 250.5, overageRate: 0.04, overageCharges: 10.02))],
+            observedAt: now, source: .account)]
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(credited, build: build), build: build) == credited,
+                     "a month's credits keep their use, limit and overage through the archive")
+        kiroBesideCursor(suite, folder: folder, now: now)
         suite.expect(!first.saved.records.isEmpty && !first.saved.limits.isEmpty && first.saved.codexPlan != nil
                         && !first.saved.turns.isEmpty && cursor.state.serviceTier == .fast && !cursor.state.model.isEmpty,
                      "the fixture saves records, limits, a plan, an open turn and parser context")
@@ -336,12 +345,14 @@ enum AgentUsageArchiveTests {
              ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting"]),
             ("AgentUsageStore.Saved.Record", labels(sampleRecord), ["key", "record", "billable", "sources"]),
             ("AgentUsageRecord", labels(sampleRecord.record),
-             ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "reportedCost"]),
+             ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "reportedCost",
+              "credits"]),
             ("AgentBillable", labels(sampleRecord.billable),
              ["tokens", "isAggregate", "longCacheWrite", "serviceTier", "hasEventTimestamp", "assumesStandardTier", "domestic", "webSearches"]),
             ("AgentTokens", labels(sampleRecord.record.tokens), ["input", "cacheWrite", "cacheRead", "output", "reasoning"]),
             ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source"]),
-            ("AgentLimitWindow", labels(sampleWindow), ["id", "kind", "minutes", "scope", "usedPercent", "resetsAt", "estimatedResetsAt"]),
+            ("AgentLimitWindow", labels(sampleWindow), ["id", "kind", "minutes", "scope", "usedPercent", "resetsAt", "estimatedResetsAt",
+                                                            "credits"]),
             ("AgentLiveSession", labels(sampleTurn),
              ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost"]),
             ("AgentLogCursor", labels(cursor),
@@ -369,6 +380,69 @@ enum AgentUsageArchiveTests {
     /// OpenCode's database is read again at each launch. Nothing from it is
     /// saved, and a launch that resumes the other logs counts it once, as a
     /// fresh read would.
+    /// Kiro's credits and charges share the archive with Cursor's transcript
+    /// state, each in its own provider's fields: one archive round-trips both.
+    private static func kiroBesideCursor(_ suite: TestSuite, folder: URL, now: Date) {
+        let kiroLog = folder.appending(path: "kiro/sess_k/messages.jsonl").path
+        let transcript = folder.appending(path: "cursor/agent-transcripts/a.jsonl").path
+        let copy = folder.appending(path: "cursor/agent-transcripts/b.jsonl").path
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        var state = AgentLogState()
+        state.session = "cursor-session"
+        state.project = "island"
+        state.model = "gpt-5"
+        state.cursorPromptCount = 2
+        state.cursorPromptTimestamp = now.addingTimeInterval(-600)
+        state.cursorLastActivity = now.addingTimeInterval(-60)
+        state.cursorUnmeteredMinutes.insert(integersIn: (minute - 3)..<(minute - 1))
+        state.cursorUnmeteredModelMinutes = ["gpt-5": minute - 2]
+        state.cursorUndatedResponseThrough = now.addingTimeInterval(-30)
+        state.setUnmeteredResponse(CursorUnmeteredResponse(minute: minute - 3, model: "gpt-5", undatedThrough: nil),
+                                   id: "reply-1")
+        state.setUnmeteredResponse(CursorUnmeteredResponse(minute: nil, undatedThrough: now.addingTimeInterval(-30)),
+                                   id: "reply-2")
+        let cursors = [
+            AgentLogCursor.Saved(path: transcript, provider: .cursor, offset: 4_096, identity: 7, discarding: false,
+                                 modified: now, state: state, fingerprint: 11, cursorSample: 13),
+            AgentLogCursor.Saved(path: kiroLog, provider: .kiro, offset: 512, identity: 8, discarding: false,
+                                 modified: now, state: AgentLogState(), fingerprint: 17, cursorSample: nil)
+        ]
+        let account = AgentKiroServer.account(["email": "dev@example.com", "startUrl": "https://view.awsapps.com/start"])!
+        let resets = now.addingTimeInterval(86_400)
+        var store = AgentUsageStore.Saved()
+        store.records = [
+            .init(key: "kiro:sess_k:1", record: AgentUsageRecord(
+                provider: .kiro, date: now.addingTimeInterval(-120), model: "claude-opus-5.5", project: "island",
+                session: "sess_k", tokens: AgentTokens(), cost: 0, savings: 0, reportedCost: true, credits: 12.5),
+                billable: AgentBillable(isAggregate: true), sources: [kiroLog]),
+            .init(key: "kiro:overage:1", record: AgentUsageRecord(
+                provider: .kiro, date: now.addingTimeInterval(-60), model: "", project: "",
+                session: AgentKiroServer.overageSession(account: account, resets: resets), requests: 0,
+                tokens: AgentTokens(), cost: 4.2, savings: 0, reportedCost: true),
+                billable: AgentBillable(isAggregate: true), sources: [AgentKiroServer.accountSource]),
+            .init(key: "cursor-transcript:reply-0", record: AgentUsageRecord(
+                provider: .cursor, date: now.addingTimeInterval(-90), model: "gpt-5", project: "island",
+                session: "cursor-session", tokens: AgentTokens(input: 100, cacheRead: 40, output: 20), cost: 0.5,
+                savings: 0.1), billable: AgentBillable(tokens: AgentTokens(input: 100, cacheRead: 40, output: 20)),
+                sources: [transcript, copy])
+        ]
+        store.limits = [AgentLimits(provider: .kiro, windows: [AgentLimitWindow(
+            id: "kiro.credits", kind: .other, minutes: nil, scope: nil, usedPercent: 100, resetsAt: resets,
+            credits: AgentCredits(used: 1_105, limit: 1_000, overage: 105, overageRate: 0.04, overageCharges: 4.2))],
+            observedAt: now, source: .account)]
+        let contents = AgentUsageArchive.Contents(providers: [.cursor, .kiro], store: store, cursors: cursors)
+        let decoded = AgentUsageArchive.decode(AgentUsageArchive.encode(contents, build: build), build: build)
+        suite.expect(decoded == contents && decoded?.store.records.map(\.record.credits) == [12.5, 0, 0]
+                        && decoded?.store.records.map(\.record.reportedCost) == [true, true, false]
+                        && decoded?.cursors.first?.cursorSample == 13
+                        && decoded?.cursors.first?.state.cursorUnmeteredResponses.count == 2,
+                     "one archive keeps Kiro's credits and charges beside Cursor's transcript state")
+        // No log is left: their records go, the account's charge stays.
+        let resumed = decoded.map { AgentUsageArchive.resume($0, logs: [], since: .distantPast) }
+        suite.expect(resumed?.store.records == [store.records[1].record],
+                     "the account's charge outlasts the logs, which take what they gave with them")
+    }
+
     private static func openCode(_ suite: TestSuite, now: Date) {
         guard let (folder, database) = NotchAgentTests.openCodeDatabase("""
         INSERT INTO session VALUES ('s_k', '/Users/me/code/web', NULL, 1790088000000, 1790088000000);
