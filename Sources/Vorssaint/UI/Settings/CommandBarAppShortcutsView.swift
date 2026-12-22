@@ -164,7 +164,15 @@ struct CommandBarAppShortcutsView: View {
         let entries = service.appEntries.reversed()
         let unique = CommandBarSearch.firstOccurrences(of: entries.map(\.stableKey))
         let candidates = Array(entries)
-        let visible = unique.map { candidates[$0] }.filter { entry in
+        // A shortcut whose app is no longer listed (its bundle ID changed, or
+        // it is on a drive that is away) stays here so it can be cleared.
+        let unlisted = service.appsLoading || candidates.isEmpty ? [] :
+            CommandBarRowShortcuts.unlistedAppKeys(in: shortcuts, listed: Set(unique.map { candidates[$0].stableKey }))
+                .map { key in
+                    CommandBarEntry(id: key, title: CommandBarRowShortcuts.unlistedAppTitle(key) ?? key,
+                                    subtitle: "", icon: .symbol("app.dashed"), run: { _ in })
+                }
+        let visible = (unique.map { candidates[$0] } + unlisted).filter { entry in
             let included = filter == .all
                 || (filter == .pinned && pins.contains(entry.stableKey))
                 || (filter == .shortcuts && shortcuts[entry.stableKey] != nil)
