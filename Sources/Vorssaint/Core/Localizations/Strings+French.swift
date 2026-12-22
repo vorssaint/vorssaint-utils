@@ -759,6 +759,8 @@ extension Strings {
         monitorMenuBarSection: "Dans la barre des menus",
         monitorMenuBarPreview: "Aperçu de la barre des menus",
         monitorMenuBarCaption: "Choisissez ce qui apparaît à côté de l’icône dans la barre des menus.",
+        monitorAverageFanRPM: "tr/min moyen",
+        monitorAverageFanRPMCaption: "Affiche une valeur moyenne en tr/min plutôt qu’une lecture par ventilateur.",
         monitorCombineTemperatures: "Combiner utilisation et température",
         monitorCombineTemperaturesCaption: "Quand l’utilisation et la température du même élément sont activées, elles s’affichent dans un seul bloc.",
         monitorSeparateMenuBarMetrics: "Séparer les mesures en éléments dédiés",
