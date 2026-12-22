@@ -564,6 +564,47 @@ private struct QuickEntryView: View, Equatable {
 
     private var isRow: Bool { layout == .list }
 
+    private func dragProvider() -> NSItemProvider {
+        switch entry.kind {
+        case .text:
+            if let url = entry.linkURL, !url.isFileURL {
+                let provider = NSItemProvider(object: url as NSURL)
+                provider.registerObject(entry.text as NSString, visibility: .all)
+                return provider
+            }
+            return NSItemProvider(object: entry.text as NSString)
+        case .image:
+            guard let directory = ClipboardImageStore.directory,
+                  let name = entry.imageFile,
+                  !name.isEmpty,
+                  name != ".",
+                  name != "..",
+                  name == (name as NSString).lastPathComponent else {
+                return NSItemProvider()
+            }
+            let url = directory.appendingPathComponent(name)
+            guard FileManager.default.isReadableFile(atPath: url.path) else {
+                return NSItemProvider()
+            }
+            return NSItemProvider(object: url as NSURL)
+        case .files:
+            guard entry.filePaths.count == 1, let path = entry.filePaths.first,
+                  path.hasPrefix("/") else { return NSItemProvider() }
+            return NSItemProvider(object: URL(fileURLWithPath: path) as NSURL)
+        }
+    }
+
+    @ViewBuilder
+    private func dragSource<Content: View>(_ content: Content) -> some View {
+        if entry.kind == .files && entry.filePaths.count != 1 {
+            content
+        } else {
+            content
+                .contentShape(Rectangle())
+                .onDrag { dragProvider() }
+        }
+    }
+
     // Preview selection is a channel to the sidebar, not part of this row's
     // appearance, so it stays out of the comparison.
     static func == (lhs: QuickEntryView, rhs: QuickEntryView) -> Bool {
@@ -634,7 +675,7 @@ private struct QuickEntryView: View, Equatable {
                     .help(app.name)
                     .accessibilityLabel(app.name)
             }
-            contentWithNote { entryBody(entry) }
+            contentWithNote { dragSource(entryBody(entry)) }
             Spacer(minLength: 8)
             entryTrailing(entry, isHovered: isHovered)
         }
@@ -664,7 +705,7 @@ private struct QuickEntryView: View, Equatable {
             cardHeader
             // A fixed box: however much the content asks for, the header and
             // the footer keep their places.
-            contentWithNote { cardBody }
+            contentWithNote { dragSource(cardBody) }
                 .frame(width: Self.cardSize.width, height: bodyHeight, alignment: .topLeading)
                 .clipped()
             cardFooter
