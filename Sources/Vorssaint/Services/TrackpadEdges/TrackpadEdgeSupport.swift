@@ -368,7 +368,6 @@ struct TrackpadEdgeRecognizer {
     var map: TrackpadEdgeMap
     private var state = State.idle
     private var fingers: [Int32: Finger] = [:]
-    private var spent = Set<Int32>()
     private var firstTap: (section: TrackpadSection, at: Double)?
     private var clicksHeldUntil = -Double.infinity
 
@@ -399,12 +398,21 @@ struct TrackpadEdgeRecognizer {
     /// The second finger of a double tap may already be down by then.
     func swallowsClick(at time: Double) -> Bool { time <= clicksHeldUntil }
 
+    /// Whether one of these touches down for the first time. A finger the
+    /// sensor only sees coming has not landed yet.
+    func lands(_ contacts: [TrackpadContact]) -> Bool {
+        contacts.contains { $0.pressed && fingers[$0.id] == nil }
+    }
+
     /// A click nobody swallowed landed while the hand was undecided, so the
-    /// hand is pressing the pad rather than tapping it.
+    /// hand is clicking or dragging, neither tapping nor sliding.
     mutating func buttonPressed() {
-        guard case .undecided(var hand) = state else { return }
-        hand.meanings.section = nil
-        if hand.meanings.isEmpty { spend(hand.fingers) } else { state = .undecided(hand) }
+        if case .undecided = state { state = .idle }
+    }
+
+    /// The slide has nothing to change, so its fingers go back to the page.
+    mutating func dropSlide() {
+        if case .sliding = state { state = .idle }
     }
 
     /// Drops everything in progress, closing an open slide.
@@ -413,7 +421,6 @@ struct TrackpadEdgeRecognizer {
         if case .sliding(let slide) = state { events = [.slideEnded(slide.slider)] }
         state = .idle
         fingers = [:]
-        spent = []
         firstTap = nil
         clicksHeldUntil = -.infinity
         return events
@@ -454,7 +461,6 @@ struct TrackpadEdgeRecognizer {
         let present = Set(contacts.map(\.id))
         let lifted = fingers.filter { !present.contains($0.key) }
         fingers = fingers.filter { present.contains($0.key) }
-        spent.formIntersection(present)
         landed.removeAll { fingers[$0]?.palm == true }
 
         switch state {
@@ -472,16 +478,14 @@ struct TrackpadEdgeRecognizer {
 
     private mutating func welcome(_ landed: [Int32], at time: Double, permitted: Bool) {
         switch state {
-        case .sliding, .finished:
-            spent.formUnion(landed)
+        case .sliding, .finished: break
         case .undecided(let hand):
             if time - hand.landed <= Timing.together {
                 take(up: hand.fingers.union(landed), since: hand.landed, permitted: permitted)
             } else if hand.fingers.allSatisfy({ isResting($0, at: time) }) {
-                spend(hand.fingers)
                 take(up: Set(landed), since: time, permitted: permitted)
             } else {
-                spend(hand.fingers.union(landed))
+                state = .idle
             }
         case .idle:
             // The first finger of a scroll can land a moment before the
@@ -489,15 +493,13 @@ struct TrackpadEdgeRecognizer {
             let others = fingers.filter { !landed.contains($0.key) && !$0.value.palm }.keys
             if others.allSatisfy({ isResting($0, at: time) }) {
                 take(up: Set(landed), since: time, permitted: permitted)
-            } else {
-                spent.formUnion(landed)
             }
         }
     }
 
     private mutating func take(up ids: Set<Int32>, since time: Double, permitted: Bool) {
         let meanings = permitted ? self.meanings(of: ids) : Meanings()
-        if meanings.isEmpty { spend(ids) } else {
+        if meanings.isEmpty { state = .idle } else {
             state = .undecided(Hand(fingers: ids, landed: time, meanings: meanings))
         }
     }
@@ -529,11 +531,11 @@ struct TrackpadEdgeRecognizer {
                                  typing: Bool) -> [Event] {
         let ids = hand.fingers
         if typing || ids.contains(where: { fingers[$0]?.palm == true || lifted[$0]?.palm == true }) {
-            spend(ids)
+            state = .idle
             return []
         }
         if ids.contains(where: { fingers[$0] == nil }) {
-            defer { spend(ids) }
+            state = .idle
             guard ids.count == 1, let section = hand.meanings.section,
                   let finger = ids.first.flatMap({ lifted[$0] }) else { return [] }
             return tapped(section, by: finger, at: time)
@@ -572,7 +574,7 @@ struct TrackpadEdgeRecognizer {
             if abs(dx) <= 2 * abs(dy) { next.meanings.track = false }
             if dy >= 0 || abs(dx) > -dy { next.meanings.pull = false }
         }
-        if next.meanings.isEmpty { spend(ids) } else { state = .undecided(next) }
+        if next.meanings.isEmpty { state = .idle } else { state = .undecided(next) }
         return []
     }
 
@@ -637,11 +639,6 @@ struct TrackpadEdgeRecognizer {
 
     // MARK: - Helpers
 
-    private mutating func spend(_ ids: Set<Int32>) {
-        spent.formUnion(ids.filter { fingers[$0] != nil })
-        state = .idle
-    }
-
     private func positions(of ids: Set<Int32>) -> [Int32: (x: Double, y: Double)] {
         var result: [Int32: (x: Double, y: Double)] = [:]
         for id in ids { if let finger = fingers[id] { result[id] = (finger.x, finger.y) } }
@@ -705,6 +702,13 @@ struct TrackpadScrollHold {
     /// A flick at the end of a slide still belongs to the slide.
     static let afterSlide = 0.25
 
+    private static let began: Int64 = 1
+    private static let changed: Int64 = 2
+    private static let mayBegin: Int64 = 128
+
+    /// The event just let through is the first the page sees of its scroll,
+    /// so it has to be handed on as the beginning.
+    private(set) var beginsLate = false
     private var heldGesture = false
     private var heldUntil = -Double.infinity
 
@@ -712,6 +716,7 @@ struct TrackpadScrollHold {
 
     /// `phase` and `momentum` are the event's own fields; zero means none.
     mutating func swallows(phase: Int64, momentum: Int64, holding: Bool, at time: Double) -> Bool {
+        beginsLate = false
         // A wheel has neither phase, and no slide ever claims it.
         guard phase != 0 || momentum != 0 else { return false }
         if holding || time <= heldUntil {
@@ -719,6 +724,11 @@ struct TrackpadScrollHold {
             return true
         }
         if momentum != 0 { return heldGesture }
+        if heldGesture, phase != Self.began, phase != Self.mayBegin {
+            // An end without a beginning would only confuse the page.
+            guard phase == Self.changed else { return true }
+            beginsLate = true
+        }
         heldGesture = false
         return false
     }

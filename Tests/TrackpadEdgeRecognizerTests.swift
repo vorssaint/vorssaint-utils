@@ -27,8 +27,17 @@ enum TrackpadEdgeRecognizerTests {
 
         mutating func frame(after gap: Double = 0.008) {
             time += gap
-            events += recognizer.read(down.values.sorted { $0.id < $1.id }, at: time,
-                                      sinceKey: sinceKey, allowed: allowed)
+            let contacts = down.values.sorted { $0.id < $1.id }
+            let lands = recognizer.lands(contacts)
+            events += recognizer.read(contacts, at: time,
+                                      sinceKey: lands || recognizer.isUndecided ? sinceKey : .infinity,
+                                      allowed: lands ? allowed : true)
+        }
+
+        /// The sensor sees a finger a moment before it feels it.
+        mutating func hover(_ id: Int32, _ x: Double, _ y: Double) {
+            down[id] = TrackpadContact(id: id, x: x, y: y, pressed: false, length: 9, weight: 1)
+            frame()
         }
 
         mutating func land(_ contacts: (Int32, Double, Double)..., length: Double = 9, gap: Double = 0.008) {
@@ -132,6 +141,16 @@ enum TrackpadEdgeRecognizerTests {
         pad.land((1, 0.02, 0.4)); pad.move(1, dy: 10)
         suite.expect(pad.recognizer.reset() == [.slideEnded(.leading)] && !pad.recognizer.isSliding,
                      "stopping the feature closes an open slide")
+
+        pad = Pad()
+        pad.land((1, 0.02, 0.4), (2, 0.06, 0.4)); pad.move(1, 2, dy: 5)
+        pad.recognizer.dropSlide()
+        let before = pad.events.count
+        pad.move(1, 2, dy: 20)
+        suite.expect(!pad.recognizer.isSliding && !pad.recognizer.holdsScrolling && pad.events.count == before,
+                     "a slide with nothing to change gives the page back and does not start again")
+        pad.lift(1, 2); pad.land((3, 0.98, 0.4)); pad.move(3, dy: 10)
+        suite.expect(near(pad.travel(.trailing), 10), "the next hand can slide")
     }
 
     private static func ordinaryUse(_ suite: TestSuite) {
@@ -191,6 +210,15 @@ enum TrackpadEdgeRecognizerTests {
         pad.allowed = false
         pad.land((1, 0.02, 0.4)); pad.allowed = true; pad.move(1, dy: 20)
         suite.expect(pad.events.isEmpty, "the required key has to be down when the finger lands")
+        pad = Pad { $0.needsModifier = true }
+        pad.allowed = false
+        pad.hover(1, 0.02, 0.4); pad.land((1, 0.02, 0.4)); pad.move(1, dy: 20)
+        suite.expect(pad.events.isEmpty, "also when the sensor saw the finger before it touched")
+
+        pad = Pad()
+        pad.land((1, 0.02, 0.4)); pad.recognizer.buttonPressed(); pad.move(1, dy: 30)
+        suite.expect(pad.events.isEmpty && !pad.recognizer.holdsScrolling,
+                     "pressing the pad on an edge and moving is a drag, not a slide")
     }
 
     private static func taps(_ suite: TestSuite) {
@@ -312,6 +340,20 @@ enum TrackpadEdgeRecognizerTests {
         suite.expect(hold.swallows(phase: 2, momentum: 0, holding: false, at: 3.1)
                      && !hold.swallows(phase: 1, momentum: 0, holding: false, at: 3.5),
                      "a flick at the end of a slide is held, and only that")
+
+        // Phases: 1 began, 2 changed, 4 ended.
+        hold = TrackpadScrollHold()
+        _ = hold.swallows(phase: 1, momentum: 0, holding: true, at: 5)
+        suite.expect(!hold.swallows(phase: 2, momentum: 0, holding: false, at: 5.1) && hold.beginsLate,
+                     "a scroll let go after its start was held begins for the page there")
+        suite.expect(!hold.swallows(phase: 2, momentum: 0, holding: false, at: 5.2) && !hold.beginsLate
+                     && !hold.swallows(phase: 4, momentum: 0, holding: false, at: 5.3) && !hold.beginsLate
+                     && !hold.swallows(phase: 0, momentum: 1, holding: false, at: 5.4),
+                     "it begins once, and its end and momentum follow")
+        _ = hold.swallows(phase: 1, momentum: 0, holding: true, at: 6)
+        suite.expect(hold.swallows(phase: 4, momentum: 0, holding: false, at: 6.1)
+                     && hold.swallows(phase: 0, momentum: 1, holding: false, at: 6.2),
+                     "one that only ends never reaches the page")
     }
 
     private static func settings(_ suite: TestSuite) {

@@ -260,7 +260,9 @@ private struct TrackpadEdgesDrawing: View {
     let settings: TrackpadEdgeSettings
     @Binding var selected: TrackpadSection
     @ObservedObject private var service = TrackpadEdgeService.shared
+    @ObservedObject private var settingsWindow = SettingsWindowVisibility.shared
     @ObservedObject private var l10n = L10n.shared
+    @State private var watching = false
 
     private var map: TrackpadEdgeMap { TrackpadEdgeMap(settings: settings, surface: service.liveSurface) }
 
@@ -290,8 +292,17 @@ private struct TrackpadEdgesDrawing: View {
         }
         .aspectRatio(service.liveSurface.width / service.liveSurface.height, contentMode: .fit)
         .frame(maxWidth: 360)
-        .onAppear { service.beginWatching() }
-        .onDisappear { service.endWatching() }
+        .onAppear { watch(settingsWindow.isVisible) }
+        .onChange(of: settingsWindow.isVisible) { _, visible in watch(visible) }
+        .onDisappear { watch(false) }
+    }
+
+    /// Closing Settings keeps its last page alive, so the fingers are only
+    /// followed while the window itself can be seen.
+    private func watch(_ wanted: Bool) {
+        guard wanted != watching else { return }
+        watching = wanted
+        if wanted { service.beginWatching() } else { service.endWatching() }
     }
 
     private func sliderArea(_ slider: TrackpadSlider, in size: CGSize) -> some View {

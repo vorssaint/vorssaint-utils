@@ -934,7 +934,7 @@ extension TrackpadEdgeStrings {
         trackSwipeReversed: "反转轻扫方向",
         controlCenterSwipe: "从上边缘用双指向下轻扫打开控制中心",
         sections: "轻点两下的区域",
-        sectionsCaption: "设有操作的区域不再响应轻点点按。",
+        sectionsCaption: "在设有操作的区域轻点不再产生点按。",
         topLeft: "左上",
         topMiddle: "上方中间",
         topRight: "右上",

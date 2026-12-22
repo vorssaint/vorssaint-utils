@@ -88,19 +88,22 @@ final class TrackpadEdgeTimer {
     func toggle(minutes: Int) {
         let text = FeatureStrings.trackpadEdges(L10n.shared.language)
         let length = Self.length(minutes)
-        if NotchTimerSupport.isEnabled() {
-            let timer = NotchTimerService.shared
-            if timer.session.hasSession { timer.cancel() } else {
-                timer.start(mode: .timer, minutes: minutes)
-                QuickToolHUD.show(icon: "timer", message: length)
-            }
-            return
-        }
         if let alarm {
             alarm.dismiss(with: .alertFirstButtonReturn)
         } else if countdown != nil {
             cancel()
             QuickToolHUD.show(icon: "timer", message: text.timerCancelled)
+        } else if NotchTimerSupport.isEnabled() {
+            let timer = NotchTimerService.shared
+            if !timer.session.hasSession {
+                timer.start(mode: .timer, minutes: minutes)
+                QuickToolHUD.show(icon: "timer", message: length)
+            } else if timer.session.mode == .timer {
+                timer.cancel()
+            } else {
+                // A stopwatch or a pomodoro is not this section's to end.
+                NSSound.beep()
+            }
         } else {
             // The wall clock keeps going while the Mac sleeps.
             let source = DispatchSource.makeTimerSource(queue: .main)

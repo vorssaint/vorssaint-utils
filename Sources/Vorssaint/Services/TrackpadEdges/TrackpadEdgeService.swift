@@ -27,7 +27,6 @@ final class TrackpadEdgeService: ObservableObject {
     private struct Engine {
         var recognizer: TrackpadEdgeRecognizer
         let deviceID: UInt64
-        var known = Set<Int32>()
         var lastFrame = 0.0
         /// Where the pointer was when the fingers landed.
         var anchor: CGPoint?
@@ -62,6 +61,9 @@ final class TrackpadEdgeService: ObservableObject {
     private let ticker = TrackpadTicker()
 
     private init() {
+        // Set once and never cleared: the framework's thread may be reading it
+        // while the main thread stops the reader. Late frames find no engine.
+        TrackpadContactReader.onFrame = { [weak self] key, contacts in self?.read(contacts, from: key) }
         reader.onPadsChanged = { [weak self] in self?.padsChanged() }
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
     }
@@ -88,7 +90,6 @@ final class TrackpadEdgeService: ObservableObject {
         if changed { rebuildEngines() }
         if !running {
             running = true
-            TrackpadContactReader.onFrame = { [weak self] key, contacts in self?.read(contacts, from: key) }
             reader.start()
             padMissing = reader.pads.isEmpty
         }
@@ -100,7 +101,6 @@ final class TrackpadEdgeService: ObservableObject {
     func suspend() {
         guard running else { return }
         running = false
-        TrackpadContactReader.onFrame = nil
         reader.stop()
         removeTap()
         endSession()
@@ -150,12 +150,11 @@ final class TrackpadEdgeService: ObservableObject {
 
     private func read(_ contacts: [TrackpadContact], from key: UInt) {
         let now = ProcessInfo.processInfo.systemUptime
-        let ids = Set(contacts.map(\.id))
         // The keyboard and the pointer only matter while something can start.
         // Asking for them can wait on the window server, which may itself be
         // waiting on the event tap, so it never happens under the lock.
         let (landing, undecided, ignoresTyping, needsModifier) = lock.withLock {
-            (!ids.isSubset(of: engines[key]?.known ?? ids), engines[key]?.recognizer.isUndecided ?? false,
+            (engines[key]?.recognizer.lands(contacts) ?? false, engines[key]?.recognizer.isUndecided ?? false,
              settings.ignoresTyping, settings.needsModifier)
         }
         var sinceKey = Double.infinity
@@ -167,6 +166,8 @@ final class TrackpadEdgeService: ObservableObject {
             allowed = !CGEventSource.flagsState(.combinedSessionState)
                 .isDisjoint(with: [.maskSecondaryFn, .maskAlternate])
         }
+        // A finger landing while another holds the button down is dragging.
+        if landing, CGEventSource.buttonState(.combinedSessionState, button: .left) { allowed = false }
         let landedAt = landing ? CGEvent(source: nil)?.location : nil
 
         lock.lock()
@@ -179,7 +180,6 @@ final class TrackpadEdgeService: ObservableObject {
         if !wasSliding, let landedAt { engine.anchor = landedAt }
         let events = engine.recognizer.read(contacts, at: now, sinceKey: sinceKey, allowed: allowed)
         if wasSliding, !engine.recognizer.isSliding { scrollHold.released(at: now) }
-        engine.known = ids
         engine.lastFrame = now
         engines[key] = engine
         let awaitsRegrip = engine.recognizer.awaitsRegrip
@@ -226,7 +226,10 @@ final class TrackpadEdgeService: ObservableObject {
         switch event {
         case .slideBegan(let slider):
             endSession()
-            guard let (target, value) = TrackpadEdgeTarget.current(for: settings.level(for: slider)) else { return }
+            guard let (target, value) = TrackpadEdgeTarget.current(for: settings.level(for: slider)) else {
+                lock.withLock { engines[key]?.recognizer.dropSlide() }
+                return
+            }
             session = Session(key: key, deviceID: deviceID, slider: slider, target: target,
                               dial: TrackpadLevelDial(level: value))
             liveSlider = slider
@@ -312,8 +315,11 @@ final class TrackpadEdgeService: ObservableObject {
         // Joining them again right after a warp also ends the short pause a
         // warp puts on the mouse.
         CGAssociateMouseAndMouseCursorPosition(1)
+        // A screenshot selection that ended during the slide switched this
+        // off, and one still on screen needs it for its crosshair.
+        BackgroundCursor.setAllowed(true)
         CGDisplayShowCursor(CGMainDisplayID())
-        BackgroundCursor.setAllowed(false)
+        BackgroundCursor.setAllowed(ScreenshotSelectionController.isSessionOnScreen)
     }
 
     // MARK: - Event tap (pointer thread)
@@ -373,10 +379,15 @@ final class TrackpadEdgeService: ObservableObject {
             switch type {
             case .scrollWheel:
                 guard settings.holdsScrolling else { return true }
-                return !scrollHold.swallows(
+                if scrollHold.swallows(
                     phase: event.getIntegerValueField(.scrollWheelEventScrollPhase),
                     momentum: event.getIntegerValueField(.scrollWheelEventMomentumPhase),
-                    holding: holds, at: now)
+                    holding: holds, at: now) { return false }
+                if scrollHold.beginsLate {
+                    event.setIntegerValueField(.scrollWheelEventScrollPhase,
+                                               value: Int64(CGScrollPhase.began.rawValue))
+                }
+                return true
             case .leftMouseDown:
                 swallowingClick = engines.values.contains { $0.recognizer.swallowsClick(at: now) }
                 if !swallowingClick { notePress() }

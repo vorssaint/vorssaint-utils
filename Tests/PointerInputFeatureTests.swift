@@ -4234,6 +4234,7 @@ enum PointerInputFeatureTests {
                          "Sources/Vorssaint/Services/MouseNavigation/MouseNavigationService.swift",
                          "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
                          "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift",
+                         "Sources/Vorssaint/Services/TrackpadEdges/TrackpadEdgeService.swift",
                          "Sources/Vorssaint/Services/QuitProtection/QuitProtectionService.swift",
                          "Sources/Vorssaint/Services/RadialMenu/RadialMenuService.swift",
                          "Sources/Vorssaint/Services/WindowLayout/WindowLayoutService.swift",
@@ -4278,6 +4279,7 @@ enum PointerInputFeatureTests {
             if tapOwner.contains("MouseNavigation")
                 || tapOwner.contains("MouseButtonShortcut")
                 || tapOwner.contains("MiddleClick")
+                || tapOwner.contains("TrackpadEdge")
                 || tapOwner.contains("QuitProtection")
                 || tapOwner.contains("RadialMenu")
                 || tapOwner.contains("ShortcutRecordingTap") {
@@ -4332,7 +4334,8 @@ enum PointerInputFeatureTests {
         suite.expect(pointerTapSource.contains("qualityOfService = .userInteractive"),
                "the pointer thread is scheduled as input work")
         for pointerTapOwner in ["Sources/Vorssaint/Services/ScrollInverter.swift",
-                                "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift"] {
+                                "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift",
+                                "Sources/Vorssaint/Services/TrackpadEdges/TrackpadEdgeService.swift"] {
             let source = (try? String(contentsOfFile: pointerTapOwner, encoding: .utf8)) ?? ""
             let code = source.components(separatedBy: "\n")
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
