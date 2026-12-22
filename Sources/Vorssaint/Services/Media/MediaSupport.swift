@@ -506,6 +506,14 @@ enum MediaSupport {
         return Int(count)
     }
 
+    /// GIF stores delays in hundredths of a second. Rounding the running clock
+    /// instead of each delay keeps 12, 15 and 30 fps at the speed of the video.
+    static func gifFrameDelay(index: Int, fps: Double) -> Double {
+        let start = (Double(index) * 100 / fps).rounded()
+        let end = (Double(index + 1) * 100 / fps).rounded()
+        return (end - start) / 100
+    }
+
     static func maximumGIFDuration(fps: Double) -> Int {
         guard fps.isFinite, fps > 0 else { return 1 }
         return max(1, Int(floor(Double(maximumGIFFrames) / fps)))

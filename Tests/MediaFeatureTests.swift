@@ -148,6 +148,13 @@ enum MediaFeatureTests {
                && MediaSupport.safeGIFFrameCount(duration: 25.01, fps: 12) == nil
                && MediaSupport.safeGIFFrameCount(duration: .greatestFiniteMagnitude, fps: 30) == nil,
                "GIF export rejects unsafe frame counts and overflow before rendering")
+        for fps in 1...30 {
+            let ticks = (0..<fps * 10).map { MediaSupport.gifFrameDelay(index: $0, fps: Double(fps)) * 100 }
+            suite.expect(abs(ticks.reduce(0, +) - 1_000) < 0.001,
+                   "Ten seconds of video make a ten second GIF at \(fps) fps")
+            suite.expect(ticks.allSatisfy { abs($0 - $0.rounded()) < 0.001 && abs($0 - 100 / Double(fps)) < 1 },
+                   "GIF delays are whole hundredths within one of the exact frame time at \(fps) fps")
+        }
         suite.expect(MediaSupport.maximumGIFDuration(fps: 12) == 25
                 && MediaSupport.gifLoopCount(loops: true) == 0
                 && MediaSupport.gifLoopCount(loops: false) == nil,
