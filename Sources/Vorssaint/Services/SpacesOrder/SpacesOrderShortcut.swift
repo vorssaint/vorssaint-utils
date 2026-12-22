@@ -31,9 +31,8 @@ final class SpacesOrderShortcut: ObservableObject {
     /// screen changes until the next Space switch.
     static func toggle() {
         guard AppFeature.spacesOrder.isAvailable else { return }
-        let held = SpacesOrderHold.shared.toggle()
-        let text = SpacesOrderStrings.localized(L10n.shared.language)
+        let outcome = SpacesOrderHold.shared.toggle()
         QuickToolHUD.show(icon: AppFeature.spacesOrder.symbolName,
-                          message: held ? text.fixedHUD : text.rearrangingHUD)
+                          message: SpacesOrderStrings.localized(L10n.shared.language).message(for: outcome))
     }
 }

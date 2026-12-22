@@ -310,14 +310,36 @@ final class SpacesOrderHold {
         }
     }
 
+    /// What a toggle did, so the shortcut can say what Spaces will actually do.
+    enum ToggleOutcome: Equatable {
+        /// The feature now holds the order.
+        case held
+        /// The feature let go and puts back a setting that rearranges.
+        case released
+        /// The feature let go, but rearranging was already off in macOS before
+        /// it held the order, so Spaces stay where they are.
+        case releasedStaysFixed
+    }
+
     /// Flips the feature's own switch, as the toggle in Settings does, for the
-    /// shortcut and the Command Bar. Returns whether the order is now held.
+    /// shortcut and the Command Bar.
     @discardableResult
-    func toggle() -> Bool {
+    func toggle() -> ToggleOutcome {
         let wanted = !defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
+        // Read before the sync clears the marker. Without one the hold has not
+        // been recorded yet, so a setting that reads off is still the user's.
+        let staysFixed: Bool
+        if wanted {
+            staysFixed = false
+        } else if let marker = defaults.string(forKey: DefaultsKey.spacesOrderRestore) {
+            staysFixed = marker == SpacesOrderSupport.restoreOff
+        } else {
+            staysFixed = system.read() == .off
+        }
         defaults.set(wanted, forKey: DefaultsKey.spacesOrderEnabled)
         syncWithPreferences()
-        return wanted
+        if wanted { return .held }
+        return staysFixed ? .releasedStaysFixed : .released
     }
 
     /// Lets go when the user has turned rearranging back on while the feature

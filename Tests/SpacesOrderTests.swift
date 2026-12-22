@@ -773,18 +773,39 @@ enum SpacesOrderTests {
         defaults.set(true, forKey: available)
         (hold, dock) = make(.absent)
         let heldByToggle = hold.toggle()
-        suite.expect(heldByToggle && defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
+        suite.expect(heldByToggle == .held && defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
                      && dock.signals.wait(timeout: .now() + 3) == .success
                      && dock.signals.wait(timeout: .now() + 3) == .success
                      && dock.events == ["write(false)", "restart"] && waitForMarker(absent),
                      "toggling from off turns the feature on and holds the order")
-        let releasedByToggle = !hold.toggle()
-        suite.expect(releasedByToggle && !defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
+        let releasedByToggle = hold.toggle()
+        suite.expect(releasedByToggle == .released && !defaults.bool(forKey: DefaultsKey.spacesOrderEnabled)
                      && dock.signals.wait(timeout: .now() + 3) == .success
                      && dock.signals.wait(timeout: .now() + 3) == .success
                      && waitForMarker(nil)
                      && dock.events == ["write(false)", "restart", "write(nil)", "restart"],
                      "toggling again turns the feature off and puts the user's setting back")
+
+        // A user who already kept a fixed order in macOS gets no Dock change
+        // either way, so letting go must not claim Spaces will rearrange.
+        (hold, dock) = make(.off)
+        let heldOverOff = hold.toggle()
+        suite.expect(heldOverOff == .held && waitForMarker(off) && dock.events.isEmpty,
+                     "toggling on over a fixed macOS setting only remembers it")
+        let releasedOverOff = hold.toggle()
+        let text = SpacesOrderStrings.localized(.enUS)
+        suite.expect(releasedOverOff == .releasedStaysFixed && waitForMarker(nil) && dock.events.isEmpty
+                     && text.message(for: releasedOverOff) == text.systemFixedHUD
+                     && text.message(for: .released) == text.rearrangingHUD
+                     && text.message(for: .held) == text.fixedHUD,
+                     "letting go of an order macOS already kept fixed says Spaces stay fixed")
+        // Toggled off before the hold recorded anything, a setting that reads
+        // off is still the user's own.
+        defaults.set(true, forKey: DefaultsKey.spacesOrderEnabled)
+        (hold, dock) = make(.off)
+        suite.expect(hold.toggle() == .releasedStaysFixed,
+                     "with no marker yet, a fixed macOS setting is reported as staying fixed")
+        _ = waitForMarker(nil)
         defaults.removeObject(forKey: DefaultsKey.spacesOrderEnabled)
         defaults.removeObject(forKey: available)
 
