@@ -359,6 +359,11 @@ enum NotchCalendarSupport {
     static let stripTitleSpacing: CGFloat = 5
     static let stripClockSpacing: CGFloat = 4
     static let stripJoinSpacing: CGFloat = 6
+    static let stripClockSize: CGFloat = 13
+    static let stripLineHeight: CGFloat = {
+        let clock = NSFont.monospacedDigitSystemFont(ofSize: stripClockSize, weight: .medium)
+        return (clock.ascender - clock.descender + clock.leading).rounded(.up)
+    }()
 
     private static let linkDetector = try? NSDataDetector(
         types: NSTextCheckingResult.CheckingType.link.rawValue)
