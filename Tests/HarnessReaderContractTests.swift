@@ -42,6 +42,25 @@ enum HarnessReaderContractTests {
         let sidechain = line(#"{"type":"user","timestamp":1790088020,"sessionId":"s","isSidechain":true,"message":{"content":"work"}}"#)
         suite.expect(reader.parse(sidechain, state: &state, now: now).isEmpty,
                      "a Claude subagent prompt never opens a turn")
+        var compactIdle = AgentLogState()
+        let compactSummary = line(#"{"type":"user","isCompactSummary":true,"timestamp":1790088025,"sessionId":"s","message":{"role":"user","content":"This session is being continued from a previous conversation"}}"#)
+        suite.expect(reader.parse(compactSummary, state: &compactIdle, now: now).isEmpty && !compactIdle.turnOpen,
+                     "a Claude compaction summary never opens a turn")
+        let afterCompact = line(#"{"type":"user","timestamp":1790088026,"sessionId":"s","message":{"content":"continue"}}"#)
+        suite.expect(reader.parse(afterCompact, state: &compactIdle, now: now)
+                        == [.turnBegan(Date(timeIntervalSince1970: 1_790_088_026))],
+                     "a prompt after a Claude compaction summary still opens its turn")
+        var quotedCompact = AgentLogState()
+        let quotedPrompt = line(#"{"type":"user","timestamp":1790088029,"message":{"content":"explain \"isCompactSummary\":true"}}"#)
+        suite.expect(reader.parse(quotedPrompt, state: &quotedCompact, now: now)
+                        == [.turnBegan(Date(timeIntervalSince1970: 1_790_088_029))],
+                     "a prompt quoting the compaction marker still opens its turn")
+        var compactOpen = AgentLogState()
+        let running = line(#"{"type":"assistant","timestamp":1790088027,"message":{"content":[{"type":"tool_use","name":"Bash","id":"toolu_compact"}],"stop_reason":"tool_use"}}"#)
+        _ = reader.parse(running, state: &compactOpen, now: now)
+        suite.expect(reader.parse(compactSummary, state: &compactOpen, now: now).isEmpty
+                        && compactOpen.turnOpen && compactOpen.runningCommands.contains("toolu_compact"),
+                     "a Claude compaction summary inside a turn reports no activity and drops no running command")
         let clear = line(#"{"type":"user","timestamp":1790088030,"sessionId":"s2","cwd":"/Users/me/code/app","message":{"content":"<command-name>/clear</command-name>\n    <command-message>clear</command-message>\n    <command-args></command-args>"}}"#)
         suite.expect(reader.parse(clear, state: &state, now: now).isEmpty && !state.turnOpen
                         && state.session == "s2" && state.project == "app",
