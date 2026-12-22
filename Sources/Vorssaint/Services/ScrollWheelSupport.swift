@@ -323,6 +323,9 @@ enum ScrollWheelSupport {
             event.setIntegerValueField(.scrollWheelEventDeltaAxis2,
                                        value: Int64(Int16(clamping: horizontal.line * horizontalFactor)))
         }
+        let movesSideways = horizontal.hasMovement
+            && (!vertical.hasMovement || abs(horizontal.fixedPoint) > abs(vertical.fixedPoint))
+        if movesSideways ? plan.horizontal : plan.vertical { toggleDirectionInverted(event) }
         // A slow discrete notch can carry one line but just one point. Multiplying
         // that line alone would replace its precise distance with a full line's pixels.
         let preservePrecision = speedMultiplier != 1 || isContinuous || redirected
@@ -338,6 +341,19 @@ enum ScrollWheelSupport {
             event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2,
                                       value: horizontal.fixedPoint * Double(horizontalFactor))
         }
+    }
+
+    /// What `NSEvent.isDirectionInvertedFromDevice` reads. CoreGraphics has no
+    /// public name for it.
+    static let directionInvertedField = CGEventField(rawValue: 137)!
+
+    /// macOS marks an event whose deltas run against the device, and level
+    /// controls use the mark to follow the wheel itself. A flip that leaves it
+    /// alone makes them undo a direction the event no longer has. There is one
+    /// mark for both axes, so callers go by the axis that moves the most.
+    static func toggleDirectionInverted(_ event: CGEvent) {
+        let inverted = event.getIntegerValueField(directionInvertedField) != 0
+        event.setIntegerValueField(directionInvertedField, value: inverted ? 0 : 1)
     }
 
     /// The list is front to back in Quartz coordinates. Do not restrict layers:

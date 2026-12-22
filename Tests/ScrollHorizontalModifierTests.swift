@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import CoreGraphics
 import Carbon.HIToolbox
 import Foundation
@@ -215,6 +216,22 @@ enum ScrollHorizontalModifierTests {
                     && raw.getDoubleValueField(fixed) == -Double(sign) * 0.25
                     && raw.flags == .maskCommand,
                     "unredirected sub-line wheels retain their precision and modifiers after inversion")
+            }
+        }
+        // The mark says whether deltas run against the device. It turns with
+        // the axis that moves and stays put when nothing is flipped.
+        for marked in [false, true] {
+            for (horizontal, invertVertical, invertHorizontal, turns) in [
+                (false, true, false, true), (false, false, true, false), (false, false, false, false),
+                (true, true, false, false), (true, false, true, true),
+            ] {
+                let raw = wheel(flags: [])
+                if horizontal { ScrollWheelSupport.moveVerticalToHorizontal(raw) }
+                raw.setIntegerValueField(ScrollWheelSupport.directionInvertedField, value: marked ? 1 : 0)
+                ScrollWheelSupport.applyDirection(to: raw, isContinuous: false,
+                    invertVertical: invertVertical, invertHorizontal: invertHorizontal, horizontalModifier: nil)
+                suite.expect(NSEvent(cgEvent: raw)?.isDirectionInvertedFromDevice == (marked != turns),
+                             "an event says whether it still runs against the device (marked \(marked), horizontal \(horizontal), inverts \(invertVertical)/\(invertHorizontal))")
             }
         }
         let disabled = wheel(flags: .maskAlternate)
