@@ -369,6 +369,7 @@ final class AppVolumeMixer: ObservableObject {
         let muted: Bool?
         let volumeWritten: Bool
         var muteWritten = false
+        var roundedVolume: Double?
     }
     private var queuedOutputSteps: [OutputStep] = []
     private var outputStepReadInFlight = false
@@ -725,11 +726,12 @@ final class AppVolumeMixer: ObservableObject {
 
     /// Main thread. A physical key must not overtake an earlier HAL write or
     /// the native events that its completion still has to post.
-    func prefersNativeOutputKey(_ key: PreciseVolumeMediaKey) -> Bool {
+    func prefersNativeOutputKey(_ key: PreciseVolumeMediaKey, islandHandlesKey: Bool) -> Bool {
         guard key != .play, !outputIsMonitorSpeakers, outputControlDeviceID != nil,
               queuedOutputSteps.isEmpty, !outputStepReadInFlight,
               outputWriteInFlight == nil, pendingOutputAdjustment == nil else { return false }
-        return (volumeStepsNeedNativeKeys && coreAudioOutputVolume != nil && key.rollerDirection != nil)
+        return ((!islandHandlesKey || outputControlListenerDevice == nil) && volumeStepsNeedNativeKeys
+                && coreAudioOutputVolume != nil && key.rollerDirection != nil)
             || outputControlLock.withLock { nativeOutputKeyLifetime == outputControlLifetime }
     }
 
@@ -1038,7 +1040,11 @@ final class AppVolumeMixer: ObservableObject {
                 self?.confirmDirectOutputAdjustment(adjustment, remainingReads: remainingReads - 1)
             }
         } else {
-            finishOutputAdjustment(adjustment, result: .unconfirmed)
+            let isNear = adjustment.volume.flatMap { expected in volume.map { abs($0 - expected) < 1.0 / 16 } } == true
+            let settled = isNear
+                && (adjustment.muted == nil || muted == adjustment.muted)
+                && Self.volumeStepsNeedNativeKeys(for: adjustment.device)
+            finishOutputAdjustment(adjustment, result: settled ? .applied : .unconfirmed)
         }
     }
 
@@ -1127,7 +1133,7 @@ final class AppVolumeMixer: ObservableObject {
                 }
             }
             confirmOutputKeyAdjustment(OutputKeyWrite(adjustment: adjustment, expectedVolume: target.volume,
-                                                       volumeTolerance: target.usesScalar ? 0.0001 : 0.005,
+                                                       volumeTolerance: target.tolerance,
                                                        muted: target.muted, volumeWritten: changesVolume))
         } else if let muted {
             confirmOutputKeyAdjustment(OutputKeyWrite(adjustment: adjustment, expectedVolume: nil,
@@ -1155,6 +1161,12 @@ final class AppVolumeMixer: ObservableObject {
         if let expected = write.expectedVolume, write.muted != true,
            actual.map({ $0.isFinite && abs($0 - expected) < write.volumeTolerance
                && (write.muted != false || !MixerRoutingSupport.mutesOutput(atVolume: $0)) }) != true {
+            scheduleOutputKeyConfirmation(write, remainingReads: remainingReads)
+            return
+        }
+        if let expected = write.expectedVolume, let actual, write.muted != true,
+           abs(actual - expected) >= 0.005, write.roundedVolume != actual {
+            write.roundedVolume = actual
             scheduleOutputKeyConfirmation(write, remainingReads: remainingReads)
             return
         }
@@ -1198,21 +1210,26 @@ final class AppVolumeMixer: ObservableObject {
 
     /// Some USB drivers expose plateaus through scalar/dB conversion. Use
     /// those only as a target hint, with mandatory readback after the write.
-    /// Continuous or missing USB conversions go native before any write;
+    /// Continuous or missing USB conversions go native before any write,
+    /// unless the output only has a virtual main volume to write and read back;
     /// regular outputs keep their ordinary scalar request and balance.
     private static func outputKeyVolumeTarget(for device: AudioObjectID, from volume: Double,
                                               muted: Bool?, level: (Double) -> Double)
-        -> (volume: Double, muted: Bool?, usesScalar: Bool)? {
+        -> (volume: Double, muted: Bool?, usesScalar: Bool, tolerance: Double)? {
         guard volume.isFinite, (0...1).contains(volume) else { return nil }
         let from = MixerRoutingSupport.outputKeyStart(volume: volume, muted: muted)
         let requested = level(from)
         guard requested.isFinite else { return nil }
         let first = min(1, max(0, requested))
         if first == from {
-            return (volume, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false)
+            return (volume, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false, 0.005)
         }
         guard requiresQuantizedOutputKeys(for: device) else {
-            return (first, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false)
+            return (first, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false, 0.005)
+        }
+        if volumeStepsNeedNativeKeys(for: device) {
+            return (first, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false,
+                    max(0.005, abs(first - volume)))
         }
         guard hasSettableScalarOutput(for: device, matching: volume) else { return nil }
         let direction = first > from ? 1.0 : -1.0
@@ -1268,7 +1285,7 @@ final class AppVolumeMixer: ObservableObject {
         guard let canonical = converted(chosen), abs(canonical - chosen) < 0.0001 else { return nil }
         let mutes = MixerRoutingSupport.mutesOutput(atVolume: targets[index])
             || MixerRoutingSupport.mutesOutput(atVolume: chosen)
-        return (chosen, muted == nil ? nil : mutes, true)
+        return (chosen, muted == nil ? nil : mutes, true, 0.0001)
     }
 
     private static func requiresQuantizedOutputKeys(for device: AudioObjectID, ifTransportUnknown: Bool = true) -> Bool {

@@ -119,6 +119,10 @@ enum NotchVolumeRoutingTests {
                 if !mixer.halQueue.jobs.isEmpty { mixer.halQueue.runOne() }
             }
         }
+        func handKeysToMacOS() {
+            let mixer = AppVolumeMixer.shared
+            mixer.nativeOutputKeyLifetime = mixer.currentOutputControlLifetime
+        }
         func press(_ key: PreciseVolumeMediaKey, service: Service, event: CGEvent) -> Bool {
             service.routeNotchVolume(NSEvent(data1: Int(key.rawValue) << 16 | 0x0a00), event: event)
         }
@@ -175,7 +179,7 @@ enum NotchVolumeRoutingTests {
             let physical = route(.volumeDown, states: tap)
             suite.expect(output.outputControlListenerDevice == nil && physical.consumed == [false, false]
                          && physical.events.allSatisfy { $0.posts == 0 } && Hardware.writes.isEmpty,
-                         "a confirmed virtual-only output uses the first physical press even if every listener fails")
+                         "a virtual-only output leaves the physical press to macOS when every listener fails")
             output.selectOutput(1, volume: 0.5, muted: false, uid: "usb")
             suite.expect(output.currentOutputControlLifetime == lifetime,
                          "retrying failed listeners leaves the confirmed output identity intact")
@@ -233,12 +237,12 @@ enum NotchVolumeRoutingTests {
             DispatchQueue.main.runOne()
             output.halQueue.runOne()
             output.currentOutputDeviceUID = "replacement"
-            suite.expect(!output.prefersNativeOutputKey(.volumeDown) && output.currentOutputControlLifetime != lifetime,
+            suite.expect(!output.prefersNativeOutputKey(.volumeDown, islandHandlesKey: true) && output.currentOutputControlLifetime != lifetime,
                          "a new default UID invalidates the old snapshot before its replacement arrives")
             Hardware.requiresQuantizedKeys = false
             output.selectOutput(1, volume: 0.25, muted: false, uid: "replacement")
             drain()
-            suite.expect(output.systemOutputVolume == 0.25 && !output.prefersNativeOutputKey(.volumeDown),
+            suite.expect(output.systemOutputVolume == 0.25 && !output.prefersNativeOutputKey(.volumeDown, islandHandlesKey: true),
                          "a late native read cannot publish into a replacement that reuses the HAL device ID")
         }
         service = reset()
@@ -246,9 +250,13 @@ enum NotchVolumeRoutingTests {
         Hardware.supportsScalarConversion = false
         let mixer = AppVolumeMixer.shared
         mixer.selectOutput(1, volume: nil, muted: false)
-        suite.expect(!mixer.prefersNativeOutputKey(.volumeUp),
+        suite.expect(!mixer.prefersNativeOutputKey(.volumeUp, islandHandlesKey: false),
                      "a mute-only device is not classified as having adjustable virtual volume")
         mixer.selectOutput(1, volume: 0.5, muted: false)
+        suite.expect(mixer.prefersNativeOutputKey(.volumeUp, islandHandlesKey: false)
+                     && !mixer.prefersNativeOutputKey(.volumeUp, islandHandlesKey: true),
+                     "a virtual-only USB output leaves volume keys to macOS only while the island is not showing them")
+        handKeysToMacOS()
         let nativeUp = route(.volumeUp, states: fullPress)
         suite.expect(nativeUp.consumed == [false, false, false]
                      && NotchService.shared.nativeKeys == [.volumeUp, .volumeUp],
@@ -320,6 +328,7 @@ enum NotchVolumeRoutingTests {
         service.drainingNativeKeys = false
 
         UserDefaults.precise = false
+        mixer.nativeOutputKeyLifetime = nil
         suite.expect(route(.mute, states: tap).consumed == [true, true],
                      "a separate USB mute control remains available to the island")
         drain()
@@ -330,8 +339,9 @@ enum NotchVolumeRoutingTests {
         suite.expect(Hardware.volume == 0.375 && Hardware.scalarWrites == 0 && mixer.systemOutputVolume == 0.375,
                      "the slider still sets the virtual main volume directly")
 
+        handKeysToMacOS()
         suite.expect(route(.volumeDown, states: [0x0a00]).consumed == [false],
-                     "the virtual-only output starts a native hold before the device switches")
+                     "the output handed to macOS starts a native hold before the device switches")
         Hardware.device = 2
         Hardware.requiresQuantizedKeys = false
         Hardware.volume = 0.5
@@ -358,7 +368,7 @@ enum NotchVolumeRoutingTests {
 
         service = reset()
         Hardware.requiresQuantizedKeys = true
-        Hardware.supportsScalarConversion = false
+        Hardware.quantizes = { _ in nil }
         AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: false)
         Hardware.muted = nil
         let pendingMute = route(.mute, states: tap)
@@ -578,6 +588,22 @@ enum NotchVolumeRoutingTests {
 
         service = reset()
         Hardware.requiresQuantizedKeys = true
+        Hardware.supportsScalarConversion = false
+        Hardware.volume = 0.5041
+        Hardware.accepts = { let position = ($0.squareRoot() * 100).rounded() / 100; return position * position }
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.5041, muted: false)
+        suite.expect(keys([.volumeDown, .volumeDown, .volumeUp, .mute, .mute])
+                     && NotchService.shared.shownLevels.map { ($0 * 10000).rounded() } == [4356, 3721, 4356, 0, 4356]
+                     && NotchService.shared.nativeKeys.isEmpty,
+                     "the island handles and shows every key on a USB output with only a virtual main volume")
+        UserDefaults.precise = true
+        NotchService.shared.showsSystemFeedback = false
+        let hiddenRoller = route(.volumeDown, states: tap)
+        suite.expect(hiddenRoller.consumed == [false, false] && hiddenRoller.events.allSatisfy { $0.flags == fineFlags },
+                     "a hidden island leaves the roller's fine step on that output to macOS")
+
+        service = reset()
+        Hardware.requiresQuantizedKeys = true
         Hardware.volume = 0.3
         Hardware.muted = true
         Hardware.accepts = coarse
@@ -615,20 +641,20 @@ enum NotchVolumeRoutingTests {
         service = reset()
         Hardware.requiresQuantizedKeys = true
         AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: false)
-        Hardware.supportsScalarConversion = false
+        Hardware.quantizes = { _ in nil }
         let unsupportedPlan = CGEvent()
         _ = press(.volumeUp, service: service, event: unsupportedPlan)
         drain()
         suite.expect(Hardware.writes.isEmpty && unsupportedPlan.posts == 1
                      && Service.forwardedReleases == [PreciseVolumeMediaKey.volumeUp.rawValue]
                      && NotchService.shared.shownLevels.isEmpty,
-                     "a volume control lost after the snapshot receives native handling before any hardware write")
+                     "a volume conversion lost after the snapshot receives native handling before any hardware write")
 
         service = reset()
         UserDefaults.precise = true
         Hardware.requiresQuantizedKeys = true
         AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: false)
-        Hardware.supportsScalarConversion = false
+        Hardware.quantizes = { _ in nil }
         let preciseFallback = CGEvent()
         _ = press(.volumeUp, service: service, event: preciseFallback)
         drain()
@@ -637,7 +663,7 @@ enum NotchVolumeRoutingTests {
                      && Service.forwardedReleaseFlags == [preciseFallback.flags]
                      && Service.forwardedReleases == [PreciseVolumeMediaKey.volumeUp.rawValue]
                      && NotchService.shared.shownLevels.isEmpty,
-                     "a USB control lost after the snapshot forwards the precise step with one press and release")
+                     "a USB conversion lost after the snapshot forwards the precise step with one press and release")
 
         service = reset()
         UserDefaults.precise = true
