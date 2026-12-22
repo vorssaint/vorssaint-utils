@@ -66,6 +66,21 @@ enum AgentUsageArchiveTests {
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(sourced, build: build), build: build) == sourced,
                      "limits keep their source and preserve the estimate separately from the expiry deadline")
+        var skilled = contents
+        let kept = contents.store.records[0]
+        var called = kept.record
+        called.skillCalls = ["toolu_1": AgentSkill(name: "review", byPerson: false),
+                             "resp_1:person:review:0": AgentSkill(name: "review", byPerson: true)]
+        skilled.store.records[0] = .init(key: kept.key, record: called, billable: kept.billable, sources: kept.sources)
+        let saved = contents.cursors[0]
+        var parsing = saved.state
+        parsing.pendingSkills = [AgentSkill(name: "pdf", byPerson: false): 2]
+        parsing.turnSkills = ["pdf"]
+        skilled.cursors = [.init(path: saved.path, provider: saved.provider, offset: saved.offset, identity: saved.identity,
+                                 discarding: saved.discarding, modified: saved.modified, state: parsing,
+                                 fingerprint: saved.fingerprint, cursorSample: saved.cursorSample)]
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(skilled, build: build), build: build) == skilled,
+                     "the current format keeps skill calls and pending starts beside the existing fields")
         suite.expect(!first.saved.records.isEmpty && !first.saved.limits.isEmpty && first.saved.codexPlan != nil
                         && !first.saved.turns.isEmpty && cursor.state.serviceTier == .fast && !cursor.state.model.isEmpty,
                      "the fixture saves records, limits, a plan, an open turn and parser context")
@@ -336,7 +351,7 @@ enum AgentUsageArchiveTests {
              ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting"]),
             ("AgentUsageStore.Saved.Record", labels(sampleRecord), ["key", "record", "billable", "sources"]),
             ("AgentUsageRecord", labels(sampleRecord.record),
-             ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "reportedCost"]),
+             ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "skillCalls", "reportedCost"]),
             ("AgentBillable", labels(sampleRecord.billable),
              ["tokens", "isAggregate", "longCacheWrite", "serviceTier", "hasEventTimestamp", "assumesStandardTier", "domestic", "webSearches"]),
             ("AgentTokens", labels(sampleRecord.record.tokens), ["input", "cacheWrite", "cacheRead", "output", "reasoning"]),
@@ -352,7 +367,7 @@ enum AgentUsageArchiveTests {
              ["path", "provider", "offset", "identity", "discarding", "modified", "state", "fingerprint", "cursorSample"]),
             ("CursorUnmeteredResponse", labels(CursorUnmeteredResponse()), ["minute", "model", "undatedThrough"]),
             ("AgentLogState", labels(cursor.state),
-             ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "serviceTier",
+             ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "serviceTier", "pendingSkills", "turnSkills",
               "codexSubagent", "codexHeaderRead", "codexRoot", "codexTotalsSession",
               "copilotTotals", "copilotRequests", "copilotRequestModels", "copilotReportedRequests",
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",

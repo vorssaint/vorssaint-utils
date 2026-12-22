@@ -236,6 +236,8 @@ final class AgentUsageStore {
             }
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
+            // A replayed block repeats its call identifiers; another call adds one.
+            let skillCalls = old.skillCalls.merging(record.skillCalls) { kept, _ in kept }
             if merged == old.tokens && !pricingChanged {
                 if record.provider == .opencode {
                     let newCost: Double?
@@ -263,9 +265,10 @@ final class AgentUsageStore {
                         }
                     }
                 }
-                return
+                if skillCalls == old.skillCalls { return }
             }
             if date == old.date { summary.recordChanged(at: position, previous: old) } else { summary.invalidate() }
+            records[position].skillCalls = skillCalls
             var combined = previous
             combined.tokens = merged
             combined.longCacheWrite = max(combined.longCacheWrite, billable.longCacheWrite)
