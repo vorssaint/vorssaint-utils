@@ -1447,7 +1447,7 @@ enum ScreenshotFeatureTests {
             "override func mouseExited(with event: NSEvent) {\n        refreshPointerState()\n        refreshGuideVisibility()"),
                "system chrome cannot hide the capture chooser while the pointer remains on its display")
         suite.expect(captureSelectionSource.contains(
-            "screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146")
+            "screenCaptureOptions?.showsCaptureMenu == false ? 92 : 156")
                 && captureSelectionSource.contains(
                     ".opacity(options.selectedTool == .recording ? 1 : 0)"),
                "capture modes reserve the recording controls' height so the chooser never jumps")
@@ -3778,6 +3778,24 @@ enum ScreenshotFeatureTests {
         suite.expect(ScreenshotSupport.captureLoupeNudge(dx: -1, dy: 1, fast: false, scale: 0)
                 == CGPoint(x: -1, y: 1),
                "a missing display scale falls back to whole points")
+        let slowScreens = [CGRect(x: 0, y: 0, width: 1000, height: 800),
+                           CGRect(x: 1000, y: 0, width: 800, height: 600)]
+        suite.expect(ScreenshotSupport.slowedPointerLocation(
+            from: CGPoint(x: 500, y: 400), deltaX: 8, deltaY: 4,
+            factor: ScreenshotSupport.slowPointerFactor, screens: slowScreens)
+                == CGPoint(x: 502, y: 399),
+               "holding Control moves the pointer a quarter of the mouse travel, downward deltas lowering y")
+        suite.expect(ScreenshotSupport.slowedPointerLocation(
+            from: CGPoint(x: 999.5, y: 300), deltaX: 4, deltaY: 0,
+            factor: ScreenshotSupport.slowPointerFactor, screens: slowScreens)
+                == CGPoint(x: 1000.5, y: 300),
+               "the slowed pointer may cross onto a neighbouring display")
+        let edge = ScreenshotSupport.slowedPointerLocation(
+            from: CGPoint(x: 1, y: 799), deltaX: -40, deltaY: -40,
+            factor: ScreenshotSupport.slowPointerFactor, screens: slowScreens)
+        suite.expect(slowScreens[0].insetBy(dx: -0.001, dy: -0.001).contains(edge)
+                && edge.x == 0,
+               "the slowed pointer stops at the edge when no display lies beyond it")
 
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotFreeze] as? Bool == true,
                "the screen freezes during selection by default")
