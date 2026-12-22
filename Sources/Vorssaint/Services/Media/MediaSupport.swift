@@ -666,6 +666,12 @@ enum MediaSupport {
             .appendingPathExtension(fileExtension)
     }
 
+    /// A durable place for a result whose input has no real home folder, such
+    /// as a pasted screenshot materialized into the temporary directory.
+    static func durableOutputDirectory(fileManager: FileManager = .default) -> URL? {
+        fileManager.urls(for: .downloadsDirectory, in: .userDomainMask).first
+    }
+
     static func visibleOutputBaseName(for inputURL: URL) -> String {
         let raw = inputURL.deletingPathExtension().lastPathComponent
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -935,6 +941,20 @@ enum MediaSupport {
     static func inputMatchesTool(contentType: UTType?, inputTypes: [UTType]) -> Bool {
         guard let contentType else { return false }
         return inputTypes.contains { contentType.conforms(to: $0) }
+    }
+
+    /// The URLs a paste into the workspace can accept, or nil when the paste
+    /// must be rejected. Multi-input tools keep every matching URL and drop
+    /// mismatches; single-input tools require the whole paste to match and
+    /// keep only the first URL.
+    static func pasteAcceptedInputs(_ urls: [URL],
+                                    inputTypes: [UTType],
+                                    allowsMultiple: Bool,
+                                    contentType: (URL) -> UTType?) -> [URL]? {
+        let accepted = urls.filter { inputMatchesTool(contentType: contentType($0), inputTypes: inputTypes) }
+        guard !accepted.isEmpty else { return nil }
+        guard allowsMultiple || accepted.count == urls.count else { return nil }
+        return allowsMultiple ? accepted : Array(accepted.prefix(1))
     }
 
     /// Whether the result deserves the "came out larger" caption: growth is
