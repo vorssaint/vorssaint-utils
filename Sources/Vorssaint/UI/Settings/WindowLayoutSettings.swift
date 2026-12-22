@@ -19,6 +19,7 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowEdgeSnapEnabled) private var edgeSnapEnabled = false
     @AppStorage(DefaultsKey.windowEdgeSnapDisabledZones) private var edgeSnapDisabledZones = ""
     @AppStorage(DefaultsKey.windowEdgeSnapZoneActions) private var edgeSnapZoneActions = ""
+    @AppStorage(DefaultsKey.windowEdgeSnapRestoreOnDrag) private var edgeSnapRestoreOnDrag = false
     @AppStorage(DefaultsKey.windowGestureEnabled) private var gestureEnabled = false
     @AppStorage(DefaultsKey.windowGestureModifiers) private var gestureModifiers = WindowGestureSupport.defaultModifierStorageValue
     @AppStorage(DefaultsKey.windowGestureRaiseWindow) private var gestureRaiseWindow = false
@@ -52,7 +53,7 @@ struct WindowLayoutSettings: View {
                 }
             }
 
-            if !permissions.accessibility {
+            if !permissions.accessibility || permissions.accessibilityIsPartial {
                 Section(l10n.s.permissionRequired) {
                     PermissionRow(kind: .accessibility)
                 }
@@ -93,6 +94,12 @@ struct WindowLayoutSettings: View {
                         .onChange(of: edgeSnapDisabledZones) { _, _ in
                             WindowLayoutService.shared.syncWithPreferences()
                         }
+                    Toggle(WindowEdgeSnapRestoreStrings.localized(l10n.language).title,
+                           isOn: $edgeSnapRestoreOnDrag)
+                        .disabled(!edgeSnapEnabled)
+                    Text(WindowEdgeSnapRestoreStrings.localized(l10n.language).caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     if systemTilingEnabled {
                         Label(text.edgeSnapSystemConflict, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption)
@@ -412,6 +419,10 @@ struct WindowLayoutSettings: View {
         switch service.lastResult {
         case .success(let restored): return restored ? text.restored : text.done
         case .failure(.missingAccessibility): return text.missingPermission
+        case .failure(.appAccessDenied(let name)):
+            let guide = FeatureStrings.permissionGuide(l10n.language)
+            let path = Permissions.supportsScopedAccess ? guide.appControlPath : l10n.s.permissionAccessibility
+            return "\(name) · \(l10n.s.permissionRequired)\n\(path)"
         case .failure(.noWindow): return text.noWindow
         case .failure(.noRestore): return text.noRestore
         case .failure(.failed): return text.failed

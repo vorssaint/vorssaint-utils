@@ -4,6 +4,7 @@
 import Accelerate
 import AVFoundation
 import CoreAudio
+import CoreAudioTapCompat
 import Darwin
 
 /// A flag the audio thread raises and another thread reads later.
@@ -93,6 +94,11 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
     /// without a reader, so the recording can go back to the stream's sound
     /// instead of falling silent. Set before `start`.
     var onReaderLost: (() -> Void)?
+
+    /// A caller that cannot safely resume after a device change stops its
+    /// recording instead of accepting a shortened audio track. Set before start.
+    var onDeviceChange: (() -> Void)?
+    private var deviceChangeReported = false
 
     /// Whether any sample was more than silence. Read after `stop`.
     var heardSound: Bool { heard.value }
@@ -184,23 +190,21 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
     /// the caller just listed them, or every process but this one.
     @available(macOS 14.4, *)
     private func buildTap(around gathered: [AudioObjectID]? = nil) -> Bool {
-        let description: CATapDescription
+        let objects: [AudioObjectID]
         if let pid {
-            let objects = gathered ?? Self.processObjects(for: pid, excluding: ownProcess)
+            objects = gathered ?? Self.processObjects(for: pid, excluding: ownProcess)
             guard !objects.isEmpty else { return false }
             tapped = objects
-            description = CATapDescription(stereoMixdownOfProcesses: objects)
         } else {
-            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [ownProcess])
+            objects = [ownProcess]
         }
-        description.name = "Vorssaint Recorder"
-        description.isPrivate = true
         var tapID = AudioObjectID(0)
-        guard AudioHardwareCreateProcessTap(description, &tapID) == noErr, tapID != 0 else {
-            return false
-        }
+        guard let uuid = createPrivateAudioTap(pid == nil ? .stereoGlobalExcluding : .stereoMixdown,
+                                               processes: objects as [NSNumber], deviceUID: nil,
+                                               name: "Vorssaint Recorder", muteBehavior: .unmuted, id: &tapID)
+        else { return false }
         self.tapID = tapID
-        tapUID = description.uuid.uuidString
+        tapUID = uuid.uuidString
         var format = AudioStreamBasicDescription()
         tapChannels = Self.read(tapID, kAudioTapPropertyFormat, &format) && format.mChannelsPerFrame > 0
             ? Int(format.mChannelsPerFrame)
@@ -386,6 +390,12 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
         let hostChanged = Self.hostDeviceUID() != hostDeviceUID
         let rateChanged = Self.nominalSampleRate(of: aggregateID) != sampleRate
         guard hostChanged || rateChanged else { return }
+        if let onDeviceChange {
+            guard !deviceChangeReported else { return }
+            deviceChangeReported = true
+            onDeviceChange()
+            return
+        }
         teardownPipeline()
         buildPipeline()
         // Nothing came back, and with no aggregate left this tap can no longer
@@ -668,7 +678,7 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
         for object in AppVolumeMixer.audioProcessObjects() where object != own {
             var owner: pid_t = -1
             guard read(object, kAudioProcessPropertyPID, &owner), owner > 0,
-                  owner == pid || ResponsibleProcess.regularAppOwner(of: owner)?.processIdentifier == pid
+                  owner == pid || ResponsibleProcess.regularAppOwnerPid(of: owner) == pid
             else { continue }
             objects.append(object)
         }

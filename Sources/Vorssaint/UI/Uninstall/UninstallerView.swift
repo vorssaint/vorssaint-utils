@@ -3,6 +3,22 @@
 
 import SwiftUI
 
+struct UninstallerHomebrewLastLog: View {
+    @ObservedObject private var uninstaller = AppUninstaller.shared
+    @ObservedObject private var homebrew = HomebrewManager.shared
+    let compact: Bool
+
+    var body: some View {
+        let showingPackage = uninstaller.phase == .results && !uninstaller.homebrewCheckFailed
+            ? uninstaller.selectedHomebrewPackage?.id : nil
+        if let status = homebrew.uninstallerLastLog(showingPackageID: showingPackage) {
+            HomebrewOperationOutputView(homebrew: homebrew, output: .lastLog(status), compact: compact)
+                .id(status.startedAt)
+                .padding(compact ? 8 : 12)
+        }
+    }
+}
+
 /// The uninstaller, embedded as a Settings page: drop an app (or pick one),
 /// review the leftover files it found with their sizes, then move the selected
 /// ones to the Trash and see the space recovered.
@@ -12,34 +28,44 @@ struct UninstallerView: View {
     @ObservedObject private var homebrew = HomebrewManager.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.uninstallerCommandBarEnabled) private var commandBarEnabled = false
+    @AppStorage(DefaultsKey.uninstallerWatchesTrash) private var watchesTrash = false
     @State private var dropTargeted = false
     @State private var showingAppPicker = false
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
-    @State private var showHomebrewDetails = false
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear { uninstaller.clearRefusal() }
-            .onDisappear { uninstaller.clearRefusal() }
-            .alert(l10n.s.homebrewConfirmUninstallTitle,
-                   isPresented: Binding(get: { pendingHomebrewRemoval != nil },
-                                        set: { if !$0 { pendingHomebrewRemoval = nil } }),
-                   presenting: pendingHomebrewRemoval) { confirmation in
-                Button(l10n.s.uninstallerCancel, role: .cancel) {}
-                Button(l10n.s.homebrewUninstall, role: .destructive) {
-                    pendingHomebrewRemoval = nil
-                    uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
-                }
-            } message: { confirmation in
-                Text(String(format: l10n.s.homebrewConfirmUninstallBodyFormat, confirmation.package.displayName))
+        VStack(spacing: 0) {
+            content
+            UninstallerHomebrewLastLog(compact: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(CleanupPresentation(presentations: uninstaller.presentations,
+                                      dismissSuccess: uninstaller.endHostedSession))
+        .onAppear { uninstaller.clearRefusal() }
+        .onDisappear { uninstaller.clearRefusal() }
+        .alert(l10n.s.homebrewConfirmUninstallTitle,
+               isPresented: Binding(get: { pendingHomebrewRemoval != nil },
+                                    set: { if !$0 { pendingHomebrewRemoval = nil } }),
+               presenting: pendingHomebrewRemoval) { confirmation in
+            Button(l10n.s.uninstallerCancel, role: .cancel) {}
+            Button(l10n.s.homebrewUninstall, role: .destructive) {
+                pendingHomebrewRemoval = nil
+                uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
             }
+        } message: { confirmation in
+            Text(String(format: l10n.s.homebrewConfirmUninstallBodyFormat, confirmation.package.displayName))
+        }
     }
 
     @ViewBuilder
     private var content: some View {
         switch uninstaller.phase {
-        case .empty: emptyState
+        case .empty:
+            GeometryReader { viewport in
+                ScrollView {
+                    emptyState.frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                }
+            }
         case .scanning: busyState(l10n.s.uninstallerScanning)
         case .results: resultsState
         case .removing: busyState(l10n.s.uninstallerRemoving)
@@ -56,6 +82,20 @@ struct UninstallerView: View {
                 Text(l10n.s.uninstallerCommandBarCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle(l10n.s.uninstallerWatchTrashToggle, isOn: $watchesTrash)
+                    .onChange(of: watchesTrash) { _, _ in TrashAppWatcher.shared.syncWithPreferences() }
+                Text(Permissions.supportsScopedAccess
+                     ? FeatureStrings.permissionGuide(l10n.language).trashHint
+                     : l10n.s.uninstallerWatchTrashCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if watchesTrash, permissions.diskAccess.trash == .denied {
+                    Label(l10n.s.permissionRequired, systemImage: "hand.raised")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
         }
         .formStyle(.grouped)
@@ -101,14 +141,15 @@ struct UninstallerView: View {
 
             commandBarToggle
 
-            if !permissions.fullDiskAccess {
+            if (watchesTrash && permissions.diskAccess.trash == .denied)
+                || (!permissions.fullDiskAccess && !permissions.diskAccessIsUnknown) {
                 FullDiskAccessNote().frame(width: 360)
             }
             Spacer()
         }
         .padding(28)
         .sheet(isPresented: $showingAppPicker) {
-            AppPickerView(emptyNote: l10n.s.uninstallerPickerHiddenNote) {
+            AppPickerView(emptyNote: l10n.s.uninstallerPickerHiddenNote, showsUsage: true) {
                 showingAppPicker = false
             } onSelect: { url in
                 showingAppPicker = false
@@ -227,7 +268,16 @@ struct UninstallerView: View {
     }
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 12) {
+            MixedStateCheckbox(
+                title: l10n.s.uninstallerSelectAll,
+                isOn: uninstaller.bulkSelection == .all,
+                isMixed: uninstaller.bulkSelection == .some,
+                isEnabled: !uninstaller.isRemoving && !uninstaller.items.isEmpty,
+                fontSize: 12
+            ) {
+                uninstaller.setAllIncluded(uninstaller.bulkSelection.nextInclude)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(String(format: l10n.s.uninstallerSelectedFormat,
                             uninstaller.items.filter(\.include).count, uninstaller.items.count))
@@ -267,14 +317,7 @@ struct UninstallerView: View {
             if let status = homebrew.operationStatus,
                status.action == .uninstall,
                status.package?.id == package.id {
-                HomebrewOperationStatusView(status: status,
-                                            log: homebrew.log,
-                                            terminalFallbackCommand: homebrew.terminalFallbackCommand,
-                                            compact: false,
-                                            showDetails: $showHomebrewDetails,
-                                            onCancel: homebrew.cancelOperation,
-                                            onClear: homebrew.clearLog,
-                                            onOpenTerminal: homebrew.openTerminalFallback)
+                HomebrewOperationOutputView(homebrew: homebrew, output: .status(status), compact: false)
                     .padding(12)
                 if let tap = homebrew.untrustedTap {
                     HomebrewTrustCard(tap: tap)

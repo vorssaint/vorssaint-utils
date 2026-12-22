@@ -61,7 +61,7 @@ struct ScreenCaptureSettings: View {
         Binding(get: { currentTool }, set: { tool in
             guard availableTools.contains(tool), tool != currentTool else { return }
             selectedTool = tool
-            router.request(tool.feature.settingsDestination, sidebarFeature: tool.feature)
+            router.request(tool.settingsDestination, sidebarFeature: tool.feature)
         })
     }
 
@@ -71,12 +71,14 @@ struct ScreenCaptureSettings: View {
             EmptyView()
         } else {
             switch currentTool {
-            case .screenshot:
-                ScreenshotCaptureSettings()
+            case .screenshot, .scrolling:
+                ScreenshotCaptureSettings(tool: currentTool)
             case .recording:
                 ScreenRecordingCaptureSettings()
             case .text:
                 ScreenTextCaptureSettings()
+            case .qr:
+                ScreenQRCaptureSettings()
             case .color:
                 ColorCaptureSettings()
             }
@@ -129,8 +131,10 @@ private extension SettingsSectionAnchor {
     var screenCaptureTool: ScreenCaptureTool? {
         switch self {
         case .screenshot: return .screenshot
+        case .screenshotScrolling: return .scrolling
         case .screenRecorder: return .recording
         case .screenOCR: return .text
+        case .screenQR: return .qr
         case .colorPicker: return .color
         default: return nil
         }
@@ -178,6 +182,7 @@ private struct ScreenTextCaptureSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.screenOCRRemoveLineBreaks) private var removesLineBreaks = false
+    @AppStorage(DefaultsKey.screenOCRShowCopyConfirmation) private var showsCopyConfirmation = true
     @AppStorage(DefaultsKey.screenOCRDetectQRCodes) private var detectsQRCodes = true
 
     var body: some View {
@@ -194,6 +199,7 @@ private struct ScreenTextCaptureSettings: View {
             Text(l10n.s.ocrRemoveLineBreaksCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Toggle(l10n.s.ocrShowCopyConfirmationToggle, isOn: $showsCopyConfirmation)
             Toggle(l10n.s.ocrQRToggle, isOn: $detectsQRCodes)
             Text(l10n.s.ocrQRCaption)
                 .font(.caption)
@@ -205,6 +211,30 @@ private struct ScreenTextCaptureSettings: View {
             Text(l10n.s.ocrName)
         }
         .settingsFormSectionAnchor(.screenOCR)
+    }
+}
+
+private struct ScreenQRCaptureSettings: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var permissions = Permissions.shared
+
+    var body: some View {
+        Section {
+            Button {
+                ScreenTextService.shared.captureQR()
+            } label: {
+                Label(l10n.s.qrScanName, systemImage: "qrcode")
+            }
+            Text(l10n.s.qrScanCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !permissions.screenRecording {
+                PermissionRow(kind: .screenRecording)
+            }
+        } header: {
+            Text(l10n.s.qrScanName)
+        }
+        .settingsFormSectionAnchor(.screenQR)
     }
 }
 
