@@ -63,9 +63,14 @@ enum DeepLinkTests {
         }
     }
     enum Commands { static var shared = Rows() }
+    enum FinderRequests {
+        static var opened: [URL] = []
+        static func handleOpenURLs(_ urls: [URL]) { opened.append(contentsOf: urls) }
+    }
     class DelegateFixture {
         typealias NSApplication = Application
         typealias CommandBarService = Commands
+        typealias FinderNewFileService = FinderRequests
     }
 
     static func run(_ suite: TestSuite) {
@@ -218,6 +223,15 @@ enum DeepLinkTests {
                      "after startup a link runs as soon as it arrives")
         delegate.application(Application(), open: [URL(string: "vorssaint://settings/page")!])
         suite.expect(beeps == 1 && Commands.shared.ran.count == 3, "a link the parser rejects beeps")
+        // Finder's New File requests share the callback under their own scheme.
+        FinderRequests.opened = []
+        let request = URL(string: "vorssaint-new-file://create?request=AAAA")!
+        delegate.application(Application(), open: [request, URL(string: "vorssaint://run/action.screenshot")!])
+        suite.expect(FinderRequests.opened == [request] && beeps == 1,
+                     "a Finder New File request reaches its own handler and is not read as a link")
+        suite.expect(Commands.shared.ran.last == DeepLinkSupport.Request(stableKey: "action.screenshot", argument: nil)
+                         && Commands.shared.ran.count == 4,
+                     "a link delivered with a Finder request still runs")
     }
 
     private static let textEdit = "app.bundle.com.apple.TextEdit"

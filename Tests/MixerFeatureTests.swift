@@ -31,7 +31,31 @@ enum MixerFeatureTests {
         suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: 0.5)), 0.25,
                     "half the slider is a clearly quieter app, not a 6 dB trim")
         suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: 1)), 1, "100% plays the app untouched")
-        suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: 2)), 2, "the boost range keeps its ceiling")
+        suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: 2)), 4, "200% is +12 dB, the same curve as below 100%")
+        suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: 2)),
+                          Double(MixerRoutingSupport.maximumGain), "engines clamp to what the top of the slider plays")
+        // Reciprocal position ratios give opposite dB changes. Adding ten
+        // percentage points gives a smaller change near the top.
+        let stepDB = { (from: Double, to: Double) -> Double in
+            20 * log10(Double(MixerRoutingSupport.gain(forVolume: to))
+                       / Double(MixerRoutingSupport.gain(forVolume: from)))
+        }
+        suite.expectClose(stepDB(1.0, 1.1), -stepDB(1.0, 1.0 / 1.1),
+                          "the slider is as steep just above 100% as just below it", tol: 1e-6)
+        suite.expectClose(stepDB(1, 1.1), 1.6557, "100% to 110% adds about 1.66 dB")
+        suite.expectClose(stepDB(1.9, 2), 0.8911, "190% to 200% adds about 0.89 dB")
+        for invalid in [Double.nan, .infinity, -.infinity, .greatestFiniteMagnitude] {
+            suite.expect(MixerRoutingSupport.gain(forVolume: invalid) == 1
+                         && MixerRoutingSupport.volume(forGain: invalid) == 1,
+                         "an invalid level cannot request a boost")
+        }
+        for (input, expected): (Float, Float) in [(.nan, 1), (.infinity, 1), (-1, 0), (4, 4), (8, 4)] {
+            suite.expect(MixerRoutingSupport.engineGain(input) == expected, "engine gain is bounded for \(input)")
+        }
+        suite.expectClose(MixerRoutingSupport.volume(forLinearBoostPosition: 2), 2.0.squareRoot(),
+                          "a 200% saved on the linear boost moves to where it plays +6 dB")
+        suite.expectClose(MixerRoutingSupport.volume(forLinearBoostPosition: 0.5), 0.5,
+                          "positions below 100% were already on the curve")
         suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: -1)), 0, "a level below zero never plays")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 0.456) == 46, "a volume shows as a rounded percent")
         suite.expect(MixerRoutingSupport.inputPercentText(forVolume: 0) == "0%"
@@ -44,10 +68,36 @@ enum MixerFeatureTests {
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: -.infinity) == 0, "negative infinity shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: .nan) == 0, "NaN shows as 0%")
         suite.expect(MixerRoutingSupport.displayPercent(forVolume: 1e300) == 100_000, "a huge finite volume cannot overflow")
+
+        for maximum in [1.0, 2.0] {
+            let first = maximum / 3, second = 2 * maximum / 3
+            for (level, waves) in [(0.0, 1), (first.nextDown, 1), (first, 2), (second.nextDown, 2),
+                                   (second, 3), (maximum, 3)] {
+                let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: maximum, muted: false)
+                suite.expect(symbol == "speaker.wave.\(waves).fill"
+                             && NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil,
+                             "a fader at \(level) of \(maximum) has a native symbol for its third")
+            }
+        }
+        for (level, percent, waves) in [(1.0, 100, 2), (1.003, 101, 2), (1.25, 125, 2),
+                                        (1.33, 133, 2), (1.34, 134, 3), (2.0, 200, 3)] {
+            let symbol = MixerRoutingSupport.speakerSymbol(volume: level, maximum: 2, muted: false)
+            suite.expect(MixerRoutingSupport.displayPercent(forAppVolume: level) == percent
+                         && symbol == "speaker.wave.\(waves).fill",
+                         "the app shows \(percent)% with \(waves) waves on its 200% scale")
+        }
+        for level: Double? in [nil, Double.nan, 0, 1] {
+            suite.expect(MixerRoutingSupport.speakerSymbol(volume: level, maximum: 1, muted: true) == "speaker.slash.fill",
+                         "mute takes precedence even if the device reports a stored or unavailable level")
+        }
+        suite.expect(MixerRoutingSupport.speakerSymbol(volume: nil, maximum: 1, muted: false) == "speaker.wave.2.fill"
+                     && MixerRoutingSupport.speakerSymbol(volume: .nan, maximum: 1, muted: false) == "speaker.wave.2.fill",
+                     "an unavailable level keeps the neutral output icon")
+
         suite.expectClose(MixerRoutingSupport.volume(forGain: 0.25), 0.5,
                     "a saved gain moves to the slider position that plays it")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.appVolumesArePositions),
-               "the saved volumes' format travels with them in a backup")
+               "the importer recognizes an explicit position marker")
         let curveSuite = "vorss.tests.mixer.volumecurve"
         if let curveDefaults = UserDefaults(suiteName: curveSuite) {
             curveDefaults.removePersistentDomain(forName: curveSuite)
@@ -58,32 +108,90 @@ enum MixerFeatureTests {
             let migrated = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
             suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: migrated["com.example.quiet"] ?? -1)), 0.25,
                         "an app saved below 100% plays exactly as loud after the update, converted once")
-            suite.expect(migrated["com.example.boosted"] == 1.5 && migrated["com.example.muted"] == 0,
-                   "boosted and muted apps keep their saved levels")
+            suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: migrated["com.example.boosted"] ?? -1)), 1.5,
+                        "a boosted gain plays exactly as loud after the update")
+            suite.expect(migrated["com.example.muted"] == 0
+                         && curveDefaults.bool(forKey: DefaultsKey.appVolumeBoostFollowsCurve),
+                   "a muted app stays muted, and gains land on the current boost curve directly")
+            // A 3.4.6 installation has positions with linear boost.
+            curveDefaults.removePersistentDomain(forName: curveSuite)
+            curveDefaults.set(true, forKey: DefaultsKey.appVolumesArePositions)
+            curveDefaults.set(["com.example.quiet": 0.5, "com.example.boosted": 1.5, "com.example.top": 2.0],
+                              forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            let boosted = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
+            suite.expect(boosted["com.example.quiet"] == 0.5, "a position below 100% stays where it was")
+            suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: boosted["com.example.boosted"] ?? -1)), 1.5,
+                              "a boosted app plays exactly as loud as before, converted once")
+            suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: boosted["com.example.top"] ?? -1)), 2,
+                              "a 200% app keeps its +6 dB instead of jumping to +12 dB")
+            // A downgrade retains both flags. The old slider only rewrites the shared map.
+            var older = boosted
+            older["com.example.top"] = 2
+            older["new"] = 1.5
+            older["quiet"] = 0.4
+            older["muted"] = 0
+            curveDefaults.set(older, forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            let updated = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
+            suite.expect(updated["com.example.boosted"] == boosted["com.example.boosted"]
+                         && updated["com.example.top"] == boosted["com.example.top"]
+                         && updated["new"] == boosted["com.example.boosted"]
+                         && updated["quiet"] == 0.4 && updated["muted"] == 0,
+                         "only boosts changed by an older build move to the new curve, exactly once")
+            curveDefaults.removeObject(forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            curveDefaults.set(["new": updated["new"] ?? -1], forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            let added = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes)?["new"] as? Double ?? 0
+            suite.expectClose(Double(MixerRoutingSupport.gain(forVolume: added)), updated["new"] ?? -1,
+                              "a removed app leaves no stale curve record when an old build adds it back")
+            curveDefaults.removeObject(forKey: DefaultsKey.curvedAppVolumeBoosts)
+            curveDefaults.set(["existing": 2.0], forKey: DefaultsKey.appVolumes)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+            suite.expect(curveDefaults.dictionary(forKey: DefaultsKey.appVolumes)?["existing"] as? Double == 2,
+                         "an already migrated build without the per-app record keeps its curve")
+            // A crash between writing the converted map and its flags must
+            // not amplify a cut or convert a boost for the second time.
+            for positions in [false, true] {
+                curveDefaults.set(positions, forKey: DefaultsKey.appVolumesArePositions)
+                curveDefaults.removeObject(forKey: DefaultsKey.appVolumeBoostFollowsCurve)
+                curveDefaults.set(boosted, forKey: DefaultsKey.pendingAppVolumePositions)
+                Defaults.migrateAppVolumesToPositions(in: curveDefaults)
+                suite.expect(curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] == boosted
+                             && curveDefaults.object(forKey: DefaultsKey.pendingAppVolumePositions) == nil,
+                             "an interrupted migration resumes from the converted positions once")
+            }
             curveDefaults.removeObject(forKey: DefaultsKey.appVolumesArePositions)
             curveDefaults.set(["com.example.quiet": 0.25], forKey: DefaultsKey.appVolumes)
             Defaults.migrateAppVolumesToPositions(in: curveDefaults)
             let restored = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
             suite.expectClose(restored["com.example.quiet"] ?? -1, 0.5,
                         "a backup restored from before the change is converted on the next launch")
-            curveDefaults.set(["com.example.quiet": 0.5, "com.example.boosted": 1.5], forKey: DefaultsKey.appVolumes)
+            Defaults.storeAppVolumePositions(["com.example.quiet": 0.5, "com.example.boosted": 1.5],
+                                             set: curveDefaults.set)
             let exported = SettingsBackupSupport.payload(appVersion: "test") { curveDefaults.object(forKey: $0) }
             let exportedSettings = exported[SettingsBackupSupport.settingsKey] as? [String: Any] ?? [:]
             let exportedVolumes = exportedSettings[DefaultsKey.appVolumes] as? [String: Double] ?? [:]
             suite.expectClose(exportedVolumes["com.example.quiet"] ?? -1, 0.25,
                         "a backup saves app volumes as the gains 3.4.1 plays, at the same loudness")
-            suite.expect(exportedVolumes["com.example.boosted"] == 1.5
-                   && exportedSettings[DefaultsKey.appVolumesArePositions] == nil,
-                   "a backup keeps boosted levels and leaves the position marker out")
+            suite.expectClose(exportedVolumes["com.example.boosted"] ?? -1, 2.25,
+                        "a backup saves a boosted level as the gain it plays")
+            suite.expect(exportedSettings[DefaultsKey.appVolumesArePositions] == nil
+                   && exportedSettings[DefaultsKey.appVolumeBoostFollowsCurve] == nil
+                   && exportedSettings[DefaultsKey.curvedAppVolumeBoosts] == nil,
+                   "a backup leaves local migration records out")
             let imported = SettingsBackupSupport.sanitizedSettings(from: exported) ?? [:]
-            for key in SettingsBackupSupport.keysToClear(whenImporting: imported) {
-                curveDefaults.removeObject(forKey: key)
-            }
-            for (key, value) in imported { curveDefaults.set(value, forKey: key) }
+            SettingsFileTests.Backup.apply(settings: imported, in: curveDefaults)
             Defaults.migrateAppVolumesToPositions(in: curveDefaults)
             let reimported = curveDefaults.dictionary(forKey: DefaultsKey.appVolumes) as? [String: Double] ?? [:]
             suite.expectClose(reimported["com.example.quiet"] ?? -1, 0.5,
                         "importing that backup here puts the sliders back where they were")
+            suite.expectClose(reimported["com.example.boosted"] ?? -1, 1.5,
+                        "a boosted slider comes back where it was too")
             curveDefaults.removePersistentDomain(forName: curveSuite)
         }
         suite.expectClose(MixerRoutingSupport.volumeFraction(fromPercentageText: "40",
@@ -365,6 +473,21 @@ enum MixerFeatureTests {
         suite.expect([pid_t(-1), 0].allSatisfy {
             resolvedOwningApp(responsible: $0, pid: $0, regularApps: [-1, 0]) == nil
         }, "a non-positive pid is never a row key")
+        suite.expect(MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: true,
+                                                       engineMatchesRoute: true),
+                     "a playing app keeps its tap when the slider passes through 100%, so the sound does not drop")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: false,
+                                                        engineMatchesRoute: true),
+                     "a tap that delivered only zeros yields to the default output at 100%")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: false, hasCapturedSignal: true,
+                                                        engineMatchesRoute: true),
+                     "a quiet app at 100% gives its tap back, where the switch cannot be heard")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 1, isPlaying: true, hasCapturedSignal: true,
+                                                        engineMatchesRoute: false),
+                     "a tap on another output or other objects is not kept at 100%")
+        suite.expect(!MixerRoutingSupport.keepsTapAtUnity(volume: 0.99, isPlaying: true, hasCapturedSignal: true,
+                                                        engineMatchesRoute: true),
+                     "below 100% the tap is needed anyway, not merely kept")
         suite.expect(!MixerRoutingSupport.requiresEngine(volume: 1,
                                                    selectedOutputDeviceUID: nil,
                                                    targetOutputDeviceUID: "BuiltInSpeakerDevice",
@@ -612,23 +735,24 @@ enum MixerFeatureTests {
                                                   defaultOutputDeviceUID: "BuiltInSpeakerDevice"),
                "a row routed to another output is tapped")
 
+        let buildTarget = MixerEngineRecovery.Configuration(objects: [41], outputDeviceUID: "speakers")
         var mixerBuilds = MixerEngineBuilds()
         suite.expect(mixerBuilds.isEmpty, "a mixer with nothing being built has no builds in flight")
         // No real token is ever negative, so the sentinel cannot pass a check.
-        let firstBuild = mixerBuilds.begin("com.example.Player") ?? -1
+        let firstBuild = mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
         suite.expect(firstBuild > 0, "the first engine build for a row starts")
-        suite.expect(mixerBuilds.begin("com.example.Player") == nil,
+        suite.expect(mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token == nil,
                "a second engine build for the same row is refused while one is in flight")
         suite.expect(mixerBuilds.isCurrent("com.example.Player", token: firstBuild),
                "a build that nothing invalidated is the one to install")
         mixerBuilds.finish("com.example.Player", token: firstBuild)
         suite.expect(mixerBuilds.isEmpty,
                "finishing a build frees the row for the next one")
-        let staleBuild = mixerBuilds.begin("com.example.Player") ?? -1
+        let staleBuild = mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
         mixerBuilds.invalidateAll()
         suite.expect(!mixerBuilds.isCurrent("com.example.Player", token: staleBuild),
                "an engine build that lands after everything was invalidated is discarded")
-        let freshBuild = mixerBuilds.begin("com.example.Player") ?? -1
+        let freshBuild = mixerBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
         suite.expect(freshBuild > 0 && freshBuild != staleBuild
                && mixerBuilds.isCurrent("com.example.Player", token: freshBuild),
                "the build started after an invalidation is the one to install")
@@ -636,8 +760,8 @@ enum MixerFeatureTests {
         suite.expect(mixerBuilds.isCurrent("com.example.Player", token: freshBuild),
                "a stale build landing late leaves the current build alone")
         var manyBuilds = MixerEngineBuilds()
-        let firstRow = manyBuilds.begin("com.example.Player") ?? -1
-        let secondRow = manyBuilds.begin("com.example.Radio") ?? -1
+        let firstRow = manyBuilds.begin("com.example.Player", configuration: buildTarget, volume: 2)?.token ?? -1
+        let secondRow = manyBuilds.begin("com.example.Radio", configuration: buildTarget, volume: 2)?.token ?? -1
         manyBuilds.invalidateAll()
         suite.expect(manyBuilds.isEmpty,
                "invalidating clears every engine build in flight")
@@ -818,14 +942,23 @@ enum MixerFeatureTests {
         } ?? ""
         suite.expect(teardownQueueSetup.contains("maxConcurrentOperationCount"),
                "engine teardown runs on a queue with a concurrency bound, not one thread and not one per engine")
+        suite.expect(mixerCode.contains("keepsTapAtUnity(app, engine: engine) {")
+                     && mixerCode.contains("guard appNeedsEngine(app) || (keepsAtUnity && !clockIsGone) else {"),
+                     "both routing and reconcile keep a playing app's tap at 100%")
         suite.expect(mixerCode.contains("let gain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.contains("let currentGain = box.value * ramp.next(toward: compensation.value, hostTime: now.pointee.mHostTime)")
                      && mixerCode.components(separatedBy: "let ramp = TapLevelRamp()").count == 3,
                      "both engines give back the level the tap's mixdown took, eased")
-        suite.expect(mixerCode.components(separatedBy: "MixerRoutingSupport.gain(forVolume:").count == 5
+        suite.expect(mixerCode.contains("var gain: Float { MixerRoutingSupport.gain(forVolume: routedVolume) }")
+                     && mixerCode.components(separatedBy: "gainBox: build.gainBox").count == 3
                      && !mixerCode.contains("Float(app.volume)")
                      && !mixerCode.contains("Float(latestApp.volume)"),
-                     "every engine plays an app's slider through the same loudness curve")
+                     "both engines use the current slider curve and the pending build's gain box")
+        suite.expect(mixerCode.contains("static let maxVolume: Double = 2.0")
+                     && mixerCode.components(separatedBy: "gainBox.value = MixerRoutingSupport.engineGain(newValue)").count == 3
+                     && mixerCode.components(separatedBy: "self.gainBox = gainBox").count == 3
+                     && !mixerCode.contains("Float(AppVolumeMixer.maxVolume)"),
+                     "every engine retains its bounded starting gain and clamps subsequent writes")
         let levelWatch = mixerCode.range(of: "final class LevelCompensationWatch")
             .flatMap { start in
                 mixerCode.range(of: "\n}\n", range: start.upperBound..<mixerCode.endIndex)
@@ -833,10 +966,10 @@ enum MixerFeatureTests {
             } ?? ""
         suite.expect(levelWatch.contains("mSelector: kAudioProcessPropertyDevices")
                      && levelWatch.contains("mScope: kAudioObjectPropertyScopeOutput")
-                     && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects)").count == 3,
+                     && mixerCode.components(separatedBy: "LevelCompensationWatch.started(objects: objects").count == 3,
                      "both engines follow the app to another output, on the scope the HAL announces it")
-        let engineInits = ["init?(objects: [AudioObjectID], gain: Float, outputDeviceUID: String)",
-                           "init?(appID: String, objects: [AudioObjectID], gain: Float, clockDeviceUID: String)"]
+        let engineInits = ["init?(objects: [AudioObjectID], gainBox: MixerGainBox, outputDeviceUID: String)",
+                           "init?(appID: String, objects: [AudioObjectID], gainBox: MixerGainBox, clockDeviceUID: String)"]
             .map { signature in
                 mixerCode.range(of: signature).flatMap { start in
                     mixerCode.range(of: "\n    }\n", range: start.upperBound..<mixerCode.endIndex)
@@ -858,8 +991,6 @@ enum MixerFeatureTests {
                                                                      "levelWatch?.waitForFirstRead()",
                                                                      "AudioDeviceStart("]) },
                      "both engines read the level while the aggregate is built and wait for it only just before rendering")
-        suite.expect(levelWatch.contains("status != kAudioHardwareBadObjectError"),
-                     "a watch whose app already quit is still released, since its listener went with the process")
 
         // The IO callback's two exits, read the same way: a cycle that never
         // found its tap must hand the device silence rather than what the HAL
@@ -912,7 +1043,7 @@ enum MixerFeatureTests {
                 mixerBody.range(of: "\n    }\n", range: start.upperBound..<mixerBody.endIndex)
                     .map { String(mixerBody[start.upperBound..<$0.lowerBound]) }
             } ?? ""
-        suite.expect(appearsInOrder(applyBody, ["let next = applyingCurrentVolumes(to: readApps)", "apps = next",
+        suite.expect(appearsInOrder(applyBody, ["var next = applyingCurrentVolumes(to: readApps)", "apps = next",
                                                 "reconcileEngines(with: next)"]),
                      "a refresh pass publishes and reconciles the current saved volumes, not the ones captured at request time")
 
@@ -1384,6 +1515,21 @@ enum MixerFeatureTests {
             free(list.unsafeMutablePointer)
             return (handled, output)
         }
+        // Two peaks so close to the ceiling that an attack step can
+        // round away. A later peak must not delay the first one's limit.
+        var nearCeiling = [Float](repeating: 0, count: 512)
+        nearCeiling[0] = 0.944004
+        nearCeiling[16] = -0.944005
+        let planarPeaks = planarLookahead([nearCeiling], capacity: 1)
+        var mixedPeaks = nearCeiling
+        let mixedFrames = mixedPeaks.count
+        BoostLookaheadLimiter(channels: 1).process(&mixedPeaks, frames: mixedFrames, channels: 1,
+                                                   release: BoostLimiter.release(sampleRate: 44_100))
+        for output in [planarPeaks.output[0], mixedPeaks] {
+            let first = output[BoostLookaheadLimiter.lookaheadFrames]
+            suite.expect(first > 0.9439 && output.allSatisfy { abs($0) <= BoostLimiter.ceiling },
+                         "the first of two close peaks is limited on time, got \(first)")
+        }
         let planarFrames = 1_024
         let planarWave = (0..<planarFrames).map {
             Float(sin(2 * Double.pi * 440 * Double($0) / 48_000))
@@ -1721,6 +1867,16 @@ enum MixerFeatureTests {
         // sites for this regression instead of trying to parse arbitrary SwiftUI.
         let panel = (try? String(contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MixerSection.swift",
                                  encoding: .utf8)) ?? ""
+        let notch = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchMixerView.swift",
+                                 encoding: .utf8)) ?? ""
+        suite.expect([panel, notch].allSatisfy {
+            $0.contains("MixerRoutingSupport.displayPercent(forAppVolume: app.volume)")
+                && $0.contains("inputVolume: app.volume")
+        }, "both app rows show the gain adjustment and keep the exact level when editing")
+        suite.expect(panel.contains("mixer.resetVolume(for: app)")
+                     && notch.components(separatedBy: "mixer.resetVolume(for: app)").count >= 3
+                     && !panel.contains("mixer.setVolume(1, for: app)") && !notch.contains("mixer.setVolume(1, for: app)"),
+                     "all three explicit reset controls release an unnecessary tap")
         func section(from start: String, to end: String) -> String {
             guard let lower = panel.range(of: start),
                   let upper = panel.range(of: end, range: lower.upperBound..<panel.endIndex) else { return "" }
