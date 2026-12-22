@@ -1452,7 +1452,8 @@ final class NotchService: ObservableObject {
         NotchDownloadService.shared.stop()
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
-        if !NotchAgentSupport.serviceRuns() { AgentUsageService.shared.pause() }
+        // Only the panel alone keeps reading past a teardown; the island still pauses.
+        if !NotchAgentSupport.panelShows() || NotchAgentSupport.isEnabled() { AgentUsageService.shared.pause() }
         settingsSignature = ""
         expanded = false
         peeking = false

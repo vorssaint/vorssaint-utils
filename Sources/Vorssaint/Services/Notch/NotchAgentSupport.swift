@@ -87,9 +87,10 @@ enum NotchAgentSupport {
 
     /// The menu panel tab shows the agents cards without the island: the
     /// feature installed and switched on, and the tab not hidden.
+    /// `notchAgentsEnabled` is bool-read (registered default false, as in `sectionShows`); `panelShowAgents` keeps `?? true` to match `PanelLayout.isShown`.
     static func panelShows(in defaults: UserDefaults = .standard) -> Bool {
         AppFeature.notchAgents.isAvailable(in: defaults)
-            && (defaults.object(forKey: DefaultsKey.notchAgentsEnabled) as? Bool ?? true)
+            && defaults.bool(forKey: DefaultsKey.notchAgentsEnabled)
             && (defaults.object(forKey: DefaultsKey.panelShowAgents) as? Bool ?? true)
     }
 

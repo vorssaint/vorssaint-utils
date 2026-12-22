@@ -46,7 +46,7 @@ final class StatusItemController {
     private var settingsSyncScheduled = false
     /// The agent preferences the usage service last synced from, so an
     /// unrelated defaults write does not run its stop-and-settle again.
-    private var agentsSyncFingerprint: String?
+    private var agentsSyncFingerprint = ""
     /// How many readings in a row each metric has failed to render, so an
     /// item is kept through a hiccup but not forever.
     private var metricEmptyRenders: [String: Int] = [:]
@@ -135,6 +135,7 @@ final class StatusItemController {
     }
 
     init() {
+        agentsSyncFingerprint = Self.agentsSyncFingerprint(in: .standard)
         installStatusItem()
         bind()
     }
@@ -286,15 +287,21 @@ final class StatusItemController {
     /// uninstalled feature, so its service is never built by this path.
     private func syncAgentsIfPreferencesChanged() {
         let defaults = UserDefaults.standard
-        let fingerprint = [
+        let fingerprint = Self.agentsSyncFingerprint(in: defaults)
+        guard fingerprint != agentsSyncFingerprint else { return }
+        agentsSyncFingerprint = fingerprint
+        guard !NotchSupport.isEnabled(in: defaults) else { return }
+        FeatureRuntime.shared.sync([.notchAgents])
+    }
+
+    private static func agentsSyncFingerprint(in defaults: UserDefaults) -> String {
+        [
             String(NotchAgentSupport.serviceRuns(in: defaults)),
             NotchAgentSupport.providers(in: defaults).map(\.rawValue).joined(separator: ","),
             ClaudeAccountProfile.selected(in: defaults).directory,
             defaults.string(forKey: DefaultsKey.notchAgentsCodexProfiles) ?? "",
+            defaults.string(forKey: DefaultsKey.notchAgentsHiddenCards) ?? "",
         ].joined(separator: "|")
-        guard fingerprint != agentsSyncFingerprint else { return }
-        agentsSyncFingerprint = fingerprint
-        FeatureRuntime.shared.sync([.notchAgents])
     }
 
     /// Wires up the clipboard preview's own subscriptions the first time the

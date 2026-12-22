@@ -25,8 +25,8 @@ struct AgentsPanelSection: View {
 
     private var showsPeriodPicker: Bool {
         _ = (cardOrder, hiddenCards, claude, codex, opencode, copilot, cursor)
-        guard usage.snapshot.loaded else { return false }
         let codexAccountIDs = NotchAgentSupport.showsCodexAccounts() ? accounts.states.map(\.id) : []
+        guard usage.snapshot.loaded || !codexAccountIDs.isEmpty else { return false }
         let page = NotchAgentSupport.pageTiles(snapshot: usage.snapshot, codexAccountIDs: codexAccountIDs,
                                                claudeAccountID: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id)
         return !page.providers.isEmpty && page.tiles.contains { $0.card.followsPeriod }
