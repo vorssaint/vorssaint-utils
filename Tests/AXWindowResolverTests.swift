@@ -73,6 +73,7 @@ enum AXWindowResolverTests {
         static var publishedResult: AXError = .success
         static var remote: [UInt64: Element] = [:]
         static var remoteDefault: Element?
+        static var hiddenWindows = HiddenWindowMemory<Element>()
         static var tokens: [[UInt8]] = []
         static var calls: [Call] = []
         static var createWithRemoteToken: ((CFData) -> Unmanaged<Element>?)? = createRemote
@@ -86,6 +87,7 @@ enum AXWindowResolverTests {
             publishedResult = .success
             remote = [:]
             remoteDefault = nil
+            hiddenWindows = HiddenWindowMemory()
             tokens = []
             calls = []
             createWithRemoteToken = createRemote
@@ -344,6 +346,47 @@ enum AXWindowResolverTests {
                          searchesLonger ? "the chosen window is found past the switcher's shared title budget"
                             : "a lookup that can repeat keeps the short budget")
         }
+
+        // Found while the preview opened, the window needs no search at all.
+        func remember(_ element: Element) {
+            Resolver.reset()
+            let wanted = Resolver.hiddenWindows.beginSearch(hidden: [77], current: [77], pid: 10, now: 0)
+            Resolver.hiddenWindows.finishSearch(for: wanted, found: [77: element], pid: 10, now: 0)
+        }
+        let known = Element(windowID: 77)
+        remember(known)
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: true) === known
+                        && Resolver.tokens.isEmpty,
+                     "a window found ahead of the click is raised without another search")
+        let rebuilt = Element(windowID: 77)
+        rebuilt.windowResult = .invalidUIElement
+        remember(rebuilt)
+        Resolver.remote[3] = known
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: true) === known
+                        && Resolver.hiddenWindows.element(for: 77, pid: 10) == nil,
+                     "an element its app replaced is forgotten and searched for again")
+        remember(known)
+        known.minimized = false
+        Resolver.SpaceWindowBridge.orderedIn[77] = false
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: true) == nil,
+                     "a remembered window that was closed since stays closed")
+        known.minimized = nil
+
+        let memory = HiddenWindowMemory<Element>()
+        let retry = HiddenWindowMemory<Element>.retryInterval
+        suite.expect(memory.beginSearch(hidden: [1, 2], current: [1, 2, 3], pid: 10, now: 0) == [1, 2]
+                        && memory.beginSearch(hidden: [1, 2], current: [1, 2, 3], pid: 10, now: 0).isEmpty
+                        && memory.beginSearch(hidden: [5], current: [5], pid: 11, now: 0) == [5],
+                     "each app is searched once at a time")
+        memory.finishSearch(for: [1, 2], found: [1: known], pid: 10, now: 0)
+        suite.expect(memory.element(for: 1, pid: 10) === known && memory.element(for: 1, pid: 11) == nil,
+                     "a window is only known for the app that owns it")
+        suite.expect(memory.beginSearch(hidden: [1, 2], current: [1, 2, 3], pid: 10, now: retry / 2).isEmpty
+                        && memory.beginSearch(hidden: [1, 2], current: [1, 2, 3], pid: 10, now: retry) == [2],
+                     "a known window is not searched for again, a missed one only after a while")
+        memory.finishSearch(for: [2], found: [:], pid: 10, now: retry)
+        _ = memory.beginSearch(hidden: [], current: [2, 3], pid: 10, now: retry)
+        suite.expect(memory.element(for: 1, pid: 10) == nil, "a window the app no longer has is dropped")
 
         Resolver.reset()
         let expired = Element(windowID: 77)

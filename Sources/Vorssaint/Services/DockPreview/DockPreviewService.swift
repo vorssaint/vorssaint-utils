@@ -762,6 +762,7 @@ final class DockPreviewService: ObservableObject {
     private static func previewableWindows(for pid: pid_t) -> [SwitcherItem] {
         let windows = WindowEnumerator.listWindowsForDockPreview(for: pid, maximumCount: 12)
             .filter { $0.windowID != nil }
+        AXWindowResolver.prepareHiddenWindows(windows)
         let order = DockPreviewWindowOrder.fromDefaults(
             orderByCreation: UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewOrderByCreation))
         return DockPreviewSupport.orderedWindows(windows, order: order)
