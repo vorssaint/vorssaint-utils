@@ -40,9 +40,16 @@ enum TrackpadEdgeRecognizerTests {
             frame()
         }
 
-        mutating func land(_ contacts: (Int32, Double, Double)..., length: Double = 9, gap: Double = 0.008) {
-            for (id, x, y) in contacts { down[id] = TrackpadContact(id: id, x: x, y: y, length: length, weight: 1) }
+        mutating func land(_ contacts: (Int32, Double, Double)..., length: Double = 9, weight: Double = 1,
+                           gap: Double = 0.008) {
+            for (id, x, y) in contacts { down[id] = TrackpadContact(id: id, x: x, y: y, length: length, weight: weight) }
             frame(after: gap)
+        }
+
+        mutating func spread(_ id: Int32, length: Double, weight: Double) {
+            down[id]!.length = length
+            down[id]!.weight = weight
+            frame()
         }
 
         /// Moves by millimetres over several frames.
@@ -179,6 +186,26 @@ enum TrackpadEdgeRecognizerTests {
         suite.expect(pad.events.isEmpty && pad.recognizer.palms == [1], "a palm on the edge changes nothing")
         pad.land((2, 0.98, 0.5)); pad.move(2, dy: 10)
         suite.expect(near(pad.travel(.trailing), 10), "a finger can slide while a palm rests")
+
+        // Sizes measured on a MacBook's trackpad.
+        for (name, length, weight) in [("fingertip", 11.1, 1.52), ("thumb", 12.2, 1.86)] {
+            pad = Pad()
+            pad.land((1, 0.98, 0.4), length: length, weight: weight); pad.move(1, dy: 10)
+            suite.expect(near(pad.travel(.trailing), 10), "the largest \(name) measured still slides")
+        }
+        for (length, weight) in [(15.2, 0.6), (16.3, 3.28), (17.6, 0.95)] {
+            pad = Pad()
+            pad.land((1, 0.98, 0.4), length: length, weight: weight); pad.move(1, dy: 10)
+            suite.expect(pad.events.isEmpty, "the edge of a typing palm changes nothing (\(length))")
+        }
+        pad = Pad()
+        pad.land((1, 0.98, 0.3), length: 10.8, weight: 0.27); pad.move(1, dy: 3)
+        pad.spread(1, length: 19.4, weight: 6.56); pad.move(1, dy: 10)
+        suite.expect(near(pad.travel(.trailing), 3) && pad.events.last == .slideEnded(.trailing)
+                     && !pad.recognizer.isSliding,
+                     "a palm that landed like a fingertip ends its slide once it spreads")
+        pad.land((2, 0.02, 0.5)); pad.move(2, dy: 10)
+        suite.expect(near(pad.travel(.leading), 10), "and a finger can slide while it rests")
 
         pad = Pad()
         pad.land((1, 0.5, 0.05)); pad.hold(0.5); pad.land((2, 0.98, 0.4)); pad.move(2, dy: 15)

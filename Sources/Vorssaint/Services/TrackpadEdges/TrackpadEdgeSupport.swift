@@ -319,8 +319,10 @@ struct TrackpadEdgeRecognizer {
         static let regrip = 14.0
     }
 
+    /// Measured on one MacBook: fingertips reach 11 and a thumb 12. A resting
+    /// palm passes 20, and the edge of a typing one is usually 14 or more.
     enum Palm {
-        static let length = 17.0
+        static let length = 14.0
         static let weight = 2.4
     }
 
@@ -615,6 +617,11 @@ struct TrackpadEdgeRecognizer {
             slide.lostAt = time
             state = .sliding(slide)
             return []
+        }
+        // A palm can land as small as a fingertip and only then spread.
+        if held.contains(where: { fingers[$0]?.palm == true }) {
+            state = .idle
+            return [.slideEnded(slide.slider)]
         }
         var travel = 0.0
         for id in held {
