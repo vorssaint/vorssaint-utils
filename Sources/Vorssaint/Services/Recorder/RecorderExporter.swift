@@ -176,6 +176,41 @@ final class RecorderExporter {
         return (nil, .tooLargeForSharing)
     }
 
+    /// What an upload to the configured server sends, in the format picked
+    /// in the editor. A video is compressed as for a temporary link. A GIF
+    /// is the editor's own GIF export, written to the same private folder;
+    /// it has no bitrate to lower, so one over the same ceiling is refused.
+    func exportForUpload(take: RecorderTakeStore.Take,
+                         document: RecorderEditDocument,
+                         output: Output,
+                         progress: @escaping (Double) -> Void) async
+        -> (artifact: ShareArtifact?, failure: Failure?) {
+        guard output == .gif else {
+            return await exportForSharing(take: take, document: document, progress: progress)
+        }
+        guard RecorderTakeStore.shared.owns(take) else {
+            return (nil, .invalidShareArtifact)
+        }
+        guard let directory = Self.shareDirectory() else { return (nil, .writeFailed) }
+        let destination = directory
+            .appendingPathComponent(UUID().uuidString, isDirectory: false)
+            .appendingPathExtension("gif")
+        if let failure = await export(take: take,
+                                      document: document,
+                                      output: .gif,
+                                      to: destination,
+                                      progress: progress) {
+            try? FileManager.default.removeItem(at: destination)
+            return (nil, failure)
+        }
+        let bytes = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard bytes <= RecordingSharingSupport.maximumUploadBytes else {
+            try? FileManager.default.removeItem(at: destination)
+            return (nil, .tooLargeForSharing)
+        }
+        return (ShareArtifact(fileURL: destination), nil)
+    }
+
     // MARK: - Video
 
     private func exportVideo(asset: AVURLAsset,

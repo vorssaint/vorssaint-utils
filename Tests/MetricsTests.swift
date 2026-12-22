@@ -125,6 +125,7 @@ struct MetricsTests {
                 ScreenshotScrollingCaptureTests.run(suite)
                 ScreenshotAttachedCaptureTests.run(suite)
                 ScreenCaptureToolPickerTests.run(suite)
+                CaptureUploadTests.run(suite)
             }),
             ("recorder", {
                 RecorderGIFWriterTests.run(suite)
@@ -137,6 +138,7 @@ struct MetricsTests {
                 RecorderCaptureRateTests.run(suite)
                 RecorderExportEndingTests.run(suite)
                 RecorderExportControlsTests.run(suite)
+                RecorderUploadTests.run(suite)
                 RecorderExportRenderingTests.run(suite)
                 RecorderFastGIFExportTests.run(suite)
             }),
