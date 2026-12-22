@@ -805,6 +805,7 @@ struct Strings {
     let shelfTooltipLinkFew: String          // + count, two through four
     let shelfTooltipLinkPlural: String       // + count
     let shelfActionOpen: String
+    let shelfActionCopyPath: String
     let shelfActionOpenWith: String
     let shelfActionShare: String
     let shelfActionPin: String
@@ -1984,6 +1985,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d links",
         shelfTooltipLinkPlural: "%d links",
         shelfActionOpen: "Abrir",
+        shelfActionCopyPath: "Copiar caminho",
         shelfActionOpenWith: "Abrir com",
         shelfActionShare: "Compartilhar",
         shelfActionPin: "Fixar",
@@ -3136,6 +3138,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d links",
         shelfTooltipLinkPlural: "%d links",
         shelfActionOpen: "Open",
+        shelfActionCopyPath: "Copy Path",
         shelfActionOpenWith: "Open With",
         shelfActionShare: "Share",
         shelfActionPin: "Pin",
