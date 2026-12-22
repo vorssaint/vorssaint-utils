@@ -378,7 +378,12 @@ extension MonitorAlertFeatureStrings {
         batteryTemperature: "높은 배터리 온도",
         batteryTemperatureThreshold: "온도",
         batteryTemperatureTitle: "배터리 과열",
-        batteryTemperatureBodyFormat: "배터리 온도가 %@에 도달했습니다."
+        batteryTemperatureBodyFormat: "배터리 온도가 %@에 도달했습니다.",
+        fanRPMImbalance: "팬 RPM 불균형",
+        fanRPMImbalanceThreshold: "팬 차이가 다음 값 초과:",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "팬 RPM 불균형",
+        fanRPMImbalanceBodyFormat: "팬 RPM 차이가 %d RPM입니다 (%d 및 %d)"
     )
 }
 
@@ -3408,6 +3413,11 @@ struct MonitorAlertFeatureStrings {
     let batteryTemperatureThreshold: String
     let batteryTemperatureTitle: String
     let batteryTemperatureBodyFormat: String
+    let fanRPMImbalance: String
+    let fanRPMImbalanceThreshold: String
+    let fanRPMFormat: String
+    let fanRPMImbalanceTitle: String
+    let fanRPMImbalanceBodyFormat: String
 
     static let enUS = MonitorAlertFeatureStrings(
         section: "Alerts",
@@ -3441,7 +3451,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "High battery temperature",
         batteryTemperatureThreshold: "Temperature above",
         batteryTemperatureTitle: "Hot battery",
-        batteryTemperatureBodyFormat: "Battery reached %@."
+        batteryTemperatureBodyFormat: "Battery reached %@.",
+        fanRPMImbalance: "Fan RPM imbalance",
+        fanRPMImbalanceThreshold: "Fans differ by more than",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Fan RPM imbalance",
+        fanRPMImbalanceBodyFormat: "Fans differ by %d RPM (%d and %d)"
     )
 
     static let nl = MonitorAlertFeatureStrings(
@@ -3511,7 +3526,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura alta da bateria",
         batteryTemperatureThreshold: "Temperatura acima de",
         batteryTemperatureTitle: "Bateria quente",
-        batteryTemperatureBodyFormat: "A bateria chegou a %@."
+        batteryTemperatureBodyFormat: "A bateria chegou a %@.",
+        fanRPMImbalance: "Desequilíbrio de RPM dos ventiladores",
+        fanRPMImbalanceThreshold: "Os ventiladores diferem em mais de",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Desequilíbrio de RPM dos ventiladores",
+        fanRPMImbalanceBodyFormat: "Os ventiladores diferem em %d RPM (%d e %d)"
     )
 
     static let tr = MonitorAlertFeatureStrings(
@@ -3546,7 +3566,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Yüksek pil sıcaklığı",
         batteryTemperatureThreshold: "Sıcaklık şu değerin üstünde",
         batteryTemperatureTitle: "Pil sıcak",
-        batteryTemperatureBodyFormat: "Pil %@ değerine ulaştı."
+        batteryTemperatureBodyFormat: "Pil %@ değerine ulaştı.",
+        fanRPMImbalance: "Fan RPM dengesizliği",
+        fanRPMImbalanceThreshold: "Fanlar şu değerden fazla farklı:",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Fan RPM dengesizliği",
+        fanRPMImbalanceBodyFormat: "Fanlar %d RPM fark gösteriyor (%d ve %d)"
     )
 
     static let ru = MonitorAlertFeatureStrings(
@@ -3581,7 +3606,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Высокая температура батареи",
         batteryTemperatureThreshold: "Температура выше",
         batteryTemperatureTitle: "Батарея перегрета",
-        batteryTemperatureBodyFormat: "Батарея достигла %@."
+        batteryTemperatureBodyFormat: "Батарея достигла %@.",
+        fanRPMImbalance: "Разбалансировка оборотов вентиляторов",
+        fanRPMImbalanceThreshold: "Вентиляторы отличаются более чем на",
+        fanRPMFormat: "%d об/мин",
+        fanRPMImbalanceTitle: "Разбалансировка оборотов вентиляторов",
+        fanRPMImbalanceBodyFormat: "Вентиляторы отличаются на %d об/мин (%d и %d)"
     )
 
     static let es = MonitorAlertFeatureStrings(
@@ -3616,7 +3646,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura de la batería alta",
         batteryTemperatureThreshold: "Temperatura por encima de",
         batteryTemperatureTitle: "Batería caliente",
-        batteryTemperatureBodyFormat: "La batería llegó a %@."
+        batteryTemperatureBodyFormat: "La batería llegó a %@.",
+        fanRPMImbalance: "Desequilibrio de RPM de ventiladores",
+        fanRPMImbalanceThreshold: "Los ventiladores difieren en más de",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Desequilibrio de RPM de ventiladores",
+        fanRPMImbalanceBodyFormat: "Los ventiladores difieren en %d RPM (%d y %d)"
     )
 
     static let ca = MonitorAlertFeatureStrings(
@@ -3687,7 +3722,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Vysoká teplota batérie",
         batteryTemperatureThreshold: "Teplota nad",
         batteryTemperatureTitle: "Horúca batéria",
-        batteryTemperatureBodyFormat: "Batéria dosiahla %@."
+        batteryTemperatureBodyFormat: "Batéria dosiahla %@.",
+        fanRPMImbalance: "Nerovnomerné otáčky ventilátorov",
+        fanRPMImbalanceThreshold: "Ventilátory sa líšia o viac ako",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Nerovnomerné otáčky ventilátorov",
+        fanRPMImbalanceBodyFormat: "Ventilátory sa líšia o %d RPM (%d a %d)"
     )
 
     static let cs = MonitorAlertFeatureStrings(
@@ -3757,7 +3797,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Hohe Akkutemperatur",
         batteryTemperatureThreshold: "Temperatur über",
         batteryTemperatureTitle: "Heißer Akku",
-        batteryTemperatureBodyFormat: "Der Akku hat %@ erreicht."
+        batteryTemperatureBodyFormat: "Der Akku hat %@ erreicht.",
+        fanRPMImbalance: "Ungleichmäßige Lüfterdrehzahl",
+        fanRPMImbalanceThreshold: "Lüfter unterscheiden sich um mehr als",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Ungleichmäßige Lüfterdrehzahl",
+        fanRPMImbalanceBodyFormat: "Lüfter unterscheiden sich um %d RPM (%d und %d)"
     )
 
     static let fr = MonitorAlertFeatureStrings(
@@ -3792,7 +3837,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Température de la batterie élevée",
         batteryTemperatureThreshold: "Température au-dessus de",
         batteryTemperatureTitle: "Batterie chaude",
-        batteryTemperatureBodyFormat: "La batterie a atteint %@."
+        batteryTemperatureBodyFormat: "La batterie a atteint %@.",
+        fanRPMImbalance: "Déséquilibre du régime des ventilateurs",
+        fanRPMImbalanceThreshold: "Les ventilateurs diffèrent de plus de",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Déséquilibre du régime des ventilateurs",
+        fanRPMImbalanceBodyFormat: "Les ventilateurs diffèrent de %d RPM (%d et %d)"
     )
 
     static let it = MonitorAlertFeatureStrings(
@@ -3827,7 +3877,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "Temperatura batteria alta",
         batteryTemperatureThreshold: "Temperatura sopra",
         batteryTemperatureTitle: "Batteria calda",
-        batteryTemperatureBodyFormat: "La batteria ha raggiunto %@."
+        batteryTemperatureBodyFormat: "La batteria ha raggiunto %@.",
+        fanRPMImbalance: "Squilibrio RPM ventole",
+        fanRPMImbalanceThreshold: "Le ventole differiscono di più di",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "Squilibrio RPM ventole",
+        fanRPMImbalanceBodyFormat: "Le ventole differiscono di %d RPM (%d e %d)"
     )
 
     static let ja = MonitorAlertFeatureStrings(
@@ -3862,7 +3917,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "バッテリー温度が高い",
         batteryTemperatureThreshold: "温度が次を超過",
         batteryTemperatureTitle: "バッテリーが高温",
-        batteryTemperatureBodyFormat: "バッテリーが %@ に達しました。"
+        batteryTemperatureBodyFormat: "バッテリーが %@ に達しました。",
+        fanRPMImbalance: "ファン回転数の不均衡",
+        fanRPMImbalanceThreshold: "ファンの差が次を超える:",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "ファン回転数の不均衡",
+        fanRPMImbalanceBodyFormat: "ファンの回転数が %d RPM 異なります（%d と %d）"
     )
 
     static let zhHans = MonitorAlertFeatureStrings(
@@ -3897,7 +3957,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "电池温度过高",
         batteryTemperatureThreshold: "温度高于",
         batteryTemperatureTitle: "电池过热",
-        batteryTemperatureBodyFormat: "电池已达到 %@。"
+        batteryTemperatureBodyFormat: "电池已达到 %@。",
+        fanRPMImbalance: "风扇转速不均衡",
+        fanRPMImbalanceThreshold: "风扇转速差异超过",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "风扇转速不均衡",
+        fanRPMImbalanceBodyFormat: "风扇转速相差 %d RPM（%d 和 %d）"
     )
 
     static let zhTW = MonitorAlertFeatureStrings(
@@ -3932,7 +3997,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "電池溫度過高",
         batteryTemperatureThreshold: "溫度高於",
         batteryTemperatureTitle: "電池過熱",
-        batteryTemperatureBodyFormat: "電池已達到 %@。"
+        batteryTemperatureBodyFormat: "電池已達到 %@。",
+        fanRPMImbalance: "風扇轉速不均衡",
+        fanRPMImbalanceThreshold: "風扇轉速差異超過",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "風扇轉速不均衡",
+        fanRPMImbalanceBodyFormat: "風扇轉速相差 %d RPM（%d 和 %d）"
     )
 
     static let zhHK = MonitorAlertFeatureStrings(
@@ -3967,7 +4037,12 @@ struct MonitorAlertFeatureStrings {
         batteryTemperature: "電池溫度過高",
         batteryTemperatureThreshold: "溫度高於",
         batteryTemperatureTitle: "電池過熱",
-        batteryTemperatureBodyFormat: "電池已達到 %@。"
+        batteryTemperatureBodyFormat: "電池已達到 %@。",
+        fanRPMImbalance: "風扇轉速不均衡",
+        fanRPMImbalanceThreshold: "風扇轉速差異超過",
+        fanRPMFormat: "%d RPM",
+        fanRPMImbalanceTitle: "風扇轉速不均衡",
+        fanRPMImbalanceBodyFormat: "風扇轉速相差 %d RPM（%d 和 %d）"
     )
 }
 
@@ -4186,7 +4261,12 @@ extension MonitorAlertFeatureStrings {
         batteryTemperature: "Висока температура акумулятора",
         batteryTemperatureThreshold: "Температура вище",
         batteryTemperatureTitle: "Гарячий акумулятор",
-        batteryTemperatureBodyFormat: "Акумулятор нагрівся до %@."
+        batteryTemperatureBodyFormat: "Акумулятор нагрівся до %@.",
+        fanRPMImbalance: "Нерівномірність обертів вентиляторів",
+        fanRPMImbalanceThreshold: "Вентилятори відрізняються більше ніж на",
+        fanRPMFormat: "%d об/хв",
+        fanRPMImbalanceTitle: "Нерівномірність обертів вентиляторів",
+        fanRPMImbalanceBodyFormat: "Вентилятори відрізняються на %d об/хв (%d і %d)"
     )
 }
 
