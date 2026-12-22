@@ -51,6 +51,9 @@ struct AgentLogState: Equatable {
     var lastTotal: AgentTokens?
     /// The service tier from the latest Codex thread settings.
     var serviceTier: AgentServiceTier?
+    /// The DeepSeek Harness feed marks a subagent session, whose turns belong
+    /// to the run it serves.
+    var dshSubagent = false
     /// A Codex subagent, review or memory task owns no turn. Only the log's
     /// metadata says so: a reverted thread goes on in a log named after both
     /// the thread and a new rollout.

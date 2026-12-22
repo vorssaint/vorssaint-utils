@@ -13,6 +13,7 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
+        case .dsh: return Color(red: 0.30, green: 0.42, blue: 1.0)
         }
     }
 }
@@ -352,6 +353,11 @@ enum AgentMarks {
     }
 
     private static func lookUp(_ provider: AgentProvider) -> Mark? {
+        // An agent with no desktop app has its mark shipped with the app.
+        if let name = provider.bundledMarkName, let image = Bundle.main.image(forResource: name) {
+            image.isTemplate = true
+            return .template(image)
+        }
         for identifier in provider.appIdentifiers {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else { continue }
             if let bundle = Bundle(url: url) {
@@ -369,6 +375,16 @@ enum AgentMarks {
 }
 
 private extension AgentProvider {
+    /// A template mark the app ships for an agent that has no desktop app
+    /// whose menu bar image it could borrow. The DeepSeek whale identifies
+    /// DeepSeek Harness; it is the provider's brand mark, not ours.
+    var bundledMarkName: String? {
+        switch self {
+        case .dsh: return "AgentDeepSeekTemplate"
+        case .claude, .codex, .opencode, .copilot, .cursor: return nil
+        }
+    }
+
     /// The maker's desktop apps, the one that runs the agent first.
     var appIdentifiers: [String] {
         switch self {
@@ -377,6 +393,8 @@ private extension AgentProvider {
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        // The Harness keeps no desktop app to borrow a mark from.
+        case .dsh: return []
         }
     }
 
@@ -393,6 +411,7 @@ private extension AgentProvider {
         case .opencode: return []
         case .copilot: return []
         case .cursor: return []
+        case .dsh: return []
         }
     }
 }
