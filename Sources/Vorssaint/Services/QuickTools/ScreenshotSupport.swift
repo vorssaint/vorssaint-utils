@@ -233,6 +233,33 @@ enum ScreenshotSupport {
         pointerOnDisplay && !selectionInProgress && !capturePending
     }
 
+    /// The optional crosshair guides show where an area selection would start,
+    /// so they only exist before the drag, on the display under the pointer and
+    /// away from the clickable controls. The color picker has its own loupe.
+    static func captureCrosshairGuidesAreVisible(enabled: Bool,
+                                                 pointerInside: Bool,
+                                                 isDragging: Bool,
+                                                 isPickingColor: Bool,
+                                                 pointerOverControl: Bool,
+                                                 capturePending: Bool) -> Bool {
+        enabled && pointerInside && !isDragging && !isPickingColor
+            && !pointerOverControl && !capturePending
+    }
+
+    /// One device pixel thick lines across the whole display, covering the
+    /// device pixel under the pointer, so they stay crisp at any scale and
+    /// mark the pixel where a click would anchor the selection.
+    static func captureCrosshairGuideRects(at point: CGPoint,
+                                           in bounds: CGRect,
+                                           pixelScale: CGFloat) -> (horizontal: CGRect, vertical: CGRect) {
+        let scale = max(pixelScale, 1)
+        let pixel = 1 / scale
+        let x = min(max((point.x * scale).rounded(.down) / scale, bounds.minX), bounds.maxX - pixel)
+        let y = min(max((point.y * scale).rounded(.down) / scale, bounds.minY), bounds.maxY - pixel)
+        return (horizontal: CGRect(x: bounds.minX, y: y, width: bounds.width, height: pixel),
+                vertical: CGRect(x: x, y: bounds.minY, width: pixel, height: bounds.height))
+    }
+
     static func fullScreenCaptureControlIsAvailable(selectedTool: ScreenCaptureTool?,
                                                     standaloneScreenshot: Bool,
                                                     requiresDraggedRegion: Bool,

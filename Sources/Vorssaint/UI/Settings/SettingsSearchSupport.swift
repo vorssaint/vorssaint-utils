@@ -390,6 +390,7 @@ enum SettingsSearchSupport {
         return [
             (.screenshot, [screenshot.pageTitle, screenshot.freezeToggle,
                            screenshot.highlightWindowsToggle, screenshot.highlightWindowsCaption,
+                           screenshot.crosshairGuidesToggle, screenshot.crosshairGuidesCaption,
                            screenshot.loupeStartsOnToggle,
                            screenshot.fullScreenShortcutTitle, screenshot.previewPositionLabel,
                            screenshot.previewFocusToggle, screenshot.confirmationPreviewToggle,

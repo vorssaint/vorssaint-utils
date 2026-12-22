@@ -27,6 +27,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotIncludePointer) private var includePointer = false
     @AppStorage(DefaultsKey.screenshotShowLastRegion) private var showLastRegion = true
     @AppStorage(DefaultsKey.screenshotHighlightWindows) private var highlightWindows = true
+    @AppStorage(DefaultsKey.screenshotCrosshairGuides) private var crosshairGuides = false
     @AppStorage(DefaultsKey.screenshotLoupeStartsOn) private var loupeStartsOn = false
     @AppStorage(DefaultsKey.screenshotLoupeRememberZoom) private var rememberLoupeZoom = false
     @AppStorage(DefaultsKey.screenshotLoupeDefaultZoom) private var loupeDefaultZoom = 1.0
@@ -155,6 +156,10 @@ struct ScreenshotCaptureSettings: View {
                 Toggle(strings.lastRegionToggle, isOn: $showLastRegion)
                 Toggle(strings.highlightWindowsToggle, isOn: $highlightWindows)
                 Text(strings.highlightWindowsCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle(strings.crosshairGuidesToggle, isOn: $crosshairGuides)
+                Text(strings.crosshairGuidesCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 DisclosureHeaderRow(isExpanded: $showsMoreOptions) {
