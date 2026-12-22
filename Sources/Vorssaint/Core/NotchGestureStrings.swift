@@ -20,6 +20,12 @@ extension FeatureStrings {
             hint: "Scroll down to open. Scroll up over the top row to close. Swipe left or right over the music to change tracks. Swipe sideways over the top row or any other page to move between pages. Lists keep their own scrolling.",
             trackpadTitle: "Open with Trackpad Swipe",
             trackpadHint: "Swipe down with the fingers set for Mission Control to open the island anywhere. While it is open, swiping up closes it instead of opening Mission Control.")
+        case .nl: return NotchGestureStrings(
+            title: "Dynamic Island-gebaren",
+            description: "Open en sluit Dynamic Island door te scrollen en veeg om van nummer of pagina te wisselen.",
+            hint: "Scrol omlaag om te openen. Scrol omhoog boven de bovenste rij om te sluiten. Veeg links of rechts over de muziek om van nummer te wisselen. Veeg opzij over de bovenste rij of een andere pagina om tussen pagina’s te wisselen. Lijsten behouden hun eigen scrolgedrag.",
+            trackpadTitle: "Openen met een trackpadveeg",
+            trackpadHint: "Veeg omlaag met het aantal vingers dat voor Mission Control is ingesteld om Dynamic Island overal te openen. Zolang het open is, sluit omhoog vegen het in plaats van Mission Control te openen.")
         case .ptBR: return NotchGestureStrings(
             title: "Gestos do Dynamic Island",
             description: "Abra e feche o Dynamic Island com a rolagem e deslize para trocar de música ou de página.",
@@ -32,12 +38,24 @@ extension FeatureStrings {
             hint: "Desplázate hacia abajo para abrir. Hacia arriba sobre la fila superior para cerrar. Desliza a los lados sobre la música para cambiar de pista. Desliza a los lados sobre la fila superior u otra página para cambiar de página. Las listas conservan su desplazamiento.",
             trackpadTitle: "Abrir con gesto del trackpad",
             trackpadHint: "Desliza hacia abajo con los dedos configurados para Mission Control para abrir el Dynamic Island desde cualquier lugar. Mientras está abierto, deslizar hacia arriba lo cierra en lugar de abrir Mission Control.")
+        case .ca: return NotchGestureStrings(
+            title: "Gestos de la Dynamic Island",
+            description: "Obre i tanca la Dynamic Island amb el desplaçament i fes lliscar els dits per canviar de pista o de pàgina.",
+            hint: "Desplaça’t cap avall per obrir. Desplaça’t cap amunt sobre la fila superior per tancar. Fes lliscar els dits cap a l’esquerra o cap a la dreta sobre la música per canviar de pista. Fes lliscar els dits cap als costats sobre la fila superior o sobre una altra pàgina per canviar de pàgina. Les llistes conserven el seu desplaçament.",
+            trackpadTitle: "Obre amb un gest al trackpad",
+            trackpadHint: "Fes lliscar cap avall els dits configurats per a Mission Control per obrir la Dynamic Island des de qualsevol lloc. Mentre és oberta, lliscar cap amunt la tanca en lloc d’obrir Mission Control.")
         case .sk: return NotchGestureStrings(
             title: "Gestá Dynamic Island",
             description: "Otvorte a zatvorte Dynamic Island posúvaním a potiahnutím zmeňte skladbu alebo stránku.",
             hint: "Posunutím nadol otvoríte. Posunutím nahor nad horným riadkom zatvoríte. Potiahnutím doľava alebo doprava nad hudbou zmeníte skladbu. Potiahnutím do strán nad horným riadkom alebo inou stránkou prejdete na susednú stránku. Zoznamy si zachovávajú vlastné posúvanie.",
             trackpadTitle: "Otvoriť gestom na trackpade",
             trackpadHint: "Potiahnite nadol prstami nastavenými pre Mission Control a Dynamic Island sa otvorí kdekoľvek. Kým je otvorený, potiahnutie nahor ho zatvorí namiesto otvorenia Mission Control.")
+        case .cs: return NotchGestureStrings(
+            title: "Gesta Dynamic Island",
+            description: "Otevírejte a zavírejte Dynamic Island posouváním a přejetím změňte skladbu nebo stránku.",
+            hint: "Posunutím dolů otevřete. Posunutím nahoru nad horním řádkem zavřete. Přejetím doleva nebo doprava nad hudbou změníte skladbu. Přejetím do stran nad horním řádkem nebo jinou stránkou přejdete na sousední stránku. Seznamy si zachovávají vlastní posouvání.",
+            trackpadTitle: "Otevřít gestem na trackpadu",
+            trackpadHint: "Přejetím dolů prsty nastavenými pro Mission Control otevřete Dynamic Island odkudkoli. Dokud je otevřený, přejetí nahoru ho zavře místo otevření Mission Control.")
         case .de: return NotchGestureStrings(
             title: "Dynamic Island-Gesten",
             description: "Öffne und schließe den Dynamic Island durch Scrollen und wechsle Titel oder Seiten durch Wischen.",

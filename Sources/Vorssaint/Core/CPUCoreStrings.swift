@@ -19,11 +19,14 @@ extension FeatureStrings {
     static func cpuCores(_ language: AppLanguage) -> CPUCoreFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -46,6 +49,17 @@ extension CPUCoreFeatureStrings {
         efficiencyCores: "Efficiency",
         apps: "Apps using CPU",
         perCore: "Per core"
+    )
+
+    static let nl = CPUCoreFeatureStrings(
+        title: "Logische CPU-kernen",
+        coreFormat: "Kern %d",
+        hint: "Elke balk is één logische kern. De vulhoogte toont het gebruik, niet de resterende prestaties.",
+        superCores: "Super",
+        performanceCores: "Prestatie",
+        efficiencyCores: "Efficiëntie",
+        apps: "Apps die CPU gebruiken",
+        perCore: "Per kern"
     )
 
     static let ptBR = CPUCoreFeatureStrings(
@@ -92,6 +106,17 @@ extension CPUCoreFeatureStrings {
         perCore: "Por núcleo"
     )
 
+    static let ca = CPUCoreFeatureStrings(
+        title: "Nuclis lògics de la CPU",
+        coreFormat: "Nucli %d",
+        hint: "Cada barra és un nucli lògic. L’alçada de la part plena indica l’ús, no el rendiment restant.",
+        superCores: "Súper",
+        performanceCores: "Rendiment",
+        efficiencyCores: "Eficiència",
+        apps: "Apps que fan servir la CPU",
+        perCore: "Per nucli"
+    )
+
     static let sk = CPUCoreFeatureStrings(
         title: "Logické jadrá CPU",
         coreFormat: "Jadro %d",
@@ -101,6 +126,17 @@ extension CPUCoreFeatureStrings {
         efficiencyCores: "Úsporné",
         apps: "Aplikácie využívajúce CPU",
         perCore: "Po jadrách"
+    )
+
+    static let cs = CPUCoreFeatureStrings(
+        title: "Logická jádra CPU",
+        coreFormat: "Jádro %d",
+        hint: "Každý sloupec je jedno logické jádro. Výška výplně ukazuje vytížení, ne zbývající výkon.",
+        superCores: "Super",
+        performanceCores: "Výkonná",
+        efficiencyCores: "Úsporná",
+        apps: "Aplikace využívající CPU",
+        perCore: "Po jádrech"
     )
     static let de = CPUCoreFeatureStrings(
         title: "Logische CPU-Kerne",
