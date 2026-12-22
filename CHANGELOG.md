@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.4.7] - 2026-12-21
+
 ### Summary
 Choose which apps show Dock previews, paste plain text from Clipboard History and copy screenshots from Recent Captures. Scratchpad remembers where you left off in each note. You can export recordings faster and use Vorssaint in Catalan, Czech or Dutch.
 
@@ -77,6 +79,7 @@ Choose which apps show Dock previews, paste plain text from Clipboard History an
 - Vorssaint saves temporary screenshot copies in a private folder. Cleanup recognizes copies from earlier versions and skips files it can’t identify.
 - Long still scenes no longer lower the frame rate of new recordings exported at 30 or 60 fps.
 - Screen Recorder keeps the final still scene on screen through the end of the recording, even if the encoder briefly falls behind.
+- Screen Recorder no longer stops recordings or blocks video and image imports when macOS mistakenly reports zero free space on the disk used for temporary copies.
 - If you quit or import settings just after stopping a video recording, Vorssaint waits for the save to finish before you can try again. If saving stalls, you can quit again after 20 seconds.
 - Recent Captures and App Updates show the time since a capture or the last update check in the app’s language.
 - Finder New File appears on network shares and external disks, including those mounted while the extension starts or after it’s running. Thanks to @nimakarimi97 and @tgo-dl.
