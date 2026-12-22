@@ -169,6 +169,9 @@ final class CommandBarService: ObservableObject {
     /// capture tools' sync drop this hotkey out of its route.
     private let emojiHotkey = QuickToolHotkey(id: 11)
     private var rowHotkeys: [String: QuickToolHotkey] = [:]
+    /// The row whose ⌘V registration is briefly released so a synthesized
+    /// paste does not trigger it again, restored after the paste goes out.
+    private var releasedStandardPasteRowKey: String?
     private var panel: NSPanel?
     private var keyMonitor: Any?
     /// The keyUp twin of `keyMonitor`, for the fallback drain's debts.
@@ -348,6 +351,7 @@ final class CommandBarService: ObservableObject {
         emojiHotkey.unregister()
         for hotkey in rowHotkeys.values { hotkey.unregister() }
         rowHotkeys = [:]
+        releasedStandardPasteRowKey = nil
         hide()
         cancelPendingRestart()
     }
@@ -923,6 +927,26 @@ final class CommandBarService: ObservableObject {
         return nil
     }
 
+    /// Lets a synthesized standard paste reach the app in front. A row bound
+    /// to ⌘V would take that paste for a fresh press of its own shortcut, so
+    /// its Carbon key is released until `restoreRowShortcutAfterStandardPaste`.
+    func releaseRowShortcutForStandardPaste() -> Bool {
+        guard releasedStandardPasteRowKey == nil,
+              AppFeature.commandBar.isAvailable,
+              let row = rowShortcuts.first(where: { $0.value.isStandardPasteCommand }),
+              let hotkey = rowHotkeys[row.key], hotkey.isRegistered
+        else { return false }
+        hotkey.unregister()
+        releasedStandardPasteRowKey = row.key
+        return true
+    }
+
+    func restoreRowShortcutAfterStandardPaste() {
+        guard releasedStandardPasteRowKey != nil else { return }
+        releasedStandardPasteRowKey = nil
+        syncRowHotkeys()
+    }
+
     /// One Carbon key per binding, and not one more. Ids start well past the
     /// quick tools so the two can never collide.
     private func syncRowHotkeys() {
@@ -932,7 +956,7 @@ final class CommandBarService: ObservableObject {
         var index: UInt32 = 0
         var refused: Set<String> = []
         for (key, shortcut) in wanted.sorted(by: { $0.key < $1.key })
-        where CommandBarRowShortcuts.isUsable(shortcut) {
+        where CommandBarRowShortcuts.isUsable(shortcut) && key != releasedStandardPasteRowKey {
             let hotkey = QuickToolHotkey(id: 200 + index)
             hotkey.onPress = { [weak self] in self?.runRow(withStableKey: key) }
             // A combination another app already holds is refused by the system.
@@ -1032,7 +1056,7 @@ final class CommandBarService: ObservableObject {
             return
         }
         if isVisible { hide() }
-        finish(entry, value: nil)
+        finish(entry, value: nil, fromShortcut: true)
     }
 
     private var storedHiddenKeys: Set<String> {
@@ -3078,7 +3102,7 @@ final class CommandBarService: ObservableObject {
         }
     }
 
-    private func finish(_ entry: CommandBarEntry, value: Int?) {
+    private func finish(_ entry: CommandBarEntry, value: Int?, fromShortcut: Bool = false) {
         recordUsage(of: entry)
         // Handed over before hiding, which wipes the field and the selection.
         queryWhenRun = query
@@ -3093,7 +3117,11 @@ final class CommandBarService: ObservableObject {
         // gives it a reaction of its own, which takes this one's place: it
         // waits a moment for one, as Keep Awake's arrives just after.
         if NotchSupport.isEnabled() { NotchService.shared.reactMascot(.celebrate, after: 0.3) }
-        entry.run(value)
+        if fromShortcut, let shortcutRun = entry.shortcutRun {
+            shortcutRun()
+        } else {
+            entry.run(value)
+        }
     }
 
     // MARK: - Clipboard paste

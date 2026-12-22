@@ -386,6 +386,85 @@ enum TransientPasteTests {
                      && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0 && pasteboard.data(forType: .rtf) == rich,
                      "a lost destination restores the clipboard without releasing a shortcut or replaying a key")
 
+        // The default paste keeps waiting for held modifiers before posting.
+        reset()
+        before = 0; posted = 0; failed = 0
+        CGEventSource.held = .maskShift
+        suite.expect(host.paste("waits", willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
+                     "the default paste is admitted while a modifier is held")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
+        suite.expect(posted == 0 && CGEvent.inserted.isEmpty,
+                     "the default paste still waits for held modifiers before posting")
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(posted == 1 && failed == 0 && CGEvent.inserted == ["waits"],
+                     "the default paste posts once the held modifiers come up")
+        pump { pasteboard.string(forType: .string) == "original" }
+
+        // Opt-in shortcut snippets skip the modifier wait and paste with only
+        // Command as the event flag, so held shortcut modifiers cannot turn
+        // the paste into an app shortcut.
+        reset()
+        before = 0; posted = 0; failed = 0
+        CGEventSource.held = [.maskCommand, .maskShift]
+        suite.expect(host.paste("immediate", willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 }, didFail: { failed += 1 },
+                                waitForModifiersRelease: false),
+                     "an immediate paste is admitted while modifiers are held")
+        pump { posted + failed == 1 }
+        suite.expect(posted == 1 && failed == 0 && before == 1 && CGEvent.inserted == ["immediate"]
+                     && CGEventSource.held == [.maskCommand, .maskShift] && CGEvent.commands
+                     && CGEvent.keyUps == 1,
+                     "an immediate paste posts Command-V without waiting for held modifiers")
+        pump { pasteboard.string(forType: .string) == "original" }
+
+        reset()
+        preparations = 0
+        before = 0; posted = 0; failed = 0
+        CGEventSource.held = [.maskCommand, .maskShift]
+        suite.expect(host.paste("cancelled immediate",
+                                prepareShortcut: { preparations += 1; return false },
+                                willPostShortcut: { before += 1 }, didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }, waitForModifiersRelease: false),
+                     "an immediate paste reaches its destination check while modifiers are held")
+        pump { pasteboard.string(forType: .string) == "cancelled immediate" }
+        pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(preparations == 1 && before == 0 && posted == 0 && failed == 0
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0 && pasteboard.data(forType: .rtf) == rich,
+                     "a cancelled immediate paste never posts and restores the clipboard")
+
+        reset()
+        posted = 0; failed = 0
+        CGEventSource.held = [.maskCommand]
+        CGEvent.rejectCreation = true
+        suite.expect(host.paste("failed immediate", didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }, waitForModifiersRelease: false),
+                     "an immediate paste starts before key construction")
+        pump { failed == 1 }
+        suite.expect(posted == 0 && failed == 1 && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "an immediate paste that cannot synthesize its keys reports failure once")
+        pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(pasteboard.data(forType: .rtf) == rich,
+                     "a failed immediate paste restores the clipboard")
+        CGEvent.rejectCreation = false
+
+        reset()
+        posted = 0; failed = 0
+        CGEventSource.held = [.maskCommand]
+        suite.expect(host.paste("first", didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }, waitForModifiersRelease: false),
+                     "the first immediate paste starts while a modifier stays held")
+        pump { posted == 1 }
+        suite.expect(host.paste("second", didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }, waitForModifiersRelease: false),
+                     "a repeated immediate paste starts while a modifier stays held")
+        pump { posted == 2 }
+        suite.expect(failed == 0 && CGEvent.inserted == ["first", "second"] && CGEvent.keyUps == 2,
+                     "repeated immediate paste invocations both deliver while modifiers stay held")
+        pump { pasteboard.string(forType: .string) == "original" }
+        CGEventSource.held = []
+
         historyPaste(suite)
 
         reset()
