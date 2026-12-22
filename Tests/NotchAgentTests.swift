@@ -85,6 +85,11 @@ enum NotchAgentTests {
                                       model: "claude-sonnet-5-5")
         suite.expectClose(sonnet.cost ?? -1, 0.032, "Sonnet 5.5 bills cache reads at five percent of input")
         suite.expectClose(sonnet.savings, 0.19, "Sonnet 5.5 cache savings use its reduced read rate")
+        // The 5.6 models keep the 5.5 rates: https://platform.claude.com/docs/en/about-claude/pricing
+        suite.expectClose(AgentPricing.cost(billable, model: "claude-opus-5-6").cost ?? -1, 0.132,
+                          "Opus 5.6 bills input, both cache writes, cache reads and output", tol: 0.000001)
+        suite.expectClose(AgentPricing.cost(billable, model: "global.anthropic.claude-sonnet-5-6").cost ?? -1, 0.066,
+                          "Sonnet 5.6 bills input, both cache writes, cache reads and output", tol: 0.000001)
         // Haiku 5.5 counts every prompt token and charges 5x past 100K: https://platform.claude.com/docs/en/about-claude/pricing
         var haiku = AgentBillable(tokens: AgentTokens(input: 1000, cacheWrite: 4000, cacheRead: 95_000, output: 2000))
         haiku.longCacheWrite = 3000
@@ -114,8 +119,7 @@ enum NotchAgentTests {
                         && AgentPricing.price(for: "codex-auto-review") == nil
                         && AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 10)), model: "gpt-reserve").cost == nil,
                      "an unlisted model or sibling has no price rather than a borrowed one")
-        // Sonnet 5.5 now has published prices: https://platform.claude.com/docs/en/models/sonnet-5-5/overview
-        suite.expect(AgentPricing.price(for: "claude-opus-5-6") == nil && AgentPricing.price(for: "claude-sonnet-5-6") == nil
+        suite.expect(AgentPricing.price(for: "claude-opus-5-7") == nil && AgentPricing.price(for: "claude-sonnet-5-7") == nil
                         && AgentPricing.price(for: "claude-opus-6") == nil && AgentPricing.price(for: "gpt-7") == nil
                         && AgentPricing.price(for: "gpt-6-sol-2") == nil,
                      "a version the list does not name yet has no price rather than its predecessor's")
@@ -202,6 +206,7 @@ enum NotchAgentTests {
         var domestic = plain
         domestic.domestic = true
         suite.expect(AgentPricing.cost(fast, model: "claude-opus-5").cost == 10
+                        && AgentPricing.cost(fast, model: "claude-opus-5-6").cost == 8
                         && AgentPricing.cost(fast, model: "claude-opus-4-7").cost == 5
                         && abs((AgentPricing.cost(domestic, model: "claude-opus-5").cost ?? 0) - 5.5) < 0.0001,
                      "fast mode doubles where it is sold and US-only inference costs a tenth more")
