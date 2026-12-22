@@ -11,7 +11,8 @@ enum ScreenshotImageLayerTests {
             suite.expect([strings.toolExpandCanvas, strings.pastedImage,
                           strings.canvasFillWhite, strings.canvasFillTransparent,
                           strings.canvasFillCustom, strings.toolVisibilityToggle,
-                          strings.toolVisibilityCaption].allSatisfy { !$0.isEmpty },
+                          strings.toolVisibilityCaption, strings.toolVisibilityLocked]
+                .allSatisfy { !$0.isEmpty },
                          "canvas and visibility controls are localized in \(language.rawValue)")
         }
         suite.expect(ScreenshotSupport.Tool.ordered(from: "crop,image,arrow").prefix(2)

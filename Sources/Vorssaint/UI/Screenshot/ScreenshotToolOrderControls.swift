@@ -88,6 +88,7 @@ struct ScreenshotToolOrderControls: View {
         let index = orderedTools.firstIndex(of: tool) ?? 0
         let isHidden = hiddenTools.contains(tool)
         let isLastVisible = !isHidden && visibleTools.count <= 1
+        let isLockedVisible = tool == .select || isLastVisible
 
         return HStack(spacing: 7) {
             Image(systemName: tool.screenshotSymbolName)
@@ -102,21 +103,28 @@ struct ScreenshotToolOrderControls: View {
             Toggle("", isOn: Binding(
                 get: { !hiddenTools.contains(tool) },
                 set: { isVisible in
-                    orderRaw = ScreenshotSupport.Tool.settingVisibility(
+                    let newOrder = ScreenshotSupport.Tool.settingVisibility(
                         isVisible, for: tool, orderRaw: orderRaw)
+                    if !isVisible {
+                        bindingsRaw = ScreenshotSupport.Tool.clearingBinding(
+                            for: tool, orderRaw: newOrder, bindingsRaw: bindingsRaw)
+                    }
+                    orderRaw = newOrder
                     errorText = nil
                 }))
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.mini)
-            .disabled(isLastVisible)
-            .help(strings.toolVisibilityToggle)
+            .disabled(isLockedVisible)
+            .help(isLockedVisible ? strings.toolVisibilityLocked : strings.toolVisibilityToggle)
             .accessibilityLabel(tool.screenshotTitle(strings) + ": " + strings.toolVisibilityToggle)
+            .accessibilityHint(isLockedVisible ? strings.toolVisibilityLocked : "")
 
             Group {
-                if ScreenshotSupport.Tool.bindings(from: bindingsRaw)[tool] != nil {
+                if ScreenshotSupport.Tool.bindings(from: bindingsRaw, orderRaw: orderRaw)[tool] != nil {
                     Button {
-                        var bindings = ScreenshotSupport.Tool.bindings(from: bindingsRaw)
+                        var bindings = ScreenshotSupport.Tool.bindings(
+                            from: bindingsRaw, orderRaw: orderRaw)
                         bindings[tool] = nil
                         bindingsRaw = ScreenshotSupport.Tool.bindingsStorage(bindings)
                         errorText = nil
@@ -165,7 +173,7 @@ struct ScreenshotToolOrderControls: View {
 
     private func shortcutRecorder(for tool: ScreenshotSupport.Tool) -> some View {
         let binding = ScreenshotSupport.Tool.activeBindings(
-            from: bindingsRaw, capsLockOn: keyboard.capsLockOn)[tool]
+            from: bindingsRaw, capsLockOn: keyboard.capsLockOn, orderRaw: orderRaw)[tool]
         // The position digit is a title, not a shortcut: the field shows it
         // as its empty state so nothing else (Delete, reset) treats it as a
         // recorded key.
@@ -206,7 +214,7 @@ struct ScreenshotToolOrderControls: View {
                         capsLockOn: Bool = false) {
         let digit = shortcut.flatMap { ScreenshotSupport.Tool.shortcutDigit($0, capsLockOn: capsLockOn) }
         if let shortcut, digit == nil, let rejection = ScreenshotSupport.Tool.bindingRejection(
-            for: shortcut, excluding: tool, bindingsRaw: bindingsRaw,
+            for: shortcut, excluding: tool, bindingsRaw: bindingsRaw, orderRaw: orderRaw,
             roleConflict: { GlobalShortcutRole.conflict(for: $0, excluding: nil) },
             windowLayoutConflict: { WindowLayoutService.shared.shortcutConflictTitle($0) },
             systemConflict: { $0.conflictsWithSystemShortcut }) {
