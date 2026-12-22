@@ -22,6 +22,58 @@ enum NotchActivityTests {
         NotchAccessoryConnectionTests.run(suite)
         PeripheralBatteryLifecycleTests.run(suite)
         gateContracts(suite)
+        cameraMicActivityContracts(suite)
+    }
+
+    /// The mirror's microphone ring: off by default, never listens without
+    /// both the switch and an existing grant, lights on speech, rides out
+    /// short pauses and goes dark after them.
+    private static func cameraMicActivityContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.camera-mic-activity"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.cameraPreviewMicActivity] as? Bool == false,
+                     "the microphone ring is off until the user turns it on")
+        suite.expect(!CameraMicActivitySupport.listens(microphoneAuthorized: true, in: defaults),
+                     "a granted microphone alone does not start listening")
+        defaults.set(true, forKey: DefaultsKey.cameraPreviewMicActivity)
+        suite.expect(!CameraMicActivitySupport.listens(microphoneAuthorized: false, in: defaults),
+                     "the switch alone never prompts for or opens the microphone")
+        suite.expect(CameraMicActivitySupport.listens(microphoneAuthorized: true, in: defaults),
+                     "switch and grant together let the mirror listen")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.cameraPreviewMicActivity),
+                     "the microphone ring choice travels in backup")
+        suite.expect(CameraMicActivitySupport.isLoud(-20) && !CameraMicActivitySupport.isLoud(-60)
+                     && !CameraMicActivitySupport.isLoud(CameraMicActivitySupport.thresholdDB)
+                     && !CameraMicActivitySupport.isLoud(-160),
+                     "speech lights the ring, room noise and silence do not")
+        let spoke = Date(timeIntervalSinceReferenceDate: 1_000)
+        suite.expect(!CameraMicActivitySupport.isActive(lastLoudAt: nil, now: spoke),
+                     "the ring starts dark")
+        suite.expect(CameraMicActivitySupport.isActive(lastLoudAt: spoke, now: spoke.addingTimeInterval(0.2)),
+                     "a short pause between words keeps the ring lit")
+        suite.expect(!CameraMicActivitySupport.isActive(lastLoudAt: spoke,
+                                                        now: spoke.addingTimeInterval(CameraMicActivitySupport.hold + 0.01)),
+                     "the ring goes dark right after the hold")
+        suite.expect(!CameraMicActivitySupport.isActive(lastLoudAt: spoke, now: spoke.addingTimeInterval(1)),
+                     "the ring goes dark once the speaker stops")
+        // Switching the system input while the mirror is open must not leave
+        // the ring vouching for the old microphone.
+        let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/QuickTools/CameraPreviewService.swift",
+                                    encoding: .utf8)) ?? "")
+            .filter { !$0.isWhitespace }
+        suite.expect(service.contains("mSelector:kAudioHardwarePropertyDefaultInputDevice")
+                     && service.contains("&&watchDefaultInput()letmicrophone=listens?Self.defaultInputMicrophone()")
+                     && service.contains("unwatchDefaultInput()micMeter=nil"),
+                     "a listening mirror follows the system input only while it is open")
+        suite.expect(service.contains("micDeviceUID=microphone?.uniqueIDmicPicksUpSound=falsesessionQueue.async"),
+                     "a new system input replaces the meter and starts the ring dark")
+        suite.expect(service.contains("oldMeter?.detach(from:session)")
+                     && !service.contains("whereinput.ports.contains(where:{$0.mediaType==.audio})"),
+                     "a microphone swap removes only the meter's own input, never the camera")
+        suite.expect(service.contains("addInputWithNoConnections(input)") && service.contains("$0.mediaType==.audio"),
+                     "only the microphone's audio reaches the meter")
     }
 
     /// Keep Awake as an activity: off until turned on, gated like the others,

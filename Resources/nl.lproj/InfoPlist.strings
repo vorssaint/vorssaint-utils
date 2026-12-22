@@ -8,7 +8,7 @@
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint gebruikt Bluetooth alleen om het batterijniveau van verbonden randapparaten te lezen. Niets verlaat je Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaint gebruikt je microfoon alleen als je die aanzet voor een geluidsopname of schermopname. Je bepaalt zelf of je de opname wilt delen. Als je een tijdelijke link maakt, wordt de video geüpload met de audio die je hebt behouden.";
+"NSMicrophoneUsageDescription" = "Vorssaint gebruikt je microfoon alleen als je die aanzet: voor een geluidsopname of schermopname, of om de cameraspiegel te laten oplichten terwijl je praat. De spiegel neemt niets op. Je bepaalt zelf of je de opname wilt delen. Als je een tijdelijke link maakt, wordt de video geüpload met de audio die je hebt behouden.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint toont je camera alleen in het voorvertoningsvenster dat je opent, zodat je vóór een gesprek kunt zien hoe je eruitziet. Er wordt niets opgenomen en niets verlaat je Mac.";
