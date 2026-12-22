@@ -168,7 +168,7 @@ struct AgentUsageSnapshot: Equatable {
         let earliest = activity.lazy.flatMap { source -> [Date] in
             let dated = source.minutes.first.map { Date(timeIntervalSince1970: Double($0) * 60) }
             return [dated, source.undatedThrough].compactMap { $0 }
-        }.filter { $0 >= AgentUsageSummary.earliestUsageDate && $0 <= through }.min()
+        }.filter { AgentUsageSummary.validUsageDate($0) && $0 <= through }.min()
         if let earliest, earliest < first {
             let start = calendar.startOfDay(for: earliest)
             let count = calendar.dateComponents([.day], from: start, to: first).day ?? 0
@@ -248,9 +248,14 @@ enum AgentUsageSummary {
     /// short lands on other hours; a day of history covers any real stretch.
     static let blockHistory: TimeInterval = 24 * 3600
     static let burnWindow: TimeInterval = 30 * 60
-    // A pre-Unix timestamp cannot describe these agents. A damaged log must
-    // not allocate a daily bucket for every day across centuries.
-    static let earliestUsageDate = Date(timeIntervalSince1970: 0)
+    // These agents did not exist before 2020. Reject sentinel and implausible
+    // dates before a damaged log can expand coverage across decades.
+    static let earliestUsageDate = Date(timeIntervalSince1970: 1_577_836_800) // 2020-01-01 UTC
+    static let latestUsageDate = Date(timeIntervalSince1970: 4_102_444_800) // 2100-01-01 UTC
+
+    static func validUsageDate(_ date: Date) -> Bool {
+        date >= earliestUsageDate && date < latestUsageDate
+    }
 
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                          live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
@@ -276,7 +281,7 @@ enum AgentUsageSummary {
         let recent = now.addingTimeInterval(-burnWindow)
         let lastDay = starts.count - 1
 
-        for record in records where providers.contains(record.provider) && record.date >= earliestUsageDate {
+        for record in records where providers.contains(record.provider) && validUsageDate(record.date) {
             snapshot.seen.insert(record.provider)
             snapshot.lastActivity[record.provider] = max(snapshot.lastActivity[record.provider] ?? .distantPast, record.date)
             if record.provider == .claude, record.date > now.addingTimeInterval(-blockHistory), record.date <= now {
@@ -344,7 +349,7 @@ enum AgentUsageSummary {
     static func dayStarts(records: [AgentUsageRecord], providers: Set<AgentProvider>,
                           now: Date, calendar: Calendar) -> [Date] {
         let today = calendar.startOfDay(for: now)
-        let oldest = records.lazy.filter { providers.contains($0.provider) && $0.date >= earliestUsageDate && $0.date <= now }
+        let oldest = records.lazy.filter { providers.contains($0.provider) && validUsageDate($0.date) && $0.date <= now }
             .map(\.date).min() ?? today
         let count = max(AgentUsageSnapshot.dayCount,
                         (calendar.dateComponents([.day], from: calendar.startOfDay(for: oldest), to: today).day ?? 0) + 1)
@@ -438,7 +443,7 @@ final class AgentUsageSummaryCache {
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
         accumulatedRecords = 0
         let olderHistory = changes.keys.contains { position in
-            providers.contains(records[position].provider) && records[position].date >= AgentUsageSummary.earliestUsageDate
+            providers.contains(records[position].provider) && AgentUsageSummary.validUsageDate(records[position].date)
                 && records[position].date < (starts.first ?? .distantPast)
         }
         let rebuild = olderHistory || history == nil || self.calendar != calendar || self.providers != providers
@@ -508,14 +513,14 @@ final class AgentUsageSummaryCache {
     }
 
     private func isRecent(_ record: AgentUsageRecord, now: Date) -> Bool {
-        guard providers.contains(record.provider) else { return false }
+        guard providers.contains(record.provider), AgentUsageSummary.validUsageDate(record.date) else { return false }
         return record.provider == .claude
             ? record.date > now.addingTimeInterval(-AgentUsageSummary.blockHistory)
             : record.date >= now.addingTimeInterval(-AgentUsageSummary.burnWindow)
     }
 
     private func accumulate(_ record: AgentUsageRecord, previous: AgentUsageRecord?) {
-        guard providers.contains(record.provider), record.date >= AgentUsageSummary.earliestUsageDate else { return }
+        guard providers.contains(record.provider), AgentUsageSummary.validUsageDate(record.date) else { return }
         accumulatedRecords += 1
         history!.seen.insert(record.provider)
         history!.lastActivity[record.provider] = max(history!.lastActivity[record.provider] ?? .distantPast, record.date)

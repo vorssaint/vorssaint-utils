@@ -1064,7 +1064,7 @@ enum NotchAgentTests {
         openCodeReasoningTokens(suite, now: now)
         openCodeMillisecondDedup(suite)
         openCodeLifecycleIdempotence(suite, now: now)
-        openCodeRepricing(suite, now: now)
+        openCodeRepricing(suite, now: AgentTimestamp.parse("2026-09-22T15:00:00Z")!)
         openCodeSubagents(suite, now: now)
         openCodeDatabaseReplacement(suite, now: now)
         openCodeReadWindow(suite, now: now)
@@ -2482,7 +2482,7 @@ enum NotchAgentTests {
     // MARK: Reading files
 
     private static func liveTurns(_ suite: TestSuite) {
-        let start = Date(timeIntervalSince1970: 3_000_000)
+        let start = AgentTimestamp.parse("2026-09-22T12:00:00Z")!
         let tokens = AgentTokens(input: 1000, cacheWrite: 0, cacheRead: 9000, output: 200)
         let record = AgentUsageRecord(provider: .codex, date: start.addingTimeInterval(10), model: "gpt-6-sol",
                                       project: "app", session: "s", tokens: tokens, cost: 0.5, savings: 0)
@@ -3349,6 +3349,16 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
                         .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
+        let now = AgentTimestamp.parse("2026-12-22T12:00:00Z")!
+        let oldMinute = Int(now.addingTimeInterval(-400 * 86_400).timeIntervalSince1970 / 60)
+        var unmeteredHistory = AgentUsageSummary.snapshot(records: [], limits: [:], live: [], plans: [:],
+            providers: [.cursor], now: now)
+        unmeteredHistory.includeCursorActivity([CursorTranscriptActivity(project: "cursor", minutes: IndexSet(integer: oldMinute))])
+        let unmeteredCards = NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: unmeteredHistory)
+        suite.expect(unmeteredCards.map(\.card) == [.spend, .live, .trend, .models, .projects, .activity]
+                     && unmeteredCards.contains { $0.card.followsPeriod }
+                     && unmeteredHistory.hasPartialCost(.allTime),
+                     "Cursor-only unmetered lifetime history enables the period menu with unknown costs")
         let allProviders = AgentProvider.allCases
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
                                       model: "", project: "demo", tokens: AgentTokens(), cost: 0)

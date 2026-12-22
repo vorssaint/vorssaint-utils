@@ -136,13 +136,17 @@ enum AgentUsageSummaryCacheTests {
         let empty = AgentUsageSummary.snapshot(records: [], limits: [:], live: [], plans: [:],
             providers: [.claude], now: now, calendar: calendar)
         suite.expect(empty.trendBuckets(.allTime).isEmpty, "all-time trend is empty when no history is available")
-        var corrupted = old
-        corrupted.date = .distantPast
-        cache.recordChanged(at: records.count, previous: nil)
-        records.append(corrupted)
+        let invalidDates: [Date] = [.distantPast, Date(timeIntervalSince1970: 0), .distantFuture,
+            Date(timeIntervalSince1970: .nan), Date(timeIntervalSince1970: .infinity)]
+        for date in invalidDates {
+            var corrupted = old
+            corrupted.date = date
+            cache.recordChanged(at: records.count, previous: nil)
+            records.append(corrupted)
+        }
         let safe = snapshot()
         suite.expect(safe.days.count < 500 && safe.usage(.allTime).total.cost == 7 && cache.accumulatedRecords == 0,
-                     "invalid ancient timestamps neither expand the history nor force an expensive rebuild")
+                     "invalid epoch, ancient, future and nonfinite timestamps neither expand history nor enter totals")
         suite.expect(safe == AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
             providers: [.claude], now: now, calendar: calendar), "cache and full summary both ignore invalid timestamps")
         let cursorMinute = Int(now.timeIntervalSince1970 / 60)

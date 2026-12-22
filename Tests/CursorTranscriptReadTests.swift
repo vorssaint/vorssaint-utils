@@ -401,6 +401,28 @@ enum CursorTranscriptReadTests {
         inconsistent.cursors = [log.cursor.saved]
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(inconsistent, build: "unmetered"), build: "unmetered") == nil,
                      "the cache rejects a response with both a dated minute and an undated bound even under a valid checksum")
+        func rangeArchive(_ range: Range<Int>) -> AgentUsageArchive.Contents {
+            var fixture = saved
+            let original = saved.cursors[0]
+            var state = original.state
+            state.cursorUnmeteredMinutes = IndexSet(integersIn: range)
+            state.cursorUnmeteredModelMinutes = [:]
+            state.cursorUndatedResponseThrough = nil
+            state.restoreUnmeteredResponses([:])
+            fixture.cursors = [AgentLogCursor.Saved(path: original.path, provider: .cursor, offset: UInt64(range.count) * 8 + 1024,
+                identity: original.identity, discarding: false, modified: original.modified, state: state,
+                fingerprint: original.fingerprint, cursorSample: original.cursorSample)]
+            return fixture
+        }
+        let early = Int(AgentUsageSummary.earliestUsageDate.timeIntervalSince1970 / 60)
+        let validRange = rangeArchive(early..<(early + 200_000))
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(validRange, build: "range"), build: "range") == validRange,
+                     "a compact valid historical coverage range larger than 91 days restores intact")
+        for invalidRange in [0..<1, early..<(early + 50_000_000)] {
+            let invalid = rangeArchive(invalidRange)
+            suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(invalid, build: "range"), build: "range") == nil,
+                         "an impossible epoch or excessively long coverage range is rejected even with a valid checksum")
+        }
         guard let decoded = AgentUsageArchive.decode(data, build: "unmetered"), decoded == saved,
               let cursor = AgentUsageArchive.resume(decoded, logs: [log.file.path], since: .distantPast,
                                                     cursorRoot: log.root).cursors[log.file.path] else {

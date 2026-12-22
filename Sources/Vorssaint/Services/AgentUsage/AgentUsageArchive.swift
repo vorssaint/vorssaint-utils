@@ -502,10 +502,12 @@ enum AgentUsageArchive {
         }
 
         mutating func record() throws -> AgentUsageRecord {
-            AgentUsageRecord(provider: try provider(), date: try date(), model: try string(), project: try string(),
-                             session: try string(), requests: try amount(),
-                             tokens: try tokens(), cost: try optional { try $0.double() },
-                             savings: try double())
+            let provider = try provider(), date = try date()
+            guard AgentUsageSummary.validUsageDate(date) else { throw Malformed() }
+            return AgentUsageRecord(provider: provider, date: date, model: try string(), project: try string(),
+                                    session: try string(), requests: try amount(),
+                                    tokens: try tokens(), cost: try optional { try $0.double() },
+                                    savings: try double())
         }
 
         mutating func limits() throws -> AgentLimits {
@@ -556,11 +558,14 @@ enum AgentUsageArchive {
                 value.cursorPromptTimestamp = try optional { try $0.date() }
                 value.cursorLastActivity = try optional { try $0.date() }
                 let ranges = try count()
-                var remaining = offset / 8
+                let earliestMinute = UInt64(AgentUsageSummary.earliestUsageDate.timeIntervalSince1970 / 60)
+                let latestMinute = UInt64(AgentUsageSummary.latestUsageDate.timeIntervalSince1970 / 60)
+                var remaining = min(offset / 8, latestMinute - earliestMinute)
                 var previousEnd: UInt64?
                 for _ in 0..<ranges {
                     let start = try unsigned(), length = try unsigned()
-                    guard length > 0, length <= remaining, start < UInt64(Int.max), length <= UInt64(Int.max) - start,
+                    guard length > 0, length <= remaining, start >= earliestMinute, start < latestMinute,
+                          length <= latestMinute - start,
                           previousEnd.map({ start > $0 }) ?? true else { throw Malformed() }
                     let end = start + length
                     value.cursorUnmeteredMinutes.insert(integersIn: Int(start)..<Int(end))
@@ -572,13 +577,16 @@ enum AgentUsageArchive {
                     !model.isEmpty && model.utf8.count <= 256 && !model.hasPrefix("<") && value.cursorUnmeteredMinutes.contains(minute)
                 }) else { throw Malformed() }
                 value.cursorUndatedResponseThrough = try optional { try $0.date() }
+                guard value.cursorUndatedResponseThrough.map(AgentUsageSummary.validUsageDate) ?? true else { throw Malformed() }
                 let responses = try dictionary { reader in
                     CursorUnmeteredResponse(minute: try reader.optional { try $0.amount() }, model: try reader.string(),
                                             undatedThrough: try reader.optional { try $0.date() })
                 }
                 guard UInt64(responses.count) <= offset / 8, responses.allSatisfy({ id, gap in
                     !id.isEmpty && id.utf8.count <= 256 && gap.model.utf8.count <= 256 && !gap.model.hasPrefix("<")
-                        && (gap.minute == nil) != (gap.undatedThrough == nil) && gap.minute != Int.max
+                        && (gap.minute == nil) != (gap.undatedThrough == nil)
+                        && (gap.minute.map { UInt64($0) >= earliestMinute && UInt64($0) < latestMinute } ?? true)
+                        && (gap.undatedThrough.map(AgentUsageSummary.validUsageDate) ?? true)
                 }) else { throw Malformed() }
                 value.restoreUnmeteredResponses(responses)
             }

@@ -103,7 +103,7 @@ final class AgentUsageStore {
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
-                guard record.date >= AgentUsageSummary.earliestUsageDate else { continue }
+                guard AgentUsageSummary.validUsageDate(record.date) else { continue }
                 // Copilot's session totals and Cursor's occasional metered replies
                 // do not describe a complete live turn.
                 let historyOnly = provider == .copilot || (provider == .cursor && key.hasPrefix("cursor-transcript:"))

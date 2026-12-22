@@ -70,7 +70,7 @@ enum AgentUsageEventDeliveryTests {
         for partial in [false, true] {
             let budgetHost = Host()
             budgetHost.store.reportsTransitions = true
-            let now = Date(timeIntervalSince1970: 2_000_000)
+            let now = AgentTimestamp.parse("2026-09-22T12:00:00Z")!
             let record = AgentUsageRecord(provider: .cursor, date: now, model: "fixture", project: "", session: "example",
                                           tokens: AgentTokens(output: 100), cost: 2, savings: 0)
             var snapshot = AgentUsageSummary.snapshot(records: [record], limits: [:], live: [], plans: [:],
@@ -86,7 +86,7 @@ enum AgentUsageEventDeliveryTests {
 
         let repricedHost = Host()
         repricedHost.store.reportsTransitions = true
-        let now = Date(timeIntervalSince1970: 2_000_000)
+        let now = AgentTimestamp.parse("2026-09-22T12:00:00Z")!
         let tokens = AgentTokens(input: 62_500)
         for model in ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-astra-law"] {
             let record = AgentUsageRecord(provider: .codex, date: now, model: model, project: "", session: "example",
