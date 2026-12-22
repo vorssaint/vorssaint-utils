@@ -2178,7 +2178,7 @@ struct WindowLayoutFeatureStrings {
         gestureRaiseWindow: "Sürüklenen pencereyi öne getir",
         shortcuts: "Kısayollar",
         shortcutsCaption: "Paneli açmadan etkin pencereyi düzenlemek için genel kısayollar kullan.",
-        permissionCaption: "Erişilebilirliği yalnızca pencereleri taşımak ve yeniden boyutlandırmak için kullanır.",
+        permissionCaption: "Erişilebilirlik iznini yalnızca pencereleri taşımak ve yeniden boyutlandırmak için kullanır.",
         noWindow: "Etkin pencere bulunamadı.",
         missingPermission: "Pencereleri taşımak için Erişilebilirlik izni ver.",
         failed: "Bu pencere taşınamadı.",

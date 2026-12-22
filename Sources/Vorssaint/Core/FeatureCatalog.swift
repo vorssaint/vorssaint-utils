@@ -629,7 +629,7 @@ extension AppFeature {
 extension AppPermission {
     var symbolName: String {
         switch self {
-        case .accessibility: return "accessibility"
+        case .accessibility: return AccessibilityPermissionNaming.currentSymbolName
         case .screenRecording: return "rectangle.dashed.badge.record"
         case .fullDiskAccess: return "externaldrive.badge.person.crop"
         case .filesAndFolders: return "folder.badge.person.crop"

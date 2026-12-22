@@ -244,7 +244,7 @@ struct DockSettings: View {
 
     private var dockPreviewCaption: String {
         guard dockPreviewEnabled else { return l10n.s.dockPreviewEnableCaption }
-        if !permissions.accessibility { return "\(l10n.s.permissionRequired): \(l10n.s.permissionAccessibility)" }
+        if !permissions.accessibility { return "\(l10n.s.permissionRequired): \(l10n.s.accessibilityPermissionDisplayName(l10n.language))" }
         if !permissions.screenRecording { return "\(l10n.s.permissionRequired): \(l10n.s.permissionScreenRecording)" }
         switch dockPreview.blockedReason {
         case .dockUnavailable: return l10n.s.dockPreviewDockUnavailable

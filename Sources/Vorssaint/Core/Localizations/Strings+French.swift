@@ -986,7 +986,7 @@ extension Strings {
         switcherUsageHintFormat: "Maintenez %@ pour naviguer\u{00A0}; relâchez pour activer la fenêtre. Maj ou ← revient en arrière\u{00A0}; W ferme la fenêtre\u{00A0}; Q quitte l’app\u{00A0}; Échap annule.",
         musicBlockSection: "Touches multimédias",
         musicBlockTitle: "Empêcher les touches multimédias d’ouvrir Musique",
-        musicBlockCaption: "Bloque l’ouverture de l’app de musique après une touche multimédia détectée. Nécessite l’accès à l’accessibilité. Un casque sans fil envoie ses commandes sans touche, donc un appui dessus ou le fait de le mettre peut encore l’ouvrir.",
+        musicBlockCaption: "Bloque l’ouverture de l’app de musique après une touche multimédia détectée. Nécessite l’option Accessibilité. Un casque sans fil envoie ses commandes sans touche, donc un appui dessus ou le fait de le mettre peut encore l’ouvrir.",
         musicBlockUnavailable: "Cette protection est indisponible pour le moment. Désactivez-la puis réactivez-la pour réessayer.",
         musicBlockReplacementLabel: "Ouvrir à la place",
         musicBlockReplacementNone: "Aucune",

@@ -25,9 +25,6 @@ final class PermissionGuideOverlay {
     private var dismissWork: DispatchWorkItem?
     private var staleWork: DispatchWorkItem?
     private let pollingDemandID = UUID()
-    /// Long enough for the trip to System Settings and back; short enough
-    /// that someone staring at a switch that is already on is not left alone.
-    private static let staleAfter: TimeInterval = 12
 
     private init() {}
 
@@ -44,23 +41,37 @@ final class PermissionGuideOverlay {
 
         let language = L10n.shared.language
         let guide = FeatureStrings.permissionGuide(language)
-        let permissionName = kind == .accessibility
-            ? (Permissions.supportsScopedAccess ? guide.appControlTitle : L10n.shared.s.permissionAccessibility)
-            : L10n.shared.s.permissionScreenRecording
+        let scoped = kind == .accessibility && Permissions.supportsScopedAccess
+        let steps: [String]
+        let permissionName: String
+        if kind == .accessibility {
+            let presentation = AccessibilityPermissionNaming.currentPresentation(
+                language: language,
+                localizedLegacy: L10n.shared.s.permissionAccessibility,
+                scope: Permissions.shared.accessibilityScope,
+                guide: guide)
+            steps = presentation.steps
+            permissionName = presentation.name
+        } else {
+            steps = guide.steps(for: .accessibility)
+            permissionName = L10n.shared.s.permissionScreenRecording
+        }
         let model = PermissionGuideModel()
-        let view = PermissionGuideCard(guide: guide, permissionName: permissionName,
+        let view = PermissionGuideCard(guide: guide, steps: steps,
+                                       permissionName: permissionName,
                                        kind: kind, model: model,
                                        onStartOver: { Permissions.shared.startOver(kind) },
                                        onRelaunch: { appDelegate()?.relaunchApp() }) { [weak self] in
             self?.dismiss()
         }
-        // Choosing allowed apps may take time. Never suggest resetting those
-        // choices based on the time spent in the new privacy pane.
-        if kind != .accessibility || !Permissions.supportsScopedAccess {
-            let stale = DispatchWorkItem { model.stale = true }
-            staleWork = stale
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.staleAfter, execute: stale)
-        }
+        // Granting an override may take longer than the legacy list toggle.
+        // Every path gets a timeout so the card never waits forever.
+        let stale = DispatchWorkItem { model.stale = true }
+        staleWork = stale
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + PermissionGuideTiming.staleInterval(isAccessibility: kind == .accessibility,
+                                                                   scoped: scoped),
+            execute: stale)
 
         let host = NSHostingView(rootView: view)
         let size = host.fittingSize
@@ -88,26 +99,39 @@ final class PermissionGuideOverlay {
         self.panel = panel
         Permissions.shared.setActivePermissionSurface(pollingDemandID, visible: true)
 
-        let publisher = kind == .accessibility
-            ? Permissions.shared.$accessibilityScope.map(\.isGranted).eraseToAnyPublisher()
-            : Permissions.shared.$screenRecording.eraseToAnyPublisher()
-        grantWatcher = publisher
-            .removeDuplicates()
-            .filter { $0 }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                model.partial = kind == .accessibility && Permissions.shared.accessibilityIsPartial
-                model.granted = true
-                model.stale = false
-                self?.staleWork?.cancel()
-                // Granted is the end of the wait either way, so the fast
-                // polling this card asked for stops here, whether the card
-                // leaves or stays.
-                if let self { Permissions.shared.setActivePermissionSurface(self.pollingDemandID, visible: false) }
-                // Screen Recording applies to a fresh process only, so the
-                // card stays with a Relaunch button instead of leaving.
-                if kind == .accessibility { self?.scheduleDismiss() }
-            }
+        if kind == .accessibility {
+            // Observe the full scope, not just isGranted: partial -> full is
+            // also a real change while the card is still on screen.
+            grantWatcher = Permissions.shared.$accessibilityScope
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] scope in
+                    guard scope != .missing else { return }
+                    model.partial = scope == .partial
+                    model.granted = true
+                    model.stale = false
+                    self?.staleWork?.cancel()
+                    // Granted is the end of the wait either way, so the fast
+                    // polling this card asked for stops here, whether the card
+                    // leaves or stays.
+                    if let self { Permissions.shared.setActivePermissionSurface(self.pollingDemandID, visible: false) }
+                    self?.scheduleDismiss()
+                }
+        } else {
+            grantWatcher = Permissions.shared.$screenRecording
+                .removeDuplicates()
+                .filter { $0 }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    model.partial = false
+                    model.granted = true
+                    model.stale = false
+                    self?.staleWork?.cancel()
+                    if let self { Permissions.shared.setActivePermissionSurface(self.pollingDemandID, visible: false) }
+                    // Screen Recording applies to a fresh process only, so the
+                    // card stays with a Relaunch button instead of leaving.
+                }
+        }
     }
 
     /// The success beat stays on screen for a moment, then the card leaves.
@@ -141,6 +165,7 @@ private final class PermissionGuideModel: ObservableObject {
 
 private struct PermissionGuideCard: View {
     let guide: PermissionGuideStrings
+    let steps: [String]
     let permissionName: String
     let kind: PermissionKind
     @ObservedObject var model: PermissionGuideModel
@@ -153,7 +178,9 @@ private struct PermissionGuideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
-                Image(systemName: "hand.raised.fill")
+                Image(systemName: kind == .accessibility
+                        ? AccessibilityPermissionNaming.currentSymbolName
+                        : "hand.raised.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
                 Text(guide.title)
@@ -173,9 +200,9 @@ private struct PermissionGuideCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                stepRow(1, scoped ? guide.appControlPath : guide.stepOpen)
-                stepRow(2, scoped ? guide.chooseApps : guide.stepToggle)
-                stepRow(3, guide.stepReturn)
+                ForEach(steps.indices, id: \.self) { index in
+                    stepRow(index + 1, steps[index])
+                }
             }
 
             HStack(spacing: 7) {
@@ -201,12 +228,20 @@ private struct PermissionGuideCard: View {
             }
             .padding(.top, 2)
 
+            if model.granted, model.partial {
+                Text(guide.partialHint)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if scoped, !model.granted {
                 Button(L10n.shared.s.permissionOpenSettings) { Permissions.shared.openAccessibilitySettings() }
                     .controlSize(.small)
-            } else if model.stale, !model.granted {
+            }
+            if model.stale, !model.granted {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(guide.staleHint)
+                    Text(scoped ? guide.overrideStaleHint : guide.staleHint)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -227,6 +262,7 @@ private struct PermissionGuideCard: View {
                 )
         )
         .animation(.easeOut(duration: 0.2), value: model.granted)
+        .animation(.easeOut(duration: 0.2), value: model.partial)
         .animation(.easeOut(duration: 0.2), value: model.stale)
     }
 

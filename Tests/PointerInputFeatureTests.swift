@@ -4889,7 +4889,10 @@ enum MiddleClickTrackpadContract {
     }
 
     class PanelFixture {
-        struct Localizer { let s = Strings.enUS }
+        struct Localizer {
+            let language = AppLanguage.enUS
+            let s = Strings.enUS
+        }
         struct PermissionState { var accessibility = true }
         final class MiddleClickState {
             var touchDeviceMissing = false

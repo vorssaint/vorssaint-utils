@@ -58,6 +58,7 @@ struct MetricsTests {
                 PreferencesFeatureTests.run(suite)
                 DefaultsChangeObserverTests.run(suite)
             }),
+            ("permissions", { PermissionSystemNamingTests.run(suite) }),
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
