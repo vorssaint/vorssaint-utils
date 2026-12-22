@@ -475,14 +475,6 @@ final class FocusFollowsMouseService {
         return elementAttribute(element, kAXWindowAttribute as String)
     }
 
-    private func elementAttribute(_ element: AXUIElement, _ name: String) -> AXUIElement? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID()
-        else { return nil }
-        return (value as! AXUIElement)
-    }
-
     private func stringAttribute(_ element: AXUIElement, _ name: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }

@@ -127,3 +127,36 @@ enum AccessibilityRead {
         return result == .success ? value : nil
     }
 }
+
+// Another app answers these queries, so the value's type is checked before it
+// is used. Anything unexpected reads as absent.
+
+func pointAttribute(_ element: AXUIElement, _ attribute: String) -> CGPoint? {
+    var point = CGPoint.zero
+    return readAXValue(element, attribute, .cgPoint, into: &point) ? point : nil
+}
+
+func sizeAttribute(_ element: AXUIElement, _ attribute: String) -> CGSize? {
+    var size = CGSize.zero
+    return readAXValue(element, attribute, .cgSize, into: &size) ? size : nil
+}
+
+func elementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+          let value,
+          CFGetTypeID(value) == AXUIElementGetTypeID()
+    else { return nil }
+    return (value as! AXUIElement)
+}
+
+private func readAXValue(_ element: AXUIElement, _ attribute: String,
+                         _ type: AXValueType, into result: UnsafeMutableRawPointer) -> Bool {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
+          let value,
+          CFGetTypeID(value) == AXValueGetTypeID()
+    else { return false }
+    let axValue = value as! AXValue
+    return AXValueGetType(axValue) == type && AXValueGetValue(axValue, type, result)
+}
