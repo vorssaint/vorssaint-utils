@@ -546,6 +546,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/CommandBar/CommandBarUnitCatalog.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarExpressions.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarCalculator.swift
+        Sources/Vorssaint/Services/CommandBar/CommandBarCurrency.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarColors.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarEmoji.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarLinks.swift
