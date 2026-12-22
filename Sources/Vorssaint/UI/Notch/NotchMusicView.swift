@@ -46,7 +46,9 @@ struct NotchMusicView: View {
         let geometry = NotchService.shared.geometry
         let split = NotchLayout.musicSplit(
             height: size.height, extras: extrasHeight,
-            resting: NotchLayout.musicPlayerHeight(band: bandHeight, playing: service.playback != nil, showVolume: showsVolume),
+            resting: NotchLayout.musicPlayerHeight(band: bandHeight,
+                                                   playing: service.playback?.showsTimeline == true,
+                                                   showVolume: showsVolume),
             keepsPlayer: !preview && geometry.layout != .custom, extraOpen: openExtra != nil)
         // With the player gone the list starts below the camera's row, which
         // keeps its toggles; without that row they come back in one of their
@@ -301,14 +303,18 @@ struct NotchMusicView: View {
                 extraButtons
                 sectionsButton
             }
-            NotchMusicTimeline(playback: playback, service: service, tint: accent, timesBeside: true)
-                .padding(.top, NotchLayout.musicHeadSpacing)
+            // A live stream has no timeline; its buttons sit where the idle
+            // player's do, at the height the island measured for it.
+            if playback.showsTimeline {
+                NotchMusicTimeline(playback: playback, service: service, tint: accent, timesBeside: true)
+                    .padding(.top, NotchLayout.musicHeadSpacing)
+            }
             transportRow {
                 if !preview && shuffle.isOffered { shuffleButton }
             } middle: { slot in
                 NotchMusicTransport(playback: playback, slot: slot)
             }
-            .padding(.top, NotchLayout.rowSpacing)
+            .padding(.top, playback.showsTimeline ? NotchLayout.rowSpacing : NotchLayout.musicHeadSpacing)
             volumeRow
             Color.clear.frame(height: NotchLayout.musicBottomRoom)
         }
@@ -636,7 +642,7 @@ struct NotchMusicTimeline: View {
     @State private var pendingSeek: UUID?
 
     var body: some View {
-        if playback.duration > 0 {
+        if playback.showsTimeline {
             TimelineView(.animation(minimumInterval: 1, paused: !playback.isPlaying)) { context in
                 let position = scrubPosition ?? playback.position(at: context.date)
                 Group {
