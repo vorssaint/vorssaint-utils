@@ -783,16 +783,60 @@ enum MixerOutputAdjustmentContract {
         suite.expectClose(mixer.systemOutputVolume ?? -1, 0.9,
                           "an unconfirmed key leaves no optimistic target in the published volume")
 
-        for missingControl in [true, false] {
-            mixer = make()
+        mixer = make()
+        Hardware.requiresQuantizedKeys = true
+        Hardware.quantizes = { _ in nil }
+        keyResult = nil
+        mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+        finish(mixer)
+        suite.expect(keyResult == .fallback && Hardware.writes.isEmpty,
+                     "a missing scalar conversion returns the key before writing")
+
+        func makeVirtualOnly(_ volume: Float32) -> Mixer {
+            let mixer = make()
             Hardware.requiresQuantizedKeys = true
-            Hardware.supportsScalarConversion = !missingControl
-            if !missingControl { Hardware.quantizes = { _ in nil } }
-            keyResult = nil
-            mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+            Hardware.supportsScalarConversion = false
+            Hardware.volume = volume
+            Hardware.accepts = { let position = ($0.squareRoot() * 100).rounded() / 100; return position * position }
+            mixer.selectOutput(1, volume: Double(volume), muted: false)
+            return mixer
+        }
+        for delta in [1.0 / 16, -1.0 / 16, 1.0 / 64, -1.0 / 64] {
+            mixer = makeVirtualOnly(delta > 0 ? 0 : 1)
+            var levels = [Hardware.volume!]
+            var results: [Mixer.OutputKeyResult] = []
+            while Hardware.volume != 1 || delta < 0, Hardware.muted == false, levels.count < 100 {
+                mixer.requestOutputStep(level: { min(1, max(0, $0 + delta)) }) { results.append($0) }
+                finish(mixer)
+                levels.append(Hardware.volume!)
+            }
+            suite.expect((delta > 0 ? levels.last == 1 : Hardware.muted == true) && results.allSatisfy { $0 == .applied }
+                         && zip(levels, levels.dropFirst()).allSatisfy { delta > 0 ? $0 < $1 : $0 > $1 }
+                         && Hardware.writes.compactMap(\.volume).count == results.count
+                         && Hardware.scalarWrites == 0 && Hardware.queries.isEmpty,
+                         "every \(delta) key moves a rounding virtual-only USB output with one write")
+        }
+
+        mixer = makeVirtualOnly(0.5041)
+        Hardware.accepts = { _ in 0.5041 }
+        var ignoredKeys: [Mixer.OutputKeyResult] = []
+        for _ in 0..<2 {
+            mixer.requestOutputStep(level: step(1.0 / 16)) { ignoredKeys.append($0) }
             finish(mixer)
-            suite.expect(keyResult == .fallback && Hardware.writes.isEmpty,
-                         "missing scalar control or conversion returns the key before writing")
+        }
+        suite.expect(ignoredKeys == [.unconfirmed, .fallback] && Hardware.writes.count == 1,
+                     "a virtual-only USB output that ignores a key gets native handling from the next one")
+
+        for level in [0.4416, 0.51] {
+            mixer = makeVirtualOnly(0.5041)
+            var sliderApplied: Bool?
+            keyResult = nil
+            mixer.requestOutputAdjustment(volume: level) { sliderApplied = $0 }
+            finish(mixer)
+            mixer.requestOutputStep(level: step(-1.0 / 16)) { keyResult = $0 }
+            finish(mixer)
+            suite.expect(sliderApplied == true && keyResult == .applied,
+                         "a slider level the USB output rounds leaves later keys with the island")
         }
 
         mixer = make()
