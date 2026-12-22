@@ -269,7 +269,10 @@ final class FeatureRuntime: ObservableObject {
             PointerDisplayService.shared.syncWithPreferences()
         },
         .autoQuit: { AutoQuitService.shared.syncWithPreferences() },
-        .spacesOrder: { SpacesOrderHold.shared.syncWithPreferences() },
+        .spacesOrder: {
+            SpacesOrderHold.shared.syncWithPreferences()
+            SpacesOrderShortcut.shared.syncWithPreferences()
+        },
         .scrollInverter: { ScrollInverter.shared.syncWithPreferences() },
         .scrollHorizontal: { ScrollInverter.shared.syncWithPreferences() },
         .scrollZoom: { ScrollInverter.shared.syncWithPreferences() },
