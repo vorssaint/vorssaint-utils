@@ -12,14 +12,11 @@ struct SafariAudioTab: Identifiable, Equatable, Sendable {
     var webContentPID: Int32?
     var windowIndex: Int
     var tabIndex: Int
-    var isSingleTabWindow: Bool
-    var isActive: Bool
     var isAudible: Bool
     var isMuted: Bool
     var volume: Double?
     var isPaused: Bool?
     var mediaTitle: String?
-    var mediaArtist: String?
     var lastAudibleAt: Date
 }
 
@@ -35,7 +32,6 @@ struct SafariTabPageState: Equatable, Sendable {
     var muted: Bool
     var playing: Bool
     var mediaTitle: String?
-    var mediaArtist: String?
 }
 
 /// Why an Apple Event to Safari failed.
@@ -49,8 +45,6 @@ enum SafariScriptFailure: Equatable, Sendable {
 struct SafariTabIdentityTable<Key: Hashable> {
     private var ids: [Key: String] = [:]
     private var next = 1
-
-    var count: Int { ids.count }
 
     /// Ids for `keys`, in order. Keys absent from this call are dropped.
     mutating func update(_ keys: [Key]) -> [String] {
@@ -101,10 +95,8 @@ enum SafariTabAudioSupport {
 
     /// `TabBarTab?isPinned=false&isNarrow=false&isActive=true`. Nil unless
     /// the identifier is a tab's and says whether it is active.
-    static func tabBarAttributes(_ identifier: String) -> (isActive: Bool, isPinned: Bool)? {
-        guard let query = query(of: identifier, prefix: tabIdentifierPrefix),
-              let active = query["isActive"].flatMap(flag) else { return nil }
-        return (active, query["isPinned"].flatMap(flag) ?? false)
+    static func tabBarIsActive(_ identifier: String) -> Bool? {
+        query(of: identifier, prefix: tabIdentifierPrefix)?["isActive"].flatMap(flag)
     }
 
     /// `BrowserView?IsPageLoaded=true&WebViewProcessID=97188`: the web
@@ -214,7 +206,6 @@ enum SafariTabAudioSupport {
             merged.volume = tab.volume ?? old.volume
             merged.isPaused = tab.isPaused ?? old.isPaused
             merged.mediaTitle = tab.mediaTitle ?? old.mediaTitle
-            merged.mediaArtist = tab.mediaArtist ?? old.mediaArtist
             merged.lastAudibleAt = tab.isAudible ? now : old.lastAudibleAt
             return merged
         }
@@ -253,15 +244,14 @@ enum SafariTabAudioSupport {
         """
 
     /// Over every `video` and `audio` element: the loudest volume, whether
-    /// all are muted, whether any plays, and the Media Session's title and
-    /// artist.
+    /// all are muted, whether any plays, and the Media Session's title.
     static let readStateScript = wrapped(mediaList + """
         var v=null,m=l.length>0,p=false,e;\
         for(i=0;i<l.length;i++){e=l[i];if(v===null||e.volume>v)v=e.volume;\
         if(!e.muted)m=false;if(!e.paused&&!e.ended)p=true;}\
-        var t=null,a=null;try{var d=navigator.mediaSession&&navigator.mediaSession.metadata;\
-        if(d){t=d.title?String(d.title):null;a=d.artist?String(d.artist):null;}}catch(y){}\
-        return JSON.stringify({ok:true,count:l.length,volume:v,muted:m,playing:p,title:t,artist:a});
+        var t=null;try{var d=navigator.mediaSession&&navigator.mediaSession.metadata;\
+        if(d){t=d.title?String(d.title):null;}}catch(y){}\
+        return JSON.stringify({ok:true,count:l.length,volume:v,muted:m,playing:p,title:t});
         """)
 
     static func setVolumeScript(_ volume: Double) -> String {
@@ -309,8 +299,7 @@ enum SafariTabAudioSupport {
         return SafariTabPageState(mediaCount: count, volume: volume,
                                   muted: object["muted"] as? Bool ?? false,
                                   playing: object["playing"] as? Bool ?? false,
-                                  mediaTitle: mediaText(object["title"]),
-                                  mediaArtist: mediaText(object["artist"]))
+                                  mediaTitle: mediaText(object["title"]))
     }
 
     /// Whether an action script ran.

@@ -744,7 +744,7 @@ enum FeatureCatalogTests {
                      "the companion leaves with the island but only comes when picked, with a page of its own")
         suite.expect(AppPermission.allCases.map(\.rawValue) == [
             "accessibility", "screenRecording", "fullDiskAccess", "filesAndFolders", "notifications",
-            "automationFinder", "automationPlayback", "audioCapture", "microphone", "camera",
+            "automationFinder", "automationPlayback", "automationSafari", "audioCapture", "microphone", "camera",
             "appManagement", "calendar",
         ], "permission portal contains every supported permission")
         let onboardingViewSource = (try? String(
@@ -1823,6 +1823,37 @@ enum FeatureCatalogTests {
         suite.expect(activeSet(.automationFinder, on: [DefaultsKey.finderPasteImageAsFile])
                 == [.finderCutPaste, .uninstaller, .quickToggles],
                "pasting copied images as files engages the shared Finder feature")
+        let split = DefaultsKey.mixerSplitSafariTabs
+        let island: Set<String> = [split, DefaultsKey.notchEnabled]
+        suite.expect(AppFeature.mixer.permissions == [.audioCapture, .accessibility, .automationSafari]
+                && AppFeature.notch.permissions == [.accessibility, .automationPlayback, .automationSafari],
+               "the mixer and the island can use Accessibility and Safari automation for Safari tabs")
+        suite.expect(activeSet(.accessibility, on: [split]).contains(.mixer)
+                && activeSet(.automationSafari, on: [split]) == [.mixer]
+                && activeSet(.automationSafari) == [],
+               "separate Safari tabs uses Accessibility and Safari automation only while it is on")
+        suite.expect(activeSet(.accessibility, on: island).contains(.notch)
+                && activeSet(.automationSafari, on: island) == [.mixer, .notch]
+                && !activeSet(.accessibility, on: [DefaultsKey.notchEnabled]).contains(.notch),
+               "the island uses Safari tabs while the setting is on")
+        suite.expect(!activeSet(.accessibility, on: island,
+                                strings: [DefaultsKey.notchHiddenModules: "music"]).contains(.notch)
+                && activeSet(.automationSafari, on: island,
+                             strings: [DefaultsKey.notchHiddenModules: "music"]) == [.mixer],
+               "a hidden music page leaves the island without Safari tabs")
+        suite.expect(activeSet(.automationSafari, on: island.union([DefaultsKey.notchMusicShowAllSources]))
+                == activeSet(.automationSafari, on: island),
+               "the island's player opens its Safari tab with the source list off too")
+        suite.expect(activeSet(.automationSafari, available: Set(AppFeature.allCases).subtracting([.mixer, .notch]),
+                               on: island) == [],
+               "uninstalled features do not use Safari automation")
+        suite.expect(!AppFeature.mixer.monitorsPermissionChanges(boolFor: { $0 == split })
+                && !AppFeature.notch.monitorsPermissionChanges(boolFor: { island.contains($0) })
+                && AppFeature.mixer.monitorsPermissionChanges(boolFor: { $0 == DefaultsKey.preciseVolumeRollerEnabled })
+                && AppFeature.notch.monitorsPermissionChanges(boolFor: {
+                    $0 == DefaultsKey.notchVolume || $0 == AppFeature.mixer.availabilityKey
+                }),
+               "Safari tabs alone keep no permission watcher alive")
         suite.expect(AppFeature.quickToggles.permissions == [.automationFinder],
                "the quick toggles need no permission beyond the Trash's Finder ask")
         suite.expect(AppFeature.quitApps.permissions.isEmpty

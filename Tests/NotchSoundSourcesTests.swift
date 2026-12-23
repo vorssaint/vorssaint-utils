@@ -47,16 +47,16 @@ enum NotchSoundSourcesTests {
     private static func tab(_ id: String, title: String, media: String? = nil, playing: Bool = true,
                             lastAudible: Date = start) -> SafariAudioTab {
         SafariAudioTab(id: id, title: title, webContentPID: nil, windowIndex: 1, tabIndex: 1,
-                       isSingleTabWindow: false, isActive: false, isAudible: playing, isMuted: false,
-                       volume: nil, isPaused: playing ? false : true, mediaTitle: media, mediaArtist: nil,
+                       isAudible: playing, isMuted: false,
+                       volume: nil, isPaused: playing ? false : true, mediaTitle: media,
                        lastAudibleAt: lastAudible)
     }
 
-    private static func merge(mainPID: Int32?, mainBundle: String? = nil,
+    private static func merge(mainPID: Int32?,
                               nowPlaying: [NotchPlaybackSource], tabs: [SafariAudioTab] = [],
                               split: Bool = true, audioOnly: [NotchAudioOnlyApp]? = [],
                               previous: [NotchSoundSource] = [], now: Date = start) -> [NotchSoundSource] {
-        NotchSoundSourcesSupport.merge(mainPID: mainPID, mainBundleIdentifier: mainBundle,
+        NotchSoundSourcesSupport.merge(mainPID: mainPID,
                                        nowPlaying: nowPlaying, safariTabs: tabs, splitSafari: split,
                                        safariPID: safariPID, javaScriptAvailable: true, audioOnly: audioOnly,
                                        ownPID: ownPID, previous: previous, now: now)
@@ -65,7 +65,7 @@ enum NotchSoundSourcesTests {
     // MARK: - Merge rules
 
     private static func safariTabsBesideAnotherPlayer(_ suite: TestSuite) {
-        let rows = merge(mainPID: musicPID, mainBundle: "com.apple.Music",
+        let rows = merge(mainPID: musicPID,
                          nowPlaying: [music(), safari()],
                          tabs: [tab("a", title: "Video A"), tab("b", title: "Video B")])
         suite.expect(rows.map(\.id).sorted() == ["safari-a", "safari-b"],
@@ -79,7 +79,7 @@ enum NotchSoundSourcesTests {
     private static func safariAsMainSource(_ suite: TestSuite) {
         let bundle = SafariTabAudioSupport.bundleIdentifier
         let tabs = [tab("a", title: "Page A", media: "Clip A"), tab("b", title: "Page B", media: "Clip B")]
-        let first = merge(mainPID: safariPID, mainBundle: bundle, nowPlaying: [safari()], tabs: tabs)
+        let first = merge(mainPID: safariPID, nowPlaying: [safari()], tabs: tabs)
         suite.expect(first.map(\.id) == ["safari-a", "safari-b"],
                      "with Safari as the player both playing tabs are listed: \(first.map(\.id))")
         suite.expect(first.first?.title == "Clip A", "a tab row shows the media title first")
@@ -90,7 +90,7 @@ enum NotchSoundSourcesTests {
             let client = NotchPlaybackSource(pid: safariPID, bundleIdentifier: bundle, isMusicApp: false,
                                              isPlaying: true, hasTrack: true,
                                              displayName: step % 2 == 0 ? "Clip A" : "Clip B")
-            rows = merge(mainPID: safariPID, mainBundle: bundle, nowPlaying: [client],
+            rows = merge(mainPID: safariPID, nowPlaying: [client],
                          tabs: step % 2 == 0 ? tabs : tabs.reversed(), previous: rows,
                          now: start + Double(step) * 5)
             suite.expect(rows.map(\.id) == first.map(\.id),
@@ -150,7 +150,7 @@ enum NotchSoundSourcesTests {
         let gone = merge(mainPID: musicPID, nowPlaying: [music()], tabs: [tab("b", title: "Page B")], previous: listed)
         suite.expect(!gone.contains { $0.id == "safari-a" },
                      "once the service drops it, an old tab leaves: \(gone.map(\.id))")
-        let main = merge(mainPID: safariPID, mainBundle: SafariTabAudioSupport.bundleIdentifier,
+        let main = merge(mainPID: safariPID,
                          nowPlaying: [safari()], tabs: [old, tab("b", title: "Page B")])
         suite.expect(main.map(\.id).sorted() == ["safari-a", "safari-b"],
                      "a paused tab is listed with Safari as the player too: \(main.map(\.id))")

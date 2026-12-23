@@ -142,7 +142,7 @@ enum NotchSoundSourcesSupport {
     /// `retention` ago. `owners` maps a Now Playing client, such as a
     /// browser's web content process, to the app it belongs to. A nil
     /// `audioOnly` means the mixer is not running, and no such row is listed.
-    static func merge(mainPID: Int32?, mainBundleIdentifier: String? = nil,
+    static func merge(mainPID: Int32?,
                       nowPlaying: [NotchPlaybackSource], owners: [Int32: Int32] = [:],
                       safariTabs: [SafariAudioTab], splitSafari: Bool, safariPID: Int32?,
                       javaScriptAvailable: Bool, audioOnly: [NotchAudioOnlyApp]?,

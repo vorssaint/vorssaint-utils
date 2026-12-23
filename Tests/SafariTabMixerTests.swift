@@ -6,8 +6,8 @@ import Foundation
 enum SafariTabMixerTests {
     private static func tab(_ id: String, volume: Double? = 0.5, muted: Bool = false) -> SafariAudioTab {
         SafariAudioTab(id: id, title: id, webContentPID: 10, windowIndex: 1, tabIndex: 1,
-                       isSingleTabWindow: false, isActive: false, isAudible: true, isMuted: muted,
-                       volume: volume, isPaused: nil, mediaTitle: nil, mediaArtist: nil,
+                       isAudible: true, isMuted: muted,
+                       volume: volume, isPaused: nil, mediaTitle: nil,
                        lastAudibleAt: Date(timeIntervalSince1970: 0))
     }
 

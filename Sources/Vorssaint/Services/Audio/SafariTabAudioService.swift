@@ -6,8 +6,6 @@ import ApplicationServices
 import CoreAudio
 import os
 
-private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "SafariTabAudio")
-
 /// Lists the Safari tabs that play sound and controls each one through
 /// Safari itself. All of Safari's audio leaves through one WebKit GPU
 /// process, so a per-tab tap is impossible: tabs are found with
@@ -18,9 +16,6 @@ private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
 @MainActor
 final class SafariTabAudioService: ObservableObject {
     static let shared = SafariTabAudioService()
-
-    /// Views that show the list. Scans run every second while one is up.
-    static let viewTokens: Set<String> = ["mixerPanel", "notchMixer", "notchMusic"]
 
     @Published private(set) var tabs: [SafariAudioTab] = []
     @Published private(set) var safariPID: pid_t?
@@ -45,7 +40,6 @@ final class SafariTabAudioService: ObservableObject {
     /// Volumes chosen here that Safari has not confirmed yet; a scan in
     /// between must not move the slider back.
     private var pendingVolumes: [String: Double] = [:]
-    private var lastSummary = ""
 
     private init() {}
 
@@ -65,11 +59,10 @@ final class SafariTabAudioService: ObservableObject {
         if wanted { start() } else { stop() }
     }
 
-    /// The tab list shows in the mixer and in the island, so either feature
-    /// being installed keeps it going.
+    /// The tab list shows in the mixer and on the island's music page, so
+    /// either one in use keeps it going.
     private static func isWanted() -> Bool {
-        UserDefaults.standard.bool(forKey: DefaultsKey.mixerSplitSafariTabs)
-            && (AppFeature.mixer.isAvailable || AppFeature.notch.isAvailable)
+        !AppFeature.activeFeatures(using: .automationSafari).isEmpty
     }
 
     private func scheduleSync() {
@@ -94,7 +87,6 @@ final class SafariTabAudioService: ObservableObject {
                 MainActor.assumeIsolated { self?.refreshSafari() }
             }
         }
-        log.info("Safari tab audio on")
         refreshSafari()
     }
 
@@ -106,8 +98,6 @@ final class SafariTabAudioService: ObservableObject {
         safariPID = nil
         javaScriptAvailable = false
         issue = nil
-        lastSummary = ""
-        log.info("Safari tab audio off")
     }
 
     private func refreshSafari() {
@@ -117,11 +107,7 @@ final class SafariTabAudioService: ObservableObject {
         guard pid != safariPID else { return }
         detachSafari()
         safariPID = pid
-        guard let pid else {
-            log.info("Safari quit")
-            return
-        }
-        log.info("Safari running, pid \(pid, privacy: .public)")
+        guard let pid else { return }
         let watched = generation
         activity.start(pid: pid) { [weak self] running in
             guard let self, watched == self.generation else { return }
@@ -147,7 +133,6 @@ final class SafariTabAudioService: ObservableObject {
     private func audioDidChange(_ running: Bool) {
         guard enabled, running != audioRunning else { return }
         audioRunning = running
-        log.info("Safari audio \(running ? "started" : "stopped", privacy: .public)")
         // A last scan when the sound stops keeps only the tabs muted or
         // paused from here; with none left, scanning stops.
         requestScan(force: true)
@@ -217,22 +202,11 @@ final class SafariTabAudioService: ObservableObject {
         let liveIDs = Set(merged.map(\.id))
         pendingVolumes = pendingVolumes.filter { liveIDs.contains($0.key) }
         publish(issue: result.issue, javaScriptAvailable: result.javaScriptAvailable)
-
-        let summary = "\(merged.count) tab(s), \(result.mode), issue \(Self.name(of: result.issue))"
-        if summary != lastSummary {
-            lastSummary = summary
-            log.info("Scan: \(summary, privacy: .public)")
-        }
     }
 
     private func publish(issue newIssue: SafariTabAudioIssue?, javaScriptAvailable available: Bool) {
         if issue != newIssue { issue = newIssue }
         if javaScriptAvailable != available { javaScriptAvailable = available }
-    }
-
-    private static func name(of issue: SafariTabAudioIssue?) -> String {
-        guard let issue else { return "none" }
-        return "\(issue)"
     }
 
     // MARK: - Actions
@@ -253,7 +227,7 @@ final class SafariTabAudioService: ObservableObject {
                 self.worker.perform(.setVolume(value), on: id, pid: pid) { [weak self] outcome in
                     guard let self, sent == self.generation else { return }
                     if self.pendingVolumes[id] == value { self.pendingVolumes[id] = nil }
-                    self.finish(outcome, id: id, action: "volume")
+                    self.finish(outcome, id: id, rescans: false)
                 }
             }
         }
@@ -266,7 +240,7 @@ final class SafariTabAudioService: ObservableObject {
         let sent = generation
         worker.perform(.toggleMute(currentlyMuted: tab.isMuted), on: id, pid: pid) { [weak self] outcome in
             guard let self, sent == self.generation else { return }
-            self.finish(outcome, id: id, action: "mute")
+            self.finish(outcome, id: id)
         }
     }
 
@@ -276,7 +250,7 @@ final class SafariTabAudioService: ObservableObject {
         let sent = generation
         worker.perform(.togglePlayPause, on: id, pid: pid) { [weak self] outcome in
             guard let self, sent == self.generation else { return }
-            self.finish(outcome, id: id, action: "play/pause")
+            self.finish(outcome, id: id)
         }
     }
 
@@ -286,13 +260,12 @@ final class SafariTabAudioService: ObservableObject {
         let sent = generation
         worker.perform(.reveal, on: id, pid: pid) { [weak self] outcome in
             guard let self, sent == self.generation else { return }
-            self.finish(outcome, id: id, action: "reveal")
+            self.finish(outcome, id: id)
             NSRunningApplication(processIdentifier: pid)?.activate()
         }
     }
 
-    private func finish(_ outcome: SafariTabAudioWorker.Outcome, id: String, action: String) {
-        log.info("Action \(action, privacy: .public) on \(id, privacy: .public): \(outcome.succeeded ? "done" : "failed", privacy: .public)")
+    private func finish(_ outcome: SafariTabAudioWorker.Outcome, id: String, rescans: Bool = true) {
         publish(issue: outcome.issue, javaScriptAvailable: outcome.javaScriptAvailable)
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
         var tab = tabs[index]
@@ -303,7 +276,7 @@ final class SafariTabAudioService: ObservableObject {
         if let paused = outcome.isPaused { tab.isPaused = paused }
         if tab != tabs[index] { tabs[index] = tab }
         // Safari changes its own speaker button a moment later.
-        if outcome.succeeded, action != "volume" {
+        if outcome.succeeded, rescans {
             let sent = generation
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 MainActor.assumeIsolated {
@@ -332,7 +305,6 @@ private final class SafariTabAudioWorker {
         var tabs: [SafariAudioTab]
         var issue: SafariTabAudioIssue?
         var javaScriptAvailable: Bool
-        var mode: String
     }
 
     struct Outcome {
@@ -345,11 +317,6 @@ private final class SafariTabAudioWorker {
 
     private enum MuteRoute { case script, accessibility }
     private enum Automation { case unknown, granted, undetermined, denied, unavailable }
-    private enum ScriptReply {
-        case ok(String)
-        case mismatch
-        case failed(SafariScriptFailure, Int)
-    }
 
     /// A tab button inside its window, or the window itself when it has no
     /// tab bar. Elements compare by identity, which holds across queries.
@@ -364,11 +331,12 @@ private final class SafariTabAudioWorker {
         let windowIndex: Int
         let tabIndex: Int
         let isSingle: Bool
-        let isActive: Bool
         let webContentPID: Int32?
         var soundButton: AXUIElement?
     }
 
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
+                                    category: "SafariTabAudio")
     private static let axTimeout: Float = 0.5
     private static let eventTimeout: TimeInterval = 1
     private static let maxDepth = 3
@@ -390,6 +358,8 @@ private final class SafariTabAudioWorker {
     private var automation = Automation.unknown
     private var javaScriptWorks = false
     private var javaScriptRefusedAt: Date?
+    /// The last script error logged, so a repeating one is written once.
+    private var loggedErrorCode: Int?
     /// The Automation prompt is shown at most once per launch, and only for
     /// something the user did.
     private var consentRequested = false
@@ -408,6 +378,7 @@ private final class SafariTabAudioWorker {
         automation = .unknown
         javaScriptWorks = false
         javaScriptRefusedAt = nil
+        loggedErrorCode = nil
     }
 
     private var issue: SafariTabAudioIssue? {
@@ -439,7 +410,7 @@ private final class SafariTabAudioWorker {
         guard trusted else {
             identities.removeAll()
             found = [:]
-            return ScanResult(tabs: [], issue: issue, javaScriptAvailable: false, mode: "none")
+            return ScanResult(tabs: [], issue: issue, javaScriptAvailable: false)
         }
 
         let all = collect(pid: pid)
@@ -463,9 +434,8 @@ private final class SafariTabAudioWorker {
         var states: [String: SafariTabPageState] = [:]
         for (id, tab) in candidates {
             guard scriptReady(now: now) else { break }
-            switch runScript(SafariTabAudioSupport.readStateScript, on: tab, pid: pid, now: now) {
-            case .ok(let json): states[id] = SafariTabAudioSupport.pageState(fromJSON: json)
-            case .mismatch, .failed: break
+            if let json = runScript(SafariTabAudioSupport.readStateScript, on: tab, pid: pid) {
+                states[id] = SafariTabAudioSupport.pageState(fromJSON: json)
             }
         }
         // A page that plays muted on its own makes no sound; one muted from here still counts.
@@ -498,15 +468,11 @@ private final class SafariTabAudioWorker {
             tabs.append(SafariAudioTab(id: id,
                                        title: SafariTabAudioSupport.displayName(title: tab.title, pid: tab.webContentPID),
                                        webContentPID: tab.webContentPID, windowIndex: tab.windowIndex,
-                                       tabIndex: tab.tabIndex, isSingleTabWindow: tab.isSingle,
-                                       isActive: tab.isActive, isAudible: isAudible, isMuted: isMuted,
+                                       tabIndex: tab.tabIndex, isAudible: isAudible, isMuted: isMuted,
                                        volume: state?.volume, isPaused: isPaused, mediaTitle: state?.mediaTitle,
-                                       mediaArtist: state?.mediaArtist, lastAudibleAt: now))
-            let pidText = tab.webContentPID.map(String.init) ?? "-"
-            log.debug("Tab \(tab.windowIndex, privacy: .public):\(tab.tabIndex, privacy: .public) pid \(pidText, privacy: .public) audible \(isAudible, privacy: .public) muted \(isMuted, privacy: .public) \(tab.title, privacy: .private)")
+                                       lastAudibleAt: now))
         }
-        return ScanResult(tabs: tabs, issue: issue, javaScriptAvailable: javaScriptAvailable,
-                          mode: javaScriptAvailable ? "scripts" : "accessibility only")
+        return ScanResult(tabs: tabs, issue: issue, javaScriptAvailable: javaScriptAvailable)
     }
 
     /// Windows front to back, like AppleScript's; tabs in tab bar order.
@@ -534,14 +500,14 @@ private final class SafariTabAudioWorker {
                 guard processID != nil || indicator != nil else { continue }
                 tabs.append(FoundTab(key: TabKey(window: window, tab: nil),
                                      title: Self.string(window, kAXTitleAttribute) ?? "",
-                                     windowIndex: windowIndex, tabIndex: 1, isSingle: true, isActive: true,
+                                     windowIndex: windowIndex, tabIndex: 1, isSingle: true,
                                      webContentPID: processID, soundButton: indicator))
                 continue
             }
             for (tabOffset, button) in buttons.enumerated() {
                 AXUIElementSetMessagingTimeout(button, Self.axTimeout)
                 let identifier = Self.string(button, kAXIdentifierAttribute) ?? ""
-                let isActive = SafariTabAudioSupport.tabBarAttributes(identifier)?.isActive
+                let isActive = SafariTabAudioSupport.tabBarIsActive(identifier)
                     ?? (Self.number(button, kAXValueAttribute) == 1)
                 let speaker = Self.elements(button, kAXChildrenAttribute).first {
                     Self.string($0, kAXRoleAttribute) == kAXButtonRole
@@ -549,7 +515,7 @@ private final class SafariTabAudioWorker {
                 tabs.append(FoundTab(key: TabKey(window: window, tab: button),
                                      title: Self.string(button, kAXTitleAttribute) ?? "",
                                      windowIndex: windowIndex, tabIndex: tabOffset + 1, isSingle: false,
-                                     isActive: isActive, webContentPID: isActive ? processID : nil,
+                                     webContentPID: isActive ? processID : nil,
                                      soundButton: speaker))
             }
         }
@@ -577,10 +543,8 @@ private final class SafariTabAudioWorker {
         automation = Self.automationStatus(pid: pid, prompt: false)
         if automation == .undetermined, mayAsk, !consentRequested {
             consentRequested = true
-            log.info("Asking for permission to control Safari")
             consentQueue.async {
-                let answer = Self.automationStatus(pid: pid, prompt: true)
-                log.info("Permission to control Safari: \(String(describing: answer), privacy: .public)")
+                _ = Self.automationStatus(pid: pid, prompt: true)
                 self.queue.async { self.run(action, on: id, pid: pid, mayAsk: false, completion: completion) }
             }
             return
@@ -589,8 +553,8 @@ private final class SafariTabAudioWorker {
         var outcome = Outcome(succeeded: false, issue: nil, javaScriptAvailable: false)
         switch action {
         case .setVolume(let volume):
-            if scriptReady(now: now), case .ok(let json) = runScript(SafariTabAudioSupport.setVolumeScript(volume),
-                                                                     on: tab, pid: pid, now: now) {
+            if scriptReady(now: now), let json = runScript(SafariTabAudioSupport.setVolumeScript(volume),
+                                                          on: tab, pid: pid) {
                 outcome.succeeded = SafariTabAudioSupport.actionSucceeded(json)
             }
         case .toggleMute(let currentlyMuted):
@@ -598,8 +562,8 @@ private final class SafariTabAudioWorker {
             // Safari draws the speaker again a moment later: keep the tab listed until then.
             if outcome.succeeded && outcome.isMuted == false { listedAt[id] = now }
         case .togglePlayPause:
-            if scriptReady(now: now), case .ok(let json) = runScript(SafariTabAudioSupport.togglePlayPauseScript,
-                                                                     on: tab, pid: pid, now: now),
+            if scriptReady(now: now), let json = runScript(SafariTabAudioSupport.togglePlayPauseScript,
+                                                          on: tab, pid: pid),
                let playing = SafariTabAudioSupport.playingAfterToggle(json) {
                 outcome.succeeded = true
                 outcome.isPaused = !playing
@@ -629,7 +593,7 @@ private final class SafariTabAudioWorker {
             return outcome
         }
         if scriptReady(now: now),
-           case .ok(let json) = runScript(SafariTabAudioSupport.setMutedScript(mute), on: tab, pid: pid, now: now),
+           let json = runScript(SafariTabAudioSupport.setMutedScript(mute), on: tab, pid: pid),
            SafariTabAudioSupport.actionSucceeded(json) {
             mutedHere[id] = mute ? .script : nil
             outcome.succeeded = true
@@ -660,14 +624,12 @@ private final class SafariTabAudioWorker {
 
     /// Runs a script in the tab at the AppleScript indexes found by
     /// Accessibility, after checking the tab there has the same title.
-    private func runScript(_ source: String, on tab: FoundTab, pid: pid_t, now: Date) -> ScriptReply {
-        guard let specifier = Self.tabSpecifier(window: tab.windowIndex, tab: tab.tabIndex) else {
-            return .failed(.transient, 0)
-        }
+    private func runScript(_ source: String, on tab: FoundTab, pid: pid_t) -> String? {
+        guard let specifier = Self.tabSpecifier(window: tab.windowIndex, tab: tab.tabIndex) else { return nil }
         let target = NSAppleEventDescriptor(processIdentifier: pid)
 
         let nameEvent = Self.event(kAECoreSuite, kAEGetData, target: target)
-        guard let name = Self.property("pnam", of: specifier) else { return .failed(.transient, 0) }
+        guard let name = Self.property("pnam", of: specifier) else { return nil }
         nameEvent.setParam(name, forKeyword: keyDirectObject)
         let named: NSAppleEventDescriptor
         switch Self.send(nameEvent) {
@@ -676,33 +638,30 @@ private final class SafariTabAudioWorker {
             // only ever means consent.
             var failure = SafariTabAudioSupport.scriptFailure(errorNumber: code)
             if failure == .javaScriptDisabled { failure = .transient }
-            return record(failure, code: code, tab: tab)
+            record(failure, code: code, tab: tab)
+            return nil
         case .success(let reply):
             named = reply
         }
         let scriptName = named.paramDescriptor(forKeyword: keyDirectObject)?.stringValue ?? ""
-        guard SafariTabAudioSupport.titlesMatch(accessibility: tab.title, script: scriptName) else {
-            log.info("Tab \(tab.windowIndex, privacy: .public):\(tab.tabIndex, privacy: .public) differs between Accessibility and AppleScript, skipped")
-            return .mismatch
-        }
+        guard SafariTabAudioSupport.titlesMatch(accessibility: tab.title, script: scriptName) else { return nil }
 
         let scriptEvent = Self.event(Self.code("sfri"), Self.code("dojs"), target: target)
         scriptEvent.setParam(NSAppleEventDescriptor(string: source), forKeyword: keyDirectObject)
         scriptEvent.setParam(specifier, forKeyword: Self.code("dcnm"))
         switch Self.send(scriptEvent) {
         case .failure(let code):
-            return record(SafariTabAudioSupport.scriptFailure(errorNumber: code), code: code, tab: tab)
+            record(SafariTabAudioSupport.scriptFailure(errorNumber: code), code: code, tab: tab)
+            return nil
         case .success(let reply):
             javaScriptWorks = true
-            if javaScriptRefusedAt != nil {
-                javaScriptRefusedAt = nil
-                log.info("Safari runs page scripts again")
-            }
-            return .ok(reply.paramDescriptor(forKeyword: keyDirectObject)?.stringValue ?? "")
+            javaScriptRefusedAt = nil
+            loggedErrorCode = nil
+            return reply.paramDescriptor(forKeyword: keyDirectObject)?.stringValue ?? ""
         }
     }
 
-    private func record(_ failure: SafariScriptFailure, code: Int, tab: FoundTab) -> ScriptReply {
+    private func record(_ failure: SafariScriptFailure, code: Int, tab: FoundTab) {
         switch failure {
         case .automationDenied: automation = .denied
         case .automationUndetermined: automation = .undetermined
@@ -711,8 +670,9 @@ private final class SafariTabAudioWorker {
             javaScriptRefusedAt = Date()
         case .transient: break
         }
-        log.error("Script in tab \(tab.windowIndex, privacy: .public):\(tab.tabIndex, privacy: .public) failed: \(String(describing: failure), privacy: .public), OSStatus \(code, privacy: .public)")
-        return .failed(failure, code)
+        guard code != loggedErrorCode else { return }
+        loggedErrorCode = code
+        Self.log.error("Script in tab \(tab.windowIndex, privacy: .public):\(tab.tabIndex, privacy: .public) failed: \(String(describing: failure), privacy: .public), OSStatus \(code, privacy: .public)")
     }
 
     // MARK: Apple Event helpers
@@ -876,6 +836,9 @@ private final class SafariTabAudioWorker {
 /// process, in practice) is sending sound out. Listeners and the poll exist
 /// only while Safari runs and the setting is on.
 private final class SafariAudioActivityMonitor {
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
+                                    category: "SafariTabAudio")
+
     private let queue = DispatchQueue(label: "com.vorssaint.safari-tab-audio-activity", qos: .utility)
     // Touched only on `queue`.
     private var safariPID: pid_t = 0
@@ -919,7 +882,7 @@ private final class SafariAudioActivityMonitor {
             if status == noErr {
                 self.listListener = listener
             } else {
-                log.error("Process list listener failed, OSStatus \(status, privacy: .public)")
+                Self.log.error("Process list listener failed, OSStatus \(status, privacy: .public)")
             }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + Self.pollInterval, repeating: Self.pollInterval, leeway: .milliseconds(500))
@@ -974,14 +937,12 @@ private final class SafariAudioActivityMonitor {
             guard owned else { continue }
             if outputListeners[object] == nil {
                 let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.evaluate() }
-                var added = false
                 for watched in Self.watchedAddresses {
                     var address = watched
-                    if AudioObjectAddPropertyListenerBlock(object, &address, queue, listener) == noErr { added = true }
+                    AudioObjectAddPropertyListenerBlock(object, &address, queue, listener)
                 }
                 // Kept even when no listener took: the poll still reads it.
                 outputListeners[object] = listener
-                if !added { log.debug("No audio listener on Safari process object \(object, privacy: .public)") }
             }
             var isRunning: UInt32 = 0
             if Self.read(object, kAudioProcessPropertyIsRunningOutput, &isRunning), isRunning != 0 { anyRunning = true }

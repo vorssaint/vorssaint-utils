@@ -3,7 +3,6 @@
 
 import AppKit
 import Combine
-import os
 
 /// The other sound sources the music page lists under its player. It reads
 /// what the player, the Safari tab list and the mixer already publish and
@@ -29,8 +28,6 @@ final class NotchSoundSourcesService: ObservableObject {
     private var recomputeQueued = false
     /// Now Playing clients resolved to the app they belong to.
     private var owners: [Int32: (bundle: String, owner: Int32)] = [:]
-
-    private let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "NotchSources")
 
     private init() {}
 
@@ -187,7 +184,7 @@ final class NotchSoundSourcesService: ObservableObject {
             splitSafari: splitSafari, safariPID: safariPID, audioOnly: audioOnly, ownPID: ownPID)
         if main != mainSource { mainSource = main }
         let next = NotchSoundSourcesSupport.merge(
-            mainPID: mainPID, mainBundleIdentifier: playback?.track.appBundleIdentifier,
+            mainPID: mainPID,
             nowPlaying: music.sources, owners: ownerMap,
             safariTabs: safari.tabs,
             splitSafari: splitSafari,
@@ -198,7 +195,6 @@ final class NotchSoundSourcesService: ObservableObject {
             hasPlayback: playback != nil, mainPID: mainPID,
             mainBundleIdentifier: playback?.track.appBundleIdentifier, owners: ownerMap,
             safariTabs: safari.tabs, splitSafari: splitSafari, safariPID: safariPID)
-        let changed = !Self.sameListing(next, sources) || listed != mainIsListed
         if next != sources { sources = next }
         if listed != mainIsListed { mainIsListed = listed }
         let shown = listed ? playback.flatMap(shownTabID) : nil
@@ -216,27 +212,7 @@ final class NotchSoundSourcesService: ObservableObject {
         }
         NotchService.shared.setMusicSourceRows(
             NotchSoundSourcesSupport.otherSources(rows: next.count, mainIsListed: listed))
-        if changed { logSources(next, mainBundle: playback?.track.appBundleIdentifier) }
         updateTicker()
-    }
-
-    /// Whether two lists show the same rows, titles and times aside.
-    private static func sameListing(_ a: [NotchSoundSource], _ b: [NotchSoundSource]) -> Bool {
-        a.count == b.count && zip(a, b).allSatisfy { $0.id == $1.id && $0.isPlaying == $1.isPlaying && $0.isMuted == $1.isMuted }
-    }
-
-    private func logSources(_ rows: [NotchSoundSource], mainBundle: String?) {
-        let usesList = NotchService.shared.musicUsesList
-        log.info("Sources main \(mainBundle ?? "-", privacy: .public) listed \(self.mainIsListed, privacy: .public) list \(usesList, privacy: .public) rows \(rows.count, privacy: .public)")
-        for row in rows {
-            let kind: String
-            switch row.kind {
-            case .nowPlaying: kind = "nowPlaying"
-            case .safariTab: kind = "safariTab"
-            case .audioOnly: kind = "audioOnly"
-            }
-            log.info("Source \(kind, privacy: .public) \(row.id, privacy: .public) playing \(row.isPlaying, privacy: .public) muted \(row.isMuted, privacy: .public) \(row.title, privacy: .private)")
-        }
     }
 
     /// Ticks only while the page shows a list, so a stopped source leaves on time.

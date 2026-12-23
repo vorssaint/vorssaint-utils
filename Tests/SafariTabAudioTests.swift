@@ -36,18 +36,18 @@ enum SafariTabAudioTests {
     }
 
     private static func identifierParsing(_ suite: TestSuite) {
-        let active = SafariTabAudioSupport.tabBarAttributes("TabBarTab?isPinned=false&isNarrow=false&isActive=true")
-        suite.expect(active?.isActive == true && active?.isPinned == false, "an active tab is read from its identifier")
-        let pinned = SafariTabAudioSupport.tabBarAttributes("TabBarTab?isPinned=true&isNarrow=true&isActive=false")
-        suite.expect(pinned?.isActive == false && pinned?.isPinned == true, "an inactive pinned tab is read from its identifier")
-        suite.expect(SafariTabAudioSupport.tabBarAttributes("TabBarTab?isPinned=false&isNarrow=false") == nil,
+        let active = SafariTabAudioSupport.tabBarIsActive("TabBarTab?isPinned=false&isNarrow=false&isActive=true")
+        suite.expect(active == true, "an active tab is read from its identifier")
+        let pinned = SafariTabAudioSupport.tabBarIsActive("TabBarTab?isPinned=true&isNarrow=true&isActive=false")
+        suite.expect(pinned == false, "an inactive pinned tab is read from its identifier")
+        suite.expect(SafariTabAudioSupport.tabBarIsActive("TabBarTab?isPinned=false&isNarrow=false") == nil,
                      "a tab identifier without isActive is not trusted")
-        suite.expect(SafariTabAudioSupport.tabBarAttributes("TabBarTab?isActive=maybe") == nil,
+        suite.expect(SafariTabAudioSupport.tabBarIsActive("TabBarTab?isActive=maybe") == nil,
                      "an unknown flag value is not read as a state")
-        suite.expect(SafariTabAudioSupport.tabBarAttributes("TabBarTab?isActive") == nil
-                     && SafariTabAudioSupport.tabBarAttributes("") == nil
-                     && SafariTabAudioSupport.tabBarAttributes("TabBar?isSeparate=false") == nil
-                     && SafariTabAudioSupport.tabBarAttributes("XTabBarTab?isActive=true") == nil,
+        suite.expect(SafariTabAudioSupport.tabBarIsActive("TabBarTab?isActive") == nil
+                     && SafariTabAudioSupport.tabBarIsActive("") == nil
+                     && SafariTabAudioSupport.tabBarIsActive("TabBar?isSeparate=false") == nil
+                     && SafariTabAudioSupport.tabBarIsActive("XTabBarTab?isActive=true") == nil,
                      "malformed and foreign identifiers are rejected")
 
         suite.expect(SafariTabAudioSupport.webViewProcessID("BrowserView?IsPageLoaded=true&WebViewProcessID=97188") == 97188,
@@ -90,7 +90,8 @@ enum SafariTabAudioTests {
         let reopened = table.update(["a", "b", "c"])
         suite.expect(reopened[0] != first[0] && reopened[1] == first[1] && reopened[2] == second[2],
                      "an element that comes back after leaving a scan never gets its old id back")
-        suite.expect(table.update(["x", "x"]).count == 2 && table.count == 1, "a repeated key maps to one id")
+        let twice = table.update(["x", "x"])
+        suite.expect(twice.count == 2 && twice[0] == twice[1], "a repeated key maps to one id")
         table.removeAll()
         suite.expect(!table.update(["b"]).contains(first[1]), "ids are never reused after a reset")
     }
@@ -98,8 +99,8 @@ enum SafariTabAudioTests {
     private static func tab(_ id: String, title: String = "Tab", audible: Bool = true, volume: Double? = nil,
                             at date: Date = Date(timeIntervalSince1970: 0)) -> SafariAudioTab {
         SafariAudioTab(id: id, title: title, webContentPID: nil, windowIndex: 1, tabIndex: 1,
-                       isSingleTabWindow: false, isActive: false, isAudible: audible, isMuted: false,
-                       volume: volume, isPaused: nil, mediaTitle: nil, mediaArtist: nil, lastAudibleAt: date)
+                       isAudible: audible, isMuted: false,
+                       volume: volume, isPaused: nil, mediaTitle: nil, lastAudibleAt: date)
     }
 
     private static func merging(_ suite: TestSuite) {
@@ -214,13 +215,13 @@ enum SafariTabAudioTests {
 
     private static func scriptReplies(_ suite: TestSuite) {
         let state = SafariTabAudioSupport.pageState(fromJSON:
-            #"{"ok":true,"count":2,"volume":0.35,"muted":false,"playing":true,"title":" Song ","artist":null}"#)
+            #"{"ok":true,"count":2,"volume":0.35,"muted":false,"playing":true,"title":" Song "}"#)
         suite.expect(state?.mediaCount == 2 && state?.muted == false && state?.playing == true
-                     && state?.mediaTitle == "Song" && state?.mediaArtist == nil,
+                     && state?.mediaTitle == "Song",
                      "a page state reply is read and its text trimmed")
         suite.expectClose(state?.volume ?? -1, 0.35, "the page volume is read")
         let silent = SafariTabAudioSupport.pageState(fromJSON:
-            #"{"ok":true,"count":0,"volume":null,"muted":false,"playing":false,"title":"","artist":""}"#)
+            #"{"ok":true,"count":0,"volume":null,"muted":false,"playing":false,"title":""}"#)
         suite.expect(silent?.mediaCount == 0 && silent?.volume == nil && silent?.mediaTitle == nil,
                      "a page without media reports no volume and no title")
         suite.expect(SafariTabAudioSupport.pageState(fromJSON: #"{"ok":false}"#) == nil
