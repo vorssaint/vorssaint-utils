@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 9
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -154,6 +154,8 @@ enum AgentUsageArchive {
             body.count(sessions.count)
             for session in sessions { body.session(session) }
         }
+        body.count(store.notified.count)
+        for path in store.notified.sorted() { body.string(path) }
         body.count(contents.cursors.count)
         for cursor in contents.cursors {
             body.string(cursor.path)
@@ -230,6 +232,11 @@ enum AgentUsageArchive {
             store.codexPlanObserved = try reader.date()
             for _ in 0..<(try reader.count()) { store.turns.append(try reader.session()) }
             for _ in 0..<(try reader.count()) { store.waiting.append(try reader.session()) }
+            for _ in 0..<(try reader.count()) {
+                let path = try reader.string()
+                guard !path.isEmpty else { throw Malformed() }
+                store.notified.insert(path)
+            }
             var cursors: [AgentLogCursor.Saved] = []
             for _ in 0..<(try reader.count()) {
                 let path = try reader.string()
@@ -368,6 +375,7 @@ enum AgentUsageArchive {
             dictionary(value.copilotReportedRequests) { $0.int($1) }
             optional(value.copilotTurnID) { $0.string($1) }
             bool(value.copilotFinalResponse)
+            optional(value.antigravityFinalDate) { $0.date($1) }
             if provider == .cursor {
                 int(value.cursorPromptCount)
                 optional(value.cursorPromptTimestamp) { $0.date($1) }
@@ -548,6 +556,7 @@ enum AgentUsageArchive {
             value.copilotReportedRequests = try dictionary { try $0.amount() }
             value.copilotTurnID = try optional { try $0.string() }
             value.copilotFinalResponse = try bool()
+            value.antigravityFinalDate = try optional { try $0.date() }
             if provider == .cursor {
                 value.cursorPromptCount = try amount()
                 // Each prompt consumed at least one JSON line before this offset.
