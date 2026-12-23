@@ -213,11 +213,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
-                    .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
+                    .mouseClickDebounce, .superKey, .fnInputSource, .quitWindowProtection, .mixer, .musicBlock, .notch,
                 ]
                 // Cleaning Mode owns these taps until it releases the lock.
                 if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
-                    features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
+                    features.removeAll { [.fnInputSource, .keyboardDebounce, .mouseClickDebounce, .middleClick,
                                           .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
                 }
                 FeatureRuntime.shared.sync(features)
@@ -403,6 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         TextSnippetService.shared.suspend()
         // Takes the Super key mapping back out before the process goes away.
         SuperKeyService.shared.suspend()
+        if AppFeature.fnInputSource.isAvailable { FnInputSourceService.shared.suspend() }
         // Dock's app and window switcher hotkeys persist after quit.
         AppSwitcher.shared.suspend()
         MouseButtonShortcutService.shared.suspend()

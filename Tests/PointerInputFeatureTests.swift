@@ -2829,13 +2829,13 @@ enum PointerInputFeatureTests {
                 && !SuperKeySupport.hasNativeCapsLock(in: [["unrecognized": 1]])
                 && !SuperKeySupport.hasNativeCapsLock(in: "unrecognized"),
                "a keyboard must have a native Caps Lock before its lock is cleared during repair")
-        suite.expect(SuperKeySupport.nextInputSourceID(currentID: "abc",
-                                                 enabledIDs: ["abc", "pinyin", "kana"]) == "pinyin"
-                && SuperKeySupport.nextInputSourceID(currentID: "kana",
+        suite.expect(InputSourceSelection.nextSourceID(currentID: "abc",
+                                                       enabledIDs: ["abc", "pinyin", "kana"]) == "pinyin"
+                && InputSourceSelection.nextSourceID(currentID: "kana",
                                                      enabledIDs: ["abc", "pinyin", "kana"]) == "abc"
-                && SuperKeySupport.nextInputSourceID(currentID: "missing",
+                && InputSourceSelection.nextSourceID(currentID: "missing",
                                                      enabledIDs: ["abc", "pinyin"]) == "abc"
-                && SuperKeySupport.nextInputSourceID(currentID: nil,
+                && InputSourceSelection.nextSourceID(currentID: nil,
                                                      enabledIDs: ["abc"]) == nil,
                "input sources cycle through the enabled system list without a hard-coded shortcut")
 
@@ -4381,7 +4381,7 @@ enum PointerInputFeatureTests {
         for hoppingTapOwner in ["Sources/Vorssaint/Services/Switcher/AppSwitcher.swift",
                                 "Sources/Vorssaint/Services/Finder/FinderCutPaste.swift",
                                 "Sources/Vorssaint/Services/Snippets/TextSnippetService.swift",
-                                "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"] {
+                                "Sources/Vorssaint/Core/InputSourceSelection.swift"] {
             let source = (try? String(contentsOfFile: hoppingTapOwner, encoding: .utf8)) ?? ""
             let code = source.components(separatedBy: "\n")
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
