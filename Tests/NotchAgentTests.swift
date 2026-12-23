@@ -2686,6 +2686,12 @@ enum NotchAgentTests {
                         == AgentFormat.percent(0.88)
                         && NotchAgentSupport.stripProvider(together, readout: .limit, focus: .mostUsed, now: now) == .codex,
                      "with several agents working the strip shows the tightest limit in that agent's colour")
+        // Codex's session window renews with no new reading from either agent.
+        let renewedAt = now.addingTimeInterval(3_601)
+        suite.expect(NotchAgentSupport.stripReading(together, readout: .limit, display: .used, now: renewedAt)
+                        == AgentFormat.percent(0.79)
+                        && NotchAgentSupport.stripProvider(together, readout: .limit, focus: .mostUsed, now: renewedAt) == .claude,
+                     "once the tightest window renews, the number and its colour move to the other working agent together")
         suite.expect(NotchAgentSupport.stripReading(together, readout: .limit, display: .used, focus: .weekly, now: now)
                         == AgentFormat.percent(0.79)
                         && NotchAgentSupport.stripProvider(together, readout: .limit, focus: .weekly, now: now) == .claude
