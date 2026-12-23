@@ -26,5 +26,20 @@ enum DeveloperSettingsTests {
             version: "dev", commit: nil, bundle: nil, preferences: "")
         suite.expect(bare == "Version: dev\nCommit: -\nBundle: -\nPreferences: -",
                      "missing build details read as a dash, never an empty value: got \(bare)")
+
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.developerSettings(language)
+            let labels = [text.title, text.commit, text.bundle, text.preferences,
+                          text.betaToggle, text.betaFootnote]
+            suite.expect(labels.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                         && Set(labels).count == labels.count,
+                         "every Developer section label is present and distinct (\(language.rawValue))")
+        }
+        let english = FeatureStrings.developerSettings(.enUS)
+        for language in AppLanguage.allCases where language != .enUS {
+            let text = FeatureStrings.developerSettings(language)
+            suite.expect(text.betaToggle != english.betaToggle && text.betaFootnote != english.betaFootnote,
+                         "the beta badge switch is translated (\(language.rawValue))")
+        }
     }
 }
