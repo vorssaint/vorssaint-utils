@@ -926,6 +926,8 @@ extension Strings {
         cleaningOverlayMouseHint: "El ratón y el trackpad siguen funcionando",
         cleaningKeepScreenVisibleToggle: "Mantener la pantalla visible",
         cleaningKeepScreenVisibleCaption: "Muestra un indicador discreto en la esquina de la pantalla en lugar de oscurecer el contenido.",
+        cleaningShowUnlockBannerToggle: "Mostrar aviso de desbloqueo",
+        cleaningShowUnlockBannerCaption: "Muestra el aviso en pantalla y el botón Desbloquear mientras el teclado está bloqueado. Desactívalo para ocultar el aviso y desbloquear pulsando Esc 5 veces.",
         cleaningStartNow: "Bloquear el teclado ahora",
         cleaningNeedsAxTitle: "Se necesita Accesibilidad",
         cleaningNeedsAxBody: "Para bloquear el teclado de forma segura, Vorssaint necesita el permiso de Accesibilidad. Concédelo en Ajustes del Sistema e inténtalo de nuevo.",

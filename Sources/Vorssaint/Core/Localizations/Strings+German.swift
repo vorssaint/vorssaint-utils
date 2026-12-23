@@ -926,6 +926,8 @@ extension Strings {
         cleaningOverlayMouseHint: "Maus und Trackpad funktionieren weiterhin",
         cleaningKeepScreenVisibleToggle: "Bildschirm sichtbar lassen",
         cleaningKeepScreenVisibleCaption: "Zeigt einen dezenten Hinweis in der Bildschirmecke an, anstatt Inhalte abzudunkeln.",
+        cleaningShowUnlockBannerToggle: "Entsperrbanner anzeigen",
+        cleaningShowUnlockBannerCaption: "Zeigt den Hinweis und die Schaltfläche Entsperren an, solange die Tastatur gesperrt ist. Deaktiviere diese Option, um das Banner auszublenden und durch 5-maliges Drücken von Esc zu entsperren.",
         cleaningStartNow: "Tastatur jetzt sperren",
         cleaningNeedsAxTitle: "Bedienungshilfen erforderlich",
         cleaningNeedsAxBody: "Um die Tastatur sicher zu sperren, benötigt Vorssaint die Berechtigung für Bedienungshilfen. Erteile sie in den Systemeinstellungen und versuche es erneut.",

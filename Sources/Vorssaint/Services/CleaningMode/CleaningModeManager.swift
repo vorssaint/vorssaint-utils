@@ -106,6 +106,8 @@ final class CleaningModeManager: ObservableObject {
                                                   storageKey: DefaultsKey.cleaningModeShortcut)
         if !available, isActive {
             deactivate()
+        } else if available, isActive {
+            showOverlays()
         }
     }
 
@@ -384,7 +386,19 @@ final class CleaningModeManager: ObservableObject {
 
     // MARK: - Overlay
 
+    static func shouldPresentOverlays(keepScreenVisible: Bool, showUnlockBanner: Bool) -> Bool {
+        !keepScreenVisible || showUnlockBanner
+    }
+
     private func showOverlays() {
+        let defaults = UserDefaults.standard
+        let keepScreenVisible = defaults.bool(forKey: DefaultsKey.cleaningModeKeepScreenVisible)
+        let showUnlockBanner = defaults.object(forKey: DefaultsKey.cleaningModeShowUnlockBanner) as? Bool ?? true
+        guard Self.shouldPresentOverlays(keepScreenVisible: keepScreenVisible,
+                                         showUnlockBanner: showUnlockBanner) else {
+            hideOverlays()
+            return
+        }
         let frames = NSScreen.screens.map(\.frame)
         let targetFrames = frames.isEmpty
             ? [NSRect(x: 0, y: 0, width: 800, height: 600)]

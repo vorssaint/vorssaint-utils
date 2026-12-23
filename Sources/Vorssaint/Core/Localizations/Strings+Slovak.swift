@@ -926,6 +926,8 @@ extension Strings {
         cleaningOverlayMouseHint: "Myš a trackpad fungujú ďalej",
         cleaningKeepScreenVisibleToggle: "Ponechať obrazovku viditeľnú",
         cleaningKeepScreenVisibleCaption: "Zobrazí nenápadný indikátor v rohu obrazovky namiesto zatmenia obsahu.",
+        cleaningShowUnlockBannerToggle: "Zobraziť banner na odomknutie",
+        cleaningShowUnlockBannerCaption: "Zobrazuje na obrazovke upozornenie a tlačidlo Odomknúť, kým je klávesnica uzamknutá. Vypnutím banner skryjete a klávesnicu odomknete päťnásobným stlačením Esc.",
         cleaningStartNow: "Uzamknúť klávesnicu teraz",
         cleaningNeedsAxTitle: "Potrebná je Prístupnosť",
         cleaningNeedsAxBody: "Na bezpečné uzamknutie klávesnice potrebuje Vorssaint povolenie Prístupnosť. Udeľte ho v Systémových nastaveniach a skúste to znova.",

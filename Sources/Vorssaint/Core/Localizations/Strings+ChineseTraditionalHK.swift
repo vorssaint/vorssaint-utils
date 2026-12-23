@@ -927,6 +927,8 @@ extension Strings {
         cleaningOverlayMouseHint: "滑鼠和觸控板仍可使用",
         cleaningKeepScreenVisibleToggle: "保持螢幕可見",
         cleaningKeepScreenVisibleCaption: "在螢幕角落顯示小巧的指示條，而不調暗螢幕內容。",
+        cleaningShowUnlockBannerToggle: "顯示解鎖橫幅",
+        cleaningShowUnlockBannerCaption: "鎖定鍵盤時在螢幕上顯示提示和解鎖按鈕。關閉後會隱藏橫幅，仍可連按 5 次 Esc 解鎖。",
         cleaningStartNow: "立即鎖定鍵盤",
         cleaningNeedsAxTitle: "需要輔助使用",
         cleaningNeedsAxBody: "為安全鎖定鍵盤，Vorssaint 需要輔助使用權限。請在「系統設定」中允許後重試。",

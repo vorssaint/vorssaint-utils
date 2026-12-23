@@ -926,6 +926,8 @@ extension Strings {
         cleaningOverlayMouseHint: "Mouse e trackpad continuano a funzionare",
         cleaningKeepScreenVisibleToggle: "Mantieni lo schermo visibile",
         cleaningKeepScreenVisibleCaption: "Mostra un indicatore discreto nell’angolo dello schermo anziché oscurare i contenuti.",
+        cleaningShowUnlockBannerToggle: "Mostra banner di sblocco",
+        cleaningShowUnlockBannerCaption: "Mostra l’avviso sullo schermo e il pulsante Sblocca mentre la tastiera è bloccata. Disattiva l’opzione per nascondere il banner e sbloccare premendo Esc 5 volte.",
         cleaningStartNow: "Blocca la tastiera ora",
         cleaningNeedsAxTitle: "Serve l’Accessibilità",
         cleaningNeedsAxBody: "Per bloccare la tastiera in sicurezza, Vorssaint ha bisogno dell’autorizzazione di Accessibilità. Concedila in Impostazioni di Sistema e riprova.",

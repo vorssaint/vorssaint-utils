@@ -2005,6 +2005,9 @@ enum FeatureCatalogTests {
                "cleaning mode shortcut activates only when opted in and the feature is available")
         suite.expect(GlobalShortcutRole.featuresToSilenceWhileRecording.contains(.cleaningMode),
                "recording a shortcut silences cleaning mode hotkey until recording ends")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.cleaningModeShowUnlockBanner] as? Bool == true
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.cleaningModeShowUnlockBanner),
+               "cleaning mode unlock banner defaults to visible and participates in settings backup")
 
         let superSpace = GlobalShortcut(keyCode: Int64(kVK_Space), modifiers: .validMask)
         let customSuperSpace = GlobalShortcut(keyCode: Int64(kVK_Space),

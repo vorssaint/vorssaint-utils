@@ -28,6 +28,7 @@ struct QuickToolsSettings: View {
     @AppStorage(DefaultsKey.scratchpadTextSize) private var scratchpadTextSize = ScratchpadSupport.defaultTextSize
     @AppStorage(DefaultsKey.micMuteMenuBarIndicator) private var micMenuBarIndicator = false
     @AppStorage(DefaultsKey.cleaningModeKeepScreenVisible) private var cleaningModeKeepScreenVisible = false
+    @AppStorage(DefaultsKey.cleaningModeShowUnlockBanner) private var cleaningModeShowUnlockBanner = true
     @AppStorage(DefaultsKey.cleaningModeShortcutEnabled) private var cleaningModeShortcutEnabled = false
 
     var body: some View {
@@ -334,7 +335,17 @@ struct QuickToolsSettings: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Toggle(l10n.s.cleaningKeepScreenVisibleToggle, isOn: $cleaningModeKeepScreenVisible)
+                        .onChange(of: cleaningModeKeepScreenVisible) { _, _ in
+                            CleaningModeManager.shared.syncWithPreferences()
+                        }
                     Text(l10n.s.cleaningKeepScreenVisibleCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Toggle(l10n.s.cleaningShowUnlockBannerToggle, isOn: $cleaningModeShowUnlockBanner)
+                        .onChange(of: cleaningModeShowUnlockBanner) { _, _ in
+                            CleaningModeManager.shared.syncWithPreferences()
+                        }
+                    Text(l10n.s.cleaningShowUnlockBannerCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Toggle(l10n.s.quickToolShortcutToggle, isOn: $cleaningModeShortcutEnabled)

@@ -926,6 +926,8 @@ extension Strings {
         cleaningOverlayMouseHint: "マウスとトラックパッドはそのまま使えます",
         cleaningKeepScreenVisibleToggle: "画面を表示したままにする",
         cleaningKeepScreenVisibleCaption: "画面を暗くせず、画面の隅に控えめなインジケータを表示します。",
+        cleaningShowUnlockBannerToggle: "ロック解除バナーを表示",
+        cleaningShowUnlockBannerCaption: "キーボードがロックされている間、画面上に案内とロック解除ボタンを表示します。オフにするとバナーを非表示にし、Escキーを5回押して解除できます。",
         cleaningStartNow: "今すぐキーボードをロック",
         cleaningNeedsAxTitle: "アクセシビリティが必要です",
         cleaningNeedsAxBody: "キーボードを安全にロックするには、Vorssaint にアクセシビリティのアクセス権が必要です。システム設定で許可して、もう一度お試しください。",

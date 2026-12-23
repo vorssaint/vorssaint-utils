@@ -11,15 +11,20 @@ struct CleaningOverlayView: View {
     @ObservedObject private var manager = CleaningModeManager.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.cleaningModeKeepScreenVisible) private var keepScreenVisible = false
+    @AppStorage(DefaultsKey.cleaningModeShowUnlockBanner) private var showUnlockBanner = true
 
     var body: some View {
         ZStack {
             if keepScreenVisible {
                 Color.clear.ignoresSafeArea()
-                compactCornerHUD
+                if showUnlockBanner {
+                    compactCornerHUD
+                }
             } else {
                 Color.black.ignoresSafeArea()
-                fullBlackoutContent
+                if showUnlockBanner {
+                    fullBlackoutContent
+                }
             }
         }
     }
