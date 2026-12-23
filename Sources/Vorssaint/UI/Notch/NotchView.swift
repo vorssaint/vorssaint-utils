@@ -149,6 +149,7 @@ struct NotchView: View {
                             NotchNoticeView(notice: notice, geometry: service.geometry, hidesMascot: service.mascotBridging)
                         }
                     }
+                    .modifier(NotchMusicSwipeFeedback(enabled: notice.event == .track))
                     // Beside a camera the notice reaches further toward its
                     // wider side, and takes clicks all the way to its end.
                     .contentShape(Rectangle().offset(x: floats ? 0
