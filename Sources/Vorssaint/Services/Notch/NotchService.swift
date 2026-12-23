@@ -4282,9 +4282,12 @@ final class NotchService: ObservableObject {
             readMenuSpace()
         }
         if windowHost == nil {
-            windowHost = NotchWindowHost(content: AnyView(NotchView(service: self)), geometry: geometry, size: surfaceSize,
-                                        background: { AnyView(NotchWindowBackground(presentation: $0)) },
-                                        quickAccess: { AnyView(NotchQuickAccessView(service: self, motion: $0, backdrop: $1)) })
+            let dismissPresentation = NotchContentDismissPresentation()
+            windowHost = NotchWindowHost(content: AnyView(NotchView(service: self, dismissPresentation: dismissPresentation)),
+                                         geometry: geometry, size: surfaceSize,
+                                         background: { AnyView(NotchWindowBackground(presentation: $0)) },
+                                         quickAccess: { AnyView(NotchQuickAccessView(service: self, motion: $0, backdrop: $1)) },
+                                         dismissPresentation: dismissPresentation)
             windowHost?.missionControlDidRestore = { [weak self] in self?.missionControlDidRestore() }
             windowHost?.setHoverHandler { [weak self] in self?.hover($0) }
             panel?.title = FeatureStrings.notch(L10n.shared.language).title

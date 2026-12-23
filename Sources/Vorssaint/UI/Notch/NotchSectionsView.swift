@@ -119,7 +119,7 @@ struct NotchSectionsView: View {
                     .frame(height: 27)
                 Text("⌥⌘" + module.shortcutKey.uppercased())
                     .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.primary.opacity(0.6))
             }
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
@@ -132,7 +132,7 @@ struct NotchSectionsView: View {
                 if current {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.primary.opacity(0.7))
                         .padding(7)
                 }
             }

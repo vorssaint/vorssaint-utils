@@ -17,22 +17,24 @@ struct NotchButtonStyle: ButtonStyle {
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     func makeBody(configuration: Configuration) -> some View {
         let active = enabled && hovered
+        let wash = colorScheme == .light ? Color.black.opacity(0.08) : Color.white.opacity(0.12)
         let highlighted = configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(.white.opacity(active && highlights ? 0.09 : 0))
+                    .fill(active && highlights ? wash : .clear)
                     .allowsHitTesting(false)
             }
         hitArea(highlighted)
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(reduceMotion || !lifts ? 1
-                         : configuration.isPressed ? 0.965 : (active ? 1.022 : 1))
-            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.7),
+                         : configuration.isPressed ? 0.93 : (active ? 1.04 : 1))
+            .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.32),
                        value: configuration.isPressed)
-            .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.75), value: hovered)
+            .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.24), value: hovered)
             .onHover { hovered = $0 }
     }
 
@@ -71,13 +73,13 @@ struct NotchLiveEqualizerBars: View {
 struct NotchMeter: View {
     let value: Double
     var height: CGFloat = 5
-    var tint: Color = .white
+    var tint: Color = .primary
 
     var body: some View {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule(style: .continuous).fill(.white.opacity(0.14))
+                Capsule(style: .continuous).fill(.primary.opacity(0.14))
                 Capsule(style: .continuous)
                     .fill(tint.opacity(0.9))
                     .frame(width: max(fraction > 0 ? height : 0, proxy.size.width * fraction))
@@ -164,11 +166,11 @@ struct NotchIconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(selected ? .white : .white.opacity(0.55))
+                .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.primary.opacity(0.55)))
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: symbol)
                 .frame(width: 28, height: 28)
-                .background(.white.opacity(selected ? 0.12 : 0),
+                .background(.primary.opacity(selected ? 0.12 : 0),
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
@@ -260,9 +262,9 @@ struct NotchEmptyView<Actions: View>: View {
     private var glyph: some View {
         Image(systemName: symbol)
             .font(.system(size: 26, weight: .light))
-            .foregroundStyle(.white.opacity(0.65))
+            .foregroundStyle(.primary.opacity(0.65))
             .frame(width: 56, height: 56)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -291,11 +293,11 @@ struct NotchPillButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(.white.opacity(prominent ? 1 : 0.7))
+                .foregroundStyle(.primary.opacity(prominent ? 1 : 0.7))
                 .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(height: 28)
-                .background(.white.opacity(prominent ? 0.14 : 0), in: Capsule())
+                .background(.primary.opacity(prominent ? 0.14 : 0), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14))
@@ -421,10 +423,37 @@ private struct NotchGlassSurfaceKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct NotchLightBackgroundKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct NotchUpperLightOverrideKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
+private struct NotchLowerLightOverrideKey: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
 extension EnvironmentValues {
     var notchGlassSurface: Bool {
         get { self[NotchGlassSurfaceKey.self] }
         set { self[NotchGlassSurfaceKey.self] = newValue }
+    }
+
+    var notchLightBackground: Bool {
+        get { self[NotchLightBackgroundKey.self] }
+        set { self[NotchLightBackgroundKey.self] = newValue }
+    }
+
+    var notchUpperLightOverride: Bool? {
+        get { self[NotchUpperLightOverrideKey.self] }
+        set { self[NotchUpperLightOverrideKey.self] = newValue }
+    }
+
+    var notchLowerLightOverride: Bool? {
+        get { self[NotchLowerLightOverrideKey.self] }
+        set { self[NotchLowerLightOverrideKey.self] = newValue }
     }
 
     /// A page drawn in Settings to preview the island. It shows what the
@@ -536,7 +565,11 @@ struct NotchBandRow<Leading: View, Trailing: View>: View {
 /// this in canvas coordinates avoids scaling the glass's corners independently.
 final class NotchBackdropPresentation: ObservableObject {
     @Published var contour = Path()
+    var quickViewContour = Path()
     @Published var usesGlass = false
+    /// When true, `NotchQuickAccessView` hosts the unified `GlassEffectContainer`
+    /// so the island and emerging quick-access buttons share one glass surface.
+    var usesUnifiedGlass = false
     /// The pointer is on the island, which darkens resting glass.
     @Published var pointerOver = false
     /// Resting glass is drawn now; the Command Bar keeps the island black.
@@ -548,6 +581,9 @@ final class NotchBackdropPresentation: ObservableObject {
     /// The menu bar a floating capsule leaves below itself, part of the
     /// surface height a fade is planned in.
     var floatingGap: CGFloat = 0
+    private var visualStartHeight: CGFloat = 0
+    private var visualEndHeight: CGFloat = 0
+    private var visualEndsInGlass = true
 
     /// Measured from the top edge, as the fade is planned: a floating
     /// capsule's contour starts below it and ends above the surface's bottom.
@@ -559,13 +595,38 @@ final class NotchBackdropPresentation: ObservableObject {
     /// opening never settles over a black that then vanishes at once.
     var restingBlack: Double { 1 - openness }
 
+    var visualBlackVeil: Double {
+        guard usesGlass else { return 1 }
+        if fade == .open, restingBlack <= 0.001 { return 0 }
+        let baseHeight = max(stripHeight, 32)
+        let height = contourBottom + floatingGap
+        guard height > baseHeight + 1 else { return 1 }
+        if visualEndsInGlass {
+            let span = max(48, min(140, max(visualEndHeight - baseHeight, 120)))
+            let t = min(1, max(0, Double((height - baseHeight) / span)))
+            return pow(1 - t, 1.8)
+        } else {
+            let span = max(48, visualStartHeight - baseHeight)
+            let t = min(1, max(0, Double((height - baseHeight) / span)))
+            return pow(1 - t, 1.6)
+        }
+    }
+
     /// Plans a resize from `start` to `end` from what is on screen now.
     func planFade(from start: CGFloat, to end: CGFloat, endsInGlass: Bool) {
+        visualStartHeight = start
+        visualEndHeight = end
+        visualEndsInGlass = endsInGlass
         setFade(.plan(from: start, to: end, endsInGlass: endsInGlass,
                       current: usesGlass ? fade.openness(atHeight: start) : 0))
     }
 
-    func openFully() { setFade(.open) }
+    func openFully() {
+        visualEndsInGlass = true
+        visualStartHeight = 0
+        visualEndHeight = 0
+        setFade(.open)
+    }
 
     /// The fade follows the moving contour frame by frame; SwiftUI must not
     /// add an animation of its own on top.
@@ -585,10 +646,17 @@ struct NotchBackdropShape: Shape {
 struct NotchWindowBackground: View {
     @ObservedObject var presentation: NotchBackdropPresentation
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.notchLiquidGlassStyle) private var glassStyleRaw = ""
     @AppStorage(DefaultsKey.notchTranslucentBackground) private var translucent = false
 
     var body: some View {
-        NotchSurfaceBackground(presentation: presentation, glass: glass, translucent: translucent)
+        let style = NotchLiquidGlassStyle.resolved(enabled: glass, stored: glassStyleRaw)
+        NotchSurfaceBackground(
+            presentation: presentation,
+            glass: style != .normal,
+            translucent: translucent,
+            glassStyle: style
+        )
     }
 }
 
@@ -597,13 +665,14 @@ struct NotchSurfaceBackground: View {
     @ObservedObject var presentation: NotchBackdropPresentation
     let glass: Bool
     var translucent = false
+    var glassStyle: NotchLiquidGlassStyle = .full
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var offersGlass: Bool {
 #if compiler(>=6.2)
-        if #available(macOS 26, *) { return glass && !reduceTransparency }
+        if #available(macOS 26.0, *) { return glass && !reduceTransparency }
 #endif
         return false
     }
@@ -625,7 +694,7 @@ struct NotchSurfaceBackground: View {
             // the glass has opened, and the glass exists only while that
             // black lets it show, so the window's resizes at either end of a
             // transition happen in plain black.
-            restingSurface.opacity(showsGlass || showsTranslucent ? presentation.restingBlack : 1)
+            restingSurface.opacity(showsGlass || showsTranslucent ? presentation.visualBlackVeil : 1)
             // Without either, an opening island covers resting glass with
             // the black an open panel stands on, rising as it opens.
             let openBlack = NotchRestingGlass.openBlack(restingGlass: drawsRestingGlass,
@@ -638,28 +707,104 @@ struct NotchSurfaceBackground: View {
                     .mask(NotchBackdropShape(contour: presentation.contour))
             }
 #if compiler(>=6.2)
-            if #available(macOS 26, *), showsGlass, presentation.restingBlack < 1 {
-                let shape = NotchBackdropShape(contour: presentation.contour)
-                Color.clear
-                    .glassEffect(.clear, in: shape)
-                    .environment(\.appearsActive, true)
-                    .materialActiveAppearance(.active)
-                    .overlay {
-                        LinearGradient(stops: Self.shade(openness: presentation.openness, contrast: contrast),
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: presentation.contourBottom)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .mask(shape)
-                    }
+            if #available(macOS 26.0, *) {
+                if showsGlass, presentation.visualBlackVeil < 0.999 {
+                    liquidGlassSurface
+                } else if showsTranslucent, presentation.restingBlack < 1 {
+                    translucentOrBlack
+                }
+            } else if showsTranslucent, presentation.restingBlack < 1 {
+                translucentOrBlack
             }
-#endif
+#else
             if showsTranslucent, presentation.restingBlack < 1 {
                 translucentOrBlack
             }
+#endif
         }
         .environment(\.colorScheme, .dark)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+#if compiler(>=6.2)
+    @available(macOS 26.0, *)
+    private var liquidGlassSurface: some View {
+        let shape = NotchBackdropShape(contour: presentation.contour)
+        let topStrip = presentation.floatingGap == 0 ? presentation.stripHeight : 0
+        return ZStack(alignment: .top) {
+            if !presentation.usesUnifiedGlass || contrast == .increased {
+                GlassEffectContainer {
+                    Color.clear
+                        .glassEffect(.clear.tint(.black.opacity(contrast == .increased ? 0.42 : 0.10)), in: shape)
+                        .environment(\.appearsActive, true)
+                        .materialActiveAppearance(.active)
+                }
+            }
+            if (topStrip > 0 || glassStyle == .semi), presentation.contourBottom > 0 {
+                let stops = glassStyle == .semi
+                    ? Self.semiLiquidGlassFeather(height: presentation.contourBottom, stripHeight: topStrip)
+                    : Self.cameraHousingFeather(height: presentation.contourBottom, stripHeight: topStrip)
+                LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+                    .frame(height: presentation.contourBottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .mask(shape)
+            }
+        }
+    }
+#endif
+
+    /// Solid black across the camera housing and upper half (~44% height),
+    /// smoothly dissolving into a smoked clear refractive Liquid Glass lower lip.
+    static func semiLiquidGlassFeather(height: CGFloat, stripHeight: CGFloat) -> [Gradient.Stop] {
+        guard height > 0 else {
+            return [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .clear, location: 1)]
+        }
+        let topSolid = max(min(1, Double(max(0, stripHeight) / height)), 0.44)
+        guard topSolid < 0.92 else {
+            return [Gradient.Stop(color: .black, location: 0), Gradient.Stop(color: .black, location: 1)]
+        }
+        var stops = [
+            Gradient.Stop(color: .black, location: 0),
+            Gradient.Stop(color: .black, location: topSolid)
+        ]
+        let featherEnd = 0.92
+        stops.append(contentsOf: (1...16).map { index in
+            let t = Double(index) / 16
+            let location = topSolid + (featherEnd - topSolid) * t
+            let opacity = 0.08 + 0.92 * pow(1 - t, 2.2)
+            return Gradient.Stop(color: .black.opacity(opacity), location: location)
+        })
+        stops.append(Gradient.Stop(color: .black.opacity(0.08), location: 1))
+        return stops
+    }
+
+    /// Solid black over the physical camera housing (`stripHeight`) followed by
+    /// an 18 pt ease-out feather into the unobstructed clear Liquid Glass body below.
+    static func cameraHousingFeather(height: CGFloat, stripHeight: CGFloat) -> [Gradient.Stop] {
+        guard height > 0, stripHeight > 0 else {
+            return [Gradient.Stop(color: .clear, location: 0), Gradient.Stop(color: .clear, location: 1)]
+        }
+        let topFraction = min(1, max(0, Double(stripHeight / height)))
+        guard topFraction < 1 else {
+            return [Gradient.Stop(color: .black, location: 0), Gradient.Stop(color: .black, location: 1)]
+        }
+        let featherEnd = min(1, topFraction + Double(18 / height))
+        var stops = [
+            Gradient.Stop(color: .black, location: 0),
+            Gradient.Stop(color: .black, location: topFraction)
+        ]
+        if featherEnd > topFraction {
+            stops.append(contentsOf: (1...16).map { index in
+                let t = Double(index) / 16
+                let location = topFraction + (featherEnd - topFraction) * t
+                return Gradient.Stop(color: .black.opacity(pow(1 - t, 2.2)), location: location)
+            })
+        }
+        if featherEnd < 1 {
+            stops.append(Gradient.Stop(color: .clear, location: 1))
+        }
+        return stops
     }
 
     /// The dimming over the glass, from the top of the island to its lip. Near
@@ -694,7 +839,7 @@ extension NotchSurfaceBackground {
                     .mask(NotchBackdropShape(contour: presentation.contour))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: presentation.pointerOver)
+            .animation(NotchMotionTokens.restingHover(reduceMotion: reduceMotion), value: presentation.pointerOver)
         } else {
             Color.black
         }
@@ -791,20 +936,35 @@ struct NotchControlSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.notchGlassSurface) private var glassSurface
+    @Environment(\.notchLightBackground) private var lightBackground
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Group {
             if glassSurface {
+                let fill = lightBackground
+                    ? Color.white.opacity(selected ? 0.52 : 0.36)
+                    : Color.black.opacity(selected ? 0.22 : 0.14)
+                let borderColors: [Color] = lightBackground
+                    ? [.black.opacity(selected ? 0.16 : 0.12), .black.opacity(0.05)]
+                    : [.white.opacity(selected ? 0.28 : 0.24), .white.opacity(selected ? 0.12 : 0.08)]
                 content
-                    .background(.white.opacity(selected ? 0.11 : 0.045), in: shape)
+                    .background(fill, in: shape)
                     .overlay {
-                        shape.strokeBorder(.white.opacity(selected ? 0.16 : 0.065), lineWidth: 0.5)
-                            .allowsHitTesting(false)
+                        shape.strokeBorder(
+                            LinearGradient(colors: borderColors, startPoint: .top, endPoint: .bottom),
+                            lineWidth: 0.5
+                        )
+                        .allowsHitTesting(false)
                     }
+                    .shadow(
+                        color: Color.black.opacity(lightBackground ? (selected ? 0.08 : 0.05) : (selected ? 0.22 : 0.14)),
+                        radius: selected ? 8 : 5,
+                        y: selected ? 3 : 2
+                    )
             } else {
 #if compiler(>=6.2)
-                if #available(macOS 26, *), glass, !reduceTransparency {
+                if #available(macOS 26.0, *), glass, !reduceTransparency {
                     content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
                         .glassEffect(.regular.interactive(interactive), in: shape)
                 } else {
@@ -819,6 +979,88 @@ struct NotchControlSurface: ViewModifier {
             shape.strokeBorder(.white.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+extension NotchMotionTokens {
+    static func adaptiveInk(reduceMotion: Bool) -> Animation {
+        .easeInOut(duration: reduceMotion ? reduceMotionInkDuration : adaptiveInkDuration)
+    }
+
+    static func bubbleEmerge(reduceMotion: Bool) -> Animation {
+        reduceMotion
+            ? .easeOut(duration: scaled(reduceMotionCrossfadeDuration))
+            : .spring(duration: scaled(bubbleEmergeDuration), bounce: bubbleEmergeBounce)
+    }
+
+    static func bubbleWithdraw(reduceMotion: Bool) -> Animation {
+        if reduceMotion {
+            return .easeOut(duration: scaled(reduceMotionCrossfadeDuration * 0.6))
+        }
+        return .timingCurve(0.42, 0, 1, 1, duration: scaled(bubbleWithdrawDuration))
+    }
+
+    static func contentStaggerReveal(reduceMotion: Bool, index: Int) -> Animation {
+        reduceMotion
+            ? .easeOut(duration: scaled(reduceMotionCrossfadeDuration))
+            : .spring(duration: scaled(contentArrivalSpringDuration), bounce: contentArrivalSpringBounce)
+                .delay(scaled(Double(index) * contentStagger))
+    }
+
+    static func controlSpring(reduceMotion: Bool, bounce: Double = controlSpringBounce) -> Animation? {
+        reduceMotion ? nil : .spring(duration: scaled(controlSpringDuration), bounce: bounce)
+    }
+
+    static func wingSpring(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(duration: scaled(wingSpringDuration), bounce: wingSpringBounce)
+    }
+
+    static func restingHover(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .spring(duration: scaled(restingHoverDuration), bounce: restingHoverBounce)
+    }
+}
+
+/// Staggers inner notch sections with a subtle blur + scale + opacity entrance.
+struct NotchStaggeredReveal: ViewModifier {
+    let index: Int
+    @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchSettingsPreview) private var preview
+
+    func body(content: Content) -> some View {
+        if preview {
+            content
+        } else {
+            content
+                .opacity(revealed ? 1 : 0)
+                .scaleEffect((reduceMotion || revealed) ? 1 : NotchMotionTokens.contentStaggerScale)
+                .blur(radius: (reduceMotion || revealed) ? 0 : NotchMotionTokens.contentStaggerBlur)
+                .onAppear {
+                    guard !revealed else { return }
+                    withAnimation(NotchMotionTokens.contentStaggerReveal(reduceMotion: reduceMotion, index: index)) {
+                        revealed = true
+                    }
+                }
+        }
+    }
+}
+
+/// Hosts Liquid Glass children inside a shared `GlassEffectContainer` on macOS 26.0+.
+struct NotchGlassContainer: ViewModifier {
+    var spacing: CGFloat = 12
+
+    func body(content: Content) -> some View {
+#if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content
+            }
+        } else {
+            content
+        }
+#else
+        content
+#endif
     }
 }
 
@@ -866,7 +1108,7 @@ struct NotchBandBackButton: View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.primary.opacity(0.55))
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
@@ -892,13 +1134,13 @@ struct NotchBandMenuLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             if let symbol {
-                Image(systemName: symbol).foregroundStyle(.white.opacity(0.55))
+                Image(systemName: symbol).foregroundStyle(.primary.opacity(0.55))
             }
             Text(title).lineLimit(1).truncationMode(truncation)
             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
         }
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(.primary.opacity(0.85))
         .padding(.horizontal, 7)
         .frame(height: 28)
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))

@@ -11,18 +11,29 @@ struct NotchMusicView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var shuffle = NotchShuffleService.shared
+    @ObservedObject private var adaptiveContrast = NotchAdaptiveContrast.shared
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
+    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glassEnabled = false
+    @AppStorage(DefaultsKey.notchLiquidGlassStyle) private var glassStyleRaw = ""
     @State private var extra: MusicExtra?
     private enum MusicExtra { case lyrics, queue }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchSettingsPreview) private var preview
     @Environment(\.notchBand) private var band
+    @Environment(\.notchGlassSurface) private var glassSurface
+    @Environment(\.notchLowerLightOverride) private var lowerLightOverride
     private var text: RadialMenuFeatureStrings { FeatureStrings.radialMenu(l10n.language) }
     /// The cover's own colour, used for the moving parts that belong to this
     /// track. Neutral covers keep them white.
-    private var accent: Color { service.artworkTint?.color ?? .white }
+    private var accent: Color { service.artworkTint?.color ?? .primary }
+    private var glassStyle: NotchLiquidGlassStyle {
+        glassSurface ? NotchLiquidGlassStyle.resolved(enabled: glassEnabled, stored: glassStyleRaw) : .normal
+    }
+    private var lowerLight: Bool {
+        lowerLightOverride ?? (!preview && (glassStyle == .full || glassStyle == .semi) && adaptiveContrast.lowerBodyIsLight)
+    }
     private var showsLyrics: Bool { lyricsEnabled && AppFeature.notchLyrics.isAvailable }
     private var showsQueue: Bool { queueEnabled && AppFeature.notchQueue.isAvailable }
     private var showsVolume: Bool { showVolume && AppFeature.mixer.isAvailable }
@@ -185,22 +196,29 @@ struct NotchMusicView: View {
             } corner: {
                 sectionsButton
             }
-            Group {
-                if opens {
-                    transportRow(leading: { EmptyView() }) { slot in
-                        NotchMusicIdleTransport(openTitle: openTitle, slot: slot)
+            VStack(spacing: 0) {
+                Group {
+                    if opens {
+                        transportRow(leading: { EmptyView() }) { slot in
+                            NotchMusicIdleTransport(openTitle: openTitle, slot: slot)
+                        }
+                    } else {
+                        Text(FeatureStrings.notch(l10n.language).musicHint)
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity)
                     }
-                } else {
-                    Text(FeatureStrings.notch(l10n.language).musicHint)
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity)
                 }
+                .frame(height: NotchLayout.musicTransportHeight)
+                .padding(.top, NotchLayout.musicHeadSpacing)
+                volumeRow
             }
-            .frame(height: NotchLayout.musicTransportHeight)
-            .padding(.top, NotchLayout.musicHeadSpacing)
-            volumeRow
+            .environment(\.colorScheme, lowerLight ? .light : .dark)
+            .environment(\.notchLightBackground, lowerLight)
+            .foregroundStyle(lowerLight ? Color.black.opacity(0.88) : .white)
+            .tint(lowerLight ? Color.black.opacity(0.88) : .white)
+            .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: lowerLight)
             Color.clear.frame(height: NotchLayout.musicBottomRoom)
         }
         .accessibilityElement(children: .contain)
@@ -295,21 +313,31 @@ struct NotchMusicView: View {
                 // Quiet beside the song, as the timeline's times are. The
                 // bars rest flat while paused, so the title keeps its width.
                 NotchLiveEqualizerBars(isPlaying: playback.isPlaying, bars: 4, barWidth: 2.5, height: 15,
-                                       tint: .white.opacity(0.5))
+                                       tint: .primary.opacity(0.5))
                 if band.besideCamera { sectionsButton }
             } corner: {
                 extraButtons
                 sectionsButton
             }
+            .modifier(NotchStaggeredReveal(index: 0))
             NotchMusicTimeline(playback: playback, service: service, tint: accent, timesBeside: true)
                 .padding(.top, NotchLayout.musicHeadSpacing)
-            transportRow {
-                if !preview && shuffle.isOffered { shuffleButton }
-            } middle: { slot in
-                NotchMusicTransport(playback: playback, slot: slot)
+                .modifier(NotchStaggeredReveal(index: 1))
+            VStack(spacing: 0) {
+                transportRow {
+                    if !preview && shuffle.isOffered { shuffleButton }
+                } middle: { slot in
+                    NotchMusicTransport(playback: playback, slot: slot)
+                }
+                .padding(.top, NotchLayout.rowSpacing)
+                volumeRow
             }
-            .padding(.top, NotchLayout.rowSpacing)
-            volumeRow
+            .environment(\.colorScheme, lowerLight ? .light : .dark)
+            .environment(\.notchLightBackground, lowerLight)
+            .foregroundStyle(lowerLight ? Color.black.opacity(0.88) : .white)
+            .tint(lowerLight ? Color.black.opacity(0.88) : .white)
+            .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: lowerLight)
+            .modifier(NotchStaggeredReveal(index: 2))
             Color.clear.frame(height: NotchLayout.musicBottomRoom)
         }
         .modifier(NotchMusicSwipeFeedback())
@@ -403,10 +431,10 @@ private struct NotchMusicSideButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(active ? tint : .white.opacity(isEnabled ? 0.55 : 0.3))
+                .foregroundStyle(active ? tint : .primary.opacity(isEnabled ? 0.55 : 0.3))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: plate, height: plate)
-                .background(.white.opacity(active ? 0.12 : 0), in: Circle())
+                .background(.primary.opacity(active ? 0.12 : 0), in: Circle())
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
                 .frame(width: height, height: height)
                 .contentShape(Circle())
@@ -462,7 +490,7 @@ private struct NotchMusicOutputButton: View {
         NotchMenuButton(title: l10n.s.mixerSystemOutputTitle, items: items, cornerRadius: 22) {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.primary.opacity(0.55))
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
@@ -497,7 +525,7 @@ struct NotchMusicIdleTransport: View {
         Button { NotchPreferredPlayer.open() } label: {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(width: height, height: height)
                 .contentShape(Circle())
         }
@@ -581,7 +609,7 @@ private struct NotchMusicTransport: View {
         } label: {
             Image(systemName: showsPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: compact ? 22 : slot == nil ? 26 : 28, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: showsPlaying)
                 .frame(width: height, height: height)
@@ -611,7 +639,7 @@ private struct NotchMusicTransport: View {
         Button { service.send(command, context: playback.commandContext) } label: {
             Image(systemName: symbol)
                 .font(.system(size: compact ? 16 : 19, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(width: height, height: height)
                 .contentShape(Circle())
         }
@@ -781,7 +809,7 @@ struct NotchMusicControlsView: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity)
         .frame(height: height)
-        .modifier(NotchControlSurface(cornerRadius: 18))
+        .modifier(NotchControlSurface(cornerRadius: NotchLayout.concentricRadius(outer: 28, inset: 10)))
         .onAppear { if !preview { music.refreshAutomation() } }
     }
 

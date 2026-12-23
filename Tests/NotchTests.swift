@@ -2152,6 +2152,8 @@ enum NotchTests {
         suite.expect(stripIsBlack(islandHeight: previewStrip + 62) && stripIsBlack(islandHeight: 400),
                "the strip stays black at every island height, tall or at the preview's")
         restingGlassContracts(suite)
+        adaptiveContrastContracts(suite)
+        motionPolishContracts(suite)
 
         NotchMissionControlPollingTests.run(suite)
         activitySelectionContracts(suite)
@@ -2496,6 +2498,27 @@ enum NotchTests {
         defaults.removeObject(forKey: DefaultsKey.notchCloseDelay)
         suite.expect(NotchSupport.closeDelay(in: defaults) == 0.18,
                      "removing the closing preference restores the original delay")
+        suite.expect(defaults.double(forKey: DefaultsKey.notchAnimationSpeed) == 1.0
+               && NotchSupport.sanitizedAnimationSpeed(0.1) == 0.25
+               && NotchSupport.sanitizedAnimationSpeed(5.0) == 2.0
+               && NotchSupport.sanitizedAnimationSpeed(0.52) == 0.5
+               && NotchSupport.sanitizedAnimationSpeed(.nan) == 1.0
+               && NotchSupport.sanitizedAnimationSpeed(.infinity) == 1.0
+               && NotchSupport.sanitizedAnimationSpeed(-.infinity) == 1.0,
+               "animation speed defaults to 1.0 and clamps/snaps cleanly")
+        defaults.set(0.5, forKey: DefaultsKey.notchAnimationSpeed)
+        suite.expect(NotchSupport.animationSpeed(in: defaults) == 0.5,
+                     "animation speed reads the saved preference")
+        defaults.set("invalid", forKey: DefaultsKey.notchAnimationSpeed)
+        suite.expect(NotchSupport.animationSpeed(in: defaults) == 1.0,
+                     "an animation speed stored with the wrong type uses the default")
+        defaults.removeObject(forKey: DefaultsKey.notchAnimationSpeed)
+        suite.expect(NotchSupport.animationSpeed(in: defaults) == 1.0,
+                     "removing the animation speed preference restores 1.0")
+        suite.expect(NotchMotionTokens.durationMultiplier(forSpeed: 1.0) == 1.0
+               && NotchMotionTokens.durationMultiplier(forSpeed: 0.5) == 2.0
+               && NotchMotionTokens.durationMultiplier(forSpeed: 2.0) == 0.5,
+               "duration multiplier inverts sanitized animation speed")
         suite.expect(!NotchSupport.routesAppPanel(in: defaults) && NotchSupport.routesQuickPanel(in: defaults)
                && NotchSupport.routesClipboardWindow(in: defaults) && NotchSupport.routesShelf(in: defaults)
                && NotchSupport.routesCaptureControls(in: defaults),
@@ -2956,7 +2979,7 @@ enum NotchTests {
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
-                                DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
+                                DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchAnimationSpeed, DefaultsKey.notchLiquidGlassStyle, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
                                 DefaultsKey.notchMicrophone, DefaultsKey.notchBrightness, DefaultsKey.notchBattery,
                                 DefaultsKey.notchClipboard, DefaultsKey.notchClipboardWindow, DefaultsKey.notchCapture,
@@ -3532,7 +3555,7 @@ enum NotchTests {
             suite.expect(envelope.width <= max(from.width, to.width) + NotchMotion.overshootLimit
                    && envelope.height <= max(from.height, to.height) + NotchMotion.overshootLimit,
                    "a long travel swings no farther than the room kept around the island")
-            suite.expect(motion.duration > 0.1 && motion.duration < 0.6,
+            suite.expect(motion.duration > 0.1 && motion.duration < 1.2,
                    "the island settles within the time its surroundings wait for it: \(motion.duration)")
             suite.expect(motion.sizes.allSatisfy { $0.height >= 0 && $0.width >= 0 }, "no frame turns inside out")
             if to.width < from.width {
@@ -3617,7 +3640,7 @@ enum NotchTests {
                 suite.expect(frames.sizes.first == at && frames.sizes.last == rows && frames.keyTimes.first == 0
                              && frames.keyTimes.last == 1 && frames.keyTimes.count == frames.sizes.count,
                              "a carried motion starts on screen and ends exactly at its new target")
-                suite.expect(frames.duration > 0.1 && frames.duration < 1,
+                suite.expect(frames.duration > 0.1 && frames.duration < 1.4,
                              "a carried motion settles within the time its surroundings wait for it: \(frames.duration)")
                 let lowest = CGSize(width: at.width - 0.001, height: at.height - 0.001)
                 let farthest = CGSize(width: rows.width + NotchMotion.overshootLimit, height: rows.height + NotchMotion.overshootLimit)
@@ -4650,6 +4673,160 @@ enum NotchTests {
                "a repeating all-day occurrence keeps its local day")
         suite.expect(link(ended, identifier: "", recurring: false) == nil,
                "an appointment without an identifier falls back to opening Calendar itself")
+    }
+
+    private static func adaptiveContrastContracts(_ suite: TestSuite) {
+        func makeRGBA(width: Int, height: Int, fill: (Int, Int) -> (UInt8, UInt8, UInt8)) -> [UInt8] {
+            var buffer = [UInt8](repeating: 255, count: width * height * 4)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let (r, g, b) = fill(x, y)
+                    let idx = (y * width + x) * 4
+                    buffer[idx] = r
+                    buffer[idx + 1] = g
+                    buffer[idx + 2] = b
+                    buffer[idx + 3] = 255
+                }
+            }
+            return buffer
+        }
+
+        // 1. Pure black
+        let black = makeRGBA(width: 4, height: 4) { _, _ in (0, 0, 0) }
+        let blackL = NotchAdaptiveContrastEvaluator.regionPerceptualLightness(
+            rgba: black, width: 4, height: 4, bytesPerRow: 16, xRange: 0..<4, yRange: 0..<4)
+        suite.expect(blackL == 0 && !NotchAdaptiveContrastEvaluator.nextLightState(lightness: blackL ?? 1, wasLight: false),
+                     "pure black has zero lightness and stays dark")
+
+        // 2. Pure white
+        let white = makeRGBA(width: 4, height: 4) { _, _ in (255, 255, 255) }
+        let whiteL = NotchAdaptiveContrastEvaluator.regionPerceptualLightness(
+            rgba: white, width: 4, height: 4, bytesPerRow: 16, xRange: 0..<4, yRange: 0..<4)
+        suite.expect(abs((whiteL ?? 0) - 1.0) < 0.001
+                     && NotchAdaptiveContrastEvaluator.nextLightState(lightness: whiteL ?? 0, wasLight: false),
+                     "pure white has unit lightness and enters light state")
+
+        // 3. Mid-gray (sRGB 128 linearizes to Y ~= 0.2159, L*/100 ~= 0.5359 inside hysteresis band)
+        let midGrayY = NotchAdaptiveContrastEvaluator.relativeLuminance(r: 128, g: 128, b: 128)
+        let midGray = makeRGBA(width: 4, height: 4) { _, _ in (128, 128, 128) }
+        let midGrayL = NotchAdaptiveContrastEvaluator.regionPerceptualLightness(
+            rgba: midGray, width: 4, height: 4, bytesPerRow: 16, xRange: 0..<4, yRange: 0..<4) ?? 0
+        suite.expect(abs(midGrayY - 0.2159) < 0.005
+                     && midGrayL > NotchAdaptiveContrastEvaluator.exitLightThreshold
+                     && midGrayL < NotchAdaptiveContrastEvaluator.enterLightThreshold
+                     && !NotchAdaptiveContrastEvaluator.nextLightState(lightness: midGrayL, wasLight: false)
+                     && NotchAdaptiveContrastEvaluator.nextLightState(lightness: midGrayL, wasLight: true),
+                     "mid-gray linearizes properly and preserves hysteresis state")
+
+        // Saturated hues: pure blue stays dark while pure green is light
+        let blueL = NotchAdaptiveContrastEvaluator.perceptualLightness(
+            relativeLuminance: NotchAdaptiveContrastEvaluator.relativeLuminance(r: 0, g: 0, b: 255))
+        let greenL = NotchAdaptiveContrastEvaluator.perceptualLightness(
+            relativeLuminance: NotchAdaptiveContrastEvaluator.relativeLuminance(r: 0, g: 255, b: 0))
+        suite.expect(!NotchAdaptiveContrastEvaluator.nextLightState(lightness: blueL, wasLight: false)
+                     && NotchAdaptiveContrastEvaluator.nextLightState(lightness: greenL, wasLight: false),
+                     "linearized luminance treats pure blue as dark and pure green as light")
+
+        // 4. Vertical gradient (top dark, bottom light)
+        let gradient = makeRGBA(width: 4, height: 16) { _, y in
+            let v = UInt8((y * 255) / 15)
+            return (v, v, v)
+        }
+        let topL = NotchAdaptiveContrastEvaluator.regionPerceptualLightness(
+            rgba: gradient, width: 4, height: 16, bytesPerRow: 16, xRange: 0..<4, yRange: 0..<4) ?? 1
+        let bottomL = NotchAdaptiveContrastEvaluator.regionPerceptualLightness(
+            rgba: gradient, width: 4, height: 16, bytesPerRow: 16, xRange: 0..<4, yRange: 12..<16) ?? 0
+        suite.expect(topL < NotchAdaptiveContrastEvaluator.exitLightThreshold
+                     && bottomL > NotchAdaptiveContrastEvaluator.enterLightThreshold,
+                     "gradient top band evaluates dark while bottom band evaluates light")
+
+        // 5. Flicker debounce sequence
+        var debounce = NotchContrastDebounceState()
+        suite.expect(debounce.ingest(lightness: 0.9), "initial bright sample commits immediately")
+        for sample in [0.1, 0.9, 0.1, 0.9, 0.1] {
+            suite.expect(debounce.ingest(lightness: sample),
+                         "alternating single-frame flicker does not flip light state")
+        }
+        suite.expect(!debounce.ingest(lightness: 0.1),
+                     "second consecutive dark sample flips state to dark")
+        suite.expect(!debounce.ingest(lightness: 0.9),
+                     "single bright spike does not flip dark state")
+        suite.expect(!debounce.ingest(lightness: 0.1),
+                     "interrupted transition resets debounce counter")
+        suite.expect(!debounce.ingest(lightness: 0.9),
+                     "first bright sample after dark starts pending confirmation")
+        suite.expect(debounce.ingest(lightness: 0.9),
+                     "second consecutive bright sample flips state back to light")
+
+        // 6. Glass style migration checks
+        suite.expect(NotchLiquidGlassStyle.resolved(enabled: true, stored: "normal") == .normal
+                     && NotchLiquidGlassStyle.resolved(enabled: false, stored: "full") == .full
+                     && NotchLiquidGlassStyle.resolved(enabled: false, stored: "semi") == .semi
+                     && NotchLiquidGlassStyle.resolved(enabled: true, stored: nil) == .full
+                     && NotchLiquidGlassStyle.resolved(enabled: false, stored: nil) == .normal
+                     && NotchLiquidGlassStyle.resolved(enabled: true, stored: "") == .full
+                     && NotchLiquidGlassStyle.resolved(enabled: false, stored: "") == .normal
+                     && NotchLiquidGlassStyle.resolved(enabled: true, stored: "semi") == .semi
+                     && NotchLiquidGlassStyle.resolved(enabled: true, stored: "invalid") == .full
+                     && NotchLiquidGlassStyle.resolved(enabled: false, stored: "invalid") == .normal,
+                     "glass style resolves explicit stored values first and falls back cleanly")
+    }
+
+    private static func motionPolishContracts(_ suite: TestSuite) {
+        suite.expect(NotchMotionTokens.speedMultiplier == 1.0 && NotchMotionTokens.scaled(0.3) == 0.3,
+                     "debug slow-motion multiplier stays 1.0 under automated tests")
+        suite.expect(NotchMotionTokens.bubbleStagger >= 0.020 && NotchMotionTokens.bubbleStagger <= 0.040
+                     && NotchMotionTokens.contentStagger >= 0.020 && NotchMotionTokens.contentStagger <= 0.040,
+                     "bubble and content stagger constants stay within 20-40ms")
+        suite.expect(NotchMotionTokens.adaptiveInkDuration >= 0.25 && NotchMotionTokens.adaptiveInkDuration <= 0.30
+                     && NotchMotionTokens.reduceMotionInkDuration >= 0.25 && NotchMotionTokens.reduceMotionInkDuration <= 0.30,
+                     "adaptive ink transitions animate smoothly within 0.25-0.30s")
+        suite.expect(NotchMotionTokens.contentDismissExitDuration > 0
+                     && NotchMotionTokens.contentDismissExitDuration <= NotchMotionTokens.contentDismissDuration,
+                     "dismiss exit fade completes within the dismiss window")
+
+        let roomy = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 32, cameraWidth: 180)
+        let revealAt = NotchMotion.progressTime(
+            fraction: NotchMotionTokens.contentRevealThreshold,
+            from: roomy.collapsed,
+            to: roomy.expanded
+        )
+        let arrival = NotchMotion.arrivalTime(from: roomy.collapsed, to: roomy.expanded)
+        suite.expect(NotchMotionTokens.contentRevealThreshold == 0.55 && revealAt > 0 && revealAt < arrival,
+                     "content reveal threshold (~55%) lands before container arrival")
+
+        suite.expect(NotchLayout.concentricRadius(outer: 28, inset: 16) == 12
+                     && NotchLayout.concentricRadius(outer: 28, inset: 10) == 18
+                     && NotchLayout.concentricRadius(outer: 10, inset: 20, minimum: 6) == 6,
+                     "concentric inner corner radius subtracts padding and clamps to minimum")
+
+        let closedShadow = NotchMotionTokens.shadowMetrics(forHeight: 32, stripHeight: 32)
+        let midShadow = NotchMotionTokens.shadowMetrics(forHeight: 120, stripHeight: 32)
+        let openShadow = NotchMotionTokens.shadowMetrics(forHeight: 280, stripHeight: 32)
+        suite.expect(closedShadow.radius == 0 && closedShadow.opacity == 0
+                     && openShadow.radius > midShadow.radius
+                     && openShadow.yOffset > midShadow.yOffset
+                     && openShadow.opacity > midShadow.opacity,
+                     "island shadow radius, offset, and opacity scale smoothly with open height")
+
+        var shifted = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 800, height: 600), safeAreaTop: 32, cameraWidth: 180)
+        shifted.surfaceShift = 180
+        let oversized = CGSize(width: 900, height: 700)
+        let clamped = NotchMotion.clampedSize(oversized, offset: 40, in: shifted,
+                                              minimumWidth: shifted.cameraWidth,
+                                              minimumHeight: shifted.stripHeight)
+        let clampedFrame = CGRect(
+            x: shifted.screen.midX + shifted.surfaceShift + 40 - clamped.width / 2,
+            y: shifted.screen.maxY - shifted.floatingDrop - clamped.height,
+            width: clamped.width,
+            height: clamped.height
+        )
+        suite.expect(clampedFrame.minX >= shifted.screen.minX - 0.001
+                     && clampedFrame.maxX <= shifted.screen.maxX + 0.001
+                     && clampedFrame.minY >= shifted.screen.minY - 0.001
+                     && clamped.width >= shifted.cameraWidth
+                     && clamped.height >= shifted.stripHeight,
+                     "overshoot clamping never crosses screen edges or intrudes inside camera housing")
     }
 
 }
