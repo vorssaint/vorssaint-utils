@@ -92,6 +92,11 @@ enum SafariTabAudioSupport {
     /// A tab paused from here stays listed this long, so it can be resumed.
     static let pausedRetention: TimeInterval = 600
 
+    /// How long a tab stays listed after its speaker or playing page was last
+    /// seen: Safari hides the speaker briefly after a volume change or unmute,
+    /// and a tab paused in its page can still be resumed for a moment.
+    static let listedGrace: TimeInterval = 10
+
     // MARK: - Accessibility identifiers
 
     /// `TabBarTab?isPinned=false&isNarrow=false&isActive=true`. Nil unless
@@ -147,20 +152,35 @@ enum SafariTabAudioSupport {
 
     /// Nil stops scanning. Scans run while Safari makes sound, quickly while
     /// a view shows them; tabs kept listed while silent (muted or paused
-    /// from here) keep the slow scan so they leave when they close.
+    /// from here) keep the slow scan so they leave when they close. While
+    /// Safari makes sound and no tab is listed yet, the speaker icon may not
+    /// be drawn, so the scan stays quick even without a view.
     static func scanInterval(enabled: Bool, safariRunning: Bool, audioRunning: Bool,
                              retainsTabs: Bool, viewVisible: Bool) -> TimeInterval? {
         guard enabled, safariRunning else { return nil }
-        if audioRunning { return viewVisible ? visibleScanInterval : backgroundScanInterval }
+        if audioRunning { return viewVisible || !retainsTabs ? visibleScanInterval : backgroundScanInterval }
         return retainsTabs ? backgroundScanInterval : nil
+    }
+
+    /// Whether the speaker found for a tab proves that the tab makes sound.
+    /// A tab bar speaker is the tab's own. A window without a tab bar only has
+    /// the address field's indicator, which Safari shows while any tab plays,
+    /// so the page has to agree, or no other tab may account for the sound.
+    /// A nil `pagePlaying` means the page has no media element to ask.
+    static func hasOwnSpeaker(isSingle: Bool, hasIndicator: Bool, pagePlaying: Bool?,
+                              otherTabHasSpeaker: Bool) -> Bool {
+        guard hasIndicator else { return false }
+        guard isSingle else { return true }
+        return pagePlaying ?? !otherTabHasSpeaker
     }
 
     /// Whether a tab belongs in the list.
     static func isListed(hasSoundButton: Bool, audioRunning: Bool, mutedHere: Bool,
-                         pausedHereAt: Date?, now: Date) -> Bool {
+                         pausedHereAt: Date?, listedAt: Date? = nil, now: Date) -> Bool {
         if hasSoundButton && audioRunning { return true }
         if mutedHere { return true }
         if let pausedHereAt, now.timeIntervalSince(pausedHereAt) < pausedRetention { return true }
+        if let listedAt, now.timeIntervalSince(listedAt) < listedGrace { return true }
         return false
     }
 

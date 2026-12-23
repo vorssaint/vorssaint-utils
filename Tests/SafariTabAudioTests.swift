@@ -10,9 +10,29 @@ enum SafariTabAudioTests {
         identities(suite)
         merging(suite)
         scheduling(suite)
+        speakers(suite)
         scriptFailures(suite)
         pageScripts(suite)
         scriptReplies(suite)
+    }
+
+    private static func speakers(_ suite: TestSuite) {
+        func own(single: Bool, indicator: Bool = true, page: Bool? = nil, other: Bool = false) -> Bool {
+            SafariTabAudioSupport.hasOwnSpeaker(isSingle: single, hasIndicator: indicator, pagePlaying: page,
+                                                otherTabHasSpeaker: other)
+        }
+        suite.expect(own(single: false) && own(single: false, page: false, other: true),
+                     "a tab bar speaker is the tab's own, whatever the page or other tabs say")
+        suite.expect(!own(single: false, indicator: false, page: true),
+                     "a tab without a tab bar speaker has none")
+        suite.expect(own(single: true, page: true, other: true),
+                     "a window without a tab bar is heard when its page plays, others playing too")
+        suite.expect(!own(single: true, page: false) && !own(single: true, page: false, other: true),
+                     "a paused page is silent, whatever the address field shows")
+        suite.expect(own(single: true), "with a page that cannot tell and no other tab, the indicator is the tab's")
+        suite.expect(!own(single: true, other: true),
+                     "with a page that cannot tell, another tab's sound explains the indicator")
+        suite.expect(!own(single: true, indicator: false, page: true), "without the indicator there is no speaker")
     }
 
     private static func identifierParsing(_ suite: TestSuite) {
@@ -122,7 +142,8 @@ enum SafariTabAudioTests {
         suite.expect(interval(false, true, true, true, true) == nil, "nothing is scanned while the setting is off")
         suite.expect(interval(true, false, true, true, true) == nil, "nothing is scanned while Safari is closed")
         suite.expect(interval(true, true, true, false, true) == 1, "a visible list refreshes every second")
-        suite.expect(interval(true, true, true, false, false) == 5, "a hidden list refreshes every five seconds")
+        suite.expect(interval(true, true, true, true, false) == 5, "a hidden list refreshes every five seconds")
+        suite.expect(interval(true, true, true, false, false) == 1, "a hidden view with no tab listed yet still scans every second")
         suite.expect(interval(true, true, false, false, true) == nil, "a silent Safari is not scanned")
         suite.expect(interval(true, true, false, true, true) == 5, "muted tabs keep a slow scan while Safari is silent")
 
@@ -133,6 +154,12 @@ enum SafariTabAudioTests {
         suite.expect(!SafariTabAudioSupport.isListed(hasSoundButton: true, audioRunning: false, mutedHere: false,
                                                      pausedHereAt: nil, now: now),
                      "a speaker alone is not enough once Safari is silent")
+        suite.expect(SafariTabAudioSupport.isListed(hasSoundButton: false, audioRunning: false, mutedHere: false,
+                                                    pausedHereAt: nil, listedAt: now.addingTimeInterval(-9), now: now),
+                     "a tab whose speaker just disappeared stays listed for a moment")
+        suite.expect(!SafariTabAudioSupport.isListed(hasSoundButton: false, audioRunning: false, mutedHere: false,
+                                                     pausedHereAt: nil, listedAt: now.addingTimeInterval(-11), now: now),
+                     "a tab without a speaker leaves once the grace is over")
         suite.expect(SafariTabAudioSupport.isListed(hasSoundButton: false, audioRunning: false, mutedHere: true,
                                                     pausedHereAt: nil, now: now),
                      "a tab muted from here stays listed")

@@ -366,7 +366,7 @@ private final class SafariTabAudioWorker {
         let isSingle: Bool
         let isActive: Bool
         let webContentPID: Int32?
-        let soundButton: AXUIElement?
+        var soundButton: AXUIElement?
     }
 
     private static let axTimeout: Float = 0.5
@@ -383,6 +383,9 @@ private final class SafariTabAudioWorker {
     private var found: [String: FoundTab] = [:]
     private var mutedHere: [String: MuteRoute] = [:]
     private var pausedHere: [String: Date] = [:]
+    /// When a tab last showed a speaker or a playing page: Safari hides the
+    /// speaker for a moment after the volume or mute changes from here.
+    private var listedAt: [String: Date] = [:]
     private var trusted = true
     private var automation = Automation.unknown
     private var javaScriptWorks = false
@@ -401,6 +404,7 @@ private final class SafariTabAudioWorker {
         found = [:]
         mutedHere = [:]
         pausedHere = [:]
+        listedAt = [:]
         automation = .unknown
         javaScriptWorks = false
         javaScriptRefusedAt = nil
@@ -445,30 +449,50 @@ private final class SafariTabAudioWorker {
         pausedHere = pausedHere.filter {
             found[$0.key] != nil && now.timeIntervalSince($0.value) < SafariTabAudioSupport.pausedRetention
         }
+        listedAt = listedAt.filter { found[$0.key] != nil }
 
         let candidates = zip(ids, all).filter { id, tab in
             SafariTabAudioSupport.isListed(hasSoundButton: tab.soundButton != nil, audioRunning: audioRunning,
-                                           mutedHere: mutedHere[id] != nil, pausedHereAt: pausedHere[id], now: now)
+                                           mutedHere: mutedHere[id] != nil, pausedHereAt: pausedHere[id],
+                                           listedAt: listedAt[id], now: now)
         }
         if !candidates.isEmpty { automation = Self.automationStatus(pid: pid, prompt: false) }
 
+        // Every page is read before any is judged: a window without a tab bar
+        // depends on what the other tabs answered.
+        var states: [String: SafariTabPageState] = [:]
+        for (id, tab) in candidates {
+            guard scriptReady(now: now) else { break }
+            switch runScript(SafariTabAudioSupport.readStateScript, on: tab, pid: pid, now: now) {
+            case .ok(let json): states[id] = SafariTabAudioSupport.pageState(fromJSON: json)
+            case .mismatch, .failed: break
+            }
+        }
+        // A page that plays muted on its own makes no sound; one muted from here still counts.
+        func pagePlaying(_ id: String) -> Bool? {
+            states[id].flatMap { $0.mediaCount > 0 ? $0.playing && (!$0.muted || mutedHere[id] != nil) : nil }
+        }
+        let barSpeaker = all.contains { !$0.isSingle && $0.soundButton != nil }
+        let playingWindows = Set(candidates.filter { $0.1.isSingle && pagePlaying($0.0) == true }.map(\.0))
+
         var tabs: [SafariAudioTab] = []
         for (id, tab) in candidates {
-            var state: SafariTabPageState?
-            if scriptReady(now: now) {
-                switch runScript(SafariTabAudioSupport.readStateScript, on: tab, pid: pid, now: now) {
-                case .ok(let json): state = SafariTabAudioSupport.pageState(fromJSON: json)
-                case .mismatch, .failed: break
-                }
-            }
+            let state = states[id]
             if let state {
                 if state.playing || state.mediaCount == 0 { pausedHere[id] = nil }
                 if mutedHere[id] == .script && (!state.muted || state.mediaCount == 0) { mutedHere[id] = nil }
             }
+            let hasSpeaker = SafariTabAudioSupport.hasOwnSpeaker(
+                isSingle: tab.isSingle, hasIndicator: tab.soundButton != nil, pagePlaying: pagePlaying(id),
+                otherTabHasSpeaker: barSpeaker || !playingWindows.subtracting([id]).isEmpty)
+            // Another tab's indicator is never pressed, except to undo a mute made with it.
+            if !hasSpeaker && mutedHere[id] != .accessibility { found[id]?.soundButton = nil }
             let route = mutedHere[id]
             let isMuted = (state?.muted ?? false) || route == .accessibility || (route == .script && state == nil)
-            guard tab.soundButton != nil || route != nil || pausedHere[id] != nil else { continue }
-            let isAudible = tab.soundButton != nil && audioRunning && !isMuted && (state?.playing ?? true)
+            let withinGrace = listedAt[id].map { now.timeIntervalSince($0) < SafariTabAudioSupport.listedGrace } ?? false
+            guard hasSpeaker || route != nil || pausedHere[id] != nil || withinGrace else { continue }
+            if hasSpeaker || state?.playing == true { listedAt[id] = now }
+            let isAudible = hasSpeaker && audioRunning && !isMuted && (pagePlaying(id) ?? true)
             let isPaused: Bool? = state.flatMap { $0.mediaCount > 0 ? !$0.playing : nil }
                 ?? (pausedHere[id] != nil ? true : nil)
             tabs.append(SafariAudioTab(id: id,
@@ -571,6 +595,8 @@ private final class SafariTabAudioWorker {
             }
         case .toggleMute(let currentlyMuted):
             outcome = toggleMute(id: id, tab: tab, currentlyMuted: currentlyMuted, pid: pid, now: now)
+            // Safari draws the speaker again a moment later: keep the tab listed until then.
+            if outcome.succeeded && outcome.isMuted == false { listedAt[id] = now }
         case .togglePlayPause:
             if scriptReady(now: now), case .ok(let json) = runScript(SafariTabAudioSupport.togglePlayPauseScript,
                                                                      on: tab, pid: pid, now: now),
@@ -578,6 +604,7 @@ private final class SafariTabAudioWorker {
                 outcome.succeeded = true
                 outcome.isPaused = !playing
                 pausedHere[id] = playing ? nil : now
+                if playing { listedAt[id] = now }
             }
         case .reveal:
             break
