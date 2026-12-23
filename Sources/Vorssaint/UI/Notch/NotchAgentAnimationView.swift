@@ -16,7 +16,7 @@ final class NotchAgentAnimationView: NSView {
     private var isPulse = false
     private var size: CGFloat = 0
     private var animates = false
-    private var visibilityObserver: NSObjectProtocol?
+    private let exposure = ExposureObserver()
     private(set) var motionStart: CFTimeInterval = 0
     private lazy var clock = NotchDecorativeClock { [weak self] time in self?.step(at: time) }
 
@@ -32,10 +32,6 @@ final class NotchAgentAnimationView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
-
-    deinit {
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -65,19 +61,12 @@ final class NotchAgentAnimationView: NSView {
     func stop() {
         animates = false
         updateLayers()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        visibilityObserver = nil
+        exposure.stop()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        visibilityObserver = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
-                                                   object: window, queue: .main) { [weak self] _ in
-                self?.updateLayers()
-            }
-        }
+        exposure.follow(window) { [weak self] in self?.updateLayers() }
         renderArtwork()
         updateLayers()
     }
@@ -91,7 +80,7 @@ final class NotchAgentAnimationView: NSView {
     /// The compositor reuses this small image for every animation frame.
     private func renderArtwork() {
         guard !isPulse, let image, size > 0 else { return }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let scale = drawingScale
         let pixels = max(1, Int(ceil(size * scale)))
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
