@@ -1614,13 +1614,13 @@ final class AppVolumeMixer: ObservableObject {
     /// aggregate, so an engine that goes away for even a moment hands the app
     /// straight back to the speakers at full volume. Replacements are built
     /// first and the old engine is stopped only once the new one is running.
-    private func applyRouting(for app: MixerApp, keepingUnityTap: Bool = true) {
+    private func applyRouting(for app: MixerApp, keepingUnityTap: Bool = true, replacingMute: Bool = false) {
         guard !stopped else { return }
         guard !app.isBypassed else {
             discardEngine(for: app.id)
             return
         }
-        if let engine = engines[app.id], app.keepsMute(engine) {
+        if !replacingMute, let engine = engines[app.id], app.keepsMute(engine) {
             builds.invalidate(app.id)
             return
         }
@@ -1636,7 +1636,7 @@ final class AppVolumeMixer: ObservableObject {
             clearPermissionIfNoActiveAdjustments()
             return
         }
-        if let engine = engines[app.id], app.matchesPlaybackMode(of: engine), !engine.requiresRebuild {
+        if !replacingMute, let engine = engines[app.id], app.matchesPlaybackMode(of: engine), !engine.requiresRebuild {
             engine.gain = app.gain
             return
         }
@@ -1777,7 +1777,7 @@ final class AppVolumeMixer: ObservableObject {
             engine.stop()
             return
         }
-        if let current = engines[id], latestApp.keepsMute(current) {
+        if !engine.isMuteOnly, let current = engines[id], latestApp.keepsMute(current) {
             engine.stop()
             return
         }
@@ -2628,8 +2628,6 @@ final class AppVolumeMixer: ObservableObject {
             // starts its own wait rather than inheriting this one.
             objectsLostAt.removeValue(forKey: id)
 
-            if app.keepsMute(engine) { continue }
-
             // Objects that were disjoint at the time of a mute may overlap
             // again before a replacement can be built.
             app.limitGain(on: engine)
@@ -2658,17 +2656,28 @@ final class AppVolumeMixer: ObservableObject {
             // cannot land yet, and a fresh tap takes its place.
             switch MixerRoutingSupport.engineRenderVerdict(previous: engineRenderProgress[id],
                                                            cycles: engine.renderCycles,
-                                                           isPlaying: app.isPlaying && !engine.isMuteOnly,
+                                                           isPlaying: app.isPlaying,
                                                            now: now) {
             case .note(let observation, let recheckAfter):
                 if let previous = engineRenderProgress[id], observation.cycles != previous.cycles,
-                   app.matches(engine) {
+                   app.matches(engine) || app.keepsMute(engine) {
                     engineRecovery.clear(id)
                 }
                 engineRenderProgress[id] = observation
                 nextPassDelay = min(nextPassDelay ?? recheckAfter, recheckAfter)
             case .stalled(let recheckAfter):
                 nextPassDelay = min(nextPassDelay ?? recheckAfter, recheckAfter)
+            case .wedged where engine.isMuteOnly:
+                // Stopping a mute reader hands the app back to the speakers.
+                // Keep it in place until a replacement is ready, including
+                // while waiting for a new default or an audible route.
+                engineRenderProgress.removeValue(forKey: id)
+                if app.keepsMute(engine), let uid = app.effectiveOutputDeviceUID {
+                    let route = MixerEngineRecovery.Configuration(objects: app.audioObjects, outputDeviceUID: uid)
+                    if engineRecovery.recordFailure(id, configuration: route) {
+                        applyRouting(for: app, replacingMute: true)
+                    }
+                }
             case .wedged:
                 engines.removeValue(forKey: id)?.stop()
                 engineRenderProgress.removeValue(forKey: id)
@@ -2684,6 +2693,8 @@ final class AppVolumeMixer: ObservableObject {
             case nil:
                 engineRenderProgress.removeValue(forKey: id)
             }
+
+            if app.keepsMute(engine) { continue }
 
             // Each move to another output is announced to the engine, and
             // this pass, which repeats while the app plays, catches one that
@@ -4039,14 +4050,12 @@ private final class TapGainEngine: GainEngine {
         self.gainBox = gainBox
         self.outputDeviceUID = outputDeviceUID
 
-        // Reading a muted stream through a duplex aggregate can make macOS
-        // treat the mixer as a call and hold AirPods on this Mac. CATapMuted
-        // suppresses the original even without an aggregate or an IO proc.
         guard let startingGain = gainBox.buildGain else { return nil }
         if startingGain == 0 {
-            guard createPrivateAudioTap(.stereoMixdown, processes: objects as [NSNumber],
-                                        deviceUID: nil, name: nil, muteBehavior: .muted,
-                                        id: &tapID) != nil else { return nil }
+            guard startMuteReader() else {
+                stop()
+                return nil
+            }
             isMuteOnly = true
             return
         }
@@ -4195,6 +4204,31 @@ private final class TapGainEngine: GainEngine {
         }
     }
 
+    // A bare tap can leave the original sound audible on macOS 26.
+    // Consume its input without adding an output device or rendering silence
+    // to the headphones. Stopping the reader releases the mute immediately.
+    private func startMuteReader() -> Bool {
+        guard let uuid = createPrivateAudioTap(.stereoMixdown, processes: tappedObjects as [NSNumber],
+                                               deviceUID: nil, name: nil, muteBehavior: .mutedWhenTapped,
+                                               id: &tapID) else { return false }
+        let aggregate: [String: Any] = [
+            kAudioAggregateDeviceNameKey: "Vorssaint Mixer",
+            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceIsPrivateKey: true,
+            kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: uuid.uuidString]],
+            kAudioAggregateDeviceTapAutoStartKey: true,
+        ]
+        guard AudioHardwareCreateAggregateDevice(aggregate as CFDictionary, &aggregateID) == noErr,
+              aggregateID != 0 else { return false }
+        let cycles = cycleBox
+        guard AudioDeviceCreateIOProcIDWithBlock(&ioProc, aggregateID, nil, { _, input, _, _, _ in
+            guard input.pointee.mNumberBuffers > 0 else { return }
+            let buffer = input.pointee.mBuffers
+            if buffer.mData != nil && buffer.mDataByteSize > 0 { cycles.increment() }
+        }) == noErr, let ioProc else { return false }
+        return AudioDeviceStart(aggregateID, ioProc) == noErr
+    }
+
     func refreshLevelCompensation(immediately: Bool) {
         levelWatch?.refresh(immediately: immediately)
         configuration?.refresh(immediately: immediately)
@@ -4221,11 +4255,6 @@ private final class TapGainEngine: GainEngine {
         queue.maxConcurrentOperationCount = maximumConcurrentTeardowns
         return queue
     }()
-
-    // Native playback resumes only on destruction for an unconditional
-    // mute. Do not strand it behind stalled aggregate teardowns.
-    private static let muteTeardownQueue = DispatchQueue(label: "com.vorssaint.utils.mixer.mute-teardown",
-                                                         qos: .userInitiated)
 
     fileprivate static func nominalSampleRateAddress() -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
@@ -4318,11 +4347,6 @@ private final class TapGainEngine: GainEngine {
         configuration = nil
         levelWatch?.stop()
         levelWatch = nil
-
-        if isMuteOnly {
-            Self.muteTeardownQueue.async { AudioHardwareDestroyProcessTap(tapID) }
-            return
-        }
 
         // `mutedWhenTapped` only suppresses the original output while the tap
         // is being read. Stop that read before returning so audio is handed
