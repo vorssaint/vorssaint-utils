@@ -17,9 +17,6 @@ enum MenuBarCatAct: CaseIterable {
     /// The ones it does for fun, wildest first.
     static let games: [MenuBarCatAct] = [.hunt, .chaseTail, .pushCup, .roll]
 
-    /// Pictures a second, as many as film has.
-    private static let rate: Double = 24
-
     var duration: TimeInterval { clip.duration }
 
     /// How the cat stays when the act is over.
@@ -28,7 +25,7 @@ enum MenuBarCatAct: CaseIterable {
     var clip: MenuBarCatClip { Self.clips[self]! }
 
     private static let clips = Dictionary(uniqueKeysWithValues: allCases.map { act in
-        let score = act.score
+        let score = act.score, rate = MenuBarCatClip.filmRate
         // Enough to reach the last key, which is the pose the cat rests in.
         let frames = Int((Double(score.length) * rate).rounded(.up)) + 1
         return (act, MenuBarCatClip(poses: (0..<frames).map { score.pose(at: CGFloat($0) / CGFloat(rate)) },
@@ -61,13 +58,17 @@ enum MenuBarCatAct: CaseIterable {
     /// Seconds a running cat needs to come to a stop.
     private static let braking: CGFloat = 0.6
 
+    /// The two halves of `settle`: coming to a stop, which looks different
+    /// each time, and sitting down, which never does.
+    static let (stopping, sittingDown) = settle.clip.split(at: TimeInterval(braking))
+
     /// Coming to a stop out of the run it is in.
     /// - Parameters:
     ///   - run: The run by the strides it makes from now on.
     ///   - pace: Strides a second it goes at now. It loses them evenly.
-    static func settling(outOf run: (Double) -> MenuBarCatPose, at pace: Double) -> MenuBarCatClip {
+    static func stopping(outOf run: (Double) -> MenuBarCatPose, at pace: Double) -> MenuBarCatClip {
         let braking = Double(braking)
-        return settle.clip.coming(outOf: { run(pace * $0 * (1 - $0 / braking / 2)) }, over: braking)
+        return stopping.coming(outOf: { run(pace * $0 * (1 - $0 / braking / 2)) }, over: braking)
     }
 
     /// Takes two last slow steps and sits down.
@@ -314,8 +315,9 @@ struct MenuBarCatTakeoff: Equatable {
     /// - Parameter start: The pose the cat is in.
     func clip(from start: MenuBarCatPose) -> MenuBarCatClip {
         guard let stride = gait.stride, let run = gait.clip else { return MenuBarCatClip(poses: [start], rate: 1) }
-        // As many pictures as the run itself has.
-        let count = (duration * run.rate / strideDuration).rounded(.up), rate = count / duration
+        // A pounce ends in a run and has as many pictures as that.
+        let wanted = style == .rise ? MenuBarCatClip.filmRate : run.rate / strideDuration
+        let count = (duration * wanted).rounded(.up), rate = count / duration
         let score = style == .rise ? rising(from: start, into: stride) : pouncing(from: start, into: stride)
         return MenuBarCatClip(poses: (0..<Int(count)).map { score.pose(at: CGFloat($0) / rate) }, rate: rate)
     }

@@ -157,12 +157,23 @@ extension CGPoint {
 
 /// Poses shown one after the other at an even pace.
 struct MenuBarCatClip {
+    /// As many pictures a second as film has: enough for what a cat does in
+    /// one place.
+    static let filmRate: Double = 24
+
     let poses: [MenuBarCatPose]
     /// Poses a second. A gait's clip is one stride and lasts one second of
     /// its layer's time; the layer's speed makes it the stride's real length.
     let rate: Double
 
     var duration: TimeInterval { Double(poses.count) / rate }
+
+    /// The pictures before a time, and those from then on.
+    func split(at time: TimeInterval) -> (before: MenuBarCatClip, after: MenuBarCatClip) {
+        let count = Int((time * rate).rounded(.up))
+        return (MenuBarCatClip(poses: Array(poses.prefix(count)), rate: rate),
+                MenuBarCatClip(poses: Array(poses.dropFirst(count)), rate: rate))
+    }
 
     /// The same clip coming out of another movement. That one goes on
     /// meanwhile and has no say any more after `length`, so nothing jumps.

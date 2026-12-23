@@ -2372,7 +2372,8 @@ def main():
           + (prefix + switch + cpu_body
              + "            }\n        }\n        return blockJoined(groups, style: style)\n    }\n#sourceLocation()\n"
              + "".join(declaration(renderer, name) for name in [
-                 "    private static func cpuSegments(", "    private static func usageAndTemperatureSegments(",
+                 "    static func catReading(", "    private static func cpuSegments(",
+                 "    private static func usageAndTemperatureSegments(",
                  "    private static func blockJoined(", "    private static func percent(",
                  "    private static func temperatureCompact(", "    private static func temperatureLabel(",
                  "    private static func combinedComponentValue(", "    private static func combinedComponentLabel(",

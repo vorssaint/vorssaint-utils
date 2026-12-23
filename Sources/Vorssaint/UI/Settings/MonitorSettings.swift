@@ -341,7 +341,7 @@ private struct MenuBarStyleSample: View {
             }
         case .cat:
             HStack(spacing: 4) {
-                MenuBarCatSample(usage: 0.42, look: catLook)
+                MenuBarCatSample(reading: MenuBarCatReading(usage: 0.42), look: catLook)
                     .fixedSize()
                 block(label: "CPU", value: "42%")
             }
@@ -601,7 +601,7 @@ private struct MenuBarCatOnHover: View {
     @State private var hovering = false
 
     var body: some View {
-        MenuBarCatSample(usage: hovering ? MenuBarCatGait.trot.start + MenuBarCatGait.margin : 0, look: look)
+        MenuBarCatSample(reading: MenuBarCatReading(usage: hovering ? MenuBarCatGait.trot.start + MenuBarCatGait.margin : 0), look: look)
             .fixedSize()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())

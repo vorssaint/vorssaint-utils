@@ -81,6 +81,10 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
 
     /// What every display can show in a second. The cat gets there at full
     /// usage, and each beat has as many pictures as that leaves for it.
+    /// Decoration on the notch keeps to half of that (`NotchDecorativeClock`)
+    /// to spare WindowServer. So does the cat below 40 % usage. At full usage
+    /// that would leave five pictures of a bound, and legs that jump instead
+    /// of run.
     private static let highestRate: Double = 60
     private static let picturesPerBeat = (highestRate / cadence(for: 1)).rounded(.down)
 
@@ -120,6 +124,14 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
     })
 }
 
+/// What the cat goes by.
+struct MenuBarCatReading: Equatable {
+    var usage: Double
+    /// When the CPU was read. The same time is the same reading again. Nil
+    /// for a usage that nobody measured, which the cat takes at its word.
+    var readAt: TimeInterval?
+}
+
 /// Decides what the cat does from one CPU reading to the next. Nothing is
 /// left to chance: a cat has reasons, and `next(after:)` holds them. What it
 /// does follows from what it did last and how much energy it has left, which
@@ -147,6 +159,14 @@ struct MenuBarCatDirector {
     static let rest: ClosedRange<TimeInterval> = 8...20
     /// The pause before something that the last act led to.
     static let moment: TimeInterval = 1
+    /// Seconds from one bird to the next. A pounce is the longest thing the
+    /// cat has to be drawn for while the CPU is busy, and a rare sight is a
+    /// better one.
+    static let birds: TimeInterval = 20
+    /// Seconds a cat stays clean. If it was disturbed at washing, it does not
+    /// start over the moment it sits again: with a load that comes and goes
+    /// it would be drawn washing all the time, and never get to the end.
+    static let clean: TimeInterval = 20
 
     private struct Doing {
         let act: MenuBarCatAct
@@ -155,9 +175,14 @@ struct MenuBarCatDirector {
     }
 
     private var gait = MenuBarCatGait.rest
-    private var lastReading: TimeInterval?
+    /// The usage it went by last.
+    private var usage: Double = 0
+    /// The reading that was the first to ask for a slower gait.
+    private var lull: TimeInterval?
+    private var lastLook: TimeInterval?
     private var takeoff: MenuBarCatTakeoff?
     private var lastPounce: TimeInterval?
+    private var lastWash: TimeInterval?
     /// What is left of `stamina`.
     private var energy = Self.stamina
     /// What the quiet cat is at or did last.
@@ -170,14 +195,14 @@ struct MenuBarCatDirector {
     /// - Parameter acts: False for a cat that does nothing of its own accord,
     ///   to save power or because nobody sees it. It still gets up, sits
     ///   down, gets tired and sleeps.
-    mutating func scene(usage: Double, at now: TimeInterval, acts: Bool) -> Scene {
-        let usage = MenuBarUsageBarSupport.clampedFraction(usage)
+    mutating func scene(after reading: MenuBarCatReading, at now: TimeInterval, acts: Bool) -> Scene {
+        usage = usage(after: reading)
         let before = gait
         gait = .gait(for: usage, from: before)
         let strideDuration = gait.strideDuration(for: usage)
-        spend(max(0, now - (lastReading ?? now)), cadence: MenuBarCatGait.cadence(for: usage))
-        let isFirst = lastReading == nil
-        lastReading = now
+        spend(max(0, now - (lastLook ?? now)), cadence: MenuBarCatGait.cadence(for: usage))
+        let isFirst = lastLook == nil
+        lastLook = now
 
         guard gait == .rest else {
             doing = nil
@@ -195,7 +220,7 @@ struct MenuBarCatDirector {
         if now < last.end { return .acting(last.act, since: last.since) }
 
         if acts {
-            let next = next(after: last.act)
+            let next = next(after: last.act, at: now)
             if now >= last.end + next.pause { return perform(next.act, at: now) }
         } else if isAsleep ? energy >= Self.stamina : energy <= 0 {
             // Nobody to put on a show for: it wakes and falls asleep as is.
@@ -205,12 +230,26 @@ struct MenuBarCatDirector {
         return isAsleep ? .sleeping : .sitting
     }
 
-    /// It pounces when the CPU jumps, which is more than one gait at once. It
-    /// does not fall for the next bird right away: a load that comes and
-    /// goes would have it pounce, and be drawn pouncing, all the time.
+    /// Carries a running cat over the breaths a busy CPU takes. When the
+    /// usage falls it slows down at once, but it only stops or changes to a
+    /// slower gait when the next reading asks for one too. Otherwise a load
+    /// that comes and goes would have it sit down and get up, and be drawn
+    /// doing so, all the time.
+    private mutating func usage(after reading: MenuBarCatReading) -> Double {
+        let next = MenuBarUsageBarSupport.clampedFraction(reading.usage)
+        guard let readAt = reading.readAt, .gait(for: next, from: gait) < gait, lull ?? readAt == readAt else {
+            lull = nil
+            return next
+        }
+        lull = readAt
+        return min(usage, gait.start)
+    }
+
+    /// It pounces when the CPU jumps, which is more than one gait at once,
+    /// and there is a bird.
     private func takeoffStyle(from before: MenuBarCatGait, at now: TimeInterval, acts: Bool) -> MenuBarCatTakeoff.Style? {
         let isJump = gait.rawValue > before.rawValue + 1
-        if acts, isJump, now >= (lastPounce ?? -.infinity) + Self.rest.upperBound { return .pounce }
+        if acts, isJump, now >= (lastPounce ?? -.infinity) + Self.birds { return .pounce }
         return before == .rest ? .rise : nil
     }
 
@@ -224,12 +263,13 @@ struct MenuBarCatDirector {
     private mutating func perform(_ act: MenuBarCatAct, at time: TimeInterval) -> Scene {
         if let game = MenuBarCatAct.games.firstIndex(of: act) { gamesPlayed = game + 1 }
         if act == .doze { gamesPlayed = 0 }
+        if act == .groom { lastWash = time }
         doing = Doing(act: act, since: time)
         return .acting(act, since: time)
     }
 
     /// What a cat does after what it just did, and how long it waits.
-    private func next(after act: MenuBarCatAct) -> (act: MenuBarCatAct, pause: TimeInterval) {
+    private func next(after act: MenuBarCatAct, at now: TimeInterval) -> (act: MenuBarCatAct, pause: TimeInterval) {
         let tiredness = 1 - energy / Self.stamina
         let rest = Self.rest.lowerBound + (Self.rest.upperBound - Self.rest.lowerBound) * tiredness
         switch act {
@@ -237,7 +277,8 @@ struct MenuBarCatDirector {
         case .doze, .snore: return energy < Self.stamina ? (.snore, rest) : (.stretch, Self.moment)
         // A cat washes after a run and when it wakes up. It also washes when
         // a game did not end well, as if that had been the plan all along.
-        case .settle, .stretch, .hunt, .chaseTail, .pushCup, .roll: return (.groom, Self.moment)
+        case .settle, .stretch, .hunt, .chaseTail, .pushCup, .roll:
+            return (.groom, now < (lastWash ?? -.infinity) + Self.clean ? rest : Self.moment)
         // Clean and rested, it is content, which its tail shows, until
         // something catches its eye. Clean and tired, it goes to sleep.
         case .groom: return game == nil ? (.doze, Self.moment) : (.swish, Self.moment)

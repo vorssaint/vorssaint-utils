@@ -2,12 +2,20 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import os
 import QuartzCore
 import SwiftUI
 
 /// The app's own type; the renderer's branch below carries a copy that reads
 /// isolated preferences.
 private typealias Style = MenuBarMetricAppearance
+
+private extension MenuBarCatDirector {
+    /// A usage the cat takes at its word.
+    mutating func scene(usage: Double, at now: TimeInterval, acts: Bool) -> Scene {
+        scene(after: MenuBarCatReading(usage: usage), at: now, acts: acts)
+    }
+}
 
 /// The menu bar cat: when it does what, how it is drawn and played, and
 /// where it stands. Real buttons, views and layers in windows that are never
@@ -16,6 +24,7 @@ enum MenuBarCatTests {
     enum MenuBarMetric { case cpu, cpuTemperature }
     struct SystemSnapshot {
         var cpuUsage: Double?
+        var cpuUsageReadAt: TimeInterval? = 7
         var cpuTemperature: Double?
     }
     static var defaults: UserDefaults!
@@ -40,6 +49,7 @@ enum MenuBarCatTests {
         }
         gaits(suite)
         schedule(suite)
+        momentum(suite)
         pouncing(suite)
         drawing(suite)
         preferences(suite, defaults)
@@ -48,6 +58,7 @@ enum MenuBarCatTests {
             playing(suite)
             acting(suite)
             transitions(suite)
+            effort(suite)
             appearance(suite)
             placing(suite)
         }
@@ -127,12 +138,18 @@ enum MenuBarCatTests {
             let again = acts(every: interval, for: 900)
             suite.expect(again.map(\.act) == quiet.map(\.act) && again.map(\.since) == quiet.map(\.since), "nothing it does is left to chance")
             let moving = quiet.map(\.act.duration).reduce(0, +) / 900
-            suite.expect(moving < 0.6, "the cat moves for \(Int(moving * 100)) % of a quiet spell")
+            // Enough to catch it at something, and as much time to rest.
+            suite.expect((0.4...0.6).contains(moving), "the cat moves for \(Int(moving * 100)) % of a quiet spell")
         }
         let once = acts(every: 1, for: 900), often = acts(every: 1, for: 900, extraCalls: true)
         suite.expect(once.map(\.since) == often.map(\.since) && once.map(\.act) == often.map(\.act),
                      "asking more often does not make the cat act more often")
         suite.expect(acts(every: 1, for: 900, allowed: false).isEmpty, "a cat that may not play only rests")
+        // Up again every six seconds, which is in the middle of washing.
+        let washes = acts(every: 1, for: 300) { $0.truncatingRemainder(dividingBy: 6) == 0 ? 0.9 : 0.05 }
+            .filter { $0.act == .groom }.map(\.since)
+        suite.expect(washes.count > 1 && zip(washes, washes.dropFirst()).allSatisfy { $1 - $0 >= MenuBarCatDirector.clean },
+                     "a cat that is disturbed does not wash again each time it sits (\(washes))")
 
         let afterWalk = acts(every: 1, for: 200) { $0 < 10 ? 0.2 : 0.05 }.map(\.act)
         suite.expect(Array(afterWalk.prefix(6)) == [.settle, .groom, .swish, .blink, .glance, games[0]],
@@ -157,6 +174,36 @@ enum MenuBarCatTests {
                      "after work the cat sits down")
     }
 
+    private static func momentum(_ suite: TestSuite) {
+        /// How the cat runs after each reading; nil when it does not.
+        func runs(_ readings: [(usage: Double, readAt: TimeInterval?)], every interval: TimeInterval = 1)
+            -> [(gait: MenuBarCatGait, strideDuration: TimeInterval)?] {
+            var director = MenuBarCatDirector()
+            return readings.enumerated().map { index, reading in
+                let reading = MenuBarCatReading(usage: reading.usage, readAt: reading.readAt)
+                guard case let .running(gait, strideDuration, _) =
+                        director.scene(after: reading, at: Double(index) * interval, acts: true) else { return nil }
+                return (gait, strideDuration)
+            }
+        }
+        func gaits(_ readings: [(usage: Double, readAt: TimeInterval?)]) -> [MenuBarCatGait?] { runs(readings).map { $0?.gait } }
+
+        suite.expect(gaits([(0.05, 0), (0.9, 1), (0.05, 2), (0.9, 3), (0.2, 4), (0.9, 5)])
+                     == [nil, .gallop, .gallop, .gallop, .gallop, .gallop], "a running cat runs on over a short lull")
+        suite.expect(gaits([(0.05, 0), (0.9, 1), (0.05, 2), (0.05, 3), (0.9, 4)]) == [nil, .gallop, .gallop, nil, .gallop],
+                     "it stops when the lull lasts, and starts at once")
+        suite.expect(gaits([(0.9, 1), (0.05, 2), (0.05, 2), (0.05, 2)]) == [.gallop, .gallop, .gallop, .gallop],
+                     "the same reading again does not make a lull last, however much later")
+        suite.expect(gaits([(0.9, 1), (0.05, 2), (0.05, 2.85)]) == [.gallop, .gallop, nil],
+                     "the next reading does, however soon it comes")
+        suite.expect(gaits([(0.9, nil), (0.05, nil)]) == [.gallop, nil], "a usage nobody measured is taken at its word")
+        for before in [0.9, 0.52] {
+            let strides = runs([(0.9, 1), (before, 2), (0.05, 3), (0.05, 3)]).map { $0?.strideDuration ?? 0 }
+            suite.expect(strides[2] > strides[0] && strides[2] >= strides[1] && strides[3] == strides[2],
+                         "a lull never makes it faster, and it slows down right away (\(strides))")
+        }
+    }
+
     private static func pouncing(_ suite: TestSuite) {
         /// How the cat takes off at each reading, one a second.
         func takeoffs(_ readings: [Double], acts: Bool = true) -> [MenuBarCatTakeoff.Style?] {
@@ -175,7 +222,7 @@ enum MenuBarCatTests {
         suite.expect(takeoffs([0.9, 0.9]) == [nil, nil], "the first reading is no jump")
         suite.expect(takeoffs([0.05, 0.9], acts: false) == [nil, .rise], "a cat that may not play just gets up and runs")
         // A load that comes and goes every second.
-        let flicker = takeoffs((0..<60).map { $0.isMultiple(of: 2) ? 0.05 : 0.9 }), pause = Int(MenuBarCatDirector.rest.upperBound)
+        let flicker = takeoffs((0..<60).map { $0.isMultiple(of: 2) ? 0.05 : 0.9 }), pause = Int(MenuBarCatDirector.birds)
         suite.expect(flicker.filter { $0 == .pounce }.count <= 60 / pause && flicker.contains(.rise),
                      "after a pounce the cat only gets up for a while")
         // Back in the gait it pounced into, but the pounce is over.
@@ -336,7 +383,7 @@ enum MenuBarCatTests {
             let snapshot = SystemSnapshot(cpuUsage: usage, cpuTemperature: temperature)
             return Renderer.blockSegments(for: snapshot, metrics: metrics, style: .dense).compactMap {
                 switch $0 {
-                case let .cat(usage): return "cat \(usage)"
+                case let .cat(reading): return "cat \(reading.usage)\(reading.readAt == 7 ? "" : " read at no time")"
                 case let .metricBlock(label, value, _, _, _, _): return "\(label) \(value)"
                 case let .usageBarBlock(label, fraction, _, _): return "\(label) bar \(fraction ?? -1)"
                 default: return nil
@@ -390,23 +437,33 @@ enum MenuBarCatTests {
         var time = CACurrentMediaTime() + 3600
         var liveliness = MenuBarCatView.Liveliness(moves: true, plays: true)
 
+        /// Whether each picture was drawn on the main thread.
+        private let drawn = OSAllocatedUnfairLock(initialState: [Bool]())
+        var threads: [Bool] { drawn.withLock { $0 } }
+
         init() {
             view.player.now = { [unowned self] in time }
+            view.player.draw = { [drawn, draw = view.player.draw] pose, artist, scale in
+                drawn.withLock { $0.append(Thread.isMainThread) }
+                return draw(pose, artist, scale)
+            }
             view.liveliness = { [unowned self] in liveliness }
             window.contentView?.addSubview(view)
         }
 
-        func show(_ usage: Double) { view.show(usage: usage, look: MenuBarCatLook()) }
+        func show(_ usage: Double, readAt: TimeInterval? = nil) {
+            view.show(MenuBarCatReading(usage: usage, readAt: readAt), look: MenuBarCatLook())
+        }
 
         /// Until everything asked for so far is drawn and handed over.
         func deliver() {
-            repeat { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002)) } while view.player.isDrawing
+            repeat { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001)) } while view.player.isDrawing
         }
 
         var animation: CAKeyframeAnimation? { view.player.figure.animation(forKey: "cat") as? CAKeyframeAnimation }
         /// What the person sees at the stage's time.
         var visible: [UInt8] {
-            for key in ["takeoff", "cat"] {
+            for key in ["transition", "cat"] {
                 guard let animation = view.player.figure.animation(forKey: key) as? CAKeyframeAnimation,
                       let pictures = animation.values as? [CGImage] else { continue }
                 let place = (view.player.localTime - animation.beginTime) / animation.duration
@@ -488,8 +545,9 @@ enum MenuBarCatTests {
         guard case let .acting(act, since) = stage.view.scene else {
             return suite.expect(false, "a cat left alone does something")
         }
-        suite.expect(stage.animation == nil && stage.picture == sitting, "the act is drawn away from the main thread")
+        suite.expect(stage.animation == nil && stage.picture == sitting, "the main thread does not wait for the pictures")
         stage.deliver()
+        suite.expect(!stage.threads.isEmpty && !stage.threads.contains(true), "the act is drawn away from the main thread")
         suite.expect(stage.animation?.values?.count == act.clip.poses.count && stage.animation?.repeatCount == 0
                      && stage.view.player.figure.speed == 1, "\(act) plays once at its own pace")
         suite.expectClose(stage.animation?.beginTime ?? 0, since, "the act counts from when it was due")
@@ -513,7 +571,7 @@ enum MenuBarCatTests {
         hunter.show(0.9)
         suite.expect(hunter.animation == nil && hunter.picture == waiting, "the cat keeps its pose until the pounce is drawn")
         hunter.deliver()
-        let pounce = hunter.view.player.figure.animation(forKey: "takeoff"), run = hunter.animation
+        let pounce = hunter.view.player.figure.animation(forKey: "transition"), run = hunter.animation
         suite.expect(pounce != nil && run?.repeatCount == .infinity, "the run is there before the pounce is over")
         if let pounce, let run {
             suite.expectClose(run.beginTime, pounce.beginTime + pounce.duration, "the run takes over when the pounce ends")
@@ -524,7 +582,8 @@ enum MenuBarCatTests {
         }
         hunter.show(0.05)
         hunter.deliver()
-        suite.expect(hunter.view.player.figure.animation(forKey: "takeoff") == nil, "a cat that stops does not finish its pounce")
+        suite.expect(hunter.view.player.figure.animation(forKey: "transition")?.duration == MenuBarCatAct.stopping.duration
+                     && hunter.animation?.duration == MenuBarCatAct.sittingDown.duration, "a cat that stops does not finish its pounce")
 
         let tired = Stage()
         tired.window.exposed = false
@@ -573,6 +632,36 @@ enum MenuBarCatTests {
         }
     }
 
+    /// Most of the work the cat makes is drawing its pictures. A quiet cat
+    /// that plays about needs 13 to 15 a second, and no load may make more
+    /// work than that. A picture takes 0.17 to 0.24 ms on a Mac with Apple
+    /// silicon, so 16 a second are at most 0.4 % of a core.
+    @MainActor private static func effort(_ suite: TestSuite) {
+        let limit = 16.0, length = 120
+        let picture = MenuBarCatArtist(look: MenuBarCatLook(), ink: white).image(of: .sitting, scale: 1)
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        func effort(_ load: [Double]) -> Double {
+            let stage = Stage()
+            stage.view.player.draw = { _, _, _ in count.withLock { $0 += 1 }; return picture }
+            count.withLock { $0 = 0 }
+            for second in 0..<length {
+                stage.time += 1
+                stage.show(load[second % load.count], readAt: stage.time)
+                if stage.view.player.isDrawing { stage.deliver() }
+            }
+            return Double(count.withLock { $0 }) / Double(length)
+        }
+        // One reading a second, the most the monitor takes. A search through
+        // all loads that repeat within five readings, and through those of
+        // two levels up to a minute, found the worst ones among these.
+        var loads: [[Double]] = [[0.05], [0.9, 0.4, 0.2]]
+        for (busy, calm) in [(0.9, 0.2), (0.9, 0.05), (0.4, 0.2), (0.4, 0.05), (0.2, 0.05)] {
+            for length in [1, 2, 3, 4, 6, 12, 20] { loads.append([busy] + Array(repeating: calm, count: length)) }
+        }
+        let worst = loads.map { (load: $0, effort: effort($0)) }.max { $0.effort < $1.effort }!
+        suite.expect(worst.effort <= limit, "no load has more than \(limit) pictures drawn a second: \(worst)")
+    }
+
     @MainActor private static func appearance(_ suite: TestSuite) {
         func brightest(_ pixels: [UInt8]) -> UInt8 {
             stride(from: 0, to: pixels.count, by: 4).map { pixels[$0] }.max() ?? 0
@@ -600,7 +689,7 @@ enum MenuBarCatTests {
         suite.expect(brightestStride() > 200, "the run follows an appearance that stays")
 
         let light = window(.aqua)
-        let host = NSHostingView(rootView: MenuBarCatSample(usage: 0, look: MenuBarCatLook()))
+        let host = NSHostingView(rootView: MenuBarCatSample(reading: MenuBarCatReading(usage: 0), look: MenuBarCatLook()))
         light.contentView?.addSubview(host)
         host.frame = CGRect(x: 0, y: 0, width: 60, height: 40)
         host.layoutSubtreeIfNeeded()
@@ -610,6 +699,13 @@ enum MenuBarCatTests {
         let sample = find(host)
         suite.expect(brightest(pixels(sample?.player.figure.contents.map { $0 as! CGImage })) > 200,
                      "the black cards of Settings show a light cat on a light Mac too")
+        for (second, usage) in [0.9, 0.05].enumerated() {
+            host.rootView = MenuBarCatSample(reading: MenuBarCatReading(usage: usage, readAt: Double(second)), look: MenuBarCatLook())
+            host.layoutSubtreeIfNeeded()
+        }
+        guard case .running(.gallop, _, _) = sample?.scene else {
+            return suite.expect(false, "the cat of the preview in Settings runs on over a short lull too")
+        }
     }
 
     // MARK: - Where
@@ -658,7 +754,9 @@ enum MenuBarCatTests {
     @MainActor private static func placing(_ suite: TestSuite) {
         let window = window(), host = MenuBarCatHost()
         func add(_ button: NSButton) -> NSButton { window.contentView?.addSubview(button); return button }
-        func update(_ buttons: NSButton...) { host.update(buttons: buttons, usage: 0, look: MenuBarCatLook()) }
+        func update(_ buttons: NSButton..., reading: MenuBarCatReading = MenuBarCatReading(usage: 0)) {
+            host.update(buttons: buttons, reading: reading, look: MenuBarCatLook())
+        }
         func check(_ button: NSButton, _ situation: String) {
             guard let view = host.view, view.superview === button, let edge = blockEdge(in: button) else {
                 return suite.expect(false, "the cat is on its button \(situation)")
@@ -704,6 +802,11 @@ enum MenuBarCatTests {
         update(clicked)
         suite.expect(bare == MenuBarTitleGeometry.spans(of: ranges, in: clicked) && bare[0] != nil,
                      "the cat does not move what a click on a reading finds")
+        update(clicked, reading: MenuBarCatReading(usage: 0.9, readAt: 1))
+        update(clicked, reading: MenuBarCatReading(usage: 0, readAt: 2))
+        guard case .running(.gallop, _, _) = host.view?.scene else {
+            return suite.expect(false, "the cat of the menu bar runs on over a short lull")
+        }
         let center = clicked.superview?.convert(NSPoint(x: host.view?.frame.midX ?? 0, y: clicked.bounds.midY), from: clicked)
         suite.expect(center.flatMap { window.contentView?.hitTest($0) } === clicked, "a click on the cat reaches the button")
         suite.expect(MenuBarTitleGeometry.spans(of: [NSRange(location: 90, length: 1)], in: clicked) == [nil],

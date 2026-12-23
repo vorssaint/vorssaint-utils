@@ -200,7 +200,7 @@ enum MenuBarSegment {
     case metricBlock(label: String, value: String, minimumValue: String, style: MenuBarBlockStyle,
                      pressure: MemoryPressure?, warning: BatteryWarning = .none)
     case usageBarBlock(label: String, fraction: Double?, style: MenuBarBlockStyle, pressure: MemoryPressure?)
-    case cat(usage: Double)
+    case cat(MenuBarCatReading)
     case networkBlock(down: String, up: String, style: MenuBarBlockStyle)
     case diskActivityBlock(read: String, write: String, style: MenuBarBlockStyle)
     case batteryBlock(percent: Int, isCharging: Bool, externalConnected: Bool,
@@ -379,7 +379,8 @@ enum MenuBarRenderer {
                                                        style: style,
                                                        pressure: nil)
                         }
-                        let group = cpuSegments(cat: appearance == .cat ? usageFraction : nil, number: number, style: style)
+                        let group = cpuSegments(cat: appearance == .cat && enabled.contains(.cpu) ? catReading(in: snapshot) : nil,
+                                                number: number, style: style)
                         if !group.isEmpty { groups.append(group) }
                     }
                     break
@@ -406,7 +407,7 @@ enum MenuBarRenderer {
                                                                 minimumValue: "100%",
                                                                 style: style,
                                                                 pressure: nil)
-                        groups.append(cpuSegments(cat: appearance == .cat ? usage : nil,
+                        groups.append(cpuSegments(cat: appearance == .cat ? catReading(in: snapshot) : nil,
                                                   number: showsCPUNumber ? number : nil,
                                                   style: style))
                     }
@@ -612,11 +613,16 @@ enum MenuBarRenderer {
         return blockJoined(groups, style: style)
     }
 
+    /// Nil until the CPU has been read once.
+    static func catReading(in snapshot: SystemSnapshot) -> MenuBarCatReading? {
+        snapshot.cpuUsage.map { MenuBarCatReading(usage: $0, readAt: snapshot.cpuUsageReadAt) }
+    }
+
     /// The CPU reading where it is not a bar: the cat when it is chosen, the
     /// number when there is one, or both side by side.
-    private static func cpuSegments(cat usage: Double?, number: MenuBarSegment?,
+    private static func cpuSegments(cat reading: MenuBarCatReading?, number: MenuBarSegment?,
                                     style: MenuBarBlockStyle) -> [MenuBarSegment] {
-        blockJoined([usage.map { [.cat(usage: $0)] }, number.map { [$0] }].compactMap { $0 }, style: style)
+        blockJoined([reading.map { [.cat($0)] }, number.map { [$0] }].compactMap { $0 }, style: style)
     }
 
     private static func usageAndTemperatureSegments(label: String,

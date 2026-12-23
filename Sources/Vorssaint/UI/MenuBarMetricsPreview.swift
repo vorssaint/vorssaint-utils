@@ -180,8 +180,8 @@ struct MenuBarMetricsPreview: View {
                           fraction: fraction,
                           style: style,
                           pressure: pressure)
-        case let .cat(usage):
-            MenuBarCatSample(usage: usage, look: .stored(in: .standard))
+        case let .cat(reading):
+            MenuBarCatSample(reading: reading, look: .stored(in: .standard))
                 .accessibilityHidden(true)
         case let .networkBlock(down, up, style):
             let rows = networkUploadFirst ? [("↑", up), ("↓", down)] : [("↓", down), ("↑", up)]

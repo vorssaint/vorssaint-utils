@@ -50,9 +50,9 @@ class MenuBarCatView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// Tells the cat about a CPU reading. Acts that are due start here.
-    func show(usage: Double, look: MenuBarCatLook) {
+    func show(_ reading: MenuBarCatReading, look: MenuBarCatLook) {
         self.look = look
-        scene = director.scene(usage: usage, at: player.now(), acts: isExposed && liveliness().plays)
+        scene = director.scene(after: reading, at: player.now(), acts: isExposed && liveliness().plays)
         play()
     }
 
@@ -106,7 +106,7 @@ class MenuBarCatView: NSView {
 
 /// The cat on the black cards that stand for the menu bar in Settings.
 struct MenuBarCatSample: NSViewRepresentable {
-    let usage: Double
+    let reading: MenuBarCatReading
     let look: MenuBarCatLook
 
     func makeNSView(context: Context) -> MenuBarCatView {
@@ -115,7 +115,7 @@ struct MenuBarCatSample: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: MenuBarCatView, context: Context) { view.show(usage: usage, look: look) }
+    func updateNSView(_ view: MenuBarCatView, context: Context) { view.show(reading, look: look) }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MenuBarCatView, context: Context) -> CGSize? {
         MenuBarCatArtist.canvas

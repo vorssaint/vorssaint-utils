@@ -388,7 +388,7 @@ final class StatusItemController {
         updateIconAppearance()
         let items = [statusItem].compactMap { $0 } + Array(metricStatusItems.values)
         catHost.update(buttons: items.compactMap(\.button),
-                       usage: SystemMonitor.shared.snapshot.cpuUsage ?? 0,
+                       reading: MenuBarRenderer.catReading(in: SystemMonitor.shared.snapshot),
                        look: .stored(in: .standard))
     }
 

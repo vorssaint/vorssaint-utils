@@ -70,8 +70,9 @@ enum MenuBarTitleGeometry {
 final class MenuBarCatHost {
     private(set) var view: MenuBarCatButtonView?
 
-    func update(buttons: [NSButton], usage: Double, look: @autoclosure () -> MenuBarCatLook) {
-        guard let button = buttons.first(where: { MenuBarCatPlaceholder.range(in: $0.attributedTitle) != nil }) else {
+    func update(buttons: [NSButton], reading: MenuBarCatReading?, look: @autoclosure () -> MenuBarCatLook) {
+        guard let reading,
+              let button = buttons.first(where: { MenuBarCatPlaceholder.range(in: $0.attributedTitle) != nil }) else {
             view?.removeFromSuperview()
             view = nil
             return
@@ -80,7 +81,7 @@ final class MenuBarCatHost {
         self.view = view
         if view.superview !== button { button.addSubview(view) }
         view.findPlace()
-        view.show(usage: usage, look: look())
+        view.show(reading, look: look())
     }
 }
 

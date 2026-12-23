@@ -20,6 +20,13 @@ final class MenuBarCatPlayer {
         case act(MenuBarCatAct, since: TimeInterval)
     }
 
+    /// What looks the same every time. Its pictures are kept.
+    private enum Refrain: Hashable {
+        /// One stride, over and over again.
+        case stride(MenuBarCatGait)
+        case sittingDown
+    }
+
     /// A clip on the layer's time line, which counts seconds for an act and
     /// strides for a run.
     private struct Reel {
@@ -27,12 +34,16 @@ final class MenuBarCatPlayer {
         let begin, length: TimeInterval
         /// Pictures a second at the most.
         let rate: Double
-        /// The gait whose stride this is, over and over again.
-        var gait: MenuBarCatGait?
+        var refrain: Refrain?
+
+        var isStride: Bool {
+            if case .stride = refrain { return true }
+            return false
+        }
 
         func pose(at time: TimeInterval) -> MenuBarCatPose? {
             let place = (time - begin) / length
-            guard place >= 0, gait != nil || place < 1 else { return nil }
+            guard place >= 0, isStride || place < 1 else { return nil }
             return clip.poses[Int((place - floor(place)) * Double(clip.poses.count))]
         }
     }
@@ -55,13 +66,20 @@ final class MenuBarCatPlayer {
     private static let firstStride: TimeInterval = 1
 
     static let animationKey = "cat"
-    /// What plays ahead of the stride when the cat sets off or changes gait.
-    static let takeoffKey = "takeoff"
+    /// What plays ahead of that: the way into a stride or out of one.
+    static let transitionKey = "transition"
 
     /// The layer whose time is the cat's time.
     let figure = CALayer()
     /// The clock layers run on. Tests bring their own.
     var now: () -> TimeInterval = CACurrentMediaTime
+    /// Draws a picture of a movement, away from the main thread: a long act is
+    /// over a hundred of them, and the main thread has events to answer.
+    /// Tests look over its shoulder.
+    var draw: @Sendable (MenuBarCatPose, MenuBarCatArtist, CGFloat) -> CGImage? = { pose, artist, scale in
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        return artist.image(of: pose, scale: scale)
+    }
 
     private var scene = Scene.sitting
     /// Nil when what plays has to be drawn again.
@@ -70,8 +88,8 @@ final class MenuBarCatPlayer {
     private var drawing: Task<Void, Never>?
 
     private var artist: MenuBarCatArtist?
-    /// The strides this artist has drawn.
-    private var strides: [MenuBarCatGait: [CGImage]] = [:]
+    /// What this artist has drawn that is needed again.
+    private var refrains: [Refrain: [CGImage]] = [:]
     private var stillPose: MenuBarCatPose?
     /// The still pose by every artist who was asked for it.
     private var stills: [MenuBarCatArtist: CGImage] = [:]
@@ -91,7 +109,7 @@ final class MenuBarCatPlayer {
                 self.artist = artist
                 figure.contentsScale = scale
                 stills = [:]
-                strides = [:]
+                refrains = [:]
                 playback = nil
             }
             let wanted = moves ? self.wanted : .nothing
@@ -99,7 +117,7 @@ final class MenuBarCatPlayer {
                 playback = wanted
                 start(wanted, by: artist)
             }
-            if !moves { strides = [:] }
+            if !moves { refrains = [:] }
             guard !isDrawing else { return }
             hold(scene.stillPose, by: artist)
             matchPace()
@@ -153,13 +171,20 @@ final class MenuBarCatPlayer {
     }
 
     private func programme(for act: MenuBarCatAct, since: TimeInterval) -> Programme {
-        var clip = act.clip
-        if act == .settle, isRunning {
-            let stride = localTime
-            clip = MenuBarCatAct.settling(outOf: { pose(at: stride + $0) }, at: Double(figure.speed))
+        var reels: [Reel] = []
+        func add(_ clip: MenuBarCatClip, _ refrain: Refrain? = nil) {
+            reels.append(Reel(clip: clip, begin: reels.last.map { $0.begin + $0.length } ?? since,
+                              length: clip.duration, rate: clip.rate, refrain: refrain))
         }
-        return Programme(reels: [Reel(clip: clip, begin: since, length: clip.duration, rate: clip.rate)],
-                         clock: Clock(time: since, moment: since, pace: 1))
+        if act == .settle {
+            let stride = localTime
+            add(isRunning ? MenuBarCatAct.stopping(outOf: { pose(at: stride + $0) }, at: Double(figure.speed))
+                          : MenuBarCatAct.stopping)
+            add(MenuBarCatAct.sittingDown, .sittingDown)
+        } else {
+            add(act.clip)
+        }
+        return Programme(reels: reels, clock: Clock(time: since, moment: since, pace: 1))
     }
 
     /// The takeoff counts in seconds and the layer in strides. It is over on
@@ -186,7 +211,7 @@ final class MenuBarCatPlayer {
     }
 
     private func run(_ gait: MenuBarCatGait, from stride: TimeInterval) -> [Reel] {
-        gait.clip.map { [Reel(clip: $0, begin: stride, length: $0.duration, rate: gait.fastestRate, gait: gait)] } ?? []
+        gait.clip.map { [Reel(clip: $0, begin: stride, length: $0.duration, rate: gait.fastestRate, refrain: .stride(gait))] } ?? []
     }
 
     // MARK: - Drawing and playing
@@ -197,57 +222,55 @@ final class MenuBarCatPlayer {
         drawing?.cancel()
         drawing = nil
         guard let programme = programme(for: playback) else { return clear() }
-        let scale = figure.contentsScale, known = strides
+        let scale = figure.contentsScale, known = refrains, draw = draw
         // The cat answers to the CPU, and most of all when that is busy.
-        drawing = Task(priority: .userInitiated) { [weak self] in
-            let pictures = await Self.pictures(for: programme.reels, by: artist, scale: scale, known: known)
-            guard let self, !Task.isCancelled else { return }
-            drawing = nil
-            Self.withoutActions {
-                self.clear()
-                self.hold(self.scene.stillPose, by: artist)
-                self.play(programme, pictures)
+        drawing = Task.detached(priority: .userInitiated) { [weak self] in
+            let pictures = programme.reels.map { reel in
+                reel.refrain.flatMap { known[$0] } ?? reel.clip.pictures { draw($0, artist, scale) }
             }
+            await self?.present(programme, pictures, by: artist)
         }
     }
 
-    /// A long act is over a hundred pictures. The main thread has events to
-    /// answer in the time they take.
-    private nonisolated static func pictures(for reels: [Reel], by artist: MenuBarCatArtist, scale: CGFloat,
-                                             known: [MenuBarCatGait: [CGImage]]) async -> [[CGImage]] {
-        reels.map { reel in reel.gait.flatMap { known[$0] } ?? artist.images(of: reel.clip, scale: scale) }
+    private func present(_ programme: Programme, _ pictures: [[CGImage]], by artist: MenuBarCatArtist) {
+        guard !Task.isCancelled else { return }
+        drawing = nil
+        Self.withoutActions {
+            clear()
+            hold(scene.stillPose, by: artist)
+            play(programme, pictures)
+        }
     }
 
     private func play(_ programme: Programme, _ pictures: [[CGImage]]) {
         if let clock = programme.clock { set(clock) } else { matchPace() }
         reels = programme.reels
-        for (reel, pictures) in zip(reels, pictures) {
+        for (index, (reel, pictures)) in zip(reels, pictures).enumerated() {
             let animation = CAKeyframeAnimation(keyPath: "contents")
             animation.values = pictures
             animation.calculationMode = .discrete
             animation.beginTime = reel.begin
             animation.duration = reel.length
-            animation.repeatCount = reel.gait == nil ? 0 : .infinity
+            animation.repeatCount = reel.isStride ? .infinity : 0
             // Asks to be looked at no more often than needed. Every display
             // has a whole fraction of its refresh rate between a rate and
             // its double.
             let rate = Float(reel.rate)
             animation.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: 2 * rate, preferred: rate)
-            let isAhead = reel.gait == nil && reels.count > 1
-            figure.add(animation, forKey: isAhead ? Self.takeoffKey : Self.animationKey)
-            if let gait = reel.gait { strides[gait] = pictures }
+            figure.add(animation, forKey: index < reels.count - 1 ? Self.transitionKey : Self.animationKey)
+            if let refrain = reel.refrain { refrains[refrain] = pictures }
         }
     }
 
     private func clear() {
         figure.removeAnimation(forKey: Self.animationKey)
-        figure.removeAnimation(forKey: Self.takeoffKey)
+        figure.removeAnimation(forKey: Self.transitionKey)
         reels = []
     }
 
     // MARK: - What is on screen
 
-    private var isRunning: Bool { reels.last?.gait != nil }
+    private var isRunning: Bool { reels.last?.isStride ?? false }
 
     /// The pose the cat has, or will have if it goes on like this, at a time
     /// of the layer.
@@ -281,15 +304,16 @@ final class MenuBarCatPlayer {
     }
 }
 
-private extension MenuBarCatArtist {
+private extension MenuBarCatClip {
     /// Poses that repeat, such as a held look, share one picture. Stops when
     /// nobody waits for them any more.
-    func images(of clip: MenuBarCatClip, scale: CGFloat) -> [CGImage] {
+    func pictures(drawnBy draw: (MenuBarCatPose) -> CGImage?) -> [CGImage] {
         var images: [CGImage] = []
         var last: MenuBarCatPose?
-        for pose in clip.poses where !Task.isCancelled {
+        for pose in poses where !Task.isCancelled {
             if pose == last, let image = images.last { images.append(image); continue }
-            guard let image = image(of: pose, scale: scale) else { continue }
+            // What drawing leaves behind would add up over a long act.
+            guard let image = autoreleasepool(invoking: { draw(pose) }) else { continue }
             images.append(image)
             last = pose
         }
