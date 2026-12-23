@@ -44,6 +44,8 @@ final class CleaningModeManager: ObservableObject {
     }
 
     @Published private(set) var isActive = false
+    @Published private(set) var isBannerDismissed = false
+    @Published private(set) var shortcutRegistrationFailed = false
     /// Consecutive Escape presses so far (0...unlockThreshold). The
     /// overlay shows this as progress.
     @Published private(set) var unlockProgress = 0
@@ -52,6 +54,7 @@ final class CleaningModeManager: ObservableObject {
     /// wiping the keyboard cannot complete the gesture accidentally.
     let unlockThreshold = 5
 
+    private let hotkey = QuickToolHotkey(id: 64)
     private var tap: CFMachPort?
     private var stallPolicy: CleaningStallPolicy?
     private var runLoopSource: CFRunLoopSource?
@@ -61,6 +64,7 @@ final class CleaningModeManager: ObservableObject {
     // Mouse events still pass through Cleaning Mode. We only remember the
     // down/up lifecycle so teardown never cuts a click in half.
     private var mouseReleaseGate = CleaningMouseReleaseGate()
+    private var bannerState = CleaningBannerDismissState()
     /// Ends a user unlock's wait for a release this tap never sees.
     private var releaseDeadline: DispatchWorkItem?
 
@@ -78,6 +82,7 @@ final class CleaningModeManager: ObservableObject {
                                                     pressWindow: 6.0)
 
     private init() {
+        hotkey.onPress = { [weak self] in self?.toggle() }
         // A switched-away login session cannot keep a filter tap in the input
         // chain. Cleaning is a temporary local state, so leaving the session
         // ends it; suspended features resume only after this session returns.
@@ -90,6 +95,19 @@ final class CleaningModeManager: ObservableObject {
             } else if self.isActive {
                 self.deactivate(restoreSuspendedFeatures: false)
             }
+        }
+    }
+
+    func syncWithPreferences() {
+        let available = AppFeature.cleaningMode.isAvailable
+        let enabled = available
+            && UserDefaults.standard.bool(forKey: DefaultsKey.cleaningModeShortcutEnabled)
+        let shortcut = GlobalShortcut.saved(for: DefaultsKey.cleaningModeShortcut,
+                                            fallback: .cleaningModeDefault)
+        shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
+                                                  storageKey: DefaultsKey.cleaningModeShortcut)
+        if !available, isActive {
+            deactivate()
         }
     }
 
@@ -124,9 +142,23 @@ final class CleaningModeManager: ObservableObject {
         RadialMenuService.shared.suspend()
         unlock.reset()
         unlockProgress = 0
+        bannerState.beginSession()
+        isBannerDismissed = false
         isActive = true
         installScreenObserver()
         showOverlays()
+    }
+
+    /// Hides the compact corner notification banner for the rest of this
+    /// Cleaning Mode session without unlocking the keyboard. Escape × 5
+    /// remains active to unlock.
+    func dismissBanner() {
+        guard bannerState.dismiss(isActive: isActive) else { return }
+        isBannerDismissed = bannerState.isDismissed
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isActive, self.bannerState.isDismissed else { return }
+            self.hideOverlays()
+        }
     }
 
     func deactivate() {
@@ -186,6 +218,8 @@ final class CleaningModeManager: ObservableObject {
         hideOverlays()
         unlock.reset()
         unlockProgress = 0
+        bannerState.endSession()
+        isBannerDismissed = false
         isActive = false
         guard restoreSuspendedFeatures else {
             shouldRestoreSuspendedFeaturesOnSessionReturn = true
@@ -369,6 +403,10 @@ final class CleaningModeManager: ObservableObject {
     // MARK: - Overlay
 
     private func showOverlays() {
+        guard bannerState.shouldShowOverlay(isActive: isActive) else {
+            hideOverlays()
+            return
+        }
         let frames = NSScreen.screens.map(\.frame)
         let targetFrames = frames.isEmpty
             ? [NSRect(x: 0, y: 0, width: 800, height: 600)]

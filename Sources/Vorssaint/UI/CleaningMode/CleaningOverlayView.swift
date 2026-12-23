@@ -97,6 +97,17 @@ struct CleaningOverlayView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+
+                Button(action: { manager.dismissBanner() }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(l10n.s.menuClose)
+                .accessibilityLabel(l10n.s.menuClose)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
