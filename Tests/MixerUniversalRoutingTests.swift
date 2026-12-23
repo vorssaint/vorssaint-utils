@@ -83,6 +83,7 @@ enum MixerUniversalRoutingContract {
             var gain: Float = 4
             var tappedObjects: [AudioObjectID] = [100]
             var hasRenderedAudio = true
+            var isMuteOnly = false
             let gainBox = MixerGainBox(4)
             init() { render() }
             func render() { gainBox.confirm(gainBox.ticket) }
@@ -755,7 +756,74 @@ enum MixerUniversalRoutingContract {
                      "only the last requested default receives the pending boost")
     }
 
+    private static func muteWithoutRendering(_ suite: TestSuite) {
+        let mixer = Mixer()
+        defer { mixer.volumes = [:] }
+        var app = row()
+        mixer.apps = [app]
+        let engine = Mixer.Engine()
+        engine.outputDeviceUID = "airpods"
+        let token = mixer.beginBuild(app.id)
+        mixer.setVolume(0, for: app)
+        app = mixer.apps[0]
+        suite.expect(token != nil && mixer.builds.pending[app.id]?.gainBox.buildGain == 0
+                     && app.acceptsDelivery(engine, hasCurrentEngine: false)
+                     && !app.matchesPlaybackMode(of: engine),
+                     "a first renderer muted in flight bridges at zero until the silent tap arrives")
+        mixer.builds.invalidateAll()
+        engine.isMuteOnly = true
+        mixer.engines[app.id] = engine
+        suite.expect(app.matchesPlaybackMode(of: engine) && !app.canConfirm(on: engine),
+                     "a silent tap does not confirm an audible raise")
+        app.effectiveOutputDeviceUID = nil
+        suite.expect(app.keepsMute(engine), "losing the default device keeps the process mute")
+        app.effectiveOutputDeviceUID = "speakers"
+        suite.expect(app.keepsMute(engine), "switching to speakers does not interrupt mute")
+        app.isBypassed = true
+        suite.expect(!app.keepsMute(engine), "bypass releases the process mute")
+        app.isBypassed = false
+        app.effectiveOutputDeviceUID = AirPlayRouteManager.airPlaySentinelUID
+        suite.expect(!app.keepsMute(engine), "the dedicated AirPlay route keeps its own renderer")
+        app.effectiveOutputDeviceUID = "airpods"
+        mixer.setVolume(0.01, for: app)
+        var raised = mixer.apps[0]
+        suite.expect(!raised.acceptsDelivery(engine, hasCurrentEngine: true) && raised.pendingVolume?.safeVolume == 0,
+                     "unmute rejects a late silent tap and waits for audible output")
+        let firstMute = Mixer()
+        firstMute.apps = [row()]
+        firstMute.setVolume(0, for: firstMute.apps[0])
+        _ = firstMute.beginBuild(app.id)
+        firstMute.setVolume(0.01, for: firstMute.apps[0])
+        let unmuting = firstMute.apps[0]
+        suite.expect(unmuting.acceptsDelivery(engine, hasCurrentEngine: false)
+                     && !unmuting.matchesPlaybackMode(of: engine) && !unmuting.canConfirm(on: engine),
+                     "a first mute delivered during unmute keeps native sound suppressed until a renderer starts")
+        raised.restoreMuteAfterFailedRaise()
+        suite.expect(raised.keepsMute(engine) && raised.pendingVolume == nil && raised.mutedRequest == 0.01,
+                     "exhausting retries restores mute and remembers the requested level")
+        mixer.resetVolume(for: mixer.apps[0])
+        suite.expect(!mixer.appNeedsEngine(mixer.apps[0]) && mixer.volumes.isEmpty,
+                     "a native reset can release mute without starting a renderer")
+        app.selectedOutputDeviceUID = "airpods"
+        mixer.apps = [app]
+        mixer.resetVolume(for: app)
+        suite.expect(mixer.appNeedsEngine(mixer.apps[0]) && mixer.apps[0].pendingVolume?.safeVolume == 0,
+                     "a pinned reset still waits for the chosen output")
+
+        var builds = MixerEngineBuilds()
+        let route = MixerEngineRecovery.Configuration(objects: [100], outputDeviceUID: "airpods")
+        let first = builds.begin(app.id, configuration: route, volume: 1)
+        builds.invalidate(app.id)
+        suite.expect(first?.gainBox.value == 0 && first?.gainBox.buildGain == nil,
+                     "cancellation silences a started build without requesting a new mute")
+        let second = builds.begin(app.id, configuration: route, volume: 0)
+        builds.invalidateAll()
+        suite.expect(second != nil && second?.gainBox.buildGain == nil,
+                     "stopping the mixer cancels queued mute taps")
+    }
+
     static func run(_ suite: TestSuite) {
+        muteWithoutRendering(suite)
         startingTap(suite)
         finderFirstConnection(suite)
         muteDuringHandoff(suite)
