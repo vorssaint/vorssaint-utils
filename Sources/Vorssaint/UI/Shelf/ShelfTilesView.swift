@@ -342,11 +342,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var pendingDragEvent: NSEvent?
     private var pendingDragID: UUID?
     private var dragPreparation: DispatchWorkItem?
-    /// URLs the open context menu acts on, resolved before it was built.
-    private var actionURLs: [URL] = []
+    private var actionFiles: ShelfMenuFiles?
     private var handlingControlClick = false
-    /// The Open With rows prepared off the main thread for the next menu.
-    private var menuApplications: [ShelfMenuApplication] = []
     private var didDrag = false
     private var draggedIDs: [UUID] = []
     private var isDropTargeted = false
@@ -593,15 +590,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
         // context menu covers the same corner of the tile it anchors to.
         ShelfTooltipPopover.shared.hide()
         guard let origin = ShelfActionOrigin(self) else { return }
-        ShelfService.shared.resolveTileMenu(startingAt: item, from: origin, event: event) { [weak self] urls, apps, click in
-            guard let self else { return }
-            self.actionURLs = urls
-            self.menuApplications = apps
-            NSMenu.popUpContextMenu(self.makeMenu(urls: urls), with: click, for: self)
+        ShelfService.shared.resolveTileMenu(startingAt: item, from: origin, event: event) { [weak self] files, apps, click in
+            guard let self, self.actionFiles == nil else { return }
+            self.actionFiles = files
+            defer { self.actionFiles = nil }
+            NSMenu.popUpContextMenu(self.makeMenu(files: files, applications: apps), with: click, for: self)
         }
     }
 
-    private func makeMenu(urls: [URL]) -> NSMenu {
+    private func makeMenu(files: ShelfMenuFiles, applications: [ShelfMenuApplication]) -> NSMenu {
         let strings = L10n.shared.s
         let menu = NSMenu()
         let pin = NSMenuItem(title: isPinned ? strings.shelfActionUnpin : strings.shelfActionPin,
@@ -611,7 +608,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
         pin.image = NSImage(systemSymbolName: isPinned ? "pin.slash" : "pin", accessibilityDescription: nil)
         menu.addItem(pin)
         // Notes and links have nothing to open or reveal.
-        guard !urls.isEmpty else { return menu }
+        guard !files.urls.isEmpty else { return menu }
         menu.addItem(.separator())
 
         let open = NSMenuItem(title: strings.shelfActionOpen,
@@ -623,7 +620,6 @@ final class ShelfTileView: NSView, NSDraggingSource {
         let openWith = NSMenuItem(title: strings.shelfActionOpenWith,
                                   action: nil,
                                   keyEquivalent: "")
-        let applications = menuApplications
         if applications.isEmpty {
             openWith.isEnabled = false
         } else {
@@ -641,7 +637,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
         }
         menu.addItem(openWith)
 
-        if AppFeature.screenshot.isAvailable, ShelfInteractionSupport.editableImage(in: urls) != nil {
+        if AppFeature.screenshot.isAvailable, ShelfInteractionSupport.editableImage(in: files.urls) != nil {
             let edit = NSMenuItem(title: FeatureStrings.screenshot(L10n.shared.language).editButton,
                                   action: #selector(editImage),
                                   keyEquivalent: "")
@@ -649,7 +645,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
             menu.addItem(edit)
         }
 
-        menu.addItem(sharePresenter.shareMenuItem(for: urls, title: strings.shelfActionShare))
+        menu.addItem(sharePresenter.shareMenuItem(for: files.currentReferences, title: strings.shelfActionShare))
         menu.addItem(.separator())
 
         let reveal = NSMenuItem(title: strings.cleanerRevealInFinder,
@@ -743,28 +739,22 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     @objc private func openFiles() {
-        for url in actionURLs {
-            NSWorkspace.shared.open(url)
-        }
+        actionFiles?.open(using: NSWorkspace.shared)
     }
 
     @objc private func openFilesWithApplication(_ sender: NSMenuItem) {
-        guard let applicationURL = sender.representedObject as? URL,
-              !actionURLs.isEmpty else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open(actionURLs,
-                                withApplicationAt: applicationURL,
-                                configuration: configuration)
+        guard let applicationURL = sender.representedObject as? URL else { return }
+        actionFiles?.open(using: NSWorkspace.shared, with: applicationURL)
     }
 
     @objc private func editImage() {
-        guard let url = ShelfInteractionSupport.editableImage(in: actionURLs) else { return }
-        ScreenshotService.shared.editImage(at: url)
+        guard let files = actionFiles, ShelfInteractionSupport.editableImage(in: files.urls) != nil,
+              let reference = files.currentReferences.first else { return }
+        ScreenshotService.shared.editImage(at: reference)
     }
 
     @objc private func revealFiles() {
-        guard !actionURLs.isEmpty else { return }
-        NSWorkspace.shared.activateFileViewerSelecting(actionURLs)
+        actionFiles?.reveal(using: NSWorkspace.shared)
     }
 
     private func cancelDragPreparation() {

@@ -326,6 +326,9 @@ final class NotchService: ObservableObject {
     /// Follow the pointer only while a status item lies under the resting
     /// island and the pointer is on the island or on the item it left to.
     private var statusItemPointerMonitors: [Any] = []
+    /// A release put the island back under the pointer. Its next move can
+    /// start a fresh hover even if AppKit reports no new entry.
+    private var awaitingStatusItemMove = false
     private var appFullscreenTimer: Timer?
     private var appFullscreenDisplays: Set<CGDirectDisplayID> = []
     /// Whether a full-screen Space, not an app's own full screen, hides the island.
@@ -4051,37 +4054,69 @@ final class NotchService: ObservableObject {
     private func syncStatusItemPointerMonitoring() {
         // The flags first: a hidden island hears every move on screen, and
         // its footprint is not worth working out for each one.
-        guard running, !suspended, statusItemOverlap || inside,
+        let followingItem = statusItemOverlap || awaitingStatusItemMove
+        guard running, !suspended, followingItem || inside,
               let frame = statusItemOverlapHold ?? restingMenuSpaceFrame,
-              statusItemOverlap || !statusItemsCovering(frame).isEmpty else {
+              followingItem || !statusItemsCovering(frame).isEmpty else {
             removeStatusItemPointerMonitors()
             return
         }
         guard statusItemPointerMonitors.isEmpty else { return }
-        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let token = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-            self?.statusItemPointerMoved()
-        }) { statusItemPointerMonitors.append(token) }
-        if let token = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
-            self?.statusItemPointerMoved()
+        // A drag can end without another move or any change to the host's slots.
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+        let handle: (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
+            if event.type == .mouseMoved || event.type == .leftMouseDragged {
+                self.statusItemPointerMoved()
+            } else if self.statusItemOverlap {
+                // A release can finish an exit, but it isn't a new hover.
+                let pendingHover = self.hoverWork
+                self.updateStatusItemOverlap()
+                guard !self.statusItemOverlap, !self.watchesHiddenHover else { return }
+                if self.windowHost?.containsHover(NSEvent.mouseLocation) != true {
+                    if self.inside { self.hover(false) }
+                } else if self.displayHasMenuBar, self.restingMenuSpaceFrame != nil {
+                    // A quick drag can end on a returning wing before the
+                    // opening scheduled on entry has reached its deadline.
+                    if let pendingHover, self.hoverWork === pendingHover {
+                        pendingHover.cancel()
+                        self.hoverWork = nil
+                    }
+                    // An exit during the drag may already have stopped both monitors.
+                    self.awaitingStatusItemMove = true
+                    self.syncStatusItemPointerMonitoring()
+                }
+            }
+        }
+        if let token = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handle) {
+            statusItemPointerMonitors.append(token)
+        }
+        if let token = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in
+            handle(event)
             return event
         }) { statusItemPointerMonitors.append(token) }
     }
 
     private func removeStatusItemPointerMonitors() {
+        awaitingStatusItemMove = false
         statusItemPointerMonitors.forEach(NSEvent.removeMonitor)
         statusItemPointerMonitors.removeAll()
     }
 
     private func statusItemPointerMoved() {
+        let returnedOnRelease = awaitingStatusItemMove
+        // A second drag can start before the growing wing takes clicks.
+        // Keep checking items, but wait for an unpressed move or an exit.
+        awaitingStatusItemMove = returnedOnRelease && NSEvent.pressedMouseButtons != 0
+            && windowHost?.containsHover(NSEvent.mouseLocation) == true
         let wasAside = statusItemOverlap
         updateStatusItemOverlap()
-        guard !statusItemOverlap, !watchesHiddenHover else { return }
+        guard !awaitingStatusItemMove, !statusItemOverlap, !watchesHiddenHover else { return }
         // A window ordered out, or back in under the pointer, reports neither
         // an exit nor an entry. Where the pointer is now decides both, so the
         // island that returned opens on hover and these moves stop being read.
         let over = windowHost?.containsHover(NSEvent.mouseLocation) == true
-        if over != inside || (wasAside && over) { hover(over) }
+        if over != inside || (over && (wasAside || returnedOnRelease)) { hover(over) }
     }
 
     private func syncRestingMousePolicy() {
@@ -4149,6 +4184,7 @@ final class NotchService: ObservableObject {
 
     private func resetStatusItemOverlap() {
         let wasAside = statusItemOverlap
+        awaitingStatusItemMove = false
         checkedStatusItemFrame = nil
         cgStatusItems = []
         statusItemOverlap = false

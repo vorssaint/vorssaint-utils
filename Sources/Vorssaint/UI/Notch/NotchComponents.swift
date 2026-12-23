@@ -22,16 +22,14 @@ struct NotchButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let active = enabled && hovered
         let wash = colorScheme == .light ? Color.black.opacity(0.08) : Color.white.opacity(0.12)
-        configuration.label
         let highlighted = configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(active && highlights ? wash : .clear)
                     .allowsHitTesting(false)
             }
-            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
         hitArea(highlighted)
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(reduceMotion || !lifts ? 1
                          : configuration.isPressed ? 0.93 : (active ? 1.04 : 1))
             .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.32),

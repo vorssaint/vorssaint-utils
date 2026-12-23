@@ -212,7 +212,7 @@ struct PlainTextEditor: NSViewRepresentable {
         if textView.font?.pointSize != fontSize {
             textView.font = .systemFont(ofSize: fontSize)
         }
-        guard textView.string != text, !textView.hasMarkedText() else { return }
+        guard !textView.hasMarkedText(), !context.coordinator.matches(textView.string, text) else { return }
         // Setting .string posts a selection notification, and answering it
         // here would write state from inside a view update.
         context.coordinator.isApplyingExternalText = true
@@ -243,6 +243,13 @@ struct PlainTextEditor: NSViewRepresentable {
         fileprivate var departure: (id: UUID?, selection: NSRange, origin: NSPoint)?
 
         func undoManager(for view: NSTextView) -> UndoManager? { documentUndo }
+
+        // A tracked note shares UTF-16 offsets with its Markdown preview.
+        // Swift considers "é" and "e\u{301}" equal even though their ranges differ.
+        fileprivate func matches(_ lhs: String, _ rhs: String) -> Bool {
+            guard documentUndo != nil else { return lhs == rhs }
+            return (lhs as NSString).isEqual(to: rhs)
+        }
 
         init(text: Binding<String>, selectedRange: Binding<Range<Int>?>?) {
             self.text = text
@@ -316,7 +323,7 @@ struct PlainTextEditor: NSViewRepresentable {
                 ? NSUnionRange(full.lineRange(for: NSRange(location: block.location - 1, length: 0)), block)
                 : NSUnionRange(block, full.lineRange(for: NSRange(location: NSMaxRange(block), length: 0)))
             let replacement = (result.text as NSString).substring(with: span)
-            if replacement != full.substring(with: span) {
+            if !matches(replacement, full.substring(with: span)) {
                 guard textView.isEditable else { return false }
                 textView.breakUndoCoalescing()
                 // Undo leaves the caret at the end of what it restored;
@@ -367,7 +374,7 @@ struct PlainTextEditor: NSViewRepresentable {
         fileprivate func publishEdit(in textView: NSTextView) {
             guard !isApplyingExternalText else { return }
             let current = textView.string
-            if text.wrappedValue != current {
+            if !matches(current, text.wrappedValue) {
                 isPublishingEdit = true
                 text.wrappedValue = current
                 isPublishingEdit = false
