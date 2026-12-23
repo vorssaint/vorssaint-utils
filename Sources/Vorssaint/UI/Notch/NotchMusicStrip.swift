@@ -116,17 +116,18 @@ struct NotchMusicStrip: View {
                 }
                 .frame(height: geometry.compactActivityContentHeight)
                 if showsLyrics {
-                    let lyricsRowWidth = (named ?? wing) + geometry.compactActivityCameraGap + wing
+                    let baseWidth = wing * 2 + geometry.compactActivityCameraGap
+                    let extraLeading = max(0, (named ?? wing) - wing)
                     NotchCompactLyricRow(
                         playback: playback,
                         lyrics: compactLyrics,
                         snapshotLines: snapshotLines,
-                        width: lyricsRowWidth,
+                        width: baseWidth,
                         height: geometry.compactLyricsHeight,
                         bottomPadding: 4,
                         horizontalPadding: geometry.compactLyricsHorizontalInset)
-                        .frame(width: lyricsRowWidth)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, extraLeading)
+                        .frame(width: (named ?? wing) + geometry.compactActivityCameraGap + wing, alignment: .leading)
                 }
             }
             .modifier(NotchMusicSwipeFeedback(enabled: snapshot == nil))
