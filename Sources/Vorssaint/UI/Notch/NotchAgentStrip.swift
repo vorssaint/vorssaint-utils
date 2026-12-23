@@ -32,7 +32,6 @@ struct NotchAgentStrip: View {
         // walks the preferences for every font, inset and frame.
         let geometry = displayGeometry ?? service.compactActivityGeometry
         let working = working(live)
-        let tint = working.first?.tint ?? .white
         let budget = geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2
         let iconSize = min(working.count > 1 ? 11.0 : 14.0, max(8, budget - 4))
         let textSize = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight)
@@ -61,7 +60,7 @@ struct NotchAgentStrip: View {
                             Text(text)
                                 .font(.system(size: textSize, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(tint)
+                                .foregroundStyle(tint(at: date, live: live))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 // A reading that gains a digit, like an hour
@@ -97,6 +96,15 @@ struct NotchAgentStrip: View {
         return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+    }
+
+    /// A limit takes the colour of the agent it belongs to.
+    private func tint(at now: Date, live: [AgentLiveSession]) -> Color {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.stripProvider(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                               now: now)?.tint ?? .white
     }
 }
 
