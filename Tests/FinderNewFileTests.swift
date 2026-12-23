@@ -309,10 +309,25 @@ enum FinderNewFileTests {
     }
 
     private static func checkMenuImages(_ suite: TestSuite) {
+        let legacy = Data(#"{"enabled":true,"language":"en-US","entries":[]}"#.utf8)
+        let decoded = try? JSONDecoder().decode(FinderNewFileSnapshot.self, from: legacy)
+        suite.expect(decoded?.showIcons == nil && decoded?.showsIcons == true,
+                     "a snapshot from a version without the icon choice still shows icons")
+        let hidden = FinderNewFileSnapshot(enabled: true, language: "en-US", entries: [], showIcons: false)
+        let restored = (try? JSONEncoder().encode(hidden))
+            .flatMap { try? JSONDecoder().decode(FinderNewFileSnapshot.self, from: $0) }
+        suite.expect(restored?.showsIcons == false, "a hidden icon choice reaches the extension")
+        let shown = FinderNewFileSnapshot(enabled: true, language: "en-US", entries: [], showIcons: true)
         for name in ["doc.text", "doc.badge.plus"] {
             for dark in [true, false] {
                 let tone = "\(name) in \(dark ? "dark" : "light") mode"
-                guard let image = FinderNewFileExtension.menuImage(name, dark: dark) else {
+                suite.expect(restored.flatMap {
+                    FinderNewFileExtension.menuImage(name, dark: dark, snapshot: $0)
+                } == nil, "menu omits \(tone) when icons are off")
+                suite.expect(decoded.flatMap {
+                    FinderNewFileExtension.menuImage(name, dark: dark, snapshot: $0)
+                } != nil, "menu shows \(tone) with legacy preferences")
+                guard let image = FinderNewFileExtension.menuImage(name, dark: dark, snapshot: shown) else {
                     suite.expect(false, "menu image renders for \(tone)")
                     continue
                 }

@@ -122,7 +122,8 @@ enum FinderNewFileService {
         let language = L10n.shared.language
         let strings = FeatureStrings.finderNewFile(language)
         let snapshot = FinderNewFileSnapshot(enabled: enabled, language: language.rawValue,
-            entries: enabled ? items.filter(\.isEnabled).map { $0.menuItem(strings) } : [])
+            entries: enabled ? items.filter(\.isEnabled).map { $0.menuItem(strings) } : [],
+            showIcons: UserDefaults.standard.object(forKey: DefaultsKey.finderNewFileShowIcons) as? Bool ?? true)
         do { try FinderNewFileExchange.publish(snapshot) }
         catch { NSLog("Vorssaint Finder menu preferences could not be shared: %@", error.localizedDescription) }
     }
