@@ -50,6 +50,9 @@ struct GeneralToolSettings: View {
                 case .musicBlocking:
                     MusicBlockingSettings()
                         .settingsSectionAnchor(.musicBlocking, cornerRadius: 16)
+                case .audioFocus:
+                    AudioFocusSettings()
+                        .settingsSectionAnchor(.audioFocus, cornerRadius: 16)
                 default:
                     EmptyView()
                 }
@@ -311,5 +314,111 @@ private struct MusicBlockingSettings: View {
             return
         }
         replacementPath = url.path
+    }
+}
+
+private struct AudioFocusSettings: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var musicService = NotchMusicService.shared
+    @ObservedObject private var mixer = AppVolumeMixer.shared
+    @AppStorage(DefaultsKey.audioFocusEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.audioFocusResume) private var resume = true
+    @AppStorage(DefaultsKey.audioFocusCrossfade) private var crossfade = true
+    @State private var targets: [NotchMusicAutomation.FocusTargetInfo] = []
+    @State private var unlaunchedNames: [String] = []
+
+    private var music: NotchMusicExtrasStrings { FeatureStrings.notchMusicExtras(l10n.language) }
+
+    private var sourceBundleIDs: Set<String> {
+        Set(musicService.sources.map(\.bundleIdentifier))
+    }
+
+    private func refreshTargets() {
+        guard enabled else {
+            targets = []
+            unlaunchedNames = []
+            return
+        }
+        targets = NotchMusicAutomation.knownAudioFocusTargets(from: musicService.sources)
+        unlaunchedNames = NotchMusicAutomation.installedUnlaunchedAudioFocusTargets()
+    }
+
+    var body: some View {
+        let pendingTargets = targets.filter { $0.access == .consent }
+        SettingsCard(title: music.audioFocusSection) {
+            SettingsRow(symbol: "pause.circle", title: music.audioFocus,
+                        caption: music.audioFocusHint) {
+                Toggle(music.audioFocus, isOn: $enabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .onChange(of: enabled) { _, _ in
+                        NotchMusicService.shared.syncAudioFocus()
+                        refreshTargets()
+                    }
+            }
+            if enabled {
+                Toggle(music.audioFocusResume, isOn: $resume)
+                    .padding(.leading, settingsRowTextInset)
+                    .onChange(of: resume) { _, _ in
+                        NotchMusicService.shared.syncAudioFocus()
+                    }
+                Toggle(music.audioFocusCrossfade, isOn: $crossfade)
+                    .padding(.leading, settingsRowTextInset)
+                    .onChange(of: crossfade) { _, _ in
+                        NotchMusicService.shared.syncAudioFocus()
+                    }
+                if crossfade, mixer.needsPermission {
+                    Button(music.audioFocusSystemAudioAction) {
+                        Permissions.shared.openAudioCaptureSettings()
+                    }
+                    .padding(.leading, settingsRowTextInset)
+                }
+                if !pendingTargets.isEmpty {
+                    let names = pendingTargets.map(\.name).joined(separator: ", ")
+                    Button(String(format: music.audioFocusSetupPermissions, names)) {
+                        let snapshot = musicService.sources
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            _ = NotchMusicAutomation.requestAllPendingFocusAutomation(from: snapshot)
+                            DispatchQueue.main.async { refreshTargets() }
+                        }
+                    }
+                    .padding(.leading, settingsRowTextInset)
+                }
+                if !unlaunchedNames.isEmpty {
+                    Text(String(format: music.audioFocusInstalledHint, unlaunchedNames.joined(separator: ", ")))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, settingsRowTextInset)
+                }
+                if let blocked = musicService.audioFocusBrowserJSBlocked {
+                    Text(String(format: music.audioFocusBrowserJSDisabled, blocked))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, settingsRowTextInset)
+                }
+                Text(music.audioFocusBrowserHint)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, settingsRowTextInset)
+            }
+        }
+        .onAppear { refreshTargets() }
+        .onChange(of: sourceBundleIDs) { _, _ in
+            refreshTargets()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshTargets()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
+            refreshTargets()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { note in
+            let bundleID = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            musicService.clearAudioFocusBrowserJSBlocked(ifTerminated: bundleID)
+            refreshTargets()
+        }
     }
 }

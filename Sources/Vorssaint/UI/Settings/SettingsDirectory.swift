@@ -116,6 +116,12 @@ enum SettingsDirectory {
                             destination: FeatureSettingsDestination(
                                 .general, sectionAnchor: .panelConfiguration),
                             title: s.menuBarSection, icon: "menubar.rectangle"), at: 1)
+                        rows.append(SettingsSidebarItem(
+                            id: .setting(.audioFocus),
+                            destination: FeatureSettingsDestination(
+                                .general, sectionAnchor: .audioFocus),
+                            title: FeatureStrings.notchMusicExtras(language).audioFocusSection,
+                            icon: "pause.circle"))
                     }
                     if pageItem.page == .shortcuts, isAvailable(.brightness),
                        BrightnessService.keyboardLightIsSupported {
@@ -229,6 +235,13 @@ enum SettingsDirectory {
                 .init([alerts.batteryTemperatureThreshold], feature: .monitorPower,
                       when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBatteryTemperature)),
             ]))
+        let musicExtras = FeatureStrings.notchMusicExtras(language)
+        items.append(SettingsSearchItem(
+            id: .setting(.audioFocus),
+            destination: FeatureSettingsDestination(.general, sectionAnchor: .audioFocus),
+            title: musicExtras.audioFocusSection, icon: "pause.circle",
+            keywords: [musicExtras.audioFocus, musicExtras.audioFocusHint, musicExtras.audioFocusResume,
+                       "audio focus", "media", "sound"]))
         if state.hardware.keyboardLight {
             items.append(SettingsSearchSupport.keyboardBrightnessShortcutItem(language: language))
         }

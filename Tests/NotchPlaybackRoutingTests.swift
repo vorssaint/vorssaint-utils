@@ -74,6 +74,12 @@ enum NotchPlaybackRoutingContract {
         app.processIdentifier == 10
     }
     static func vorssaintNowPlayingGet() { refreshes += 1 }
+    static var focusCommands: [(Int32, NotchPlaybackSource.Selection)] = []
+    @discardableResult
+    static func sendFocusCommand(_ command: Int32, to selection: NotchPlaybackSource.Selection) -> Bool {
+        focusCommands.append((command, selection))
+        return true
+    }
     typealias NotchNativePlayback = NotchPlaybackRoutingContract
     enum NotchNativeQueue {
         static var request: UUID?

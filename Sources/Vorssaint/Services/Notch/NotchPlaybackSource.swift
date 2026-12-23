@@ -4,7 +4,7 @@
 import Foundation
 
 struct NotchPlaybackSource: Equatable {
-    struct Selection: Equatable {
+    struct Selection: Equatable, Hashable {
         let pid: Int32
         let bundleIdentifier: String
 
@@ -17,6 +17,7 @@ struct NotchPlaybackSource: Equatable {
     let isPlaying: Bool
     let hasTrack: Bool
     var displayName: String? = nil
+    var trackKey: String? = nil
 
     var selection: Selection { Selection(pid: pid, bundleIdentifier: bundleIdentifier) }
 
@@ -30,6 +31,7 @@ struct NotchPlaybackSource: Equatable {
         var value: [String: Any] = ["pid": pid, "bundleIdentifier": bundleIdentifier, "isMusicApp": isMusicApp,
                                    "isPlaying": isPlaying, "hasTrack": hasTrack]
         value["displayName"] = displayName
+        if let trackKey { value["trackKey"] = trackKey }
         return value
     }
 
@@ -52,8 +54,11 @@ struct NotchPlaybackSource: Equatable {
                   let track = entry["hasTrack"] as? Bool, track || pid == selectedPID,
                   !sources.contains(where: { $0.pid == pid }) else { continue }
             let name = (entry["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawTrackKey = (entry["trackKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trackKey = rawTrackKey.flatMap { !$0.isEmpty && $0.utf8.count <= 256 ? $0 : nil }
             sources.append(Self(pid: pid, bundleIdentifier: bundle, isMusicApp: music, isPlaying: playing, hasTrack: track,
-                                displayName: name.flatMap { !$0.isEmpty && $0.utf8.count <= 256 ? $0 : nil }))
+                                displayName: name.flatMap { !$0.isEmpty && $0.utf8.count <= 256 ? $0 : nil },
+                                trackKey: trackKey))
         }
         return sources.sorted { $0.pid < $1.pid }
     }

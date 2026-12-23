@@ -87,6 +87,23 @@ enum NotchNativePlayback {
         return selected
     }
 
+    private static func sourceTrackKey(_ info: [String: Any]?) -> String? {
+        guard let info else { return nil }
+        if let id = info["kMRMediaRemoteNowPlayingInfoContentItemIdentifier"] as? String,
+           NotchPlaybackCommand.validIdentifier(id), id.utf8.count <= 256 {
+            return id
+        }
+        let title = (info["kMRMediaRemoteNowPlayingInfoTitle"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let artist = (info["kMRMediaRemoteNowPlayingInfoArtist"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let combined = artist.isEmpty ? title : "\(title)\u{1F}\(artist)"
+        return combined.utf8.count <= 256
+            ? combined
+            : String(decoding: combined.utf8.prefix(256), as: UTF8.self)
+    }
+
     private static func playPauseCommand(for info: [String: Any]) -> Int32 {
         // The player's own state outranks a rate it has not updated yet.
         let rate = (info["isPlaying"] as? Bool).map { $0 ? 1 : 0 }
@@ -186,7 +203,8 @@ enum NotchNativePlayback {
                     isMusicApp: isMusicApp(app, parentBundleIdentifier: candidate.applicationBundleIdentifier),
                     isPlaying: (info?["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber)?.doubleValue ?? 0 > 0,
                     hasTrack: (info?["kMRMediaRemoteNowPlayingInfoTitle"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
-                    displayName: presentation[candidate.pid]?.name ?? app.localizedName)
+                    displayName: presentation[candidate.pid]?.name ?? app.localizedName,
+                    trackKey: sourceTrackKey(info as? [String: Any]))
                 resultsLock.lock()
                 candidates.append((candidate, source))
                 resultsLock.unlock()
@@ -201,7 +219,8 @@ enum NotchNativePlayback {
             guard let playing = states[candidate.pid], playing != source.isPlaying else { return (candidate, source) }
             return (candidate, NotchPlaybackSource(pid: source.pid, bundleIdentifier: source.bundleIdentifier,
                                                    isMusicApp: source.isMusicApp, isPlaying: playing,
-                                                   hasTrack: source.hasTrack, displayName: source.displayName))
+                                                   hasTrack: source.hasTrack, displayName: source.displayName,
+                                                   trackKey: source.trackKey))
         }
         resultsLock.unlock()
         let now = ProcessInfo.processInfo.systemUptime
@@ -409,6 +428,56 @@ enum NotchNativePlayback {
         }) else { return false }
         guard group.wait(timeout: .now() + 2) == .success else { return false }
         return resultLock.withLock { delivered }
+    }
+
+    /// Sends an explicit Play (0) or Pause (1) command to a specific running
+    /// Now Playing client for automatic audio focus switching. Never sends
+    /// Toggle, never interrupts if the player is already in the desired state,
+    /// and scopes non-current targets to their active content item ID.
+    @discardableResult
+    static func sendFocusCommand(_ command: Int32, to selection: NotchPlaybackSource.Selection) -> Bool {
+        guard command == 0 || command == 1, selection.isValid,
+              let app = NSRunningApplication(processIdentifier: selection.pid), !app.isTerminated,
+              resolvedBundleIdentifier(for: app) == selection.bundleIdentifier,
+              var target = makeTarget(app) else { return false }
+        let wantPlaying = (command == 1)
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var currentPlaying: Bool?
+        var itemID: String?
+        var commandAllowed = false
+        group.enter()
+        readPlaybackState(target, queue: callbacks) { state in
+            lock.lock(); currentPlaying = state; lock.unlock()
+            group.leave()
+        }
+        group.enter()
+        readInfo(target, artwork: false, queue: callbacks) { info in
+            let raw = (info?["kMRMediaRemoteNowPlayingInfoContentItemIdentifier"] as? String)
+            lock.lock(); itemID = raw.flatMap { NotchPlaybackCommand.validIdentifier($0) ? $0 : nil }; lock.unlock()
+            group.leave()
+        }
+        typealias CommandID = @convention(c) (AnyObject) -> Int32
+        typealias CommandEnabled = @convention(c) (AnyObject) -> Bool
+        let getID = function(handle, "MRMediaRemoteCommandInfoGetCommand", as: CommandID.self)
+        let getEnabled = function(handle, "MRMediaRemoteCommandInfoGetEnabled", as: CommandEnabled.self)
+        if let getID, let getEnabled {
+            group.enter()
+            supportedCommands(target, queue: callbacks) { commands in
+                let supported = commands?.contains(where: {
+                    getID($0 as AnyObject) == command && getEnabled($0 as AnyObject)
+                }) == true
+                lock.lock(); commandAllowed = supported; lock.unlock()
+                group.leave()
+            }
+        }
+        _ = group.wait(timeout: .now() + 0.5)
+        let snapshot = lock.withLock { (currentPlaying, itemID, commandAllowed) }
+        guard snapshot.0 == wantPlaying, snapshot.2 else { return false }
+        target.itemIdentifier = snapshot.1
+        target.allowsDirectCommands = true
+        target.requiresCurrentPlayer = snapshot.1 == nil
+        return send(command, to: target)
     }
 
     static func stringConstant(_ name: String) -> String? {

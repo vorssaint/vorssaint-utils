@@ -212,6 +212,7 @@ enum NotchMusicHardeningTests {
         pendingCommands(suite)
         controlLifecycle(suite)
         NotchMusicAutomationTests.run(suite)
+        NotchAudioFocusTests.run(suite)
     }
 
     private static func sourceSwitching(_ suite: TestSuite) {
