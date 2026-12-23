@@ -22,8 +22,9 @@ enum AgentLogEntry: Equatable {
     /// Work continues; nil when the line was not worth decoding for its time.
     case turnActive(Date?)
     /// A step ended expecting the agent to go on; unless work follows soon,
-    /// the agent stopped there and its turn is over.
-    case turnSettled(Date)
+    /// the agent stopped there and its turn is over. `finishes` marks a reply
+    /// that looks final, which ends with a completion notice once quiet.
+    case turnSettled(Date, finishes: Bool)
     case turnEnded(Date?, completed: Bool, duration: TimeInterval?)
     case reset(Date)
 }
@@ -93,6 +94,10 @@ struct AgentLogState: Equatable {
     /// Claude's shell commands still waiting for their result, by tool call.
     /// They run on the Mac, so the turn goes on without the network.
     var runningCommands: Set<String> = []
+    /// Antigravity's latest reply without tool calls. A system message or
+    /// another planner step before the next prompt means that reply was not
+    /// the end of the turn.
+    var antigravityFinalDate: Date?
 
     mutating func setUnmeteredResponse(_ response: CursorUnmeteredResponse?, id: String) {
         let previous = cursorUnmeteredResponses[id]
@@ -229,6 +234,9 @@ enum AgentLogParser {
     /// a turn that goes this long without one after a step ended has stopped,
     /// as when a permission was rejected or a question dismissed.
     static let openCodeSettle: TimeInterval = 30
+    /// How long an Antigravity reply without tool calls waits for a system
+    /// message or another planner step before its turn is reported finished.
+    static let antigravitySettle: TimeInterval = 30
 
     static func parseOpenCode(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         OpenCodeReader().parse(line, state: &state, now: now)
@@ -350,6 +358,16 @@ enum AgentLogParser {
         if minutes <= 12 * 60 { return .session }
         if (6 * 1440...8 * 1440).contains(minutes) { return .weekly }
         return .other
+    }
+
+    // MARK: Antigravity
+
+    /// Antigravity writes one JSONL transcript per conversation under its
+    /// brain folders in `~/.gemini`. Only step types, statuses and token
+    /// counts are kept; prompts, replies and tool output are never decoded
+    /// into anything stored.
+    static func parseAntigravity(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
+        AntigravityReader().parse(line, state: &state, now: now)
     }
 
     // MARK: Shared values

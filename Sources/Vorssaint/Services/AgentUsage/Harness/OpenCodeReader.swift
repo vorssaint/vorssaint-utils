@@ -192,7 +192,7 @@ struct OpenCodeReader: AgentHarnessReader {
                         entries.append(.turnActive(completed))
                     } else {
                         sessionState.settledAt = completed
-                        entries.append(.turnSettled(completed))
+                        entries.append(.turnSettled(completed, finishes: false))
                     }
                 } else {
                     entries.append(.turnActive(date))
