@@ -13,6 +13,7 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
+        case .antigravity: return Color(red: 0.68, green: 0.46, blue: 0.98)
         }
     }
 }
@@ -362,9 +363,82 @@ enum AgentMarks {
                     }
                 }
             }
-            return .icon(NSWorkspace.shared.icon(forFile: url.path))
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            if provider == .antigravity, let template = extractLightBackgroundTemplate(from: icon) {
+                return .template(template)
+            }
+            return .icon(icon)
         }
         return nil
+    }
+
+    /// Extracts a monochrome template silhouette from a light-squircle app icon
+    /// (such as Antigravity's) so it renders tinted on the dark island without
+    /// a bright square backing or bundling third-party artwork.
+    static func extractLightBackgroundTemplate(from icon: NSImage, renderSize: Int = 128) -> NSImage? {
+        let rect = NSRect(x: 0, y: 0, width: renderSize, height: renderSize)
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: renderSize, pixelsHigh: renderSize,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: renderSize * 4, bitsPerPixel: 32
+        ) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        icon.draw(in: rect)
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let data = rep.bitmapData else { return nil }
+        var alphaMap = [UInt8](repeating: 0, count: renderSize * renderSize)
+        var minX = renderSize, minY = renderSize, maxX = -1, maxY = -1
+        let margin = renderSize / 7
+        for y in margin..<(renderSize - margin) {
+            for x in margin..<(renderSize - margin) {
+                let idx = (y * renderSize + x) * 4
+                let a = Double(data[idx + 3]) / 255.0
+                guard a >= 0.98 else { continue }
+                let r = Double(data[idx]) / 255.0
+                let g = Double(data[idx + 1]) / 255.0
+                let b = Double(data[idx + 2]) / 255.0
+                let ink = 1.0 - min(r, min(g, b))
+                let mask = min(1.0, max(0.0, (ink - 0.12) / 0.22))
+                let outA = UInt8(min(255, max(0, Int((mask * 255.0).rounded()))))
+                alphaMap[y * renderSize + x] = outA
+                if outA > 8 {
+                    if x < minX { minX = x }
+                    if y < minY { minY = y }
+                    if x > maxX { maxX = x }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        let bw = maxX - minX + 1
+        let bh = maxY - minY + 1
+        let pad = max(2, max(bw, bh) / 10)
+        let side = max(bw, bh) + pad * 2
+        let offX = (side - bw) / 2
+        let offY = (side - bh) / 2
+
+        guard let outRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: side * 4, bitsPerPixel: 32
+        ), let outData = outRep.bitmapData else { return nil }
+        memset(outData, 0, side * side * 4)
+        for y in 0..<bh {
+            for x in 0..<bw {
+                let outA = alphaMap[(minY + y) * renderSize + (minX + x)]
+                let dst = ((offY + y) * side + (offX + x)) * 4
+                outData[dst] = 0
+                outData[dst + 1] = 0
+                outData[dst + 2] = 0
+                outData[dst + 3] = outA
+            }
+        }
+        let result = NSImage(size: NSSize(width: side, height: side))
+        result.addRepresentation(outRep)
+        result.isTemplate = true
+        return result
     }
 }
 
@@ -377,12 +451,19 @@ private extension AgentProvider {
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        case .antigravity: return ["com.google.antigravity", "com.google.antigravity-ide"]
         }
     }
 
     /// The menu bar images keep a margin; the spark's thin rays need more
     /// of the box than the knot to look the same size.
-    var markScale: CGFloat { self == .claude ? 1.45 : 1.2 }
+    var markScale: CGFloat {
+        switch self {
+        case .claude: return 1.45
+        case .antigravity: return 1.1
+        default: return 1.2
+        }
+    }
 
     /// What those apps name the mark they show in the menu bar.
     var menuBarImageNames: [String] {
@@ -393,6 +474,8 @@ private extension AgentProvider {
         case .opencode: return []
         case .copilot: return []
         case .cursor: return []
+        // No menu bar image is known: its app icon shows instead.
+        case .antigravity: return []
         }
     }
 }
