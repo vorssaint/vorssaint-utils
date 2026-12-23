@@ -3,6 +3,31 @@
 
 import Foundation
 
+/// The panel, launcher and Settings can show the same operation at once.
+/// Retire a successful summary when its last viewer leaves, or when the
+/// first viewer returns after an operation finished in the background.
+final class CleanupPresentations {
+    private var viewers: Set<UUID> = []
+    var hasViewers: Bool { !viewers.isEmpty }
+    /// Reopening the same page is a new visit, even if the set of IDs ends up identical.
+    private(set) var visitCount: UInt64 = 0
+
+    /// A scheduled pass can take the place of the first returning viewer.
+    func dismissUnseenSuccess(_ dismissSuccess: () -> Void) {
+        if !hasViewers { dismissSuccess() }
+    }
+
+    func update(_ id: UUID, visible: Bool, dismissSuccess: () -> Void) {
+        if visible {
+            guard viewers.insert(id).inserted else { return }
+            visitCount &+= 1
+            if viewers.count == 1 { dismissSuccess() }
+        } else if viewers.remove(id) != nil && viewers.isEmpty {
+            dismissSuccess()
+        }
+    }
+}
+
 /// Pure decision logic for the junk cleaner, kept free of AppKit and the file
 /// system so the unit tests can pin every safety rule.
 ///
@@ -277,10 +302,11 @@ enum CleanerSupport {
     /// an executable is undecidable, so both stay untouched.
     static func launchPlistIsRemovableOrphan(label: String?,
                                              executables: [String],
-                                             executableExists: (String) -> Bool) -> Bool {
+                                             executableIsConfirmedAbsent: (String) -> Bool) -> Bool {
         if let label, isProtectedBundleID(label) { return false }
         guard !executables.isEmpty else { return false }
-        return !executables.contains(where: executableExists)
+        // An external volume may be unmounted, so absence there is inconclusive.
+        return executables.allSatisfy { !$0.hasPrefix("/Volumes/") && executableIsConfirmedAbsent($0) }
     }
 
     // MARK: - Forgotten screenshots

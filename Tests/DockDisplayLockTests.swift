@@ -9,6 +9,7 @@ enum DockDisplayLockTests {
         targets(suite)
         zones(suite)
         dockLocation(suite)
+        cancellation(suite)
         catalog(suite)
     }
 
@@ -145,6 +146,65 @@ enum DockDisplayLockTests {
                      "the Dock moves using an exposed edge when another display covers its midpoint")
         suite.expect(Support.summonPath(to: side, among: displays, orientation: .left).isEmpty,
                      "a fully shared edge cannot summon the Dock")
+    }
+
+    // Exercise the service's scheduling and cancellation with a manual queue.
+    // No system events are sent and the cursor never moves.
+    final class Moves {
+        var returnsAutomatically = true
+        var pendingPickerMove: DispatchWorkItem?
+        var pendingReturn: DispatchWorkItem?
+        var queued: [DispatchWorkItem] = []
+        var requests = 0
+        var isMovingDock = false
+        var moveGeneration: UInt = 0
+        var pointerBeforeMove: CGPoint?
+        let zoneLock = NSLock()
+        var holdsPointerForMove = false
+        var warps: [CGPoint] = []
+        func enqueue(deadline: DispatchTime, execute work: DispatchWorkItem) { queued.append(work) }
+        func enqueue(deadline: DispatchTime, execute work: @escaping () -> Void) {
+            queued.append(DispatchWorkItem(block: work))
+        }
+        func drain() { while !queued.isEmpty { queued.removeFirst().perform() } }
+        func refresh() {}
+        func readDockDisplay() {}
+        func moveDockToAnchor() { requests += 1 }
+        func warp(_ point: CGPoint) { warps.append(point) }
+        func postMove(to point: CGPoint, delta: CGVector, source: CGEventSource?) {}
+        func restorePointer(source: CGEventSource?) {
+            if let point = pointerBeforeMove { warp(point) }
+            pointerBeforeMove = nil
+            holdsPointerForMove = false
+        }
+    }
+
+    private static func cancellation(_ suite: TestSuite) {
+        let moves = Moves()
+        moves.scheduleReturn(after: 1)
+        moves.moveDockAfterPickingDisplay()
+        moves.drain()
+        suite.expect(moves.requests == 1, "a picker change supersedes a pending automatic return")
+        moves.moveDockAfterPickingDisplay()
+        moves.scheduleReturn(after: 1)
+        moves.cancelPendingMoves()
+        moves.drain()
+        suite.expect(moves.requests == 1, "cancellation discards queued picker and wake moves")
+
+        let path = Support.summonPath(to: side, among: [main, side], orientation: .bottom)
+        let origin = CGPoint(x: 40, y: 30)
+        for restore in [true, false] {
+            moves.warps = []
+            moves.isMovingDock = true
+            moves.holdsPointerForMove = true
+            moves.pointerBeforeMove = origin
+            moves.runMove(path[...], generation: moves.moveGeneration, source: nil)
+            moves.cancelMove(restorePointer: restore)
+            moves.drain()
+            suite.expect(moves.warps == path.prefix(1).map(\.point) + (restore ? [origin] : [])
+                    && !moves.isMovingDock && !moves.holdsPointerForMove && moves.pointerBeforeMove == nil,
+                         "cancel releases the pointer and rejects stale steps, restoring only when safe")
+        }
     }
 
     private static func catalog(_ suite: TestSuite) {

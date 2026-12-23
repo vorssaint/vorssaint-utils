@@ -135,6 +135,7 @@ final class DockDisplayLockService: ObservableObject {
         observers = [
             (center, center.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                         object: nil, queue: .main) { [weak self] _ in
+                self?.cancelPendingMoves()
                 self?.refresh()
                 self?.scheduleReturn(after: 1)
             }),
@@ -145,10 +146,12 @@ final class DockDisplayLockService: ObservableObject {
             }),
             (workspace, workspace.addObserver(forName: NSWorkspace.willSleepNotification,
                                               object: nil, queue: .main) { [weak self] _ in
+                self?.cancelPendingMoves()
                 self?.cancelMove()
             }),
             (distributed, distributed.addObserver(forName: Notification.Name("com.apple.screenIsLocked"),
                                                   object: nil, queue: .main) { [weak self] _ in
+                self?.cancelPendingMoves()
                 self?.cancelMove(restorePointer: false)
             }),
             // Only once someone is at the Mac: moving the pointer under the
@@ -173,6 +176,12 @@ final class DockDisplayLockService: ObservableObject {
         observers = []
         preferencesTimer?.invalidate()
         preferencesTimer = nil
+        cancelPendingMoves()
+    }
+
+    /// A delayed picker move or return belongs to the previous unlocked
+    /// session and display arrangement. Discard both before rescheduling.
+    private func cancelPendingMoves() {
         pendingReturn?.cancel()
         pendingReturn = nil
         pendingPickerMove?.cancel()
@@ -460,7 +469,7 @@ final class DockDisplayLockService: ObservableObject {
 
     /// Wait for the picker menu to close before pressing against the edge.
     func moveDockAfterPickingDisplay() {
-        pendingPickerMove?.cancel()
+        cancelPendingMoves()
         let work = DispatchWorkItem { [weak self] in
             self?.pendingPickerMove = nil
             self?.moveDockToAnchor()

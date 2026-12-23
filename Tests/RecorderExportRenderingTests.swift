@@ -1305,8 +1305,8 @@ enum RecorderExportRenderingTests {
         writer.add(input)
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
-        for frame in 0..<(seconds * 60) {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+        let framesPerPhase = seconds * 15
+        func makeFrame(_ frame: Int) throws -> CVPixelBuffer {
             var maybe: CVPixelBuffer?
             CVPixelBufferPoolCreatePixelBuffer(nil, adapter.pixelBufferPool!, &maybe)
             guard let pixel = maybe else { throw FixtureFailure.writeFailed }
@@ -1325,7 +1325,7 @@ enum RecorderExportRenderingTests {
                     pointer[offset + 3] = 255
                     continue
                 }
-                switch frame / (seconds * 15) {
+                switch frame / framesPerPhase {
                 case 0: pointer[offset] = 0; pointer[offset + 1] = 0; pointer[offset + 2] = value
                 case 1: pointer[offset] = 0; pointer[offset + 1] = value; pointer[offset + 2] = 0
                 case 2: pointer[offset] = value; pointer[offset + 1] = 0; pointer[offset + 2] = 0
@@ -1335,9 +1335,18 @@ enum RecorderExportRenderingTests {
                 pointer[offset + 3] = 255
             } }
             CVPixelBufferUnlockBaseAddress(pixel, [])
-            guard adapter.append(pixel,
-                                 withPresentationTime: CMTime(value: Int64(frame), timescale: 60))
-            else { throw FixtureFailure.writeFailed }
+            return pixel
+        }
+        // The checkerboard only changes colour at phase boundaries. Reuse
+        // each immutable buffer while still encoding every timestamp at 60 fps.
+        var pixel: CVPixelBuffer?
+        for frame in 0..<(seconds * 60) {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
+            if movingSquare || frame.isMultiple(of: framesPerPhase) {
+                pixel = try makeFrame(frame)
+            }
+            let time = CMTime(value: Int64(frame), timescale: 60)
+            guard let pixel, adapter.append(pixel, withPresentationTime: time) else { throw FixtureFailure.writeFailed }
         }
         input.markAsFinished()
         await writer.finishWriting()

@@ -112,6 +112,49 @@ spaces_removal_state() {
     spaces_leftover "$owed" "$journal" "$(spaces_dock_preference)" "$(spaces_dock_pid)"
 }
 
+# Interpret the same exact-identifier election markers as
+# FinderNewFileExtensionElection.isIgnored in the app. Superseded copies are
+# harmless, but a selected copy must be explicitly ignored.
+finder_extension_is_ignored() {
+    local identifier=$1 output=$2
+    /usr/bin/awk -v id="$identifier" '
+        {
+            line = $0
+            sub(/^[[:space:]]+/, "", line)
+            sub(/[[:space:]]+$/, "", line)
+            rest = substr(line, 2)
+            sub(/^[[:space:]]+/, "", rest)
+            if (index(line, id "(") == 1 || index(rest, id "(") == 1) {
+                matched++
+                marker = substr(line, 1, 1)
+                if (marker == "-") ignored++
+                else if (marker != "=") unsafe++
+            }
+            if (line != "" && line != "(0 plug-ins)" && line != "(no matches)") nonempty++
+        }
+        END {
+            if (matched) exit !(ignored && !unsafe)
+            exit !!nonempty
+        }
+    ' <<< "$output"
+}
+
+finder_plugin_tool() {
+    /usr/bin/pluginkit "$@"
+}
+
+finder_extension_ready_for_removal() {
+    local identifier=$1 election
+    # A failed query never proves absence, even if it printed nothing.
+    election="$(finder_plugin_tool -m -Av -i "$identifier" 2>/dev/null)" || return 1
+    if finder_extension_is_ignored "$identifier" "$election"; then
+        return 0
+    fi
+    finder_plugin_tool -e ignore -i "$identifier" >/dev/null 2>&1 || return 1
+    election="$(finder_plugin_tool -m -Av -i "$identifier" 2>/dev/null)" || return 1
+    finder_extension_is_ignored "$identifier" "$election"
+}
+
 echo "▸ Quitting…"
 pkill -x Vorssaint 2>/dev/null || true
 pkill -x VorssaintUtils 2>/dev/null || true
@@ -180,6 +223,16 @@ fi
 
 echo "▸ Resetting permissions (Accessibility, Screen Recording)…"
 tccutil reset All "$BUNDLE" >/dev/null 2>&1 || true
+
+# Finder extension elections are separate from TCC. Scope this to the
+# release extension, never the Developer app or other Finder extensions.
+finder_extension_id="$BUNDLE.finder-new-file"
+if ! finder_extension_ready_for_removal "$finder_extension_id"; then
+    print -u2 "Could not confirm that the Finder extension is disabled. The app and its preferences were kept."
+    print -u2 "Disable the extension in System Settings and retry."
+    exit 1
+fi
+defaults delete "$BUNDLE.finder-new-file-menu" >/dev/null 2>&1 || true
 
 echo "▸ Removing app, preferences, saved state and stored data (clipboard history, shelf files, share links)…"
 rm -rf "$APP" "$LEGACY_APP"

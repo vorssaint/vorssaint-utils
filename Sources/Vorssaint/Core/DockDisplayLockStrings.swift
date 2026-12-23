@@ -28,11 +28,13 @@ extension FeatureStrings {
     static func dockDisplayLock(_ language: AppLanguage) -> DockDisplayLockStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -42,6 +44,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -63,6 +66,24 @@ extension DockDisplayLockStrings {
         singleDisplay: "Only one display is connected, so the Dock has nowhere else to go.",
         spacesOff: "\u{201C}Displays have separate Spaces\u{201D} is off, so macOS does not move the Dock between displays on its own.",
         noDockEdge: "The selected display has no exposed edge on the side of the Dock."
+    )
+
+    static let nl = DockDisplayLockStrings(
+        title: "Houd het Dock op één beeldscherm",
+        hubDescription: "Voorkom dat het Dock verspringt als je de aanwijzer tegen de rand van een ander beeldscherm duwt.",
+        enableCaption: "Je kunt de aanwijzer overal naartoe bewegen. Alleen het duwen tegen de Dock-rand van een ander beeldscherm wordt tegengehouden, ook tijdens het slepen.",
+        displayPicker: "Beeldscherm",
+        mainDisplay: "Hoofdbeeldscherm",
+        builtInDisplay: "Ingebouwd beeldscherm",
+        disconnectedDisplay: "Gekozen beeldscherm (niet aangesloten)",
+        fallbackNote: "Zolang het gekozen beeldscherm niet is aangesloten, blijft het Dock op het hoofdbeeldscherm.",
+        dockLocationFormat: "Het Dock staat op %@.",
+        moveButton: "Verplaats het Dock hierheen",
+        returnsToggle: "Zet het Dock terug na de sluimerstand of een wijziging van de beeldschermen",
+        returnsCaption: "Na de sluimerstand zet macOS het Dock op het hoofdbeeldscherm. Met deze optie beweegt de aanwijzer kort tegen de Dock-rand van het gekozen beeldscherm om het Dock terug te halen. Dit gebeurt alleen als de Mac ontgrendeld is.",
+        singleDisplay: "Er is maar één beeldscherm aangesloten. Het Dock kan dus niet verspringen.",
+        spacesOff: "De beeldschermen delen dezelfde Spaces. macOS verplaatst het Dock daarom niet automatisch tussen beeldschermen.",
+        noDockEdge: "Het gekozen beeldscherm heeft geen vrije rand aan de kant van het Dock."
     )
 
     static let ptBR = DockDisplayLockStrings(
@@ -153,6 +174,24 @@ extension DockDisplayLockStrings {
         singleDisplay: "Pripojený je iba jeden displej, takže Dock sa nemá kam presunúť.",
         spacesOff: "Voľba \u{201E}Displeje majú samostatné plochy Spaces\u{201C} je vypnutá, takže macOS Dock medzi displejmi sám nepresúva.",
         noDockEdge: "Vybraný displej nemá na strane Docku voľný okraj."
+    )
+
+    static let cs = DockDisplayLockStrings(
+        title: "Ponechat Dock na jednom displeji",
+        hubDescription: "Zabrání přesunutí Docku, když ukazatelem zatlačíte na okraj jiného displeje.",
+        enableCaption: "Ukazatelem můžete dál pohybovat všude. Zablokuje se pouze tlak na okraj jiného displeje na straně Docku, a to i při přetahování.",
+        displayPicker: "Displej",
+        mainDisplay: "Hlavní displej",
+        builtInDisplay: "Vestavěný displej",
+        disconnectedDisplay: "Vybraný displej (nepřipojený)",
+        fallbackNote: "Dokud vybraný displej není připojený, Dock zůstane na hlavním displeji.",
+        dockLocationFormat: "Dock je na displeji %@.",
+        moveButton: "Přesunout Dock sem",
+        returnsToggle: "Vrátit Dock po probuzení nebo změně uspořádání displejů",
+        returnsCaption: "Po probuzení vrací macOS Dock na hlavní displej. Když tuto volbu zapnete, ukazatel na okamžik zatlačí na okraj vybraného displeje na straně Docku a přivolá ho zpět. Mac přitom musí být odemčený.",
+        singleDisplay: "Je připojený jen jeden displej, takže Dock se nemá kam přesunout.",
+        spacesOff: "Displeje sdílejí stejné plochy, takže macOS mezi nimi Dock automaticky nepřesouvá.",
+        noDockEdge: "Vybraný displej nemá na straně Docku volný okraj."
     )
 
     static let de = DockDisplayLockStrings(
@@ -315,5 +354,23 @@ extension DockDisplayLockStrings {
         singleDisplay: "Під’єднано лише один дисплей, тож Dock нікуди переїжджати.",
         spacesOff: "Параметр «Монітори з окремими просторами Spaces» вимкнено, тому macOS сам не переносить Dock між дисплеями.",
         noDockEdge: "На вибраному дисплеї немає вільного краю з боку Dock."
+    )
+
+    static let ca = DockDisplayLockStrings(
+        title: "Mantén el Dock en una sola pantalla",
+        hubDescription: "Evita que el Dock es desplaci a una altra pantalla quan empenys el punter contra la vora d’aquella pantalla.",
+        enableCaption: "Pots moure el punter per tot arreu. Només es bloqueja la pressió contra la vora d’una altra pantalla al costat on hi ha el Dock, també quan arrossegues elements.",
+        displayPicker: "Pantalla",
+        mainDisplay: "Pantalla principal",
+        builtInDisplay: "Pantalla integrada",
+        disconnectedDisplay: "Pantalla seleccionada (desconnectada)",
+        fallbackNote: "Mentre la pantalla seleccionada estigui desconnectada, el Dock es quedarà a la pantalla principal.",
+        dockLocationFormat: "El Dock és a la pantalla %@.",
+        moveButton: "Mou el Dock aquí",
+        returnsToggle: "Torna el Dock al seu lloc en sortir del repòs o quan canviïn les pantalles",
+        returnsCaption: "En sortir del repòs, el macOS situa el Dock a la pantalla principal. Amb aquesta opció, el punter pressiona breument la vora de la pantalla seleccionada per fer-hi tornar el Dock. Només ho fa si el Mac està desbloquejat.",
+        singleDisplay: "Només hi ha una pantalla connectada i el Dock no es pot moure a cap altra.",
+        spacesOff: "Les pantalles comparteixen els mateixos espais i el macOS no mou el Dock automàticament d’una pantalla a una altra.",
+        noDockEdge: "La pantalla seleccionada no té cap tram de vora lliure al costat del Dock."
     )
 }
