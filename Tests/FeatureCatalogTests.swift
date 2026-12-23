@@ -2866,6 +2866,34 @@ enum FeatureCatalogTests {
         suite.expect(BrightnessSupport.renameableDisplays(online, offline: [3: "7:8:11", 4: "7:9:0"])
                      == [1: "7:8:10"],
                      "an offline row cannot share an alias with a live monitor or claim a missing serial")
+        struct OrderedRow: Equatable {
+            let number: String
+            let monitor: String
+        }
+        let previousRows = [OrderedRow(number: "2", monitor: "a"),
+                            OrderedRow(number: "3", monitor: "b")]
+        let rebuiltRows = [OrderedRow(number: "3", monitor: "b"),
+                           OrderedRow(number: "2", monitor: "a"),
+                           OrderedRow(number: "9", monitor: "c")]
+        let keptRows = BrightnessSupport.preservedRowOrder(
+            rebuiltRows, following: previousRows,
+            primary: { $0.number }, secondary: { $0.monitor })
+        suite.expect(keptRows == [OrderedRow(number: "2", monitor: "a"),
+                                  OrderedRow(number: "3", monitor: "b"),
+                                  OrderedRow(number: "9", monitor: "c")],
+                     "a rebuilt display list keeps known rows in their previous positions and appends new ones")
+        let renumberedRows = [OrderedRow(number: "7", monitor: "b"),
+                              OrderedRow(number: "8", monitor: "a")]
+        let matchedRows = BrightnessSupport.preservedRowOrder(
+            renumberedRows, following: previousRows,
+            primary: { $0.number }, secondary: { $0.monitor })
+        suite.expect(matchedRows == [OrderedRow(number: "8", monitor: "a"),
+                                     OrderedRow(number: "7", monitor: "b")],
+                     "a monitor whose display number changed keeps its row by its physical identity")
+        suite.expect(BrightnessSupport.preservedRowOrder(rebuiltRows, following: [],
+                                                         primary: { $0.number },
+                                                         secondary: { $0.monitor }) == rebuiltRows,
+                     "without a previous list the discovered order stands")
 
         let ddcPath = BrightnessSupport.ddcPathKey(
             displayFingerprint: "1507:9218:245",
