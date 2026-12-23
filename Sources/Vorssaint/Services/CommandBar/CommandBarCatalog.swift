@@ -514,6 +514,7 @@ enum CommandBarCatalog {
                 title: s.cleaningMenuItem,
                 subtitle: area(.cleaningMode, under: s.cleaningMenuItem),
                 icon: .symbol("keyboard"),
+                shortcut: roleShortcut(.cleaningMode),
                 trouble: accessibilityTrouble(),
                 run: { _ in afterBeat(0.1) { CleaningModeManager.shared.activate() } }))
         }

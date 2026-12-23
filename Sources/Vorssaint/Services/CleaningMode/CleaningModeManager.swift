@@ -44,6 +44,7 @@ final class CleaningModeManager: ObservableObject {
     }
 
     @Published private(set) var isActive = false
+    @Published private(set) var shortcutRegistrationFailed = false
     /// Consecutive Escape presses so far (0...unlockThreshold). The
     /// overlay shows this as progress.
     @Published private(set) var unlockProgress = 0
@@ -52,6 +53,7 @@ final class CleaningModeManager: ObservableObject {
     /// wiping the keyboard cannot complete the gesture accidentally.
     let unlockThreshold = 5
 
+    private let hotkey = QuickToolHotkey(id: 64)
     private var tap: CFMachPort?
     private var stallPolicy: CleaningStallPolicy?
     private var runLoopSource: CFRunLoopSource?
@@ -78,6 +80,7 @@ final class CleaningModeManager: ObservableObject {
                                                     pressWindow: 6.0)
 
     private init() {
+        hotkey.onPress = { [weak self] in self?.toggle() }
         // A switched-away login session cannot keep a filter tap in the input
         // chain. Cleaning is a temporary local state, so leaving the session
         // ends it; suspended features resume only after this session returns.
@@ -90,6 +93,19 @@ final class CleaningModeManager: ObservableObject {
             } else if self.isActive {
                 self.deactivate(restoreSuspendedFeatures: false)
             }
+        }
+    }
+
+    func syncWithPreferences() {
+        let available = AppFeature.cleaningMode.isAvailable
+        let enabled = available
+            && UserDefaults.standard.bool(forKey: DefaultsKey.cleaningModeShortcutEnabled)
+        let shortcut = GlobalShortcut.saved(for: DefaultsKey.cleaningModeShortcut,
+                                            fallback: .cleaningModeDefault)
+        shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
+                                                  storageKey: DefaultsKey.cleaningModeShortcut)
+        if !available, isActive {
+            deactivate()
         }
     }
 

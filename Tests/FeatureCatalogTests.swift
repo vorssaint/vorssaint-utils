@@ -1984,6 +1984,28 @@ enum FeatureCatalogTests {
                 .contains(where: \.isKeyboardBrightness),
                "removing the brightness feature releases both keyboard shortcuts")
 
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.cleaningModeShortcutEnabled] as? Bool == false
+                && Defaults.registeredDefaults[DefaultsKey.cleaningModeShortcut] as? String
+                    == GlobalShortcut.cleaningModeDefault.storageValue,
+               "cleaning mode shortcut starts disabled with its default combination registered")
+        suite.expect(GlobalShortcutRole.cleaningMode.feature == .cleaningMode
+                && GlobalShortcutRole.cleaningMode.storageKey == DefaultsKey.cleaningModeShortcut
+                && GlobalShortcutRole.cleaningMode.requiredEnableKeys == [DefaultsKey.cleaningModeShortcutEnabled],
+               "cleaning mode shortcut role maps to its feature, storage key, and opt-in toggle")
+        suite.expect(GlobalShortcutRole.conflict(for: .cleaningModeDefault,
+                                                 excluding: .cleaningMode,
+                                                 isOn: { _ in true },
+                                                 includeInactive: true) == nil,
+               "cleaning mode default shortcut does not collide with any other role default")
+        suite.expect(!GlobalShortcutRole.activeRoles(isOn: { _ in false }).contains(.cleaningMode)
+                && GlobalShortcutRole.activeRoles(isOn: { $0 == DefaultsKey.cleaningModeShortcutEnabled })
+                    .contains(.cleaningMode)
+                && !GlobalShortcutRole.activeRoles(isOn: { _ in true }, isAvailable: { $0 != .cleaningMode })
+                    .contains(.cleaningMode),
+               "cleaning mode shortcut activates only when opted in and the feature is available")
+        suite.expect(GlobalShortcutRole.featuresToSilenceWhileRecording.contains(.cleaningMode),
+               "recording a shortcut silences cleaning mode hotkey until recording ends")
+
         let superSpace = GlobalShortcut(keyCode: Int64(kVK_Space), modifiers: .validMask)
         let customSuperSpace = GlobalShortcut(keyCode: Int64(kVK_Space),
                                               modifiers: [.control, .option, .command])
