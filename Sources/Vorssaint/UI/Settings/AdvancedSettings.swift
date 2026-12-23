@@ -111,6 +111,10 @@ struct AdvancedSettings: View {
                 }
                 .disabled(working)
             }
+
+            if DeveloperSettingsSupport.isVisible(isDeveloperBuild: AppInfo.isDeveloperBuild) {
+                DeveloperSettingsSection()
+            }
         }
         .formStyle(.grouped)
         .alert(l10n.s.advancedClearConfirmTitle, isPresented: $showClearConfirm) {
@@ -173,6 +177,48 @@ struct AdvancedSettings: View {
             // can tell which file a dotfiles manager will see change.
             Text(String(format: backup.configFileConfirmFormat,
                         (SettingsBackup.configFileURL.path as NSString).abbreviatingWithTildeInPath))
+        }
+    }
+}
+
+/// Developer builds only: which build is running, and the beta badge switch.
+/// Kept in its own view so the official app never observes the dev-only key.
+private struct DeveloperSettingsSection: View {
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.simulateBetaUI) private var simulateBetaUI = false
+
+    var body: some View {
+        let text = FeatureStrings.developerSettings(l10n.language)
+        let bundle = Bundle.main.bundleIdentifier
+        Section(text.title) {
+            row(l10n.s.versionPrefix, AppInfo.version)
+            row(text.commit, AppInfo.buildCommit)
+            row(text.bundle, bundle)
+            // Preferences live in UserDefaults.standard, whose domain is the bundle identifier.
+            row(text.preferences, bundle)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(
+                    DeveloperSettingsSupport.buildReport(
+                        version: AppInfo.version, commit: AppInfo.buildCommit,
+                        bundle: bundle, preferences: bundle),
+                    forType: .string)
+            } label: {
+                Label(l10n.s.menuCopy, systemImage: "doc.on.doc")
+            }
+            Toggle(text.betaToggle, isOn: $simulateBetaUI)
+            Text(text.betaFootnote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func row(_ label: String, _ detail: String?) -> some View {
+        LabeledContent(label) {
+            Text(DeveloperSettingsSupport.value(detail))
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
         }
     }
 }
