@@ -253,19 +253,19 @@ enum MenuBarCatTests {
             suite.expect(pixels(plain.image(of: poses[poses.count - 1], scale: 2)) == pixels(plain.image(of: rest, scale: 2))
                          && act.restingPose == rest, "\(act) ends in the pose the cat stays in")
         }
-        for color in [nil, MenuBarCatLook.defaultColorHex] {
+        for color in [false, true] {
             let sitting = MenuBarCatType.allCases.map { type in
-                pixels(MenuBarCatArtist(look: MenuBarCatLook(type: type, customColorHex: color), ink: white)
+                pixels(MenuBarCatArtist(look: MenuBarCatLook(type: type, usesOwnColor: color), ink: white)
                     .image(of: .sitting, scale: 2))
             }
             suite.expect(Set(sitting).count == MenuBarCatType.allCases.count,
-                         "every type looks different \(color == nil ? "in one color" : "in its own color")")
+                         "every type looks different \(color ? "in its own color" : "in one color")")
         }
         let size = plain.image(of: .sitting, scale: 2).map { CGSize(width: $0.width, height: $0.height) }
         suite.expect(size == CGSize(width: 2 * MenuBarCatArtist.canvas.width, height: 2 * MenuBarCatArtist.canvas.height),
                      "a picture has the pixels of its place on a Retina display")
         // Premultiplied, so a color without red has none anywhere.
-        let blue = pixels(MenuBarCatArtist(look: MenuBarCatLook(customColorHex: "#0000FF"), ink: white)
+        let blue = pixels(MenuBarCatArtist(look: MenuBarCatLook(usesOwnColor: true, colorHex: "#0000FF"), ink: white)
             .image(of: .sitting, scale: 2))
         suite.expect(stride(from: 0, to: blue.count, by: 4).allSatisfy { blue[$0] == 0 } && blue.contains(255),
                      "a color of its own replaces the menu bar's")
@@ -292,7 +292,10 @@ enum MenuBarCatTests {
                      "the saved color is used once it is on")
         defaults.set("lion", forKey: DefaultsKey.menuBarCatType)
         defaults.set("bad", forKey: DefaultsKey.menuBarCatColor)
-        suite.expect(MenuBarCatLook.stored(in: defaults) == MenuBarCatLook(customColorHex: MenuBarCatLook.defaultColorHex),
+        suite.expect(Style.offered(withCPU: true) == [.values, .bars, .cat] && Style.offered(withCPU: false) == [.values, .bars]
+                     && Style.cat.shown(withCPU: true) == .cat && Style.cat.shown(withCPU: false) == .values
+                     && Style.bars.shown(withCPU: false) == .bars, "without the CPU reading there is no cat to choose or set up")
+        suite.expect(MenuBarCatLook.stored(in: defaults) == MenuBarCatLook(usesOwnColor: true),
                      "values it does not know fall back to the standard cat and color")
 
         for (style, before, after) in [(Style.values, false, false), (.bars, false, false), (.cat, false, true),

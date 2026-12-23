@@ -20,16 +20,18 @@ struct MenuBarCatLook: Equatable {
     /// The color offered first to someone who turns automatic off: ginger.
     static let defaultColorHex = "#FF9F33"
 
-    init(type: MenuBarCatType = .standard, customColorHex: String? = nil) {
+    /// - Parameter colorHex: The saved color, which counts while the cat has
+    ///   its own.
+    init(type: MenuBarCatType = .standard, usesOwnColor: Bool = false, colorHex: String = Self.defaultColorHex) {
         self.type = type
-        color = customColorHex.map { ColorValue(stored: $0, fallback: Self.defaultColorHex) }
+        color = usesOwnColor ? ColorValue(stored: colorHex, fallback: Self.defaultColorHex) : nil
     }
 
     static func stored(in defaults: UserDefaults) -> MenuBarCatLook {
         MenuBarCatLook(type: MenuBarCatType(rawValue: defaults.string(forKey: DefaultsKey.menuBarCatType) ?? "")
                            ?? .standard,
-                       customColorHex: defaults.bool(forKey: DefaultsKey.menuBarCatUsesCustomColor)
-                           ? defaults.string(forKey: DefaultsKey.menuBarCatColor) ?? defaultColorHex : nil)
+                       usesOwnColor: defaults.bool(forKey: DefaultsKey.menuBarCatUsesCustomColor),
+                       colorHex: defaults.string(forKey: DefaultsKey.menuBarCatColor) ?? defaultColorHex)
     }
 
     /// Whether the CPU number stays beside the cat.

@@ -395,9 +395,10 @@ enum SettingsDirectory {
                                        ]),
                 SettingsDirectoryItem(page: .monitor, title: s.tabMonitor, icon: "chart.line.uptrend.xyaxis",
                                        keywords: [s.menuBarSpacingLabel, s.menuBarHideIconToggle, barStyle.label,
-                                                  barStyle.bars, barStyle.values, cat.style, s.monitorSeparateMenuBarMetrics,
+                                                  barStyle.bars, barStyle.values, s.monitorSeparateMenuBarMetrics,
                                                   s.monitorIntervalLabel, s.temperatures, GraphScaleStrings.localized(language).title],
                                        featureKeywords: [
+                                        (.monitorCPU, [cat.style]),
                                         (.monitorMemory, [s.monitorMemoryPressureDot, s.monitorMemoryMetricLabel]),
                                         (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit]),
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
@@ -407,7 +408,8 @@ enum SettingsDirectory {
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,
                                                barStyle.mediumFrom, barStyle.highFrom], when: state.menuBarAppearance == .bars),
                                         .init([cat.type, cat.ownColor, cat.color, cat.percentage]
-                                                + MenuBarCatType.allCases.map(cat.name(of:)), when: state.menuBarAppearance == .cat),
+                                                + MenuBarCatType.allCases.map(cat.name(of:)), feature: .monitorCPU,
+                                              when: state.menuBarAppearance == .cat),
                                        ]),
             ]),
             (categories.windowsControls, [

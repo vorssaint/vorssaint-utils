@@ -325,8 +325,12 @@ enum SettingsFeatureTests {
         for style in [MenuBarMetricAppearance.values, .bars, .cat, .values] {
             defaults.set(style.rawValue, forKey: DefaultsKey.menuBarMetricAppearance)
             verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: style == .bars)
-            verify(cat.percentage, opens: monitor, commandID: "settings.monitor", shown: style == .cat)
-            verify(cat.siamese, opens: monitor, commandID: "settings.monitor", shown: style == .cat)
+            let cpu = "settings.feature.\(AppFeature.monitorCPU.rawValue)"
+            verify(cat.style, opens: monitor, commandID: cpu)
+            for label in [cat.percentage, cat.siamese] { verify(label, opens: monitor, commandID: cpu, shown: style == .cat) }
+            for label in [cat.style, cat.percentage, cat.siamese] {
+                verify(label, opens: monitor, commandID: cpu, shown: false, without: [.monitorCPU])
+            }
             verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: style != .bars)
         }
         for separate in [false, true, false] {

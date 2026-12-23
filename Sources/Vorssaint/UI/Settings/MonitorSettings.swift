@@ -119,15 +119,19 @@ struct MonitorSettings: View {
     }
 
     private var menuBarStyleCard: some View {
-        SettingsCard(title: appearanceStrings.label) {
+        let hasCPU = MenuBarMetric.cpu.feature.isAvailable
+        let appearance = appearance.shown(withCPU: hasCPU)
+        return SettingsCard(title: appearanceStrings.label) {
             HStack(spacing: 10) {
-                styleChoice(.values, title: appearanceStrings.values)
-                styleChoice(.bars, title: appearanceStrings.bars)
-                // The cat is the CPU reading, which can be left out of the hub.
-                if MenuBarMetric.cpu.feature.isAvailable {
-                    styleChoice(.cat, title: catStrings.style)
+                ForEach(MenuBarMetricAppearance.offered(withCPU: hasCPU), id: \.self) { style in
+                    MenuBarSampleTile(title: title(of: style), selected: appearance == style) {
+                        style.choose(in: .standard)
+                    } sample: {
+                        MenuBarStyleSample(appearance: style)
+                    }
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             Text(appearance == .cat ? catStrings.caption : appearanceStrings.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -169,9 +173,11 @@ struct MonitorSettings: View {
         }
     }
 
-    private func styleChoice(_ style: MenuBarMetricAppearance, title: String) -> some View {
-        MenuBarStyleChoice(appearance: style, title: title, selected: appearance == style) {
-            style.choose(in: .standard)
+    private func title(of style: MenuBarMetricAppearance) -> String {
+        switch style {
+        case .values: return appearanceStrings.values
+        case .bars: return appearanceStrings.bars
+        case .cat: return catStrings.style
         }
     }
 
@@ -276,29 +282,28 @@ struct MonitorSettings: View {
     }
 }
 
-/// Values, bars or a cat, each drawn the way the menu bar would draw a CPU reading.
-private struct MenuBarStyleChoice: View {
-    let appearance: MenuBarMetricAppearance
+/// A choice of how something looks in the menu bar, shown on a piece of it.
+private struct MenuBarSampleTile<Sample: View>: View {
     let title: String
     let selected: Bool
     let action: () -> Void
-    @AppStorage(DefaultsKey.menuBarCatType) private var catType = MenuBarCatType.standard
-    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var catUsesCustomColor = false
-    @AppStorage(DefaultsKey.menuBarCatColor) private var catColor = MenuBarCatLook.defaultColorHex
+    @ViewBuilder let sample: Sample
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                mockup
+                sample
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
                     .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(selected ? Color.accentColor : .primary)
             }
             .padding(8)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(selected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.05),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
@@ -311,11 +316,18 @@ private struct MenuBarStyleChoice: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+/// Values, bars or a cat, each drawn the way the menu bar would draw a CPU reading.
+private struct MenuBarStyleSample: View {
+    let appearance: MenuBarMetricAppearance
+    @AppStorage(DefaultsKey.menuBarCatType) private var catType = MenuBarCatType.standard
+    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var catUsesCustomColor = false
+    @AppStorage(DefaultsKey.menuBarCatColor) private var catColor = MenuBarCatLook.defaultColorHex
 
     // The same proportions the real blocks use (MenuBarRenderer), reduced to
-    // a CPU sample so the two styles read as themselves.
-    @ViewBuilder
-    private var mockup: some View {
+    // a CPU sample so the styles read as themselves.
+    var body: some View {
         switch appearance {
         case .values:
             HStack(spacing: 10) {
@@ -337,7 +349,7 @@ private struct MenuBarStyleChoice: View {
     }
 
     private var catLook: MenuBarCatLook {
-        MenuBarCatLook(type: catType, customColorHex: catUsesCustomColor ? catColor : nil)
+        MenuBarCatLook(type: catType, usesOwnColor: catUsesCustomColor, colorHex: catColor)
     }
 
     private func block(label: String, value: String) -> some View {
@@ -558,8 +570,11 @@ private struct MenuBarCatSettings: View {
                 .font(.subheadline.weight(.semibold))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(MenuBarCatType.allCases) { choice in
-                    MenuBarCatTile(look: MenuBarCatLook(type: choice, customColorHex: usesCustomColor ? color : nil),
-                                   title: strings.name(of: choice), selected: type == choice) { type = choice }
+                    MenuBarSampleTile(title: strings.name(of: choice), selected: type == choice) {
+                        type = choice
+                    } sample: {
+                        MenuBarCatOnHover(look: MenuBarCatLook(type: choice, usesOwnColor: usesCustomColor, colorHex: color))
+                    }
                 }
             }
             SettingsRow(symbol: "paintpalette", title: strings.ownColor, caption: strings.ownColorCaption) {
@@ -580,42 +595,16 @@ private struct MenuBarCatSettings: View {
     }
 }
 
-/// One kind of cat, sitting on a piece of menu bar. It gets up and trots
-/// while the pointer is on it.
-private struct MenuBarCatTile: View {
+/// A cat that sits, and takes off while the pointer is on it.
+private struct MenuBarCatOnHover: View {
     let look: MenuBarCatLook
-    let title: String
-    let selected: Bool
-    let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                MenuBarCatSample(usage: hovering ? MenuBarCatGait.trot.start + MenuBarCatGait.margin : 0, look: look)
-                    .fixedSize()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 30)
-                    .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(selected ? Color.accentColor : .primary)
-            }
-            .padding(7)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(selected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.05),
-                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        MenuBarCatSample(usage: hovering ? MenuBarCatGait.trot.start + MenuBarCatGait.margin : 0, look: look)
+            .fixedSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
     }
 }

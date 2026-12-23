@@ -25,6 +25,18 @@ enum MenuBarMetricAppearance: String, CaseIterable {
 
     var allowsCombinedTemperatures: Bool { self != .bars }
 
+    /// The looks there are to choose from. The cat is the CPU reading, which
+    /// can be left out of the hub.
+    static func offered(withCPU: Bool) -> [MenuBarMetricAppearance] {
+        allCases.filter { withCPU || $0 != .cat }
+    }
+
+    /// What a saved look comes to: a cat without its reading leaves the
+    /// others as they are with values.
+    func shown(withCPU: Bool) -> MenuBarMetricAppearance {
+        Self.offered(withCPU: withCPU).contains(self) ? self : .values
+    }
+
     static var current: MenuBarMetricAppearance { stored(in: UserDefaults.standard) }
 
     static func stored(in defaults: UserDefaults) -> MenuBarMetricAppearance {
