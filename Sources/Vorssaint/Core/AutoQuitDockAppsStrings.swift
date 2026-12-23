@@ -15,6 +15,7 @@ extension FeatureStrings {
     static func autoQuitDockApps(_ language: AppLanguage) -> AutoQuitDockAppsStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -43,6 +44,14 @@ extension AutoQuitDockAppsStrings {
         addButton: "Add an app…",
         removeButton: "Remove",
         emptyNote: "No menu bar apps available to add."
+    )
+
+    static let pl = AutoQuitDockAppsStrings(
+        listTitle: "Aplikacje paska menu do zakończenia",
+        caption: "Aplikacje paska menu domyślnie pozostają uruchomione. Wybrane tutaj aplikacje mogą zakończyć działanie po zamknięciu ostatniego okna, gdy są w Docku. Aplikacje z listy wyjątków nadal pozostają uruchomione.",
+        addButton: "Dodaj aplikację…",
+        removeButton: "Usuń",
+        emptyNote: "Brak aplikacji paska menu do dodania."
     )
 
     static let nl = AutoQuitDockAppsStrings(

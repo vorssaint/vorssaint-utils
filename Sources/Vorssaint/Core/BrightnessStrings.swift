@@ -67,6 +67,7 @@ extension FeatureStrings {
     static func brightness(_ language: AppLanguage) -> BrightnessFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -140,6 +141,59 @@ extension BrightnessFeatureStrings {
         speakersMinimumCaption: "The volume down key stops here. The mute key works only on monitors with a mute control.",
         speakersMaximum: "Maximum volume",
         speakersMaximumCaption: "Volume up stops here."
+    )
+
+    static let pl = BrightnessFeatureStrings(
+        pageTitle: "Ekrany",
+        hubDescription: "Regulacja jasności i zasilania poszczególnych ekranów",
+        enable: "Sterowanie ekranami",
+        enableCaption: "Reguluj jasność oraz włączaj i wyłączaj ekrany wbudowane i zewnętrzne w ustawieniach lub panelu paska menu.",
+        externalCaption: "Zewnętrzne wyświetlacze są regulowane za pomocą tego samego protokołu, co ich własne przyciski. Jeśli połączenie nie jest w stanie tego zapewnić, jak w przypadku adapterów HDMI, suwak zamiast tego przyciemnia obraz, więc regulacja jasności działa w obie strony.",
+        noDisplays: "Nie znaleziono wyświetlacza.",
+        displayOff: "Wyłączone",
+        turnOffDisplay: "Wyłącz wyświetlacz",
+        turnOnDisplay: "Włącz wyświetlacz",
+        lastDisplayCaption: "Przynajmniej jeden wyświetlacz musi pozostać włączony.",
+        switchUnavailable: "Przełączanie wyświetlania nie jest dostępne na tym komputerze Mac.",
+        switchFailed: "Nie można zmienić tego wyświetlacza.",
+        openLidToEnable: "Otwórz pokrywę, aby włączyć wbudowany wyświetlacz.",
+        keysToggle: "Reguluj jasność ekranu pod kursorem",
+        keysCaption: "Klawisze regulacji jasności sterują ekranem, na którym znajduje się kursor.",
+        keyStep: "Skok regulacji jasności",
+        keyStepCaption: "Ustaw wielkość zmiany jasności przy każdym naciśnięciu klawisza lub użyciu skrótu klawiszowego.",
+        keyStepStandard: "Standard",
+        keyStepHalf: "Połowa kroku",
+        keyStepQuarter: "Ćwierć kroku",
+        osdToggle: "Pokaż jasność podczas regulacji",
+        osdCaption: "Wyświetla procentowy poziom jasności podczas regulacji klawiszami lub suwakiem.",
+        displayBrightnessShortcuts: "Skróty klawiszowe regulacji jasności ekranu",
+        displayBrightnessShortcutCaption: "Skróty regulują jasność głównego ekranu lub ekranu pod kursorem, jeśli włączono tę opcję.",
+        displayBrightnessDecrease: "Zmniejsz jasność wyświetlacza",
+        displayBrightnessIncrease: "Zwiększ jasność wyświetlacza",
+        keyboardLight: "Podświetlenie klawiatury",
+        keyboardLightCaption: "Włącza i wyłącza podświetlenie klawiatury.",
+        volumeToggle: "Głośniki monitora",
+        volumeCaption: "Wyświetla suwak regulacji głośności monitorów wyposażonych we własne głośniki.",
+        volumeLabel: "Głośność",
+        mute: "Wycisz",
+        unmute: "Wyłącz wyciszenie",
+        mutedState: "Wyciszony",
+        volumeKeysToggle: "Reguluj głośność głośników monitora klawiszami",
+        volumeKeysCaption: "Gdy dźwięk jest odtwarzany przez monitor, klawisze głośności regulują jego głośność zamiast poziomu, którego macOS nie może zmienić.",
+        keyboardBrightnessShortcuts: "Skróty klawiszowe regulacji podświetlenia klawiatury",
+        keyboardBrightnessDecrease: "Zmniejsz podświetlenie klawiatury",
+        keyboardBrightnessIncrease: "Zwiększ podświetlenie klawiatury",
+        softwareDimming: "Przyciemnij obraz",
+        extendedDimming: "Dodatkowe przyciemnienie",
+        islandPromptTitle: "Pokazać jasność w Dynamic Island?",
+        islandPromptMessage: "Dynamic Island pokazuje zmiany jasności tylko wtedy, gdy w ustawieniach wyświetlacza włączona jest opcja „Sterowanie ekranami”.",
+        islandPromptKeepOff: "Pozostaw wyłączone",
+        speakersStep: "Skok głośności",
+        speakersStepStandard: "Standardowy (6,25%)",
+        speakersMinimum: "Minimalna głośność",
+        speakersMinimumCaption: "Klawisz zmniejszania głośności zatrzymuje się na tym poziomie. Klawisz wyciszenia działa tylko na monitorach z obsługą wyciszania.",
+        speakersMaximum: "Maksymalna głośność",
+        speakersMaximumCaption: "Klawisz zwiększania głośności zatrzymuje się na tym poziomie."
     )
 
     static let nl = BrightnessFeatureStrings(

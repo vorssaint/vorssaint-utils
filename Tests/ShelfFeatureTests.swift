@@ -947,12 +947,27 @@ enum ShelfFeatureTests {
             suite.expect(slovakStrings.form(for: count) == wanted,
                    "a language that reads the whole number asks for the right form at \(count)")
         }
-        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .cs, .uk]
+        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .pl, .cs, .uk]
                && AppLanguage.ru.countAgreement == .byLastDigits
                && AppLanguage.uk.countAgreement == .byLastDigits
                && AppLanguage.sk.countAgreement == .byWholeNumber
-               && AppLanguage.cs.countAgreement == .byWholeNumber,
+               && AppLanguage.cs.countAgreement == .byWholeNumber
+               && AppLanguage.pl.countAgreement == .polish,
                "Russian and Ukrainian use the last digits for agreement, Slovak and Czech use the whole number")
+        let pl = Strings.localized(.pl)
+        let polish = ShelfTooltipStrings(
+            itemsFormat: pl.shelfTooltipItemsFormat, itemsFew: pl.shelfTooltipItemsFew,
+            imageSingular: pl.shelfTooltipImageSingular, imageFew: pl.shelfTooltipImageFew, imagePlural: pl.shelfTooltipImagePlural,
+            fileSingular: pl.shelfTooltipFileSingular, fileFew: pl.shelfTooltipFileFew, filePlural: pl.shelfTooltipFilePlural,
+            noteSingular: pl.shelfTooltipNoteSingular, noteFew: pl.shelfTooltipNoteFew, notePlural: pl.shelfTooltipNotePlural,
+            linkSingular: pl.shelfTooltipLinkSingular, linkFew: pl.shelfTooltipLinkFew, linkPlural: pl.shelfTooltipLinkPlural,
+            agreement: AppLanguage.pl.countAgreement)
+        for (count, wanted) in [(0, ShelfTooltipStrings.Form.many), (1, .one), (2, .few), (4, .few), (5, .many),
+                                (12, .many), (21, .many), (22, .few), (112, .many), (122, .few)] {
+            suite.expect(polish.form(for: count) == wanted, "Polish count form at \(count)")
+        }
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(files: 22, notes: 21), strings: polish),
+                    "43 elementy: 22 pliki, 21 notatek", "Polish agrees nouns with the last digits except for singular")
         let cs = Strings.localized(.cs)
         let czech = ShelfTooltipStrings(
             itemsFormat: cs.shelfTooltipItemsFormat, itemsFew: cs.shelfTooltipItemsFew,

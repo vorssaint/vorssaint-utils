@@ -16,6 +16,7 @@ extension FeatureStrings {
     static func windowPreviewExclusions(_ language: AppLanguage) -> WindowPreviewExclusionStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -45,6 +46,15 @@ extension WindowPreviewExclusionStrings {
         addButton: "Add an app…",
         removeButton: "Remove",
         caption: "Window thumbnails stop while one of these apps is in front."
+    )
+
+    static let pl = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Ta lista określa, które ikony Docka pokazują podgląd okien po najechaniu.",
+        sectionTitle: "Miniatury okien",
+        listTitle: "Wstrzymaj w tych aplikacjach",
+        addButton: "Dodaj aplikację…",
+        removeButton: "Usuń",
+        caption: "Miniatury okien zatrzymują się, gdy jedna z tych aplikacji znajduje się z przodu."
     )
 
     static let nl = WindowPreviewExclusionStrings(

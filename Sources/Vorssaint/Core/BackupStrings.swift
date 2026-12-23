@@ -29,6 +29,7 @@ extension FeatureStrings {
     static func backup(_ language: AppLanguage) -> BackupFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -107,6 +108,25 @@ extension BackupFeatureStrings {
         configFileConfirmTitle: "Save to the settings file?",
         configFileConfirmFormat: "Your current settings are written to %@ as a complete snapshot, replacing that file if it exists. Vorssaint applies it at each launch, so save again after changing settings here.",
         configFileAction: "Save"
+    )
+
+    static let pl = BackupFeatureStrings(
+        title: "Kopia zapasowa",
+        description: "Przenieś konfigurację na inny komputer Mac: wyeksportuj wszystkie preferencje do pliku i zaimportuj je tam. Zawartość funkcji Notatnik, historia schowka, elementy przechowywane na półce i uprawnienia systemowe nigdy nie opuszczają tego Maca.",
+        exportButton: "Eksportuj ustawienia…",
+        importButton: "Importuj ustawienia…",
+        exported: "Kopia zapasowa została zapisana",
+        exportFailed: "Nie można zapisać kopii zapasowej.",
+        importConfirmTitle: "Zaimportować te ustawienia?",
+        importConfirmBody: "Twoje bieżące ustawienia zostaną zastąpione ustawieniami pliku, a aplikacja uruchomi się ponownie. Nic innego na tym komputerze Mac nie jest dotykane.",
+        importConfigFileNotice: "Po ponownym uruchomieniu ustawienia z pliku XDG mają pierwszeństwo przed zaimportowanymi wartościami.",
+        importMissingIslandBody: "Ta kopia zapasowa nie ma ustawień Dynamic Island. Ustawienia wyspy tego Maca zostaną zachowane. Wyeksportuj ponownie za pomocą Vorssaint 3.4 lub nowszego na drugim komputerze Mac, aby je skopiować. Inne ustawienia zostaną zaimportowane, a aplikacja uruchomi się ponownie.",
+        importAction: "Zaimportuj i uruchom ponownie",
+        invalidFile: "Ten plik nie jest prawidłową kopią zapasową Vorssaint.",
+        configFileButton: "Zapisz do pliku ustawień…",
+        configFileConfirmTitle: "Zapisać do pliku ustawień?",
+        configFileConfirmFormat: "Bieżące ustawienia zostaną zapisane w %@ jako pełna migawka, zastępując istniejący plik. Vorssaint stosuje ten plik przy każdym uruchomieniu, więc po zmianie ustawień zapisz go ponownie.",
+        configFileAction: "Zapisz"
     )
 
     static let nl = BackupFeatureStrings(

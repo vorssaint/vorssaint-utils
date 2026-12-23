@@ -13,6 +13,7 @@ extension FeatureStrings {
     static func batteryTime(_ language: AppLanguage) -> BatteryTimeFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -39,6 +40,12 @@ extension BatteryTimeFeatureStrings {
         title: "Battery time remaining",
         systemEstimate: "System estimate",
         calculating: "Calculating…"
+    )
+
+    static let pl = BatteryTimeFeatureStrings(
+        title: "Pozostały czas pracy baterii",
+        systemEstimate: "Szacunek systemu",
+        calculating: "Obliczanie…"
     )
 
     static let nl = BatteryTimeFeatureStrings(
