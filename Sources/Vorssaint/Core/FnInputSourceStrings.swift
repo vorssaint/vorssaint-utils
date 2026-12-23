@@ -24,11 +24,13 @@ extension FeatureStrings {
     static func fnInputSource(_ language: AppLanguage) -> FnInputSourceStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -38,6 +40,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -55,6 +58,20 @@ extension FnInputSourceStrings {
         systemNothing: "macOS is set to do nothing when 🌐 is pressed, so only Vorssaint acts on the tap.",
         systemOther: "In System Settings › Keyboard, set the 🌐 key to Do Nothing. Otherwise macOS acts on the same tap too: it switches a second time or opens Emoji & Symbols or Dictation.",
         openKeyboardSettings: "Open Keyboard Settings"
+    )
+
+    static let nl = FnInputSourceStrings(
+        pageTitle: "Invoerbron wisselen met Fn",
+        hubDescription: "Druk kort op alleen Fn/🌐 om direct naar de volgende invoerbron te gaan zonder keuzemenu.",
+        enableToggle: "Wissel van invoerbron met een druk op Fn",
+        enableCaption: "Druk kort op alleen Fn/🌐 om de volgende ingeschakelde invoerbron te kiezen in de volgorde van macOS. Als je Fn ingedrukt houdt of combineert met een andere toets, een klik of een speciale toets, blijft de gebruikelijke actie behouden.",
+        keyboardNote: "Veel toetsenborden van andere fabrikanten verwerken Fn zelf. Ze geven de toetsaanslag niet door aan de Mac.",
+        activeNow: "Nu actief",
+        tapRefused: "macOS geeft Vorssaint geen toegang tot het toetsenbord. Schakel Vorssaint uit en weer in via Systeeminstellingen › Privacy en beveiliging › Toegankelijkheid. Schakel daarna deze functie opnieuw in.",
+        systemSection: "De 🌐-toets in macOS",
+        systemNothing: "macOS doet niets als je op 🌐 drukt. Alleen Vorssaint reageert op de toetsaanslag.",
+        systemOther: "Kies ‘Doe niets’ voor de 🌐-toets in Systeeminstellingen › Toetsenbord. Anders reageert macOS ook en wisselt de invoerbron nogmaals of wordt Emoji’s en symbolen of de dicteerfunctie geopend.",
+        openKeyboardSettings: "Open toetsenbordinstellingen"
     )
 
     static let ptBR = FnInputSourceStrings(
@@ -125,6 +142,20 @@ extension FnInputSourceStrings {
         systemNothing: "macOS je nastavený tak, aby pri stlačení 🌐 nerobil nič, takže na ťuknutie reaguje iba Vorssaint.",
         systemOther: "V Systémových nastaveniach › Klávesnica nastavte kláves 🌐 na Nerobiť nič. Inak na to isté ťuknutie zareaguje aj macOS: prepne druhýkrát alebo otvorí Emoji a symboly či Diktovanie.",
         openKeyboardSettings: "Otvoriť nastavenia klávesnice"
+    )
+
+    static let cs = FnInputSourceStrings(
+        pageTitle: "Přepínání zdrojů vstupu klávesou Fn",
+        hubDescription: "Krátkým stisknutím samotné klávesy Fn/🌐 ihned přepnete na další zdroj vstupu bez zobrazení nabídky.",
+        enableToggle: "Přepínat zdroje vstupu stisknutím Fn",
+        enableCaption: "Krátkým stisknutím samotné klávesy Fn/🌐 vyberete další zapnutý zdroj vstupu v pořadí podle macOS. Podržení Fn i kombinace s jinou klávesou, kliknutím nebo modifikátorem fungují jako obvykle.",
+        keyboardNote: "Řada klávesnic jiných výrobců zpracovává stisknutí Fn sama. Mac se o něm nedozví a zdroj vstupu se nepřepne.",
+        activeNow: "Nyní aktivní",
+        tapRefused: "macOS nepovolil aplikaci Vorssaint sledovat klávesnici. V Nastavení systému › Soukromí a zabezpečení › Zpřístupnění vypněte a znovu zapněte Vorssaint. Pak tuto funkci znovu zapněte.",
+        systemSection: "Klávesa 🌐 v macOS",
+        systemNothing: "macOS při stisknutí 🌐 neprovádí žádnou akci. Reaguje pouze Vorssaint.",
+        systemOther: "V Nastavení systému › Klávesnice nastavte pro klávesu 🌐 volbu „Nedělat nic“. Jinak na stisknutí zareaguje i macOS a zdroj vstupu přepne podruhé, otevře Emotikony a symboly nebo spustí diktování.",
+        openKeyboardSettings: "Otevřít nastavení klávesnice"
     )
 
     static let de = FnInputSourceStrings(
@@ -251,5 +282,19 @@ extension FnInputSourceStrings {
         systemNothing: "У macOS для клавіші 🌐 вибрано «Нічого не робити», тож на натискання відповідає лише Vorssaint.",
         systemOther: "У розділі «Системні параметри › Клавіатура» виберіть для клавіші 🌐 «Нічого не робити». Інакше macOS теж відповість на це натискання: перемкне джерело вдруге або відкриє «Емодзі та символи» чи диктування.",
         openKeyboardSettings: "Відкрити параметри клавіатури"
+    )
+
+    static let ca = FnInputSourceStrings(
+        pageTitle: "Canvi de font d’entrada amb Fn",
+        hubDescription: "Prem breument només Fn/🌐 per passar a la font d’entrada següent a l’instant, sense obrir el selector.",
+        enableToggle: "Canvia de font d’entrada prement Fn",
+        enableCaption: "Si prems breument només Fn/🌐, se selecciona la font d’entrada activa següent en l’ordre del macOS. Si mantens premuda Fn o la combines amb una altra tecla, un clic o una tecla de modificació, conserva la funció habitual.",
+        keyboardNote: "Molts teclats d’altres fabricants gestionen la tecla Fn internament. El Mac no en rep la pulsació i no pot canviar de font d’entrada.",
+        activeNow: "En funcionament",
+        tapRefused: "El macOS no ha permès que el Vorssaint supervisi el teclat. Desactiva i torna a activar el Vorssaint a Configuració del Sistema › Privacitat i seguretat › Accessibilitat. Després, torna a activar aquesta funció.",
+        systemSection: "La tecla 🌐 al macOS",
+        systemNothing: "El macOS no fa res quan prems 🌐. Només hi respon el Vorssaint.",
+        systemOther: "A Configuració del Sistema › Teclat, tria «No facis res» per a la tecla 🌐. Si no, el macOS també hi respon i torna a canviar de font d’entrada, obre «Emojis i símbols» o activa el dictat.",
+        openKeyboardSettings: "Obre la configuració del teclat"
     )
 }

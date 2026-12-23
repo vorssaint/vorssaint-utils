@@ -134,8 +134,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                 self.sourceSize = RecorderSupport.videoGeometry(
                     naturalSize: naturalSize,
                     preferredTransform: preferredTransform).size
-                let rate = (try? await track.load(.nominalFrameRate)) ?? 60
-                self.sourceFrameRate = RecorderSupport.sanitizedFrameRate(Int(rate.rounded()))
+                self.sourceFrameRate = await RecorderCaptureRate.frameRate(of: track)
             }
             let audioTracks = await RecorderAudioSource.tracks(in: self.sourceAsset)
             self.audioSources = Set(audioTracks.keys)
@@ -1617,7 +1616,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
             // the pasteboard's own lane instead of the main thread.
             GeneralPasteboardAccess.shared.async({
                 guard !publication.isCancelled else { return false }
-                return RecorderGIFClipboard.publish(fileURL: url)
+                return RecorderGIFClipboard.publish(fileURL: url) { !publication.isCancelled }
             }) { [weak self] published in
                 guard let self, self.model.completeClipboardPublication(publication) else { return }
                 self.finishClipboardPublication(published, deletesRecording: deletesRecording)

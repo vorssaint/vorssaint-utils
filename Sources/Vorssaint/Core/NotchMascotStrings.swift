@@ -123,7 +123,8 @@ struct NotchMascotStrings {
 
     /// What a search finds its page by, besides its name.
     var searchKeywords: [String] {
-        [hint, visits, reactions, hidesWhenIdle, style, robot, shape, color, side, frequency, commandBar, keywords]
+        [hint, visits, reactions, hidesWhenIdle, appearance, style, robot, color, behavior,
+         commandBar, keywords]
     }
 
     func frequency(_ frequency: NotchMascotVisitFrequency) -> String {
@@ -165,6 +166,33 @@ extension FeatureStrings {
             petTip: "Rest the pointer on it to pet it. Left alone, it dozes off until you come back.",
             livesInIsland: "The companion lives in the Dynamic Island.",
             keywords: "mascot pet buddy character")
+        case .nl: return NotchMascotStrings(
+            title: "Maatje",
+            hint: "Een klein vriendje dat in Dynamic Island woont. Het rust daar als er niets anders te zien is en komt bij muziek en activiteiten tevoorschijn om te groeten en te reageren.",
+            visits: "Verschijn af en toe",
+            visitsHint: "Komt om de paar minuten met een korte animatie door het eiland.",
+            style: "Stijl", minimal: "Minimaal", robot: "Robot",
+            shape: "Vorm", ball: "Bal", egg: "Ei", squircle: "Afgerond vierkant", pill: "Pil",
+            color: "Kleur", pearl: "Parel", mint: "Munt", peach: "Perzik", lilac: "Lila", lemon: "Citroen", rose: "Roos",
+            commandBar: "Opdrachtenbalk in het eiland",
+            commandBarHint: "Met de sneltoets komt de Opdrachtenbalk uit het eiland met het maatje als gezicht. Het reageert terwijl je zoekt.",
+            opensAs: "Opent als", droplet: "Druppel", openIsland: "Open eiland",
+            preview: "Voorvertoning maatje", previewHint: "Klik om de reactie te zien.",
+            side: "Kant van de camera", left: "Links", right: "Rechts",
+            frequency: "Hoe vaak", rare: "Zelden", normal: "Soms", frequent: "Vaak",
+            sky: "Hemel",
+            hubDescription: "Een klein vriendje in Dynamic Island dat af en toe groet en reageert op wat er op je Mac gebeurt.",
+            appearance: "Weergave", behavior: "Gedrag",
+            reactions: "Reageer op gebeurtenissen",
+            reactionsHint: "Komt tevoorschijn om te reageren op muziek, timers, downloads, schermafbeeldingen, de microfoon, Wakker houden en meer.",
+            hidesWhenIdle: "Verberg bij inactiviteit",
+            hidesWhenIdleHint: "Na een halve minuut zonder activiteit springt het in het eiland en krijgt het eiland de gewone grootte terug. Bezoekjes en reacties halen het nog wel tevoorschijn.",
+            sayHi: "Zeg hallo", sayHiHint: "Speelt nu een bezoekje af in Dynamic Island.",
+            momentsTitle: "Bekijk de reacties",
+            visitMoment: "Een bezoekje", timerStarted: "Timer gestart", downloadFailed: "Download mislukt", unlocked: "Mac ontgrendeld",
+            petTip: "Laat de aanwijzer erop rusten om het te aaien. Als je weggaat, dommelt het in totdat je terugkomt.",
+            livesInIsland: "Het maatje woont in Dynamic Island.",
+            keywords: "mascotte huisdier maatje personage")
         case .ptBR: return NotchMascotStrings(
             title: "Companheiro",
             hint: "Um amiguinho que mora no Dynamic Island. Descansa ali quando não há mais nada aparecendo e sai por cima de músicas e atividades para dar oi e reagir ao que acontece.",
@@ -219,6 +247,33 @@ extension FeatureStrings {
             petTip: "Deja el puntero quieto sobre él para acariciarlo. Si lo dejas solo, se duerme hasta que vuelvas.",
             livesInIsland: "El compañero vive en el Dynamic Island.",
             keywords: "mascota amiguito personaje")
+        case .ca: return NotchMascotStrings(
+            title: "Company",
+            hint: "Un amiguet que viu a la Dynamic Island. Hi descansa quan no es mostra res més, i surt per sobre de la música i de les activitats per saludar i reaccionar al que passa.",
+            visits: "Apareix de tant en tant",
+            visitsHint: "Cada quants minuts passa per la Dynamic Island amb una animació curta.",
+            style: "Estil", minimal: "Minimalista", robot: "Robot",
+            shape: "Forma", ball: "Bola", egg: "Ou", squircle: "Quadrat arrodonit", pill: "Píndola",
+            color: "Color", pearl: "Perla", mint: "Menta", peach: "Préssec", lilac: "Lila", lemon: "Llimona", rose: "Rosa",
+            commandBar: "Barra d’ordres a la Dynamic Island",
+            commandBarHint: "Amb la drecera, la barra d’ordres surt de la Dynamic Island amb el company com a cara. Reacciona mentre cerques.",
+            opensAs: "S’obre com a", droplet: "Gota", openIsland: "Dynamic Island oberta",
+            preview: "Previsualització del company", previewHint: "Fes clic per veure com reacciona.",
+            side: "Costat de la càmera", left: "Esquerra", right: "Dreta",
+            frequency: "Freqüència", rare: "Poques vegades", normal: "De vegades", frequent: "Sovint",
+            sky: "Cel",
+            hubDescription: "Un amiguet a la Dynamic Island que saluda de tant en tant i reacciona al que passa al Mac.",
+            appearance: "Aspecte", behavior: "Comportament",
+            reactions: "Reacciona al que passa",
+            reactionsHint: "Surt per reaccionar a la música, als temporitzadors, a les descàrregues, a les captures de pantalla, al micròfon, a “Mantenir actiu” i a més coses.",
+            hidesWhenIdle: "Oculta’l si està inactiu",
+            hidesWhenIdleHint: "Després de mig minut sense activitat, salta dins de la Dynamic Island, que torna a la mida habitual. Les visites i les reaccions el continuen fent sortir.",
+            sayHi: "Saluda", sayHiHint: "Mostra ara una visita a la Dynamic Island.",
+            momentsTitle: "Mira com reacciona",
+            visitMoment: "Una visita", timerStarted: "Temporitzador iniciat", downloadFailed: "La descàrrega ha fallat", unlocked: "Mac desbloquejat",
+            petTip: "Deixa el punter a sobre per acaronar-lo. Si el deixes sol, s’adorm fins que tornis.",
+            livesInIsland: "El company viu a la Dynamic Island.",
+            keywords: "mascota animal company amic personatge")
         case .sk: return NotchMascotStrings(
             title: "Spoločník",
             hint: "Malý kamarát, ktorý býva v Dynamic Island. Odpočíva tam, keď sa nič iné nezobrazuje, a ponad hudbu a aktivity sa ukáže, aby pozdravil a zareagoval na to, čo sa deje.",
@@ -246,6 +301,33 @@ extension FeatureStrings {
             petTip: "Nechajte na ňom chvíľu ukazovateľ a pohladkáte ho. Keď je sám, zdriemne si, kým sa nevrátite.",
             livesInIsland: "Spoločník býva v Dynamic Island.",
             keywords: "maskot zvieratko kamarát postavička")
+        case .cs: return NotchMascotStrings(
+            title: "Společník",
+            hint: "Malý kamarád, který bydlí v Dynamic Island. Odpočívá tam, když se nic jiného nezobrazuje, a přes hudbu a aktivity se ukáže, aby pozdravil a zareagoval na to, co se děje.",
+            visits: "Občas se ukázat",
+            visitsHint: "Každých pár minut projde ostrovem s krátkou animací.",
+            style: "Styl", minimal: "Minimalistický", robot: "Robot",
+            shape: "Tvar", ball: "Kulička", egg: "Vajíčko", squircle: "Zaoblený čtverec", pill: "Pilulka",
+            color: "Barva", pearl: "Perleťová", mint: "Mátová", peach: "Broskvová", lilac: "Šeříková", lemon: "Citronová", rose: "Růžová",
+            commandBar: "Příkazová lišta na ostrově",
+            commandBarHint: "Po stisknutí zkratky vyjede příkazová lišta z ostrova se společníkem jako tváří. Reaguje, zatímco hledáte.",
+            opensAs: "Otevře se jako", droplet: "Kapka", openIsland: "Otevřený ostrov",
+            preview: "Ukázka společníka", previewHint: "Kliknutím uvidíte, jak reaguje.",
+            side: "Strana kamery", left: "Vlevo", right: "Vpravo",
+            frequency: "Jak často", rare: "Zřídka", normal: "Občas", frequent: "Často",
+            sky: "Nebeská",
+            hubDescription: "Malý kamarád v Dynamic Island, který občas pozdraví a reaguje na to, co se děje na vašem Macu.",
+            appearance: "Vzhled", behavior: "Chování",
+            reactions: "Reagovat na to, co se děje",
+            reactionsHint: "Ukáže se, aby zareagoval na hudbu, časovače, stahování, snímky obrazovky, mikrofon, Bdělý režim a další.",
+            hidesWhenIdle: "Skrýt při nečinnosti",
+            hidesWhenIdleHint: "Když se půl minuty nic neděje, skočí do ostrova a ostrov se vrátí na běžnou velikost. Na návštěvy a reakce stále vyleze ven.",
+            sayHi: "Pozdravit", sayHiHint: "Hned zahraje návštěvu v Dynamic Island.",
+            momentsTitle: "Podívejte se, jak reaguje",
+            visitMoment: "Návštěva", timerStarted: "Časovač spuštěn", downloadFailed: "Stahování selhalo", unlocked: "Mac odemčen",
+            petTip: "Nechte na něm chvíli ukazatel a pohladíte ho. Když je sám, zdřímne si, dokud se nevrátíte.",
+            livesInIsland: "Společník bydlí v Dynamic Island.",
+            keywords: "maskot zvířátko kamarád postavička")
         case .de: return NotchMascotStrings(
             title: "Begleiter",
             hint: "Ein kleiner Freund, der im Dynamic Island wohnt. Er ruht dort, wenn sonst nichts angezeigt wird, und kommt über Musik und Aktivitäten hervor, um Hallo zu sagen und auf das Geschehen zu reagieren.",

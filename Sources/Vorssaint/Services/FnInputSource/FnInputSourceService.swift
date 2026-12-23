@@ -48,6 +48,7 @@ final class FnInputSourceService: ObservableObject {
     func syncWithPreferences() {
         let wanted = AppFeature.fnInputSource.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.fnInputSourceEnabled)
+            && !(AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive)
         if SessionActivitySupport.tapShouldRun(featureWanted: wanted,
                                                accessibilityGranted: AXIsProcessTrusted(),
                                                sessionIsActive: SessionActivity.shared.isActive) {

@@ -75,32 +75,25 @@ enum InputSourceSelection {
         return TISSelectInputSource(source) == noErr
     }
 
-    /// Cycles to the next enabled source, answering whether the system took
-    /// the request. The list and the current source are read afresh on every
-    /// call, so a source added or removed since the last one counts at once.
-    ///
-    /// A tap calls this before it lets its key event go: the next keystroke
-    /// is already in flight behind it, and hopping to main asynchronously (or
-    /// waiting on Accessibility) left that character in the old source. TIS
-    /// talks to the text-input server from the main thread, so the work runs
-    /// there synchronously. Selecting the source directly lets an input
-    /// method commit or cancel its composition on its own, the same way the
-    /// Input menu does, with no wait on every tap.
-    @discardableResult
-    static func selectNext() -> Bool {
-        let apply = { () -> Bool in
+    /// Switch on main before the tap releases the next keystroke. If main
+    /// is busy, the same bounded wait protects both Fn and Super key taps.
+    /// A request that misses its start deadline must never switch later.
+    static func selectNext() {
+        let apply = {
             let sources = selectableInputSources().compactMap { source in
                 inputSourceString(source, property: kTISPropertyInputSourceID).map { (id: $0, source: source) }
             }
-            guard let nextID = nextSourceID(currentID: currentSourceID(), enabledIDs: sources.map(\.id)),
+            guard let currentID = currentSourceID(),
+                  let nextID = nextSourceID(currentID: currentID, enabledIDs: sources.map(\.id)),
                   let next = sources.first(where: { $0.id == nextID })
-            else { return false }
-            return TISSelectInputSource(next.source) == noErr
+            else { return }
+            _ = TISSelectInputSource(next.source)
         }
         if Thread.isMainThread {
-            return apply()
+            apply()
+        } else {
+            _ = MainThreadGate.mainQueue.run(apply)
         }
-        return DispatchQueue.main.sync(execute: apply)
     }
 
     // MARK: - Shared TIS plumbing
