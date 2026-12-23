@@ -57,11 +57,14 @@ struct NotchMusicView: View {
 
     var body: some View {
         let otherSources = showAllSources ? soundSources.sources : []
+        // A player that is one of the rows is not counted twice.
+        let others = NotchSoundSourcesSupport.otherSources(rows: otherSources.count,
+                                                           mainIsListed: soundSources.mainIsListed)
         // One container, so switching between the player and the list does
         // not run the page's appear and disappear work.
         VStack(spacing: 0) {
             if NotchSoundSourcesSupport.usesList(hasMainPlayer: service.playback != nil,
-                                                 otherSources: otherSources.count,
+                                                 otherSources: others,
                                                  showAllSources: showAllSources) {
                 sourcesPage(otherSources)
             } else {
@@ -144,13 +147,15 @@ struct NotchMusicView: View {
         }
     }
 
-    /// Every source in rows, in place of the player, the player's own first.
+    /// Every source in rows, in place of the player, whose own row comes
+    /// first where it is not one of them.
     private func sourcesPage(_ otherSources: [NotchSoundSource]) -> some View {
         let geometry = NotchService.shared.geometry
         let keepsList = !preview && geometry.layout != .custom
         let top = NotchSoundSourcesSupport.listTopRoom(band: bandHeight)
-        let rows = NotchSoundSourcesSupport.sourceCount(hasMainPlayer: service.playback != nil,
-                                                        otherSources: otherSources.count)
+        let listed = soundSources.mainIsListed
+        let others = NotchSoundSourcesSupport.otherSources(rows: otherSources.count, mainIsListed: listed)
+        let rows = NotchSoundSourcesSupport.sourceCount(hasMainPlayer: service.playback != nil, otherSources: others)
         let resting = NotchSoundSourcesSupport.listPageHeight(rows: rows, band: bandHeight)
         // The list stands where the player does: it keeps its rows when an
         // extra opens, and yields to it where a custom size is too short.
@@ -162,7 +167,7 @@ struct NotchMusicView: View {
                 // Past the rows the island grew for, the list scrolls.
                 NotchMusicAllSourcesList(sources: otherSources,
                                          height: split.player - top - NotchLayout.musicBottomRoom) {
-                    if let playback = service.playback { mainSourceRow(playback) }
+                    if !listed, let playback = service.playback { mainSourceRow(playback) }
                 }
                 .padding(.bottom, NotchLayout.musicBottomRoom)
             }
@@ -199,7 +204,8 @@ struct NotchMusicView: View {
     }
 
     /// The player's own row in the list: its cover and song open the
-    /// player, and its transport drives it as the big player's does.
+    /// player, and its transport drives it as the big player's does. A player
+    /// that takes no command gets the buttons of its source instead.
     private func mainSourceRow(_ playback: NotchPlayback) -> some View {
         let extras = FeatureStrings.notchMusicExtras(l10n.language)
         let title = playback.track.title ?? text.mediaNowPlaying
@@ -207,8 +213,12 @@ struct NotchMusicView: View {
         let detail = service.commandFailed ? extras.playbackFailed
             : playback.track.artist ?? playback.track.album ?? app?.name ?? text.mediaNowPlaying
         let rowHeight = NotchSoundSourcesSupport.listRowHeight
+        let source = preview ? nil : soundSources.mainSource
+        let replaced = !preview && NotchSoundSourcesSupport.replacesTransport(
+            canSendCommandsDirectly: playback.canSendCommandsDirectly, access: service.automationAvailability?.access)
+        let sourceText = SafariTabAudioStrings.localized(l10n.language)
         return HStack(spacing: 6) {
-            Button { RadialNowPlayingApplication.open(playback.track) } label: {
+            Button { soundSources.openPlayer(playback) } label: {
                 HStack(spacing: 10) {
                     NotchArtwork(image: service.artwork, size: rowHeight, source: playback.track)
                     VStack(alignment: .leading, spacing: 1) {
@@ -222,6 +232,8 @@ struct NotchMusicView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                // No play glyph says it is paused, so the row dims as others do.
+                .opacity(replaced && !playback.isPlaying ? 0.6 : 1)
                 .padding(.horizontal, 4)
                 .frame(height: rowHeight)
                 .contentShape(Rectangle())
@@ -230,7 +242,21 @@ struct NotchMusicView: View {
             .help(title)
             .accessibilityLabel("\(title), \(detail)")
             .accessibilityHint(extras.openPlayer)
-            NotchMusicTransport(playback: playback, compact: true)
+            if replaced {
+                if let source {
+                    NotchSoundSourceControls(source: source, text: sourceText, service: soundSources)
+                }
+                NotchIconButton(symbol: "arrow.up.forward.app", title: extras.openPlayer) {
+                    soundSources.openPlayer(playback)
+                }
+                .accessibilityLabel(extras.openPlayer)
+            } else {
+                NotchMusicTransport(playback: playback, compact: true)
+                // Muted earlier, it must not stay silent with nothing to say why.
+                if let source, source.isMuted {
+                    NotchSoundSourceControls(source: source, text: sourceText, service: soundSources, muteOnly: true)
+                }
+            }
         }
         .frame(height: rowHeight)
     }
@@ -387,7 +413,7 @@ struct NotchMusicView: View {
     private func player(_ playback: NotchPlayback) -> some View {
         VStack(spacing: 0) {
             head(corner: !band.besideCamera && (showsLyrics || showsQueue || band.pageSectionsButton)) {
-                Button { RadialNowPlayingApplication.open(playback.track) } label: {
+                Button { soundSources.openPlayer(playback) } label: {
                     NotchArtwork(image: service.artwork, size: NotchLayout.musicArtworkSize, source: playback.track)
                         .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.94)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: playback.isPlaying)
@@ -662,7 +688,7 @@ private struct NotchMusicTransport: View {
                     Button { service.refreshAutomation() } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel(FeatureStrings.notchMusicExtras(l10n.language).refresh)
                 } else {
-                    Button(FeatureStrings.notchMusicExtras(l10n.language).openPlayer) { RadialNowPlayingApplication.open(playback.track) }
+                    Button(FeatureStrings.notchMusicExtras(l10n.language).openPlayer) { NotchSoundSourcesService.shared.openPlayer(playback) }
                 }
             }
             .buttonStyle(.borderless).font(.caption).frame(height: height)

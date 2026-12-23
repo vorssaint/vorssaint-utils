@@ -10,7 +10,16 @@ enum NotchSoundSourcesTests {
         safariAsMainSource(suite)
         audioOnlyApps(suite)
         retention(suite)
+        pausedSafariTabs(suite)
+        closedSafariTabs(suite)
         mainSourceNeverListed(suite)
+        playersOwnSource(suite)
+        listedPlayer(suite)
+        rowCount(suite)
+        pinnedRow(suite)
+        tabToOpen(suite)
+        tabCovers(suite)
+        transportReplacement(suite)
         unsplitSafari(suite)
         ordering(suite)
         listMode(suite)
@@ -43,11 +52,11 @@ enum NotchSoundSourcesTests {
                        lastAudibleAt: lastAudible)
     }
 
-    private static func merge(mainPID: Int32?, mainTitle: String? = nil, mainBundle: String? = nil,
+    private static func merge(mainPID: Int32?, mainBundle: String? = nil,
                               nowPlaying: [NotchPlaybackSource], tabs: [SafariAudioTab] = [],
                               split: Bool = true, audioOnly: [NotchAudioOnlyApp]? = [],
                               previous: [NotchSoundSource] = [], now: Date = start) -> [NotchSoundSource] {
-        NotchSoundSourcesSupport.merge(mainPID: mainPID, mainTitle: mainTitle, mainBundleIdentifier: mainBundle,
+        NotchSoundSourcesSupport.merge(mainPID: mainPID, mainBundleIdentifier: mainBundle,
                                        nowPlaying: nowPlaying, safariTabs: tabs, splitSafari: split,
                                        safariPID: safariPID, javaScriptAvailable: true, audioOnly: audioOnly,
                                        ownPID: ownPID, previous: previous, now: now)
@@ -56,7 +65,7 @@ enum NotchSoundSourcesTests {
     // MARK: - Merge rules
 
     private static func safariTabsBesideAnotherPlayer(_ suite: TestSuite) {
-        let rows = merge(mainPID: musicPID, mainTitle: "Song", mainBundle: "com.apple.Music",
+        let rows = merge(mainPID: musicPID, mainBundle: "com.apple.Music",
                          nowPlaying: [music(), safari()],
                          tabs: [tab("a", title: "Video A"), tab("b", title: "Video B")])
         suite.expect(rows.map(\.id).sorted() == ["safari-a", "safari-b"],
@@ -68,21 +77,25 @@ enum NotchSoundSourcesTests {
     }
 
     private static func safariAsMainSource(_ suite: TestSuite) {
+        let bundle = SafariTabAudioSupport.bundleIdentifier
         let tabs = [tab("a", title: "Page A", media: "Clip A"), tab("b", title: "Page B", media: "Clip B")]
-        let byMedia = merge(mainPID: safariPID, mainTitle: "Clip A", mainBundle: SafariTabAudioSupport.bundleIdentifier,
-                            nowPlaying: [safari()], tabs: tabs)
-        suite.expect(byMedia.map(\.id) == ["safari-b"], "with Safari playing tab A, only tab B is listed: \(byMedia.map(\.id))")
-        suite.expect(byMedia.first?.title == "Clip B", "a tab row shows the media title first")
+        let first = merge(mainPID: safariPID, mainBundle: bundle, nowPlaying: [safari()], tabs: tabs)
+        suite.expect(first.map(\.id) == ["safari-a", "safari-b"],
+                     "with Safari as the player both playing tabs are listed: \(first.map(\.id))")
+        suite.expect(first.first?.title == "Clip A", "a tab row shows the media title first")
 
-        let byTitle = merge(mainPID: safariPID, mainTitle: "  page b ", mainBundle: SafariTabAudioSupport.bundleIdentifier,
-                            nowPlaying: [safari()], tabs: tabs)
-        suite.expect(byTitle.map(\.id) == ["safari-a"], "the main tab is also found by its page title, case and spaces aside")
-
-        let onePlaying = [tab("a", title: "Page A"), tab("b", title: "Page B", playing: false, lastAudible: start - 2)]
-        let unmatched = merge(mainPID: safariPID, mainTitle: "Something else",
-                              mainBundle: SafariTabAudioSupport.bundleIdentifier, nowPlaying: [safari()], tabs: onePlaying)
-        suite.expect(unmatched.map(\.id) == ["safari-b"],
-                     "without a title match the only playing tab is taken as the main one: \(unmatched.map(\.id))")
+        // The player moves between the tabs: the rows stay where they are.
+        var rows = first
+        for step in 1...3 {
+            let client = NotchPlaybackSource(pid: safariPID, bundleIdentifier: bundle, isMusicApp: false,
+                                             isPlaying: true, hasTrack: true,
+                                             displayName: step % 2 == 0 ? "Clip A" : "Clip B")
+            rows = merge(mainPID: safariPID, mainBundle: bundle, nowPlaying: [client],
+                         tabs: step % 2 == 0 ? tabs : tabs.reversed(), previous: rows,
+                         now: start + Double(step) * 5)
+            suite.expect(rows.map(\.id) == first.map(\.id),
+                         "whichever tab the player shows, both rows keep their order: \(rows.map(\.id))")
+        }
     }
 
     private static func audioOnlyApps(_ suite: TestSuite) {
@@ -99,7 +112,7 @@ enum NotchSoundSourcesTests {
         suite.expect(zoom?.isMuted == true && zoom?.canMute == true && zoom?.canPlayPause == false,
                      "an audio-only row can be muted and shows its muted state")
 
-        let owned = NotchSoundSourcesSupport.merge(mainPID: musicPID, mainTitle: nil, nowPlaying: [music(), chrome],
+        let owned = NotchSoundSourcesSupport.merge(mainPID: musicPID, nowPlaying: [music(), chrome],
                                                    owners: [700: 900], safariTabs: [], splitSafari: true,
                                                    safariPID: safariPID, javaScriptAvailable: true,
                                                    audioOnly: [NotchAudioOnlyApp(pid: 900, name: "Chrome", isPlaying: true, isMuted: false)],
@@ -129,6 +142,37 @@ enum NotchSoundSourcesTests {
                      "a source that stopped reporting stays, stopped, for its moment")
     }
 
+    private static func pausedSafariTabs(_ suite: TestSuite) {
+        let old = tab("a", title: "Page A", playing: false, lastAudible: start - 60)
+        let listed = merge(mainPID: musicPID, nowPlaying: [music()], tabs: [old])
+        suite.expect(listed.map(\.id) == ["safari-a"],
+                     "a paused tab the service still lists is shown past the retention: \(listed.map(\.id))")
+        let gone = merge(mainPID: musicPID, nowPlaying: [music()], tabs: [tab("b", title: "Page B")], previous: listed)
+        suite.expect(!gone.contains { $0.id == "safari-a" },
+                     "once the service drops it, an old tab leaves: \(gone.map(\.id))")
+        let main = merge(mainPID: safariPID, mainBundle: SafariTabAudioSupport.bundleIdentifier,
+                         nowPlaying: [safari()], tabs: [old, tab("b", title: "Page B")])
+        suite.expect(main.map(\.id).sorted() == ["safari-a", "safari-b"],
+                     "a paused tab is listed with Safari as the player too: \(main.map(\.id))")
+    }
+
+    private static func closedSafariTabs(_ suite: TestSuite) {
+        let zoom = NotchAudioOnlyApp(pid: 800, name: "Zoom", isPlaying: true, isMuted: false)
+        let both = [tab("a", title: "Page A"), tab("b", title: "Page B")]
+        let before = merge(mainPID: musicPID, nowPlaying: [music(), safari()], tabs: both, audioOnly: [zoom])
+        let closed = merge(mainPID: musicPID, nowPlaying: [music()], tabs: [both[1]], previous: before, now: start + 1)
+        suite.expect(closed.map(\.id).sorted() == ["audio-800", "safari-b"],
+                     "a tab the service no longer reports leaves at once: \(closed.map(\.id))")
+        let stopped = closed.first { $0.id == "audio-800" }
+        suite.expect(stopped?.isPlaying == false,
+                     "an audio-only source that stopped is still kept within the retention")
+        let player = merge(mainPID: musicPID, nowPlaying: [music(), safari()], split: false)
+        let quit = merge(mainPID: musicPID, nowPlaying: [music()], tabs: [both[1]], split: false,
+                         previous: player, now: start + 1)
+        suite.expect(quit.map(\.id) == ["now-playing-\(safariPID)"] && quit.first?.isPlaying == false,
+                     "a Now Playing source that stopped is still kept within the retention: \(quit.map(\.id))")
+    }
+
     private static func mainSourceNeverListed(_ suite: TestSuite) {
         let first = merge(mainPID: safariPID, nowPlaying: [music(), safari()], split: false)
         let swapped = merge(mainPID: musicPID, nowPlaying: [music(), safari()], split: false, previous: first, now: start + 1)
@@ -138,6 +182,179 @@ enum NotchSoundSourcesTests {
         let alone = merge(mainPID: musicPID, nowPlaying: [music()], audioOnly: [
             NotchAudioOnlyApp(pid: musicPID, name: "Music", isPlaying: true, isMuted: false)])
         suite.expect(alone.isEmpty, "the main app alone leaves the list empty")
+    }
+
+    private static func playersOwnSource(_ suite: TestSuite) {
+        func main(_ pid: Int32?, bundle: String? = nil, owners: [Int32: Int32] = [:], split: Bool = true,
+                  audioOnly: [NotchAudioOnlyApp]? = []) -> NotchSoundSource? {
+            NotchSoundSourcesSupport.mainSource(mainPID: pid, mainBundleIdentifier: bundle, owners: owners,
+                                                splitSafari: split, safariPID: safariPID,
+                                                audioOnly: audioOnly, ownPID: ownPID)
+        }
+        let deezer = NotchAudioOnlyApp(pid: 900, name: "Deezer", isPlaying: true, isMuted: false)
+        let byPID = main(900, audioOnly: [deezer])
+        suite.expect(byPID?.kind == .audioOnly(ownerPID: 900) && byPID?.canMute == true
+                     && byPID?.canPlayPause == false && byPID?.isMuted == false,
+                     "the player's app heard by the mixer can be muted")
+        suite.expect(main(901, owners: [901: 900], audioOnly: [deezer])?.kind == .audioOnly(ownerPID: 900),
+                     "a player's process is found through the app it belongs to")
+        let muted = main(900, audioOnly: [NotchAudioOnlyApp(pid: 900, name: "Deezer", isPlaying: false, isMuted: true)])
+        suite.expect(muted?.isMuted == true && muted?.isPlaying == false, "a muted player's app says so")
+        suite.expect(main(900, audioOnly: [deezer]) == byPID, "an unchanged source compares equal")
+        suite.expect(main(900, audioOnly: nil) == nil, "without the mixer an app has no source")
+        suite.expect(main(901, audioOnly: [deezer]) == nil, "an app the mixer does not hear has no source")
+        suite.expect(main(nil, audioOnly: [deezer]) == nil, "without a player there is no source")
+        suite.expect(main(ownPID, audioOnly: [NotchAudioOnlyApp(pid: ownPID, name: "Vorssaint", isPlaying: true,
+                                                                isMuted: false)]) == nil,
+                     "this app is never the player's source")
+
+        let bundle = SafariTabAudioSupport.bundleIdentifier
+        let safariApp = NotchAudioOnlyApp(pid: safariPID, name: "Safari", isPlaying: true, isMuted: false)
+        suite.expect(main(safariPID, bundle: bundle, audioOnly: [safariApp]) == nil,
+                     "with tabs split, all of Safari is never muted")
+        suite.expect(main(601, owners: [601: safariPID], audioOnly: [safariApp]) == nil,
+                     "with tabs split, a Safari process is never muted as a whole either")
+        suite.expect(main(safariPID, bundle: bundle, split: false, audioOnly: [safariApp])?.kind
+                     == .audioOnly(ownerPID: safariPID),
+                     "with tabs not split Safari is muted as one app")
+    }
+
+    private static func listedPlayer(_ suite: TestSuite) {
+        let bundle = SafariTabAudioSupport.bundleIdentifier
+        let tabs = [tab("a", title: "Page A")]
+        func listed(_ pid: Int32?, bundle: String? = nil, owners: [Int32: Int32] = [:],
+                    tabs: [SafariAudioTab], split: Bool = true, playback: Bool = true) -> Bool {
+            NotchSoundSourcesSupport.mainIsListed(hasPlayback: playback, mainPID: pid, mainBundleIdentifier: bundle,
+                                                  owners: owners, safariTabs: tabs, splitSafari: split,
+                                                  safariPID: safariPID)
+        }
+        suite.expect(listed(safariPID, bundle: bundle, tabs: tabs), "Safari with listed tabs is among the rows")
+        suite.expect(listed(601, owners: [601: safariPID], tabs: tabs), "Safari is also known by the app it belongs to")
+        suite.expect(!listed(safariPID, bundle: bundle, tabs: []), "without tabs Safari keeps its own row")
+        suite.expect(!listed(safariPID, bundle: bundle, tabs: tabs, split: false),
+                     "with tabs not split Safari keeps its own row")
+        suite.expect(!listed(musicPID, bundle: "com.apple.Music", tabs: tabs), "another player keeps its own row")
+        suite.expect(!listed(safariPID, bundle: bundle, tabs: tabs, playback: false),
+                     "with nothing playing back there is no player to find among the rows")
+    }
+
+    private static func rowCount(_ suite: TestSuite) {
+        typealias S = NotchSoundSourcesSupport
+        suite.expect(S.otherSources(rows: 2, mainIsListed: true) == 1
+                     && S.otherSources(rows: 2, mainIsListed: false) == 2
+                     && S.otherSources(rows: 0, mainIsListed: true) == 0,
+                     "a listed player is one of the rows, and the count never goes below zero")
+        func usesList(_ rows: Int) -> Bool {
+            S.usesList(hasMainPlayer: true, otherSources: S.otherSources(rows: rows, mainIsListed: true),
+                       showAllSources: true)
+        }
+        func total(_ rows: Int, listed: Bool) -> Int {
+            S.sourceCount(hasMainPlayer: true, otherSources: S.otherSources(rows: rows, mainIsListed: listed))
+        }
+        suite.expect(!usesList(1), "one Safari tab alone keeps the big player")
+        suite.expect(usesList(2) && total(2, listed: true) == 2, "two tabs are a list of exactly two rows")
+        suite.expect(total(3, listed: true) == 3, "two tabs and another app are three rows")
+        suite.expect(total(2, listed: false) == 3, "another player and two tabs are three rows")
+    }
+
+    private static func pinnedRow(_ suite: TestSuite) {
+        typealias S = NotchSoundSourcesSupport
+        let both = [tab("a", title: "Page A"), tab("b", title: "Page B")]
+        func pin(_ previous: NotchPinnedTab?, shown: String?, tabs: [SafariAudioTab],
+                 lacks: Bool = false) -> NotchPinnedTab? {
+            S.pinnedTab(previous: previous, shown: shown, tabs: tabs, lacksPrevious: lacks, lacksNext: lacks)
+        }
+        let first = pin(nil, shown: "a", tabs: both, lacks: true)
+        suite.expect(first?.id == "a" && first?.isShown == true, "the shown tab is pinned first")
+        suite.expect(pin(nil, shown: nil, tabs: both) == nil, "with no tab matched nothing is pinned")
+        let away = pin(first, shown: "b", tabs: both)
+        suite.expect(away?.id == "a" && away?.isShown == false, "the pin stays while the player shows the other tab")
+        suite.expect(away?.lacksPrevious == true && away?.lacksNext == true,
+                     "what the pinned tab lacked is kept while another is shown")
+        let back = pin(away, shown: "a", tabs: both)
+        suite.expect(back?.id == "a" && back?.isShown == true && back?.lacksPrevious == false,
+                     "back on the pinned tab, the player's word is read again")
+        let paused = [tab("a", title: "Page A", playing: false), both[1]]
+        suite.expect(pin(first, shown: "b", tabs: paused)?.id == "b",
+                     "a paused pinned tab gives way to the tab the player shows")
+        suite.expect(pin(first, shown: nil, tabs: paused)?.id == "a",
+                     "a paused pinned tab stays while the player shows none")
+        suite.expect(pin(first, shown: "b", tabs: [both[1]])?.id == "b", "a closed pinned tab gives way")
+        suite.expect(pin(first, shown: nil, tabs: [both[1]]) == nil, "a closed pinned tab leaves no pin behind")
+        suite.expect(S.shownTabID(title: "Page A", bundleIdentifier: "com.apple.Music", pid: musicPID,
+                                  safariPID: safariPID, splitSafari: true, tabs: both) == nil,
+                     "once Safari is not the player no tab is shown, so nothing is pinned")
+
+        suite.expect(S.canSkip(tab: "a", pinned: first, shown: "a", performable: true),
+                     "a skip is offered on the pinned tab while it is shown")
+        suite.expect(!S.canSkip(tab: "a", pinned: first, shown: "b", performable: true)
+                     && !S.canSkip(tab: "a", pinned: first, shown: nil, performable: true),
+                     "a skip never reaches the other tab")
+        suite.expect(!S.canSkip(tab: "b", pinned: first, shown: "b", performable: true)
+                     && !S.canSkip(tab: "a", pinned: nil, shown: "a", performable: true)
+                     && !S.canSkip(tab: "a", pinned: first, shown: "a", performable: false),
+                     "no skip off the pinned row, or when the player cannot")
+    }
+
+    private static func tabToOpen(_ suite: TestSuite) {
+        let bundle = SafariTabAudioSupport.bundleIdentifier
+        let tabs = [tab("a", title: "Page A", media: "Clip A"), tab("b", title: "Page B", media: "Clip B")]
+        func open(_ title: String?, bundle: String? = bundle, pid: Int32? = safariPID, owners: [Int32: Int32] = [:],
+                  tabs: [SafariAudioTab], split: Bool = true) -> String? {
+            NotchSoundSourcesSupport.shownTabID(title: title, bundleIdentifier: bundle, pid: pid, owners: owners,
+                                                safariPID: safariPID, splitSafari: split, tabs: tabs)
+        }
+        suite.expect(open("Clip B", tabs: tabs) == "b", "the tab is found by its media title")
+        suite.expect(open("Clip B", bundle: nil, pid: 601, owners: [601: safariPID], tabs: tabs) == "b",
+                     "Safari is also known by the app it belongs to")
+        suite.expect(open("Other", tabs: [tab("a", title: "Page A"), tab("b", title: "Page B", playing: false)]) == "a",
+                     "the only tab making sound is opened whatever the title")
+        suite.expect(open("Page A", tabs: [tab("a", title: "Page A", playing: false)]) == "a",
+                     "a paused tab still listed is found by its title")
+        suite.expect(open("Other", tabs: tabs) == nil, "with two playing and no match Safari is just brought forward")
+        suite.expect(open("Clip A", bundle: "com.apple.Music", pid: musicPID, tabs: tabs) == nil,
+                     "another player is never a Safari tab")
+        suite.expect(open("Clip A", tabs: tabs, split: false) == nil && open("Clip A", tabs: []) == nil,
+                     "with no tabs to choose from there is none to open")
+    }
+
+    private static func tabCovers(_ suite: TestSuite) {
+        let tabs = [tab("a", title: "Page A", media: "Clip A"), tab("b", title: "Page B", media: "Clip B")]
+        func covers(_ previous: [String: NotchTabCover<Int>], tabs: [SafariAudioTab], titled: String?,
+                    data: UInt8?) -> [String: NotchTabCover<Int>] {
+            NotchSoundSourcesSupport.tabCovers(previous: previous, tabs: tabs, titled: titled,
+                                               data: data.map { Data([$0]) }, image: data.map(Int.init))
+        }
+        let one = covers([:], tabs: tabs, titled: "a", data: 1)
+        suite.expect(one.mapValues(\.image) == ["a": 1], "the shown tab takes the player's cover")
+        suite.expect(covers([:], tabs: tabs, titled: nil, data: 1).isEmpty
+                     && covers([:], tabs: tabs, titled: "a", data: nil).isEmpty,
+                     "without a titled tab or a cover none is kept")
+        let two = covers(one, tabs: tabs, titled: "b", data: 2)
+        suite.expect(two.mapValues(\.image) == ["a": 1, "b": 2], "each tab keeps its own cover")
+        suite.expect(covers(one, tabs: tabs, titled: "b", data: 1)["b"] == nil,
+                     "a cover another tab has is not taken")
+        let renamed = [tab("a", title: "Page A", media: "Next"), tabs[1]]
+        suite.expect(covers(two, tabs: renamed, titled: nil, data: nil).mapValues(\.image) == ["b": 2],
+                     "a cover goes when its tab changes song")
+        suite.expect(covers(two, tabs: [tabs[0]], titled: nil, data: nil).mapValues(\.image) == ["a": 1],
+                     "a cover goes when its tab leaves")
+    }
+
+    private static func transportReplacement(_ suite: TestSuite) {
+        typealias S = NotchSoundSourcesSupport
+        for access: NotchMusicAutomation.Access? in [nil, .unavailable] {
+            suite.expect(S.replacesTransport(canSendCommandsDirectly: false, access: access),
+                         "a player out of reach gets its source's buttons: \(String(describing: access))")
+        }
+        for access: NotchMusicAutomation.Access? in [.granted, .consent, .denied] {
+            suite.expect(!S.replacesTransport(canSendCommandsDirectly: false, access: access),
+                         "automation keeps the transport and its prompts: \(String(describing: access))")
+        }
+        for access: NotchMusicAutomation.Access? in [nil, .unavailable, .granted] {
+            suite.expect(!S.replacesTransport(canSendCommandsDirectly: true, access: access),
+                         "a player taking direct commands keeps the transport: \(String(describing: access))")
+        }
     }
 
     private static func unsplitSafari(_ suite: TestSuite) {
@@ -161,14 +378,30 @@ enum NotchSoundSourcesTests {
             NotchAudioOnlyApp(pid: 801, name: "Old", isPlaying: false, isMuted: false),
             NotchAudioOnlyApp(pid: 802, name: "Recent", isPlaying: false, isMuted: false),
             NotchAudioOnlyApp(pid: 803, name: "Live", isPlaying: true, isMuted: false)], previous: second, now: start + 4)
-        suite.expect(third.map(\.id) == ["audio-803", "audio-802", "audio-801"],
-                     "playing sources come first, then the most recently heard: \(third.map(\.id))")
+        suite.expect(third.map(\.id) == ["audio-801", "audio-802", "audio-803"],
+                     "rows already shown keep their places when they pause: \(third.map(\.id))")
         let stable = merge(mainPID: musicPID, nowPlaying: [music()], audioOnly: [
             NotchAudioOnlyApp(pid: 803, name: "Live", isPlaying: true, isMuted: false),
             NotchAudioOnlyApp(pid: 802, name: "Recent", isPlaying: true, isMuted: false),
             NotchAudioOnlyApp(pid: 801, name: "Old", isPlaying: true, isMuted: false)], previous: first, now: start + 6)
         suite.expect(stable.map(\.id) == first.map(\.id),
                      "sources playing together keep their places: \(stable.map(\.id)) vs \(first.map(\.id))")
+
+        // Pausing the first row from the island must not move it under the cursor.
+        let pair = merge(mainPID: musicPID, nowPlaying: [music()], audioOnly: [
+            NotchAudioOnlyApp(pid: 801, name: "A", isPlaying: true, isMuted: false),
+            NotchAudioOnlyApp(pid: 802, name: "B", isPlaying: true, isMuted: false)])
+        let paused = merge(mainPID: musicPID, nowPlaying: [music()], audioOnly: [
+            NotchAudioOnlyApp(pid: 801, name: "A", isPlaying: false, isMuted: false),
+            NotchAudioOnlyApp(pid: 802, name: "B", isPlaying: true, isMuted: false)], previous: pair, now: start + 1)
+        suite.expect(paused.map(\.id) == ["audio-801", "audio-802"],
+                     "a paused first row stays first: \(paused.map(\.id))")
+        let added = merge(mainPID: musicPID, nowPlaying: [music()], audioOnly: [
+            NotchAudioOnlyApp(pid: 801, name: "A", isPlaying: false, isMuted: false),
+            NotchAudioOnlyApp(pid: 802, name: "B", isPlaying: false, isMuted: false),
+            NotchAudioOnlyApp(pid: 803, name: "C", isPlaying: true, isMuted: false)], previous: paused, now: start + 2)
+        suite.expect(added.map(\.id) == ["audio-801", "audio-802", "audio-803"],
+                     "a new playing row comes after the rows already shown: \(added.map(\.id))")
     }
 
     // MARK: - Geometry
