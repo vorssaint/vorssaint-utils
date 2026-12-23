@@ -34,6 +34,7 @@ protocol MixerGainTarget: AnyObject {
     var tappedObjects: [AudioObjectID] { get }
     var outputDeviceUID: String { get }
     var hasRenderedAudio: Bool { get }
+    var isMuteOnly: Bool { get }
 }
 
 /// A callback can straddle a format change or a cancelled request. Only a
@@ -43,6 +44,19 @@ protocol MixerGainTarget: AnyObject {
 final class MixerGainBox {
     private let level: AtomicFloatBox
     private var generation: Int64 = 1
+    private let cancelled = AtomicFloatBox(0)
+
+    // Invalidation also zeros the gain of an already rendering build.
+    // A queued build must not interpret that zero as a request to mute.
+    var buildGain: Float? {
+        let gain = value
+        return cancelled.value == 0 ? gain : nil
+    }
+
+    func cancelBuild() {
+        cancelled.value = 1
+        value = 0
+    }
 
     init(_ value: Float) { level = AtomicFloatBox(value) }
 
@@ -139,11 +153,11 @@ struct MixerEngineBuilds {
     }
 
     mutating func invalidate(_ id: String) {
-        pending.removeValue(forKey: id)?.gainBox.value = 0
+        pending.removeValue(forKey: id)?.gainBox.cancelBuild()
     }
 
     mutating func invalidateAll() {
-        for build in pending.values { build.gainBox.value = 0 }
+        for build in pending.values { build.gainBox.cancelBuild() }
         pending.removeAll()
     }
 }
@@ -980,6 +994,9 @@ enum MixerRoutingSupport {
         let bundle = (bundleIdentifier ?? "")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
+        // ScreenCaptureKit opens microphone and system audio streams through
+        // replayd. Tapping it with Other Audio can stall capture startup.
+        if bundle == "com.apple.replayd" { return true }
         if bundle == "us.zoom.xos" || bundle.hasPrefix("us.zoom.") {
             return true
         }
