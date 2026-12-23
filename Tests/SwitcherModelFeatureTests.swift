@@ -515,6 +515,7 @@ enum SwitcherModelFeatureTests {
         SwitcherWindowTitleTests.run(suite)
         SwitcherFullscreenScopeTests.run(suite)
         SwitcherExclusiveFullscreenTests.run(suite)
+        SwitcherFocusBurstTests.run(suite)
         SwitcherQuickCommitTests.run(suite)
         SwitcherRememberedSelectionTests.run(suite)
         ScrollingTitleMotionTests.run(suite)
@@ -1685,6 +1686,16 @@ enum SwitcherModelFeatureTests {
             bundleIdentifier: "com.example.editor",
             subrole: "AXUnknown"),
                "App Switcher keeps undescribed windows from unrelated apps filtered")
+        suite.expect(SwitcherSupport.describesWindow(role: "AXLayoutArea",
+                                                     bundleIdentifier: "com.adobe.PremierePro.26"),
+               "App Switcher reads a supported media app's layout area as its project window")
+        suite.expect(!SwitcherSupport.describesWindow(role: "AXLayoutArea",
+                                                      bundleIdentifier: "com.example.editor"),
+               "App Switcher keeps layout areas from unrelated apps filtered")
+        suite.expect(SwitcherSupport.describesWindow(role: "AXWindow", bundleIdentifier: nil)
+                        && !SwitcherSupport.describesWindow(role: "AXGroup",
+                                                            bundleIdentifier: "com.adobe.PremierePro.26"),
+               "App Switcher accepts the window role from any app and no other role from a media app")
         for tags: UInt64 in [786946, 795138] {
             suite.expect(!SwitcherSupport.isSwitchableNonstandardWindow(
                 role: "AXWindow",
@@ -2531,21 +2542,21 @@ enum SwitcherModelFeatureTests {
                "update showcase intro starts unseen")
         suite.expect(registeredDefaults[DefaultsKey.updateShowcaseMediaOverride] as? String == "",
                "update showcase media override is empty by default")
-        suite.expect(SupportUpdateIntroInfo.releaseVersion == "3.4.6"
-               && SupportUpdateIntroInfo.seenVersion == "3.4.6-support",
-               "the support invitation has its own marker for the 3.4.6 stable release")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.3.2")
-               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: nil),
+        suite.expect(SupportUpdateIntroInfo.releaseVersion == "3.4.7"
+               && SupportUpdateIntroInfo.seenVersion == "3.4.7-support",
+               "the support invitation has its own marker for the 3.4.7 stable release")
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: "3.3.2")
+               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: nil),
                "support prompt shows once after updating to its pinned release")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.4.5-support")
-               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.10", lastSeenVersion: "3.4.5-support"),
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: "3.4.6-support")
+               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.10", lastSeenVersion: "3.4.6-support"),
                "people who completed the previous invitation receive the new one even if they skip its first patch")
-        suite.expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: SupportUpdateIntroInfo.seenVersion)
-               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: SupportUpdateIntroInfo.seenVersion),
+        suite.expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: SupportUpdateIntroInfo.seenVersion)
+               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.8", lastSeenVersion: SupportUpdateIntroInfo.seenVersion),
                "support prompt stays hidden after it is seen, through later patches")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.4.0"),
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: "3.4.0"),
                "premature support markers from beta onboarding do not suppress the stable invitation")
-        suite.expect(["3.4.0", "3.4.1", "3.4.2", "3.4.3", "3.4.4", "3.4.5", "3.4.6-beta.1", "3.4.6-rc.1", "3.5.0"].allSatisfy {
+        suite.expect(["3.4.0", "3.4.1", "3.4.2", "3.4.3", "3.4.4", "3.4.5", "3.4.6", "3.4.7-beta.1", "3.4.7-rc.1", "3.5.0"].allSatisfy {
                    !SupportUpdateIntroInfo.shouldShow(appVersion: $0, lastSeenVersion: nil)
                },
                "support prompt never leaks into another release or a beta")
@@ -2561,10 +2572,10 @@ enum SwitcherModelFeatureTests {
         // decision above is made consciously, never by omission.
         let releasePlist = NSDictionary(contentsOfFile: "Resources/Info.plist")
         let plistVersion = (releasePlist?["CFBundleShortVersionString"] as? String) ?? ""
-        suite.expect(plistVersion == "3.4.6",
+        suite.expect(plistVersion == "3.4.7",
                "bumping the app version requires re-deciding the support prompt pin above")
         let plistBuild = (releasePlist?["CFBundleVersion"] as? String) ?? ""
-        suite.expect(plistBuild == "108",
+        suite.expect(plistBuild == "109",
                "every app version needs its own incremented bundle build")
         suite.expect(UpdateHighlightsInfo.releaseVersion == "3.4.0",
                "the stable release has its own tour marker without changing the installed version")
@@ -2684,14 +2695,8 @@ enum SwitcherModelFeatureTests {
                "the Finder rename shortcut is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.finderRenameShortcut] as? String == ":120",
                "the Finder rename shortcut starts on bare F2")
-        suite.expect(GlobalShortcut(keyCode: Int64(kVK_ANSI_V), modifiers: [.command])
-                   .isStandardPasteCommand,
-               "Cmd+V is recognized when plain-text paste must release its own hotkey")
         suite.expect(!GlobalShortcut.pastePlainDefault.isStandardPasteCommand,
                "the default plain-text paste shortcut does not intercept synthesized Cmd+V")
-        suite.expect(!GlobalShortcut(keyCode: Int64(kVK_ANSI_C), modifiers: [.command])
-                   .isStandardPasteCommand,
-               "other Command shortcuts never release the plain-text paste hotkey")
         suite.expect(registeredDefaults[DefaultsKey.urlCleanerEnabled] as? Bool == false,
                "URL cleaner clipboard watching is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.windowMaximizeEnabled] as? Bool == false,

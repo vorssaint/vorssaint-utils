@@ -293,9 +293,6 @@ final class NotchService: ObservableObject {
     private var muteBaseline: Bool?
     private var volumeDeviceUID: String?
     private struct NativeVolumeKey {
-        let key: PreciseVolumeMediaKey
-        let volume: Double
-        let muted: Bool?
         let lifetime: UUID
         let generation: Int
         let expiresAt: TimeInterval
@@ -329,6 +326,9 @@ final class NotchService: ObservableObject {
     /// Follow the pointer only while a status item lies under the resting
     /// island and the pointer is on the island or on the item it left to.
     private var statusItemPointerMonitors: [Any] = []
+    /// A release put the island back under the pointer. Its next move can
+    /// start a fresh hover even if AppKit reports no new entry.
+    private var awaitingStatusItemMove = false
     private var appFullscreenTimer: Timer?
     private var appFullscreenDisplays: Set<CGDirectDisplayID> = []
     /// Whether a full-screen Space, not an app's own full screen, hides the island.
@@ -2918,12 +2918,32 @@ final class NotchService: ObservableObject {
         let access = NotchQuickAccessConfiguration.current()
         let size = surfaceSize
         let contentTransition = compactMusicTransition(transitionContent, animated: animated)
+        var checkCameraHover: (() -> Void)?
         if captureControls == nil {
+            let resting = restingMenuSpaceFrame
             // A simulated cutout yields to the menu bar when it reappears in full screen.
-            let rests = restingMenuSpaceFrame != nil
-            let level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
-                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.restingLevel : NotchPanel.normalLevel)
-            panel?.setPresentationLevel(level)
+            if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
+                panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
+            } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
+                      resting == camera, hoverOpeningEnabled, displayHasMenuBar,
+                      let displayID, let host = windowHost {
+                // A full-width menu bar host can take the camera's tracking events.
+                // A closing window still spans nearby items. Lower it before resizing
+                // and raise it only once the bare camera is all that remains.
+                if !host.panel.isVisible || !host.restsAtCamera(camera) {
+                    host.panel.setPresentationLevel(NotchPanel.restingLevel)
+                }
+                checkCameraHover = { [weak self, weak host] in
+                    guard let self, let host, self.windowHost === host,
+                          self.running, !self.suspended, self.displayID == displayID,
+                          self.hoverOpeningEnabled, !self.hiddenUntilHover, self.displayHasMenuBar,
+                          self.restingMenuSpaceFrame == camera, self.geometry.physicalCamera == camera,
+                          host.restsAtCamera(camera) else { return }
+                    host.panel.setPresentationLevel(NotchPanel.normalLevel)
+                }
+            } else {
+                panel?.setPresentationLevel(resting == nil ? NotchPanel.normalLevel : NotchPanel.restingLevel)
+            }
         }
         // Preferences can change computed dimensions without publishing a
         // service property. Update SwiftUI's layout along with the native host.
@@ -2954,6 +2974,10 @@ final class NotchService: ObservableObject {
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
                             steady: fitsInPlace)
+        if let checkCameraHover, let windowHost {
+            if windowHost.isAnimating { windowHost.whenSettled(checkCameraHover) }
+            else { checkCameraHover() }
+        }
         syncRestingMousePolicy()
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
@@ -4030,37 +4054,69 @@ final class NotchService: ObservableObject {
     private func syncStatusItemPointerMonitoring() {
         // The flags first: a hidden island hears every move on screen, and
         // its footprint is not worth working out for each one.
-        guard running, !suspended, statusItemOverlap || inside,
+        let followingItem = statusItemOverlap || awaitingStatusItemMove
+        guard running, !suspended, followingItem || inside,
               let frame = statusItemOverlapHold ?? restingMenuSpaceFrame,
-              statusItemOverlap || !statusItemsCovering(frame).isEmpty else {
+              followingItem || !statusItemsCovering(frame).isEmpty else {
             removeStatusItemPointerMonitors()
             return
         }
         guard statusItemPointerMonitors.isEmpty else { return }
-        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let token = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-            self?.statusItemPointerMoved()
-        }) { statusItemPointerMonitors.append(token) }
-        if let token = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
-            self?.statusItemPointerMoved()
+        // A drag can end without another move or any change to the host's slots.
+        let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+        let handle: (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
+            if event.type == .mouseMoved || event.type == .leftMouseDragged {
+                self.statusItemPointerMoved()
+            } else if self.statusItemOverlap {
+                // A release can finish an exit, but it isn't a new hover.
+                let pendingHover = self.hoverWork
+                self.updateStatusItemOverlap()
+                guard !self.statusItemOverlap, !self.watchesHiddenHover else { return }
+                if self.windowHost?.containsHover(NSEvent.mouseLocation) != true {
+                    if self.inside { self.hover(false) }
+                } else if self.displayHasMenuBar, self.restingMenuSpaceFrame != nil {
+                    // A quick drag can end on a returning wing before the
+                    // opening scheduled on entry has reached its deadline.
+                    if let pendingHover, self.hoverWork === pendingHover {
+                        pendingHover.cancel()
+                        self.hoverWork = nil
+                    }
+                    // An exit during the drag may already have stopped both monitors.
+                    self.awaitingStatusItemMove = true
+                    self.syncStatusItemPointerMonitoring()
+                }
+            }
+        }
+        if let token = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handle) {
+            statusItemPointerMonitors.append(token)
+        }
+        if let token = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in
+            handle(event)
             return event
         }) { statusItemPointerMonitors.append(token) }
     }
 
     private func removeStatusItemPointerMonitors() {
+        awaitingStatusItemMove = false
         statusItemPointerMonitors.forEach(NSEvent.removeMonitor)
         statusItemPointerMonitors.removeAll()
     }
 
     private func statusItemPointerMoved() {
+        let returnedOnRelease = awaitingStatusItemMove
+        // A second drag can start before the growing wing takes clicks.
+        // Keep checking items, but wait for an unpressed move or an exit.
+        awaitingStatusItemMove = returnedOnRelease && NSEvent.pressedMouseButtons != 0
+            && windowHost?.containsHover(NSEvent.mouseLocation) == true
         let wasAside = statusItemOverlap
         updateStatusItemOverlap()
-        guard !statusItemOverlap, !watchesHiddenHover else { return }
+        guard !awaitingStatusItemMove, !statusItemOverlap, !watchesHiddenHover else { return }
         // A window ordered out, or back in under the pointer, reports neither
         // an exit nor an entry. Where the pointer is now decides both, so the
         // island that returned opens on hover and these moves stop being read.
         let over = windowHost?.containsHover(NSEvent.mouseLocation) == true
-        if over != inside || (wasAside && over) { hover(over) }
+        if over != inside || (over && (wasAside || returnedOnRelease)) { hover(over) }
     }
 
     private func syncRestingMousePolicy() {
@@ -4128,6 +4184,7 @@ final class NotchService: ObservableObject {
 
     private func resetStatusItemOverlap() {
         let wasAside = statusItemOverlap
+        awaitingStatusItemMove = false
         checkedStatusItemFrame = nil
         cgStatusItems = []
         statusItemOverlap = false
@@ -4374,9 +4431,11 @@ final class NotchService: ObservableObject {
         observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in
             self?.screenParametersDidChange()
         }
-        observe(.default, UserDefaults.didChangeNotification) { [weak self] in
+        // A preference written away from the main thread must not wait for
+        // it here (see `DefaultsChangeObserver`).
+        observers.append((.default, DefaultsChangeObserver.observe { [weak self] in
             self?.schedulePreferenceSync()
-        }
+        }))
         observe(.default, .menuPanelWillShow) { [weak self] in self?.collapse() }
         observe(.default, NSWindow.didBecomeKeyNotification) { [weak self] in self?.syncPanelKey() }
         observe(.default, NSWindow.didResignKeyNotification) { [weak self] in self?.syncPanelKey() }
@@ -5036,20 +5095,23 @@ final class NotchService: ObservableObject {
             .store(in: &subscriptions)
     }
 
-    /// A native press has no level to show yet. Allow its next matching
-    /// change to announce even when the hardware reports less than a fine step.
+    /// A press handed to macOS is answered by macOS's own volume HUD, so the
+    /// island stays out of the levels it moves. A held key, quick presses and
+    /// an output that reports one step in parts publish after the key, and
+    /// not once for each press. Every reading therefore counts as the key's
+    /// until a moment after the last press.
     func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) {
         pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
         guard key != .play, volumeBaseline != nil, let device = volumeDeviceUID,
-              device == mixer.currentOutputDeviceUID, let volume = mixer.systemOutputVolume, volume.isFinite else { return }
-        pendingNativeVolumeKey = NativeVolumeKey(key: key, volume: volume, muted: mixer.systemOutputMuted,
-                                                lifetime: mixer.currentOutputControlLifetime,
+              device == mixer.currentOutputDeviceUID, mixer.systemOutputVolume?.isFinite == true else { return }
+        pendingNativeVolumeKey = NativeVolumeKey(lifetime: mixer.currentOutputControlLifetime,
                                                 generation: mixer.currentOutputKeyGeneration,
                                                 expiresAt: ProcessInfo.processInfo.systemUptime + 1)
     }
 
-    private func confirmsNativeVolumeKey(volume: Double, muted: Bool?) -> Bool {
+    /// A slider write or a reconnected output ends the press's claim at once.
+    private func followsNativeVolumeKey() -> Bool {
         guard let press = pendingNativeVolumeKey else { return false }
         let mixer = AppVolumeMixer.shared
         guard mixer.currentOutputControlLifetime == press.lifetime,
@@ -5058,18 +5120,7 @@ final class NotchService: ObservableObject {
             pendingNativeVolumeKey = nil
             return false
         }
-        // A publication already queued when the key arrived can repeat the
-        // starting level. It says nothing about the effect of this press.
-        guard volume != press.volume || muted != press.muted else { return false }
-        pendingNativeVolumeKey = nil
-        let before = press.muted == true ? 0 : press.volume
-        let after = muted == true ? 0 : volume
-        switch press.key {
-        case .volumeUp: return after > before
-        case .volumeDown: return after < before
-        case .mute: return muted != nil && press.muted != nil && muted != press.muted
-        case .play: return false
-        }
+        return true
     }
 
     private func volumeChanged(_ volume: Double?, muted: Bool?) {
@@ -5078,9 +5129,14 @@ final class NotchService: ObservableObject {
             pendingNativeVolumeKey = nil
             return
         }
-        let nativeKey = confirmsNativeVolumeKey(volume: volume, muted: muted)
-        guard nativeKey || volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
-        guard nativeKey || !ownsLevelAdjustment(.volume) else { return }
+        guard volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
+        // The level this press moved is already on screen in macOS's own HUD,
+        // and a level the island was showing before it is now out of date.
+        if followsNativeVolumeKey() {
+            if notice?.event == .volume { dismissNotice() }
+            return
+        }
+        guard !ownsLevelAdjustment(.volume) else { return }
         // A level the output set on its own carries no news: adaptive volume
         // rides the level for as long as the room is noisy, and each step
         // used to reschedule the indicator's dismissal, so it never left the
@@ -5088,7 +5144,7 @@ final class NotchService: ObservableObject {
         // brightness change raises no notice of its own. Muting always
         // reports, and so does a key step.
         let muteChanged = muteBaseline != nil && muted != muteBaseline
-        if !nativeKey && !muteChanged {
+        if !muteChanged {
             let origin = NotchSupport.volumeChangeOrigin(
                 from: baseline, to: volume,
                 sinceRide: ProcessInfo.processInfo.systemUptime - lastVolumeRide)
@@ -5097,7 +5153,7 @@ final class NotchService: ObservableObject {
                 return
             }
         }
-        if !nativeKey { lastVolumeRide = -.infinity }
+        lastVolumeRide = -.infinity
         showVolume(volume, muted: muted)
     }
 
