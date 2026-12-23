@@ -47,6 +47,11 @@ struct KeepAwakeDisplaySleepStrings {
     let allowDisplaySleepCaption: String
 }
 
+struct KeepAwakeLidLockStrings {
+    let lockScreenOnLidOpen: String
+    let lockScreenOnLidOpenCaption: String
+}
+
 extension FeatureStrings {
     static func keepAwakeAutomation(_ language: AppLanguage) -> KeepAwakeAutomationStrings {
         switch language {
@@ -72,6 +77,29 @@ extension FeatureStrings {
     }
 
     static func keepAwakeDisplaySleep(_ language: AppLanguage) -> KeepAwakeDisplaySleepStrings {
+        switch language {
+        case .enUS: return .enUS
+        case .nl: return .nl
+        case .ptBR: return .ptBR
+        case .tr: return .tr
+        case .ru: return .ru
+        case .es: return .es
+        case .ca: return .ca
+        case .sk: return .sk
+        case .cs: return .cs
+        case .de: return .de
+        case .fr: return .fr
+        case .it: return .it
+        case .ja: return .ja
+        case .ko: return .ko
+        case .zhHans: return .zhHans
+        case .zhTW: return .zhTW
+        case .zhHK: return .zhHK
+        case .uk: return .uk
+        }
+    }
+
+    static func keepAwakeLidLock(_ language: AppLanguage) -> KeepAwakeLidLockStrings {
         switch language {
         case .enUS: return .enUS
         case .nl: return .nl
@@ -183,6 +211,98 @@ extension KeepAwakeDisplaySleepStrings {
     static let uk = KeepAwakeDisplaySleepStrings(
         allowDisplaySleep: "Дозволити дисплею засинати",
         allowDisplaySleepCaption: "Не дає Mac заснути, поки дисплей слідує своєму звичайному таймеру сну."
+    )
+}
+
+extension KeepAwakeLidLockStrings {
+    static let enUS = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Lock screen when opening the lid",
+        lockScreenOnLidOpenCaption: "Immediately locks the Mac when the lid opens, even if it stayed awake while closed."
+    )
+
+    static let nl = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Vergrendel scherm bij openen van de klep",
+        lockScreenOnLidOpenCaption: "Vergrendelt de Mac direct zodra de klep opent, ook als deze wakker bleef toen de klep dicht was."
+    )
+
+    static let ptBR = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Bloquear a tela ao abrir a tampa",
+        lockScreenOnLidOpenCaption: "Bloqueia o Mac imediatamente quando a tampa abre, mesmo que ele tenha ficado acordado fechado."
+    )
+
+    static let tr = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Kapak açıldığında ekranı kilitle",
+        lockScreenOnLidOpenCaption: "Kapak kapalıyken uyanık kalsa bile kapak açıldığında Mac’i hemen kilitler."
+    )
+
+    static let ru = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Блокировать экран при открытии крышки",
+        lockScreenOnLidOpenCaption: "Сразу блокирует Mac при открытии крышки, даже если он не засыпал в закрытом состоянии."
+    )
+
+    static let es = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Bloquear la pantalla al abrir la tapa",
+        lockScreenOnLidOpenCaption: "Bloquea el Mac al instante cuando se abre la tapa, aunque haya permanecido activo al cerrarla."
+    )
+
+    static let ca = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Bloqueja la pantalla en obrir la tapa",
+        lockScreenOnLidOpenCaption: "Bloqueja el Mac a l’instant quan s’obre la tapa, encara que hagi restat actiu mentre era tancada."
+    )
+
+    static let sk = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Uzamknúť obrazovku pri otvorení veka",
+        lockScreenOnLidOpenCaption: "Okamžite uzamkne Mac pri otvorení veka, aj keď zostal bdelý v zatvorenom stave."
+    )
+
+    static let cs = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Zamknout obrazovku při otevření víka",
+        lockScreenOnLidOpenCaption: "Okamžitě zamkne Mac při otevření víka, i když zůstal vzhůru v zavřeném stavu."
+    )
+
+    static let de = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Bildschirm beim Öffnen des Deckels sperren",
+        lockScreenOnLidOpenCaption: "Sperrt den Mac sofort beim Öffnen des Deckels, auch wenn er geschlossen wach geblieben ist."
+    )
+
+    static let fr = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Verrouiller l’écran à l’ouverture du couvercle",
+        lockScreenOnLidOpenCaption: "Verrouille immédiatement le Mac dès que le couvercle s’ouvre, même s’il est resté éveillé fermé."
+    )
+
+    static let it = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Blocca lo schermo all’apertura del coperchio",
+        lockScreenOnLidOpenCaption: "Blocca subito il Mac quando il coperchio si apre, anche se è rimasto attivo da chiuso."
+    )
+
+    static let ja = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "ふたを開いたときに画面をロック",
+        lockScreenOnLidOpenCaption: "閉じたままスリープしなかった場合でも、ふたを開いた瞬間にMacをロックします。"
+    )
+
+    static let ko = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "덮개를 열 때 화면 잠그기",
+        lockScreenOnLidOpenCaption: "닫힌 상태에서 깨어 있었더라도 덮개를 열면 즉시 Mac을 잠급니다."
+    )
+
+    static let zhHans = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "开盖时锁定屏幕",
+        lockScreenOnLidOpenCaption: "即使合盖期间未进入睡眠，打开盖子时也会立即锁定 Mac。"
+    )
+
+    static let zhTW = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "開蓋時鎖定螢幕",
+        lockScreenOnLidOpenCaption: "即使闔蓋期間未進入睡眠，打開螢幕時也會立即鎖定 Mac。"
+    )
+
+    static let zhHK = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "開蓋時鎖定螢幕",
+        lockScreenOnLidOpenCaption: "即使合蓋期間未進入睡眠，打開機蓋時亦會立即鎖定 Mac。"
+    )
+
+    static let uk = KeepAwakeLidLockStrings(
+        lockScreenOnLidOpen: "Блокувати екран при відкритті кришки",
+        lockScreenOnLidOpenCaption: "Одразу блокує Mac при відкритті кришки, навіть якщо він не засинав у закритому стані."
     )
 }
 
