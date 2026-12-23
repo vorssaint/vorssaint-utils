@@ -321,10 +321,17 @@ enum SettingsFeatureTests {
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
 
         let colors = FeatureStrings.menuBarAppearance(.enUS)
-        for bars in [false, true, false] {
-            defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
-            verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: bars)
-            verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: !bars)
+        let cat = FeatureStrings.menuBarCat(.enUS)
+        for style in [MenuBarMetricAppearance.values, .bars, .cat, .values] {
+            defaults.set(style.rawValue, forKey: DefaultsKey.menuBarMetricAppearance)
+            verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: style == .bars)
+            let cpu = "settings.feature.\(AppFeature.monitorCPU.rawValue)"
+            verify(cat.style, opens: monitor, commandID: cpu)
+            for label in [cat.percentage, cat.siamese] { verify(label, opens: monitor, commandID: cpu, shown: style == .cat) }
+            for label in [cat.style, cat.percentage, cat.siamese] {
+                verify(label, opens: monitor, commandID: cpu, shown: false, without: [.monitorCPU])
+            }
+            verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: style != .bars)
         }
         for separate in [false, true, false] {
             defaults.set(separate, forKey: DefaultsKey.menuBarSeparateMetrics)

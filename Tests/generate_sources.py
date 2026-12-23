@@ -2321,6 +2321,7 @@ def main():
     if not switch or not battery_case or not next_case:
         raise ValueError("Expected the battery branch in blockSegments")
     for line in ["        let usesBars = appearance == .bars\n",
+                 "        let showsCPUNumber = appearance != .cat || MenuBarCatLook.showsPercentage(in: UserDefaults.standard)\n",
                  "        var renderedCPU = false\n", "        var renderedGPU = false\n"]:
         if line not in prefix:
             raise ValueError("Expected the unrelated activity state in blockSegments")
@@ -2351,6 +2352,33 @@ def main():
                         "    private static func dynamicTextAttributes(", "    static func nsColor(for warning:",
                         "    static func nsColor(for pressure:", "    private static func temperatureCompact(",
                         "    private static func temperatureLabel(", "    private static func combinedComponentValue("])
+          + "}\n")
+    # The CPU branch by itself, for the cat, the number and the temperature.
+    cpu_segments = declaration(renderer, "    private static func blockSegments(")
+    prefix, switch, cases = cpu_segments.partition("            switch metric {\n")
+    cpu_body, next_case, _ = cases.partition("            case .gpu, .gpuTemperature:\n")
+    if not switch or not next_case or "case .cpu, .cpuTemperature:" not in cpu_body:
+        raise ValueError("Expected the CPU branch first in blockSegments")
+    for line in ["        var renderedGPU = false\n", "        var renderedBattery = false\n"]:
+        if line not in prefix:
+            raise ValueError("Expected the unrelated activity state in blockSegments")
+        prefix = prefix.replace(line, "")
+    write("MenuBarCatSegments.swift", "import AppKit\nextension MenuBarCatTests {\n"
+          + declaration("Sources/Vorssaint/Services/SystemMonitor/SystemMonitor.swift", "enum MemoryPressure {")
+          + declaration(renderer, "enum MenuBarSegment {")
+          + declaration(renderer, "enum MenuBarBlockStyle {")
+          + declaration(spacing, "enum MenuBarMetricAppearance:").replace("UserDefaults.standard", "defaults!")
+          + "}\nextension MenuBarCatTests.Renderer {\n"
+          + (prefix + switch + cpu_body
+             + "            }\n        }\n        return blockJoined(groups, style: style)\n    }\n#sourceLocation()\n"
+             + "".join(declaration(renderer, name) for name in [
+                 "    static func catReading(", "    private static func cpuSegments(",
+                 "    private static func usageAndTemperatureSegments(",
+                 "    private static func blockJoined(", "    private static func percent(",
+                 "    private static func temperatureCompact(", "    private static func temperatureLabel(",
+                 "    private static func combinedComponentValue(", "    private static func combinedComponentLabel(",
+                 "    private static func minimumCombinedValue("])).replace("private static", "static")
+              .replace("UserDefaults.standard", "defaults!")
           + "}\n")
     metric_cases = "\n".join(line for line in declaration(metric_view, "enum MetricDetailKind:").splitlines()
                              if line.startswith("    case "))
