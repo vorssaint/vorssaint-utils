@@ -1254,6 +1254,16 @@ def main():
                         "    func hasStoredApplicationState(",
                         "    func removeApplicationState("])
           + "}\n}\n")
+    dock_lock = "Sources/Vorssaint/Services/DockDisplayLock/DockDisplayLockService.swift"
+    write("DockDisplayMoves.swift", "import CoreGraphics\nimport Foundation\n"
+          + "extension DockDisplayLockTests.Moves {\n"
+          + "".join(declaration(dock_lock, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private func cancelPendingMoves(", "    private func scheduleReturn(",
+                                   "    func moveDockAfterPickingDisplay(", "    private func cancelMove(",
+                                   "    private func runMove("])
+            .replace("DispatchQueue.main.asyncAfter(", "enqueue(")
+            .replace("CGWarpMouseCursorPosition(", "warp(")
+          + "}\n")
     dock = "Sources/Vorssaint/Services/DockPreview/DockPreviewService.swift"
     write("DockPreviewScroll.swift", "import AppKit\nimport SwiftUI\n"
           + "extension DockPreviewScrollTests {\n"

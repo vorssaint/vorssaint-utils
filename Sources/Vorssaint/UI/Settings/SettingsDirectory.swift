@@ -472,6 +472,7 @@ enum SettingsDirectory {
                                                       s.dockClickMinimize, s.dockClickHide,
                                                       s.dockClickCycleWindows]),
                                         (.spacesOrder, [s.spacesOrderName]),
+                                         (.dockDisplayLock, [FeatureStrings.dockDisplayLock(language).title]),
                                        ], terms: [
                                         .init([s.dockPreviewOpenDelay, s.dockPreviewBackgroundOpacity,
                                                s.dockPreviewQuitAppOnClose, s.dockPreviewKeepDockVisible,
@@ -479,6 +480,9 @@ enum SettingsDirectory {
                                                quitProtection.appScope, quitProtection.allApps, quitProtection.selectedOnly,
                                                quitProtection.allExceptSelected, quitProtection.exceptions], feature: .dockPreview,
                                               when: state.on(DefaultsKey.dockPreviewEnabled)),
+                                         .init([FeatureStrings.dockDisplayLock(language).displayPicker,
+                                                FeatureStrings.dockDisplayLock(language).returnsToggle], feature: .dockDisplayLock,
+                                               when: state.on(DefaultsKey.dockDisplayLockEnabled)),
                                        ]),
                 SettingsDirectoryItem(page: .windowLayout,
                                       title: FeatureStrings.windowLayout(language).title,

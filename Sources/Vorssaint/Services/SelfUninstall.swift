@@ -179,6 +179,7 @@ enum SelfUninstall {
         // key is never left remapped behind a tap that is about to die.
         SuperKeyService.shared.suspend()
         DockClickService.shared.suspend()
+        if AppFeature.dockDisplayLock.isAvailable { DockDisplayLockService.shared.suspend() }
         MiddleClickService.shared.suspend()
         QuitProtectionService.shared.suspend()
         PastePlainService.shared.suspend()
