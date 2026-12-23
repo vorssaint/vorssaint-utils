@@ -14,6 +14,8 @@ struct NotchMusicView: View {
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
+    @AppStorage(DefaultsKey.notchMusicShowAllSources) private var showAllSources = true
+    @ObservedObject private var soundSources = NotchSoundSourcesService.shared
     @State private var extra: MusicExtra?
     private enum MusicExtra { case lyrics, queue }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -38,47 +40,35 @@ struct NotchMusicView: View {
     /// cover tucks in beside it; without one the cover leads the page.
     private var bandHeight: CGFloat { band.besideCamera ? band.height : 0 }
 
+    /// The player and extra split, and the room left to the one other
+    /// source below the idle page. That row only shows where the player
+    /// still fits beside it.
+    private func pageLayout(resting: CGFloat, keepsPlayer: Bool, listsSource: Bool)
+        -> (split: (player: CGFloat, extra: CGFloat, showsPlayer: Bool), sources: CGFloat) {
+        let full = NotchLayout.musicSplit(height: size.height, extras: extrasHeight, resting: resting,
+                                          keepsPlayer: keepsPlayer, extraOpen: openExtra != nil)
+        guard full.showsPlayer, listsSource else { return (full, 0) }
+        let share = NotchSoundSourcesSupport.idleShare(height: size.height, resting: resting)
+        guard share > 0 else { return (full, 0) }
+        let split = NotchLayout.musicSplit(height: size.height - share, extras: extrasHeight, resting: resting,
+                                           keepsPlayer: keepsPlayer, extraOpen: openExtra != nil)
+        return split.showsPlayer ? (split, share) : (full, 0)
+    }
+
     var body: some View {
-        // A custom size can be too short to hold both, and the player yields
-        // there; elsewhere the island grows by the extra and the player keeps
-        // its height. That height comes from the geometry, not from this page,
-        // which is still the idle page when music starts with lyrics chosen.
-        let geometry = NotchService.shared.geometry
-        let split = NotchLayout.musicSplit(
-            height: size.height, extras: extrasHeight,
-            resting: NotchLayout.musicPlayerHeight(band: bandHeight, playing: service.playback != nil, showVolume: showsVolume),
-            keepsPlayer: !preview && geometry.layout != .custom, extraOpen: openExtra != nil)
-        // With the player gone the list starts below the camera's row, which
-        // keeps its toggles; without that row they come back in one of their
-        // own above the list, to close it.
-        let reserve = split.showsPlayer ? 0
-            : band.besideCamera ? bandHeight + NotchLayout.spacing : 28 + NotchLayout.rowSpacing
-        VStack(spacing: NotchLayout.rowSpacing) {
-            if split.showsPlayer {
-                if let playback = service.playback {
-                    player(playback)
-                } else if !service.awaitingPlayback {
-                    idle
-                } else {
-                    Color.clear.frame(height: split.player)
-                }
-            } else if band.besideCamera {
-                // The cover's side of the row is free while the player is away.
-                Color.clear.frame(height: reserve - NotchLayout.rowSpacing)
-                    .overlay(alignment: .topLeading) { sectionsButton.frame(height: band.height) }
+        let otherSources = showAllSources ? soundSources.sources : []
+        // A player that is one of the rows is not counted twice.
+        let others = NotchSoundSourcesSupport.otherSources(rows: otherSources.count,
+                                                           mainIsListed: soundSources.mainIsListed)
+        // One container, so switching between the player and the list does
+        // not run the page's appear and disappear work.
+        VStack(spacing: 0) {
+            if NotchSoundSourcesSupport.usesList(hasMainPlayer: service.playback != nil,
+                                                 otherSources: others,
+                                                 showAllSources: showAllSources) {
+                sourcesPage(otherSources)
             } else {
-                HStack(spacing: 6) { Spacer(minLength: 0); extraButtons; sectionsButton }.frame(height: 28)
-            }
-            if let openExtra, let playback = service.playback {
-                Group {
-                    switch openExtra {
-                    case .lyrics: NotchLyricsView(playback: playback)
-                    case .queue: NotchQueueView(playback: playback)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .top)
-                .frame(height: max(0, min(split.extra, size.height - reserve)), alignment: .top)
-                .clipped()
+                playerPage(otherSources)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -92,6 +82,10 @@ struct NotchMusicView: View {
             syncExtras()
             service.refreshAutomation()
             shuffle.refresh(for: service.playback)
+            soundSources.setPageVisible(showAllSources)
+        }
+        .onChange(of: showAllSources) { _, show in
+            if !preview { soundSources.setPageVisible(show) }
         }
         .onChange(of: extra) { syncExtras() }
         .onChange(of: service.playback.map(NotchMusicIdentity.init)) {
@@ -113,7 +107,158 @@ struct NotchMusicView: View {
             NotchLyricsService.shared.hide()
             service.setQueueVisible(false)
             shuffle.stop()
+            soundSources.setPageVisible(false)
         }
+    }
+
+    /// The big player, or the idle page, with one source at most.
+    private func playerPage(_ otherSources: [NotchSoundSource]) -> some View {
+        // A custom size can be too short to hold both, and the player yields
+        // there; elsewhere the island grows by the extra and the player keeps
+        // its height. That height comes from the geometry, not from this page,
+        // which is still the idle page when music starts with lyrics chosen.
+        let geometry = NotchService.shared.geometry
+        let resting = NotchLayout.musicPlayerHeight(band: bandHeight, playing: service.playback != nil, showVolume: showsVolume)
+        let keepsPlayer = !preview && geometry.layout != .custom
+        // The one other source sits between the idle page and the extra, in
+        // the room the island grew for it; the extra takes what is left.
+        let listed = service.playback == nil ? otherSources.first : nil
+        let (split, sourcesShare) = pageLayout(resting: resting, keepsPlayer: keepsPlayer, listsSource: listed != nil)
+        // With the player gone the extra starts below the camera's row, which
+        // keeps its toggles; without that row they come back in one of their
+        // own above it, to close it.
+        let reserve = split.showsPlayer ? 0 : NotchSoundSourcesSupport.listTopRoom(band: bandHeight)
+        return VStack(spacing: NotchLayout.rowSpacing) {
+            if split.showsPlayer {
+                if let playback = service.playback {
+                    player(playback)
+                } else if !service.awaitingPlayback {
+                    idle
+                } else {
+                    Color.clear.frame(height: split.player)
+                }
+                if sourcesShare > 0, let listed {
+                    NotchMusicSourcesList(source: listed)
+                }
+            } else {
+                topRow
+            }
+            extraView(height: min(split.extra, size.height - reserve))
+        }
+    }
+
+    /// Every source in rows, in place of the player, whose own row comes
+    /// first where it is not one of them.
+    private func sourcesPage(_ otherSources: [NotchSoundSource]) -> some View {
+        let geometry = NotchService.shared.geometry
+        let keepsList = !preview && geometry.layout != .custom
+        let top = NotchSoundSourcesSupport.listTopRoom(band: bandHeight)
+        let listed = soundSources.mainIsListed
+        let others = NotchSoundSourcesSupport.otherSources(rows: otherSources.count, mainIsListed: listed)
+        let rows = NotchSoundSourcesSupport.sourceCount(hasMainPlayer: service.playback != nil, otherSources: others)
+        let resting = NotchSoundSourcesSupport.listPageHeight(rows: rows, band: bandHeight)
+        // The list stands where the player does: it keeps its rows when an
+        // extra opens, and yields to it where a custom size is too short.
+        let split = NotchLayout.musicSplit(height: size.height, extras: extrasHeight, resting: resting,
+                                           keepsPlayer: keepsList, extraOpen: openExtra != nil)
+        return VStack(spacing: NotchLayout.rowSpacing) {
+            topRow
+            if split.showsPlayer {
+                // Past the rows the island grew for, the list scrolls.
+                NotchMusicAllSourcesList(sources: otherSources,
+                                         height: split.player - top - NotchLayout.musicBottomRoom) {
+                    if !listed, let playback = service.playback { mainSourceRow(playback) }
+                }
+                .padding(.bottom, NotchLayout.musicBottomRoom)
+            }
+            extraView(height: min(split.extra, size.height - top))
+        }
+    }
+
+    /// What stands above a page without the player: the way to the sections
+    /// on the cover's side of the camera's row, whose other side holds the
+    /// song's toggles, or a row of its own for both.
+    @ViewBuilder private var topRow: some View {
+        if band.besideCamera {
+            Color.clear.frame(height: NotchSoundSourcesSupport.listTopRoom(band: bandHeight) - NotchLayout.rowSpacing)
+                .overlay(alignment: .topLeading) { sectionsButton.frame(height: band.height) }
+        } else {
+            HStack(spacing: 6) { Spacer(minLength: 0); extraButtons; sectionsButton }
+                .frame(height: NotchSoundSourcesSupport.listTopRowHeight)
+        }
+    }
+
+    /// Lyrics or the queue, below the player or the list.
+    @ViewBuilder private func extraView(height: CGFloat) -> some View {
+        if let openExtra, let playback = service.playback {
+            Group {
+                switch openExtra {
+                case .lyrics: NotchLyricsView(playback: playback)
+                case .queue: NotchQueueView(playback: playback)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
+            .frame(height: max(0, height), alignment: .top)
+            .clipped()
+        }
+    }
+
+    /// The player's own row in the list: its cover and song open the
+    /// player, and its transport drives it as the big player's does. A player
+    /// that takes no command gets the buttons of its source instead.
+    private func mainSourceRow(_ playback: NotchPlayback) -> some View {
+        let extras = FeatureStrings.notchMusicExtras(l10n.language)
+        let title = playback.track.title ?? text.mediaNowPlaying
+        let app = playback.track.appPID.map { NotchPlayerApps.app(pid: $0, bundle: playback.track.appBundleIdentifier) }
+        let detail = service.commandFailed ? extras.playbackFailed
+            : playback.track.artist ?? playback.track.album ?? app?.name ?? text.mediaNowPlaying
+        let rowHeight = NotchSoundSourcesSupport.listRowHeight
+        let source = preview ? nil : soundSources.mainSource
+        let replaced = !preview && NotchSoundSourcesSupport.replacesTransport(
+            canSendCommandsDirectly: playback.canSendCommandsDirectly, access: service.automationAvailability?.access)
+        let sourceText = SafariTabAudioStrings.localized(l10n.language)
+        return HStack(spacing: 6) {
+            Button { soundSources.openPlayer(playback) } label: {
+                HStack(spacing: 10) {
+                    NotchArtwork(image: service.artwork, size: rowHeight, source: playback.track)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .lineLimit(1)
+                        Text(detail)
+                            .font(.system(size: 11))
+                            .foregroundStyle(service.commandFailed ? .orange : .secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                // No play glyph says it is paused, so the row dims as others do.
+                .opacity(replaced && !playback.isPlaying ? 0.6 : 1)
+                .padding(.horizontal, 4)
+                .frame(height: rowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(NotchButtonStyle(cornerRadius: 8, lifts: false))
+            .help(title)
+            .accessibilityLabel("\(title), \(detail)")
+            .accessibilityHint(extras.openPlayer)
+            if replaced {
+                if let source {
+                    NotchSoundSourceControls(source: source, text: sourceText, service: soundSources)
+                }
+                NotchIconButton(symbol: "arrow.up.forward.app", title: extras.openPlayer) {
+                    soundSources.openPlayer(playback)
+                }
+                .accessibilityLabel(extras.openPlayer)
+            } else {
+                NotchMusicTransport(playback: playback, compact: true)
+                // Muted earlier, it must not stay silent with nothing to say why.
+                if let source, source.isMuted {
+                    NotchSoundSourceControls(source: source, text: sourceText, service: soundSources, muteOnly: true)
+                }
+            }
+        }
+        .frame(height: rowHeight)
     }
 
     private func syncExtras() {
@@ -213,12 +358,13 @@ struct NotchMusicView: View {
         }
     }
 
-    /// Lyrics and the queue are toggles, named by their glyphs as a player's own are.
+    /// Lyrics and the queue are toggles, named by their glyphs as a player's
+    /// own are. They belong to a song, so a list with no player leaves them out.
     @ViewBuilder private var extraButtons: some View {
-        if showsLyrics {
+        if service.playback != nil, showsLyrics {
             extraButton(.lyrics, title: FeatureStrings.notchMusicExtras(l10n.language).lyrics, symbol: "quote.bubble")
         }
-        if showsQueue {
+        if service.playback != nil, showsQueue {
             extraButton(.queue, title: FeatureStrings.notchMusicExtras(l10n.language).queue, symbol: "list.bullet")
         }
     }
@@ -267,7 +413,7 @@ struct NotchMusicView: View {
     private func player(_ playback: NotchPlayback) -> some View {
         VStack(spacing: 0) {
             head(corner: !band.besideCamera && (showsLyrics || showsQueue || band.pageSectionsButton)) {
-                Button { RadialNowPlayingApplication.open(playback.track) } label: {
+                Button { soundSources.openPlayer(playback) } label: {
                     NotchArtwork(image: service.artwork, size: NotchLayout.musicArtworkSize, source: playback.track)
                         .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.94)
                         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: playback.isPlaying)
@@ -542,7 +688,7 @@ private struct NotchMusicTransport: View {
                     Button { service.refreshAutomation() } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel(FeatureStrings.notchMusicExtras(l10n.language).refresh)
                 } else {
-                    Button(FeatureStrings.notchMusicExtras(l10n.language).openPlayer) { RadialNowPlayingApplication.open(playback.track) }
+                    Button(FeatureStrings.notchMusicExtras(l10n.language).openPlayer) { NotchSoundSourcesService.shared.openPlayer(playback) }
                 }
             }
             .buttonStyle(.borderless).font(.caption).frame(height: height)
