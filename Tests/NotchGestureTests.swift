@@ -21,6 +21,21 @@ enum NotchGestureTests {
                && NotchGestureSupport.allowsVertical(expanded: true, inHeader: true,
                                                     musicSurface: false, control: false, scroll: false),
                "the resting island and expanded header keep their vertical gestures")
+        suite.expect(NotchGestureSupport.allowsMusicSwipeOnNotice(event: .track, expanded: false, peeking: false,
+                                                                 dragPlaceholder: false, fullscreenCompact: false)
+               && !NotchGestureSupport.allowsMusicSwipeOnNotice(event: .volume, expanded: false, peeking: false,
+                                                                dragPlaceholder: false, fullscreenCompact: false)
+               && !NotchGestureSupport.allowsMusicSwipeOnNotice(event: nil, expanded: false, peeking: false,
+                                                                dragPlaceholder: false, fullscreenCompact: false)
+               && !NotchGestureSupport.allowsMusicSwipeOnNotice(event: .track, expanded: true, peeking: false,
+                                                                dragPlaceholder: false, fullscreenCompact: false)
+               && !NotchGestureSupport.allowsMusicSwipeOnNotice(event: .track, expanded: false, peeking: true,
+                                                                dragPlaceholder: false, fullscreenCompact: false)
+               && !NotchGestureSupport.allowsMusicSwipeOnNotice(event: .track, expanded: false, peeking: false,
+                                                                dragPlaceholder: true, fullscreenCompact: false)
+               && !NotchGestureSupport.allowsMusicSwipeOnNotice(event: .track, expanded: false, peeking: false,
+                                                                dragPlaceholder: false, fullscreenCompact: true),
+               "collapsed track-change notices accept horizontal music swipes while other notices and overlays do not")
         suite.expect(NotchSupport.compactActivity(timer: true, downloads: true, music: true) == .timer
                && NotchSupport.compactActivity(timer: false, downloads: true, music: true) == .downloads
                && NotchSupport.compactActivity(timer: false, downloads: false, agents: true,
