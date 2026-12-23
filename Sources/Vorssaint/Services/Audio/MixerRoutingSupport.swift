@@ -994,6 +994,9 @@ enum MixerRoutingSupport {
         let bundle = (bundleIdentifier ?? "")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
+        // ScreenCaptureKit opens microphone and system audio streams through
+        // replayd. Tapping it with Other Audio can stall capture startup.
+        if bundle == "com.apple.replayd" { return true }
         if bundle == "us.zoom.xos" || bundle.hasPrefix("us.zoom.") {
             return true
         }

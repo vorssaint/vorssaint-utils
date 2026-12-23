@@ -371,7 +371,7 @@ enum MixerUniversalRoutingContract {
         suite.expect(tapped([105, 107]) == [105] && tapped([107]) == nil,
                      "the running application protects a detached accessory whose HAL bundle id is missing")
         for bundle in ["com.hnc.Discord.helper", "com.microsoft.teams2.helper", "us.zoom.CptHost",
-                       "com.ableton.live.helper"] {
+                       "com.ableton.live.helper", "com.apple.replayd"] {
             Mixer.bundleIDs = [106: bundle]
             for silent in [Set<AudioObjectID>(), [106]] {
                 Mixer.silentObjects = silent
