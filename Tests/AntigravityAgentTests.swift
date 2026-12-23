@@ -314,9 +314,11 @@ enum AntigravityAgentTests {
 
     private static func quota(_ suite: TestSuite) {
         suite.expect(AgentAntigravityServer.failure(for: "You are not logged into Antigravity.") == .needsSignIn
+                        && AgentAntigravityServer.failure(for: "Authentication required. Please visit the URL to log in:") == .needsSignIn
                         && AgentAntigravityServer.failure(for: "RESOURCE_EXHAUSTED: rate limit") == .rateLimited
                         && AgentAntigravityServer.failure(for: "HTTP 429: too many requests") == .rateLimited
-                        && AgentAntigravityServer.failure(for: "unknown flag --print-timeout") == .outdated,
+                        && AgentAntigravityServer.failure(for: "unknown flag --print-timeout") == .outdated
+                        && AgentAntigravityServer.failure(for: "flags provided but not defined: -gemini_dir") == .outdated,
                      "the CLI's failures are told apart for their different waits")
         suite.expect(AgentAntigravityServer.parseVersion("1.5.9") == [1, 5, 9]
                         && AgentAntigravityServer.parseVersion("Antigravity CLI v1.1.11 (abc)") == [1, 1, 11]
@@ -383,8 +385,9 @@ enum AntigravityAgentTests {
             base: ["HOME": "/Users/me", "PATH": "/usr/bin:/bin", "GEMINI_API_KEY": "secret",
                    "ANTIGRAVITY_OAUTH_TOKEN": "secret", "HTTPS_PROXY": "http://proxy"])
         suite.expect(environment["GEMINI_API_KEY"] == nil && environment["ANTIGRAVITY_OAUTH_TOKEN"] == nil
-                        && environment["HOME"] == "/Users/me" && environment["HTTPS_PROXY"] == "http://proxy",
-                     "a quota check strips credentials and provider overrides while keeping HOME and proxy")
+                        && environment["HOME"] == "/Users/me" && environment["HTTPS_PROXY"] == "http://proxy"
+                        && environment["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true",
+                     "a quota check strips credentials, disables auto-update, and keeps HOME and proxy")
 
         let folder = FileManager.default.temporaryDirectory.appending(path: "antigravity-bin-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -395,6 +398,7 @@ enum AntigravityAgentTests {
                      "CLI discovery checks ~/.gemini/bin/agy and ~/.local/bin/agy ahead of Homebrew")
         let geminiBin = folder.appending(path: ".gemini/bin")
         let cli = geminiBin.appending(path: "agy")
+        let capture = folder.appending(path: "captured-args.txt")
         do {
             try FileManager.default.createDirectory(at: geminiBin, withIntermediateDirectories: true)
             let script = """
@@ -403,6 +407,8 @@ enum AntigravityAgentTests {
               printf '%s\\n' 'agy 1.5.9'
               exit 0
             fi
+            printf '%s\\n' "$PWD" > "\(capture.path)"
+            printf '%s\\n' "$@" >> "\(capture.path)"
             printf '%s\\n' '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.8}]}]}}}'
             """
             try Data(script.utf8).write(to: cli)
@@ -417,6 +423,25 @@ enum AntigravityAgentTests {
                             && abs((summary.limits.windows.first?.usedPercent ?? 0) - 20) < 0.001,
                          "version-gated check runs the CLI and keeps the reported window")
         } else { suite.expect(false, "fake CLI passes version gate and answers /usage") }
+        let capturedRaw = (try? String(contentsOf: capture, encoding: .utf8)) ?? ""
+        let capturedLines = capturedRaw.split(whereSeparator: \.isNewline).map(String.init)
+        func canonical(_ path: String) -> String {
+            let trimmed = path.hasPrefix("/private/") ? String(path.dropFirst("/private".count)) : path
+            return URL(fileURLWithPath: trimmed).standardizedFileURL.path
+        }
+        let isolatedPath = capturedLines.first ?? ""
+        let canonicalArgDir = capturedLines.count > 2 ? canonical(capturedLines[2]) : ""
+        let canonicalPwd = canonical(isolatedPath)
+        suite.expect(capturedLines.count >= 8
+                        && capturedLines[1] == "--gemini_dir"
+                        && capturedLines[3] == "--app_data_dir" && capturedLines[4] == "isolated"
+                        && capturedLines[5] == "--log-file",
+                     "the quota check passes --gemini_dir, --app_data_dir isolated and --log-file")
+        suite.expect(canonicalArgDir == canonicalPwd
+                        && !canonicalPwd.isEmpty
+                        && !canonicalPwd.hasPrefix(canonical(folder.path))
+                        && !FileManager.default.fileExists(atPath: isolatedPath),
+                     "the quota check runs inside the isolated temp dir and deletes it when finished")
     }
 
     private static func pricingAndMixed(_ suite: TestSuite) {

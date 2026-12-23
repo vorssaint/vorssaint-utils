@@ -5,12 +5,16 @@ import AppKit
 import Darwin
 import Foundation
 
-/// Reads Antigravity's account quota through its own command-line tool:
-/// `agy -p /usage --output-format json --print-timeout 20s`. The CLI keeps and
-/// refreshes its own sign-in; Vorssaint never reads a token, keychain item or
-/// credential. No prompt, workspace context, MCP server or model generation
-/// runs. Every check is version-gated (`>= 1.1.11`) and bounded by one deadline,
-/// and failures say why they failed so the service backs off cleanly.
+/// Reads Antigravity's account quota through its own command-line tool in an
+/// isolated temporary `--gemini_dir`:
+/// `agy --gemini_dir <tmp> --app_data_dir isolated --log-file <tmp>/cli.log -p /usage --output-format json --print-timeout 20s`.
+/// The CLI keeps and refreshes its own sign-in (via macOS Keychain); Vorssaint
+/// never reads a token, keychain item or credential. The empty temporary config
+/// root and working directory ensure no user MCP servers, hooks, plugins or
+/// workspace files are loaded and no logs are left behind, and
+/// `AGY_CLI_DISABLE_AUTO_UPDATE=true` prevents background self-updates. Every
+/// check is version-gated (`>= 1.1.11`) and bounded by one deadline, and
+/// failures say why they failed so the service backs off cleanly.
 enum AgentAntigravityServer {
     enum Failure: Error, Equatable {
         case missing, needsSignIn, rateLimited, outdated, unreadable, unreachable
@@ -161,6 +165,7 @@ enum AgentAntigravityServer {
         environment["LANG"] = "en_US.UTF-8"
         environment["NO_COLOR"] = "1"
         environment["TERM"] = "dumb"
+        environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
         return environment
     }
 
@@ -175,13 +180,17 @@ enum AgentAntigravityServer {
             return .rateLimited
         }
         if text.contains("not logged in") || text.contains("not signed in") || text.contains("signed out")
-            || text.contains("sign in") || text.contains("login") || text.contains("unauthenticated")
+            || text.contains("sign in") || text.contains("log in") || text.contains("login")
+            || text.contains("authentication required") || text.contains("unauthenticated")
             || text.contains("unauthorized") || text.contains("eligibility") || text.contains("oauth")
             || text.contains("credential") {
             return .needsSignIn
         }
-        if text.contains("unknown option") || text.contains("unknown flag") || text.contains("--output-format")
-            || text.contains("--print-timeout") || text.contains("unknown command")
+        if text.contains("unknown option") || text.contains("unknown flag")
+            || text.contains("flag provided") || text.contains("flags provided")
+            || text.contains("not defined") || text.contains("--output-format")
+            || text.contains("--print-timeout") || text.contains("--gemini_dir")
+            || text.contains("--app_data_dir") || text.contains("unknown command")
             || text.contains("unknown") || text.contains("unsupported") || text.contains("unrecognized") {
             return .outdated
         }
@@ -654,6 +663,7 @@ enum AgentAntigravityServer {
         }
 
         private func execute(_ executable: URL, arguments: [String], environment: [String: String],
+                             workingDirectory: URL? = nil,
                              timeout: TimeInterval, maxOutputBytes: Int) -> BoundedProcessRunner.Result? {
             let token = BoundedProcessCancellation()
             let accepted = lock.withLock { () -> Bool in
@@ -665,6 +675,8 @@ enum AgentAntigravityServer {
             defer { lock.withLock { cancellation = nil } }
             return BoundedProcessRunner.run(executable.path, arguments, timeout: timeout,
                                             maxOutputBytes: maxOutputBytes, environment: environment,
+                                            workingDirectory: workingDirectory,
+                                            standardInputNull: true,
                                             cancellation: token)
         }
 
@@ -713,11 +725,33 @@ enum AgentAntigravityServer {
                 }
             }
 
+            // Isolate the CLI in an empty owner-only temp directory so it never
+            // reads the user's `mcp_config.json`, `hooks.json`, plugins,
+            // workspace files, or leaves log files behind in `~/.gemini`.
+            let rawScratch = FileManager.default.temporaryDirectory
+                .appending(path: "vorssaint-antigravity-\(UUID().uuidString)", directoryHint: .isDirectory)
+            do {
+                try FileManager.default.createDirectory(at: rawScratch, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch { return .failure(.unreachable) }
+            let scratch = rawScratch.resolvingSymlinksInPath()
+            defer { try? FileManager.default.removeItem(at: scratch) }
+
             let remaining = deadline.timeIntervalSinceNow
+            let arguments = [
+                "--gemini_dir", scratch.path,
+                "--app_data_dir", "isolated",
+                "--log-file", scratch.appending(path: "cli.log").path,
+                "-p", "/usage",
+                "--output-format", "json",
+                "--print-timeout", "20s",
+            ]
             guard !lock.withLock({ cancelled }), remaining > 0,
                   let result = execute(executable,
-                                       arguments: ["-p", "/usage", "--output-format", "json", "--print-timeout", "20s"],
-                                       environment: environment, timeout: remaining,
+                                       arguments: arguments,
+                                       environment: environment,
+                                       workingDirectory: scratch,
+                                       timeout: remaining,
                                        maxOutputBytes: AgentAntigravityServer.maximumOutput),
                   !lock.withLock({ cancelled }), !result.timedOut else { return .failure(.unreachable) }
             return AgentAntigravityServer.parse(result.output, status: result.status, observed: Date())

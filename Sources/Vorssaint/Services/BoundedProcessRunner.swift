@@ -89,11 +89,15 @@ enum BoundedProcessRunner {
                     timeout: TimeInterval,
                     maxOutputBytes: Int,
                     environment: [String: String]? = nil,
+                    workingDirectory: URL? = nil,
+                    standardInputNull: Bool = false,
                     cancellation: BoundedProcessCancellation? = nil) -> Result {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.environment = environment
+        if let workingDirectory { process.currentDirectoryURL = workingDirectory }
+        if standardInputNull { process.standardInput = FileHandle.nullDevice }
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
