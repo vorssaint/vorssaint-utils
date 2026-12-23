@@ -243,3 +243,23 @@ extension ColorValue {
         return (hue, min(max(saturation, 0), 1), lightness)
     }
 }
+
+/// The one form a color setting is saved in: six hex digits after a `#`.
+extension ColorValue {
+    /// The color of a saved setting, or of `fallback` when it holds none.
+    init(stored raw: String?, fallback: String) {
+        let hex = Self.storedHex(raw, fallback: fallback)
+        self = ColorValue(text: hex) ?? ColorValue(red: 0, green: 0, blue: 0)
+    }
+
+    var storedHex: String { Self.string(red: red, green: green, blue: blue, format: .hex) }
+
+    /// Reads a saved value leniently, with or without the `#`, but takes no
+    /// other form a color can be written in.
+    static func storedHex(_ raw: String?, fallback: String) -> String {
+        let digits = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let bare = digits.hasPrefix("#") ? String(digits.dropFirst()) : digits
+        guard bare.count == 6, bare.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return fallback }
+        return "#" + bare
+    }
+}

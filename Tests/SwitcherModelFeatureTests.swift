@@ -2823,15 +2823,19 @@ enum SwitcherModelFeatureTests {
         let repairedBarThresholds = MenuBarUsageBarSupport.thresholds(medium: 100, high: 20)
         suite.expect(repairedBarThresholds.medium == 99 && repairedBarThresholds.high == 100,
                "invalid menu bar thresholds keep medium below high")
-        suite.expect(MenuBarUsageBarSupport.sanitizedColorHex(" 64d2ff ", fallback: "#000000") == "#64D2FF",
+        suite.expect(ColorValue.storedHex(" 64d2ff ", fallback: "#000000") == "#64D2FF",
                "menu bar colors normalize stored hex values")
-        suite.expect(MenuBarUsageBarSupport.sanitizedColorHex("bad", fallback: "#FFD60A") == "#FFD60A",
+        suite.expect(ColorValue.storedHex("bad", fallback: "#FFD60A") == "#FFD60A",
                "invalid menu bar colors use their visible fallback")
-        let customBarRGB = MenuBarUsageBarSupport.rgb(for: "#804020", fallback: "#000000")
+        for other in ["#F80", "#FF800080", "rgb(255, 0, 0)", ""] {
+            suite.expect(ColorValue.storedHex(other, fallback: "#FFD60A") == "#FFD60A",
+                   "a saved color setting takes six hex digits and no other form (\(other))")
+        }
+        let customBarRGB = ColorValue(stored: "#804020", fallback: "#000000")
         suite.expectClose(customBarRGB.red, 128.0 / 255.0, "menu bar color parses red")
         suite.expectClose(customBarRGB.green, 64.0 / 255.0, "menu bar color parses green")
         suite.expectClose(customBarRGB.blue, 32.0 / 255.0, "menu bar color parses blue")
-        suite.expect(MenuBarUsageBarSupport.hex(red: 1, green: 0.5, blue: 0) == "#FF8000",
+        suite.expect(ColorValue(red: 1, green: 0.5, blue: 0).storedHex == "#FF8000",
                "menu bar color picker writes stable hex values")
         suite.expect(MenuBarSpacingSupport.digitMatchedReserve(for: "14%") == "88%",
                "compact spacing reserves the current digit count for percentages")

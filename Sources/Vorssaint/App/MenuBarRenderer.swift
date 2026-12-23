@@ -998,7 +998,7 @@ enum MenuBarRenderer {
                                       y: innerRect.minY,
                                       width: innerRect.width,
                                       height: fillHeight)
-                usageBarColor(hex: fillColorHex).setFill()
+                ColorValue(stored: fillColorHex, fallback: MenuBarUsageBarSupport.defaultNormalColor).nsColor.setFill()
                 NSBezierPath(roundedRect: fillRect, xRadius: 1.2, yRadius: 1.2).fill()
             } else if fillLevel == nil {
                 NSColor.secondaryLabelColor.setStroke()
@@ -1013,15 +1013,6 @@ enum MenuBarRenderer {
         image.isTemplate = false
         blockImageCache.setObject(image, forKey: cacheKey, cost: blockImageCost(image))
         return image
-    }
-
-    private static func usageBarColor(hex: String) -> NSColor {
-        let rgb = MenuBarUsageBarSupport.rgb(for: hex,
-                                             fallback: MenuBarUsageBarSupport.defaultNormalColor)
-        return NSColor(srgbRed: CGFloat(rgb.red),
-                       green: CGFloat(rgb.green),
-                       blue: CGFloat(rgb.blue),
-                       alpha: 1)
     }
 
     private static func networkBlockImage(down: String, up: String, style: MenuBarBlockStyle) -> NSImage {

@@ -13,7 +13,7 @@ struct ColorSwatch: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-            .fill(Color(.sRGB, red: color.red, green: color.green, blue: color.blue, opacity: color.alpha))
+            .fill(color.color)
             .overlay(
                 RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.22), lineWidth: 0.5)

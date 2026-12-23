@@ -471,16 +471,13 @@ private struct MenuBarUsageBarSettings: View {
                 .font(.subheadline.weight(.semibold))
 
             ColorPicker(strings.normalColor,
-                        selection: colorBinding($normalColor,
-                                                fallback: MenuBarUsageBarSupport.defaultNormalColor),
+                        selection: Binding(stored: $normalColor, fallback: MenuBarUsageBarSupport.defaultNormalColor),
                         supportsOpacity: false)
             ColorPicker(strings.mediumColor,
-                        selection: colorBinding($elevatedColor,
-                                                fallback: MenuBarUsageBarSupport.defaultElevatedColor),
+                        selection: Binding(stored: $elevatedColor, fallback: MenuBarUsageBarSupport.defaultElevatedColor),
                         supportsOpacity: false)
             ColorPicker(strings.highColor,
-                        selection: colorBinding($criticalColor,
-                                                fallback: MenuBarUsageBarSupport.defaultCriticalColor),
+                        selection: Binding(stored: $criticalColor, fallback: MenuBarUsageBarSupport.defaultCriticalColor),
                         supportsOpacity: false)
 
             Divider()
@@ -515,25 +512,10 @@ private struct MenuBarUsageBarSettings: View {
                 set: { highThreshold = min(100, max(mediumThreshold + 1, $0)) })
     }
 
-    private func colorBinding(_ storage: Binding<String>, fallback: String) -> Binding<Color> {
-        Binding {
-            let rgb = MenuBarUsageBarSupport.rgb(for: storage.wrappedValue, fallback: fallback)
-            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
-        } set: { color in
-            guard let converted = NSColor(color).usingColorSpace(.sRGB) else { return }
-            storage.wrappedValue = MenuBarUsageBarSupport.hex(red: Double(converted.redComponent),
-                                                              green: Double(converted.greenComponent),
-                                                              blue: Double(converted.blueComponent))
-        }
-    }
-
     private func sanitize() {
-        normalColor = MenuBarUsageBarSupport.sanitizedColorHex(normalColor,
-                                                               fallback: MenuBarUsageBarSupport.defaultNormalColor)
-        elevatedColor = MenuBarUsageBarSupport.sanitizedColorHex(elevatedColor,
-                                                                 fallback: MenuBarUsageBarSupport.defaultElevatedColor)
-        criticalColor = MenuBarUsageBarSupport.sanitizedColorHex(criticalColor,
-                                                                 fallback: MenuBarUsageBarSupport.defaultCriticalColor)
+        normalColor = ColorValue.storedHex(normalColor, fallback: MenuBarUsageBarSupport.defaultNormalColor)
+        elevatedColor = ColorValue.storedHex(elevatedColor, fallback: MenuBarUsageBarSupport.defaultElevatedColor)
+        criticalColor = ColorValue.storedHex(criticalColor, fallback: MenuBarUsageBarSupport.defaultCriticalColor)
         let thresholds = MenuBarUsageBarSupport.thresholds(medium: mediumThreshold,
                                                            high: highThreshold)
         mediumThreshold = thresholds.medium

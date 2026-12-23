@@ -42,12 +42,6 @@ enum MenuBarUsageBarSupport {
         case normal, elevated, critical
     }
 
-    struct RGB: Equatable {
-        let red: Double
-        let green: Double
-        let blue: Double
-    }
-
     static func memoryFraction(used: UInt64?, total: UInt64?) -> Double? {
         guard let used, let total, total > 0 else { return nil }
         return clampedFraction(Double(used) / Double(total))
@@ -94,49 +88,16 @@ enum MenuBarUsageBarSupport {
                                 defaults: UserDefaults = .standard) -> String {
         switch level {
         case .normal:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarNormalColor),
-                                     fallback: defaultNormalColor)
+            return ColorValue.storedHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarNormalColor),
+                                        fallback: defaultNormalColor)
         case .elevated:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarElevatedColor),
-                                     fallback: defaultElevatedColor)
+            return ColorValue.storedHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarElevatedColor),
+                                        fallback: defaultElevatedColor)
         case .critical:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarCriticalColor),
-                                     fallback: defaultCriticalColor)
+            return ColorValue.storedHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarCriticalColor),
+                                        fallback: defaultCriticalColor)
         }
     }
-
-    static func sanitizedColorHex(_ raw: String?, fallback: String) -> String {
-        let fallback = normalizedColorHex(fallback) ?? defaultNormalColor
-        guard let raw, let normalized = normalizedColorHex(raw) else { return fallback }
-        return normalized
-    }
-
-    static func rgb(for raw: String?, fallback: String) -> RGB {
-        let hex = sanitizedColorHex(raw, fallback: fallback)
-        let digits = String(hex.dropFirst())
-        let value = UInt64(digits, radix: 16) ?? 0
-        return RGB(red: Double((value >> 16) & 0xFF) / 255,
-                   green: Double((value >> 8) & 0xFF) / 255,
-                   blue: Double(value & 0xFF) / 255)
-    }
-
-    static func hex(red: Double, green: Double, blue: Double) -> String {
-        let components = [red, green, blue].map {
-            Int((clampedFraction($0) * 255).rounded())
-        }
-        return String(format: "#%02X%02X%02X", components[0], components[1], components[2])
-    }
-
-    private static func normalizedColorHex(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let digits = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
-        let allowed = CharacterSet(charactersIn: "0123456789ABCDEF")
-        guard digits.count == 6,
-              digits.unicodeScalars.allSatisfy({ allowed.contains($0) })
-        else { return nil }
-        return "#" + digits
-    }
-
 }
 
 enum MenuBarSpacingSupport {

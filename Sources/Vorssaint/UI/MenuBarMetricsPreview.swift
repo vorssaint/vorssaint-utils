@@ -313,10 +313,8 @@ struct MenuBarMetricsPreview: View {
 
     private func usageBarColor(for fraction: Double) -> Color {
         let level = MenuBarUsageBarSupport.currentLevel(for: fraction)
-        let hex = MenuBarUsageBarSupport.currentColorHex(for: level)
-        let rgb = MenuBarUsageBarSupport.rgb(for: hex,
-                                             fallback: MenuBarUsageBarSupport.defaultNormalColor)
-        return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        return ColorValue(stored: MenuBarUsageBarSupport.currentColorHex(for: level),
+                          fallback: MenuBarUsageBarSupport.defaultNormalColor).color
     }
 
     private func metricValueMinWidth(minimumValue: String, style: MenuBarBlockStyle) -> CGFloat {
