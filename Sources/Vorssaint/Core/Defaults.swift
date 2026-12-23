@@ -196,6 +196,7 @@ enum DefaultsKey {
     static let finderNewFileKinds = "finderNewFileKinds"
     static let finderNewFileCustomItems = "finderNewFileCustomItems"
     static let finderNewFileItems = "finderNewFileItems"
+    static let finderNewFileShowIcons = "finderNewFileShowIcons"
     static let diskImageInstallerTrashesDownload = "diskImageInstallerTrashesDownload"
     static let diskImageInstallerRevealsApp = "diskImageInstallerRevealsApp"
     static let finderPasteImageAsFile = "finderPasteImageAsFile"
@@ -1921,6 +1922,7 @@ enum Defaults {
         DefaultsKey.finderNewFileKinds: FinderNewFileKind.defaultSelection,
         DefaultsKey.finderNewFileCustomItems: "[]",
         DefaultsKey.finderNewFileItems: "",
+        DefaultsKey.finderNewFileShowIcons: true,
         DefaultsKey.diskImageInstallerUseUserApplications: false,
         DefaultsKey.diskImageInstallerTrashesDownload: true,
         DefaultsKey.diskImageInstallerRevealsApp: false,

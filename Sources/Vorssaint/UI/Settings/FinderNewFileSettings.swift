@@ -12,6 +12,7 @@ struct FinderNewFileSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.finderNewFileEnabled) private var enabled = false
     @AppStorage(DefaultsKey.finderNewFileItems) private var raw = ""
+    @AppStorage(DefaultsKey.finderNewFileShowIcons) private var showIcons = true
     @State private var editing: FinderNewFileItem?
     @State private var dragging: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,6 +33,8 @@ struct FinderNewFileSettings: View {
                 .modifier(FinderNewFileExtensionNotice())
             if enabled {
                 FinderNewFileToolbarGuide(strings: strings)
+                Toggle(strings.showIcons, isOn: $showIcons)
+                    .onChange(of: showIcons) { _, _ in FinderNewFileService.syncWithPreferences() }
                 VStack(spacing: 0) {
                     ForEach(items) { item in
                         row(item)
