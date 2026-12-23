@@ -260,7 +260,7 @@ enum MenuBarCatTests {
     /// Whether the cat, without its props, stays inside its place. Drawn with
     /// room around it to see what would be cut off.
     private static func fits(_ pose: MenuBarCatPose, drawnBy artist: MenuBarCatArtist) -> Bool {
-        let room = 4, scale = 1, place = MenuBarCatArtist.canvas
+        let room = 4, scale = 2, place = MenuBarCatArtist.canvas
         let width = (Int(place.width) + 2 * room) * scale, height = (Int(place.height) + 2 * room) * scale
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                       space: CGColorSpaceCreateDeviceRGB(),

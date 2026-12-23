@@ -214,7 +214,9 @@ struct MenuBarCatArtist: Hashable {
             case .stub: radius = 0
             }
             let ringed = type == .tabby && step % 9 > 5
-            fill(.disc(place, radius), ringed ? coat.dark : color, in: context)
+            // The poses are made for a slim tail. A bushy one stays inside too.
+            let inside = CGPoint(x: max(place.x, radius - Self.tailRoom), y: place.y)
+            fill(.disc(inside, radius), ringed ? coat.dark : color, in: context)
         }
     }
 
