@@ -166,6 +166,8 @@ struct MenuBarCatDirector {
     /// Seconds a cat stays clean. If it was disturbed at washing, it does not
     /// start over the moment it sits again: with a load that comes and goes
     /// it would be drawn washing all the time, and never get to the end.
+    /// With 10 s or less that still happens under a load that is back every
+    /// 13 s; from 15 s on the exact value makes no difference to the work.
     static let clean: TimeInterval = 20
 
     private struct Doing {
