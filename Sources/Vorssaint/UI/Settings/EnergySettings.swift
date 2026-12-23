@@ -289,6 +289,14 @@ struct EnergySettings: View {
                 }
                 .padding(.leading, settingsRowTextInset)
             }
+            if PowerSampler.hasInternalBattery {
+                let lidLockStrings = FeatureStrings.keepAwakeLidLock(l10n.language)
+                SettingsRow(symbol: "lock.fill", title: lidLockStrings.lockScreenOnLidOpen,
+                            caption: lidLockStrings.lockScreenOnLidOpenCaption) {
+                    Toggle(lidLockStrings.lockScreenOnLidOpen, isOn: $awake.lockScreenOnLidOpen)
+                        .labelsHidden()
+                }
+            }
         }
     }
 

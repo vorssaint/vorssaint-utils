@@ -114,6 +114,12 @@ enum KeepAwakeLidSleepContract {
         static var destroyedPorts = 0
         static var callback: (() -> Void)?
     }
+    enum LidScreenLocker {
+        static var locked = false
+        static var lockCalls = 0
+        static func isScreenLocked() -> Bool { locked }
+        static func lockScreen() { lockCalls += 1; locked = true }
+    }
     static func IOServiceMatching(_ name: String) -> Int { 1 }
     static func IOServiceGetMatchingService(_ port: Int, _ matching: Int) -> Int { 2 }
     static func IOObjectRelease(_ object: Int) { DimmingObserver.releasedObjects += 1 }
@@ -137,6 +143,7 @@ enum KeepAwakeLidSleepContract {
         port = 1; results = [0]; calls = 0; closes = 0
         policy = true; assertions = []; externalDisplay = false; connectedToPower = true; BrightnessService.lid = true
         LidDisplayDimmer.reading = nil; LidDisplayDimmer.written = []; LidDisplayDimmer.writeSucceeds = true
+        LidScreenLocker.locked = false; LidScreenLocker.lockCalls = 0
         DimmingObserver.registrations = 0; DimmingObserver.releasedObjects = 0
         DimmingObserver.destroyedPorts = 0; DimmingObserver.callback = nil
         for queue in [DispatchQueue.main, DispatchQueue.background, DispatchQueue.native] {
