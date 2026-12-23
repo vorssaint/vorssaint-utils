@@ -519,6 +519,7 @@ if (( TEST )); then
         Sources/Vorssaint/App/MenuBarCatActs.swift
         Sources/Vorssaint/App/MenuBarCatArtist.swift
         Sources/Vorssaint/App/MenuBarCatHost.swift
+        Sources/Vorssaint/UI/MenuBarCatPlayer.swift
         Sources/Vorssaint/UI/MenuBarCatView.swift
         Sources/Vorssaint/App/MenuBarAllowanceSupport.swift
         Sources/Vorssaint/App/ReopenRequestSupport.swift

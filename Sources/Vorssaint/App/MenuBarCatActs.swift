@@ -9,7 +9,7 @@ import Foundation
 enum MenuBarCatAct: CaseIterable {
     /// Coming to a stop after a run.
     case settle
-    case glance, groom
+    case groom, swish, blink, glance
     case hunt, chaseTail, pushCup, roll
     /// Falling asleep, snoring once it is, and getting up again.
     case doze, snore, stretch
@@ -17,8 +17,8 @@ enum MenuBarCatAct: CaseIterable {
     /// The ones it does for fun, wildest first.
     static let games: [MenuBarCatAct] = [.hunt, .chaseTail, .pushCup, .roll]
 
-    /// A cartoon's pace: half of film's 24 pictures a second.
-    private static let rate: Double = 12
+    /// Pictures a second, as many as film has.
+    private static let rate: Double = 24
 
     var duration: TimeInterval { clip.duration }
 
@@ -40,8 +40,10 @@ enum MenuBarCatAct: CaseIterable {
     private var score: Score {
         switch self {
         case .settle: return Self.settling
+        case .blink: return Self.blinking
         case .glance: return Self.glancing
         case .groom: return Self.grooming
+        case .swish: return Self.swishing
         case .stretch: return Self.stretching
         case .roll: return Self.rolling
         case .hunt: return Self.hunting
@@ -56,9 +58,21 @@ enum MenuBarCatAct: CaseIterable {
 
     private static let sit = MenuBarCatPose.sitting
 
+    /// Seconds a running cat needs to come to a stop.
+    private static let braking: CGFloat = 0.6
+
+    /// Coming to a stop out of the run it is in.
+    /// - Parameters:
+    ///   - run: The run by the strides it makes from now on.
+    ///   - pace: Strides a second it goes at now. It loses them evenly.
+    static func settling(outOf run: (Double) -> MenuBarCatPose, at pace: Double) -> MenuBarCatClip {
+        let braking = Double(braking)
+        return settle.clip.coming(outOf: { run(pace * $0 * (1 - $0 / braking / 2)) }, over: braking)
+    }
+
     /// Takes two last slow steps and sits down.
     private static let settling: Score = {
-        let steps: CGFloat = 0.7, stop: CGFloat = 0.6
+        let steps: CGFloat = 0.7, stop = braking
         func stepping(_ time: CGFloat) -> MenuBarCatPose {
             let left = 1 - time / stop
             return MenuBarCatStride.walk.pose(at: steps * (1 - left * left))
@@ -70,13 +84,25 @@ enum MenuBarCatAct: CaseIterable {
 
     /// Looks one way, then the other, with a flick of the tail.
     private static let glancing: Score = {
-        let left = sit.with { $0.gaze.x = -1; $0.head.x -= 0.7 }
-        let right = sit.with { $0.gaze.x = 1; $0.head.x += 0.7 }
+        let left = sit.with { $0.gaze.x = -1; $0.head.x -= 1.3; $0.tilt = 0.1 }
+        let right = sit.with { $0.gaze = CGPoint(x: 1, y: 0.3); $0.head.x += 1.5; $0.head.y += 0.4; $0.tilt = -0.06 }
         return Score(keys: [(0, sit), (0.3, left), (1, left), (1.3, right), (2, right), (2.6, sit)]) { time, pose in
             pose.tailTip.x += 1.8 * sin(time * 5) * min(1, time * 2, max(0, 2.6 - time) * 2)
             if (1.1...1.2).contains(time) || (2.2...2.3).contains(time) { pose.eyes = 0 }
+            // An ear hears something before the head turns there.
+            if (0.75...0.9).contains(time) { pose.ears = 0.5 }
         }
     }()
+
+    /// Closes its eyes slowly and opens them again, which is how a cat smiles,
+    /// while the end of its tail has a life of its own.
+    private static let blinking = Score(keys: [
+        (0, sit), (0.6, sit.with { $0.eyes = 0; $0.head.y -= 0.3 }), (1.1, sit.with { $0.eyes = 0; $0.head.y -= 0.3 }),
+        (1.8, sit), (2.6, sit),
+    ]) { time, pose in
+        pose.tailTip.y += 2.4 * sin(time * 5) * min(1, time, max(0, 2.5 - time))
+        if (2...2.1).contains(time) { pose.ears = 0.4 }
+    }
 
     /// Licks a paw and washes behind an ear with it.
     private static let grooming: Score = {
@@ -94,6 +120,27 @@ enum MenuBarCatAct: CaseIterable {
             guard (0.4...1.9).contains(time) else { return }
             pose.nearFront.paw.y += 0.7 * sin(time * 15)
             pose.head.y += 0.35 * sin(time * 15 + 1.5)
+        }
+    }()
+
+    /// Lets its tail wander: up, slowly from side to side with the tip
+    /// trailing behind, and down again with a little tap.
+    private static let swishing: Score = {
+        let lift: CGFloat = 0.8, sweep: CGFloat = 1.6, sweeps: CGFloat = 2.5
+        let down = lift + sweep * sweeps, tap = down + 0.7
+        let raised = sit.with { $0.tailMiddle = CGPoint(x: 0.4, y: 8); $0.tailTip = CGPoint(x: 1.6, y: 17) }
+        let tapped = sit.with { $0.tailTip.y += 1.6 }
+        return Score(keys: [(0, sit), (lift, raised), (down, raised), (tap, sit), (tap + 0.15, tapped),
+                            (tap + 0.3, sit)]) { time, pose in
+            guard (lift...down).contains(time) else { return }
+            let turn = 2 * CGFloat.pi * (time - lift) / sweep
+            // It starts and stops swinging where the keys have it.
+            let swing = min(1, (time - lift) / 0.4, (down - time) / 0.4).eased
+            pose.tailMiddle.x -= 1.1 * swing * sin(turn)
+            pose.tailTip.x -= 3 * swing * sin(turn - 0.9)
+            pose.tailTip.y -= 1.3 * swing * abs(sin(turn - 0.9))
+            // The head goes along a little, as it does when a cat enjoys this.
+            pose.head.x -= 0.25 * swing * sin(turn)
         }
     }()
 
@@ -166,24 +213,25 @@ enum MenuBarCatAct: CaseIterable {
 
     /// Goes round after its own tail and gets dizzy.
     private static let chasing: Score = {
-        let start: CGFloat = 0.25, end: CGFloat = 2.4, turnTime: CGFloat = 0.27
-        return Score(keys: [(0, sit), (start, MenuBarCatStride.gallop.pose(at: 0)), (3.2, sit)]) { time, pose in
-            if (start..<end).contains(time) {
-                let running = time - start
-                pose = MenuBarCatStride.gallop.pose(at: running * 2.2).with {
-                    $0.tailMiddle = CGPoint(x: 0.5, y: 17)
-                    $0.tailTip = CGPoint(x: 13, y: 17.4)
-                    $0.gaze = CGPoint(x: -1, y: 0.4)
-                    $0.facesLeft = !Int(running / turnTime).isMultiple(of: 2)
-                }
-            } else if time >= end {
-                let dizzy = max(0, 3.1 - time), whirl = time * 13
-                pose = sit.with {
-                    $0.head.x += dizzy * sin(whirl)
-                    $0.tilt = 0.25 * dizzy * sin(whirl)
-                    $0.gaze = CGPoint(x: dizzy * cos(whirl), y: dizzy * sin(whirl))
-                }
+        let start: CGFloat = 0.35, end: CGFloat = 2.6, round: CGFloat = 0.75
+        func spinning(_ time: CGFloat) -> MenuBarCatPose {
+            MenuBarCatStride.gallop.pose(at: time * 2.2).with {
+                $0.tailMiddle = CGPoint(x: 0.5, y: 17)
+                $0.tailTip = CGPoint(x: 13, y: 17.4)
+                $0.gaze = CGPoint(x: -1, y: 0.4)
+                $0.facing = cos(2 * .pi * time / round)
             }
+        }
+        // It has spotted its tail and winds up for it.
+        let spotted = sit.with { $0.gaze = CGPoint(x: -1, y: -0.4); $0.head.x -= 1; $0.tilt = 0.12; $0.tailTip.y += 3 }
+        return Score(keys: [(0, sit), (0.15, spotted), (start, spinning(0)), (end, spinning(end - start)),
+                            (end + 0.25, sit), (3.6, sit)]) { time, pose in
+            if (start..<end).contains(time) { pose = spinning(time - start) }
+            guard time >= end else { return }
+            let dizzy = max(0, 3.5 - time) * min(1, (time - end) / 0.25), whirl = time * 13
+            pose.head.x += dizzy * sin(whirl)
+            pose.tilt += 0.25 * dizzy * sin(whirl)
+            pose.gaze = CGPoint(x: dizzy * cos(whirl), y: dizzy * sin(whirl))
         }
     }()
 
@@ -191,7 +239,13 @@ enum MenuBarCatAct: CaseIterable {
     private static let pushing: Score = {
         let look = sit.with { $0.gaze = CGPoint(x: 1, y: -0.6); $0.head.x += 0.9; $0.head.y -= 0.4 }
         func push(to x: CGFloat) -> MenuBarCatPose {
-            look.with { $0.nearFront = .init(paw: CGPoint(x: x, y: 3.4), bend: -0.5); $0.head.x += 0.4 }
+            // The shoulder goes along, so the leg keeps its length.
+            let lean = max(0, x - 20.6) * 0.75
+            return look.with {
+                $0.nearFront = .init(paw: CGPoint(x: x, y: 3.4), bend: -0.5)
+                $0.chest = CGPoint(x: $0.chest.x + lean, y: $0.chest.y - lean * 0.3)
+                $0.head = CGPoint(x: $0.head.x + 0.4 + lean * 0.8, y: $0.head.y - lean * 0.5)
+            }
         }
         return Score(keys: [(0, sit), (0.5, look), (0.9, look), (1.2, push(to: 21)), (1.4, push(to: 22)),
                             (1.7, look), (2.1, sit), (2.7, sit), (3, push(to: 22)), (3.4, push(to: 24.6)),
@@ -225,14 +279,24 @@ enum MenuBarCatAct: CaseIterable {
     }()
 }
 
-/// How the cat takes off when the CPU jumps: a bird lands in front of it, it
-/// ducks, wiggles, springs, and gathers speed until it runs as fast as the
-/// CPU has it. The last picture leads into the first of the stride.
-struct MenuBarCatPounce: Equatable {
+/// How the cat gets from where it is into its run. The last picture leads
+/// into the first of the stride.
+struct MenuBarCatTakeoff: Equatable {
+    enum Style {
+        /// It gets up and goes.
+        case rise
+        /// The CPU jumps: a bird lands in front of the cat, it ducks,
+        /// wiggles, springs, and gathers speed until it runs as fast as the
+        /// CPU has it.
+        case pounce
+    }
+
+    let style: Style
     let gait: MenuBarCatGait
     let strideDuration: TimeInterval
     let since: TimeInterval
 
+    private static let risen: CGFloat = 0.5
     private static let ducked: CGFloat = 0.2, spring: CGFloat = 0.5, landing: CGFloat = 0.74
     /// Where in the stride it comes down: stretched out, as it sprang.
     private static let landingPhase = MenuBarCatStride.stretched
@@ -244,19 +308,26 @@ struct MenuBarCatPounce: Equatable {
     /// Speed grows evenly from the slowest pace to that of the run.
     private var runUpTime: CGFloat { 2 * Self.runUp / (slow + fast) }
 
-    var duration: TimeInterval { Self.landing + runUpTime }
+    var duration: TimeInterval { style == .rise ? Self.risen : Self.landing + runUpTime }
     var end: TimeInterval { since + duration }
 
-    /// - Parameter start: The pose the cat is in when the CPU jumps.
+    /// - Parameter start: The pose the cat is in.
     func clip(from start: MenuBarCatPose) -> MenuBarCatClip {
         guard let stride = gait.stride, let run = gait.clip else { return MenuBarCatClip(poses: [start], rate: 1) }
         // As many pictures as the run itself has.
         let count = (duration * run.rate / strideDuration).rounded(.up), rate = count / duration
-        let score = score(from: start, into: stride)
+        let score = style == .rise ? rising(from: start, into: stride) : pouncing(from: start, into: stride)
         return MenuBarCatClip(poses: (0..<Int(count)).map { score.pose(at: CGFloat($0) / rate) }, rate: rate)
     }
 
-    private func score(from start: MenuBarCatPose, into stride: MenuBarCatStride) -> MenuBarCatScore {
+    private func rising(from start: MenuBarCatPose, into stride: MenuBarCatStride) -> MenuBarCatScore {
+        let standing = (at: Self.risen, pose: stride.pose(at: 0))
+        // On its back it has to turn over first.
+        let isOnItsBack = start.nearHind.paw.y > start.hip.y
+        return MenuBarCatScore(keys: [(0, start)] + (isOnItsBack ? [(Self.risen / 2, .crouching)] : []) + [standing])
+    }
+
+    private func pouncing(from start: MenuBarCatPose, into stride: MenuBarCatStride) -> MenuBarCatScore {
         let duck = MenuBarCatPose.crouching.with { $0.gaze = CGPoint(x: 1, y: -0.2); $0.hip.y += 0.6; $0.head.y -= 0.6 }
         let landed = stride.pose(at: Self.landingPhase)
         return MenuBarCatScore(keys: [(0, start), (Self.ducked, duck), (Self.spring, duck), (0.62, .leaping),
@@ -271,9 +342,10 @@ struct MenuBarCatPounce: Equatable {
             }
             let perch = CGPoint(x: 26.6, y: 2.6), landing = min(1, time / 0.16), flight = max(0, time - 0.44)
             guard flight < 0.4 else { return }
-            pose.props = [.init(kind: .bird(wings: landing < 1 || flight > 0 ? cos(time * 50) : 0),
+            pose.props.append(.init(kind: .bird(wings: landing < 1 || flight > 0 ? cos(time * 50) : 0),
                                 at: CGPoint(x: perch.x + 3 * (1 - landing) + 14 * flight,
-                                            y: perch.y + 9 * (1 - landing) + 48 * flight))]
+                                            y: perch.y + 9 * (1 - landing) + 48 * flight),
+                                opacity: landing))
         }
     }
 }
@@ -291,7 +363,7 @@ private struct MenuBarCatScore {
         if let next = keys.firstIndex(where: { $0.at > time }), next > 0 {
             let from = keys[next - 1], to = keys[next]
             let t = (time - from.at) / (to.at - from.at)
-            pose = .mix(from.pose, to.pose, t * t * (3 - 2 * t))
+            pose = .mix(from.pose, to.pose, t.eased)
         }
         detail(time, &pose)
         return pose
@@ -357,7 +429,7 @@ extension MenuBarCatPose {
         $0.tilt = 0.18
         $0.eyes = 0
         $0.nearFront = Leg(paw: CGPoint(x: 24.4, y: ground), bend: -0.2)
-        $0.farFront = Leg(paw: CGPoint(x: 26.2, y: ground), bend: -0.2)
+        $0.farFront = Leg(paw: CGPoint(x: 25.4, y: ground), bend: -0.2)
         $0.nearHind = Leg(paw: CGPoint(x: 7.8, y: ground), bend: -0.8)
         $0.farHind = Leg(paw: CGPoint(x: 10, y: ground), bend: -0.8)
         $0.tailMiddle = CGPoint(x: -1.6, y: 13.6)

@@ -54,10 +54,12 @@ struct MenuBarCatArtist: Hashable {
         context.translateBy(x: Self.tailRoom, y: 0)
         defer { context.translateBy(x: -Self.tailRoom, y: 0) }
         context.saveGState()
-        if pose.facesLeft {
-            context.translateBy(x: Self.bodyWidth, y: 0)
-            context.scaleBy(x: -1, y: 1)
-        }
+        // Seen from the front or behind a cat is about a third as wide as it
+        // is long.
+        let width = max(0.35, abs(pose.facing)) * (pose.facing < 0 ? -1 : 1)
+        context.translateBy(x: Self.bodyWidth / 2, y: 0)
+        context.scaleBy(x: width, y: 1)
+        context.translateBy(x: -Self.bodyWidth / 2, y: 0)
         // The legs on the far side stand a shade back.
         let farShade: CGFloat = 0.6
         drawLeg(Limb(root: pose.hip + MenuBarCatPose.Root.farHind, leg: pose.farHind), opacity: farShade, in: context)
@@ -351,7 +353,11 @@ struct MenuBarCatArtist: Hashable {
         defer { context.restoreGState() }
         context.translateBy(x: prop.at.x, y: prop.at.y)
         context.rotate(by: prop.turn)
-        let color = coat.main.faded(prop.opacity), size = prop.size
+        // Faded as a whole, so the cat shows through and not a hole in it.
+        context.setAlpha(prop.opacity)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer { context.endTransparencyLayer() }
+        let color = coat.main, size = prop.size
         switch prop.kind {
         case .snore:
             let letter = CGMutablePath()

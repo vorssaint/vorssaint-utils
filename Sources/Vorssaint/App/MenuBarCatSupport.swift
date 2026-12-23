@@ -79,6 +79,11 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
     /// Legs that take turns swing twice a stride. A gallop is one bound.
     private var beats: Double { self == .gallop ? 1 : 2 }
 
+    /// What every display can show in a second. The cat gets there at full
+    /// usage, and each beat has as many pictures as that leaves for it.
+    private static let highestRate: Double = 60
+    private static let picturesPerBeat = (highestRate / cadence(for: 1)).rounded(.down)
+
     /// Seconds a stride takes.
     func strideDuration(for usage: Double) -> TimeInterval { beats / Self.cadence(for: usage) }
 
@@ -93,6 +98,14 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
     /// One stride, or nil for a cat that is not going anywhere.
     var clip: MenuBarCatClip? { Self.clips[self] }
 
+    /// The way into this gait out of another one. Both go on, counted in
+    /// strides, while one turns into the other between two times.
+    func clip(from start: TimeInterval, to end: TimeInterval, outOf last: (TimeInterval) -> MenuBarCatPose) -> MenuBarCatClip? {
+        guard let stride, let clip else { return nil }
+        return stride.clip(from: start, to: end, pictures: Int(((end - start) * clip.rate).rounded(.up)))
+            .coming(outOf: { last(start + $0) }, over: end - start)
+    }
+
     var stride: MenuBarCatStride? {
         switch self {
         case .rest: return nil
@@ -103,9 +116,7 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
     }
 
     private static let clips = Dictionary(uniqueKeysWithValues: allCases.compactMap { gait in
-        // Ten pictures of the gallop are sixty a second at full usage, which
-        // every display shows. The slower strides have time for more.
-        gait.stride.map { (gait, $0.clip(pictures: gait == .gallop ? 10 : 16)) }
+        gait.stride.map { (gait, $0.clip(pictures: Int(gait.beats * picturesPerBeat))) }
     })
 }
 
@@ -116,8 +127,8 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
 /// that is due waits for the reading the monitor takes anyway.
 struct MenuBarCatDirector {
     enum Scene: Equatable {
-        /// With the pounce it took off with, if it did.
-        case running(MenuBarCatGait, strideDuration: TimeInterval, pounce: MenuBarCatPounce?)
+        /// With how it took off, unless it was running before.
+        case running(MenuBarCatGait, strideDuration: TimeInterval, takeoff: MenuBarCatTakeoff?)
         case sitting
         case sleeping
         case acting(MenuBarCatAct, since: TimeInterval)
@@ -127,12 +138,13 @@ struct MenuBarCatDirector {
     /// room for each of its games once before it is sleepy.
     static let stamina: TimeInterval = 240
     /// Seconds awake that a second of sleep makes up for. Real cats sleep
-    /// twice as long as they are up; this one is there to be watched.
-    static let recovery: Double = 2
+    /// twice as long as they are up; this one is there to be watched, so a
+    /// nap takes a minute at most.
+    static let recovery: Double = 4
     /// How long it sits, or sleeps, before it does something of its own
-    /// accord: the first when rested, the second when worn out. It holds
-    /// still then, which costs nothing and distracts nobody.
-    static let rest: ClosedRange<TimeInterval> = 20...45
+    /// accord: the first when rested, the second when worn out. A Mac is
+    /// rarely quiet for long, so there has to be something to see soon.
+    static let rest: ClosedRange<TimeInterval> = 8...20
     /// The pause before something that the last act led to.
     static let moment: TimeInterval = 1
 
@@ -144,7 +156,8 @@ struct MenuBarCatDirector {
 
     private var gait = MenuBarCatGait.rest
     private var lastReading: TimeInterval?
-    private var pounce: MenuBarCatPounce?
+    private var takeoff: MenuBarCatTakeoff?
+    private var lastPounce: TimeInterval?
     /// What is left of `stamina`.
     private var energy = Self.stamina
     /// What the quiet cat is at or did last.
@@ -154,26 +167,29 @@ struct MenuBarCatDirector {
 
     private var isAsleep: Bool { doing?.act.restingPose == .sleeping }
 
-    /// - Parameter acts: False keeps a quiet cat still, for Reduce Motion
-    ///   and Low Power Mode. It still gets tired and sleeps.
+    /// - Parameter acts: False for a cat that does nothing of its own accord,
+    ///   to save power or because nobody sees it. It still gets up, sits
+    ///   down, gets tired and sleeps.
     mutating func scene(usage: Double, at now: TimeInterval, acts: Bool) -> Scene {
         let usage = MenuBarUsageBarSupport.clampedFraction(usage)
         let before = gait
         gait = .gait(for: usage, from: before)
         let strideDuration = gait.strideDuration(for: usage)
         spend(max(0, now - (lastReading ?? now)), cadence: MenuBarCatGait.cadence(for: usage))
-        // More than one gait at once is a jump, unless there was no reading
-        // to jump from.
-        let jumps = lastReading != nil && gait.rawValue > before.rawValue + 1
+        let isFirst = lastReading == nil
         lastReading = now
 
         guard gait == .rest else {
             doing = nil
-            if jumps, acts { pounce = MenuBarCatPounce(gait: gait, strideDuration: strideDuration, since: now) }
-            return .running(gait, strideDuration: strideDuration, pounce: pounce)
+            if gait != before { takeoff = nil }
+            if !isFirst, let style = takeoffStyle(from: before, at: now, acts: acts) {
+                takeoff = MenuBarCatTakeoff(style: style, gait: gait, strideDuration: strideDuration, since: now)
+                if style == .pounce { lastPounce = now }
+            }
+            return .running(gait, strideDuration: strideDuration, takeoff: takeoff)
         }
-        pounce = nil
-        if before != .rest, acts { return perform(.settle, at: now) }
+        takeoff = nil
+        if before != .rest { return perform(.settle, at: now) }
         let last = doing ?? Doing(act: .settle, since: now - MenuBarCatAct.settle.duration)
         doing = last
         if now < last.end { return .acting(last.act, since: last.since) }
@@ -187,6 +203,15 @@ struct MenuBarCatDirector {
             _ = perform(change, at: now - change.duration)
         }
         return isAsleep ? .sleeping : .sitting
+    }
+
+    /// It pounces when the CPU jumps, which is more than one gait at once. It
+    /// does not fall for the next bird right away: a load that comes and
+    /// goes would have it pounce, and be drawn pouncing, all the time.
+    private func takeoffStyle(from before: MenuBarCatGait, at now: TimeInterval, acts: Bool) -> MenuBarCatTakeoff.Style? {
+        let isJump = gait.rawValue > before.rawValue + 1
+        if acts, isJump, now >= (lastPounce ?? -.infinity) + Self.rest.upperBound { return .pounce }
+        return before == .rest ? .rise : nil
     }
 
     /// Sleep gives energy. Sitting takes it by the second, running by the
@@ -210,13 +235,14 @@ struct MenuBarCatDirector {
         switch act {
         // Sleeps until it is rested, and stretches when it gets up.
         case .doze, .snore: return energy < Self.stamina ? (.snore, rest) : (.stretch, Self.moment)
-        // A cat washes when it wakes up. It also washes when a game did not
-        // end well, as if that had been the plan all along.
-        case .stretch, .hunt, .chaseTail, .pushCup, .roll: return (.groom, Self.moment)
-        // Clean and rested, it sits until something catches its eye. Tired,
-        // it washes once more and goes to sleep.
-        case .settle: return game == nil ? (.groom, Self.moment) : (.glance, rest)
-        case .groom: return game == nil ? (.doze, Self.moment) : (.glance, rest)
+        // A cat washes after a run and when it wakes up. It also washes when
+        // a game did not end well, as if that had been the plan all along.
+        case .settle, .stretch, .hunt, .chaseTail, .pushCup, .roll: return (.groom, Self.moment)
+        // Clean and rested, it is content, which its tail shows, until
+        // something catches its eye. Clean and tired, it goes to sleep.
+        case .groom: return game == nil ? (.doze, Self.moment) : (.swish, Self.moment)
+        case .swish: return (.blink, rest / 2)
+        case .blink: return (.glance, Self.moment)
         case .glance: return (game ?? .groom, Self.moment)
         }
     }

@@ -44,10 +44,13 @@ enum MenuBarCatTests {
         drawing(suite)
         preferences(suite, defaults)
         segments(suite, defaults)
-        playing(suite)
-        acting(suite)
-        appearance(suite)
-        placing(suite)
+        MainActor.assumeIsolated {
+            playing(suite)
+            acting(suite)
+            transitions(suite)
+            appearance(suite)
+            placing(suite)
+        }
     }
 
     // MARK: - When
@@ -86,6 +89,7 @@ enum MenuBarCatTests {
         suite.expectClose(MenuBarCatGait.cadence(for: .nan), MenuBarCatGait.cadence(for: 0), "a reading that is no number is no usage")
         for gait in MenuBarCatGait.allCases {
             guard let clip = gait.clip else { continue }
+            suite.expect(gait.fastestRate <= 60, "\(gait) shows no more pictures than a 60 Hz display can")
             let end = MenuBarCatGait.allCases.first { $0 > gait }.map { $0.start + MenuBarCatGait.margin } ?? 1
             let rates = stride(from: gait.start - MenuBarCatGait.margin, through: end, by: 0.005)
                 .map { clip.rate / gait.strideDuration(for: $0) }
@@ -109,19 +113,21 @@ enum MenuBarCatTests {
 
     private static func schedule(_ suite: TestSuite) {
         let games = MenuBarCatAct.games
-        let day: [MenuBarCatAct] = games.flatMap { [.glance, $0, .groom] } + [.doze]
+        let day: [MenuBarCatAct] = games.flatMap { [.swish, .blink, .glance, $0, .groom] } + [.doze]
         for interval in [1.0, 2, 5] {
-            let quiet = acts(every: interval, for: 900), did = quiet.map(\.act)
+            let quiet = acts(every: interval, for: 900), did = Array(quiet.map(\.act).dropFirst())
+            suite.expect(quiet.first?.act == .groom && (quiet.first?.since ?? .infinity) <= max(interval, 2), "a cat with nothing to do washes at once")
+            suite.expect((quiet.first { games.contains($0.act) }?.since ?? .infinity) <= 30 + interval,
+                         "and plays within half a minute, give or take a reading (every \(interval) s)")
             suite.expect(Array(did.prefix(day.count)) == day,
                          "a quiet cat notices, plays, washes, and sleeps when it has played enough (every \(interval) s: \(did.prefix(day.count)))")
             let nap = did.dropFirst(day.count).prefix { $0 == .snore }
             suite.expect(nap.count > 1 && Array(did.dropFirst(day.count + nap.count).prefix(2 + day.count)) == [.stretch, .groom] + day,
                          "it sleeps, stretches, washes and starts over (every \(interval) s)")
             let again = acts(every: interval, for: 900)
-            suite.expect(again.map(\.act) == did && again.map(\.since) == quiet.map(\.since), "nothing it does is left to chance")
-            // A quiet cat holds still most of the time.
+            suite.expect(again.map(\.act) == quiet.map(\.act) && again.map(\.since) == quiet.map(\.since), "nothing it does is left to chance")
             let moving = quiet.map(\.act.duration).reduce(0, +) / 900
-            suite.expect(moving < 0.3, "the cat moves for \(Int(moving * 100)) % of a quiet spell")
+            suite.expect(moving < 0.6, "the cat moves for \(Int(moving * 100)) % of a quiet spell")
         }
         let once = acts(every: 1, for: 900), often = acts(every: 1, for: 900, extraCalls: true)
         suite.expect(once.map(\.since) == often.map(\.since) && once.map(\.act) == often.map(\.act),
@@ -129,8 +135,8 @@ enum MenuBarCatTests {
         suite.expect(acts(every: 1, for: 900, allowed: false).isEmpty, "a cat that may not play only rests")
 
         let afterWalk = acts(every: 1, for: 200) { $0 < 10 ? 0.2 : 0.05 }.map(\.act)
-        suite.expect(Array(afterWalk.prefix(3)) == [.settle, .glance, games[0]],
-                     "after a short walk the cat sits down and is ready to play (\(afterWalk.prefix(3)))")
+        suite.expect(Array(afterWalk.prefix(6)) == [.settle, .groom, .swish, .blink, .glance, games[0]],
+                     "after a short walk the cat sits down and is ready to play (\(afterWalk.prefix(6)))")
         let afterGallop = acts(every: 1, for: 200) { $0 < 120 ? 1 : 0.05 }.map(\.act)
         suite.expect(Array(afterGallop.prefix(4)) == [.settle, .groom, .doze, .snore],
                      "after a long gallop it sits down, washes and sleeps (\(afterGallop.prefix(4)))")
@@ -141,35 +147,45 @@ enum MenuBarCatTests {
                      && director.scene(usage: 0, at: sleepy, acts: false) == .sleeping
                      && director.scene(usage: 0, at: sleepy + 1, acts: false) == .sleeping, "a long quiet spell ends asleep")
         let running = director.scene(usage: 0.5, at: sleepy + 2, acts: true)
-        guard case let .running(gait, strideDuration, pounce) = running else {
+        guard case let .running(gait, strideDuration, takeoff) = running else {
             return suite.expect(false, "work wakes the cat at once")
         }
         suite.expect(gait == .trot && strideDuration == gait.strideDuration(for: 0.5), "work wakes the cat at once")
-        suite.expect(pounce == MenuBarCatPounce(gait: .trot, strideDuration: strideDuration, since: sleepy + 2),
+        suite.expect(takeoff == MenuBarCatTakeoff(style: .pounce, gait: .trot, strideDuration: strideDuration, since: sleepy + 2),
                      "a jump of the CPU makes it pounce")
         suite.expect(director.scene(usage: 0, at: sleepy + 3, acts: true) == .acting(.settle, since: sleepy + 3),
                      "after work the cat sits down")
     }
 
     private static func pouncing(_ suite: TestSuite) {
-        func pounces(_ readings: [Double], acts: Bool = true) -> [Bool] {
-            var director = MenuBarCatDirector(), last: MenuBarCatPounce?
+        /// How the cat takes off at each reading, one a second.
+        func takeoffs(_ readings: [Double], acts: Bool = true) -> [MenuBarCatTakeoff.Style?] {
+            var director = MenuBarCatDirector()
             return readings.enumerated().map { time, usage in
-                guard case let .running(_, _, pounce) = director.scene(usage: usage, at: Double(time), acts: acts) else { return false }
-                defer { last = pounce }
-                return pounce != nil && pounce != last
+                guard case let .running(_, _, takeoff?) = director.scene(usage: usage, at: Double(time), acts: acts),
+                      takeoff.since == Double(time) else { return nil }
+                return takeoff.style
             }
         }
-        suite.expect(pounces([0.05, 0.5]) == [false, true] && pounces([0.05, 0.2, 0.9]) == [false, false, true],
+        suite.expect(takeoffs([0.05, 0.5]) == [nil, .pounce] && takeoffs([0.05, 0.2, 0.9]) == [nil, .rise, .pounce],
                      "the cat pounces when the CPU jumps")
-        suite.expect(pounces([0.05, 0.2, 0.5, 0.9, 0.5, 0.2, 0.05]).allSatisfy { !$0 }, "it speeds up and slows down gradually with the CPU")
-        suite.expect(pounces([0.05, 0.9, 0.95, 0.9]) == [false, true, false, false], "it pounces once a jump")
-        suite.expect(pounces([0.9, 0.9]) == [false, false], "the first reading is no jump")
-        suite.expect(pounces([0.05, 0.9], acts: false) == [false, false], "a cat that may not play just runs")
+        suite.expect(takeoffs([0.05, 0.2, 0.5, 0.9, 0.5, 0.2, 0.05]) == [nil, .rise, nil, nil, nil, nil, nil],
+                     "it gets up once and changes its pace with the CPU")
+        suite.expect(takeoffs([0.05, 0.9, 0.95, 0.9]) == [nil, .pounce, nil, nil], "it pounces once a jump")
+        suite.expect(takeoffs([0.9, 0.9]) == [nil, nil], "the first reading is no jump")
+        suite.expect(takeoffs([0.05, 0.9], acts: false) == [nil, .rise], "a cat that may not play just gets up and runs")
+        // A load that comes and goes every second.
+        let flicker = takeoffs((0..<60).map { $0.isMultiple(of: 2) ? 0.05 : 0.9 }), pause = Int(MenuBarCatDirector.rest.upperBound)
+        suite.expect(flicker.filter { $0 == .pounce }.count <= 60 / pause && flicker.contains(.rise),
+                     "after a pounce the cat only gets up for a while")
+        // Back in the gait it pounced into, but the pounce is over.
+        var director = MenuBarCatDirector()
+        let returning = [0.05, 0.5, 0.2, 0.5].enumerated().map { director.scene(usage: $1, at: Double($0) * 0.5, acts: true) }
+        guard case .running(.trot, _, nil) = returning[3] else { return suite.expect(false, "a pounce does not come back with its gait") }
 
         for (gait, usage) in [(MenuBarCatGait.trot, 0.4), (.gallop, 0.75), (.gallop, 1)] {
             let strideDuration = gait.strideDuration(for: usage)
-            let pounce = MenuBarCatPounce(gait: gait, strideDuration: strideDuration, since: 0)
+            let pounce = MenuBarCatTakeoff(style: .pounce, gait: gait, strideDuration: strideDuration, since: 0)
             let clip = pounce.clip(from: .sleeping), stride = gait.clip!.poses
             suite.expectClose(clip.duration, pounce.duration, "the pictures of a pounce fill its time")
             suite.expect(clip.poses[0].with { $0.props = [] } == .sleeping, "it starts from the pose the cat is in")
@@ -232,7 +248,7 @@ enum MenuBarCatTests {
         }.count >= 2, "a gallop leaves the ground")
         let movements = MenuBarCatGait.allCases.compactMap { gait in gait.clip.map { ("\(gait)", $0.poses) } }
             + MenuBarCatAct.allCases.map { ("\($0)", $0.clip.poses) }
-            + [("pounce", MenuBarCatPounce(gait: .gallop, strideDuration: 0.25, since: 0).clip(from: .sitting).poses)]
+            + [("pounce", MenuBarCatTakeoff(style: .pounce, gait: .gallop, strideDuration: 0.25, since: 0).clip(from: .sitting).poses)]
         for (name, poses) in movements {
             let cut = MenuBarCatType.allCases.filter { type in
                 let artist = MenuBarCatArtist(look: MenuBarCatLook(type: type), ink: white)
@@ -245,7 +261,7 @@ enum MenuBarCatTests {
             switch act {
             case .settle: start = MenuBarCatStride.walk.pose(at: 0)
             case .snore, .stretch: start = .sleeping
-            case .doze, .glance, .groom, .hunt, .chaseTail, .pushCup, .roll: start = .sitting
+            case .doze, .groom, .swish, .blink, .glance, .hunt, .chaseTail, .pushCup, .roll: start = .sitting
             }
             let poses = act.clip.poses, rest: MenuBarCatPose = act == .snore || act == .doze ? .sleeping : .sitting
             suite.expect(pixels(plain.image(of: poses[0], scale: 2)) == pixels(plain.image(of: start, scale: 2)),
@@ -365,32 +381,51 @@ enum MenuBarCatTests {
         return window
     }
 
-    private final class Stage {
+    @MainActor private final class Stage {
         let window = MenuBarCatTests.window()
         let view = MenuBarCatView(frame: CGRect(origin: .zero, size: MenuBarCatArtist.canvas))
         /// Moved by hand from here on. Core Animation drops what is over by
-        /// its own clock, so it cannot start in the past.
-        var time = CACurrentMediaTime()
+        /// its own clock, so the test plays an hour ahead of it, however
+        /// long it takes.
+        var time = CACurrentMediaTime() + 3600
         var liveliness = MenuBarCatView.Liveliness(moves: true, plays: true)
 
         init() {
-            view.now = { [unowned self] in time }
+            view.player.now = { [unowned self] in time }
             view.liveliness = { [unowned self] in liveliness }
             window.contentView?.addSubview(view)
         }
 
         func show(_ usage: Double) { view.show(usage: usage, look: MenuBarCatLook()) }
-        var animation: CAKeyframeAnimation? { view.figure.animation(forKey: "cat") as? CAKeyframeAnimation }
-        var picture: [UInt8] { pixels(view.figure.contents.map { $0 as! CGImage }) }
+
+        /// Until everything asked for so far is drawn and handed over.
+        func deliver() {
+            repeat { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002)) } while view.player.isDrawing
+        }
+
+        var animation: CAKeyframeAnimation? { view.player.figure.animation(forKey: "cat") as? CAKeyframeAnimation }
+        /// What the person sees at the stage's time.
+        var visible: [UInt8] {
+            for key in ["takeoff", "cat"] {
+                guard let animation = view.player.figure.animation(forKey: key) as? CAKeyframeAnimation,
+                      let pictures = animation.values as? [CGImage] else { continue }
+                let place = (view.player.localTime - animation.beginTime) / animation.duration
+                guard place >= 0, place < 1 || animation.repeatCount == .infinity else { continue }
+                return pixels(pictures[Int((place - floor(place)) * Double(pictures.count))])
+            }
+            return picture
+        }
+        var picture: [UInt8] { pixels(view.player.figure.contents.map { $0 as! CGImage }) }
     }
 
-    private static func playing(_ suite: TestSuite) {
+    @MainActor private static func playing(_ suite: TestSuite) {
         let stage = Stage(), view = stage.view
         stage.show(0.05)
         suite.expect(stage.animation == nil && !stage.picture.isEmpty, "a resting cat is one still picture")
         suite.expect(view.hitTest(.zero) == nil && !view.isAccessibilityElement(),
                      "the cat takes no clicks and is no element of its own for VoiceOver")
         stage.show(0.2)
+        stage.deliver()
         guard let walk = stage.animation else { return suite.expect(false, "the cat walks") }
         suite.expect(walk.calculationMode == .discrete && walk.repeatCount == .infinity
                      && walk.values?.count == MenuBarCatGait.walk.clip?.poses.count,
@@ -398,23 +433,22 @@ enum MenuBarCatTests {
         suite.expect(walk.preferredFrameRateRange.preferred == Float(MenuBarCatGait.walk.fastestRate)
                      && walk.preferredFrameRateRange.maximum == Float(2 * MenuBarCatGait.walk.fastestRate),
                      "the animation asks for the rate its fastest stride needs")
-        suite.expectClose(Double(view.figure.speed), 1 / MenuBarCatGait.walk.strideDuration(for: 0.2),
+        suite.expectClose(Double(view.player.figure.speed), 1 / MenuBarCatGait.walk.strideDuration(for: 0.2),
                           "the layer's time passes in strides")
 
-        let before = view.localTime
+        let before = view.player.localTime
         stage.show(0.3)
         suite.expect(stage.animation === walk || stage.animation?.beginTime == walk.beginTime, "a change of speed keeps the walk going")
-        suite.expectClose(view.localTime, before, "the cat speeds up from where it is")
+        suite.expectClose(view.player.localTime, before, "the cat speeds up from where it is")
         stage.time += 0.1
-        suite.expectClose(view.localTime - before, 0.1 / MenuBarCatGait.walk.strideDuration(for: 0.3),
+        suite.expectClose(view.player.localTime - before, 0.1 / MenuBarCatGait.walk.strideDuration(for: 0.3),
                           "from then on it goes at the new speed")
         stage.show(0.5)
-        let phase = view.localTime - floor(view.localTime)
         stage.show(0.9)
+        stage.deliver()
         let gallop = stage.animation
         suite.expect(gallop?.values?.count == MenuBarCatGait.gallop.clip?.poses.count, "high usage changes the gait")
-        suite.expectClose((view.localTime - (gallop?.beginTime ?? 0)).truncatingRemainder(dividingBy: 1), phase,
-                          "the new gait takes over in the middle of the stride")
+        suite.expectClose(gallop?.beginTime ?? 0.5, (gallop?.beginTime ?? 0).rounded(), "the new gait is alone from a whole stride on")
 
         let running = stage.picture
         for (hide, name) in [({ stage.window.exposed = $0; stage.window.notifyVisibility() }, "covered"),
@@ -426,11 +460,17 @@ enum MenuBarCatTests {
             stage.show(0.9)
             suite.expect(stage.animation == nil, "a reading does not start a \(name) cat")
             hide(true)
+            stage.deliver()
             suite.expect(stage.animation != nil, "a \(name) cat runs on when it is back")
         }
 
+        stage.liveliness.moves = false
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        suite.expect(stage.animation == nil, "turning on Reduce Motion stops a running cat without a new reading")
+        stage.liveliness.moves = true
         stage.liveliness.plays = false
         stage.show(0.9)
+        stage.deliver()
         suite.expect(stage.animation != nil, "saving power does not stop the cat from running")
         stage.liveliness.moves = false
         stage.show(0.9)
@@ -439,12 +479,8 @@ enum MenuBarCatTests {
         suite.expect(stage.animation == nil && stage.picture != running, "and a still sitting one")
     }
 
-    private static func acting(_ suite: TestSuite) {
+    @MainActor private static func acting(_ suite: TestSuite) {
         let stage = Stage()
-        func settle(until done: () -> Bool) {
-            let deadline = Date(timeIntervalSinceNow: 5)
-            while !done(), Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) }
-        }
         stage.show(0)
         let sitting = stage.picture
         stage.time += MenuBarCatDirector.rest.upperBound
@@ -453,9 +489,9 @@ enum MenuBarCatTests {
             return suite.expect(false, "a cat left alone does something")
         }
         suite.expect(stage.animation == nil && stage.picture == sitting, "the act is drawn away from the main thread")
-        settle { stage.animation != nil }
+        stage.deliver()
         suite.expect(stage.animation?.values?.count == act.clip.poses.count && stage.animation?.repeatCount == 0
-                     && stage.view.figure.speed == 1, "\(act) plays once at its own pace")
+                     && stage.view.player.figure.speed == 1, "\(act) plays once at its own pace")
         suite.expectClose(stage.animation?.beginTime ?? 0, since, "the act counts from when it was due")
         stage.time += act.duration + 0.1
         stage.show(0)
@@ -467,9 +503,7 @@ enum MenuBarCatTests {
         stage.show(0)
         stage.show(0.9)
         let gallop = MenuBarCatGait.gallop.clip?.poses.count
-        // Long enough for the act's pictures to have been drawn and delivered.
-        let delivered = Date(timeIntervalSinceNow: 0.3)
-        settle { Date() > delivered }
+        stage.deliver()
         suite.expect(stage.animation?.values?.count == gallop, "an act that is no longer wanted never plays")
 
         // A jump from rest: pounce and run are handed over together.
@@ -478,18 +512,19 @@ enum MenuBarCatTests {
         let waiting = hunter.picture, jump = hunter.time
         hunter.show(0.9)
         suite.expect(hunter.animation == nil && hunter.picture == waiting, "the cat keeps its pose until the pounce is drawn")
-        settle { hunter.animation != nil }
-        let pounce = hunter.view.figure.animation(forKey: "pounce"), run = hunter.animation
+        hunter.deliver()
+        let pounce = hunter.view.player.figure.animation(forKey: "takeoff"), run = hunter.animation
         suite.expect(pounce != nil && run?.repeatCount == .infinity, "the run is there before the pounce is over")
         if let pounce, let run {
             suite.expectClose(run.beginTime, pounce.beginTime + pounce.duration, "the run takes over when the pounce ends")
             suite.expectClose(run.beginTime, run.beginTime.rounded(), "on a whole stride")
-            suite.expectClose(pounce.duration / Double(hunter.view.figure.speed),
-                              MenuBarCatPounce(gait: .gallop, strideDuration: MenuBarCatGait.gallop.strideDuration(for: 0.9), since: jump).duration,
+            suite.expectClose(pounce.duration / Double(hunter.view.player.figure.speed),
+                              MenuBarCatTakeoff(style: .pounce, gait: .gallop, strideDuration: MenuBarCatGait.gallop.strideDuration(for: 0.9), since: jump).duration,
                               "the pounce takes its time however fast the layer's time passes")
         }
         hunter.show(0.05)
-        suite.expect(hunter.view.figure.animation(forKey: "pounce") == nil, "a cat that stops does not finish its pounce")
+        hunter.deliver()
+        suite.expect(hunter.view.player.figure.animation(forKey: "takeoff") == nil, "a cat that stops does not finish its pounce")
 
         let tired = Stage()
         tired.window.exposed = false
@@ -497,7 +532,48 @@ enum MenuBarCatTests {
         suite.expect(tired.view.scene == .sleeping && tired.animation == nil, "a cat nobody sees falls asleep without a show")
     }
 
-    private static func appearance(_ suite: TestSuite) {
+    /// Whatever the cat does next starts from what is on screen.
+    @MainActor private static func transitions(_ suite: TestSuite) {
+        func change(_ stage: Stage, to usage: Double, _ name: String) {
+            let before = stage.visible
+            stage.show(usage)
+            suite.expect(stage.visible == before, "\(name): the cat goes on until the pictures are there")
+            stage.deliver()
+            suite.expect(stage.visible == before, "\(name): nothing jumps")
+        }
+        for (first, second) in [(0.2, 0.4), (0.4, 0.9), (0.9, 0.4), (0.4, 0.2), (0.9, 0.05), (0.2, 0.05)] {
+            for wait in [0.1, 0.33, 3.21] {
+                let stage = Stage()
+                stage.show(first)
+                stage.deliver()
+                suite.expect(stage.visible == stage.picture, "a cat that comes into view sets off from its still picture")
+                stage.time += wait
+                change(stage, to: second, "\(first) to \(second) after \(wait) s")
+                // And again before that is over.
+                stage.time += 0.15
+                change(stage, to: first, "\(first) to \(second) and back after \(wait) s")
+            }
+        }
+        // The CPU gets busy once in the middle of everything the cat does alone.
+        let interruptions = [(0.3, 0.2), (0.5, 0.9), (0.7, 0.4)]
+        for round in interruptions.indices {
+            let stage = Stage()
+            stage.show(0.05)
+            var left = Set(MenuBarCatAct.allCases)
+            for _ in 0..<900 where !left.isEmpty {
+                stage.time += 1
+                stage.show(0.05)
+                guard case let .acting(act, since) = stage.view.scene, left.remove(act) != nil else { continue }
+                stage.deliver()
+                let (part, usage) = interruptions[(left.count + round) % interruptions.count]
+                stage.time = max(stage.time, since + act.duration * part)
+                change(stage, to: usage, "\(act) at \(part) to \(usage)")
+            }
+            suite.expect(left.isEmpty, "every act was interrupted, but not \(left)")
+        }
+    }
+
+    @MainActor private static func appearance(_ suite: TestSuite) {
         func brightest(_ pixels: [UInt8]) -> UInt8 {
             stride(from: 0, to: pixels.count, by: 4).map { pixels[$0] }.max() ?? 0
         }
@@ -508,19 +584,19 @@ enum MenuBarCatTests {
         suite.expect(brightest(stage.picture) < 60, "on a light menu bar it turns dark by itself")
 
         // AppKit pictures the item for another display's menu bar.
-        func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
         func brightestStride() -> UInt8 { (stage.animation?.values as? [CGImage])?.map { brightest(pixels($0)) }.max() ?? 0 }
         stage.show(0.2)
-        turn()
-        let run = stage.animation, phase = stage.view.localTime
+        stage.deliver()
+        stage.time += 2
+        let run = stage.animation, phase = stage.view.player.localTime
         stage.window.appearance = NSAppearance(named: .darkAqua)
         let lent = stage.picture
         stage.window.appearance = NSAppearance(named: .aqua)
-        turn()
+        stage.deliver()
         suite.expect(brightest(lent) > 200 && brightest(stage.picture) < 60, "the still cat follows an appearance it is lent")
-        suite.expect(run != nil && stage.animation === run && stage.view.localTime == phase, "the run does not notice")
+        suite.expect(run != nil && stage.animation === run && stage.view.player.localTime == phase, "the run does not notice")
         stage.window.appearance = NSAppearance(named: .darkAqua)
-        turn()
+        stage.deliver()
         suite.expect(brightestStride() > 200, "the run follows an appearance that stays")
 
         let light = window(.aqua)
@@ -532,7 +608,7 @@ enum MenuBarCatTests {
             view as? MenuBarCatView ?? view.subviews.lazy.compactMap(find).first
         }
         let sample = find(host)
-        suite.expect(brightest(pixels(sample?.figure.contents.map { $0 as! CGImage })) > 200,
+        suite.expect(brightest(pixels(sample?.player.figure.contents.map { $0 as! CGImage })) > 200,
                      "the black cards of Settings show a light cat on a light Mac too")
     }
 
@@ -579,7 +655,7 @@ enum MenuBarCatTests {
         }.map { CGFloat($0) / scale }
     }
 
-    private static func placing(_ suite: TestSuite) {
+    @MainActor private static func placing(_ suite: TestSuite) {
         let window = window(), host = MenuBarCatHost()
         func add(_ button: NSButton) -> NSButton { window.contentView?.addSubview(button); return button }
         func update(_ buttons: NSButton...) { host.update(buttons: buttons, usage: 0, look: MenuBarCatLook()) }

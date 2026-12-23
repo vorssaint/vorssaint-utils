@@ -62,7 +62,9 @@ struct MenuBarCatPose: Equatable {
     var eyes: CGFloat = 1
     /// 0 shut, 1 in a full yawn.
     var mouth: CGFloat = 0
-    var facesLeft = false
+    /// How it is turned, seen from the side: 1 faces right, -1 left, and in
+    /// between it is on its way round.
+    var facing: CGFloat = 1
     /// The near front paw passes in front of the face instead of behind it.
     var pawAtFace = false
     var props: [Prop] = []
@@ -86,7 +88,7 @@ struct MenuBarCatPose: Equatable {
     private static let points: [WritableKeyPath<MenuBarCatPose, CGPoint>] =
         [\.hip, \.chest, \.head, \.tailMiddle, \.tailTip] + legs.map { $0.appending(path: \.paw) }
     private static let amounts: [WritableKeyPath<MenuBarCatPose, CGFloat>] =
-        [\.arch, \.haunch, \.tilt, \.gaze.x, \.gaze.y, \.ears, \.eyes, \.mouth] + legs.map { $0.appending(path: \.bend) }
+        [\.facing, \.arch, \.haunch, \.tilt, \.gaze.x, \.gaze.y, \.ears, \.eyes, \.mouth] + legs.map { $0.appending(path: \.bend) }
 
     /// Bends every leg as far as its bones demand: they keep their length, so
     /// a paw close to the body folds the joint and one far away straightens it.
@@ -107,12 +109,14 @@ struct MenuBarCatPose: Equatable {
         return min(most, max(0, bone * bone - half * half).squareRoot())
     }
 
-    /// The pose `t` of the way from one to another. What cannot be halfway,
-    /// such as the side it faces, changes in the middle.
+    /// The pose `t` of the way from one to another. What cannot be halfway
+    /// changes in the middle: things around the cat fade out until then, and
+    /// new ones fade in from there.
     static func mix(_ from: MenuBarCatPose, _ to: MenuBarCatPose, _ t: CGFloat) -> MenuBarCatPose {
         (t < 0.5 ? from : to).with { pose in
             for point in points { pose[keyPath: point] = .mix(from[keyPath: point], to[keyPath: point], t) }
             for amount in amounts { pose[keyPath: amount] = .mix(from[keyPath: amount], to[keyPath: amount], t) }
+            for prop in pose.props.indices { pose.props[prop].opacity *= abs(1 - 2 * t) }
         }
     }
 
@@ -138,6 +142,9 @@ struct MenuBarCatPose: Equatable {
 
 extension CGFloat {
     static func mix(_ from: CGFloat, _ to: CGFloat, _ t: CGFloat) -> CGFloat { from + (to - from) * t }
+
+    /// 0 to 1 with a gentle start and a gentle end.
+    var eased: CGFloat { self * self * (3 - 2 * self) }
 }
 
 extension CGPoint {
@@ -156,6 +163,16 @@ struct MenuBarCatClip {
     let rate: Double
 
     var duration: TimeInterval { Double(poses.count) / rate }
+
+    /// The same clip coming out of another movement. That one goes on
+    /// meanwhile and has no say any more after `length`, so nothing jumps.
+    /// - Parameter last: The other movement by the time since this clip began.
+    func coming(outOf last: (TimeInterval) -> MenuBarCatPose, over length: TimeInterval) -> MenuBarCatClip {
+        MenuBarCatClip(poses: poses.enumerated().map { index, pose in
+            let time = Double(index) / rate
+            return time < length ? .mix(last(time), pose, CGFloat(time / length).eased) : pose
+        }, rate: rate)
+    }
 }
 
 /// The strides of a cat, each leading back into its own start.
@@ -163,7 +180,13 @@ enum MenuBarCatStride {
     case walk, trot, gallop
 
     func clip(pictures: Int) -> MenuBarCatClip {
-        MenuBarCatClip(poses: (0..<pictures).map { pose(at: CGFloat($0) / CGFloat(pictures)) }, rate: Double(pictures))
+        clip(from: 0, to: 1, pictures: pictures)
+    }
+
+    /// The part of the run between two times, counted in strides.
+    func clip(from start: TimeInterval, to end: TimeInterval, pictures: Int) -> MenuBarCatClip {
+        let rate = Double(pictures) / (end - start)
+        return MenuBarCatClip(poses: (0..<pictures).map { pose(at: CGFloat(start + Double($0) / rate)) }, rate: rate)
     }
 
     func pose(at phase: CGFloat) -> MenuBarCatPose {
@@ -224,8 +247,7 @@ enum MenuBarCatStride {
             let ground = MenuBarCatPose.ground
             if phase < stance { return CGPoint(x: rest + reach * (1 - 2 * phase / stance), y: ground) }
             let swing = (phase - stance) / (1 - stance)
-            let eased = swing * swing * (3 - 2 * swing)
-            return CGPoint(x: rest - reach + 2 * reach * eased, y: ground + lift * sin(.pi * swing))
+            return CGPoint(x: rest - reach + 2 * reach * swing.eased, y: ground + lift * sin(.pi * swing))
         }
     }
 
