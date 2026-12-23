@@ -232,9 +232,13 @@ struct DiskSection: View {
                             .layoutPriority(1)
                         if let purgeable = disk.purgeableBytes {
                             Spacer()
-                            Text(String(format: l10n.s.diskAvailableIncludingPurgeableFormat,
-                                        MetricFormat.diskBytes(disk.freeBytes),
-                                        MetricFormat.diskBytes(purgeable)))
+                            let available = MetricFormat.diskBytes(disk.freeBytes)
+                            let detail = disk.showsPurgeableSpace
+                                ? String(format: l10n.s.diskAvailableIncludingPurgeableFormat,
+                                         available, MetricFormat.diskBytes(purgeable)
+                                            .replacingOccurrences(of: " ", with: "\u{00A0}"))
+                                : "\(available) \(l10n.s.diskAvailable)"
+                            Text(detail)
                                 .multilineTextAlignment(.trailing)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

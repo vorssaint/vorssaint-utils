@@ -142,6 +142,16 @@ enum DiskCapacityTests {
                      "APFS retains reclaimable space without subtracting it from physical usage")
         suite.expect(lowDisk(purgeable) == nil, "reclaimable space still prevents a premature APFS alert")
 
+        var smallDifference = internalVolume
+        for delta: Int64 in [12_000_000, 499_999_999, 500_000_000] {
+            smallDifference.values.volumeAvailableCapacityForImportantUsage = 20_000_000_000 + delta
+            let disk = sample([smallDifference]).devices.first
+            suite.expect(disk?.purgeableBytes == UInt64(delta)
+                         && disk?.freeBytes == 20_000_000_000 + UInt64(delta)
+                         && disk?.showsPurgeableSpace == (delta == 500_000_000),
+                         "the panel includes \(delta) bytes in available space but only labels purgeable space from 500 MB")
+        }
+
         let mixed = sample([external, internalVolume])
         suite.expect(mixed.devices.first?.name == "Internal" && lowDisk(mixed) == "External",
                      "the alert finds the low external volume even when the panel defaults to the healthy internal one")

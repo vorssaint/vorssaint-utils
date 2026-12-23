@@ -52,6 +52,10 @@ struct DiskDeviceReading: Identifiable, Equatable {
         return min(1, max(0, Double(usedBytes) / Double(totalBytes)))
     }
 
+    var showsPurgeableSpace: Bool {
+        (purgeableBytes ?? 0) >= 500_000_000
+    }
+
     var canEject: Bool {
         !isInternal && (isEjectable || isRemovable) && ejectBSDName != nil
     }
