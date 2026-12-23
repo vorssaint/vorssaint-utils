@@ -159,12 +159,10 @@ final class NotchEqualizerView: NSView {
     var isMoving: Bool { clock.isRunning }
 
     private func updateBars() {
-        let exposed = !isHiddenOrHasHiddenAncestor
-            && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
         // Offscreen only to change displays: keep the pose. Dropping to dots
         // and rising again is the blink while music plays.
         let held = (window as? NotchWaveHold)?.holdsWave == true
-        let moving = animates && (exposed || held)
+        let moving = animates && (isExposed || held)
         let live = moving ? levels.flatMap { $0.isEmpty ? nil : $0 } : nil
         let center = Double(bars.count - 1) / 2
         swings = bars.indices.map { index in

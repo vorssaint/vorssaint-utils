@@ -1060,13 +1060,8 @@ final class NotchMascotHostView: NSView {
 
     private var backingScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
-    private var isOnScreen: Bool {
-        !isHiddenOrHasHiddenAncestor && window?.isVisible == true
-            && window?.occlusionState.contains(.visible) == true
-    }
-
     private func syncIdling() {
-        mascot.setIdles(idlesWhenVisible, visible: isOnScreen)
+        mascot.setIdles(idlesWhenVisible, visible: isExposed)
     }
 
     func configure(look: NotchMascotLook, size: CGFloat, mood: NotchMascotMood, idles: Bool,

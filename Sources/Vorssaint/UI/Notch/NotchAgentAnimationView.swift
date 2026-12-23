@@ -125,8 +125,7 @@ final class NotchAgentAnimationView: NSView {
     var isMoving: Bool { clock.isRunning }
 
     private func updateLayers() {
-        let moving = animates && !isHiddenOrHasHiddenAncestor
-            && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+        let moving = animates && isExposed
         // Snapshot, time and geometry updates keep the motion's phase.
         if moving, !clock.isRunning { motionStart = CACurrentMediaTime() }
         CATransaction.begin()
