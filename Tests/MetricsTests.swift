@@ -90,6 +90,7 @@ struct MetricsTests {
                 MixerInputVolumeContract.run(suite)
                 MixerPercentKeyTests.run(suite)
                 MixerLimiterIdleTests.run(suite)
+                AppEqualizerTests.run(suite)
                 MixerFeatureTests.run(suite)
             }),
             ("audio-priority", { AudioPriorityTests.run(suite) }),

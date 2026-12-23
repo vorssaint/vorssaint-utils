@@ -32,11 +32,15 @@ enum MixerRenderContinuityTests {
         let configuration = Configuration()
         let tapChannels: Int
         let limiterBox: LimiterBox
+        let equalizer: EqualizerProcessor
 
-        init(tapChannels: Int = 2, channelCapacity: Int? = nil, gainBox: MixerGainBox = MixerGainBox(1)) {
+        init(tapChannels: Int = 2, channelCapacity: Int? = nil, gainBox: MixerGainBox = MixerGainBox(1),
+             curve: EqualizerSettings = .flat) {
             box = gainBox
             self.tapChannels = tapChannels
             limiterBox = LimiterBox(channelCapacity: channelCapacity ?? tapChannels)
+            equalizer = EqualizerProcessor(box: EqualizerBox(curve), sampleRate: 48_000,
+                                           channelCapacity: channelCapacity ?? tapChannels)
         }
 
         func render(_ source: [Float]?, frames: Int, layout: [UInt32],
@@ -86,10 +90,27 @@ enum MixerRenderContinuityTests {
         }
     }
 
+    /// The curve reaches the device, and the limiter still has the last word.
+    private static func equalizedOutput(_ suite: TestSuite) {
+        let frames = 48_000
+        func peak(_ level: Float) -> Float {
+            let renderer = Renderer(curve: EqualizerSettings(isEnabled: true, gains: [0, 0, 0, 0, 0, 12, 0, 0, 0, 0]))
+            let source = (0..<frames).flatMap { frame -> [Float] in
+                let sample = level * Float(sin(2 * Double.pi * 1000 * Double(frame) / 48_000))
+                return [sample, sample]
+            }
+            let output = renderer.render(source, frames: frames, layout: [2])
+            return output[(output.count / 2)...].reduce(0) { max($0, abs($1)) }
+        }
+        suite.expect(abs(peak(0.1) - 0.398) < 0.01, "a 12 dB band makes a quiet tone four times as loud")
+        suite.expect(peak(0.8) <= BoostLimiter.ceiling, "a boosted band never passes the ceiling")
+    }
+
     static func run(_ suite: TestSuite) {
         boostedOutput(suite)
         browserPlayback(suite)
         muteDuringSilentCallbacks(suite)
+        equalizedOutput(suite)
         for channels in [2, 8, 16, 32] {
             let frames = 768
             var source: [Float] = []

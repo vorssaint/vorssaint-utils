@@ -106,6 +106,12 @@ enum MixerUniversalRoutingContract {
         func refreshApps() { refreshCount += 1 }
         func savedOutputDeviceUIDs() -> [String: String] { savedRoutes }
         func savedVolumes() -> [String: Double] { volumes }
+        var equalizers: [String: EqualizerSettings] = [:]
+        var generalEqualizer = EqualizerSettings.flat
+        func savedEqualizers() -> [String: EqualizerSettings] { equalizers }
+        func storedEqualizer(for identity: MixerRowIdentity, saved: [String: EqualizerSettings]) -> EqualizerSettings {
+            saved[identity.persistenceID ?? identity.rowID] ?? .flat
+        }
         func persistOutputDeviceUIDs(_ routes: [String: String]) { savedRoutes = routes }
         func persistOutputDeviceUID(_ uid: String?, for app: MixerApp) {
             if let key = app.persistenceID { savedRoutes[key] = uid }
@@ -165,6 +171,60 @@ enum MixerUniversalRoutingContract {
             mixer.setVolume(1, for: app)
             suite.expect(Preferences.standard.savedBoosts.isEmpty, "returning to unity clears the recorded boost")
         }
+    }
+
+    private static func generalEqualizer(_ suite: TestSuite) {
+        let mixer = Mixer()
+        mixer.volumes = [:]
+        let general = EqualizerSettings(isEnabled: true, gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 6])
+        mixer.generalEqualizer = general
+        func refreshed(playing: Bool, own: EqualizerSettings? = nil, bypassed: Bool = false) -> MixerApp {
+            mixer.equalizers["Wine Game"] = own
+            let read = MixerApp(id: "game", persistenceID: "Wine Game", ownerPid: 77, name: "Game",
+                                audioObjects: [100], isPlaying: playing, isBypassed: bypassed,
+                                effectiveOutputDeviceUID: "airpods", outputDeviceUnavailable: false, volume: 1)
+            mixer.apps = mixer.applyingCurrentVolumes(to: [read])
+            return mixer.apps[0]
+        }
+        suite.expect(!mixer.appNeedsEngine(refreshed(playing: false)),
+                     "the general curve does not tap an app that only holds a silent connection")
+        let playing = refreshed(playing: true)
+        suite.expect(playing.appliedEqualizer == general && mixer.appNeedsEngine(playing) && mixer.rowMayBeTapped(playing),
+                     "the general curve reaches an app once it plays")
+        suite.expect(mixer.appNeedsEngine(refreshed(playing: false)), "a pause keeps its tap")
+        let own = EqualizerSettings(isEnabled: true, gains: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        suite.expect(refreshed(playing: true, own: own).appliedEqualizer == own,
+                     "an app's own curve replaces the general one, never adds to it")
+        suite.expect(!mixer.appNeedsEngine(refreshed(playing: true, own: EqualizerSettings(isEnabled: true))),
+                     "a flat curve of its own leaves an app out")
+        var off = own
+        off.isEnabled = false
+        suite.expect(refreshed(playing: true, own: off).appliedEqualizer == general,
+                     "switching an app's own curve off returns it to the general one")
+        suite.expect(!mixer.appNeedsEngine(refreshed(playing: true, bypassed: true)),
+                     "a protected call app stays out of the general curve")
+    }
+
+    private static func equalizerRouting(_ suite: TestSuite) {
+        let mixer = Mixer()
+        mixer.volumes = [:]
+        let curve = EqualizerSettings(isEnabled: true, gains: [6, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        mixer.equalizers["Wine Game"] = curve
+        let equalized = mixer.applyingCurrentVolumes(to: [row()])[0]
+        suite.expect(equalized.equalizer == curve && mixer.appNeedsEngine(equalized) && mixer.rowMayBeTapped(equalized),
+                     "a saved curve taps its app at 100% on the default output")
+        var off = equalized
+        off.equalizer.isEnabled = false
+        suite.expect(!mixer.appNeedsEngine(off) && !mixer.rowMayBeTapped(off), "a curve switched off releases it")
+        var airPlay = equalized
+        airPlay.effectiveOutputDeviceUID = AirPlayRouteManager.airPlaySentinelUID
+        suite.expect(!mixer.appNeedsEngine(airPlay), "a curve alone never taps an app for AirPlay")
+        let silent = mixer.applyingCurrentVolumes(to: [row(objects: [])])[0]
+        suite.expect(silent.equalizer == curve && !mixer.appNeedsEngine(silent), "an app without audio is not tapped for its curve")
+        let bypassed = mixer.applyingCurrentVolumes(to: [row(bypassed: true)])[0]
+        suite.expect(bypassed.equalizer == .flat && !mixer.appNeedsEngine(bypassed),
+                     "a protected call app is never equalized")
+        generalEqualizer(suite)
     }
 
     private static func callAudioCompatibility(_ suite: TestSuite) {
@@ -771,6 +831,7 @@ enum MixerUniversalRoutingContract {
         unownedUniversalRoute(suite)
         unownedProtectedAudio(suite)
         callAudioCompatibility(suite)
+        equalizerRouting(suite)
         Mixer.deviceLists = [100: [10], 200: [20]]
         Mixer.reads = []; Mixer.writes = []; Mixer.writeStatus = noErr
         let wine = row()
@@ -971,6 +1032,8 @@ extension MixerUniversalRoutingContract.Mixer {
         var otherAudioName = "Other / System audio"
         var universalOutputDeviceUID: String?
         var savedOutputs: [String: String] = [:]
+        var savedEqualizers: [String: EqualizerSettings] = [:]
+        var generalEqualizer = EqualizerSettings.flat
         let sessionRoutes: [String: String] = [:]
         let sessionVolumes: [String: Double] = [:]
     }
