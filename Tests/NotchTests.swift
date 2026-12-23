@@ -305,12 +305,51 @@ enum NotchTests {
         func titleWidth(_ language: AppLanguage) -> CGFloat {
             NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(language).screenCaptureTitle)
         }
+        // The narrowest mathematical split can strand the preposition on
+        // line one. The actual second line must fit at the scale floor.
+        let phrases: [(AppLanguage, ScreenCaptureTool, String)] = [
+            (.es, .screenshot, "de pantalla"), (.ca, .screenshot, "de pantalla"),
+            (.ptBR, .scrolling, "com rolagem"), (.fr, .color, "de couleur")
+        ]
+        for (language, tool, phrase) in phrases {
+            let title = tool.settingsTitle(.localized(language), language: language)
+            let lines = FeatureStrings.captureTitleLines(title, tool: tool, language: language)
+            suite.expect(lines.map { "\($0.0) \($0.1)" == title && $0.1 == phrase } == true,
+                         "measure the full \(language.rawValue) \(tool.rawValue) title with its final phrase intact")
+        }
         for language in AppLanguage.allCases {
             let host = NSHostingView(rootView: Text(FeatureStrings.screenshot(language).screenCaptureTitle)
                 .font(Font(NotchCaptureControlsLayout.titleFont as CTFont)).fixedSize())
             host.layoutSubtreeIfNeeded()
             suite.expect(host.fittingSize.width <= titleWidth(language),
                          "the measured capture title covers the \(language.rawValue) title as drawn (\(host.fittingSize.width))")
+
+            let tools = ScreenCaptureTool.allCases
+            let labels = tools.map { tool in
+                FeatureStrings.compactCaptureTitle(tool, language)
+                    ?? tool.settingsTitle(.localized(language), language: language)
+            }
+            suite.expect(Set(labels).count == tools.count && !labels.contains(""),
+                         "compact capture tools remain distinct in \(language.rawValue)")
+            // Six tiles share the row after its margins, gaps and button padding.
+            let width = (NotchSize.widthRange.lowerBound - 2 * 18 - 5 * 6) / 6 - 2 * 4
+            for (tool, label) in zip(tools, labels) {
+                let text = Text(label).font(.system(size: 11 * 0.85, weight: .medium)).fontWidth(.compressed)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: width)
+                let height = NSHostingView(rootView: text).fittingSize.height
+                suite.expect(height > 0 && height <= 28,
+                             "the narrowest capture row fits \(language.rawValue) \(tool.rawValue) in two lines")
+                switch (tool, language) {
+                case (.color, .es), (.scrolling, .it), (.recording, .it), (.recording, .fr):
+                    for word in label.split(whereSeparator: { $0.isWhitespace }) {
+                        let token = Text(String(word)).font(.system(size: 11 * 0.85, weight: .medium))
+                            .fontWidth(.compressed).fixedSize()
+                        suite.expect(NSHostingView(rootView: token).fittingSize.width <= width,
+                                     "the narrowest capture tile keeps \(word) on one line")
+                    }
+                default: break
+                }
+            }
         }
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         var geometries: [NotchGeometry] = []
@@ -327,10 +366,16 @@ enum NotchTests {
             }
         }
         let clearance = NotchCaptureControlsLayout.cameraClearance
+        // Each translation was checked against the rendered title above.
+        // The geometry calculation only receives the measured width.
+        var seenWidths = Set<CGFloat>()
+        let titles = AppLanguage.allCases.compactMap { language -> (AppLanguage, CGFloat)? in
+            let width = titleWidth(language)
+            return seenWidths.insert(width).inserted ? (language, width) : nil
+        }
         for geometry in geometries {
             let previousHeight = geometry.safeContentTop + 28 + 12 + NotchLayout.shortcutHeight + 16
-            for language in AppLanguage.allCases {
-                let title = titleWidth(language)
+            for (language, title) in titles {
                 let layout = NotchCaptureControlsLayout(geometry: geometry, titleWidth: title, capturesAudio: false)
                 suite.expect(layout.size.width == geometry.expandedWidth
                              && layout.headerTop + layout.headerHeight + 12 >= geometry.cameraHeight,
@@ -1038,8 +1083,10 @@ enum NotchTests {
                         func content(_ wing: CGFloat) -> CGFloat { wing - notice.inset(wing: wing) - notice.cameraGap }
                         suite.expect(width(notice.level == nil ? notice.title : notice.detail) + 18 + 8 <= content(wings.leading),
                                "power labels and connection status fit beside their icon in \(language)")
-                        suite.expect(notice.level != nil || width(notice.detail) <= content(wings.trailing),
-                               "a device name and a charge percentage fit the opposite wing in \(language)")
+                        if notice.level == nil {
+                            suite.expect(width(notice.detail) <= content(wings.trailing),
+                                         "a device name and a charge percentage fit the opposite wing in \(language)")
+                        }
                         let size = geometry.noticeSize(wings: wings)
                         var shifted = geometry
                         shifted.surfaceShift = geometry.noticeShift(wings)
@@ -1052,6 +1099,7 @@ enum NotchTests {
                 }
             }
         }
+        let content = width("100%") + 18 + 8
         for event in [NotchEvent.volume, .brightness, .keyboardLight] {
             let widest = NotchNotice(event: event, title: "Level", detail: "100%",
                                      symbol: "speaker.wave.2", level: 1).preferredWingWidth
@@ -1059,7 +1107,6 @@ enum NotchTests {
                 let notice = NotchNotice(event: event, title: "Level", detail: "\(percent)%",
                                          symbol: "speaker.wave.2", level: Double(percent) / 100)
                 let wing = notice.preferredWingWidth
-                let content = width("100%") + 18 + 8
                 suite.expect(content + NotchNotice.levelInset <= wing && wing < content + NotchNotice.levelInset + 1
                              && notice.inset(wing: wing) == NotchNotice.levelInset,
                              "a level's wings fit its mark and widest reading, with no empty black at the end")
@@ -1426,9 +1473,58 @@ enum NotchTests {
                      "only complete physical camera coverage hides a status window, after clipping it to the menu bar")
         let behindCamera = CGRect(x: 677, y: 879, width: 5, height: 8)
         let besideCamera = behindCamera.offsetBy(dx: -8, dy: 0)
-        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
-                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], cutout: camera)
+                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], cutout: camera),
                      "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        // Measured on a 14-inch MacBook Pro: an item parked behind the camera reaches
+        // one point below it, and the island growing under a hovering pointer met that
+        // point and gave its clicks away, so it could never be opened.
+        let realCamera = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+        let parkedItem = CGRect(x: 779.5, y: 949, width: 201, height: 33)
+        let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], cutout: realCamera),
+                     "a one-point sliver of an item parked behind the camera never takes the island's clicks")
+        // The island's own margins are not an item's place to click. Its outline takes
+        // it two points past the camera on each side, a camera fitted wider takes it
+        // further, and covering the bar's gap takes it to the bar's edge. A slot at the
+        // camera's edge met that margin, and an island with nowhere to withdraw to gave
+        // away every click, at rest and with no pointer on it.
+        let notchedScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notchedBar = CGRect(x: 0, y: notchedScreen.maxY - 33, width: notchedScreen.width, height: 33)
+        func notched(outline: Bool = false, fit: NotchCameraFit = .zero, coversGap: Bool = false,
+                     sideRoom: CGFloat? = nil) -> NotchGeometry {
+            NotchGeometry(screen: notchedScreen, safeAreaTop: 32, cameraWidth: 185, physicalCameraX: 663.5,
+                          menuBarHeight: 33, compactSideRoom: sideRoom, cameraFit: fit,
+                          hideMenuBarGap: coversGap, outline: outline)
+        }
+        func yields(_ geometry: NotchGeometry, showsContent: Bool = false, hovered: Bool = false, to item: CGRect) -> Bool {
+            let resting = geometry.restingSize(showsContent: showsContent)
+            let size = hovered ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
+            return NotchMenuBarLayout.statusItemOverlaps(geometry.frame(for: size), statusItems: [item.intersection(notchedBar)],
+                                                         cutout: geometry.restingCutout)
+        }
+        let edgeSlot = CGRect(x: realCamera.maxX, y: notchedBar.minY, width: 38, height: notchedBar.height)
+        let tuckedSlot = edgeSlot.offsetBy(dx: -1, dy: 0)
+        let outlined = notched(outline: true)
+        let outlinedCutout = CGRect(x: 661.5, y: 948, width: 189, height: 34)
+        let shrunk = notched(fit: NotchCameraFit(width: -10, height: -6))
+        let cameraless = NotchGeometry(screen: notchedScreen, safeAreaTop: 0, cameraWidth: 0)
+        suite.expect(notched().restingCutout == realCamera && shrunk.restingCutout == realCamera
+                     && outlined.restingCutout == outlinedCutout && cameraless.restingCutout == nil,
+                     "a resting island keeps the camera and the bare cutout it draws around it, and nothing without a camera")
+        suite.expect([edgeSlot, tuckedSlot, parkedItem].allSatisfy { slot in
+            !yields(outlined, to: slot) && !yields(outlined, hovered: true, to: slot)
+        }, "an outlined island keeps its clicks beside a slot at the camera's edge, resting or under the pointer")
+        let fitted = notched(outline: true, fit: NotchCameraFit(width: 10, height: 0))
+        suite.expect(!yields(fitted, to: edgeSlot) && !yields(fitted, hovered: true, to: parkedItem),
+                     "a camera fitted wider than the hardware keeps its clicks over the margin it adds")
+        suite.expect(!yields(notched(coversGap: true), to: parkedItem) && !yields(notched(coversGap: true), hovered: true, to: tuckedSlot),
+                     "covering the menu bar's gap does not hand the island to a slot parked behind the camera")
+        let wingSlot = edgeSlot.offsetBy(dx: 12, dy: 0)
+        suite.expect(yields(notched(outline: true, sideRoom: 64), showsContent: true, to: wingSlot)
+                     && yields(notched(outline: true, sideRoom: 30), hovered: true, to: edgeSlot.offsetBy(dx: 6, dy: 0))
+                     && !yields(notched(outline: true, sideRoom: 30), to: edgeSlot.offsetBy(dx: 6, dy: 0)),
+                     "an item under a wing or under the hovering island's growth still takes its own clicks")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
                                                           physicalCamera: nil) == nil,
@@ -1444,6 +1540,68 @@ enum NotchTests {
                      "the gap beside the island stays free")
         suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: []),
                      "an empty bar never hides the island")
+
+        // Issues #4796 and #4803: a menu bar that stays full kept the island
+        // away for good. It steps aside only for the item the pointer is on.
+        let covering = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [expandedItem, clearItem])
+        suite.expect(covering == [expandedItem], "only the items under the footprint cover the island")
+        func yields(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let onItem = CGPoint(x: expandedItem.midX, y: expandedItem.midY)
+        let away = CGPoint(x: screen.midX, y: screen.midY)
+        suite.expect(!yields(away, yielding: false),
+                     "an item under the island leaves it in view while the pointer is elsewhere")
+        suite.expect(yields(onItem, yielding: false), "the pointer reaching a covered item moves the island aside")
+        suite.expect(yields(CGPoint(x: expandedItem.midX, y: screen.maxY), yielding: false),
+                     "the top screen row still belongs to the item under it")
+        let free = CGPoint(x: expandedItem.maxX + 2, y: expandedItem.midY)
+        suite.expect(island.contains(free) && !yields(free, yielding: false),
+                     "the part of the island over no item keeps its own hover and clicks")
+        suite.expect(yields(free, yielding: true),
+                     "a pointer resting on an item's edge does not flip the island back and forth")
+        let past = CGPoint(x: expandedItem.maxX + NotchMenuBarLayout.statusItemReach + 1, y: expandedItem.midY)
+        suite.expect(!yields(past, yielding: true) && !yields(away, yielding: true),
+                     "the island returns once the pointer leaves the item, even though the item stays")
+        suite.expect(!yields(onItem, yielding: true, items: []), "it returns as well when the item goes")
+        // A display stacked above this one: its pointer is not on this menu bar.
+        let above = CGPoint(x: expandedItem.midX, y: screen.maxY + 0.5)
+        suite.expect(!yields(above, yielding: false) && !yields(above, yielding: true)
+                     && !yields(CGPoint(x: expandedItem.midX, y: screen.maxY + 300), yielding: true),
+                     "a pointer on the display above, over the item's column, neither moves the island aside nor keeps it there")
+        func held(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, pressed: true, screenTop: screen.maxY)
+        }
+        suite.expect(held(away, yielding: true) && held(above, yielding: true),
+                     "a press that began with the island aside keeps it there while a menu is tracked or the item is dragged")
+        suite.expect(!held(away, yielding: false) && held(onItem, yielding: false) && !held(onItem, yielding: true, items: []),
+                     "a press elsewhere moves nothing, one on a covered item still does, and an item that left ends the hold")
+        // Only its wing lies over the item: the part of the item beside the
+        // island is reached without moving anything.
+        let partial = CGRect(x: island.maxX - 4, y: screen.maxY - barHeight, width: 40, height: barHeight)
+        let beside = CGPoint(x: partial.maxX - 4, y: partial.midY)
+        let partlyCovered = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [partial])
+        suite.expect(partlyCovered == [partial] && !yields(beside, yielding: false, items: partlyCovered)
+                     && yields(CGPoint(x: island.maxX - 2, y: partial.midY), yielding: false, items: partlyCovered)
+                     && yields(beside, yielding: true, items: partlyCovered),
+                     "an item half under a wing moves it aside from its covered part, and keeps it aside across the item")
+        suite.expect(NotchMenuBarLayout.coveringStatusItems(behindCamera, statusItems: [protruding], cutout: camera).isEmpty
+                     && !yields(CGPoint(x: CGFloat.nan, y: 0), yielding: true),
+                     "an item behind the camera covers nothing, and a pointer that cannot be read moves nothing")
+        // What the island keeps over the bar has nothing to give the item
+        // reaching under it: only the pointer on the part a wing covers moves it.
+        let kept = CGRect(x: island.minX, y: island.minY, width: expandedItem.midX + 4 - island.minX, height: island.height)
+        func yieldsBesideCutout(_ pointer: CGPoint, yielding: Bool) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: covering, cutout: kept,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let underWing = CGPoint(x: expandedItem.maxX - 2, y: expandedItem.midY)
+        suite.expect(kept.contains(onItem) && !yieldsBesideCutout(onItem, yielding: false)
+                     && island.contains(underWing) && yieldsBesideCutout(underWing, yielding: false)
+                     && yieldsBesideCutout(onItem, yielding: true),
+                     "the pointer on an item under the cutout the island keeps moves nothing, and does not flip an island already aside")
     }
 
     private static func menuBarHeightContracts(_ suite: TestSuite) {
@@ -4204,6 +4362,7 @@ enum NotchTests {
         suite.expect(calendarWings.compactActivityWingWidth == 120 && !calendarWings.compactActivityUsesFooter
                      && calendarFooter.compactActivityUsesFooter && calendarFooter.compactActivityCameraGap == 0,
                      "the event title uses the available wings or a full row below a crowded physical notch")
+        calendarFooterContracts(suite, screen: physical.screen, event: event("가나다라마바", 3529, 5400), now: now)
         suite.expect(physical.compactCalendarGeometry(wing: 90).compactActivityWingWidth == 90
                      && physical.compactCalendarGeometry(wing: 30).compactActivityWingWidth == 72
                      && physical.compactCalendarGeometry(wing: 500).compactActivityWingWidth == 120
@@ -4247,6 +4406,36 @@ enum NotchTests {
                                                            locale: british, calendar: calendar) == "Tue 09:00",
                      "the tile reads a start today as its time and adds the weekday for a later day, in the calendar's zone")
         calendarMonthContracts(suite)
+    }
+
+    private static func calendarFooterContracts(_ suite: TestSuite, screen: CGRect, event: NotchCalendarEvent, now: Date) {
+        let gap = NotchLayout.compactEdgeGap
+        let time = NotchCalendarSupport.countdownText(until: event.start, now: now)
+        let row = NSHostingView(rootView: HStack(spacing: 6) {
+            Circle().frame(width: NotchCalendarSupport.stripDotWidth, height: NotchCalendarSupport.stripDotWidth)
+            Text(event.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Text(time).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
+        }.fixedSize()).fittingSize
+        for room: CGFloat? in [nil, 0, 30] {
+            let base = NotchGeometry(screen: screen, safeAreaTop: 38, cameraWidth: 210, compactSideRoom: room)
+            let solo = base.compactCalendarGeometry
+            let size = solo.compactActivitySize
+            suite.expect(solo.compactActivityUsesFooter && size.width == base.cameraWidth
+                         && solo.compactActivityTopPadding == base.cameraHeight
+                         && abs(size.height - base.cameraHeight - row.height - 2 * gap) <= 1,
+                         "a lone countdown below a crowded camera adds just one line and its edge gaps")
+            let inset = solo.compactActivityHorizontalPadding + solo.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+            suite.expect(row.width + 2 * inset <= size.width,
+                         "a short event and its full countdown fit between the footer's corners")
+            suite.expect(solo.activationArea(in: size, hasHeader: false, compactActivity: true).maxY
+                         == base.cameraHeight, "the camera's button ends where the event's button begins")
+            let join = base.compactCalendarGeometry(wing: 120, showsJoin: true)
+            let paired = base.compactCalendarGeometry(wing: 80, paired: true)
+            suite.expect(join.compactActivityContentHeight >= NotchCalendarSupport.stripJoinWidth + 2 * gap
+                         && paired.compactActivityContentHeight == base.compactActivityContentHeight
+                         && base.compactDownloadGeometry().compactActivityContentHeight == 32,
+                         "Join, companion marks and downloads keep their taller footer")
+        }
     }
 
     /// Events chosen from their menu in the island, with the countdown for
