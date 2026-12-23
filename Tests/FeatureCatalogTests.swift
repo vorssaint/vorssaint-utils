@@ -2418,10 +2418,11 @@ enum FeatureCatalogTests {
                "every feature anchor belongs to its destination page")
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
-                    .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .panelConfiguration, .audioFocus, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
                     .screenQR,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
+                && SettingsSectionAnchor.audioFocus.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
                 && SettingsSectionAnchor.screenQR.page == .screenshot

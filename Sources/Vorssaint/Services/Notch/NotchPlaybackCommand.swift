@@ -50,6 +50,8 @@ enum NotchPlaybackCommand: Equatable {
     case queue(UUID), queueStop, queuePlay(NotchQueueSelection)
     case validate(UUID, NotchPlaybackContext)
     case source(NotchPlaybackSource.Selection?)
+    case focusPause(NotchPlaybackSource.Selection)
+    case focusResume(NotchPlaybackSource.Selection)
     static let maximumMessageBytes = 2048
 
     init?(message: String) {
@@ -67,6 +69,13 @@ enum NotchPlaybackCommand: Equatable {
                 let selection = NotchPlaybackSource.Selection(pid: pid, bundleIdentifier: bundle)
                 guard selection.isValid else { return nil }
                 self = .source(selection); return
+            }
+            if parts.count == 3, (parts[0] == "focus-pause" || parts[0] == "focus-resume"),
+               let pid = Int32(parts[1]), let data = Data(base64Encoded: String(parts[2])),
+               let bundle = String(data: data, encoding: .utf8) {
+                let selection = NotchPlaybackSource.Selection(pid: pid, bundleIdentifier: bundle)
+                guard selection.isValid else { return nil }
+                self = parts[0] == "focus-pause" ? .focusPause(selection) : .focusResume(selection); return
             }
             if parts.count == 4, parts[0] == "validate", let id = UUID(uuidString: String(parts[1])),
                let pid = Int32(parts[2]), pid > 0, let revision = UUID(uuidString: String(parts[3])) {
@@ -101,7 +110,7 @@ enum NotchPlaybackCommand: Equatable {
     var requiresPlaybackContext: Bool {
         switch self {
         case .toggle, .next, .previous, .seek: return true
-        case .queue, .queueStop, .queuePlay, .validate, .source: return false
+        case .queue, .queueStop, .queuePlay, .validate, .source, .focusPause, .focusResume: return false
         }
     }
 
@@ -116,6 +125,12 @@ enum NotchPlaybackCommand: Equatable {
         case .source(let selection?):
             guard selection.isValid else { return nil }
             return "source \(selection.pid) \(Data(selection.bundleIdentifier.utf8).base64EncodedString())"
+        case .focusPause(let selection):
+            guard selection.isValid else { return nil }
+            return "focus-pause \(selection.pid) \(Data(selection.bundleIdentifier.utf8).base64EncodedString())"
+        case .focusResume(let selection):
+            guard selection.isValid else { return nil }
+            return "focus-resume \(selection.pid) \(Data(selection.bundleIdentifier.utf8).base64EncodedString())"
         case .validate(let id, let context):
             guard context.pid > 0 else { return nil }
             return "validate \(id.uuidString) \(context.pid) \(context.revision.uuidString)"

@@ -20,6 +20,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case mixer
     case audioPriority
     case musicBlocking
+    case audioFocus
     case keepAwake
     case brightness
     case extraBrightness
@@ -67,7 +68,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     var page: SettingsPage {
         switch self {
         case .panelConfiguration, .mixer, .audioPriority, .musicBlocking,
-             .soundOutputSwitcher:
+             .audioFocus, .soundOutputSwitcher:
             return .general
         case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep: return .energy
         case .scrollDirection, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,

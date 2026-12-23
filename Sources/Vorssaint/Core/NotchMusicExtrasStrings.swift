@@ -51,6 +51,16 @@ struct NotchMusicExtrasStrings {
     let openNamedPlayer: String
     let browserCovers: String
     let browserCoversHint: String
+    let audioFocusSection: String
+    let audioFocus: String
+    let audioFocusHint: String
+    let audioFocusResume: String
+    let audioFocusCrossfade: String
+    let audioFocusSetupPermissions: String
+    let audioFocusSystemAudioAction: String
+    let audioFocusInstalledHint: String
+    let audioFocusBrowserJSDisabled: String
+    let audioFocusBrowserHint: String
 }
 
 extension FeatureStrings {
@@ -101,7 +111,17 @@ extension FeatureStrings {
             preferredPlayerHint: "The cover and the playback buttons open this app. Automatic opens the music app that played last, then Spotify or Apple Music.",
             openNamedPlayer: "Open %@",
             browserCovers: "Find covers for Firefox and Zen",
-            browserCoversHint: "When Firefox, Zen or another Firefox-based browser plays without a sharp cover, read its saved session on this Mac to find the song’s YouTube tab and load its thumbnail from i.ytimg.com. If no tab shows the song but a YouTube Music tab is open, send the song title, artist and region to itunes.apple.com and load the album art from mzstatic.com.")
+            browserCoversHint: "When Firefox, Zen or another Firefox-based browser plays without a sharp cover, read its saved session on this Mac to find the song’s YouTube tab and load its thumbnail from i.ytimg.com. If no tab shows the song but a YouTube Music tab is open, send the song title, artist and region to itunes.apple.com and load the album art from mzstatic.com.",
+            audioFocusSection: "Audio focus",
+            audioFocus: "Pause other players automatically",
+            audioFocusHint: "Pause background music when another app or browser video starts playing. System sounds and notifications are ignored.",
+            audioFocusResume: "Resume when the other player stops",
+            audioFocusCrossfade: "Fade out and in smoothly",
+            audioFocusSetupPermissions: "Set up true pause (%@)",
+            audioFocusSystemAudioAction: "Open System Audio Recording settings",
+            audioFocusInstalledHint: "Open to enable true pause later: %@ (smooth fading already works for all apps).",
+            audioFocusBrowserJSDisabled: "To pause %@ instead of fading to silence, enable View > Developer > Allow JavaScript from Apple Events.",
+            audioFocusBrowserHint: "macOS asks once per controlled app (it cannot bundle Automation prompts into one). Audio fading shares one System Audio Recording permission across all apps.")
         case .nl: return NotchMusicExtrasStrings(
             lyrics: "Songteksten",
             lyricsDescription: "Volg de songtekst van het huidige nummer in Dynamic Island.",
@@ -147,7 +167,17 @@ extension FeatureStrings {
             preferredPlayerHint: "De hoes en afspeelknoppen openen deze app. ‘Automatisch’ opent de laatst gebruikte muziekapp, daarna Spotify of Apple Music.",
             openNamedPlayer: "Open %@",
             browserCovers: "Zoek hoezen voor Firefox en Zen",
-            browserCoversHint: "Als Firefox, Zen of een andere Firefox-browser zonder scherpe hoes afspeelt, wordt de bewaarde sessie op deze Mac gelezen om het YouTube-tabblad van het nummer te vinden en de miniatuur van i.ytimg.com te laden. Als geen tabblad het nummer toont maar YouTube Music wel openstaat, worden titel, artiest en regio naar itunes.apple.com verstuurd en wordt de albumhoes van mzstatic.com geladen.")
+            browserCoversHint: "Als Firefox, Zen of een andere Firefox-browser zonder scherpe hoes afspeelt, wordt de bewaarde sessie op deze Mac gelezen om het YouTube-tabblad van het nummer te vinden en de miniatuur van i.ytimg.com te laden. Als geen tabblad het nummer toont maar YouTube Music wel openstaat, worden titel, artiest en regio naar itunes.apple.com verstuurd en wordt de albumhoes van mzstatic.com geladen.",
+            audioFocusSection: "Audiofocus",
+            audioFocus: "Pauzeer andere spelers automatisch",
+            audioFocusHint: "Pauzeer achtergrondmuziek wanneer een andere app of browservideo begint te spelen. Systeemgeluiden en meldingen worden genegeerd.",
+            audioFocusResume: "Hervat wanneer de andere speler stopt",
+            audioFocusCrossfade: "Vloeiend uit- en infaden",
+            audioFocusSetupPermissions: "Stel echt pauzeren in (%@)",
+            audioFocusSystemAudioAction: "Open instellingen voor systeemaudio-opname",
+            audioFocusInstalledHint: "Open om echt pauzeren later in te stellen: %@ (vloeiend faden werkt al voor alle apps).",
+            audioFocusBrowserJSDisabled: "Schakel in %@ Weergave > Ontwikkelaar > Sta JavaScript vanuit Apple Events toe in om te pauzeren in plaats van te dempen.",
+            audioFocusBrowserHint: "macOS vraagt per app eenmalig om toestemming. Voor uit- en infaden geldt één gedeelde toestemming voor systeemaudio-opname.")
         case .ptBR: return NotchMusicExtrasStrings(
             lyrics: "Letra",
             lyricsDescription: "Acompanhe a letra da música atual no Dynamic Island.",
@@ -193,7 +223,17 @@ extension FeatureStrings {
             preferredPlayerHint: "A capa e os botões de reprodução abrem este app. Automático abre o app de música que tocou por último, depois o Spotify ou o Apple Music.",
             openNamedPlayer: "Abrir %@",
             browserCovers: "Buscar capas para Firefox e Zen",
-            browserCoversHint: "Quando o Firefox, o Zen ou outro navegador baseado no Firefox tocar sem uma capa nítida, leia a sessão salva do navegador neste Mac para achar a aba do YouTube com a música e carregar a miniatura de i.ytimg.com. Se nenhuma aba mostrar a música, mas houver uma aba do YouTube Music aberta, envie título, artista e região para itunes.apple.com e carregue a capa do álbum de mzstatic.com.")
+            browserCoversHint: "Quando o Firefox, o Zen ou outro navegador baseado no Firefox tocar sem uma capa nítida, leia a sessão salva do navegador neste Mac para achar a aba do YouTube com a música e carregar a miniatura de i.ytimg.com. Se nenhuma aba mostrar a música, mas houver uma aba do YouTube Music aberta, envie título, artista e região para itunes.apple.com e carregue a capa do álbum de mzstatic.com.",
+            audioFocusSection: "Foco de áudio",
+            audioFocus: "Pausar outros reprodutores automaticamente",
+            audioFocusHint: "Pausa a música de fundo quando outro app ou vídeo do navegador começa a tocar. Sons do sistema e notificações são ignorados.",
+            audioFocusResume: "Retomar quando o outro reprodutor parar",
+            audioFocusCrossfade: "Suavizar saída e entrada",
+            audioFocusSetupPermissions: "Configurar pausa real (%@)",
+            audioFocusSystemAudioAction: "Abrir ajustes de gravação de áudio do sistema",
+            audioFocusInstalledHint: "Abra para ativar pausa real depois: %@ (o fade suave já funciona para todos os apps).",
+            audioFocusBrowserJSDisabled: "Para pausar o %@ em vez de silenciar, ative Visualizar > Desenvolvedor > Permitir JavaScript a partir de Apple Events.",
+            audioFocusBrowserHint: "O macOS pede permissão uma vez por app controlado. O fade de áudio usa uma única permissão de gravação de áudio do sistema.")
         case .es: return NotchMusicExtrasStrings(
             lyrics: "Letra",
             lyricsDescription: "Sigue la letra de la canción actual en el Dynamic Island.",
@@ -239,7 +279,17 @@ extension FeatureStrings {
             preferredPlayerHint: "La carátula y los botones de reproducción abren esta app. Automática abre la app de música que sonó por última vez, y luego Spotify o Apple Music.",
             openNamedPlayer: "Abrir %@",
             browserCovers: "Buscar portadas para Firefox y Zen",
-            browserCoversHint: "Cuando Firefox, Zen u otro navegador basado en Firefox reproduce sin una portada nítida, lee la sesión guardada del navegador en este Mac para encontrar la pestaña de YouTube de la canción y cargar su miniatura desde i.ytimg.com. Si ninguna pestaña muestra la canción pero hay una pestaña de YouTube Music abierta, envía el título, el artista y la región a itunes.apple.com y carga la portada del álbum desde mzstatic.com.")
+            browserCoversHint: "Cuando Firefox, Zen u otro navegador basado en Firefox reproduce sin una portada nítida, lee la sesión guardada del navegador en este Mac para encontrar la pestaña de YouTube de la canción y cargar su miniatura desde i.ytimg.com. Si ninguna pestaña muestra la canción pero hay una pestaña de YouTube Music abierta, envía el título, el artista y la región a itunes.apple.com y carga la portada del álbum desde mzstatic.com.",
+            audioFocusSection: "Enfoque de audio",
+            audioFocus: "Pausar otros reproductores automáticamente",
+            audioFocusHint: "Pausa la música de fondo cuando otra app o vídeo del navegador empieza a reproducirse. Los sonidos del sistema y las notificaciones se ignoran.",
+            audioFocusResume: "Reanudar cuando se detenga el otro reproductor",
+            audioFocusCrossfade: "Fundido suave al salir y entrar",
+            audioFocusSetupPermissions: "Configurar pausa real (%@)",
+            audioFocusSystemAudioAction: "Abrir ajustes de grabación de audio del sistema",
+            audioFocusInstalledHint: "Ábrelos para activar la pausa real más tarde: %@ (el fundido suave ya funciona en todas las apps).",
+            audioFocusBrowserJSDisabled: "Para pausar %@ en lugar de silenciar, activa Ver > Desarrollador > Permitir JavaScript desde eventos Apple.",
+            audioFocusBrowserHint: "macOS pide permiso una vez por app controlada. El fundido de audio usa un único permiso de grabación de audio del sistema.")
         case .ca: return NotchMusicExtrasStrings(
             lyrics: "Lletra",
             lyricsDescription: "Segueix la lletra de la cançó actual a la Dynamic Island.",
@@ -285,7 +335,17 @@ extension FeatureStrings {
             preferredPlayerHint: "La caràtula i els botons de reproducció obren aquesta app. “Automàtic” obre l’app de música que ha sonat l’última vegada i, si no, l’Spotify o l’Apple Music.",
             openNamedPlayer: "Obre %@",
             browserCovers: "Cerca caràtules per al Firefox i el Zen",
-            browserCoversHint: "Quan el Firefox, el Zen o un altre navegador basat en el Firefox reprodueix una cançó sense una caràtula nítida, llegeix la sessió desada del navegador en aquest Mac per trobar la pestanya de YouTube de la cançó i carregar-ne la miniatura des d’i.ytimg.com. Si cap pestanya no mostra la cançó però n’hi ha una de YouTube Music oberta, envia el títol de la cançó, l’artista i la regió a itunes.apple.com i carrega la caràtula de l’àlbum des de mzstatic.com.")
+            browserCoversHint: "Quan el Firefox, el Zen o un altre navegador basat en el Firefox reprodueix una cançó sense una caràtula nítida, llegeix la sessió desada del navegador en aquest Mac per trobar la pestanya de YouTube de la cançó i carregar-ne la miniatura des d’i.ytimg.com. Si cap pestanya no mostra la cançó però n’hi ha una de YouTube Music oberta, envia el títol de la cançó, l’artista i la regió a itunes.apple.com i carrega la caràtula de l’àlbum des de mzstatic.com.",
+            audioFocusSection: "Focus d’àudio",
+            audioFocus: "Pausa els altres reproductors automàticament",
+            audioFocusHint: "Pausa la música de fons quan una altra app o un vídeo del navegador comença a reproduir-se. Els sons del sistema i les notificacions s’ignoren.",
+            audioFocusResume: "Reprèn quan l’altre reproductor s’aturi",
+            audioFocusCrossfade: "Esvaïment suau de sortida i entrada",
+            audioFocusSetupPermissions: "Configura la pausa real (%@)",
+            audioFocusSystemAudioAction: "Obre la configuració de gravació d’àudio del sistema",
+            audioFocusInstalledHint: "Obre’ls per activar la pausa real més tard: %@ (l’esvaïment suau ja funciona per a totes les apps).",
+            audioFocusBrowserJSDisabled: "Per pausar %@ en comptes de silenciar, activa Visualització > Desenvolupador > Permet JavaScript des d’Apple Events.",
+            audioFocusBrowserHint: "El macOS demana permís una vegada per app controlada. L’esvaïment comparteix un únic permís de gravació d’àudio del sistema.")
         case .sk: return NotchMusicExtrasStrings(
             lyrics: "Text piesne",
             lyricsDescription: "Sledujte text aktuálnej skladby v Dynamic Island.",
@@ -331,7 +391,17 @@ extension FeatureStrings {
             preferredPlayerHint: "Obal a tlačidlá prehrávania otvoria túto aplikáciu. Automaticky otvorí hudobnú aplikáciu, ktorá hrala naposledy, potom Spotify alebo Apple Music.",
             openNamedPlayer: "Otvoriť %@",
             browserCovers: "Hľadať obaly pre Firefox a Zen",
-            browserCoversHint: "Keď Firefox, Zen alebo iný prehliadač založený na Firefoxe prehráva bez ostrého obalu, prečíta sa jeho uložená relácia v tomto Macu, aby sa našla karta YouTube so skladbou a jej miniatúra sa načítala z i.ytimg.com. Ak skladbu neukazuje žiadna karta, ale je otvorená karta YouTube Music, názov skladby, interpret a región sa odošlú na itunes.apple.com a obal albumu sa načíta z mzstatic.com.")
+            browserCoversHint: "Keď Firefox, Zen alebo iný prehliadač založený na Firefoxe prehráva bez ostrého obalu, prečíta sa jeho uložená relácia v tomto Macu, aby sa našla karta YouTube so skladbou a jej miniatúra sa načítala z i.ytimg.com. Ak skladbu neukazuje žiadna karta, ale je otvorená karta YouTube Music, názov skladby, interpret a región sa odošlú na itunes.apple.com a obal albumu sa načíta z mzstatic.com.",
+            audioFocusSection: "Zameranie zvuku",
+            audioFocus: "Automaticky pozastaviť ostatné prehrávače",
+            audioFocusHint: "Pozastaví hudbu na pozadí, keď začne hrať iná aplikácia alebo video v prehliadači. Systémové zvuky a upozornenia sa ignorujú.",
+            audioFocusResume: "Obnoviť po zastavení druhého prehrávača",
+            audioFocusCrossfade: "Plynulé stlmenie a zosilnenie",
+            audioFocusSetupPermissions: "Nastaviť skutočné pozastavenie (%@)",
+            audioFocusSystemAudioAction: "Otvoriť nastavenia nahrávania systémového audia",
+            audioFocusInstalledHint: "Otvorte na neskoršie zapnutie skutočného pozastavenia: %@ (plynulé stlmenie už funguje pre všetky aplikácie).",
+            audioFocusBrowserJSDisabled: "Ak chcete %@ pozastaviť namiesto stlmenia, zapnite Zobraziť > Vývojár > Povoliť JavaScript z Apple Events.",
+            audioFocusBrowserHint: "macOS žiada povolenie raz pre každú ovládanú aplikáciu. Plynulé stlmenie používa jedno spoločné povolenie na nahrávanie systémového audia.")
         case .cs: return NotchMusicExtrasStrings(
             lyrics: "Text písně",
             lyricsDescription: "Sledujte text aktuální skladby v Dynamic Island.",
@@ -377,7 +447,17 @@ extension FeatureStrings {
             preferredPlayerHint: "Obal a tlačítka přehrávání otevřou tuto aplikaci. Automaticky otevře hudební aplikaci, která hrála naposledy, potom Spotify nebo Apple Music.",
             openNamedPlayer: "Otevřít %@",
             browserCovers: "Hledat obaly pro Firefox a Zen",
-            browserCoversHint: "Když Firefox, Zen nebo jiný prohlížeč založený na Firefoxu přehrává bez ostrého obalu, přečte se jeho uložená relace na tomto Macu, aby se našla karta YouTube se skladbou a její miniatura se načetla z i.ytimg.com. Pokud skladbu neukazuje žádná karta, ale je otevřená karta YouTube Music, název skladby, interpret a region se odešlou na itunes.apple.com a obal alba se načte z mzstatic.com.")
+            browserCoversHint: "Když Firefox, Zen nebo jiný prohlížeč založený na Firefoxu přehrává bez ostrého obalu, přečte se jeho uložená relace na tomto Macu, aby se našla karta YouTube se skladbou a její miniatura se načetla z i.ytimg.com. Pokud skladbu neukazuje žádná karta, ale je otevřená karta YouTube Music, název skladby, interpret a region se odešlou na itunes.apple.com a obal alba se načte z mzstatic.com.",
+            audioFocusSection: "Zaměření zvuku",
+            audioFocus: "Automaticky pozastavit ostatní přehrávače",
+            audioFocusHint: "Pozastaví hudbu na pozadí, když začne hrát jiná aplikace nebo video v prohlížeči. Systémové zvuky a oznámení se ignorují.",
+            audioFocusResume: "Obnovit po zastavení druhého přehrávače",
+            audioFocusCrossfade: "Plynulé ztlumení a zesílení",
+            audioFocusSetupPermissions: "Nastavit skutečné pozastavení (%@)",
+            audioFocusSystemAudioAction: "Otevřít nastavení záznamu systémového zvuku",
+            audioFocusInstalledHint: "Otevřete pro pozdější zapnutí skutečného pozastavení: %@ (plynulé ztlumení už funguje pro všechny aplikace).",
+            audioFocusBrowserJSDisabled: "Chcete-li %@ pozastavit místo ztlumení, zapněte Zobrazit > Vývojář > Povolit JavaScript z Apple Events.",
+            audioFocusBrowserHint: "macOS vyžaduje oprávnění zvlášť pro každou ovládanou aplikaci. Plynulé ztlumení sdílí jedno oprávnění pro záznam systémového zvuku.")
         case .de: return NotchMusicExtrasStrings(
             lyrics: "Liedtext",
             lyricsDescription: "Verfolge den Text des aktuellen Songs im Dynamic Island.",
@@ -423,7 +503,17 @@ extension FeatureStrings {
             preferredPlayerHint: "Cover und Wiedergabetasten öffnen diese App. Automatisch öffnet die Musik-App, die zuletzt lief, danach Spotify oder Apple Music.",
             openNamedPlayer: "%@ öffnen",
             browserCovers: "Cover für Firefox und Zen suchen",
-            browserCoversHint: "Spielt Firefox, Zen oder ein anderer Firefox-basierter Browser ohne scharfes Cover, wird seine gespeicherte Sitzung auf diesem Mac gelesen, um den YouTube-Tab des Songs zu finden und sein Vorschaubild von i.ytimg.com zu laden. Zeigt kein Tab den Song, ist aber ein YouTube-Music-Tab geöffnet, werden Titel, Interpret und Region an itunes.apple.com gesendet und das Albumcover von mzstatic.com geladen.")
+            browserCoversHint: "Spielt Firefox, Zen oder ein anderer Firefox-basierter Browser ohne scharfes Cover, wird seine gespeicherte Sitzung auf diesem Mac gelesen, um den YouTube-Tab des Songs zu finden und sein Vorschaubild von i.ytimg.com zu laden. Zeigt kein Tab den Song, ist aber ein YouTube-Music-Tab geöffnet, werden Titel, Interpret und Region an itunes.apple.com gesendet und das Albumcover von mzstatic.com geladen.",
+            audioFocusSection: "Audiofokus",
+            audioFocus: "Andere Player automatisch pausieren",
+            audioFocusHint: "Pausiert Hintergrundmusik, sobald eine andere App oder ein Browservideo startet. Systemtöne und Mitteilungen werden ignoriert.",
+            audioFocusResume: "Fortsetzen, wenn der andere Player stoppt",
+            audioFocusCrossfade: "Sanft aus- und einblenden",
+            audioFocusSetupPermissions: "Echtes Pausieren einrichten (%@)",
+            audioFocusSystemAudioAction: "Einstellungen für Systemaudio öffnen",
+            audioFocusInstalledHint: "Öffnen, um echtes Pausieren später zu erlauben: %@ (sanftes Überblenden funktioniert schon für alle Apps).",
+            audioFocusBrowserJSDisabled: "Um %@ zu pausieren statt stummzuschalten, aktiviere Ansicht > Entwickler > JavaScript aus Apple Events erlauben.",
+            audioFocusBrowserHint: "macOS fragt einmal pro gesteuerter App nach. Das Überblenden nutzt eine gemeinsame Erlaubnis für Systemaudio.")
         case .fr: return NotchMusicExtrasStrings(
             lyrics: "Paroles",
             lyricsDescription: "Suivez les paroles du morceau en cours dans le Dynamic Island.",
@@ -469,7 +559,17 @@ extension FeatureStrings {
             preferredPlayerHint: "La pochette et les boutons de lecture ouvrent cette app. Automatique ouvre la dernière app de musique utilisée, puis Spotify ou Apple Music.",
             openNamedPlayer: "Ouvrir %@",
             browserCovers: "Chercher les pochettes pour Firefox et Zen",
-            browserCoversHint: "Quand Firefox, Zen ou un autre navigateur basé sur Firefox lit un morceau sans pochette nette, sa session enregistrée est lue sur ce Mac pour trouver l’onglet YouTube du morceau et charger sa miniature depuis i.ytimg.com. Si aucun onglet n’affiche le morceau mais qu’un onglet YouTube Music est ouvert, le titre, l’artiste et la région sont envoyés à itunes.apple.com et la pochette de l’album est chargée depuis mzstatic.com.")
+            browserCoversHint: "Quand Firefox, Zen ou un autre navigateur basé sur Firefox lit un morceau sans pochette nette, sa session enregistrée est lue sur ce Mac pour trouver l’onglet YouTube du morceau et charger sa miniature depuis i.ytimg.com. Si aucun onglet n’affiche le morceau mais qu’un onglet YouTube Music est ouvert, le titre, l’artiste et la région sont envoyés à itunes.apple.com et la pochette de l’album est chargée depuis mzstatic.com.",
+            audioFocusSection: "Focus audio",
+            audioFocus: "Mettre les autres lecteurs en pause automatiquement",
+            audioFocusHint: "Met la musique en arrière-plan en pause lorsqu’une autre app ou une vidéo du navigateur démarre. Les sons système et notifications sont ignorés.",
+            audioFocusResume: "Reprendre quand l’autre lecteur s’arrête",
+            audioFocusCrossfade: "Fondu enchaîné fluide",
+            audioFocusSetupPermissions: "Configurer la vraie pause (%@)",
+            audioFocusSystemAudioAction: "Ouvrir les réglages d’enregistrement audio système",
+            audioFocusInstalledHint: "Ouvrez-les pour activer la vraie pause plus tard : %@ (le fondu fonctionne déjà pour toutes les apps).",
+            audioFocusBrowserJSDisabled: "Pour mettre %@ en pause au lieu de couper le son, activez Présentation > Développeur > Autoriser JavaScript depuis les événements Apple.",
+            audioFocusBrowserHint: "macOS demande l’autorisation une fois par app contrôlée. Le fondu partage une seule autorisation d’enregistrement audio système.")
         case .it: return NotchMusicExtrasStrings(
             lyrics: "Testo",
             lyricsDescription: "Segui il testo del brano attuale nel Dynamic Island.",
@@ -515,7 +615,17 @@ extension FeatureStrings {
             preferredPlayerHint: "La copertina e i pulsanti di riproduzione aprono questa app. Automatico apre l’app musicale usata per ultima, poi Spotify o Apple Music.",
             openNamedPlayer: "Apri %@",
             browserCovers: "Cerca copertine per Firefox e Zen",
-            browserCoversHint: "Quando Firefox, Zen o un altro browser basato su Firefox riproduce senza una copertina nitida, la sua sessione salvata su questo Mac viene letta per trovare la scheda YouTube del brano e caricarne la miniatura da i.ytimg.com. Se nessuna scheda mostra il brano ma è aperta una scheda di YouTube Music, titolo, artista e regione vengono inviati a itunes.apple.com e la copertina dell’album viene caricata da mzstatic.com.")
+            browserCoversHint: "Quando Firefox, Zen o un altro browser basato su Firefox riproduce senza una copertina nitida, la sua sessione salvata su questo Mac viene letta per trovare la scheda YouTube del brano e caricarne la miniatura da i.ytimg.com. Se nessuna scheda mostra il brano ma è aperta una scheda di YouTube Music, titolo, artista e regione vengono inviati a itunes.apple.com e la copertina dell’album viene caricata da mzstatic.com.",
+            audioFocusSection: "Focus audio",
+            audioFocus: "Metti automaticamente in pausa gli altri lettori",
+            audioFocusHint: "Mette in pausa la musica di sottofondo quando un’altra app o un video del browser inizia a riprodursi. I suoni di sistema e le notifiche vengono ignorati.",
+            audioFocusResume: "Riprendi quando l’altro lettore si ferma",
+            audioFocusCrossfade: "Dissolvenza fluida in uscita e entrata",
+            audioFocusSetupPermissions: "Configura la pausa reale (%@)",
+            audioFocusSystemAudioAction: "Apri impostazioni registrazione audio di sistema",
+            audioFocusInstalledHint: "Aprili per attivare la pausa reale in seguito: %@ (la dissolvenza funziona già per tutte le app).",
+            audioFocusBrowserJSDisabled: "Per mettere in pausa %@ invece di silenziare, attiva Visualizza > Sviluppatore > Consenti JavaScript da Apple Events.",
+            audioFocusBrowserHint: "macOS chiede il permesso una volta per app controllata. La dissolvenza usa un solo permesso per l’audio di sistema.")
         case .ru: return NotchMusicExtrasStrings(
             lyrics: "Текст песни",
             lyricsDescription: "Следите за текстом текущей песни в вырезе.",
@@ -561,7 +671,17 @@ extension FeatureStrings {
             preferredPlayerHint: "Обложка и кнопки воспроизведения открывают это приложение. «Автоматически» открывает музыкальное приложение, игравшее последним, затем Spotify или Apple Music.",
             openNamedPlayer: "Открыть %@",
             browserCovers: "Искать обложки для Firefox и Zen",
-            browserCoversHint: "Когда Firefox, Zen или другой браузер на основе Firefox воспроизводит музыку без чёткой обложки, его сохранённый на этом Mac сеанс читается для поиска вкладки YouTube с песней, а её миниатюра загружается с i.ytimg.com. Если ни одна вкладка не показывает песню, но открыта вкладка YouTube Music, название песни, исполнитель и регион отправляются на itunes.apple.com, а обложка альбома загружается с mzstatic.com.")
+            browserCoversHint: "Когда Firefox, Zen или другой браузер на основе Firefox воспроизводит музыку без чёткой обложки, его сохранённый на этом Mac сеанс читается для поиска вкладки YouTube с песней, а её миниатюра загружается с i.ytimg.com. Если ни одна вкладка не показывает песню, но открыта вкладка YouTube Music, название песни, исполнитель и регион отправляются на itunes.apple.com, а обложка альбома загружается с mzstatic.com.",
+            audioFocusSection: "Аудиофокус",
+            audioFocus: "Автоматически ставить другие плееры на паузу",
+            audioFocusHint: "Ставит фоновую музыку на паузу, когда запускается другое приложение или видео в браузере. Системные звуки и уведомления игнорируются.",
+            audioFocusResume: "Возобновлять, когда другой плеер остановится",
+            audioFocusCrossfade: "Плавное затухание и нарастание",
+            audioFocusSetupPermissions: "Настроить настоящую паузу (%@)",
+            audioFocusSystemAudioAction: "Открыть настройки записи системного звука",
+            audioFocusInstalledHint: "Откройте, чтобы позже включить настоящую паузу: %@ (плавное затухание уже работает для всех приложений).",
+            audioFocusBrowserJSDisabled: "Чтобы ставить %@ на паузу вместо приглушения, включите Вид > Разработчик > Разрешить JavaScript из Apple Events.",
+            audioFocusBrowserHint: "macOS запрашивает разрешение отдельно для каждого приложения. Плавное затухание использует одно общее разрешение на запись системного звука.")
         case .tr: return NotchMusicExtrasStrings(
             lyrics: "Şarkı sözleri",
             lyricsDescription: "Çalan şarkının sözlerini çentikte takip edin.",
@@ -607,7 +727,17 @@ extension FeatureStrings {
             preferredPlayerHint: "Kapak ve oynatma düğmeleri bu uygulamayı açar. Otomatik, en son çalan müzik uygulamasını, ardından Spotify veya Apple Music’i açar.",
             openNamedPlayer: "%@ uygulamasını aç",
             browserCovers: "Firefox ve Zen için kapak bul",
-            browserCoversHint: "Firefox, Zen veya Firefox tabanlı başka bir tarayıcı net bir kapak olmadan çaldığında, şarkının YouTube sekmesini bulmak ve küçük resmini i.ytimg.com adresinden yüklemek için tarayıcının bu Mac’teki kayıtlı oturumu okunur. Hiçbir sekme şarkıyı göstermiyor ancak bir YouTube Music sekmesi açıksa şarkı adı, sanatçı ve bölge itunes.apple.com adresine gönderilir ve albüm kapağı mzstatic.com adresinden yüklenir.")
+            browserCoversHint: "Firefox, Zen veya Firefox tabanlı başka bir tarayıcı net bir kapak olmadan çaldığında, şarkının YouTube sekmesini bulmak ve küçük resmini i.ytimg.com adresinden yüklemek için tarayıcının bu Mac’teki kayıtlı oturumu okunur. Hiçbir sekme şarkıyı göstermiyor ancak bir YouTube Music sekmesi açıksa şarkı adı, sanatçı ve bölge itunes.apple.com adresine gönderilir ve albüm kapağı mzstatic.com adresinden yüklenir.",
+            audioFocusSection: "Ses odağı",
+            audioFocus: "Diğer oynatıcıları otomatik duraklat",
+            audioFocusHint: "Başka bir uygulama veya tarayıcı videosu oynatılmaya başladığında arka plan müziğini duraklatır. Sistem sesleri ve bildirimler yok sayılır.",
+            audioFocusResume: "Diğer oynatıcı durduğunda devam et",
+            audioFocusCrossfade: "Yumuşak geçişle kıs ve aç",
+            audioFocusSetupPermissions: "Gerçek duraklatmayı ayarla (%@)",
+            audioFocusSystemAudioAction: "Sistem sesi kaydı ayarlarını aç",
+            audioFocusInstalledHint: "Gerçek duraklatmayı sonra açmak için uygulamayı açın: %@ (yumuşak geçiş tüm uygulamalar için zaten çalışır).",
+            audioFocusBrowserJSDisabled: "%@ uygulamasını sessize almak yerine duraklatmak için Görünüm > Geliştirici > Apple Events’ten JavaScript’e izin ver seçeneğini açın.",
+            audioFocusBrowserHint: "macOS her uygulama için ayrı izin ister. Yumuşak geçiş tüm uygulamalar için tek sistem sesi iznini kullanır.")
         case .ja: return NotchMusicExtrasStrings(
             lyrics: "歌詞",
             lyricsDescription: "再生中の曲の歌詞をDynamic Islandに表示します。",
@@ -653,7 +783,17 @@ extension FeatureStrings {
             preferredPlayerHint: "ジャケットと再生ボタンでこのアプリを開きます。「自動」では、最後に再生した音楽アプリ、次にSpotifyまたはApple Musicを開きます。",
             openNamedPlayer: "%@を開く",
             browserCovers: "FirefoxとZenのジャケットを探す",
-            browserCoversHint: "Firefox、Zen、またはFirefoxベースのほかのブラウザが鮮明なジャケットなしで再生しているとき、このMacに保存されたブラウザのセッションを読み取り、曲のYouTubeタブを見つけて i.ytimg.com からサムネイルを読み込みます。曲を表示しているタブがなく、YouTube Musicのタブが開いている場合は、曲名、アーティスト、地域を itunes.apple.com に送信し、アルバムのジャケットを mzstatic.com から読み込みます。")
+            browserCoversHint: "Firefox、Zen、またはFirefoxベースのほかのブラウザが鮮明なジャケットなしで再生しているとき、このMacに保存されたブラウザのセッションを読み取り、曲のYouTubeタブを見つけて i.ytimg.com からサムネイルを読み込みます。曲を表示しているタブがなく、YouTube Musicのタブが開いている場合は、曲名、アーティスト、地域を itunes.apple.com に送信し、アルバムのジャケットを mzstatic.com から読み込みます。",
+            audioFocusSection: "オーディオフォーカス",
+            audioFocus: "ほかのプレーヤーを自動で一時停止",
+            audioFocusHint: "別のアプリやブラウザの動画が再生されたとき、バックグラウンドの音楽を一時停止します。システム音や通知は無視します。",
+            audioFocusResume: "ほかのプレーヤーが停止したら再開",
+            audioFocusCrossfade: "なめらかにフェードアウト・イン",
+            audioFocusSetupPermissions: "一時停止の権限を設定（%@）",
+            audioFocusSystemAudioAction: "システムオーディオ録音の設定を開く",
+            audioFocusInstalledHint: "あとで一時停止を有効にするには起動してください: %@（フェードはすべてのアプリで動作します）。",
+            audioFocusBrowserJSDisabled: "%@ を消音せず一時停止するには、表示 > 開発 > Apple Events からの JavaScript を許可 を有効にしてください。",
+            audioFocusBrowserHint: "macOS の制限により、オートメーション許可はアプリごとに必要です。フェードはシステム音声録音許可1つを共有します。")
         case .ko: return NotchMusicExtrasStrings(
             lyrics: "가사",
             lyricsDescription: "현재 곡의 가사를 Dynamic Island에서 확인합니다.",
@@ -699,7 +839,17 @@ extension FeatureStrings {
             preferredPlayerHint: "커버와 재생 버튼을 누르면 이 앱이 열립니다. 자동은 마지막으로 재생한 음악 앱을, 그다음 Spotify 또는 Apple Music을 엽니다.",
             openNamedPlayer: "%@ 열기",
             browserCovers: "Firefox 및 Zen 커버 찾기",
-            browserCoversHint: "Firefox, Zen 또는 다른 Firefox 기반 브라우저가 선명한 커버 없이 재생하면 이 Mac에 저장된 브라우저 세션을 읽어 곡의 YouTube 탭을 찾고 i.ytimg.com에서 썸네일을 불러옵니다. 곡을 보여 주는 탭이 없지만 YouTube Music 탭이 열려 있으면 곡 제목, 아티스트 및 지역을 itunes.apple.com으로 보내고 mzstatic.com에서 앨범 커버를 불러옵니다.")
+            browserCoversHint: "Firefox, Zen 또는 다른 Firefox 기반 브라우저가 선명한 커버 없이 재생하면 이 Mac에 저장된 브라우저 세션을 읽어 곡의 YouTube 탭을 찾고 i.ytimg.com에서 썸네일을 불러옵니다. 곡을 보여 주는 탭이 없지만 YouTube Music 탭이 열려 있으면 곡 제목, 아티스트 및 지역을 itunes.apple.com으로 보내고 mzstatic.com에서 앨범 커버를 불러옵니다.",
+            audioFocusSection: "오디오 포커스",
+            audioFocus: "다른 플레이어 자동 일시 정지",
+            audioFocusHint: "다른 앱이나 브라우저 동영상이 재생되면 배경 음악을 일시 정지합니다. 시스템 소리와 알림은 무시됩니다.",
+            audioFocusResume: "다른 플레이어가 멈추면 다시 재생",
+            audioFocusCrossfade: "부드럽게 페이드 아웃 및 인",
+            audioFocusSetupPermissions: "일시 정지 권한 설정 (%@)",
+            audioFocusSystemAudioAction: "시스템 오디오 녹음 설정 열기",
+            audioFocusInstalledHint: "나중에 일시 정지를 켜려면 앱을 여세요: %@ (페이드는 모든 앱에서 이미 동작합니다).",
+            audioFocusBrowserJSDisabled: "%@에서 음소거 대신 일시 정지하려면 보기 > 개발자 > Apple Events의 JavaScript 허용을 켜세요.",
+            audioFocusBrowserHint: "macOS는 제어하는 앱마다 권한을 한 번씩 요청합니다. 페이드는 시스템 오디오 녹음 권한 하나를 공유합니다.")
         case .zhHans: return NotchMusicExtrasStrings(
             lyrics: "歌词",
             lyricsDescription: "在Dynamic Island中跟随当前歌曲的歌词。",
@@ -745,7 +895,17 @@ extension FeatureStrings {
             preferredPlayerHint: "点按封面或播放按钮会打开此 App。“自动”会打开最近播放过的音乐 App，其次是 Spotify 或 Apple Music。",
             openNamedPlayer: "打开 %@",
             browserCovers: "为 Firefox 和 Zen 查找封面",
-            browserCoversHint: "当 Firefox、Zen 或其他基于 Firefox 的浏览器播放时没有清晰的封面，会读取浏览器保存在此 Mac 上的会话，找到这首歌的 YouTube 标签页，并从 i.ytimg.com 载入其缩略图。如果没有标签页显示这首歌，但打开了 YouTube Music 标签页，会将歌曲标题、艺人和地区发送至 itunes.apple.com，并从 mzstatic.com 载入专辑封面。")
+            browserCoversHint: "当 Firefox、Zen 或其他基于 Firefox 的浏览器播放时没有清晰的封面，会读取浏览器保存在此 Mac 上的会话，找到这首歌的 YouTube 标签页，并从 i.ytimg.com 载入其缩略图。如果没有标签页显示这首歌，但打开了 YouTube Music 标签页，会将歌曲标题、艺人和地区发送至 itunes.apple.com，并从 mzstatic.com 载入专辑封面。",
+            audioFocusSection: "音频焦点",
+            audioFocus: "自动暂停其他播放器",
+            audioFocusHint: "当其他 App 或浏览器视频开始播放时，暂停背景音乐。系统提示音和通知将被忽略。",
+            audioFocusResume: "其他播放器停止后恢复播放",
+            audioFocusCrossfade: "平滑淡出与淡入",
+            audioFocusSetupPermissions: "设置真正暂停（%@）",
+            audioFocusSystemAudioAction: "打开系统音频录制设置",
+            audioFocusInstalledHint: "打开后可启用真正暂停：%@（平滑淡入淡出已对所有 App 生效）。",
+            audioFocusBrowserJSDisabled: "若要在 %@ 中暂停而非静音，请开启 显示 > 开发者 > 允许来自 Apple 事件的 JavaScript。",
+            audioFocusBrowserHint: "macOS 要求对每个受控 App 单独授权（无法合并为一个弹窗）。平滑淡入淡出共用一项系统音频录制权限。")
         case .zhTW: return NotchMusicExtrasStrings(
             lyrics: "歌詞",
             lyricsDescription: "在Dynamic Island中跟隨目前歌曲的歌詞。",
@@ -791,7 +951,17 @@ extension FeatureStrings {
             preferredPlayerHint: "點按封面或播放按鈕會開啟此 App。「自動」會開啟最近播放過的音樂 App，其次是 Spotify 或 Apple Music。",
             openNamedPlayer: "開啟 %@",
             browserCovers: "為 Firefox 和 Zen 尋找封面",
-            browserCoversHint: "當 Firefox、Zen 或其他以 Firefox 為基礎的瀏覽器播放時沒有清晰的封面，會讀取瀏覽器儲存在此 Mac 上的工作階段，找到這首歌的 YouTube 分頁，並從 i.ytimg.com 載入其縮圖。如果沒有分頁顯示這首歌，但開啟了 YouTube Music 分頁，會將歌曲名稱、演出者和地區傳送至 itunes.apple.com，並從 mzstatic.com 載入專輯封面。")
+            browserCoversHint: "當 Firefox、Zen 或其他以 Firefox 為基礎的瀏覽器播放時沒有清晰的封面，會讀取瀏覽器儲存在此 Mac 上的工作階段，找到這首歌的 YouTube 分頁，並從 i.ytimg.com 載入其縮圖。如果沒有分頁顯示這首歌，但開啟了 YouTube Music 分頁，會將歌曲名稱、演出者和地區傳送至 itunes.apple.com，並從 mzstatic.com 載入專輯封面。",
+            audioFocusSection: "音訊焦點",
+            audioFocus: "自動暫停其他播放器",
+            audioFocusHint: "當其他 App 或瀏覽器影片開始播放時，暫停背景音樂。系統音效與通知會被忽略。",
+            audioFocusResume: "其他播放器停止後恢復播放",
+            audioFocusCrossfade: "平滑淡出與淡入",
+            audioFocusSetupPermissions: "設定真正暫停（%@）",
+            audioFocusSystemAudioAction: "開啟系統音訊錄製設定",
+            audioFocusInstalledHint: "開啟後可啟用真正暫停：%@（平滑淡入淡出已對所有 App 生效）。",
+            audioFocusBrowserJSDisabled: "若要在 %@ 中暫停而非靜音，請開啟 顯示 > 開發人員 > 允許來自 Apple 事件的 JavaScript。",
+            audioFocusBrowserHint: "macOS 要求對每個受控 App 個別授權（無法合併為一個提示）。平滑淡入淡出共用一項系統音訊錄製權限。")
         case .zhHK: return NotchMusicExtrasStrings(
             lyrics: "歌詞",
             lyricsDescription: "在Dynamic Island中跟隨目前歌曲的歌詞。",
@@ -837,7 +1007,17 @@ extension FeatureStrings {
             preferredPlayerHint: "點按封面或播放按鈕會開啟此 App。「自動」會開啟最近播放過的音樂 App，其次是 Spotify 或 Apple Music。",
             openNamedPlayer: "開啟 %@",
             browserCovers: "為 Firefox 和 Zen 尋找封面",
-            browserCoversHint: "當 Firefox、Zen 或其他以 Firefox 為基礎的瀏覽器播放時沒有清晰的封面，會讀取瀏覽器儲存在此 Mac 上的工作階段，找到這首歌的 YouTube 分頁，並從 i.ytimg.com 載入其縮圖。如果沒有分頁顯示這首歌，但開啟了 YouTube Music 分頁，會將歌曲名稱、演出者和地區傳送至 itunes.apple.com，並從 mzstatic.com 載入專輯封面。")
+            browserCoversHint: "當 Firefox、Zen 或其他以 Firefox 為基礎的瀏覽器播放時沒有清晰的封面，會讀取瀏覽器儲存在此 Mac 上的工作階段，找到這首歌的 YouTube 分頁，並從 i.ytimg.com 載入其縮圖。如果沒有分頁顯示這首歌，但開啟了 YouTube Music 分頁，會將歌曲名稱、演出者和地區傳送至 itunes.apple.com，並從 mzstatic.com 載入專輯封面。",
+            audioFocusSection: "音訊焦點",
+            audioFocus: "自動暫停其他播放器",
+            audioFocusHint: "當其他 App 或瀏覽器影片開始播放時，暫停背景音樂。系統音效與通知會被忽略。",
+            audioFocusResume: "其他播放器停止後繼續播放",
+            audioFocusCrossfade: "平滑淡出與淡入",
+            audioFocusSetupPermissions: "設定真正暫停（%@）",
+            audioFocusSystemAudioAction: "開啟系統音訊錄製設定",
+            audioFocusInstalledHint: "開啟後可啟用真正暫停：%@（平滑淡入淡出已對所有 App 生效）。",
+            audioFocusBrowserJSDisabled: "若要在 %@ 中暫停而非靜音，請開啟 顯示 > 開發人員 > 允許來自 Apple 事件的 JavaScript。",
+            audioFocusBrowserHint: "macOS 要求對每個受控 App 個別授權（無法合併為一個提示）。平滑淡入淡出共用一項系統音訊錄製權限。")
         case .uk: return NotchMusicExtrasStrings(
             lyrics: "Текст пісні",
             lyricsDescription: "Слідкуйте за текстом поточної пісні у Dynamic Island.",
@@ -883,7 +1063,17 @@ extension FeatureStrings {
             preferredPlayerHint: "Обкладинка й кнопки відтворення відкривають цей застосунок. «Автоматично» відкриває музичний застосунок, що грав останнім, потім Spotify або Apple Music.",
             openNamedPlayer: "Відкрити %@",
             browserCovers: "Шукати обкладинки для Firefox і Zen",
-            browserCoversHint: "Коли Firefox, Zen або інший браузер на основі Firefox відтворює без чіткої обкладинки, програма читає його збережений сеанс на цьому Mac, щоб знайти вкладку YouTube з піснею й завантажити її мініатюру з i.ytimg.com. Якщо жодна вкладка не показує пісню, але відкрито вкладку YouTube Music, програма надсилає назву пісні, виконавця та регіон на itunes.apple.com і завантажує обкладинку альбому з mzstatic.com.")
+            browserCoversHint: "Коли Firefox, Zen або інший браузер на основі Firefox відтворює без чіткої обкладинки, програма читає його збережений сеанс на цьому Mac, щоб знайти вкладку YouTube з піснею й завантажити її мініатюру з i.ytimg.com. Якщо жодна вкладка не показує пісню, але відкрито вкладку YouTube Music, програма надсилає назву пісні, виконавця та регіон на itunes.apple.com і завантажує обкладинку альбому з mzstatic.com.",
+            audioFocusSection: "Аудіофокус",
+            audioFocus: "Автоматично ставити інші програвачі на паузу",
+            audioFocusHint: "Ставить фонову музику на паузу, коли починає грати інша програма або відео в браузері. Системні звуки та сповіщення ігноруються.",
+            audioFocusResume: "Відновлювати, коли інший програвач зупиниться",
+            audioFocusCrossfade: "Плавне згасання й наростання",
+            audioFocusSetupPermissions: "Налаштувати справжню паузу (%@)",
+            audioFocusSystemAudioAction: "Відкрити параметри запису системного звуку",
+            audioFocusInstalledHint: "Відкрийте, щоб пізніше ввімкнути справжню паузу: %@ (плавне згасання вже працює для всіх програм).",
+            audioFocusBrowserJSDisabled: "Щоб ставити %@ на паузу замість приглушення, увімкніть Вигляд > Розробник > Дозволити JavaScript з Apple Events.",
+            audioFocusBrowserHint: "macOS запитує дозвіл окремо для кожної програми. Плавне згасання використовує один спільний дозвіл на запис системного звуку.")
         }
     }
 }
