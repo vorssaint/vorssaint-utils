@@ -82,9 +82,10 @@ enum MenuBarCatGait: Int, CaseIterable, Comparable {
     /// What every display can show in a second. The cat gets there at full
     /// usage, and each beat has as many pictures as that leaves for it.
     /// Decoration on the notch keeps to half of that (`NotchDecorativeClock`)
-    /// to spare WindowServer. So does the cat below 40 % usage. At full usage
-    /// that would leave five pictures of a bound, and legs that jump instead
-    /// of run.
+    /// to spare WindowServer. The cat shows no more than that up to 40 %
+    /// usage, though only the walk asks for so few: a gait asks for what its
+    /// fastest stride needs. At full usage half would leave five pictures of
+    /// a bound, and legs that jump instead of run.
     private static let highestRate: Double = 60
     private static let picturesPerBeat = (highestRate / cadence(for: 1)).rounded(.down)
 

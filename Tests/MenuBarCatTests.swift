@@ -230,6 +230,13 @@ enum MenuBarCatTests {
         let returning = [0.05, 0.5, 0.2, 0.5].enumerated().map { director.scene(usage: $1, at: Double($0) * 0.5, acts: true) }
         guard case .running(.trot, _, nil) = returning[3] else { return suite.expect(false, "a pounce does not come back with its gait") }
 
+        for gait in MenuBarCatGait.allCases where gait != .rest {
+            for usage in stride(from: gait.start, through: 1, by: 0.05) {
+                let rise = MenuBarCatTakeoff(style: .rise, gait: gait, strideDuration: gait.strideDuration(for: usage), since: 0)
+                suite.expect(rise.clip(from: .sitting).poses.count == Int((rise.duration * MenuBarCatClip.filmRate).rounded(.up)),
+                             "getting up into a \(gait) at \(usage) has as many pictures as film")
+            }
+        }
         for (gait, usage) in [(MenuBarCatGait.trot, 0.4), (.gallop, 0.75), (.gallop, 1)] {
             let strideDuration = gait.strideDuration(for: usage)
             let pounce = MenuBarCatTakeoff(style: .pounce, gait: gait, strideDuration: strideDuration, since: 0)
@@ -584,6 +591,18 @@ enum MenuBarCatTests {
         hunter.deliver()
         suite.expect(hunter.view.player.figure.animation(forKey: "transition")?.duration == MenuBarCatAct.stopping.duration
                      && hunter.animation?.duration == MenuBarCatAct.sittingDown.duration, "a cat that stops does not finish its pounce")
+
+        // Sitting down never changes, so only the way to a stop is drawn anew.
+        let restless = Stage()
+        let drawn = [0.9, 0.05, 0.9, 0.05].map { usage in
+            let before = restless.threads.count
+            restless.time += 3
+            restless.show(usage)
+            restless.deliver()
+            return restless.threads.count - before
+        }
+        suite.expect(drawn[1] > drawn[3] && drawn[3] == MenuBarCatAct.stopping.poses.count,
+                     "the pictures of sitting down are drawn once (\(drawn))")
 
         let tired = Stage()
         tired.window.exposed = false
