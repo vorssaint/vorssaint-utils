@@ -131,6 +131,7 @@ struct KeepAwakeEndTimePicker: View {
         case .ca: return ("Hora (0–23)", "Minut")
         case .sk: return ("Hodina (0–23)", "Minúta")
         case .cs: return ("Hodina (0–23)", "Minuta")
+        case .pl: return ("Godzina (0–23)", "Minuta")
         case .de: return ("Stunde (0–23)", "Minute")
         case .fr: return ("Heure (0–23)", "Minute")
         case .it: return ("Ora (0–23)", "Minuto")

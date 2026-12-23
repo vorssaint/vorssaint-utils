@@ -105,6 +105,7 @@ enum CommandBarSystemSettingsSupport {
         case .ca: return "ca"
         case .sk: return "sk"
         case .cs: return "cs"
+        case .pl: return "pl"
         case .de: return "de"
         case .fr: return "fr"
         case .it: return "it"
