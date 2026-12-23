@@ -897,8 +897,6 @@ extension Strings {
         cleaningOverlayMouseHint: "Миша та трекпед продовжують працювати",
         cleaningKeepScreenVisibleToggle: "Залишати екран видимим",
         cleaningKeepScreenVisibleCaption: "Показує компактний індикатор у куті екрана замість затемнення вмісту.",
-        cleaningShowUnlockBannerToggle: "Показувати банер розблокування",
-        cleaningShowUnlockBannerCaption: "Показує на екрані повідомлення та кнопку розблокування, поки клавіатуру заблоковано. Вимкніть, щоб приховати банер і розблоковувати п’ятикратним натисканням Esc.",
         cleaningStartNow: "Заблокувати клавіатуру зараз",
         cleaningNeedsAxTitle: "Потрібен дозвіл «Доступність»",
         cleaningNeedsAxBody: "Для безпечного блокування клавіатури Vorssaint потрібен дозвіл «Доступність». Надайте його в Системних параметрах і спробуйте знову.",

@@ -1134,8 +1134,6 @@ struct Strings {
     let cleaningOverlayMouseHint: String
     let cleaningKeepScreenVisibleToggle: String
     let cleaningKeepScreenVisibleCaption: String
-    let cleaningShowUnlockBannerToggle: String
-    let cleaningShowUnlockBannerCaption: String
     let cleaningStartNow: String
     let cleaningNeedsAxTitle: String
     let cleaningNeedsAxBody: String
@@ -2295,8 +2293,6 @@ extension Strings {
         cleaningOverlayMouseHint: "O mouse e o trackpad continuam funcionando",
         cleaningKeepScreenVisibleToggle: "Manter a tela visível",
         cleaningKeepScreenVisibleCaption: "Exibe um indicador discreto no canto da tela em vez de escurecer o conteúdo.",
-        cleaningShowUnlockBannerToggle: "Mostrar aviso de desbloqueio",
-        cleaningShowUnlockBannerCaption: "Exibe o aviso na tela e o botão Desbloquear enquanto o teclado está bloqueado. Desative para ocultar o aviso e desbloquear pressionando Esc 5 vezes.",
         cleaningStartNow: "Bloquear teclado agora",
         cleaningNeedsAxTitle: "Precisa de Acessibilidade",
         cleaningNeedsAxBody: "Para bloquear o teclado com segurança, o Vorssaint precisa da permissão de Acessibilidade. Conceda em Ajustes do Sistema e tente de novo.",
@@ -3449,8 +3445,6 @@ extension Strings {
         cleaningOverlayMouseHint: "Your mouse and trackpad still work",
         cleaningKeepScreenVisibleToggle: "Keep screen visible",
         cleaningKeepScreenVisibleCaption: "Shows a discreet indicator in the corner of the screen instead of blacking out content.",
-        cleaningShowUnlockBannerToggle: "Show unlock banner",
-        cleaningShowUnlockBannerCaption: "Shows the on-screen notice and Unlock button while the keyboard is locked. Turn off to hide the banner and unlock by pressing Escape 5 times.",
         cleaningStartNow: "Lock keyboard now",
         cleaningNeedsAxTitle: "Accessibility needed",
         cleaningNeedsAxBody: "To lock the keyboard safely, Vorssaint needs Accessibility permission. Grant it in System Settings and try again.",

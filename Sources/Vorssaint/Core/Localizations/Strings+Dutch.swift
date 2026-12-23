@@ -924,8 +924,6 @@ extension Strings {
         cleaningOverlayMouseHint: "Je muis en trackpad blijven werken",
         cleaningKeepScreenVisibleToggle: "Houd scherm zichtbaar",
         cleaningKeepScreenVisibleCaption: "Toont een bescheiden aanduiding in de schermhoek in plaats van de inhoud zwart te maken.",
-        cleaningShowUnlockBannerToggle: "Ontgrendelbanner tonen",
-        cleaningShowUnlockBannerCaption: "Toont de melding en de knop Ontgrendel op het scherm terwijl het toetsenbord is vergrendeld. Schakel dit uit om de banner te verbergen en te ontgrendelen door 5 keer op Esc te drukken.",
         cleaningStartNow: "Vergrendel toetsenbord nu",
         cleaningNeedsAxTitle: "Toegankelijkheid nodig",
         cleaningNeedsAxBody: "Om het toetsenbord veilig te vergrendelen, heeft Vorssaint toestemming voor Toegankelijkheid nodig. Verleen deze in Systeeminstellingen en probeer het opnieuw.",

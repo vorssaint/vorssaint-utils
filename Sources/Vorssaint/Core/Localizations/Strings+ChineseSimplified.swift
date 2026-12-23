@@ -926,8 +926,6 @@ extension Strings {
         cleaningOverlayMouseHint: "你的鼠标和触控板仍可使用",
         cleaningKeepScreenVisibleToggle: "保持屏幕可见",
         cleaningKeepScreenVisibleCaption: "在屏幕角落显示小巧的指示条，而不调暗屏幕内容。",
-        cleaningShowUnlockBannerToggle: "显示解锁横幅",
-        cleaningShowUnlockBannerCaption: "锁定键盘时在屏幕上显示提示和解锁按钮。关闭后将隐藏横幅，仍可连按 5 次 Esc 解锁。",
         cleaningStartNow: "立即锁定键盘",
         cleaningNeedsAxTitle: "需要辅助功能",
         cleaningNeedsAxBody: "为安全地锁定键盘，Vorssaint 需要辅助功能权限。请在“系统设置”中授予后重试。",

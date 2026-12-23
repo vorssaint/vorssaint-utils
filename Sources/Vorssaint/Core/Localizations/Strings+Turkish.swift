@@ -926,8 +926,6 @@ extension Strings {
         cleaningOverlayMouseHint: "Fare ve izleme dörtgeni çalışmaya devam eder",
         cleaningKeepScreenVisibleToggle: "Ekranı görünür tut",
         cleaningKeepScreenVisibleCaption: "İçeriği karartmak yerine ekranın köşesinde göze çarpmayan bir gösterge gösterir.",
-        cleaningShowUnlockBannerToggle: "Kilit açma bildirimini göster",
-        cleaningShowUnlockBannerCaption: "Klavye kilitliyken ekrandaki uyarıyı ve Kilidi aç düğmesini gösterir. Bildirimi gizlemek ve Esc tuşuna 5 kez basarak kilidi açmak için kapatın.",
         cleaningStartNow: "Klavyeyi şimdi kilitle",
         cleaningNeedsAxTitle: "Erişilebilirlik gerekli",
         cleaningNeedsAxBody: "Klavyeyi güvenle kilitlemek için Vorssaint’in Erişilebilirlik iznine ihtiyacı var. Sistem Ayarları’ndan izin ver ve tekrar dene.",

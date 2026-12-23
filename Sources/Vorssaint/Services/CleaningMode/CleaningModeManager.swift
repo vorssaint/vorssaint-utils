@@ -44,6 +44,7 @@ final class CleaningModeManager: ObservableObject {
     }
 
     @Published private(set) var isActive = false
+    @Published private(set) var isBannerDismissed = false
     @Published private(set) var shortcutRegistrationFailed = false
     /// Consecutive Escape presses so far (0...unlockThreshold). The
     /// overlay shows this as progress.
@@ -63,6 +64,7 @@ final class CleaningModeManager: ObservableObject {
     // Mouse events still pass through Cleaning Mode. We only remember the
     // down/up lifecycle so teardown never cuts a click in half.
     private var mouseReleaseGate = CleaningMouseReleaseGate()
+    private var bannerState = CleaningBannerDismissState()
     /// Ends a user unlock's wait for a release this tap never sees.
     private var releaseDeadline: DispatchWorkItem?
 
@@ -106,8 +108,6 @@ final class CleaningModeManager: ObservableObject {
                                                   storageKey: DefaultsKey.cleaningModeShortcut)
         if !available, isActive {
             deactivate()
-        } else if available, isActive {
-            showOverlays()
         }
     }
 
@@ -142,9 +142,23 @@ final class CleaningModeManager: ObservableObject {
         RadialMenuService.shared.suspend()
         unlock.reset()
         unlockProgress = 0
+        bannerState.beginSession()
+        isBannerDismissed = false
         isActive = true
         installScreenObserver()
         showOverlays()
+    }
+
+    /// Hides the compact corner notification banner for the rest of this
+    /// Cleaning Mode session without unlocking the keyboard. Escape × 5
+    /// remains active to unlock.
+    func dismissBanner() {
+        guard bannerState.dismiss(isActive: isActive) else { return }
+        isBannerDismissed = bannerState.isDismissed
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isActive, self.bannerState.isDismissed else { return }
+            self.hideOverlays()
+        }
     }
 
     func deactivate() {
@@ -204,6 +218,8 @@ final class CleaningModeManager: ObservableObject {
         hideOverlays()
         unlock.reset()
         unlockProgress = 0
+        bannerState.endSession()
+        isBannerDismissed = false
         isActive = false
         guard restoreSuspendedFeatures else {
             shouldRestoreSuspendedFeaturesOnSessionReturn = true
@@ -386,16 +402,8 @@ final class CleaningModeManager: ObservableObject {
 
     // MARK: - Overlay
 
-    static func shouldPresentOverlays(keepScreenVisible: Bool, showUnlockBanner: Bool) -> Bool {
-        !keepScreenVisible || showUnlockBanner
-    }
-
     private func showOverlays() {
-        let defaults = UserDefaults.standard
-        let keepScreenVisible = defaults.bool(forKey: DefaultsKey.cleaningModeKeepScreenVisible)
-        let showUnlockBanner = defaults.object(forKey: DefaultsKey.cleaningModeShowUnlockBanner) as? Bool ?? true
-        guard Self.shouldPresentOverlays(keepScreenVisible: keepScreenVisible,
-                                         showUnlockBanner: showUnlockBanner) else {
+        guard bannerState.shouldShowOverlay(isActive: isActive) else {
             hideOverlays()
             return
         }

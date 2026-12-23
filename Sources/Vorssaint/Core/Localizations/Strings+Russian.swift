@@ -927,8 +927,6 @@ extension Strings {
         cleaningOverlayMouseHint: "Мышь и трекпад продолжают работать",
         cleaningKeepScreenVisibleToggle: "Оставлять экран видимым",
         cleaningKeepScreenVisibleCaption: "Показывает компактный индикатор в углу экрана вместо затемнения содержимого.",
-        cleaningShowUnlockBannerToggle: "Показывать баннер разблокировки",
-        cleaningShowUnlockBannerCaption: "Показывает на экране уведомление и кнопку разблокировки, пока клавиатура заблокирована. Отключите, чтобы скрыть баннер и разблокировать пятикратным нажатием Esc.",
         cleaningStartNow: "Заблокировать клавиатуру сейчас",
         cleaningNeedsAxTitle: "Нужен Универсальный доступ",
         cleaningNeedsAxBody: "Чтобы безопасно блокировать клавиатуру, Vorssaint нужен доступ к Универсальному доступу. Выдайте его в Системных настройках и попробуйте снова.",

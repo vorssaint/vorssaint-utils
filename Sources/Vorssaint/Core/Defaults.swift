@@ -348,7 +348,6 @@ enum DefaultsKey {
     static let keyboardDebounceKeyWindows = "keyboardDebounceKeyWindows" // comma-separated keyCode:ms
     static let panelUtilityCleaning = "panelUtilityCleaning"
     static let cleaningModeKeepScreenVisible = "cleaningModeKeepScreenVisible"
-    static let cleaningModeShowUnlockBanner = "cleaningModeShowUnlockBanner"
     static let cleaningModeShortcutEnabled = "cleaningModeShortcutEnabled"
     static let cleaningModeShortcut = "cleaningModeShortcut"
     static let panelUtilityURLCleaner = "panelUtilityURLCleaner"
@@ -1681,7 +1680,6 @@ enum Defaults {
         DefaultsKey.keyboardDebounceKeyWindows: "",
         DefaultsKey.panelUtilityCleaning: true,
         DefaultsKey.cleaningModeKeepScreenVisible: false,
-        DefaultsKey.cleaningModeShowUnlockBanner: true,
         DefaultsKey.cleaningModeShortcutEnabled: false,
         DefaultsKey.cleaningModeShortcut: GlobalShortcut.cleaningModeDefault.storageValue,
         DefaultsKey.panelUtilityURLCleaner: true,

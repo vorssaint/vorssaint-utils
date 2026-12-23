@@ -11,20 +11,15 @@ struct CleaningOverlayView: View {
     @ObservedObject private var manager = CleaningModeManager.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.cleaningModeKeepScreenVisible) private var keepScreenVisible = false
-    @AppStorage(DefaultsKey.cleaningModeShowUnlockBanner) private var showUnlockBanner = true
 
     var body: some View {
         ZStack {
             if keepScreenVisible {
                 Color.clear.ignoresSafeArea()
-                if showUnlockBanner {
-                    compactCornerHUD
-                }
+                compactCornerHUD
             } else {
                 Color.black.ignoresSafeArea()
-                if showUnlockBanner {
-                    fullBlackoutContent
-                }
+                fullBlackoutContent
             }
         }
     }
@@ -102,6 +97,17 @@ struct CleaningOverlayView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+
+                Button(action: { manager.dismissBanner() }) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(l10n.s.menuClose)
+                .accessibilityLabel(l10n.s.menuClose)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
