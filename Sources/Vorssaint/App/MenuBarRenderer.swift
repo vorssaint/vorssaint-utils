@@ -200,6 +200,7 @@ enum MenuBarSegment {
     case metricBlock(label: String, value: String, minimumValue: String, style: MenuBarBlockStyle,
                      pressure: MemoryPressure?, warning: BatteryWarning = .none)
     case usageBarBlock(label: String, fraction: Double?, style: MenuBarBlockStyle, pressure: MemoryPressure?)
+    case cat(usage: Double)
     case networkBlock(down: String, up: String, style: MenuBarBlockStyle)
     case diskActivityBlock(read: String, write: String, style: MenuBarBlockStyle)
     case batteryBlock(percent: Int, isCharging: Bool, externalConnected: Bool,
@@ -344,6 +345,7 @@ enum MenuBarRenderer {
         var groups: [[MenuBarSegment]] = []
         let appearance = MenuBarMetricAppearance.current
         let usesBars = appearance == .bars
+        let showsCPUNumber = appearance != .cat || MenuBarCatLook.showsPercentage(in: UserDefaults.standard)
         let combineTemperatures = appearance.allowsCombinedTemperatures
             && UserDefaults.standard.bool(forKey: DefaultsKey.menuBarCombineTemperatures)
         let enabled = Set(metrics)
@@ -358,7 +360,7 @@ enum MenuBarRenderer {
                     guard !renderedCPU else { break }
                     renderedCPU = true
                     let usageFraction = enabled.contains(.cpu) ? snapshot.cpuUsage : nil
-                    let usage = usageFraction.map(percent)
+                    let usage = showsCPUNumber ? usageFraction.map(percent) : nil
                     let temperature = enabled.contains(.cpuTemperature) ? snapshot.cpuTemperature.map(temperatureCompact) : nil
                     if usesBars {
                         let group = usageAndTemperatureSegments(label: "CPU",
@@ -366,15 +368,19 @@ enum MenuBarRenderer {
                                                                 temperature: temperature,
                                                                 style: style)
                         if !group.isEmpty { groups.append(group) }
-                    } else if let value = combinedComponentValue(primary: usage, temperature: temperature) {
-                        groups.append([.metricBlock(label: combinedComponentLabel("CPU",
-                                                                                  hasPrimary: usage != nil,
-                                                                                  hasTemperature: temperature != nil),
-                                                    value: value,
-                                                    minimumValue: minimumCombinedValue(primary: usage != nil,
-                                                                                       temperature: temperature != nil),
-                                                    style: style,
-                                                    pressure: nil)])
+                    } else {
+                        let number = combinedComponentValue(primary: usage, temperature: temperature).map { value in
+                            MenuBarSegment.metricBlock(label: combinedComponentLabel("CPU",
+                                                                                     hasPrimary: usage != nil,
+                                                                                     hasTemperature: temperature != nil),
+                                                       value: value,
+                                                       minimumValue: minimumCombinedValue(primary: usage != nil,
+                                                                                          temperature: temperature != nil),
+                                                       style: style,
+                                                       pressure: nil)
+                        }
+                        let group = cpuSegments(cat: appearance == .cat ? usageFraction : nil, number: number, style: style)
+                        if !group.isEmpty { groups.append(group) }
                     }
                     break
                 }
@@ -395,11 +401,14 @@ enum MenuBarRenderer {
                                                       style: style,
                                                       pressure: nil)])
                     } else {
-                        groups.append([.metricBlock(label: "CPU",
-                                                    value: percent(usage),
-                                                    minimumValue: "100%",
-                                                    style: style,
-                                                    pressure: nil)])
+                        let number = MenuBarSegment.metricBlock(label: "CPU",
+                                                                value: percent(usage),
+                                                                minimumValue: "100%",
+                                                                style: style,
+                                                                pressure: nil)
+                        groups.append(cpuSegments(cat: appearance == .cat ? usage : nil,
+                                                  number: showsCPUNumber ? number : nil,
+                                                  style: style))
                     }
                 }
             case .gpu, .gpuTemperature:
@@ -603,6 +612,13 @@ enum MenuBarRenderer {
         return blockJoined(groups, style: style)
     }
 
+    /// The CPU reading where it is not a bar: the cat when it is chosen, the
+    /// number when there is one, or both side by side.
+    private static func cpuSegments(cat usage: Double?, number: MenuBarSegment?,
+                                    style: MenuBarBlockStyle) -> [MenuBarSegment] {
+        blockJoined([usage.map { [.cat(usage: $0)] }, number.map { [$0] }].compactMap { $0 }, style: style)
+    }
+
     private static func usageAndTemperatureSegments(label: String,
                                                     fraction: Double?,
                                                     temperature: String?,
@@ -741,6 +757,8 @@ enum MenuBarRenderer {
                                                       fraction: fraction,
                                                       style: style,
                                                       pressure: pressure))
+            case .cat:
+                result.append(MenuBarCatPlaceholder.attachment())
             case let .networkBlock(down, up, style):
                 result.append(networkBlockAttachment(down: down, up: up, style: style))
             case let .diskActivityBlock(read, write, style):

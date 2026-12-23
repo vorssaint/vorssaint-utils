@@ -9,7 +9,7 @@ import Foundation
 /// SwiftUI's `Color(red:green:blue:opacity:)`. The value must be the whole
 /// entry; a color inside a longer text is not one, and a bare `RRGGBB` would
 /// also match plain numbers and hashes.
-struct ColorValue: Equatable {
+struct ColorValue: Hashable {
     let red: Double
     let green: Double
     let blue: Double

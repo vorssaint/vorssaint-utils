@@ -23,6 +23,7 @@ final class StatusItemController {
     /// rather than a SystemSnapshot reading.
     private var clipboardPreviewStatusItem: NSStatusItem?
     private var metricStatusItems: [String: NSStatusItem] = [:]
+    private let catHost = MenuBarCatHost()
     private var metricStatusItemFocus: [String: MenuBarMetric] = [:]
     /// Ranges of the readings combined into the main item's title. Only
     /// populated while the separate-items option is off.
@@ -172,7 +173,7 @@ final class StatusItemController {
         }
         refresh()
         syncMonitorMode()
-        updateIconAppearance()
+        updateIconAndCat()
     }
 
     /// Tears the status item down and builds a fresh one, dropping the hidden state
@@ -203,14 +204,14 @@ final class StatusItemController {
         KeepAwakeManager.shared.$isActive
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.updateIconAppearance()
+                self?.updateIconAndCat()
                 self?.refresh()
             }
             .store(in: &cancellables)
 
         UpdateService.shared.$state
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.updateIconAppearance() }
+            .sink { [weak self] _ in self?.updateIconAndCat() }
             .store(in: &cancellables)
 
         let micMute = MicMuteService.shared
@@ -270,7 +271,7 @@ final class StatusItemController {
             guard let self else { return }
             self.settingsSyncScheduled = false
             self.syncMonitorMode()
-            self.updateIconAppearance()
+            self.updateIconAndCat()
             self.refresh()
             self.bindClipboardPreviewIfAvailable()
             self.syncClipboardPreviewItem()
@@ -377,8 +378,18 @@ final class StatusItemController {
         heldMicBadgeActive = nil
         heldKeepAwakeSignal = nil
         // The title's leading space follows the glyph, so the whole refresh
-        // runs, not just the icon; refresh() ends with updateIconAppearance().
+        // runs, not just the icon; refresh() ends with updateIconAndCat().
         refresh()
+    }
+
+    /// The glyph and the title decide together where the cat stands, so it is
+    /// looked after whenever either may have changed.
+    private func updateIconAndCat() {
+        updateIconAppearance()
+        let items = [statusItem].compactMap { $0 } + Array(metricStatusItems.values)
+        catHost.update(buttons: items.compactMap(\.button),
+                       usage: SystemMonitor.shared.snapshot.cpuUsage ?? 0,
+                       look: .stored(in: .standard))
     }
 
     /// Reflects keep-awake state and an available update in the icon. Updates
@@ -488,39 +499,22 @@ final class StatusItemController {
     private func combinedMetric(at point: NSPoint,
                                 in button: NSStatusBarButton) -> (metric: MenuBarMetric, rect: NSRect)? {
         guard !combinedMetricHitRuns.isEmpty,
-              let cell = button.cell as? NSButtonCell else { return nil }
-        let title = button.attributedTitle
-        let titleRect = cell.titleRect(forBounds: button.bounds)
-        guard titleRect.width > 0, titleRect.height > 0,
+              let titleRect = MenuBarTitleGeometry.titleRect(in: button),
               point.x >= titleRect.minX, point.x <= titleRect.maxX,
               point.y >= button.bounds.minY, point.y <= button.bounds.maxY else { return nil }
-
-        let storage = NSTextStorage(attributedString: title)
-        let layout = NSLayoutManager()
-        storage.addLayoutManager(layout)
-        let container = NSTextContainer(size: NSSize(width: ceil(title.size().width) + 8,
-                                                     height: titleRect.height))
-        container.lineFragmentPadding = 0
-        container.maximumNumberOfLines = 1
-        layout.addTextContainer(container)
-        layout.ensureLayout(for: container)
-
-        for run in combinedMetricHitRuns where NSMaxRange(run.range) <= title.length {
-            let glyphs = layout.glyphRange(forCharacterRange: run.range, actualCharacterRange: nil)
-            let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
-            if point.x >= titleRect.minX + rect.minX,
-               point.x <= titleRect.minX + rect.maxX {
-                // AppKit intersects the popover's anchoring rect with the
-                // button's bounds, so clamp a reading clipped by a crowded bar.
-                let minX = max(button.bounds.minX, titleRect.minX + rect.minX)
-                let maxX = min(button.bounds.maxX, titleRect.minX + rect.maxX)
-                guard maxX > minX else { break }
-                let anchor = NSRect(x: minX,
-                                    y: button.bounds.minY,
-                                    width: maxX - minX,
-                                    height: button.bounds.height)
-                return (run.metric, anchor)
-            }
+        let spans = MenuBarTitleGeometry.spans(of: combinedMetricHitRuns.map(\.range), in: button)
+        for (run, span) in zip(combinedMetricHitRuns, spans) {
+            guard let span, span.contains(point.x) else { continue }
+            // AppKit intersects the popover's anchoring rect with the
+            // button's bounds, so clamp a reading clipped by a crowded bar.
+            let minX = max(button.bounds.minX, span.lowerBound)
+            let maxX = min(button.bounds.maxX, span.upperBound)
+            guard maxX > minX else { break }
+            let anchor = NSRect(x: minX,
+                                y: button.bounds.minY,
+                                width: maxX - minX,
+                                height: button.bounds.height)
+            return (run.metric, anchor)
         }
         return nil
     }
@@ -706,7 +700,7 @@ final class StatusItemController {
         // The icon decision depends on the title just written (the glyph may
         // hide only while metrics actually render), so it re-runs here — the
         // one place where title and icon can never get out of step.
-        updateIconAppearance()
+        updateIconAndCat()
     }
 
     private func refreshMetricStatusItems(metrics: [MenuBarMetric],

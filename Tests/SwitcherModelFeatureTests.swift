@@ -2786,10 +2786,6 @@ enum SwitcherModelFeatureTests {
                "standard menu bar spacing is a valid stored choice")
         suite.expect(Defaults.sanitizedMenuBarMetricSpacing("banana") == "compact",
                "unknown menu bar spacing values fall back to the compact default")
-        suite.expect(Defaults.sanitizedMenuBarMetricAppearance("bars") == "bars",
-               "bar appearance is a valid stored choice")
-        suite.expect(Defaults.sanitizedMenuBarMetricAppearance("banana") == "values",
-               "unknown menu bar appearances fall back to numeric values")
         suite.expect(MenuBarMetricAppearance.values.allowsCombinedTemperatures,
                "numeric menu bar values may combine usage and temperature")
         suite.expect(!MenuBarMetricAppearance.bars.allowsCombinedTemperatures,

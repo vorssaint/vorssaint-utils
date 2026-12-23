@@ -17,7 +17,7 @@ struct MonitorSettings: View {
     @AppStorage(DefaultsKey.menuBarSeparateMetrics) private var separateMetrics = false
     @AppStorage(DefaultsKey.menuBarReadingClicks) private var readingClicks = false
     @AppStorage(DefaultsKey.menuBarMetricSpacing) private var metricSpacing = "standard"
-    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var metricAppearance = "values"
+    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var appearance = MenuBarMetricAppearance.values
     @AppStorage(DefaultsKey.menuBarHideIconWithMetrics) private var hideIconWithMetrics = false
     @AppStorage(DefaultsKey.monitorInterval) private var interval = 2
     @AppStorage(DefaultsKey.monitorGraphScale) private var graphScale = true
@@ -75,7 +75,6 @@ struct MonitorSettings: View {
         .toggleStyle(.switch)
         .onAppear {
             interval = Defaults.sanitizedMonitorInterval(interval)
-            metricAppearance = Defaults.sanitizedMenuBarMetricAppearance(metricAppearance)
             if TemperatureUnit(rawValue: temperatureUnit) == nil {
                 temperatureUnit = TemperatureUnit.celsius.rawValue
             }
@@ -100,8 +99,8 @@ struct MonitorSettings: View {
         FeatureStrings.menuBarAppearance(l10n.language)
     }
 
-    private var appearance: MenuBarMetricAppearance {
-        MenuBarMetricAppearance(rawValue: Defaults.sanitizedMenuBarMetricAppearance(metricAppearance)) ?? .values
+    private var catStrings: MenuBarCatStrings {
+        FeatureStrings.menuBarCat(l10n.language)
     }
 
     /// The readings that can sit in the menu bar, as tiles in the order they
@@ -122,18 +121,20 @@ struct MonitorSettings: View {
     private var menuBarStyleCard: some View {
         SettingsCard(title: appearanceStrings.label) {
             HStack(spacing: 10) {
-                MenuBarStyleChoice(appearance: .values, title: appearanceStrings.values,
-                                   selected: appearance == .values) { metricAppearance = "values" }
-                MenuBarStyleChoice(appearance: .bars, title: appearanceStrings.bars,
-                                   selected: appearance == .bars) { metricAppearance = "bars" }
+                styleChoice(.values, title: appearanceStrings.values)
+                styleChoice(.bars, title: appearanceStrings.bars)
+                // The cat is the CPU reading, which can be left out of the hub.
+                if MenuBarMetric.cpu.feature.isAvailable {
+                    styleChoice(.cat, title: catStrings.style)
+                }
             }
-            Text(appearanceStrings.caption)
+            Text(appearance == .cat ? catStrings.caption : appearanceStrings.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if appearance == .bars {
-                MenuBarUsageBarSettings(strings: appearanceStrings)
-            } else {
+            if appearance == .bars { MenuBarUsageBarSettings(strings: appearanceStrings) }
+            if appearance == .cat { MenuBarCatSettings(strings: catStrings) }
+            if appearance.allowsCombinedTemperatures {
                 SettingsRow(symbol: "thermometer.medium", title: l10n.s.monitorCombineTemperatures,
                             caption: l10n.s.monitorCombineTemperaturesCaption) {
                     Toggle(l10n.s.monitorCombineTemperatures, isOn: $combineTemperatures).labelsHidden()
@@ -165,6 +166,12 @@ struct MonitorSettings: View {
                     Toggle(l10n.s.monitorMenuBarReadingClicks, isOn: $readingClicks).labelsHidden()
                 }
             }
+        }
+    }
+
+    private func styleChoice(_ style: MenuBarMetricAppearance, title: String) -> some View {
+        MenuBarStyleChoice(appearance: style, title: title, selected: appearance == style) {
+            style.choose(in: .standard)
         }
     }
 
@@ -269,12 +276,15 @@ struct MonitorSettings: View {
     }
 }
 
-/// Values or bars, each drawn the way the menu bar would draw a CPU reading.
+/// Values, bars or a cat, each drawn the way the menu bar would draw a CPU reading.
 private struct MenuBarStyleChoice: View {
     let appearance: MenuBarMetricAppearance
     let title: String
     let selected: Bool
     let action: () -> Void
+    @AppStorage(DefaultsKey.menuBarCatType) private var catType = MenuBarCatType.standard
+    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var catUsesCustomColor = false
+    @AppStorage(DefaultsKey.menuBarCatColor) private var catColor = MenuBarCatLook.defaultColorHex
 
     var body: some View {
         Button(action: action) {
@@ -317,7 +327,17 @@ private struct MenuBarStyleChoice: View {
                 bar(label: "CPU", fraction: 0.42)
                 bar(label: "RAM", fraction: 0.61)
             }
+        case .cat:
+            HStack(spacing: 4) {
+                MenuBarCatSample(usage: 0.42, look: catLook)
+                    .fixedSize()
+                block(label: "CPU", value: "42%")
+            }
         }
+    }
+
+    private var catLook: MenuBarCatLook {
+        MenuBarCatLook(type: catType, customColorHex: catUsesCustomColor ? catColor : nil)
     }
 
     private func block(label: String, value: String) -> some View {
@@ -520,5 +540,82 @@ private struct MenuBarUsageBarSettings: View {
                                                            high: highThreshold)
         mediumThreshold = thresholds.medium
         highThreshold = thresholds.high
+    }
+}
+
+/// Which cat, in which color, and whether the number stays beside it.
+private struct MenuBarCatSettings: View {
+    let strings: MenuBarCatStrings
+
+    @AppStorage(DefaultsKey.menuBarCatType) private var type = MenuBarCatType.standard
+    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var usesCustomColor = false
+    @AppStorage(DefaultsKey.menuBarCatColor) private var color = MenuBarCatLook.defaultColorHex
+    @AppStorage(DefaultsKey.menuBarCatShowsPercentage) private var showsPercentage = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(strings.type)
+                .font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(MenuBarCatType.allCases) { choice in
+                    MenuBarCatTile(look: MenuBarCatLook(type: choice, customColorHex: usesCustomColor ? color : nil),
+                                   title: strings.name(of: choice), selected: type == choice) { type = choice }
+                }
+            }
+            SettingsRow(symbol: "paintpalette", title: strings.ownColor, caption: strings.ownColorCaption) {
+                HStack(spacing: 10) {
+                    if usesCustomColor {
+                        ColorPicker(strings.color,
+                                    selection: Binding(stored: $color, fallback: MenuBarCatLook.defaultColorHex),
+                                    supportsOpacity: false)
+                            .labelsHidden()
+                    }
+                    Toggle(strings.ownColor, isOn: $usesCustomColor).labelsHidden()
+                }
+            }
+            SettingsRow(symbol: "percent", title: strings.percentage) {
+                Toggle(strings.percentage, isOn: $showsPercentage).labelsHidden()
+            }
+        }
+    }
+}
+
+/// One kind of cat, sitting on a piece of menu bar. It gets up and trots
+/// while the pointer is on it.
+private struct MenuBarCatTile: View {
+    let look: MenuBarCatLook
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                MenuBarCatSample(usage: hovering ? MenuBarCatGait.trot.start + MenuBarCatGait.margin : 0, look: look)
+                    .fixedSize()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(selected ? Color.accentColor : .primary)
+            }
+            .padding(7)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(selected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor.opacity(0.55) : .clear, lineWidth: 1)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

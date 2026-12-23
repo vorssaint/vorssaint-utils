@@ -321,10 +321,13 @@ enum SettingsFeatureTests {
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
 
         let colors = FeatureStrings.menuBarAppearance(.enUS)
-        for bars in [false, true, false] {
-            defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
-            verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: bars)
-            verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: !bars)
+        let cat = FeatureStrings.menuBarCat(.enUS)
+        for style in [MenuBarMetricAppearance.values, .bars, .cat, .values] {
+            defaults.set(style.rawValue, forKey: DefaultsKey.menuBarMetricAppearance)
+            verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: style == .bars)
+            verify(cat.percentage, opens: monitor, commandID: "settings.monitor", shown: style == .cat)
+            verify(cat.siamese, opens: monitor, commandID: "settings.monitor", shown: style == .cat)
+            verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: style != .bars)
         }
         for separate in [false, true, false] {
             defaults.set(separate, forKey: DefaultsKey.menuBarSeparateMetrics)

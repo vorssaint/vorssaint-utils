@@ -17,17 +17,26 @@ enum MenuBarMetricSpacing: String, CaseIterable {
 }
 /// How percentage based monitor readings appear in the menu bar. Values keep
 /// the existing numeric blocks; bars replace CPU, GPU, memory and disk usage
-/// with a compact vertical gauge. Readings without a fixed 0...100 scale stay
-/// numeric in either mode.
+/// with a compact vertical gauge; a cat runs as fast as the CPU works while
+/// the others stay numeric. Readings without a fixed 0...100 scale stay
+/// numeric in every mode.
 enum MenuBarMetricAppearance: String, CaseIterable {
-    case values, bars
+    case values, bars, cat
 
-    var allowsCombinedTemperatures: Bool { self == .values }
+    var allowsCombinedTemperatures: Bool { self != .bars }
 
-    static var current: MenuBarMetricAppearance {
-        let raw = UserDefaults.standard.string(forKey: DefaultsKey.menuBarMetricAppearance) ?? ""
-        let appearance = Defaults.sanitizedMenuBarMetricAppearance(raw)
-        return MenuBarMetricAppearance(rawValue: appearance) ?? .values
+    static var current: MenuBarMetricAppearance { stored(in: UserDefaults.standard) }
+
+    static func stored(in defaults: UserDefaults) -> MenuBarMetricAppearance {
+        let raw = defaults.string(forKey: DefaultsKey.menuBarMetricAppearance) ?? ""
+        return MenuBarMetricAppearance(rawValue: raw) ?? .values
+    }
+
+    /// Makes this the look of the menu bar. The cat is the CPU reading, so
+    /// choosing it without one would show nothing at all.
+    func choose(in defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: DefaultsKey.menuBarMetricAppearance)
+        if self == .cat { defaults.set(true, forKey: DefaultsKey.menuBarCPU) }
     }
 }
 
