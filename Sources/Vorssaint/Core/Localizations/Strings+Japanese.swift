@@ -801,6 +801,7 @@ extension Strings {
         diskMenuBarUsedSpace: "使用容量",
         diskAvailable: "利用可能",
         diskPurgeable: "パージ可能",
+        diskAvailableIncludingPurgeableFormat: "%@ 利用可能（うち %@ はパージ可能）",
         diskInternal: "内蔵",
         diskExternal: "外部",
         diskSelect: "ディスクを選択",

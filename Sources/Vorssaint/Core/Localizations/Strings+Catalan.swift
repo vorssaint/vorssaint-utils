@@ -839,6 +839,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Espai en ús",
         diskAvailable: "disponibles",
         diskPurgeable: "per depurar",
+        diskAvailableIncludingPurgeableFormat: "%@ disponibles (inclouen %@ per depurar)",
         diskInternal: "Intern",
         diskExternal: "Extern",
         diskSelect: "Selecciona un disc",

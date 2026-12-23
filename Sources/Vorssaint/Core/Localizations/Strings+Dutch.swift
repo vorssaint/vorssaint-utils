@@ -799,6 +799,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Gebruikte ruimte",
         diskAvailable: "beschikbaar",
         diskPurgeable: "wisbaar",
+        diskAvailableIncludingPurgeableFormat: "%@ beschikbaar (waarvan %@ wisbaar)",
         diskInternal: "Intern",
         diskExternal: "Extern",
         diskSelect: "Selecteer schijf",
