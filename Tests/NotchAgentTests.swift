@@ -21,6 +21,8 @@ enum NotchAgentTests {
         openCodeParsing(suite)
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
+        AntigravityAgentTests.run(suite)
+        GeminiAgentTests.run(suite)
         HarnessReaderContractTests.run(suite)
         timestamps(suite)
         summary(suite)
@@ -2235,7 +2237,7 @@ enum NotchAgentTests {
         }
         _ = feed(#"{"id":"u1","session_id":"s_x","time_created":1790091000,"role":"user"}"#, at: 1_790_091_000)
         let rejected = feed(#"{"id":"a1","parentID":"u1","session_id":"s_x","time_created":1790091001,"role":"assistant","cost":0.05,"tokens":{"input":500,"output":50},"finish":"tool-calls","time":{"created":1790091001000,"completed":1790091005000}}"#, at: 1_790_091_005)
-        suite.expect(rejected.contains(.turnSettled(at(1_790_091_005))) && store.live.count == 1,
+        suite.expect(rejected.contains(.turnSettled(at(1_790_091_005), finishes: false)) && store.live.count == 1,
                      "a step that completed with tool calls leaves the turn waiting for the next step")
         suite.expect(!store.closeSettledTurns(now: at(1_790_091_010)) && store.live.count == 1,
                      "the turn goes on while the next step can still start")
@@ -3275,11 +3277,11 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.cards(in: defaults) == [.trend, .spend, .limits, .live, .models, .resets],
                      "the saved order ignores unknown and repeated cards and appends new ones")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor], "an agent can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor, .antigravity, .gemini], "an agent can be left out")
         defaults.set(false, forKey: DefaultsKey.notchAgentsOpenCode)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor], "OpenCode keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor, .antigravity, .gemini], "OpenCode keeps its own preference")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCopilot)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor], "Copilot keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor, .antigravity, .gemini], "Copilot keeps its own preference")
         var installed = AgentUsageSnapshot(loaded: true)
         installed.cursorProjectsFound = true
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: false,
@@ -3290,7 +3292,10 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: true,
                                                      in: defaults) == [.claude],
                      "an existing directory or prior activity cannot bring a disabled Cursor back onto the page")
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "multiple agents can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .antigravity, .gemini], "multiple agents can be left out")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsAntigravity)
+        defaults.set(false, forKey: DefaultsKey.notchAgentsGemini)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "Antigravity and Gemini CLI keep their own preferences")
         defaults.set("unknown", forKey: DefaultsKey.notchAgentsLimitFocus)
         suite.expect(NotchAgentSupport.limitFocus(in: defaults) == .mostUsed, "an unknown limit choice shows the most used")
         defaults.set(NotchAgentLimitFocus.weekly.rawValue, forKey: DefaultsKey.notchAgentsLimitFocus)
@@ -3304,6 +3309,7 @@ enum NotchAgentTests {
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
+                    DefaultsKey.notchAgentsAntigravity, DefaultsKey.notchAgentsGemini,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,

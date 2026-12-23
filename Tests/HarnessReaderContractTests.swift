@@ -13,6 +13,8 @@ enum HarnessReaderContractTests {
         openCodeGolden(suite)
         copilotGolden(suite)
         cursorGolden(suite)
+        antigravityGolden(suite)
+        geminiGolden(suite)
     }
 
     private static func line(_ json: String) -> Data { Data(json.utf8) }
@@ -166,5 +168,39 @@ enum HarnessReaderContractTests {
         suite.expect(reader.parse(end, state: &state, now: now)
                         == [.turnEnded(now, completed: true, duration: nil)] && !state.turnOpen,
                      "a Cursor turn_ended finishes its turn")
+    }
+
+    private static func antigravityGolden(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_797_915_945)
+        var state = AgentProvider.antigravity.reader.initialState(
+            forLog: "/Users/me/.gemini/antigravity/brain/conv-1/.system_generated/logs/transcript.jsonl")
+        let reader = AgentProvider.antigravity.reader
+        suite.expect(state.session == "conv-1", "an Antigravity transcript path names its conversation")
+        let prompt = line(#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-22T05:05:45Z","cwd":"/Users/me/code/app","content":"<USER_REQUEST>\nhi\n</USER_REQUEST>"}"#)
+        let began = reader.parse(prompt, state: &state, now: now)
+        suite.expect(began.first == .turnBegan(now) && state.turnOpen && state.project == "app",
+                     "an Antigravity prompt opens its turn and adopts structured workspace metadata")
+        let reply = line(#"{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-22T05:05:46Z","model":"gemini-4-neon-high","input_tokens":100,"cache_read_tokens":50,"output_tokens":10,"content":"Done"}"#)
+        let entries = reader.parse(reply, state: &state, now: now)
+        suite.expect(entries.last == .turnSettled(Date(timeIntervalSince1970: 1_797_915_946), finishes: true)
+                        && state.model == "gemini-4-neon-high",
+                     "an Antigravity reply without tools settles for its quiet window")
+    }
+
+    private static func geminiGolden(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_790_088_000)
+        var state = AgentLogState()
+        let reader = AgentProvider.gemini.reader
+        let header = line(#"{"sessionId":"gem-1"}"#)
+        suite.expect(reader.parse(header, state: &state, now: now).isEmpty && state.session == "gem-1",
+                     "a Gemini CLI header line names its session")
+        let prompt = line(#"{"id":"u1","type":"user","timestamp":1790088000,"content":"hi"}"#)
+        suite.expect(reader.parse(prompt, state: &state, now: now).first == .turnBegan(now) && state.turnOpen,
+                     "a Gemini CLI prompt opens its turn")
+        let reply = line(#"{"id":"g1","type":"gemini","timestamp":1790088005,"model":"gemini-2.5-pro","content":"done","tokens":{"input":1000,"cached":200,"output":50,"thoughts":10,"tool":0}}"#)
+        let entries = reader.parse(reply, state: &state, now: now)
+        suite.expect(entries.last == .turnSettled(Date(timeIntervalSince1970: 1_790_088_005), finishes: false)
+                        && !state.turnOpen && state.model == "gemini-2.5-pro",
+                     "a Gemini CLI reply with text settles its turn quietly")
     }
 }

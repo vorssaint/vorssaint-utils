@@ -108,6 +108,8 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .antigravity: return DefaultsKey.notchAgentsAntigravity
+        case .gemini: return DefaultsKey.notchAgentsGemini
         }
     }
 
@@ -253,7 +255,10 @@ enum NotchAgentSupport {
                 return partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens)
             }
             let cost = metered.reduce(0) { $0 + $1.cost }
-            return AgentFormat.cost(cost, partial: partial)
+            let unpricedLive = metered.contains {
+                $0.tokens.total > 0 && $0.cost == 0 && ($0.model.isEmpty || AgentPricing.price(for: $0.model) == nil)
+            }
+            return AgentFormat.cost(cost, partial: partial || unpricedLive)
         case .limit:
             guard let provider = AgentProvider.allCases.first(where: { provider in live.contains { $0.provider == provider } }),
                   let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return elapsed() }
@@ -383,7 +388,7 @@ enum NotchAgentSupport {
     static func limitsAreStale(_ limits: AgentLimits?, provider: AgentProvider, account: Bool, now: Date) -> Bool {
         guard let limits else { return false }
         let age = now.timeIntervalSince(limits.observedAt)
-        if account { return age >= accountStaleness }
+        if account || provider == .antigravity { return age >= accountStaleness }
         return provider == .claude && age >= AgentClaudeAppUsage.freshness
     }
 
