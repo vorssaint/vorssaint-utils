@@ -735,15 +735,23 @@ final class NotchService: ObservableObject {
         return heldMusic ?? presentedMusic
     }
 
-    /// Timed lyrics eligible for the collapsed music strip (ignoring per-line gaps).
-    var compactMusicLyrics: NotchLyrics? {
-        guard NotchLyricsSupport.isPinned(), !showsCompactActivityPicker,
+    /// Timed lyrics eligible for compact boundary scheduling even while a track
+    /// notice, transient hold, or activity picker temporarily covers the strip.
+    private var eligibleCompactMusicLyrics: NotchLyrics? {
+        guard NotchLyricsSupport.isPinned(),
               let playback = NotchMusicService.shared.playback,
               let lyrics = NotchLyricsService.shared.lyrics,
               NotchLyricsSupport.hasCompactLyrics(lyrics, playback: playback) else { return nil }
-        guard heldMusic == nil, musicStripStandIn(for: playback) == nil else { return nil }
         if let dismissed = dismissedCompactLyricsTrack, dismissed == NotchMusicIdentity(playback) { return nil }
         return lyrics
+    }
+
+    /// Timed lyrics eligible for the collapsed music strip (ignoring per-line gaps).
+    var compactMusicLyrics: NotchLyrics? {
+        guard !showsCompactActivityPicker,
+              let playback = NotchMusicService.shared.playback,
+              heldMusic == nil, musicStripStandIn(for: playback) == nil else { return nil }
+        return eligibleCompactMusicLyrics
     }
 
     /// Active lyric window at the current playback time, or nil during intros
@@ -830,6 +838,22 @@ final class NotchService: ObservableObject {
         }
     }
 
+    private func syncCompactLyricsPresentation(refresh: Bool = true) {
+        let nextLines = compactMusicLyrics?.lines
+        let nextCount = compactMusicLyricsLineCount
+        scheduleCompactLyricsBoundary()
+        let needsVisualRefresh = compactMusicIsVisible
+            && (windowHost?.targetSize != surfaceSize || panel?.isVisible != true)
+        guard nextLines != presentedCompactLyricLines
+              || nextCount != presentedCompactLyricCount
+              || needsVisualRefresh else { return }
+        presentedCompactLyricLines = nextLines
+        presentedCompactLyricCount = nextCount
+        syncMenuSpaceMonitoring()
+        objectWillChange.send()
+        if refresh { refreshPresentation() }
+    }
+
     private func cancelCompactLyricsBoundary() {
         compactLyricsBoundaryWork?.cancel()
         compactLyricsBoundaryWork = nil
@@ -840,21 +864,15 @@ final class NotchService: ObservableObject {
     private func scheduleCompactLyricsBoundary() {
         cancelCompactLyricsBoundary()
         guard running, !suspended,
-              let lyrics = compactMusicLyrics,
+              let lyrics = eligibleCompactMusicLyrics,
               let playback = NotchMusicService.shared.playback else { return }
         let dates = lyrics.changeDates(for: playback, offset: NotchLyricsService.shared.offset, from: Date())
         guard let nextDate = dates.dropFirst().first, nextDate < .distantFuture else { return }
-        let delay = max(0.02, nextDate.timeIntervalSinceNow)
+        let delay = max(0.02, nextDate.timeIntervalSinceNow + 0.02)
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.compactLyricsBoundaryWork = nil
-            let nextCount = self.compactMusicLyricsLineCount
-            self.scheduleCompactLyricsBoundary()
-            guard nextCount != self.presentedCompactLyricCount else { return }
-            self.presentedCompactLyricCount = nextCount
-            self.syncMenuSpaceMonitoring()
-            self.objectWillChange.send()
-            self.refreshPresentation()
+            self.syncCompactLyricsPresentation()
         }
         compactLyricsBoundaryWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -5005,41 +5023,52 @@ final class NotchService: ObservableObject {
                 .store(in: &subscriptions)
             music.$playback.map { ($0 != nil, $0?.isPlaying == true) }
                 .removeDuplicates { $0 == $1 }.receive(on: DispatchQueue.main)
+                .sink { [weak self] _, isPlaying in
+                    guard let self else { return }
+                    // A track held on ending must not stay stuck if playback resumes without a track notice.
+                    if isPlaying, self.heldMusic != nil, self.trackWork == nil { self.heldMusic = nil }
+                    self.syncPinnedLyrics()
+                    self.presentedCompactLyricLines = self.compactMusicLyrics?.lines
+                    self.presentedCompactLyricCount = self.compactMusicLyricsLineCount
+                    self.syncMenuSpaceMonitoring()
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
+                }.store(in: &subscriptions)
+            // Keep pinned lyrics synced on every track identity change, including
+            // players whose commandContext stays nil across songs (such as browsers).
+            music.$playback.map { $0.map(NotchMusicIdentity.init) }.removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    if NotchMusicService.shared.playback?.isPlaying == true,
+                       self.heldMusic != nil, self.trackWork == nil {
+                        self.heldMusic = nil
+                    }
+                    self.syncPinnedLyrics()
+                    self.syncCompactLyricsPresentation()
+                }.store(in: &subscriptions)
+            // Re-sync compact lyrics as soon as a transient track-change hold or notice ends.
+            $heldMusic.map { $0 != nil }.removeDuplicates().filter { !$0 }
+                .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.syncPinnedLyrics()
-                    self?.presentedCompactLyricLines = self?.compactMusicLyrics?.lines
-                    self?.presentedCompactLyricCount = self?.compactMusicLyricsLineCount ?? 0
-                    self?.syncMenuSpaceMonitoring()
-                    self?.objectWillChange.send()
-                    self?.refreshPresentation()
+                    self?.syncCompactLyricsPresentation()
+                }.store(in: &subscriptions)
+            $departingNotice.map { $0 != nil }.removeDuplicates().filter { !$0 }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.syncCompactLyricsPresentation()
                 }.store(in: &subscriptions)
             // Re-arm the lyric boundary timer when playback seeks or resamples.
             music.$playback.map { $0?.sampledAt }.removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
-                    guard let self, self.compactMusicLyrics != nil else { return }
-                    let nextCount = self.compactMusicLyricsLineCount
-                    self.scheduleCompactLyricsBoundary()
-                    guard nextCount != self.presentedCompactLyricCount else { return }
-                    self.presentedCompactLyricCount = nextCount
-                    self.syncMenuSpaceMonitoring()
-                    self.objectWillChange.send()
-                    self.refreshPresentation()
+                    self?.syncCompactLyricsPresentation()
                 }.store(in: &subscriptions)
             NotchLyricsService.shared.objectWillChange
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
-                    guard let self else { return }
-                    let nextLines = self.compactMusicLyrics?.lines
-                    let nextCount = self.compactMusicLyricsLineCount
-                    self.scheduleCompactLyricsBoundary()
-                    guard nextLines != self.presentedCompactLyricLines
-                          || nextCount != self.presentedCompactLyricCount else { return }
-                    self.presentedCompactLyricLines = nextLines
-                    self.presentedCompactLyricCount = nextCount
-                    self.syncMenuSpaceMonitoring()
-                    self.objectWillChange.send()
-                    self.refreshPresentation()
+                    self?.syncCompactLyricsPresentation()
                 }.store(in: &subscriptions)
             // A strip naming its song fits the next song's name in place, or
             // its cover and bars when the next reading names nothing.
