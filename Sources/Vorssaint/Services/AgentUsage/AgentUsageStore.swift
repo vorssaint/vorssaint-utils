@@ -29,8 +29,19 @@ final class AgentUsageStore {
     private(set) var waiting: [String: AgentLiveSession] = [:]
     /// Claude turns whose process was seen running, by log file.
     private var registered: Set<String> = []
-    /// Turns whose last step ended expecting more, by log file, with when.
-    private var settled: [String: Date] = [:]
+    /// Turns whose last step ended expecting more, by log file, with when,
+    /// whether a final-looking reply could finish the turn and whether a
+    /// finish notice was allowed when it settled. A settled turn stays live
+    /// until the quiet window passes.
+    private struct Settlement: Equatable {
+        let date: Date
+        let finishes: Bool
+        let announces: Bool
+    }
+    private var settled: [String: Settlement] = [:]
+    /// Logs whose current prompt already announced its finish, so a later
+    /// continuation in the same prompt does not notify again.
+    private var notified: Set<String> = []
     /// When a model last replied, by the log of the turn it counts toward.
     private var replies: [String: Date] = [:]
     /// Off while the logs are first read, so history never replays as news.
@@ -135,6 +146,7 @@ final class AgentUsageStore {
             case .turnBegan(let date):
                 guard tracksTurns else { continue }
                 settled[file] = nil
+                notified.remove(file)
                 // A log rewritten in place is read again from its start; the
                 // turn it already holds keeps what its responses added, which
                 // the second reading skips as repeats.
@@ -165,17 +177,19 @@ final class AgentUsageStore {
                     turns[file] = AgentLiveSession(id: file, provider: provider, started: moment, lastActivity: moment,
                                                    model: "", project: "", tokens: AgentTokens(), cost: 0)
                 }
-            case .turnSettled(let date):
+            case .turnSettled(let date, let finishes):
                 guard tracksTurns, var turn = turns[file] ?? waiting.removeValue(forKey: file) else { continue }
                 turn.lastActivity = max(turn.lastActivity, date)
                 turns[file] = turn
-                settled[file] = date
+                settled[file] = Settlement(date: date, finishes: finishes, announces: reportsTransitions)
             case .turnEnded(let date, let completed, let duration):
                 guard tracksTurns else { continue }
                 settled[file] = nil
                 // A turn that went quiet on the way ends as the whole turn.
                 let quiet = waiting.removeValue(forKey: file)
-                guard let turn = turns.removeValue(forKey: file) ?? quiet, completed, reportsTransitions else { continue }
+                guard let turn = turns.removeValue(forKey: file) ?? quiet else { continue }
+                let alreadyNotified = notified.remove(file) != nil
+                guard completed, reportsTransitions, !alreadyNotified else { continue }
                 let end = date ?? modified
                 guard now.timeIntervalSince(end) <= Self.lateEnd else { continue }
                 events.append(.finished(provider: provider,
@@ -195,6 +209,7 @@ final class AgentUsageStore {
     func forget(file: String) -> Bool {
         waiting[file] = nil
         settled = settled.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
+        notified = notified.filter { $0 != file && !$0.hasPrefix(file + "#") }
         var removed = turns.removeValue(forKey: file) != nil
         for key in turns.keys where key.hasPrefix(file + "#") {
             turns.removeValue(forKey: key)
@@ -440,16 +455,43 @@ final class AgentUsageStore {
     /// A turn whose last step ended expecting more, with nothing after it
     /// for a while, stopped there, as when OpenCode's loop stops on a
     /// rejected tool call: it ends without a notice, since nothing finished.
-    /// True when one was showing.
+    /// A Gemini CLI turn goes quiet this way after its last reply and waits
+    /// aside so late tool calls continue it. Antigravity's settled replies are
+    /// finished by `finishSettledAntigravityTurns`. True when one was showing.
     @discardableResult
     func closeSettledTurns(now: Date) -> Bool {
         var removed = false
-        for (file, date) in settled where now.timeIntervalSince(date) >= AgentLogParser.openCodeSettle {
+        for (file, settlement) in settled {
+            guard let turn = turns[file] ?? waiting[file], turn.provider != .antigravity,
+                  now.timeIntervalSince(settlement.date) >= AgentLogParser.settle else { continue }
             settled[file] = nil
-            waiting[file] = nil
-            if turns.removeValue(forKey: file) != nil { removed = true }
+            let quiet = waiting.removeValue(forKey: file)
+            if turns.removeValue(forKey: file) != nil, quiet == nil { removed = true }
+            if turn.provider == .gemini { waiting[file] = turn }
         }
         return removed
+    }
+
+    /// Finishes Antigravity replies that looked final once their quiet window
+    /// has passed without a system message or another planner step. The turn
+    /// stays in `waiting` so a continuation in the same prompt resumes it,
+    /// while `notified` keeps that prompt to one completion notice.
+    func finishSettledAntigravityTurns(now: Date) -> [AgentUsageEvent] {
+        var events: [AgentUsageEvent] = []
+        for (file, settlement) in settled {
+            guard let turn = turns[file] ?? waiting[file], turn.provider == .antigravity,
+                  now.timeIntervalSince(settlement.date) >= AgentLogParser.antigravitySettle else { continue }
+            settled[file] = nil
+            turns[file] = nil
+            waiting[file] = turn
+            guard settlement.finishes, settlement.announces, reportsTransitions,
+                  !notified.contains(file), now.timeIntervalSince(settlement.date) <= Self.lateEnd else { continue }
+            notified.insert(file)
+            events.append(.finished(provider: .antigravity,
+                                    duration: max(0, settlement.date.timeIntervalSince(turn.started)),
+                                    cost: turn.cost, tokens: turn.tokens.total, project: turn.project))
+        }
+        return events
     }
 
     /// A Claude session quit or killed in the middle of a turn, as when its
@@ -521,6 +563,7 @@ final class AgentUsageStore {
         var codexPlanObserved = Date.distantPast
         var turns: [AgentLiveSession] = []
         var waiting: [AgentLiveSession] = []
+        var notified: Set<String> = []
     }
 
     var saved: Saved {
@@ -530,10 +573,15 @@ final class AgentUsageStore {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
         return Saved(records: kept,
-                     limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
+                     // Antigravity account limits are held in memory only and never written to the archive.
+                     limits: limits.values.filter { $0.provider != .antigravity }.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
-                     turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
-                     waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
+                     turns: turns.values.filter { $0.provider != .opencode && settled[$0.id] == nil }.sorted { $0.id < $1.id },
+                     // A turn still in its short settle wait comes back quiet so work that follows continues it.
+                     waiting: (waiting.values.filter { $0.provider != .opencode }
+                               + turns.values.filter { $0.provider != .opencode && settled[$0.id] != nil })
+                        .sorted { $0.id < $1.id },
+                     notified: notified)
     }
 
     convenience init(saved: Saved) {
@@ -550,6 +598,7 @@ final class AgentUsageStore {
         codexPlanObserved = saved.codexPlanObserved
         turns = Dictionary(saved.turns.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         waiting = Dictionary(saved.waiting.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        notified = saved.notified
     }
 
     /// Keeps memory bounded to the history the island can show.
@@ -639,9 +688,17 @@ struct AgentLogRoot: Equatable {
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+        // Antigravity keeps a brain folder per surface: app, IDE and CLI.
+        let antigravity = providers.contains(.antigravity) ? [
+            ".gemini/antigravity/brain", ".gemini/antigravity-ide/brain", ".gemini/antigravity-cli/brain",
+        ].map {
+            AgentLogRoot(provider: .antigravity, url: canonical(home.appending(path: $0, directoryHint: .isDirectory)))
+        } : []
+        return claude + antigravity + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"),
+         // Gemini CLI in macOS's sandbox keeps its sessions in the cache folder instead.
+         (.gemini, ".gemini/tmp"), (.gemini, ".cache/.gemini/tmp")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -675,6 +732,18 @@ struct AgentLogRoot: Equatable {
             guard (3...4).contains(parts.count), !parts[0].isEmpty, !parts[0].hasPrefix("."),
                   parts[1] == "agent-transcripts", !parts[2].isEmpty, !parts[2].hasPrefix(".") else { return false }
             return parts.count == 3 || parts[3] == parts[2] + ".jsonl"
+        }
+        if provider == .antigravity {
+            // One transcript per conversation brain folder; chunk copies,
+            // tool outputs and media beside it are never read.
+            return parts.count == 4 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && parts[1] == ".system_generated" && parts[2] == "logs" && parts[3] == "transcript.jsonl"
+        }
+        if provider == .gemini {
+            // `<project>/chats/<session>.jsonl`, and a subagent's in a folder
+            // named after the session that started it.
+            return (3...4).contains(parts.count) && parts[1] == "chats"
+                && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
         }
         return true
     }
@@ -777,10 +846,15 @@ final class AgentLogCursor {
     let cursorAccess: CursorTranscriptAccess?
     /// Subagents report to a turn another file tracks.
     var tracksTurns: Bool {
-        provider == .claude ? parent == nil : (provider == .codex ? !state.codexSubagent : true)
+        if provider == .gemini { return !GeminiReader.isSubagent(path) }
+        if provider == .antigravity { return !state.antigravitySubagent }
+        return provider == .claude ? parent == nil : (provider == .codex ? !state.codexSubagent : true)
     }
     /// The session log a Claude subagent works for.
     let parent: String?
+    /// What the log tells about itself before its first line, which a read
+    /// from the start begins with again.
+    private let initial: AgentLogState
     /// Replies still being written and the rows read last, for a database.
     var openCode = AgentOpenCodeProgress()
     var offset: UInt64 = 0
@@ -804,6 +878,14 @@ final class AgentLogCursor {
     /// there were when it was looked for. Not saved: a relaunch looks again.
     private var codexParentLog: String?
     private var codexParentSearch = -1
+    /// The same for a Gemini CLI subagent, whose folder names its session.
+    private var geminiParentLog: String?
+    private var geminiParentSearch = -1
+    /// The same for an Antigravity subagent or swarm worker.
+    private var antigravityParentLog: String?
+    private var antigravityParentSearch = -1
+    private var antigravityLaunchChecked = false
+    private var antigravityLaunch: AgentAntigravityLaunch.Launch?
 
     init(path: String, provider: AgentProvider, cursorRoot: URL? = nil) {
         self.path = path
@@ -811,6 +893,8 @@ final class AgentLogCursor {
         cursorAccess = provider == .cursor ? cursorRoot.map { CursorTranscriptAccess(root: $0) } : nil
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
+        initial = provider.reader.initialState(forLog: path)
+        state = initial
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
     }
 
@@ -827,6 +911,52 @@ final class AgentLogCursor {
                 .max { $0.modified < $1.modified }?.path
         }
         return codexParentLog
+    }
+
+    /// The log of the session a Gemini CLI subagent works for, looked for
+    /// again when a log turns up or the one found goes away.
+    func geminiParent(among cursors: [String: AgentLogCursor]) -> String? {
+        guard provider == .gemini, !tracksTurns else { return nil }
+        if geminiParentSearch != cursors.count || geminiParentLog.map({ cursors[$0] == nil }) == true {
+            geminiParentSearch = cursors.count
+            let session = GeminiReader.parentSession(of: path)
+            geminiParentLog = cursors.values
+                .filter { $0.provider == .gemini && $0.tracksTurns && $0.state.session == session }
+                .max { $0.modified < $1.modified }?.path
+        }
+        return geminiParentLog
+    }
+
+    /// The log of the conversation an Antigravity subagent or swarm worker
+    /// reports to, plus launch-metadata model resolution when its transcript
+    /// omits a `Model Selection` line.
+    func antigravityParent(among cursors: [String: AgentLogCursor]) -> String? {
+        guard provider == .antigravity else { return nil }
+        if !antigravityLaunchChecked {
+            antigravityLaunchChecked = true
+            antigravityLaunch = AgentAntigravityLaunch.launch(forTranscript: path)
+            if let launch = antigravityLaunch {
+                if state.antigravityRoot.isEmpty { state.antigravityRoot = launch.parent }
+                state.antigravitySubagent = true
+                if state.model.isEmpty, case .named(let named) = launch.model {
+                    state.adoptAntigravityModel(named, at: launch.date)
+                }
+            }
+        }
+        guard !state.antigravityRoot.isEmpty, !tracksTurns else { return nil }
+        if antigravityParentSearch != cursors.count || antigravityParentLog.map({ cursors[$0] == nil }) == true {
+            antigravityParentSearch = cursors.count
+            let match = cursors.values
+                .filter { $0.provider == .antigravity && $0.tracksTurns && $0.state.session == state.antigravityRoot }
+                .max { $0.modified < $1.modified }
+            antigravityParentLog = match?.path
+            if state.model.isEmpty, let launch = antigravityLaunch, launch.model == .inherited,
+               let inherited = match?.state.antigravityModel(at: launch.date) ?? match?.state.model,
+               !inherited.isEmpty {
+                state.adoptAntigravityModel(inherited, at: launch.date)
+            }
+        }
+        return antigravityParentLog
     }
 
     /// Resolving missing response IDs against other copies is necessary only after a change.
@@ -880,13 +1010,18 @@ final class AgentLogCursor {
         offset = 0
         pending = Data()
         discarding = false
-        state = AgentLogState()
+        state = initial
         cursorPromptFingerprint = nil
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
         fingerprinted = nil
         codexParentSearch = -1
+        geminiParentSearch = -1
+        antigravityParentSearch = -1
+        antigravityLaunchChecked = false
+        antigravityLaunch = nil
     }
 
     private func fingerprint(upTo end: UInt64, descriptor: Int32? = nil) -> UInt64? {
@@ -1125,7 +1260,8 @@ enum AgentLogReader {
             guard root.accepts(url.path),
                   let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                   let modified = values.contentModificationDate, modified >= horizon else { return }
-            let subagent = root.provider == .claude && AgentLogCursor.parent(of: url.path) != nil
+            let subagent = root.provider == .claude ? AgentLogCursor.parent(of: url.path) != nil
+                : root.provider == .gemini && GeminiReader.isSubagent(url.path)
             found.append((url.path, root.provider, modified, subagent))
         }
         for root in roots {
@@ -1165,6 +1301,35 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // Antigravity keeps one brain folder per conversation. Only its
+            // fixed transcript path is checked; step outputs, media and chunk
+            // copies beside it are never walked or decoded.
+            if root.provider == .antigravity {
+                let conversations = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for conversation in conversations {
+                    include(conversation.appending(path: ".system_generated/logs/transcript.jsonl"), from: root)
+                }
+                continue
+            }
+            // Gemini CLI keeps checkpoints, plans and shell history beside each
+            // project's chats; only the chats and their subagent folders are listed.
+            if root.provider == .gemini {
+                func entries(_ url: URL) -> [URL] {
+                    (try? FileManager.default.contentsOfDirectory(
+                        at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+                }
+                for project in entries(root.url) {
+                    for entry in entries(project.appending(path: "chats")) {
+                        if (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                            entries(entry).forEach { include($0, from: root) }
+                        } else {
+                            include(entry, from: root)
+                        }
+                    }
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,

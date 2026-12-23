@@ -117,7 +117,9 @@
     "https://developers.openai.com/api/docs/models/o3-mini",
     "https://developers.openai.com/api/docs/models/o3-pro",
     "https://developers.openai.com/api/docs/models/o4-mini-deep-research",
-    "https://developers.openai.com/api/docs/models/o4-mini"
+    "https://developers.openai.com/api/docs/models/o4-mini",
+    "https://ai.google.dev/gemini-api/docs/pricing",
+    "https://ai.google.dev/gemini-api/docs/gemini-3"
   ],
   "notes": [
     "The API promotion for gpt-5.6-sol ended on 2026-11-30. gpt-5.6-sol, its gpt-5.6 alias and gpt-daybreak-blue-latest now use the list rates of 5/30/0.5 USD per MTok for input/output/cache reads, with writes at 6.25 (30m) or 12.5 (12h). Schema 1 has no dated prices, so history from before 2026-12-01 is also estimated at the list rates. The AWS pricing page says GPT-5.6 Sol returned to non-promotional rates on 2026-12-01, so its Bedrock IDs use the direct list value, although the AWS model cards for GPT-5.6 Sol and Daybreak Blue GPT-5.6 Sol still show 4/20/0.4 with writes at 5.",
@@ -149,7 +151,8 @@
     "Copilot Business costs 19 USD/seat/month and contributes 1900 credits to a shared pool; Enterprise costs 39 and contributes 3900. Copilot access has no included allowance: it has no additional seat charge for licensed GitHub Enterprise Cloud users or costs 10 USD/seat/month for Copilot Standalone. Additional usage is billed at the published token rates after allowances are exhausted, subject to budgets. These plans and credit pools are not supported by the app's plan objects.",
     "Copilot prices gpt-5.6-luna long context above 200K input tokens, versus 272K in the direct OpenAI API. The app uses the direct API threshold. Copilot still lists gpt-5.6-sol at 4/0.40/20 USD per MTok for input/cache reads/output with writes at 5, versus 5/0.5/30 with writes at 6.25 direct. Copilot's paid-plan auto-selection discount is 10% in Chat and cloud agent; Fusion has a 30% discount through 2026-12-31. Review after that date. The app does not apply these discounts, credits or GitHub Actions charges for code review.",
     "Existing annual Copilot Pro/Pro+ subscriptions may retain legacy request-based billing: 300/1500 premium requests monthly, 0.04 USD per additional request, and model-specific request multipliers. Those multipliers are not API fast-mode prices and must not be stored as fastMultiplier.",
-    "Models from other manufacturers, including Gemini, Grok, MAI-Code, Jev, Kimi, GLM, DeepSeek, Qwen, MiniMax, MiMo, Muse, Mistral, LongCat, Step, Hy and Nemotron, have no direct Anthropic/OpenAI price. OpenCode lists Gemini 3.6/3.7/3.8 Flash at 50% off through 2026-12-31, plus GLM 5.3, Mistral Large 4 and DeepSeek V4.1 Flash discounts with no end date. Copilot lists Gemini 3.8 Flash promotional pricing through 2026-12-31 and MAI Code 2 and MAI Code 2 Flash promotional pricing until 2027-05-17. The Gemini 4 Carbon and Argon promotions have ended on both."
+    "Models from other manufacturers, including Grok, MAI-Code, Jev, Kimi, GLM, DeepSeek, Qwen, MiniMax, MiMo, Muse, Mistral, LongCat, Step, Hy and Nemotron, remain outside this list's coverage. Gemini standard paid-tier text rates are included below. OpenCode lists Gemini 3.6/3.7/3.8 Flash at 50% off through 2026-12-31, plus GLM 5.3, Mistral Large 4 and DeepSeek V4.1 Flash discounts with no end date. Copilot lists Gemini 3.8 Flash promotional pricing through 2026-12-31 and MAI Code 2 and MAI Code 2 Flash promotional pricing until 2027-05-17. The Gemini 4 Carbon and Argon promotions have ended on both.",
+    "Gemini prices are Google's standard paid tier for text. gemini-4-argon and gemini-4-carbon use their post-promotion list rates of $4/$20/$0.20 for input/output/cacheRead; gemini-3.8-flash and gemini-3.6-flash rise to $1.50/$7.50/$0.15 on 2027-01-01. gemini-3.5-flash and gemini-3-pro-preview, which Gemini CLI can use, have no published price and stay unpriced."
   ],
   "claude": {
     "webSearch": 0.01,
@@ -443,6 +446,33 @@
       { "match": "business", "name": "Business" },
       { "match": "enterprise", "name": "Enterprise" },
       { "match": "edu", "name": "Edu" }
+    ]
+  },
+  "gemini": {
+    "models": [
+      { "id": "gemini-4-carbon", "input": 4, "output": 20, "cacheRead": 0.2 },
+      { "id": "gemini-carbon", "input": 4, "output": 20, "cacheRead": 0.2 },
+      { "id": "gemini-4-argon", "input": 4, "output": 20, "cacheRead": 0.2 },
+      { "id": "gemini-4-neon", "input": 3, "output": 15, "cacheRead": 0.15 },
+      { "id": "gemini-neon", "input": 3, "output": 15, "cacheRead": 0.15 },
+      { "id": "gemini-4-hydrogen", "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+      { "id": "gemini-hydrogen", "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+      { "id": "gemini-4-helium", "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+      { "id": "gemini-helium", "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+      { "id": "gemini-3.8-flash", "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+      { "id": "gemini-3.6-flash", "input": 0.75, "output": 3.75, "cacheRead": 0.075 },
+      { "id": "gemini-3.5-flash-lite", "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+      { "id": "gemini-3.1-pro-preview", "input": 2, "output": 12, "cacheRead": 0.2,
+        "longContext": { "above": 200000, "inputMultiplier": 2, "outputMultiplier": 1.5 } },
+      { "id": "gemini-3.1-pro", "input": 2, "output": 12, "cacheRead": 0.2,
+        "longContext": { "above": 200000, "inputMultiplier": 2, "outputMultiplier": 1.5 } },
+      { "id": "gemini-3.1-flash-lite", "input": 0.25, "output": 1.5, "cacheRead": 0.025 },
+      { "id": "gemini-3-flash-preview", "input": 0.5, "output": 3, "cacheRead": 0.05 },
+      { "id": "gemini-3-flash", "input": 0.5, "output": 3, "cacheRead": 0.05 },
+      { "id": "gemini-2.5-pro", "input": 1.25, "output": 10, "cacheRead": 0.125,
+        "longContext": { "above": 200000, "inputMultiplier": 2, "outputMultiplier": 1.5 } },
+      { "id": "gemini-2.5-flash", "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+      { "id": "gemini-2.5-flash-lite", "input": 0.1, "output": 0.4, "cacheRead": 0.01 }
     ]
   }
 }
