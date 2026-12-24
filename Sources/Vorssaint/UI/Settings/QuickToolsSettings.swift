@@ -386,15 +386,12 @@ struct QuickToolsSettings: View {
                 Text(strings.caption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Picker(strings.modeLabel, selection: $focusBlurMode) {
+                Picker(strings.modeLabel, selection: focusBlurModeBinding) {
                     Text(strings.modeActiveWindow).tag(FocusBlurMode.activeWindow.rawValue)
                     Text(strings.modeWholeApp).tag(FocusBlurMode.wholeApp.rawValue)
                     Text(more.modeRecentWindows).tag(FocusBlurMode.recentWindows.rawValue)
                 }
-                .onChange(of: focusBlurMode) { _, _ in
-                    FocusBlurManager.shared.syncWithPreferences()
-                }
-                if focusBlurMode == FocusBlurMode.recentWindows.rawValue {
+                if focusBlurModeBinding.wrappedValue == FocusBlurMode.recentWindows.rawValue {
                     Stepper(more.recentCountLabel + ": " + String(FocusBlurSupport.sanitizedRecentCount(focusBlurRecentCount)),
                             value: Binding(get: { FocusBlurSupport.sanitizedRecentCount(focusBlurRecentCount) },
                                            set: {
@@ -454,8 +451,10 @@ struct QuickToolsSettings: View {
                 }
                 focusBlurSlider(strings.grainLevel, binding: focusBlurGrainLevelBinding,
                                 range: FocusBlurSupport.grainLevelRange)
-                focusBlurSlider(strings.grainSize, binding: focusBlurGrainSizeBinding,
-                                range: FocusBlurSupport.grainSizeRange)
+                if focusBlurGrainLevelBinding.wrappedValue > 0 {
+                    focusBlurSlider(strings.grainSize, binding: focusBlurGrainSizeBinding,
+                                    range: FocusBlurSupport.grainSizeRange)
+                }
             } header: {
                 Text(strings.textureSectionTitle)
             }
@@ -464,14 +463,28 @@ struct QuickToolsSettings: View {
 
     private func focusBlurSlider(_ title: String, binding: Binding<Double>,
                                  range: ClosedRange<Double>) -> some View {
-        HStack {
+        let value = binding.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
+        return HStack {
             Text(title)
-            Slider(value: binding, in: range)
-            Text(binding.wrappedValue, format: .number.precision(.fractionLength(2)))
+                .accessibilityHidden(true)
+            Slider(value: binding, in: range) { Text(title) }
+                .labelsHidden()
+                .accessibilityValue(value)
+            Text(value)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
+                .accessibilityHidden(true)
         }
+    }
+
+    /// An imported value no mode matches shows as the mode the blur falls back to.
+    private var focusBlurModeBinding: Binding<String> {
+        Binding(get: { FocusBlurMode.sanitized(focusBlurMode).rawValue },
+                set: {
+                    focusBlurMode = $0
+                    FocusBlurManager.shared.syncWithPreferences()
+                })
     }
 
     private func focusBlurClamped(_ binding: Binding<Double>,

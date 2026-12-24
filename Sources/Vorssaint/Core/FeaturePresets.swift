@@ -92,9 +92,7 @@ extension AppFeature {
         switch self {
         case .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .windowMaximizer, .middleClick,
              .mouseNavigation, .mouseButtonShortcuts, .mouseClickDebounce,
-             .dockPreview, .dockClick, .shelf,
-             // A global click monitor re-checks which window is in front.
-             .focusBlur:
+             .dockPreview, .dockClick, .shelf:
             return .mouse
         case .keyboardDebounce, .finderCutPaste, .finderRename, .quitWindowProtection, .musicBlock:
             return .keyboard
@@ -129,6 +127,9 @@ extension AppFeature {
         // drawn by Core Animation, with one timer waiting for the next visit.
         case .notchMascot: return .periodic
         case .notchAccessories: return .periodic
+        // Without Accessibility it looks at the front window twice a second
+        // while the blur is on; clicks are only heard, never intercepted.
+        case .focusBlur: return .periodic
         // Log changes arrive as file events; a timer keeps countdowns and
         // limits current while the section is on.
         case .notch, .notchCalendar, .notchLyrics, .notchLiveEqualizer, .notchAgents: return .periodic

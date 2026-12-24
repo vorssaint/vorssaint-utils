@@ -130,6 +130,8 @@ enum FocusBlurTests {
             suite.expect(FocusBlurSettings.load(from: defaults).ignoredApps == ["x.y": .hide],
                          "the saved list, not the starter one, is what the overlay reads")
             defaults.removePersistentDomain(forName: ignoredSuite)
+        } else {
+            suite.expect(false, "the Focus Blur preference suite can be created")
         }
 
         // MARK: Window server entries
@@ -179,8 +181,8 @@ enum FocusBlurTests {
                      "an unknown stored mode keeps the active window behavior")
         suite.expect(FocusBlurSupport.grainTile?.width == FocusBlurSupport.grainTileSide
                 && FocusBlurSupport.grainTile?.height == FocusBlurSupport.grainTileSide
-                && FocusBlurSupport.grainTile === FocusBlurSupport.grainTile,
-                     "the film grain tile is generated once and reused")
+                && Set(FocusBlurSupport.grainTile?.dataProvider?.data as Data? ?? Data()).count > 100,
+                     "the film grain tile is full size and really noisy")
 
         // MARK: Stored settings
 
@@ -219,6 +221,8 @@ enum FocusBlurTests {
             suite.expect(loaded.blurEnabled && loaded.tintOpacity == 0.5,
                          "missing values read as the shipped defaults, not as zero")
             defaults.removePersistentDomain(forName: bare)
+        } else {
+            suite.expect(false, "the Focus Blur preference suite can be created")
         }
 
         // MARK: Catalog, shortcut and backup wiring
@@ -228,10 +232,11 @@ enum FocusBlurTests {
                 && FeatureGroup.allCases.contains(.deepWork),
                      "Focus Blur is the Deep Work group")
         suite.expect(AppFeature.focusBlur.enabledKeys == [DefaultsKey.focusBlurEnabled]
-                && AppFeature.focusBlur.permissions.isEmpty
+                && AppFeature.focusBlur.permissions == [.accessibility]
+                && AppFeature.focusBlur.onboardingPermissions.isEmpty
                 && !AppFeature.focusBlur.installedByDefault
                 && AppFeature.availabilityDefaults[AppFeature.focusBlur.availabilityKey] as? Bool == false,
-                     "Focus Blur needs no permission and ships uninstalled")
+                     "Focus Blur lists Accessibility, never asks for it at first run and ships uninstalled")
         suite.expect(!AppFeature.focusBlur.symbolName.isEmpty,
                      "Focus Blur has a symbol")
         let installSuite = "com.vorssaint.tests.focus-blur-install.\(UUID().uuidString)"
@@ -241,6 +246,8 @@ enum FocusBlurTests {
                     && defaults.persistentDomain(forName: installSuite)?[DefaultsKey.focusBlurEnabled] == nil,
                          "installing Focus Blur never dims the screen by itself")
             defaults.removePersistentDomain(forName: installSuite)
+        } else {
+            suite.expect(false, "the Focus Blur preference suite can be created")
         }
         suite.expect(GlobalShortcutRole.focusBlur.feature == .focusBlur
                 && GlobalShortcutRole.focusBlur.requiredEnableKeys == [DefaultsKey.focusBlurShortcutEnabled]
@@ -335,28 +342,91 @@ enum FocusBlurTests {
             suite.expect(FocusBlurSettings.load(from: defaults).tint == FocusBlurSupport.rgb(fromHex: "3366CC"),
                          "the picked colour returns when automatic colour is off")
             defaults.removePersistentDomain(forName: looksSuite)
+        } else {
+            suite.expect(false, "the Focus Blur preference suite can be created")
         }
 
         // MARK: Following windows of the same app
 
-        suite.expect(!FocusBlurSupport.anchorChanged(from: 40, to: 40),
-                     "the same anchor window needs no re-ordering")
-        suite.expect(FocusBlurSupport.anchorChanged(from: 40, to: 20)
-                && FocusBlurSupport.anchorChanged(from: nil, to: 40)
-                && FocusBlurSupport.anchorChanged(from: 40, to: nil),
-                     "a different, new or lost anchor window needs re-ordering")
         let sameApp = [window(50, pid: 7), window(40, pid: 7), window(30, pid: 7)]
         let afterSwitch = [window(30, pid: 7), window(50, pid: 7), window(40, pid: 7)]
-        for mode in [FocusBlurMode.activeWindow, .wholeApp, .recentWindows] {
-            let before = FocusBlurSupport.anchorWindowNumber(in: sameApp, frontmostPID: 7, mode: mode)
-            let after = FocusBlurSupport.anchorWindowNumber(in: afterSwitch, frontmostPID: 7, mode: mode)
-            suite.expect(before != nil && after != nil, "\(mode.rawValue) anchors with several windows of one app")
+        let expectedAnchors: [(mode: FocusBlurMode, before: Int, after: Int)] = [
+            (.activeWindow, 50, 30), (.wholeApp, 30, 40), (.recentWindows, 40, 50),
+        ]
+        for (mode, before, after) in expectedAnchors {
+            suite.expect(FocusBlurSupport.anchorWindowNumber(in: sameApp, frontmostPID: 7, mode: mode) == before
+                    && FocusBlurSupport.anchorWindowNumber(in: afterSwitch, frontmostPID: 7, mode: mode) == after,
+                         "\(mode.rawValue) follows a switch between windows of one app")
         }
-        suite.expect(FocusBlurSupport.anchorChanged(
-            from: FocusBlurSupport.anchorWindowNumber(in: sameApp, frontmostPID: 7, mode: .activeWindow),
-            to: FocusBlurSupport.anchorWindowNumber(in: afterSwitch, frontmostPID: 7, mode: .activeWindow)),
-                     "switching to another window of the same app moves the active window anchor")
-        suite.expect(FocusBlurSupport.pollInterval == 0.5, "the fallback poll looks twice a second")
+
+        // MARK: Placing the overlay
+
+        func place(_ decision: FocusBlurFrontDecision, anchor: Int?, last: Int? = nil, visible: Bool = false,
+                   settledHidden: Bool = false, settingsChanged: Bool = false,
+                   periodic: Bool = false) -> FocusBlurPlacement {
+            FocusBlurSupport.placement(decision: decision, anchor: anchor, lastAnchor: last, isVisible: visible,
+                                       settledHidden: settledHidden, settingsChanged: settingsChanged,
+                                       onlyIfChanged: periodic)
+        }
+        suite.expect(place(.reanchor, anchor: 40) == .place(40)
+                && place(.reanchor, anchor: 20, last: 40, visible: true, periodic: true) == .place(20)
+                && place(.reanchor, anchor: 40, last: 40, visible: true) == .place(40),
+                     "an ordinary app gets the overlay under its anchor window")
+        suite.expect(place(.reanchor, anchor: 40, last: 40, visible: true, periodic: true) == .stay
+                && place(.reanchor, anchor: 40, last: 40, periodic: true) == .place(40),
+                     "a periodic look leaves a correct overlay alone but brings a hidden one back")
+        suite.expect(place(.reanchor, anchor: nil, last: 40, visible: true) == .hide
+                && place(.hide, anchor: 40, last: 40, visible: true, settingsChanged: true) == .hide,
+                     "no window to sit under, or an app set to hide the blur, takes the overlay away")
+        suite.expect(place(.keepInPlace, anchor: 20, last: 40, visible: true) == .stay
+                && place(.keepInPlace, anchor: 20) == .place(20),
+                     "an app that keeps the blur in place never moves it, yet turning it on there shows it")
+        suite.expect(place(.keepInPlace, anchor: 20, settledHidden: true) == .stay,
+                     "an app that keeps the blur in place does not bring back one taken away before it")
+        suite.expect(place(.keepInPlace, anchor: 20, last: 40) == .place(40),
+                     "overlays rebuilt behind such an app go back where they were")
+        suite.expect(place(.keepInPlace, anchor: 20, last: 40, visible: true, settingsChanged: true) == .place(20),
+                     "changing what stays sharp applies while Settings is in front")
+
+        suite.expect(FocusBlurSupport.shouldPoll(isObserving: false, hiddenByRule: false)
+                && !FocusBlurSupport.shouldPoll(isObserving: true, hiddenByRule: false)
+                && !FocusBlurSupport.shouldPoll(isObserving: false, hiddenByRule: true),
+                     "the poll runs only without the observer, and rests while an app hides the blur")
+        let look = FocusBlurSettings(mode: .activeWindow, blurEnabled: true,
+                                     tint: FocusBlurRGB(red: 0, green: 0, blue: 0), tintOpacity: 0.5,
+                                     grainLevel: 0, fadeEnabled: false)
+        func moves(_ change: (inout FocusBlurSettings) -> Void) -> Bool {
+            var changed = look
+            change(&changed)
+            return FocusBlurSupport.movesOverlay(from: look, to: changed)
+        }
+        suite.expect(moves { $0.mode = .wholeApp } && moves { $0.recentCount = 4 }
+                && moves { $0.ignoredApps = ["com.example.hide": .hide] }
+                && !moves { $0.tintOpacity = 0.9 },
+                     "choices about which windows stay sharp move the overlay, its look does not")
+        suite.expect(FocusBlurSupport.fadeLength(height: 0.1) < FocusBlurSupport.fadeLength(height: 1)
+                && FocusBlurSupport.fadeLength(height: 1) == 0.5
+                && FocusBlurSupport.fadeLength(height: 2) == 1,
+                     "a larger fade height is a longer fade, never past the bottom of the screen")
+
+        let own = "com.vorssaint.utils"
+        let hideRule: [String: FocusBlurAppRule] = ["com.example.hide": .hide, "com.example.keep": .keepInPlace]
+        func behind(_ id: String?) -> FocusBlurFrontDecision {
+            FocusBlurSupport.frontDecision(frontBundleID: own, ownBundleID: own, behindBundleID: id, rules: hideRule)
+        }
+        suite.expect(behind("com.example.hide") == .hide && behind("com.example.keep") == .keepInPlace
+                && behind("com.example.other") == .keepInPlace && behind(nil) == .keepInPlace,
+                     "opening the island over an app set to hide the blur keeps it hidden")
+
+        let ghost = FocusBlurWindowInfo(number: 60, ownerPID: 7, layer: 0,
+                                        bounds: CGRect(x: 0, y: 0, width: 800, height: 600), alpha: 0)
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: [ghost] + sameApp, frontmostPID: 7, mode: .activeWindow) == 50
+                && FocusBlurSupport.anchorWindowNumber(in: [ghost] + sameApp, frontmostPID: 7, mode: .recentWindows) == 40,
+                     "an invisible window is never the one kept sharp")
+        suite.expect(FocusBlurWindowInfo(dictionary: [
+            kCGWindowNumber as String: 60, kCGWindowOwnerPID as String: 7,
+            kCGWindowLayer as String: 0, kCGWindowAlpha as String: 0.0,
+        ])?.alpha == 0, "the window server's opacity is read")
 
         // MARK: Words
 

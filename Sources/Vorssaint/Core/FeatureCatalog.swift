@@ -84,7 +84,8 @@ extension AppFeature {
                     ).isEmpty)
         // Watch asks when an area is chosen and checks on every reading. The
         // companion uses no permission at all.
-        // Focus Blur only orders its own windows and reads window numbers.
+        // Focus Blur works without Accessibility and checks the grant itself
+        // each time it places the overlay.
         case .screenOCR, .cleaningMode, .screenshot, .commandBar, .screenRecorder, .wallpaper, .notchWatch,
              .notchMascot, .finderNewFile, .focusBlur:
             return false
@@ -400,9 +401,9 @@ extension AppFeature {
         case .mixer: return [.audioCapture, .accessibility]
         case .musicBlock: return [.accessibility]
         case .monitorCPU, .monitorMemory, .monitorDisk, .monitorPower: return [.notifications]
-        // Window numbers, owners and layers need no permission, and the overlay
-        // only draws.
-        case .focusBlur: return []
+        // Optional: an existing grant lets it follow window switches inside an
+        // app. Without one it checks the front window instead, and never asks.
+        case .focusBlur: return [.accessibility]
         case .clipboardHistory, .shelf, .urlCleaner,
              .soundOutputSwitcher, .audioPriority,
              .extraBrightness, .bluetoothSleep, .quickLauncher, .colorPicker, .micMute, .mediaTools,
@@ -421,7 +422,7 @@ extension AppFeature {
         switch self {
         case .keepAwake, .brightness, .radialMenu, .quickToggles, .cleaner,
              .uninstaller, .homebrew, .appUpdates, .mixer, .cameraPreview,
-             .micMute, .musicBlock, .notchWatch:
+             .micMute, .musicBlock, .notchWatch, .focusBlur:
             return []
         default:
             return permissions.filter { $0 == .accessibility || $0 == .screenRecording }

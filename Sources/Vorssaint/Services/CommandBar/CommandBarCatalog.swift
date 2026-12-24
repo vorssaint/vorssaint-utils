@@ -268,7 +268,9 @@ enum CommandBarCatalog {
                    name: String,
                    id: String) -> CommandBarEntry {
             let isOn = UserDefaults.standard.bool(forKey: key)
-            let needsAccessibility = feature.permissions.contains(.accessibility)
+            // Focus Blur only uses a grant that is already there.
+            let needsAccessibility = feature != .focusBlur
+                && feature.permissions.contains(.accessibility)
                 && !Permissions.shared.accessibility
             return CommandBarEntry(
                 id: id,

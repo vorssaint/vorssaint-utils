@@ -24,20 +24,23 @@ struct FocusBlurWindowInfo: Equatable {
     let ownerPID: Int32
     let layer: Int
     let bounds: CGRect
+    /// 0 for the invisible helper windows some apps keep on screen.
+    let alpha: Double
 
     /// Menus, the Dock, status items and tiny helper windows are not what
     /// someone is working in.
     static let minimumSide: CGFloat = 100
 
     var isNormalWindow: Bool {
-        layer == 0 && bounds.width > Self.minimumSide && bounds.height > Self.minimumSide
+        layer == 0 && alpha > 0 && bounds.width > Self.minimumSide && bounds.height > Self.minimumSide
     }
 
-    init(number: Int, ownerPID: Int32, layer: Int, bounds: CGRect) {
+    init(number: Int, ownerPID: Int32, layer: Int, bounds: CGRect, alpha: Double = 1) {
         self.number = number
         self.ownerPID = ownerPID
         self.layer = layer
         self.bounds = bounds
+        self.alpha = alpha
     }
 
     /// Reads one `CGWindowListCopyWindowInfo` entry. Number, owner and layer
@@ -52,7 +55,8 @@ struct FocusBlurWindowInfo: Equatable {
            let x = box["X"], let y = box["Y"], let width = box["Width"], let height = box["Height"] {
             bounds = CGRect(x: x, y: y, width: width, height: height)
         }
-        self.init(number: number, ownerPID: ownerPID, layer: layer, bounds: bounds)
+        let alpha = (dictionary[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+        self.init(number: number, ownerPID: ownerPID, layer: layer, bounds: bounds, alpha: alpha)
     }
 }
 
@@ -66,6 +70,15 @@ enum FocusBlurAppRule: String, CaseIterable {
 
 enum FocusBlurFrontDecision: Equatable {
     case reanchor, keepInPlace, hide
+}
+
+/// What one look at the window list does to the overlay.
+enum FocusBlurPlacement: Equatable {
+    case hide
+    /// Leave it as it is, whether it is showing or hidden.
+    case stay
+    /// Order it directly below this window.
+    case place(Int)
 }
 
 struct FocusBlurRGB: Equatable {
@@ -188,7 +201,7 @@ enum FocusBlurSupport {
             // Across every app, front to back: the Nth most recent normal
             // window. Fewer windows than that, and the last one is the anchor.
             let recent = windows.filter {
-                $0.layer == 0 && $0.bounds.width >= minimumRecentSide && $0.bounds.height >= minimumRecentSide
+                $0.layer == 0 && $0.alpha > 0 && $0.bounds.width >= minimumRecentSide && $0.bounds.height >= minimumRecentSide
                     && !ownNumbers.contains($0.number) && $0.ownerPID != ownPID
             }
             guard !recent.isEmpty else { return nil }
@@ -220,6 +233,57 @@ enum FocusBlurSupport {
     /// the window it should sit under is a different one.
     static func anchorChanged(from previous: Int?, to current: Int?) -> Bool {
         previous != current
+    }
+
+    /// Settles the front app's rule against where the overlay stands now.
+    ///
+    /// - `lastAnchor`: the window it was last placed under, nil once that is
+    ///   no longer on screen.
+    /// - `settledHidden`: an earlier look took it away, for an app set to hide
+    ///   the blur or one with no window, so an app that keeps it in place must
+    ///   not bring it back.
+    /// - `settingsChanged`: which windows stay sharp was just changed, so the
+    ///   overlay moves at once even with Settings in front.
+    /// - `onlyIfChanged`: a periodic look, which leaves a correct overlay alone.
+    static func placement(decision: FocusBlurFrontDecision,
+                          anchor: Int?,
+                          lastAnchor: Int?,
+                          isVisible: Bool,
+                          settledHidden: Bool,
+                          settingsChanged: Bool = false,
+                          onlyIfChanged: Bool = false) -> FocusBlurPlacement {
+        var target = anchor
+        switch decision {
+        case .hide:
+            return .hide
+        case .keepInPlace where !settingsChanged:
+            if isVisible || settledHidden { return .stay }
+            // Rebuilt after a display change, it goes back where it was.
+            target = lastAnchor ?? anchor
+        case .keepInPlace, .reanchor:
+            break
+        }
+        guard let target else { return .hide }
+        if onlyIfChanged, isVisible, !anchorChanged(from: lastAnchor, to: target) { return .stay }
+        return .place(target)
+    }
+
+    /// The poll stands in for the observer. It goes on while the front app has
+    /// no window yet, so a slow launch still gets its blur, and rests while an
+    /// app set to hide the blur is in front.
+    static func shouldPoll(isObserving: Bool, hiddenByRule: Bool) -> Bool {
+        !isObserving && !hiddenByRule
+    }
+
+    /// Whether a settings change can move the overlay, not just redraw it.
+    static func movesOverlay(from old: FocusBlurSettings, to new: FocusBlurSettings) -> Bool {
+        old.mode != new.mode || old.recentCount != new.recentCount || old.ignoredApps != new.ignoredApps
+    }
+
+    /// How far down the screen the tint is complete, from 0 at the top edge to
+    /// 1 at the bottom edge.
+    static func fadeLength(height: Double) -> Double {
+        sanitizedFadeHeight(height) / 2
     }
 
     // MARK: - Ignored apps
@@ -256,12 +320,16 @@ enum FocusBlurSupport {
     }
 
     /// What to do when `frontBundleID` comes to the front. This app is always
-    /// ignored and leaves the overlay where it is; a listed app follows its
+    /// ignored and leaves the overlay where it is, unless the app right behind
+    /// it (`behindBundleID`) is set to hide the blur; a listed app follows its
     /// rule; anything else gets the overlay re-anchored.
     static func frontDecision(frontBundleID: String?, ownBundleID: String?,
+                              behindBundleID: String? = nil,
                               rules: [String: FocusBlurAppRule]) -> FocusBlurFrontDecision {
         guard let frontBundleID else { return .reanchor }
-        if frontBundleID == ownBundleID { return .keepInPlace }
+        if frontBundleID == ownBundleID {
+            return behindBundleID.flatMap { rules[$0] } == .hide ? .hide : .keepInPlace
+        }
         switch rules[frontBundleID] {
         case .keepInPlace: return .keepInPlace
         case .hide: return .hide

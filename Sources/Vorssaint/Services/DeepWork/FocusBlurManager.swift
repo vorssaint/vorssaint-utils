@@ -34,6 +34,12 @@ final class FocusBlurManager: ObservableObject {
     private var pollTimer: Timer?
     /// The window the overlay was last placed under.
     private var lastAnchor: Int?
+    /// An app set to hide the blur is what took the overlay away.
+    private var hiddenByRule = false
+    /// The overlay was taken away on purpose, by that or for want of a window.
+    private var settledHidden = false
+    /// A second look once a minimize animation is over.
+    private var pendingSettle: DispatchWorkItem?
 
     private init() {
         hotkey.onPress = { [weak self] in self?.toggle() }
@@ -49,7 +55,10 @@ final class FocusBlurManager: ObservableObject {
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.focusBlurShortcut,
                                             fallback: .focusBlurDefault)
         shortcutRegistrationFailed = !hotkey.sync(
-            enabled: available && defaults.bool(forKey: DefaultsKey.focusBlurShortcutEnabled),
+            // The minute timer lands here too, and must not take the keys back
+            // while a shortcut is being recorded.
+            enabled: available && defaults.bool(forKey: DefaultsKey.focusBlurShortcutEnabled)
+                && !ShortcutCapture.isCapturing,
             shortcut: shortcut,
             storageKey: DefaultsKey.focusBlurShortcut)
 
@@ -60,12 +69,12 @@ final class FocusBlurManager: ObservableObject {
         let loaded = FocusBlurSettings.load(from: defaults)
         if isRunning {
             guard loaded != settings else { return }
-            let modeChanged = loaded.mode != settings.mode
+            let movesOverlay = FocusBlurSupport.movesOverlay(from: settings, to: loaded)
             settings = loaded
             // A slider drag lands here on every tick, so the windows stay and
             // only their content is replaced.
             overlays.forEach { $0.apply(settings) }
-            if modeChanged { reorder() }
+            if movesOverlay { reorder(settingsChanged: true) }
         } else {
             settings = loaded
             start()
@@ -90,7 +99,10 @@ final class FocusBlurManager: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
         installObservers()
-        windowObserver.onChange = { [weak self] in self?.scheduleReorder(after: 0.05) }
+        windowObserver.onChange = { [weak self] in
+            self?.scheduleReorder(after: 0.05)
+            self?.scheduleSettleCheck()
+        }
         rebuildOverlays()
     }
 
@@ -100,16 +112,20 @@ final class FocusBlurManager: ObservableObject {
         autoColorTimer = nil
         pendingReorder?.cancel()
         pendingReorder = nil
+        pendingSettle?.cancel()
+        pendingSettle = nil
         stopPolling()
         windowObserver.detach()
         lastAnchor = nil
+        hiddenByRule = false
+        settledHidden = false
         removeObservers()
         tearDownOverlays()
         if isRunning { isRunning = false }
     }
 
-    /// The day/night tint is re-read once a minute, and only while the overlay
-    /// is up and the automatic colour is on.
+    /// The day/night tint is re-read once a minute, and only while Focus Blur
+    /// and the automatic colour are on.
     private func syncAutoColorTimer() {
         guard isRunning, settings.autoColor else {
             autoColorTimer?.invalidate()
@@ -127,6 +143,7 @@ final class FocusBlurManager: ObservableObject {
         workspaceObservers = [
             workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
                                   object: nil, queue: .main) { [weak self] _ in
+                self?.windowObserver.forgetFailure()
                 self?.scheduleReorder(after: 0.05)
             },
             // Each Space has its own windows, so the anchor changes with it.
@@ -134,11 +151,19 @@ final class FocusBlurManager: ObservableObject {
                                   object: nil, queue: .main) { [weak self] _ in
                 self?.scheduleReorder(after: 0.15)
             },
+            // Reduce Transparency decides whether there is a blur at all.
+            workspace.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                  object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.overlays.forEach { $0.apply(self.settings) }
+            },
         ]
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main) { [weak self] _ in
-            self?.rebuildOverlays()
+            // Also posted for changes that move no screen, such as the Dock's.
+            guard let self, self.overlays.map(\.frame) != NSScreen.screens.map(\.frame) else { return }
+            self.rebuildOverlays()
         }
         // Clicking another window of the same app raises it without any
         // application change. Mouse-down monitors need no extra permission.
@@ -186,9 +211,16 @@ final class FocusBlurManager: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
+    private func scheduleSettleCheck() {
+        pendingSettle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.reorder(onlyIfAnchorChanged: true) }
+        pendingSettle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
     /// Places every overlay directly below the anchor window, or hides them
     /// when the front app has no window on screen.
-    private func reorder(onlyIfAnchorChanged: Bool = false) {
+    private func reorder(onlyIfAnchorChanged: Bool = false, settingsChanged: Bool = false) {
         guard isRunning else { return }
         defer { syncWindowFollowing() }
         let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
@@ -197,43 +229,48 @@ final class FocusBlurManager: ObservableObject {
         let ownNumbers = Set(overlays.map(\.windowNumber).filter { $0 > 0 })
         let frontApp = NSWorkspace.shared.frontmostApplication
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let frontmost = FocusBlurSupport.anchorPID(frontmostPID: frontApp?.processIdentifier, ownPID: ownPID,
+        let anchorPID = FocusBlurSupport.anchorPID(frontmostPID: frontApp?.processIdentifier, ownPID: ownPID,
                                                    in: windows.filter { !ownNumbers.contains($0.number) })
-        switch FocusBlurSupport.frontDecision(frontBundleID: frontApp?.bundleIdentifier,
-                                              ownBundleID: Bundle.main.bundleIdentifier,
-                                              rules: settings.ignoredApps) {
-        case .hide:
-            overlays.forEach { $0.orderOut(nil) }
-            return
-        case .keepInPlace:
-            // Where the overlay already stands it stays; only a blur that is
-            // not up yet is placed, so enabling it from Settings still shows.
-            if overlays.contains(where: { $0.isVisible }) { return }
-        case .reanchor:
+        let behindApp = frontApp?.processIdentifier == ownPID
+            ? anchorPID.flatMap { NSRunningApplication(processIdentifier: $0) } : nil
+        let decision = FocusBlurSupport.frontDecision(frontBundleID: frontApp?.bundleIdentifier,
+                                                      ownBundleID: Bundle.main.bundleIdentifier,
+                                                      behindBundleID: behindApp?.bundleIdentifier,
+                                                      rules: settings.ignoredApps)
+        let anchor = FocusBlurSupport.anchorWindowNumber(in: windows,
+                                                         frontmostPID: anchorPID,
+                                                         mode: settings.mode,
+                                                         excluding: ownNumbers,
+                                                         recentCount: settings.recentCount,
+                                                         ownPID: ownPID)
+        let placement = FocusBlurSupport.placement(
+            decision: decision,
+            anchor: anchor,
+            lastAnchor: windows.contains { $0.number == lastAnchor } ? lastAnchor : nil,
+            isVisible: overlays.contains { $0.isVisible },
+            settledHidden: settledHidden,
+            settingsChanged: settingsChanged,
+            onlyIfChanged: onlyIfAnchorChanged)
+        switch placement {
+        case .stay:
             break
-        }
-        guard let anchor = FocusBlurSupport.anchorWindowNumber(in: windows,
-                                                               frontmostPID: frontmost,
-                                                               mode: settings.mode,
-                                                               excluding: ownNumbers,
-                                                               recentCount: settings.recentCount,
-                                                               ownPID: ownPID) else {
+        case .hide:
+            hiddenByRule = decision == .hide
+            settledHidden = decision != .keepInPlace
             lastAnchor = nil
             overlays.forEach { $0.orderOut(nil) }
-            return
-        }
-        let visible = overlays.contains { $0.isVisible }
-        if onlyIfAnchorChanged, visible, !FocusBlurSupport.anchorChanged(from: lastAnchor, to: anchor) { return }
-        lastAnchor = anchor
-        for overlay in overlays {
-            overlay.order(.below, relativeTo: anchor)
+        case .place(let window):
+            hiddenByRule = false
+            settledHidden = false
+            lastAnchor = window
+            overlays.forEach { $0.order(.below, relativeTo: window) }
         }
     }
 
     // MARK: - Following windows of the same app
 
     /// Watches the front app through Accessibility when it is granted; without
-    /// it, polls the front window while an overlay is up. Never both.
+    /// it, polls the front window. Never both.
     private func syncWindowFollowing() {
         guard isRunning else { return }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -241,11 +278,15 @@ final class FocusBlurManager: ObservableObject {
         // A direct trust check, so a grant made while the blur is up counts at
         // the next re-anchor; the feature does not depend on the permission.
         if let front, AXIsProcessTrusted() {
+            let wasAttached = windowObserver.attachedPID == front
             observing = windowObserver.attach(to: front)
+            // A window that opened between the last look and the observer going
+            // in was reported to nobody.
+            if observing, !wasAttached { scheduleSettleCheck() }
         } else {
             windowObserver.detach()
         }
-        if !observing, overlays.contains(where: { $0.isVisible }) {
+        if FocusBlurSupport.shouldPoll(isObserving: observing, hiddenByRule: hiddenByRule) {
             startPolling()
         } else {
             stopPolling()
@@ -305,7 +346,9 @@ final class FocusBlurOverlayWindow: NSWindow {
         // A plain container, so the blur's own opacity never fades the tint.
         let root = NSView(frame: bounds)
         root.wantsLayer = true
-        if settings.blurEnabled {
+        // Under Reduce Transparency the effect is drawn as a solid fill, which
+        // would hide the windows behind instead of blurring them.
+        if settings.blurEnabled, !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             let effect = NSVisualEffectView(frame: bounds)
             effect.blendingMode = .behindWindow
             effect.state = .active
@@ -322,13 +365,13 @@ final class FocusBlurOverlayWindow: NSWindow {
         let tintView = NSView(frame: bounds)
         tintView.autoresizingMask = [.width, .height]
         if settings.fadeEnabled {
-            // Clear at the top, reaching the full tint by the middle of the screen.
+            // Clear at the top edge, full tint from the end of the fade down.
             let gradient = CAGradientLayer()
             gradient.colors = [tint.withAlphaComponent(0).cgColor,
                                tint.withAlphaComponent(settings.tintOpacity).cgColor]
-            gradient.locations = [0, 0.5]
-            gradient.startPoint = CGPoint(x: 0.5, y: settings.fadeHeight)
-            gradient.endPoint = CGPoint(x: 0.5, y: 0)
+            gradient.locations = [0, 1]
+            gradient.startPoint = CGPoint(x: 0.5, y: 1)
+            gradient.endPoint = CGPoint(x: 0.5, y: 1 - FocusBlurSupport.fadeLength(height: settings.fadeHeight))
             // A layer-hosting view: the layer goes in before layers are switched on.
             tintView.layer = gradient
             tintView.wantsLayer = true
