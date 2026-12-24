@@ -1687,6 +1687,73 @@ final class AppSwitcher: ObservableObject {
         selectedIndex = index
     }
 
+    /// Opens a trackpad-gesture-driven switcher session without requiring a
+    /// held modifier key. Returns false when Switcher is not running.
+    @discardableResult
+    func beginGestureSession(reversed: Bool) -> Bool {
+        guard Permissions.shared.accessibility,
+              AXIsProcessTrusted(),
+              lifecycleLock.withLock({ tap != nil && !shouldStopTapThread }) else {
+            return false
+        }
+        if sessionActive {
+            hoverAnchor = NSEvent.mouseLocation
+            hoveredWindowIndex = nil
+            advanceSelection(by: reversed ? -1 : 1)
+            return true
+        }
+        let generation: UInt64 = routeLock.withLock {
+            sessionStartGeneration &+= 1
+            let gen = sessionStartGeneration
+            let pending = SwitcherPendingSessionStart(
+                generation: gen,
+                shortcut: GlobalShortcut(keyCode: 0, modifiers: []),
+                scope: .allApps,
+                reversed: reversed
+            )
+            routePendingStarts = [pending]
+            return gen
+        }
+        beginPendingSession(generation: generation)
+        return true
+    }
+
+    /// Advances selection inside an active or pending gesture-driven session.
+    func stepGestureSession(by delta: Int) {
+        guard delta != 0 else { return }
+        if sessionActive {
+            hoverAnchor = NSEvent.mouseLocation
+            hoveredWindowIndex = nil
+            advanceSelection(by: delta)
+            return
+        }
+        routeLock.withLock {
+            guard !routePendingStarts.isEmpty else { return }
+            routePendingStarts[0].additionalNavigation += delta
+        }
+    }
+
+    /// Commits or cancels an active or pending gesture-driven session when
+    /// fingers lift from the trackpad.
+    func endGestureSession(commit: Bool) {
+        if sessionActive {
+            if commit {
+                commitSession()
+            } else {
+                cancelSession()
+            }
+            return
+        }
+        routeLock.withLock {
+            guard !routePendingStarts.isEmpty else { return }
+            if commit {
+                routePendingStarts[0].commitWhenReady = true
+            } else {
+                routePendingStarts.removeAll()
+            }
+        }
+    }
+
     /// Hover-selection from the panel. Ignored until the mouse really moves:
     /// the panel may open centered on the cursor's screen, and the card that
     /// happens to sit under a stationary pointer must not steal the selection.

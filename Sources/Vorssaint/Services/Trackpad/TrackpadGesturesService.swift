@@ -35,6 +35,7 @@ final class TrackpadGesturesService: ObservableObject {
     // MRU regular apps for smooth Next / Previous App switching
     private var recentAppPIDs: [pid_t] = []
     private var appCycleSession = TrackpadGesturesSupport.AppCycleSession()
+    private var activeContinuousSwitcherUsesAppSwitcher = false
     private var workspaceObservers: [Any] = []
 
     private init() {
@@ -273,6 +274,10 @@ final class TrackpadGesturesService: ObservableObject {
             if let fired = step.fired {
                 scrollGate.noteGestureFired(fingers: fired.fingers, now: frame.uptime)
             }
+            if !step.continuousEvents.isEmpty,
+               let fingers = TrackpadFingerCount(rawValue: frame.fingerCount) {
+                scrollGate.noteGestureFired(fingers: fingers, now: frame.uptime)
+            }
             return step
         }
         applyStepResult(result, now: frame.uptime)
@@ -282,6 +287,14 @@ final class TrackpadGesturesService: ObservableObject {
         if let fired = result.fired {
             DispatchQueue.main.async { [weak self] in
                 self?.dispatch(fired)
+            }
+        }
+        if !result.continuousEvents.isEmpty {
+            let events = result.continuousEvents
+            DispatchQueue.main.async { [weak self] in
+                for event in events {
+                    self?.dispatchContinuous(event)
+                }
             }
         }
         if let deadline = result.nextDeadline {
@@ -336,6 +349,51 @@ final class TrackpadGesturesService: ObservableObject {
             return
         }
         perform(gesture.action)
+    }
+
+    private func dispatchContinuous(_ event: TrackpadGesturesSupport.ContinuousEvent) {
+        guard isRunning else { return }
+        switch event {
+        case .begin(_, let action, let initialDirection):
+            let pointer = CGEvent(source: nil)?.location ?? .zero
+            if MouseAppExceptions.shared.excludesPointerTarget(.trackpadGestures, at: pointer) {
+                return
+            }
+            switch action {
+            case .none:
+                break
+            case .switcher:
+                let opened = AppSwitcher.shared.beginGestureSession(reversed: initialDirection < 0)
+                activeContinuousSwitcherUsesAppSwitcher = opened
+                if !opened {
+                    switchApplication(direction: initialDirection)
+                }
+            case .volume:
+                postSystemDefinedMediaKey(initialDirection > 0 ? NX_KEYTYPE_SOUND_UP : NX_KEYTYPE_SOUND_DOWN)
+            case .brightness:
+                postSystemDefinedMediaKey(initialDirection > 0 ? NX_KEYTYPE_BRIGHTNESS_UP : NX_KEYTYPE_BRIGHTNESS_DOWN)
+            }
+        case .step(_, let action, let delta):
+            switch action {
+            case .none:
+                break
+            case .switcher:
+                if activeContinuousSwitcherUsesAppSwitcher {
+                    AppSwitcher.shared.stepGestureSession(by: delta)
+                } else {
+                    switchApplication(direction: delta)
+                }
+            case .volume:
+                postSystemDefinedMediaKey(delta > 0 ? NX_KEYTYPE_SOUND_UP : NX_KEYTYPE_SOUND_DOWN)
+            case .brightness:
+                postSystemDefinedMediaKey(delta > 0 ? NX_KEYTYPE_BRIGHTNESS_UP : NX_KEYTYPE_BRIGHTNESS_DOWN)
+            }
+        case .end(_, let action, let commit):
+            if action == .switcher && activeContinuousSwitcherUsesAppSwitcher {
+                activeContinuousSwitcherUsesAppSwitcher = false
+                AppSwitcher.shared.endGestureSession(commit: commit)
+            }
+        }
     }
 
     func perform(_ action: TrackpadGestureAction) {

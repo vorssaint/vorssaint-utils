@@ -168,5 +168,56 @@ enum TrackpadGesturesTests {
         gate.noteContactFrame(fingerCount: 2, isEnabledMultiFinger: false, now: 2.30)
         suite.expect(!gate.shouldSwallowScroll(isTrackpadScroll: true, scrollPhase: 1, momentumPhase: 0, now: 2.31),
                      "fresh 2-finger scroll begins immediately without waiting for tail")
+
+        // MARK: Continuous gestures (Switcher horizontal + split left/right vertical)
+        var contConfig = TrackpadGestureConfig.defaultConfig
+        contConfig.setContinuousConfig(
+            TrackpadFingerContinuousConfig(
+                horizontal: .switcher,
+                verticalSplit: true,
+                vertical: .none,
+                verticalLeft: .brightness,
+                verticalRight: .volume
+            ),
+            for: .three
+        )
+        let contDecoded = TrackpadGestureConfig.decode(contConfig.encode())
+        suite.expect(contDecoded == contConfig, "continuous config round-trips through JSON")
+
+        var contRec = TrackpadGesturesSupport.Recognizer(config: contConfig)
+        // Horizontal drag -> Switcher begin, step right, step left, end(commit: true)
+        _ = contRec.processFrame(fingerCount: 3, center: (0.40, 0.50), spread: 0.12, now: 20.0, secondsSinceLastKeyDown: 1.0)
+        let swBegin = contRec.processFrame(fingerCount: 3, center: (0.47, 0.50), spread: 0.12, now: 20.05, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swBegin.continuousEvents == [.begin(fingers: .three, action: .switcher, initialDirection: 1)],
+                     "3-finger horizontal drag begins switcher session")
+        let swStepR = contRec.processFrame(fingerCount: 3, center: (0.56, 0.50), spread: 0.12, now: 20.10, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swStepR.continuousEvents == [.step(fingers: .three, action: .switcher, delta: 1)],
+                     "continuing right steps switcher forward")
+        let swStepL = contRec.processFrame(fingerCount: 3, center: (0.46, 0.50), spread: 0.12, now: 20.15, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swStepL.continuousEvents == [.step(fingers: .three, action: .switcher, delta: -1)],
+                     "reversing left steps switcher backward")
+        let swEnd = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 20.20, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swEnd.continuousEvents == [.end(fingers: .three, action: .switcher, commit: true)],
+                     "lifting fingers commits switcher session")
+
+        // Left half vertical drag -> Brightness
+        _ = contRec.processFrame(fingerCount: 3, center: (0.25, 0.40), spread: 0.12, now: 21.0, secondsSinceLastKeyDown: 1.0)
+        let leftBegin = contRec.processFrame(fingerCount: 3, center: (0.25, 0.47), spread: 0.12, now: 21.05, secondsSinceLastKeyDown: 1.0)
+        suite.expect(leftBegin.continuousEvents == [.begin(fingers: .three, action: .brightness, initialDirection: 1)],
+                     "left-half 3-finger upward drag begins brightness")
+        let leftStep = contRec.processFrame(fingerCount: 3, center: (0.25, 0.52), spread: 0.12, now: 21.10, secondsSinceLastKeyDown: 1.0)
+        suite.expect(leftStep.continuousEvents == [.step(fingers: .three, action: .brightness, delta: 1)],
+                     "left-half upward drag steps brightness up")
+        _ = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 21.15, secondsSinceLastKeyDown: 1.0)
+
+        // Right half vertical drag -> Volume
+        _ = contRec.processFrame(fingerCount: 3, center: (0.75, 0.60), spread: 0.12, now: 22.0, secondsSinceLastKeyDown: 1.0)
+        let rightBegin = contRec.processFrame(fingerCount: 3, center: (0.75, 0.53), spread: 0.12, now: 22.05, secondsSinceLastKeyDown: 1.0)
+        suite.expect(rightBegin.continuousEvents == [.begin(fingers: .three, action: .volume, initialDirection: -1)],
+                     "right-half 3-finger downward drag begins volume down")
+        let rightStep = contRec.processFrame(fingerCount: 3, center: (0.75, 0.48), spread: 0.12, now: 22.10, secondsSinceLastKeyDown: 1.0)
+        suite.expect(rightStep.continuousEvents == [.step(fingers: .three, action: .volume, delta: -1)],
+                     "right-half downward drag steps volume down")
+        _ = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 22.15, secondsSinceLastKeyDown: 1.0)
     }
 }

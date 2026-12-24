@@ -120,6 +120,11 @@ struct TrackpadGesturesSettings: View {
                     conflictBanner(conflicts)
                 }
 
+                if selectedFingers != .two {
+                    Divider()
+                    continuousSection(config: currentConfig, fingerEnabled: fingerEnabled)
+                }
+
                 Divider()
 
                 VStack(spacing: 8) {
@@ -127,6 +132,7 @@ struct TrackpadGesturesSettings: View {
                         gestureRow(kind: kind,
                                    fingers: selectedFingers,
                                    action: currentConfig.action(for: selectedFingers, kind: kind),
+                                   continuous: currentConfig.continuousConfig(for: selectedFingers),
                                    fingerEnabled: fingerEnabled)
                     }
                 }
@@ -204,12 +210,162 @@ struct TrackpadGesturesSettings: View {
         )
     }
 
+    private func continuousSection(config: TrackpadGestureConfig,
+                                   fingerEnabled: Bool) -> some View {
+        let cfg = config.continuousConfig(for: selectedFingers)
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text.continuousSectionTitle)
+                    .font(.subheadline.weight(.semibold))
+                Text(text.continuousSectionCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Text(text.continuousHorizontal)
+                    .font(.callout)
+                Spacer()
+                continuousPicker(selection: cfg.horizontal) { next in
+                    updateConfig {
+                        var updated = $0.continuousConfig(for: selectedFingers)
+                        updated.horizontal = next
+                        $0.setContinuousConfig(updated, for: selectedFingers)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(text.continuousVerticalSplit, isOn: Binding(
+                    get: { cfg.verticalSplit },
+                    set: { value in
+                        updateConfig {
+                            var updated = $0.continuousConfig(for: selectedFingers)
+                            updated.verticalSplit = value
+                            $0.setContinuousConfig(updated, for: selectedFingers)
+                        }
+                    }
+                ))
+                .toggleStyle(.checkbox)
+                .font(.callout)
+
+                if cfg.verticalSplit {
+                    HStack(spacing: 12) {
+                        HStack {
+                            Text(text.continuousLeftHalf)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            continuousPicker(selection: cfg.verticalLeft, allowSwitcher: false) { next in
+                                updateConfig {
+                                    var updated = $0.continuousConfig(for: selectedFingers)
+                                    updated.verticalLeft = next
+                                    $0.setContinuousConfig(updated, for: selectedFingers)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.03))
+                        )
+
+                        HStack {
+                            Text(text.continuousRightHalf)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            continuousPicker(selection: cfg.verticalRight, allowSwitcher: false) { next in
+                                updateConfig {
+                                    var updated = $0.continuousConfig(for: selectedFingers)
+                                    updated.verticalRight = next
+                                    $0.setContinuousConfig(updated, for: selectedFingers)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.primary.opacity(0.03))
+                        )
+                    }
+                } else {
+                    HStack {
+                        Text(text.continuousVertical)
+                            .font(.callout)
+                        Spacer()
+                        continuousPicker(selection: cfg.vertical, allowSwitcher: false) { next in
+                            updateConfig {
+                                var updated = $0.continuousConfig(for: selectedFingers)
+                                updated.vertical = next
+                                $0.setContinuousConfig(updated, for: selectedFingers)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(!fingerEnabled)
+        .opacity(fingerEnabled ? 1 : 0.5)
+    }
+
+    private func continuousPicker(selection: TrackpadContinuousAction,
+                                  allowSwitcher: Bool = true,
+                                  onSelect: @escaping (TrackpadContinuousAction) -> Void) -> some View {
+        let choices: [TrackpadContinuousAction] = allowSwitcher
+            ? [.none, .switcher, .volume, .brightness]
+            : [.none, .brightness, .volume]
+        return Menu {
+            ForEach(choices) { candidate in
+                Button {
+                    onSelect(candidate)
+                } label: {
+                    menuItemLabel(text.continuousActionTitle(candidate), selected: selection == candidate)
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(text.continuousActionTitle(selection))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(selection.isNone ? Color.primary.opacity(0.05) : Color.accentColor.opacity(0.14))
+            )
+            .foregroundStyle(selection.isNone ? .secondary : Color.accentColor)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
     private func gestureRow(kind: TrackpadGestureKind,
                             fingers: TrackpadFingerCount,
                             action: TrackpadGestureAction,
+                            continuous: TrackpadFingerContinuousConfig,
                             fingerEnabled: Bool) -> some View {
         let supported = kind.isSupported(for: fingers)
-        let rowInteractive = supported && fingerEnabled
+        let overriddenByContinuous: Bool = {
+            switch kind {
+            case .swipeLeft, .swipeRight:
+                return continuous.hasHorizontal
+            case .swipeUp, .swipeDown:
+                return continuous.verticalSplit
+                    ? (!continuous.verticalLeft.isNone && !continuous.verticalRight.isNone)
+                    : !continuous.vertical.isNone
+            default:
+                return false
+            }
+        }()
+        let rowInteractive = supported && !overriddenByContinuous && fingerEnabled
 
         return HStack(spacing: 12) {
             TrackpadGestureIcon(fingers: fingers.rawValue, kind: kind, dimmed: !rowInteractive)
@@ -223,6 +379,10 @@ struct TrackpadGesturesSettings: View {
                     Text(text.reservedByMacOS)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
+                } else if overriddenByContinuous {
+                    Text(text.overriddenByContinuous)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
                 } else {
                     Text(text.actionTitle(action))
                         .font(.caption)
@@ -232,7 +392,7 @@ struct TrackpadGesturesSettings: View {
 
             Spacer(minLength: 8)
 
-            if supported {
+            if supported && !overriddenByContinuous {
                 actionMenu(kind: kind, fingers: fingers, currentAction: action)
                     .disabled(!fingerEnabled)
                     .popover(isPresented: Binding(
@@ -249,7 +409,7 @@ struct TrackpadGesturesSettings: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(Color.primary.opacity(rowInteractive ? 0.04 : 0.02))
         )
-        .opacity(supported ? (fingerEnabled ? 1 : 0.5) : 0.45)
+        .opacity(supported && !overriddenByContinuous ? (fingerEnabled ? 1 : 0.5) : 0.45)
     }
 
     private func actionMenu(kind: TrackpadGestureKind,
@@ -442,9 +602,8 @@ private struct TrackpadGestureIcon: View {
                 }
             }
         case .pinchIn:
-            Image(systemName: "arrow.down.left.and.arrow.up.right.and.arrow.down.right.and.arrow.up.left")
+            Image(systemName: "arrow.down.right.and.arrow.up.left")
                 .font(.system(size: 14, weight: .medium))
-                .rotationEffect(.degrees(45))
         case .pinchOut:
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 14, weight: .medium))

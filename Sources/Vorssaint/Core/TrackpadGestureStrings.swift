@@ -26,6 +26,20 @@ struct TrackpadGestureStrings {
     let resetDefaults: String
     let openTrackpadSettings: String
 
+    // Continuous gestures
+    let continuousSectionTitle: String
+    let continuousSectionCaption: String
+    let continuousHorizontal: String
+    let continuousVertical: String
+    let continuousVerticalSplit: String
+    let continuousLeftHalf: String
+    let continuousRightHalf: String
+    let continuousWholePad: String
+    let continuousActionSwitcher: String
+    let continuousActionVolume: String
+    let continuousActionBrightness: String
+    let overriddenByContinuous: String
+
     // Gestures
     let swipeLeft: String
     let swipeRight: String
@@ -146,6 +160,15 @@ struct TrackpadGestureStrings {
         }
     }
 
+    func continuousActionTitle(_ action: TrackpadContinuousAction) -> String {
+        switch action {
+        case .none: return actionNone
+        case .switcher: return continuousActionSwitcher
+        case .volume: return continuousActionVolume
+        case .brightness: return continuousActionBrightness
+        }
+    }
+
     func conflictMessage(_ conflict: TrackpadGestureConflict) -> String {
         switch conflict {
         case .systemThreeFingerDrag: return conflictThreeFingerDrag
@@ -189,6 +212,18 @@ extension TrackpadGestureStrings {
         advancedSection: "Advanced",
         resetDefaults: "Reset defaults",
         openTrackpadSettings: "Open Trackpad Settings",
+        continuousSectionTitle: "Continuous drag gestures",
+        continuousSectionCaption: "Hold and slide continuously along the trackpad; Switcher commits when you lift your fingers.",
+        continuousHorizontal: "Horizontal drag (left / right)",
+        continuousVertical: "Vertical drag (up / down)",
+        continuousVerticalSplit: "Split left and right halves of trackpad",
+        continuousLeftHalf: "Left half",
+        continuousRightHalf: "Right half",
+        continuousWholePad: "Whole trackpad",
+        continuousActionSwitcher: "App Switcher (Alt+Tab)",
+        continuousActionVolume: "Volume",
+        continuousActionBrightness: "Brightness",
+        overriddenByContinuous: "Controlled by continuous drag",
         swipeLeft: "Swipe left",
         swipeRight: "Swipe right",
         swipeUp: "Swipe up",
@@ -257,6 +292,18 @@ extension TrackpadGestureStrings {
         advancedSection: "Дополнительно",
         resetDefaults: "Сбросить по умолчанию",
         openTrackpadSettings: "Настройки трекпада macOS",
+        continuousSectionTitle: "Непрерывное проведение",
+        continuousSectionCaption: "Ведите пальцами по трекпаду — Switcher двигает выбор в реальном времени и открывает приложение при отпускании.",
+        continuousHorizontal: "Горизонтальное проведение (влево / вправо)",
+        continuousVertical: "Вертикальное проведение (вверх / вниз)",
+        continuousVerticalSplit: "Разделить левую и правую половины трекпада",
+        continuousLeftHalf: "Левая часть",
+        continuousRightHalf: "Правая часть",
+        continuousWholePad: "Весь трекпад",
+        continuousActionSwitcher: "Переключатель приложений (Alt+Tab)",
+        continuousActionVolume: "Громкость",
+        continuousActionBrightness: "Яркость",
+        overriddenByContinuous: "Управляется непрерывным проведением",
         swipeLeft: "Свайп влево",
         swipeRight: "Свайп вправо",
         swipeUp: "Свайп вверх",

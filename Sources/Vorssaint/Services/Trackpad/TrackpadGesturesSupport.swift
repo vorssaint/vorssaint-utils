@@ -192,6 +192,44 @@ enum TrackpadGestureAction: Equatable, Hashable {
     }
 }
 
+/// Continuous (hold-and-drag) action driven smoothly while fingers remain on
+/// the trackpad and committed when fingers lift.
+enum TrackpadContinuousAction: String, CaseIterable, Identifiable, Codable, Hashable {
+    case none
+    case switcher
+    case volume
+    case brightness
+
+    var id: String { rawValue }
+    var isNone: Bool { self == .none }
+}
+
+/// Per-finger-count continuous drag configuration (3 and 4 fingers).
+struct TrackpadFingerContinuousConfig: Equatable, Codable {
+    var horizontal: TrackpadContinuousAction = .none
+    var verticalSplit: Bool = false
+    var vertical: TrackpadContinuousAction = .none
+    var verticalLeft: TrackpadContinuousAction = .none
+    var verticalRight: TrackpadContinuousAction = .none
+
+    static let empty = TrackpadFingerContinuousConfig()
+
+    var hasHorizontal: Bool { !horizontal.isNone }
+
+    var hasVertical: Bool {
+        verticalSplit ? (!verticalLeft.isNone || !verticalRight.isNone) : !vertical.isNone
+    }
+
+    var hasAny: Bool { hasHorizontal || hasVertical }
+
+    func verticalAction(atNormalizedX x: Float) -> TrackpadContinuousAction {
+        if verticalSplit {
+            return x < 0.5 ? verticalLeft : verticalRight
+        }
+        return vertical
+    }
+}
+
 /// Swipe / pinch sensitivity preset.
 enum TrackpadGestureSensitivity: String, CaseIterable, Identifiable, Codable {
     case low
@@ -218,6 +256,35 @@ enum TrackpadGestureSensitivity: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// Distance before a continuous drag commits to an axis.
+    var continuousStartThreshold: Float {
+        switch self {
+        case .low: return 0.075
+        case .medium: return 0.055
+        case .high: return 0.038
+        }
+    }
+
+    /// Distance per discrete step while scrubbing in continuous mode.
+    func continuousStep(for action: TrackpadContinuousAction) -> Float {
+        switch action {
+        case .switcher:
+            switch self {
+            case .low: return 0.11
+            case .medium: return 0.08
+            case .high: return 0.055
+            }
+        case .volume, .brightness:
+            switch self {
+            case .low: return 0.055
+            case .medium: return 0.04
+            case .high: return 0.028
+            }
+        case .none:
+            return 0.10
+        }
+    }
+
     static func sanitized(_ raw: String?) -> TrackpadGestureSensitivity {
         raw.flatMap(Self.init(rawValue:)) ?? .medium
     }
@@ -228,6 +295,17 @@ struct TrackpadGestureConfig: Equatable {
     var enabledFingerCounts: Set<TrackpadFingerCount>
     var bindings: [String: String]
     var sensitivity: TrackpadGestureSensitivity
+    var continuous: [TrackpadFingerCount: TrackpadFingerContinuousConfig]
+
+    init(enabledFingerCounts: Set<TrackpadFingerCount>,
+         bindings: [String: String],
+         sensitivity: TrackpadGestureSensitivity,
+         continuous: [TrackpadFingerCount: TrackpadFingerContinuousConfig] = [:]) {
+        self.enabledFingerCounts = enabledFingerCounts
+        self.bindings = bindings
+        self.sensitivity = sensitivity
+        self.continuous = continuous
+    }
 
     static let defaultConfig = TrackpadGestureConfig(
         enabledFingerCounts: [.three],
@@ -235,7 +313,8 @@ struct TrackpadGestureConfig: Equatable {
             key(for: .three, kind: .swipeLeft): TrackpadGestureAction.nextApp.storageValue,
             key(for: .three, kind: .swipeRight): TrackpadGestureAction.previousApp.storageValue,
         ],
-        sensitivity: .medium
+        sensitivity: .medium,
+        continuous: [:]
     )
 
     static func key(for fingers: TrackpadFingerCount, kind: TrackpadGestureKind) -> String {
@@ -244,6 +323,21 @@ struct TrackpadGestureConfig: Equatable {
 
     func isEnabled(_ fingers: TrackpadFingerCount) -> Bool {
         enabledFingerCounts.contains(fingers)
+    }
+
+    func continuousConfig(for fingers: TrackpadFingerCount) -> TrackpadFingerContinuousConfig {
+        guard fingers != .two else { return .empty }
+        return continuous[fingers] ?? .empty
+    }
+
+    mutating func setContinuousConfig(_ value: TrackpadFingerContinuousConfig,
+                                      for fingers: TrackpadFingerCount) {
+        guard fingers != .two else { return }
+        if value == .empty {
+            continuous.removeValue(forKey: fingers)
+        } else {
+            continuous[fingers] = value
+        }
     }
 
     func action(for fingers: TrackpadFingerCount, kind: TrackpadGestureKind) -> TrackpadGestureAction {
@@ -274,6 +368,7 @@ struct TrackpadGestureConfig: Equatable {
     /// Active bindings for a given finger count (only if that count is enabled).
     func hasAnyActiveBinding(for fingers: TrackpadFingerCount) -> Bool {
         guard isEnabled(fingers) else { return false }
+        if continuousConfig(for: fingers).hasAny { return true }
         return TrackpadGestureKind.allCases.contains { kind in
             kind.isSupported(for: fingers) && !action(for: fingers, kind: kind).isNone
         }
@@ -287,13 +382,16 @@ struct TrackpadGestureConfig: Equatable {
         let enabledFingerCounts: [Int]
         let bindings: [String: String]
         let sensitivity: String
+        let continuous: [String: TrackpadFingerContinuousConfig]?
     }
 
     func encode() -> Data? {
+        let rawContinuous = Dictionary(uniqueKeysWithValues: continuous.map { (String($0.key.rawValue), $0.value) })
         let wire = Wire(
             enabledFingerCounts: enabledFingerCounts.map(\.rawValue).sorted(),
             bindings: bindings,
-            sensitivity: sensitivity.rawValue
+            sensitivity: sensitivity.rawValue,
+            continuous: rawContinuous.isEmpty ? nil : rawContinuous
         )
         return try? JSONEncoder().encode(wire)
     }
@@ -303,10 +401,19 @@ struct TrackpadGestureConfig: Equatable {
             return .defaultConfig
         }
         let counts = Set(wire.enabledFingerCounts.compactMap(TrackpadFingerCount.init(rawValue:)))
+        var continuousMap: [TrackpadFingerCount: TrackpadFingerContinuousConfig] = [:]
+        if let rawContinuous = wire.continuous {
+            for (key, value) in rawContinuous {
+                if let rawInt = Int(key), let count = TrackpadFingerCount(rawValue: rawInt), count != .two {
+                    continuousMap[count] = value
+                }
+            }
+        }
         return TrackpadGestureConfig(
             enabledFingerCounts: counts,
             bindings: wire.bindings,
-            sensitivity: TrackpadGestureSensitivity.sanitized(wire.sensitivity)
+            sensitivity: TrackpadGestureSensitivity.sanitized(wire.sensitivity),
+            continuous: continuousMap
         )
     }
 }
@@ -394,8 +501,20 @@ enum TrackpadGesturesSupport {
         let action: TrackpadGestureAction
     }
 
+    enum ContinuousAxis: Equatable {
+        case horizontal
+        case vertical
+    }
+
+    enum ContinuousEvent: Equatable {
+        case begin(fingers: TrackpadFingerCount, action: TrackpadContinuousAction, initialDirection: Int)
+        case step(fingers: TrackpadFingerCount, action: TrackpadContinuousAction, delta: Int)
+        case end(fingers: TrackpadFingerCount, action: TrackpadContinuousAction, commit: Bool)
+    }
+
     struct StepResult: Equatable {
         var fired: RecognizedGesture?
+        var continuousEvents: [ContinuousEvent] = []
         /// When non-nil, the caller should schedule a timer for this uptime
         /// and call `checkTimers(at:)` so long-tap or delayed single-tap fires.
         var nextDeadline: TimeInterval?
@@ -403,6 +522,13 @@ enum TrackpadGesturesSupport {
 
     /// Pure state machine driven by MultitouchTrackpadMonitor frames.
     struct Recognizer {
+        private struct ActiveContinuous {
+            let fingers: TrackpadFingerCount
+            let axis: ContinuousAxis
+            let action: TrackpadContinuousAction
+            var anchor: Float
+        }
+
         private var config: TrackpadGestureConfig
 
         // Current touch sequence state
@@ -416,6 +542,7 @@ enum TrackpadGesturesSupport {
         private var hasFiredInTouch = false
         private var sawButtonPress = false
         private var positionUnavailable = false
+        private var activeContinuous: ActiveContinuous?
 
         // Pending first tap when doubleTap is also bound for the same finger count
         private var pendingTapFingers: TrackpadFingerCount?
@@ -458,10 +585,36 @@ enum TrackpadGesturesSupport {
             }
 
             if count <= 0 {
+                if let cont = activeContinuous {
+                    activeContinuous = nil
+                    result.continuousEvents.append(.end(fingers: cont.fingers, action: cont.action, commit: true))
+                    resetTouch()
+                    result.nextDeadline = pendingTapDeadline
+                    return result
+                }
                 if let liftFired = finishTouch(at: now, secondsSinceLastKeyDown: secondsSinceLastKeyDown) {
                     result.fired = liftFired
                 }
                 result.nextDeadline = pendingTapDeadline
+                return result
+            }
+
+            // If we are actively scrubbing a continuous gesture, keep feeding
+            // movement along the locked axis until all fingers lift.
+            if var cont = activeContinuous {
+                if let center {
+                    let current = cont.axis == .horizontal ? center.x : center.y
+                    let stepSize = config.sensitivity.continuousStep(for: cont.action)
+                    var diff = current - cont.anchor
+                    while abs(diff) >= stepSize {
+                        let dir = diff > 0 ? 1 : -1
+                        result.continuousEvents.append(.step(fingers: cont.fingers, action: cont.action, delta: dir))
+                        cont.anchor += Float(dir) * stepSize
+                        diff = current - cont.anchor
+                    }
+                    activeContinuous = cont
+                }
+                result.nextDeadline = nil
                 return result
             }
 
@@ -490,14 +643,18 @@ enum TrackpadGesturesSupport {
                             exceededCount = true
                         }
                     } else if candidate == current {
-                        if let fired = advanceActiveCandidate(
+                        let (fired, contBegin) = advanceActiveCandidate(
                             candidate,
                             center: center,
                             spread: spread,
                             now: now,
                             secondsSinceLastKeyDown: secondsSinceLastKeyDown
-                        ) {
+                        )
+                        if let fired {
                             result.fired = fired
+                        }
+                        if let contBegin {
+                            result.continuousEvents.append(contBegin)
                         }
                     }
                     // Lower count while lifting from a higher count: wait for pad to empty.
@@ -569,10 +726,10 @@ enum TrackpadGesturesSupport {
             spread: Float?,
             now: TimeInterval,
             secondsSinceLastKeyDown: TimeInterval
-        ) -> RecognizedGesture? {
+        ) -> (RecognizedGesture?, ContinuousEvent?) {
             guard let startCenter, let startSpread, let center, let spread else {
                 positionUnavailable = true
-                return nil
+                return (nil, nil)
             }
             let dx = center.x - startCenter.x
             let dy = center.y - startCenter.y
@@ -591,18 +748,20 @@ enum TrackpadGesturesSupport {
                 if !action.isNone, secondsSinceLastKeyDown >= TrackpadGesturesSupport.palmRejectionTapWindow {
                     hasFiredInTouch = true
                     clearPendingTap()
-                    return RecognizedGesture(fingers: fingers, kind: .longTap, action: action)
+                    return (RecognizedGesture(fingers: fingers, kind: .longTap, action: action), nil)
                 }
             }
 
-            // 2. Swipes & pinches (only for finger counts that support them, i.e. 3 & 4)
-            guard fingers != .two, !sawButtonPress else { return nil }
+            // 2. Swipes, continuous drags & pinches (only for 3 & 4 fingers)
+            guard fingers != .two, !sawButtonPress else { return (nil, nil) }
             guard secondsSinceLastKeyDown >= TrackpadGesturesSupport.palmRejectionSwipeWindow else {
-                return nil
+                return (nil, nil)
             }
 
             let swipeThreshold = config.sensitivity.swipeThreshold
             let pinchThreshold = config.sensitivity.pinchThreshold
+            let continuousThreshold = config.sensitivity.continuousStartThreshold
+            let continuousCfg = config.continuousConfig(for: fingers)
 
             // Pinch: strong spread change with relatively stationary centroid.
             if abs(dSpread) >= pinchThreshold && dist < swipeThreshold * 0.8 {
@@ -611,33 +770,69 @@ enum TrackpadGesturesSupport {
                 if !action.isNone {
                     hasFiredInTouch = true
                     clearPendingTap()
-                    return RecognizedGesture(fingers: fingers, kind: kind, action: action)
+                    return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
                 }
             }
 
-            // Swipe: centroid moved past threshold along a dominant axis.
             let absX = abs(dx)
             let absY = abs(dy)
-            if absX >= swipeThreshold && absX >= absY * TrackpadGesturesSupport.swipeAxisDominance {
+
+            // Continuous horizontal drag takes precedence over discrete horizontal swipes
+            if continuousCfg.hasHorizontal,
+               absX >= continuousThreshold,
+               absX >= absY * TrackpadGesturesSupport.swipeAxisDominance {
+                let dir = dx > 0 ? 1 : -1
+                activeContinuous = ActiveContinuous(
+                    fingers: fingers,
+                    axis: .horizontal,
+                    action: continuousCfg.horizontal,
+                    anchor: center.x
+                )
+                hasFiredInTouch = true
+                clearPendingTap()
+                return (nil, .begin(fingers: fingers, action: continuousCfg.horizontal, initialDirection: dir))
+            }
+
+            // Continuous vertical drag (whole pad or split left/right half)
+            let verticalContinuousAction = continuousCfg.verticalAction(atNormalizedX: startCenter.x)
+            if !verticalContinuousAction.isNone,
+               absY >= continuousThreshold,
+               absY >= absX * TrackpadGesturesSupport.swipeAxisDominance {
+                let dir = dy > 0 ? 1 : -1
+                activeContinuous = ActiveContinuous(
+                    fingers: fingers,
+                    axis: .vertical,
+                    action: verticalContinuousAction,
+                    anchor: center.y
+                )
+                hasFiredInTouch = true
+                clearPendingTap()
+                return (nil, .begin(fingers: fingers, action: verticalContinuousAction, initialDirection: dir))
+            }
+
+            // Discrete swipe: centroid moved past threshold along a dominant axis.
+            if !continuousCfg.hasHorizontal,
+               absX >= swipeThreshold && absX >= absY * TrackpadGesturesSupport.swipeAxisDominance {
                 let kind: TrackpadGestureKind = dx < 0 ? .swipeLeft : .swipeRight
                 let action = config.action(for: fingers, kind: kind)
                 if !action.isNone {
                     hasFiredInTouch = true
                     clearPendingTap()
-                    return RecognizedGesture(fingers: fingers, kind: kind, action: action)
+                    return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
                 }
-            } else if absY >= swipeThreshold && absY >= absX * TrackpadGesturesSupport.swipeAxisDominance {
+            } else if verticalContinuousAction.isNone,
+                      absY >= swipeThreshold && absY >= absX * TrackpadGesturesSupport.swipeAxisDominance {
                 // MultitouchSupport y=0 is bottom, y=1 is top.
                 let kind: TrackpadGestureKind = dy > 0 ? .swipeUp : .swipeDown
                 let action = config.action(for: fingers, kind: kind)
                 if !action.isNone {
                     hasFiredInTouch = true
                     clearPendingTap()
-                    return RecognizedGesture(fingers: fingers, kind: kind, action: action)
+                    return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
                 }
             }
 
-            return nil
+            return (nil, nil)
         }
 
         private mutating func finishTouch(at now: TimeInterval,
@@ -728,6 +923,7 @@ enum TrackpadGesturesSupport {
             hasFiredInTouch = false
             sawButtonPress = false
             positionUnavailable = false
+            activeContinuous = nil
         }
 
         private mutating func clearPendingTap() {
@@ -802,9 +998,12 @@ enum TrackpadGesturesSupport {
                           radialMenuTapFingers: Int) -> [TrackpadGestureConflict] {
         guard config.isEnabled(fingers) else { return [] }
         var result: [TrackpadGestureConflict] = []
-        let hasHorizSwipe = !config.action(for: fingers, kind: .swipeLeft).isNone
+        let continuousCfg = config.continuousConfig(for: fingers)
+        let hasHorizSwipe = continuousCfg.hasHorizontal
+            || !config.action(for: fingers, kind: .swipeLeft).isNone
             || !config.action(for: fingers, kind: .swipeRight).isNone
-        let hasVertSwipe = !config.action(for: fingers, kind: .swipeUp).isNone
+        let hasVertSwipe = continuousCfg.hasVertical
+            || !config.action(for: fingers, kind: .swipeUp).isNone
             || !config.action(for: fingers, kind: .swipeDown).isNone
         let hasAnyTap = !config.action(for: fingers, kind: .singleTap).isNone
             || !config.action(for: fingers, kind: .doubleTap).isNone
