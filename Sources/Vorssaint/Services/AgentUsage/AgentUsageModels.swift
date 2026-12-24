@@ -28,12 +28,12 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "terminal"
         case .copilot: return "infinity"
         case .cursor: return "cursorarrow"
-        case .grok: return "bolt.fill"
+        case .grok: return "circle.slash"
         }
     }
 
     /// Whether the provider records a plan allowance in its local logs.
-    var reportsLimits: Bool { self != .copilot && self != .cursor && self != .grok }
+    var reportsLimits: Bool { self != .copilot && self != .cursor }
 
     /// One log or database holds every session, so turns are told apart by
     /// session. It is read again at each launch, and nothing from it is saved.

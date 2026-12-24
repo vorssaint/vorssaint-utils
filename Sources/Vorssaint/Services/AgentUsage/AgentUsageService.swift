@@ -78,6 +78,9 @@ final class AgentUsageService: ObservableObject {
     private var claudeAccountUnreachable = 0
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
+    private let grokQueue = DispatchQueue(label: "com.vorssaint.grok-limits", qos: .utility)
+    private var grokChecking = false
+    private var grokAttempted = Date.distantPast
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
 
@@ -107,6 +110,7 @@ final class AgentUsageService: ObservableObject {
     private var claudeAppHistory: AgentClaudeAppUsage.History?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] { claudeAppHistory?.samples ?? [] }
     private var claudeAccountLimits: AgentLimits?
+    private var grokPlan: AgentPlan?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -147,6 +151,7 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        refreshGrokLimits()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -197,6 +202,7 @@ final class AgentUsageService: ObservableObject {
         running = false
         cancelClaudeLimits()
         claudeAccountAttempted = .distantPast
+        grokAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
         online = true
@@ -230,6 +236,7 @@ final class AgentUsageService: ObservableObject {
             claudeProfileReading = ClaudeAccountProfile.Reading()
             claudeAppHistory = nil
             claudeAccountLimits = nil
+            grokPlan = nil
             savedMark = nil
             lastSave = .distantPast
         }
@@ -253,6 +260,7 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshGrokLimits(pageShows: true)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
@@ -645,6 +653,7 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        refreshGrokLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -707,6 +716,7 @@ final class AgentUsageService: ObservableObject {
         var plans: [AgentProvider: AgentPlan] = [:]
         if let claudePlan { plans[.claude] = claudePlan }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
+        if let grokPlan { plans[.grok] = grokPlan }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
         let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
@@ -897,6 +907,32 @@ final class AgentUsageService: ObservableObject {
                         self.schedulePublish()
                     }
                 }
+            }
+        }
+    }
+
+    /// Asks the Grok CLI for the plan's allowance, which it does not keep in
+    /// its log. A check without an answer leaves the last reading. Main thread.
+    private func refreshGrokLimits(now: Date = Date(), pageShows: Bool = false) {
+        let shown = pageVisible || pageShows
+        guard running, !paused, online, !grokChecking, providers.contains(.grok),
+              NotchAgentSupport.limitsInUse(pageShown: shown),
+              now.timeIntervalSince(grokAttempted) >= (shown ? AgentGrokServer.freshness : AgentGrokServer.backgroundFreshness),
+              let executable = AgentGrokServer.executable(home: home) else { return }
+        grokChecking = true
+        grokAttempted = now
+        let session = self.session
+        grokQueue.async { [weak self] in
+            let summary = AgentGrokServer.check(executable, environment: AgentCodexServer.environment(for: executable, searchPath: nil))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.grokChecking = false
+                guard let summary, self.running, self.session == session else { return }
+                self.queue.async {
+                    guard self.readerSession == session else { return }
+                    self.grokPlan = summary.plan.map { AgentPlan(name: $0, monthlyPrice: nil) }
+                }
+                self.noteLimits(summary.limits)
             }
         }
     }

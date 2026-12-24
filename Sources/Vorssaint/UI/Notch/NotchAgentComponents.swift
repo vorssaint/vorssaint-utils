@@ -13,7 +13,7 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
-        case .grok: return Color(red: 0.93, green: 0.42, blue: 0.58)
+        case .grok: return Color(red: 0.86, green: 0.87, blue: 0.90)
         }
     }
 }
@@ -345,6 +345,28 @@ enum AgentMarks {
 
     private static var found: [AgentProvider: Mark?] = [:]
 
+    /// An open ring crossed by a slash.
+    private static let grok: NSImage = {
+        let image = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { _ in
+            NSColor.black.setStroke()
+            let center = NSPoint(x: 16, y: 16)
+            for (from, to) in [(62.0, 208.0), (242.0, 388.0)] {
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: center, radius: 9.5, startAngle: from, endAngle: to)
+                arc.lineWidth = 3.4
+                arc.stroke()
+            }
+            let slash = NSBezierPath()
+            slash.move(to: NSPoint(x: 4.5, y: 4.5))
+            slash.line(to: NSPoint(x: 27.5, y: 27.5))
+            slash.lineWidth = 3.4
+            slash.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
+
     static func mark(for provider: AgentProvider) -> Mark? {
         if let mark = found[provider] { return mark }
         let mark = lookUp(provider)
@@ -353,6 +375,8 @@ enum AgentMarks {
     }
 
     private static func lookUp(_ provider: AgentProvider) -> Mark? {
+        // The Grok CLI has no app to take a mark from.
+        if provider == .grok { return .template(grok) }
         for identifier in provider.appIdentifiers {
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier) else { continue }
             if let bundle = Bundle(url: url) {
