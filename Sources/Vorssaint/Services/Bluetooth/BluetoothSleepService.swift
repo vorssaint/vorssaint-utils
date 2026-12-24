@@ -38,8 +38,22 @@ final class BluetoothSleepService {
     private var screenSleepDelay = BluetoothSleepSupport.ScreenSleepDelay.awake
     private var screenSleepTimer: Timer?
     private var systemSleeping = false
-    private var poweredOffForScreenSleep = false
     private var reconnect: BluetoothReconnectService?
+    private var restoringKeys = Set<String>()
+    private lazy var powerRestore = BluetoothPowerRestore(
+        readPower: { BluetoothSleepService.controllerPowerIsOn },
+        turnOn: { BluetoothSleepService.setPowered(true) },
+        finished: { [weak self] confirmed in self?.finishPowerRestore(confirmed: confirmed) },
+        schedule: { [weak self] action in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self else { return }
+                guard self.canRestoreBluetooth else {
+                    self.cancelPowerRestore()
+                    return
+                }
+                action()
+            }
+        })
 
     private init() {}
 
@@ -52,7 +66,6 @@ final class BluetoothSleepService {
             stop()
             stopReconnecting()
             defaults.removeObject(forKey: DefaultsKey.bluetoothReconnectPendingAddresses)
-            poweredOffForScreenSleep = false
             // Return power this feature previously took away before handing
             // the controller back to the user for the duration of the pause.
             restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothLidRestorePending)
@@ -60,6 +73,7 @@ final class BluetoothSleepService {
             return
         }
         guard BluetoothPermissionRequest.status == .granted else {
+            cancelPowerRestore()
             stopReconnecting()
             stop()
             return
@@ -175,6 +189,7 @@ final class BluetoothSleepService {
 
     private func macWillSleep() {
         systemSleeping = true
+        cancelPowerRestore()
         resetScreenSleep()
         checkLidState()
         if sleepEnabled, delayMinutes == 0, !lidKeepsBluetoothOff {
@@ -185,6 +200,7 @@ final class BluetoothSleepService {
     private func macDidWake() {
         systemSleeping = false
         checkLidState()
+        restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothLidRestorePending)
         restoreAfterSleep()
     }
 
@@ -195,9 +211,11 @@ final class BluetoothSleepService {
     }
 
     private func screensDidWake() {
-        resetScreenSleep()
+        defer { resetScreenSleep() }
         checkLidState()
-        if poweredOffForScreenSleep, !systemSleeping { restoreAfterSleep() }
+        guard case .elapsed = screenSleepDelay, !systemSleeping else { return }
+        restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothLidRestorePending)
+        restoreAfterSleep()
     }
 
     private func resetScreenSleep() {
@@ -225,7 +243,8 @@ final class BluetoothSleepService {
             scheduleScreenSleepTimer()
             return
         }
-        poweredOffForScreenSleep = powerOffForSleep()
+        cancelPowerRestore()
+        powerOffForSleep()
     }
 
     private func syncLidObserver() {
@@ -264,6 +283,7 @@ final class BluetoothSleepService {
         guard lidEnabled, let change = lidState.update(closed: BrightnessService.lidClosed()) else { return }
         switch change {
         case .closed:
+            cancelPowerRestore()
             resetScreenSleep()
             let plan = BluetoothSleepSupport.lidClosePlan(
                 isPoweredOn: Self.isPoweredOn,
@@ -274,21 +294,18 @@ final class BluetoothSleepService {
                 defaults.set(true, forKey: DefaultsKey.bluetoothLidRestorePending)
                 defaults.set(false, forKey: DefaultsKey.bluetoothSleepRestorePending)
             }
-            poweredOffForScreenSleep = false
             if plan.powersOff { turnBluetoothOff() }
         case .opened:
             restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothLidRestorePending)
         }
     }
 
-    @discardableResult
-    private func powerOffForSleep() -> Bool {
+    private func powerOffForSleep() {
         let plan = BluetoothSleepSupport.sleepPlan(
             isPoweredOn: Self.isPoweredOn, restoresOnWake: restoresOnWake)
-        guard plan.powersOff else { return false }
+        guard plan.powersOff else { return }
         defaults.set(plan.owesRestore, forKey: DefaultsKey.bluetoothSleepRestorePending)
         turnBluetoothOff()
-        return true
     }
 
     private func turnBluetoothOff() {
@@ -297,22 +314,32 @@ final class BluetoothSleepService {
     }
 
     private func restoreAfterSleep() {
-        guard !Self.isPausedForKeepAwake, !lidKeepsBluetoothOff else { return }
-        poweredOffForScreenSleep = false
+        guard !Self.isPausedForKeepAwake else { return }
         restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothSleepRestorePending)
     }
 
+    private var canRestoreBluetooth: Bool {
+        !systemSleeping && !lidKeepsBluetoothOff && BluetoothPermissionRequest.status == .granted
+    }
+
     private func restoreBluetooth(ifOwedBy key: String) {
-        guard BluetoothPermissionRequest.status == .granted else { return }
-        let owesRestore = defaults.bool(forKey: key)
-        guard owesRestore else { return }
-        let restores = BluetoothSleepSupport.restores(
-            owesRestore: owesRestore, isPoweredOn: Self.isPoweredOn)
-        // The debt is settled either way: Bluetooth the user switched on
-        // themselves cancels it instead of waiting for the next sleep.
-        defaults.set(false, forKey: key)
-        if restores { Self.setPowered(true) }
-        reconnect?.powerRestored()
+        guard canRestoreBluetooth else { return }
+        if defaults.bool(forKey: key) { restoringKeys.insert(key) }
+        powerRestore.start(ifOwed: !restoringKeys.isEmpty)
+    }
+
+    private func finishPowerRestore(confirmed: Bool) {
+        let finishedKeys = restoringKeys
+        restoringKeys.removeAll()
+        // Expire failed requests too, so a later manual switch-off stays off.
+        for key in finishedKeys { defaults.set(false, forKey: key) }
+        if confirmed { reconnect?.powerRestored() }
+    }
+
+    private func cancelPowerRestore() {
+        powerRestore.cancel()
+        // Interruptions leave the recorded power change for the next wake.
+        restoringKeys.removeAll()
     }
 
     // MARK: Controller power
@@ -334,8 +361,15 @@ final class BluetoothSleepService {
     }()
 
     static var isPoweredOn: Bool {
-        guard let controllerPower else { return false }
-        return controllerPower.get() != 0
+        controllerPowerIsOn == true
+    }
+
+    private static var controllerPowerIsOn: Bool? {
+        switch controllerPower?.get() {
+        case 0: return false
+        case 1: return true
+        default: return nil
+        }
     }
 
     private static func setPowered(_ on: Bool) {

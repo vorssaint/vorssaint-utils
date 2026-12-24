@@ -95,12 +95,48 @@ enum BluetoothSleepSupport {
     static func lidClosePlan(isPoweredOn: Bool, owesSleepRestore: Bool) -> SleepPlan {
         SleepPlan(powersOff: isPoweredOn, owesRestore: isPoweredOn || owesSleepRestore)
     }
+}
 
-    /// Whether waking (or a launch that finds a restore still owed, because
-    /// the Mac was shut down while asleep) should switch Bluetooth back on.
-    /// Bluetooth the user turned on themselves in the meantime is left alone.
-    /// Every launch asks, so the controller is read only when a restore is owed.
-    static func restores(owesRestore: Bool, isPoweredOn: @autoclosure () -> Bool) -> Bool {
-        owesRestore && !isPoweredOn()
+/// Controller power writes return no result. After a restore, check the
+/// hardware again before treating Bluetooth as available for reconnection.
+final class BluetoothPowerRestore {
+    private let readPower: () -> Bool?
+    private let turnOn: () -> Void
+    private let finished: (Bool) -> Void
+    private let schedule: (@escaping () -> Void) -> Void
+    private var generation = 0
+    private var isRunning = false
+
+    init(readPower: @escaping () -> Bool?, turnOn: @escaping () -> Void,
+         finished: @escaping (Bool) -> Void, schedule: @escaping (@escaping () -> Void) -> Void) {
+        self.readPower = readPower
+        self.turnOn = turnOn
+        self.finished = finished
+        self.schedule = schedule
+    }
+
+    func start(ifOwed owed: Bool) {
+        guard owed, !isRunning else { return }
+        isRunning = true
+        verify(remainingRequests: 3)
+    }
+
+    func cancel() {
+        generation &+= 1
+        isRunning = false
+    }
+
+    private func verify(remainingRequests: Int) {
+        let power = readPower()
+        if power == true || remainingRequests == 0 {
+            cancel()
+            finished(power == true)
+            return
+        }
+        if power == false { turnOn() }
+        schedule { [weak self, generation] in
+            guard let self, self.generation == generation else { return }
+            self.verify(remainingRequests: remainingRequests - 1)
+        }
     }
 }

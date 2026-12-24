@@ -75,5 +75,76 @@ enum BluetoothSleepTests {
         let closeAfterScreenSleep = BluetoothSleepSupport.lidClosePlan(isPoweredOn: false, owesSleepRestore: true)
         suite.expect(!closeAfterScreenSleep.powersOff && closeAfterScreenSleep.owesRestore,
                      "a pending sleep restore waits for the lid to open")
+
+        checkPowerRestore(suite)
+    }
+
+    private static func checkPowerRestore(_ suite: TestSuite) {
+        var power: Bool? = false
+        var reads = 0
+        var requests = 0
+        var confirmations: [Bool] = []
+        var checks: [() -> Void] = []
+        let restore = BluetoothPowerRestore(readPower: {
+            reads += 1
+            return power
+        }, turnOn: {
+            requests += 1
+        }, finished: {
+            confirmations.append($0)
+        }, schedule: {
+            checks.append($0)
+        })
+
+        func checkAgain() {
+            guard !checks.isEmpty else {
+                suite.expect(false, "an unconfirmed restore schedules another power check")
+                return
+            }
+            checks.removeFirst()()
+        }
+
+        restore.start(ifOwed: false)
+        suite.expect(reads == 0 && requests == 0 && checks.isEmpty && confirmations.isEmpty,
+                     "Bluetooth already off before sleep gets no reads or writes on wake")
+
+        power = true
+        restore.start(ifOwed: true)
+        suite.expect(reads == 1 && requests == 0 && checks.isEmpty && confirmations == [true],
+                     "Bluetooth already restored needs no power-on request")
+
+        power = false
+        restore.start(ifOwed: true)
+        restore.start(ifOwed: true)
+        suite.expect(requests == 1 && checks.count == 1 && confirmations == [true],
+                     "duplicate wake events share one restore and an issued request is not confirmation")
+        checkAgain()
+        suite.expect(requests == 2 && confirmations == [true],
+                     "a dropped request is retried while the controller still reports off")
+        power = true
+        checkAgain()
+        suite.expect(requests == 2 && checks.isEmpty && confirmations == [true, true],
+                     "confirmation stops retries and makes the restore available for reconnection")
+
+        power = false
+        restore.start(ifOwed: true)
+        let interruptedCheck = checks.first
+        checks.removeAll()
+        restore.cancel()
+        restore.start(ifOwed: true)
+        let requestsAfterRestart = requests
+        interruptedCheck?()
+        suite.expect(interruptedCheck != nil && requests == requestsAfterRestart && checks.count == 1,
+                     "a callback from before a new sleep cannot affect the next wake")
+        for _ in 0..<3 { checkAgain() }
+        suite.expect(requests == requestsAfterRestart + 2 && checks.isEmpty && confirmations == [true, true, false],
+                     "a failed restore ends after three power-on requests and a final read")
+
+        power = nil
+        let requestsBeforeUnknown = requests
+        restore.start(ifOwed: true)
+        for _ in 0..<3 { checkAgain() }
+        suite.expect(requests == requestsBeforeUnknown && checks.isEmpty && confirmations == [true, true, false, false],
+                     "an unknown controller state times out without switching Bluetooth on")
     }
 }
