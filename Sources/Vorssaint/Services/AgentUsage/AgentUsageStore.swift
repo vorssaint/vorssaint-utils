@@ -237,6 +237,7 @@ final class AgentUsageStore {
         var delta = record.tokens
         var extra = record.cost ?? 0
         var unpricedDelta = record.cost == nil ? 1 : 0
+        var responseModel = record.model
         if let position = index[key] {
             if key.hasPrefix("cursor-transcript:"), record.provider == .cursor {
                 updateCursorResponse(record, at: position, from: source)
@@ -250,8 +251,9 @@ final class AgentUsageStore {
             let previous = billables[position]
             // Antigravity can publish a RUNNING step before identifying its model.
             // A model-only update must reprice even if the counters are unchanged.
-            let receivedModel = record.provider == .antigravity && old.model.isEmpty && !record.model.isEmpty
-            let model = receivedModel ? record.model : old.model
+            let receivedModel = record.provider == .antigravity && !record.model.isEmpty
+                && !billable.inheritedModel && (old.model.isEmpty || previous.inheritedModel)
+            if !receivedModel { responseModel = old.model }
             let merged = old.tokens.merged(with: record.tokens)
             let tier = mergedServiceTier(previous, billable, provider: record.provider)
             let assumesStandardTier = previous.assumesStandardTier && billable.assumesStandardTier
@@ -297,13 +299,14 @@ final class AgentUsageStore {
                 }
                 return
             }
-            if date == old.date && !receivedModel {
+            if date == old.date && responseModel == old.model {
                 summary.recordChanged(at: position, previous: old)
             } else {
                 summary.invalidate()
             }
             var combined = previous
             combined.tokens = merged
+            if receivedModel { combined.inheritedModel = false }
             combined.longCacheWrite = max(combined.longCacheWrite, billable.longCacheWrite)
             combined.webSearches = max(combined.webSearches, billable.webSearches)
             combined.serviceTier = tier
@@ -313,7 +316,7 @@ final class AgentUsageStore {
             combined.isAggregate = combined.isAggregate || billable.isAggregate
             let priced = (record.provider == .antigravity && combined.tokens.total == 0 && combined.webSearches == 0)
                 ? (cost: nil, savings: 0.0)
-                : AgentPricing.cost(combined, model: model, at: hasEventTimestamp ? date : nil)
+                : AgentPricing.cost(combined, model: responseModel, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
             if record.provider == .opencode {
@@ -339,7 +342,7 @@ final class AgentUsageStore {
             extra = (newCost ?? 0) - (old.cost ?? 0)
             unpricedDelta = (newCost == nil ? 1 : 0) - (old.cost == nil ? 1 : 0)
             billables[position] = combined
-            records[position].model = model
+            records[position].model = responseModel
             records[position].date = date
             records[position].tokens = merged
             records[position].cost = newCost
@@ -366,7 +369,8 @@ final class AgentUsageStore {
         turn.unpricedResponses = max(0, turn.unpricedResponses + unpricedDelta)
         turn.lastActivity = max(turn.lastActivity, record.date)
         if !subagent {
-            if !record.model.isEmpty { turn.model = record.model }
+            let liveModel = record.provider == .antigravity ? responseModel : record.model
+            if !liveModel.isEmpty { turn.model = liveModel }
             if !record.project.isEmpty { turn.project = record.project }
         }
         turns[file] = turn

@@ -56,6 +56,8 @@ struct AgentBillable: Equatable {
     /// Inference pinned to the United States.
     var domestic = false
     var webSearches = 0
+    /// A step without its own model temporarily uses the conversation's last model.
+    var inheritedModel = false
 }
 
 /// Every price the island knows, kept out of the code: a copy ships with the

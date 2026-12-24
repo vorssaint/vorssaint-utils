@@ -174,11 +174,22 @@ enum AntigravityAgentTests {
             return
         }
         store = AgentUsageStore(saved: decoded.store)
+        suite.expect(snapshot().usage(.today).total.unmeteredResponses == 2,
+                     "the summary counts pending steps separately from unknown prices")
         read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2,"input_tokens":30}"#)
         read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2,"input_tokens":30}"#)
+        let partial = snapshot()
+        suite.expect(partial.usage(.today).total.unmeteredResponses == 1 && partial.usage(.today).total.unpriced == 0
+                     && partial.hasPartialCost(.today), "resolving one step preserves the other unmetered reading")
         suite.expect(store.live.first?.unpricedResponses == 1, "replayed counters leave another unresolved step partial")
         read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":3,"input_tokens":40}"#)
         suite.expect(store.live.first?.hasUnpricedUsage == false, "only the last resolved step clears partial pricing")
+        let complete = snapshot()
+        suite.expect(AgentPeriod.allCases.allSatisfy { !complete.hasPartialCost($0) && complete.usage($0).total.unpriced == 0 }
+                     && !complete.historyTotal.hasPartialCost && complete.historyTotal.unpriced == 0
+                     && complete.hours.allSatisfy { !$0.total.hasPartialCost && $0.total.unpriced == 0 }
+                     && complete.usage(.today).models.allSatisfy { !$0.totals.hasPartialCost && $0.totals.unpriced == 0 },
+                     "incremental counters clear partial pricing in periods, history, hours and model shares")
 
         store = AgentUsageStore()
         state = AgentLogState(session: "streamed")
@@ -186,6 +197,30 @@ enum AntigravityAgentTests {
         read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":1,"model":"claude-opus-5-5"}"#)
         suite.expect(store.live.first?.hasUnpricedUsage == false && (store.records.first?.cost ?? 0) > 0
                      && store.live.first?.contextTokens == 500, "model-only updates price already measured tokens")
+
+        // The next step inherits Opus until its own model arrives, even across a restart.
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2}"#)
+        let inherited = snapshot()
+        suite.expect(inherited.hasPartialCost(.today) && store.records.last?.model == "claude-opus-5-5",
+                     "a pending step provisionally uses the preceding response's model")
+        let archive = AgentUsageArchive.Contents(providers: [.antigravity], store: store.saved, cursors: [])
+        guard let restored = AgentUsageArchive.decode(AgentUsageArchive.encode(archive, build: "switch"), build: "switch") else {
+            suite.expect(false, "inherited model metadata survives an archive round trip")
+            return
+        }
+        store = AgentUsageStore(saved: restored.store)
+        _ = snapshot()
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2,"model":"claude-sonnet-4-6","input_tokens":1000}"#)
+        let switched = snapshot()
+        let sonnet = AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 1000)), model: "claude-sonnet-4-6")
+        suite.expect(store.records.last?.model == "claude-sonnet-4-6" && store.records.last?.cost == sonnet.cost
+                     && switched.live.first?.model == "claude-sonnet-4-6" && switched.live.first?.contextTokens == 1000
+                     && switched.usage(.today).models.count == 2 && !switched.hasPartialCost(.today),
+                     "an explicit Sonnet update replaces inherited Opus pricing, model share and context")
+        state.model = "claude-opus-5-5"
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2,"output_tokens":50}"#)
+        suite.expect(store.records.last?.model == "claude-sonnet-4-6" && store.live.first?.contextTokens == 1050,
+                     "a later update without a model keeps the step's explicit attribution")
     }
 
     private static func contextWindow(_ suite: TestSuite) {

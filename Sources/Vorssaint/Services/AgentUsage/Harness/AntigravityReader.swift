@@ -82,9 +82,8 @@ struct AntigravityReader: AgentHarnessReader {
     private func parsePlannerResponse(_ object: AgentLogObject, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         let date = AgentLogParser.timestamp(object.value("created_at")) ?? now
         let status = object.string("status", maxBytes: 32)?.uppercased()
-        if let model = object.string("model", maxBytes: 128), !model.isEmpty {
-            state.model = AgentLogParser.native(model)
-        }
+        let model = object.string("model", maxBytes: 128) ?? ""
+        if !model.isEmpty { state.model = AgentLogParser.native(model) }
         let hasToolCalls = object.hasItems("tool_calls")
         // Keep the workspace named in the user message; fall back to a command's
         // working directory only while no workspace is known, never a file path.
@@ -96,7 +95,7 @@ struct AntigravityReader: AgentHarnessReader {
         var entries: [AgentLogEntry] = []
         let tokens = measuredTokens(in: object)
         let usageEntry = makeUsage(tokens: tokens, requests: 1, stepIndex: object.value("step_index"),
-                                   date: date, state: state)
+                                   date: date, state: state, inheritedModel: model.isEmpty)
 
         if let status, Self.terminalFailureStatuses.contains(status) {
             if let usageEntry { entries.append(usageEntry) }
@@ -144,23 +143,22 @@ struct AntigravityReader: AgentHarnessReader {
     private func parseCheckpoint(_ object: AgentLogObject, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         let tokens = measuredTokens(in: object)
         guard tokens.total > 0 else { return [] }
-        if let model = object.string("model", maxBytes: 128), !model.isEmpty {
-            state.model = AgentLogParser.native(model)
-        }
+        let model = object.string("model", maxBytes: 128) ?? ""
+        if !model.isEmpty { state.model = AgentLogParser.native(model) }
         let date = AgentLogParser.timestamp(object.value("created_at")) ?? now
         // Checkpoints carry token counts without adding another planner reply.
         guard let entry = makeUsage(tokens: tokens, requests: 0, stepIndex: object.value("step_index"),
-                                    date: date, state: state, prefix: "checkpoint") else { return [] }
+                                    date: date, state: state, inheritedModel: model.isEmpty, prefix: "checkpoint") else { return [] }
         return [entry]
     }
 
     private func makeUsage(tokens: AgentTokens, requests: Int, stepIndex: Any?, date: Date,
-                           state: AgentLogState, prefix: String = "step") -> AgentLogEntry? {
+                           state: AgentLogState, inheritedModel: Bool, prefix: String = "step") -> AgentLogEntry? {
         guard requests > 0 || tokens.total > 0 else { return nil }
         let step = (stepIndex as? NSNumber).map { String($0.intValue) }
         let key = step.map { "antigravity:\(state.session):\(prefix):\($0)" }
             ?? "antigravity:\(state.session):\(prefix):\(date.timeIntervalSince1970)"
-        let billable = AgentBillable(tokens: tokens)
+        let billable = AgentBillable(tokens: tokens, inheritedModel: inheritedModel)
         let priced = tokens.total > 0 ? AgentPricing.cost(billable, model: state.model, at: date) : (cost: nil, savings: 0)
         return .usage(key: key, record: AgentUsageRecord(
             provider: .antigravity, date: date, model: state.model, project: state.project,
