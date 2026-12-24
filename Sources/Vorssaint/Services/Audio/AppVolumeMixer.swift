@@ -368,6 +368,7 @@ final class AppVolumeMixer: ObservableObject {
         var volumeTolerance: Double = 0.0001
         let muted: Bool?
         let volumeWritten: Bool
+        var volumeSettled = false
         var muteWritten = false
     }
     private var queuedOutputSteps: [OutputStep] = []
@@ -1161,6 +1162,17 @@ final class AppVolumeMixer: ObservableObject {
         var actualMuted = Self.outputMuted(for: device)
         if let muted = write.muted, actualMuted != muted {
             if !write.muteWritten {
+                // A virtual device may answer the new level by writing back
+                // its old mute state, as eqMac 1.9.2 does within 50 ms. Let
+                // that pass first, or it undoes the unmute.
+                if !muted, write.volumeWritten, !write.volumeSettled,
+                   Self.requiresQuantizedOutputKeys(for: device), Self.belongsToThirdPartyPlugIn(device) {
+                    write.volumeSettled = true
+                    halQueue.asyncAfter(deadline: .now() + 0.1) { [weak self, write] in
+                        self?.confirmOutputKeyAdjustment(write, remainingReads: remainingReads)
+                    }
+                    return
+                }
                 // In particular, never unmute a stale, higher stored volume
                 // before the requested low volume has been read back.
                 guard isCurrentOutputKey(adjustment), Self.defaultOutputDeviceID() == device else {

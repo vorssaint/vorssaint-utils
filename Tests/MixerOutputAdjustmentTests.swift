@@ -827,6 +827,22 @@ enum MixerOutputAdjustmentContract {
         suite.expect(keyResult == .applied && Hardware.muted == false,
                      "volume up unmutes a virtual USB device after its level is confirmed")
 
+        // eqMac answers a volume change by writing back the mute state it had
+        // before it, undoing an unmute that arrived in between.
+        for start in [Float32(0), 0.2] {
+            mixer = makeVirtualUSB(volume: start, muted: true)
+            let queue = mixer.halQueue
+            Hardware.afterVolumeWrite = { queue.async { Hardware.muted = true } }
+            keyResult = nil
+            mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+            finish(mixer)
+            suite.expect(keyResult == .applied && Hardware.muted == false && mixer.systemOutputMuted == false
+                         && Hardware.writes.compactMap(\.muted) == [false],
+                         "volume up leaves a virtual USB device unmuted when it restores its old mute state")
+            suite.expectClose(Double(Hardware.volume ?? -1), Double(start) + 1.0 / 16,
+                              "waiting to unmute a virtual USB device keeps the level it accepted")
+        }
+
         mixer = makeVirtualUSB(volume: 0.05)
         keyResult = nil
         mixer.requestOutputStep(level: step(-1.0 / 16)) { keyResult = $0 }
