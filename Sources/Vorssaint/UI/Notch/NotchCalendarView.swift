@@ -11,6 +11,7 @@ struct NotchCalendarView: View {
     @ObservedObject private var calendar = NotchCalendarService.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.notchCalendarCountdown) private var countdownForEvery = false
+    @AppStorage(DefaultsKey.notchCalendarJoinButton) private var joinButton = false
     @Environment(\.notchBand) private var band
     /// The day the month grid or the week strip is built around.
     @State private var focus = Date()
@@ -267,7 +268,8 @@ struct NotchCalendarView: View {
                                                   isNext: event.id == next?.id, text: text,
                                                   countdown: countdownChoice(event, now: now),
                                                   choose: { calendar.setCountdown($0, for: event) },
-                                                  join: event.meetingURL == nil ? nil : { joinMeeting(event) }) {
+                                                  join: event.meetingURL == nil ? nil : { joinMeeting(event) },
+                                                  showsJoinButton: joinButton) {
                                 openCalendar(showing: event)
                             }
                             .id(event.id)
@@ -384,24 +386,82 @@ private struct NotchCalendarEventRow: View {
     /// Whether the event counts down on its own; nil when it cannot.
     let countdown: Bool?
     let choose: (Bool) -> Void
-    /// Opens a Teams, Zoom or Google Meet link from the event's menu.
+    /// Opens a Teams, Zoom or Google Meet link for the event.
     var join: (() -> Void)? = nil
+    /// Whether the Join button is shown directly on the card when the event has a link.
+    var showsJoinButton = false
     let open: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var ongoing: Bool { !event.allDay && event.start <= now && event.end > now }
     private var ended: Bool { event.end <= now }
+    private var displaysJoinButton: Bool { showsJoinButton && !ended && join != nil }
 
     var body: some View {
-        Button(action: open) { card }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
-            .help(text.openCalendar)
-            .accessibilityHint(text.openCalendar)
-            .modifier(NotchCalendarEventMenu(chosen: countdown, text: text, choose: choose, join: join,
-                                             openInCalendar: open))
+        Group {
+            if displaysJoinButton, let join {
+                ZStack(alignment: .bottomTrailing) {
+                    Button(action: open) {
+                        card(reservesJoinRow: true)
+                    }
+                    .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
+                    .help(text.openCalendar)
+                    .accessibilityHint(text.openCalendar)
+
+                    joinActionButton(join)
+                        .padding(.leading, 22)
+                        .padding(.trailing, 10)
+                        .padding(.bottom, 10)
+                }
+            } else {
+                Button(action: open) { card(reservesJoinRow: false) }
+                    .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
+                    .help(text.openCalendar)
+                    .accessibilityHint(text.openCalendar)
+            }
+        }
+        .modifier(NotchCalendarEventMenu(chosen: countdown, text: text, choose: choose, join: join,
+                                         openInCalendar: open))
     }
 
-    private var card: some View {
+    private func card(reservesJoinRow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: reservesJoinRow ? 6 : 0) {
+            cardContent
+            if reservesJoinRow {
+                // Reserve space for the sibling Join pill so it never overlaps
+                // text while keeping the rest of the card clickable to open Calendar.
+                Color.clear
+                    .frame(height: 22)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { colorBar }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(cardBackground)
+        .overlay(cardBorder)
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .clipped()
+    }
+
+    private var colorBar: some View {
+        RoundedRectangle(cornerRadius: 2).fill(event.color.color)
+            .frame(width: 3)
+            .accessibilityHidden(true)
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(event.color.color.opacity(ongoing ? 0.2 : 0.1))
+    }
+
+    private var cardBorder: some View {
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 4) {
             if ongoing || isNext {
                 Text(ongoing ? text.ongoing : text.next)
@@ -432,7 +492,7 @@ private struct NotchCalendarEventRow: View {
                     Image(systemName: "timer")
                         .accessibilityLabel(text.countdown)
                 }
-                if join != nil {
+                if join != nil, !displaysJoinButton {
                     Image(systemName: "video")
                         .accessibilityLabel(text.joinMeeting)
                 }
@@ -447,21 +507,29 @@ private struct NotchCalendarEventRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 12)
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(event.color.color)
-                .frame(width: 3)
-                .accessibilityHidden(true)
+    }
+
+    private func joinActionButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "video.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .accessibilityHidden(true)
+                Text(text.join)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .frame(height: 22)
+            .background(.white.opacity(ongoing ? 0.24 : 0.14), in: Capsule())
+            .contentShape(Capsule())
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(event.color.color.opacity(ongoing ? 0.2 : 0.1),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
-        }
-        .clipped()
+        .buttonStyle(NotchButtonStyle(cornerRadius: 11))
+        .help(text.joinMeeting)
+        .accessibilityLabel(text.joinMeeting)
+        .accessibilityIdentifier("notch.calendarEventJoin")
     }
 }
 
