@@ -125,6 +125,10 @@ struct NotchAgentsView: View {
                                      antigravityFailure: provider == .antigravity ? usage.antigravityAccountFailure : nil,
                                      refreshAntigravity: provider == .antigravity ? usage.checkAntigravityAccount : nil)
             }
+        case .context:
+            if let window = NotchAgentSupport.context(snapshot, providers: providers) {
+                NotchAgentContextCard(window: window, text: text)
+            }
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
         case .live:
@@ -627,6 +631,56 @@ private struct NotchAgentSpendCard: View {
         var parts = [text.tokens(AgentFormat.tokens(usage.total.tokens.total))]
         if let rate = usage.total.tokens.cacheHitRate, rate > 0 { parts.append(text.cached(AgentFormat.percent(rate))) }
         return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: Context
+
+private struct NotchAgentContextCard: View {
+    let window: AgentContextWindow
+    let text: NotchAgentStrings
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let session = window.session
+        let tint = agentLimitTint(session.provider, usedFraction: window.fraction)
+        let percent = AgentFormat.percent(window.fraction, locale: locale)
+        let used = AgentFormat.tokens(window.used, locale: locale)
+        let limit = AgentFormat.contextLimit(window.limit, locale: locale)
+        let model = AgentPricing.displayName(session.model)
+        NotchAgentCardChrome {
+            VStack(alignment: .leading, spacing: 7) {
+                NotchAgentCardHeader(title: text.contextCard, symbol: NotchAgentCard.context.symbol,
+                                     tint: session.provider.tint) {
+                    NotchAgentGlyph(provider: session.provider, size: 11)
+                }
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().stroke(.white.opacity(0.12), lineWidth: 4)
+                        Circle().trim(from: 0, to: window.fraction)
+                            .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                        Text(percent).font(.system(size: 11, weight: .bold)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.75).padding(4)
+                    }
+                    .frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(used) / ≈\(limit)")
+                            .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                            .minimumScaleFactor(0.8)
+                        Text(model).font(.system(size: 10)).foregroundStyle(.secondary)
+                        if !session.project.isEmpty {
+                            Text(session.project).font(.system(size: 9)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .help([session.provider.displayName, session.project, model,
+               text.tokens(window.used.formatted(.number.locale(locale))) + " / ≈" + limit]
+            .filter { !$0.isEmpty }.joined(separator: " · "))
     }
 }
 

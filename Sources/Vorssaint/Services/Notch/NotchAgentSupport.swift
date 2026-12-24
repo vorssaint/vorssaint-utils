@@ -7,13 +7,14 @@ import Foundation
 /// The cards the AI page can show, in the order a person arranges them. Raw
 /// values are stored in the saved order, so cases are never renamed.
 enum NotchAgentCard: String, CaseIterable, Identifiable {
-    case limits, spend, live, trend, models, projects, activity, resets
+    case limits, context, spend, live, trend, models, projects, activity, resets
 
     var id: String { rawValue }
 
     var symbol: String {
         switch self {
         case .limits: return "gauge.with.dots.needle.33percent"
+        case .context: return "circle.dashed"
         case .spend: return "dollarsign.circle"
         case .live: return "waveform.path.ecg"
         case .trend: return "chart.bar.xaxis"
@@ -63,6 +64,43 @@ struct NotchAgentTile: Identifiable, Equatable {
     /// When nothing is running, the Now card lists each visible provider.
     var idleProviderCount = 0
     var id: String { card.rawValue + (provider.map { "." + $0.rawValue } ?? "") + (accountID.map { "." + $0 } ?? "") }
+}
+
+struct AgentContextWindow: Equatable {
+    let session: AgentLiveSession
+    let used: Int
+    let limit: Int
+    var fraction: Double { Double(used) / Double(limit) }
+
+    init?(_ session: AgentLiveSession) {
+        guard let used = session.contextTokens, used > 0,
+              let estimate = Self.estimate(for: session.model) else { return nil }
+        self.session = session
+        self.used = used
+        // A larger observed request disproves a smaller model default.
+        // Hide the ring if even the largest known tier would be misleading.
+        guard let tier = [200_000, 400_000, 1_000_000, 1_050_000].first(where: { $0 >= max(used, estimate) }) else {
+            return nil
+        }
+        limit = tier
+    }
+
+    static func estimate(for model: String) -> Int? {
+        let id = AgentPricing.normalized(model.replacingOccurrences(of: "_", with: "-")
+            .replacingOccurrences(of: " ", with: "-"))
+        func matches(_ family: String) -> Bool { id == family || id.hasPrefix(family + "-") }
+        if matches("gemini") { return 1_000_000 }
+        if matches("gpt-6") || matches("gpt-5.5") || matches("gpt-5.6") { return 1_050_000 }
+        if matches("gpt-5") || id.hasPrefix("gpt-5.") { return 400_000 }
+        if matches("o3") { return 200_000 }
+        guard matches("claude") else { return nil }
+        if model.lowercased().contains("[1m]") { return 1_000_000 }
+        let parts = id.split(separator: "-")
+        if parts.first(where: { Int($0) != nil }) == "5" { return 1_000_000 }
+        if parts.count >= 4, ["opus", "sonnet"].contains(parts[1]), parts[2] == "4",
+           parts[3].count == 1, let minor = Int(parts[3]), minor >= 6 { return 1_000_000 }
+        return 200_000
+    }
 }
 
 enum NotchAgentSupport {
@@ -338,12 +376,20 @@ enum NotchAgentSupport {
             // the card names once others have cards.
             case .resets: return providers.contains(.codex)
                 ? [NotchAgentTile(card: .resets, provider: .codex, namesDefaultAccount: !codexAccounts.isEmpty)] : []
+            case .context:
+                guard context(snapshot, providers: providers) != nil else { return [] }
+                return [NotchAgentTile(card: .context, provider: nil)]
             case .live:
                 let working = snapshot.live.contains { providers.contains($0.provider) }
                 return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : providers.count)]
             default: return [NotchAgentTile(card: card, provider: nil)]
             }
         }
+    }
+
+    static func context(_ snapshot: AgentUsageSnapshot, providers: [AgentProvider]) -> AgentContextWindow? {
+        snapshot.live.lazy.filter { providers.contains($0.provider) }
+            .compactMap(AgentContextWindow.init).max { $0.session.lastActivity < $1.session.lastActivity }
     }
 
     /// Cards pair up in reading order; a chart, or a card left without a
@@ -422,6 +468,12 @@ enum AgentFormat {
         let digits = magnitude >= 100 ? 0 : 2
         return prefix + value.formatted(.number.precision(.fractionLength(digits))
             .rounded(rule: partial ? .down : .toNearestOrEven).grouping(.automatic).locale(locale))
+    }
+
+    /// Keep the hundredths digit in 1.05M, which ordinary totals truncate.
+    static func contextLimit(_ value: Int, locale: Locale) -> String {
+        guard value >= 1_000_000 else { return tokens(value, locale: locale) }
+        return (Double(value) / 1_000_000).formatted(.number.precision(.fractionLength(0...2)).locale(locale)) + "M"
     }
 
     static func tokens(_ value: Int, locale: Locale = .autoupdatingCurrent) -> String {

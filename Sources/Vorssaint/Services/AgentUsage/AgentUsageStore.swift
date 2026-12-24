@@ -14,6 +14,9 @@ final class AgentUsageStore {
     /// archived session's again in another.
     private var sources: [[String]] = []
     private var index: [String: Int] = [:]
+    /// The last individual request per transcript, independent of turn totals.
+    private var latestRequest: [String: Int] = [:]
+
     /// Only responses present in multiple Cursor transcripts need per-file readings.
     private var cursorCopies: [Int: [String: AgentUsageRecord]] = [:]
     private var cursorUsageRevisions: [String: (count: Int, revision: UInt64)] = [:]
@@ -49,7 +52,27 @@ final class AgentUsageStore {
         provider == .claude ? 3600 : 6 * 3600
     }
 
-    var live: [AgentLiveSession] { Array(turns.values) }
+    private func noteRequest(at position: Int, source: String) {
+        let record = records[position]
+        guard record.provider != .copilot, record.provider != .cursor,
+              record.requests == 1, !billables[position].isAggregate else { return }
+        if let old = latestRequest[source], records[old].date > record.date { return }
+        latestRequest[source] = position
+    }
+
+    var live: [AgentLiveSession] {
+        turns.values.map { turn in
+            var session = turn
+            if let position = latestRequest[turn.id] {
+                let record = records[position]
+                if record.tokens.prompt > 0, turn.model.isEmpty || turn.model == record.model {
+                    session.contextTokens = record.tokens.total
+                    session.model = record.model
+                }
+            }
+            return session
+        }
+    }
 
     /// Any copy with counters resolves the missing usage for that response ID.
     func transcriptActivity(for state: AgentLogState) -> CursorTranscriptActivity {
@@ -218,7 +241,10 @@ final class AgentUsageStore {
                 updateCursorResponse(record, at: position, from: source)
                 return
             }
-            if !sources[position].contains(source) { sources[position].append(source) }
+            if !sources[position].contains(source) {
+                sources[position].append(source)
+                noteRequest(at: position, source: source)
+            }
             let old = records[position]
             let previous = billables[position]
             let merged = old.tokens.merged(with: record.tokens)
@@ -313,6 +339,7 @@ final class AgentUsageStore {
             records.append(record)
             billables.append(billable)
             sources.append([source])
+            noteRequest(at: records.count - 1, source: source)
             if record.provider == .cursor { cursorKeyCountChanged(for: record.session, by: 1) }
         }
         guard let file else { return }
@@ -552,6 +579,7 @@ final class AgentUsageStore {
         sources = saved.records.map(\.sources)
         for (position, entry) in saved.records.enumerated() {
             index[entry.key] = position
+            for source in entry.sources { noteRequest(at: position, source: source) }
             if entry.record.provider == .cursor { cursorKeyCountChanged(for: entry.record.session, by: 1) }
         }
         limits = Dictionary(saved.limits.map { ($0.provider, $0) }, uniquingKeysWith: { $1 })
@@ -582,6 +610,7 @@ final class AgentUsageStore {
     @discardableResult
     func forgetUsage(files: Set<String>) -> Bool {
         guard !files.isEmpty else { return false }
+        for file in files { latestRequest[file] = nil }
         var emptied = false
         var replaced = false
         for position in sources.indices where sources[position].contains(where: files.contains) {
@@ -629,6 +658,7 @@ final class AgentUsageStore {
             positions[old].map { ($0, copies) }
         })
         index = index.compactMapValues { positions[$0] }
+        latestRequest = latestRequest.compactMapValues { positions[$0] }
         records = kept
         billables = keptBillables
         sources = keptSources

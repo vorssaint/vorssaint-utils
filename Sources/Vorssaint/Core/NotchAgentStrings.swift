@@ -10,6 +10,7 @@ struct NotchAgentStrings {
     let restingTitle: String
     let limitsCard: String
     let spendCard: String
+    let contextCard: String
     let liveCard: String
     let trendCard: String
     let modelsCard: String
@@ -155,6 +156,7 @@ struct NotchAgentStrings {
         switch card {
         case .limits: return limitsCard
         case .spend: return spendCard
+        case .context: return contextCard
         case .live: return liveCard
         case .trend: return trendCard
         case .models: return modelsCard
@@ -215,6 +217,7 @@ extension NotchAgentStrings {
         restingTitle: "AI limits",
         limitsCard: "Limits",
         spendCard: "Spending",
+        contextCard: "Context",
         liveCard: "Now",
         trendCard: "Trend",
         modelsCard: "Models",
@@ -318,6 +321,7 @@ extension NotchAgentStrings {
         restingTitle: "AI-limieten",
         limitsCard: "Limieten",
         spendCard: "Uitgaven",
+        contextCard: "Context",
         liveCard: "Nu",
         trendCard: "Trend",
         modelsCard: "Modellen",
@@ -421,6 +425,7 @@ extension NotchAgentStrings {
         restingTitle: "Ліміти ШІ",
         limitsCard: "Ліміти",
         spendCard: "Витрати",
+        contextCard: "Контекст",
         liveCard: "Зараз",
         trendCard: "Тенденція",
         modelsCard: "Моделі",
@@ -524,6 +529,7 @@ extension NotchAgentStrings {
         restingTitle: "Limites de IA",
         limitsCard: "Limites",
         spendCard: "Gastos",
+        contextCard: "Contexto",
         liveCard: "Agora",
         trendCard: "Tendência",
         modelsCard: "Modelos",
@@ -627,6 +633,7 @@ extension NotchAgentStrings {
         restingTitle: "Límites de IA",
         limitsCard: "Límites",
         spendCard: "Gasto",
+        contextCard: "Contexto",
         liveCard: "Ahora",
         trendCard: "Tendencia",
         modelsCard: "Modelos",
@@ -730,6 +737,7 @@ extension NotchAgentStrings {
         restingTitle: "Límits d’IA",
         limitsCard: "Límits",
         spendCard: "Despesa",
+        contextCard: "Context",
         liveCard: "Ara",
         trendCard: "Tendència",
         modelsCard: "Models",
@@ -834,6 +842,7 @@ extension NotchAgentStrings {
         restingTitle: "Limity AI",
         limitsCard: "Limity",
         spendCard: "Výdavky",
+        contextCard: "Kontext",
         liveCard: "Teraz",
         trendCard: "Vývoj",
         modelsCard: "Modely",
@@ -937,6 +946,7 @@ extension NotchAgentStrings {
         restingTitle: "Limity AI",
         limitsCard: "Limity",
         spendCard: "Výdaje",
+        contextCard: "Kontext",
         liveCard: "Nyní",
         trendCard: "Vývoj",
         modelsCard: "Modely",
@@ -1040,6 +1050,7 @@ extension NotchAgentStrings {
         restingTitle: "KI-Limits",
         limitsCard: "Limits",
         spendCard: "Ausgaben",
+        contextCard: "Kontext",
         liveCard: "Jetzt",
         trendCard: "Verlauf",
         modelsCard: "Modelle",
@@ -1143,6 +1154,7 @@ extension NotchAgentStrings {
         restingTitle: "Limites IA",
         limitsCard: "Limites",
         spendCard: "Dépenses",
+        contextCard: "Contexte",
         liveCard: "En cours",
         trendCard: "Tendance",
         modelsCard: "Modèles",
@@ -1246,6 +1258,7 @@ extension NotchAgentStrings {
         restingTitle: "Limiti IA",
         limitsCard: "Limiti",
         spendCard: "Spesa",
+        contextCard: "Contesto",
         liveCard: "Adesso",
         trendCard: "Andamento",
         modelsCard: "Modelli",
@@ -1349,6 +1362,7 @@ extension NotchAgentStrings {
         restingTitle: "Лимиты ИИ",
         limitsCard: "Лимиты",
         spendCard: "Расходы",
+        contextCard: "Контекст",
         liveCard: "Сейчас",
         trendCard: "Динамика",
         modelsCard: "Модели",
@@ -1452,6 +1466,7 @@ extension NotchAgentStrings {
         restingTitle: "YZ sınırları",
         limitsCard: "Sınırlar",
         spendCard: "Harcama",
+        contextCard: "Bağlam",
         liveCard: "Şimdi",
         trendCard: "Eğilim",
         modelsCard: "Modeller",
@@ -1555,6 +1570,7 @@ extension NotchAgentStrings {
         restingTitle: "AIの上限",
         limitsCard: "上限",
         spendCard: "使用額",
+        contextCard: "コンテキスト",
         liveCard: "実行中",
         trendCard: "推移",
         modelsCard: "モデル",
@@ -1658,6 +1674,7 @@ extension NotchAgentStrings {
         restingTitle: "AI 한도",
         limitsCard: "한도",
         spendCard: "사용 금액",
+        contextCard: "컨텍스트",
         liveCard: "지금",
         trendCard: "추이",
         modelsCard: "모델",
@@ -1761,6 +1778,7 @@ extension NotchAgentStrings {
         restingTitle: "AI 额度",
         limitsCard: "额度",
         spendCard: "花费",
+        contextCard: "上下文",
         liveCard: "当前",
         trendCard: "趋势",
         modelsCard: "模型",
@@ -1864,6 +1882,7 @@ extension NotchAgentStrings {
         restingTitle: "AI 額度",
         limitsCard: "額度",
         spendCard: "花費",
+        contextCard: "上下文",
         liveCard: "目前",
         trendCard: "趨勢",
         modelsCard: "模型",
@@ -1967,6 +1986,7 @@ extension NotchAgentStrings {
         restingTitle: "AI 額度",
         limitsCard: "額度",
         spendCard: "花費",
+        contextCard: "上下文",
         liveCard: "目前",
         trendCard: "趨勢",
         modelsCard: "模型",

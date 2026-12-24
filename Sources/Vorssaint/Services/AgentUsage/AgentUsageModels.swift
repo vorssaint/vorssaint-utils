@@ -156,6 +156,8 @@ struct AgentLiveSession: Equatable, Identifiable {
     var cost: Double
     /// True when at least one response in this turn has an unknown cost.
     var hasUnpricedUsage: Bool = false
+    /// Derived from the transcript on publication, never archived as a turn total.
+    var contextTokens: Int? = nil
 }
 
 /// Something worth a moment in the closed island.

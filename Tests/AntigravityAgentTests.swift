@@ -6,6 +6,7 @@ import Foundation
 enum AntigravityAgentTests {
     static func run(_ suite: TestSuite) {
         parsingAndTurns(suite)
+        contextWindow(suite)
         discoveryAndSymlinks(suite)
         tokenlessAndRepricing(suite)
         quotaParsingAndBounds(suite)
@@ -69,6 +70,7 @@ enum AntigravityAgentTests {
         let checkpoint = line(#"{"step_index":3,"type":"CHECKPOINT","status":"DONE","created_at":"2026-09-21T23:40:20Z","model":"gemini-4-neon-high","input_tokens":500,"output_tokens":100}"#)
         let e4 = reader.parse(checkpoint, state: &state, now: now)
         _ = store.apply(e4, file: file, provider: .antigravity, tracksTurns: true, modified: now, now: now)
+        suite.expect(store.live.first?.contextTokens == 3300, "checkpoint totals do not replace the latest planner context")
         let checkpointRecord = store.records.last
         suite.expect(checkpointRecord?.requests == 0 && checkpointRecord?.tokens.total == 600,
                      "Antigravity CHECKPOINT preserves token counters without counting as a planner reply")
@@ -122,6 +124,60 @@ enum AntigravityAgentTests {
         let largeEntries = reader.parse(largeCall, state: &largeToolState, now: now)
         suite.expect(largeToolState.turnOpen && largeToolState.project == "real-repo" && !largeEntries.isEmpty,
                      "large tool_calls payloads skip file arguments in place and extract only explicit command Cwd fields")
+    }
+
+    private static func contextWindow(_ suite: TestSuite) {
+        for (model, limit) in [
+            ("gemini-4-neon-high", 1_000_000), ("Claude Haiku 5.5", 1_000_000),
+            ("anthropic/claude-sonnet-4-6", 1_000_000), ("claude-opus-4-8", 1_000_000),
+            ("claude-sonnet-4-5", 200_000), ("claude-3-5-sonnet", 200_000),
+            ("openai/gpt-6-astra", 1_050_000), ("gpt-5.5", 1_050_000),
+            ("gpt-5.6-luna", 1_050_000), ("gpt-5", 400_000), ("o3-mini", 200_000)
+        ] {
+            suite.expect(AgentContextWindow.estimate(for: model) == limit, "context estimate for \(model)")
+        }
+        suite.expect(AgentContextWindow.estimate(for: "unknown") == nil
+                     && AgentFormat.contextLimit(1_050_000, locale: Locale(identifier: "en_US")) == "1.05M",
+                     "unknown models have no guessed percentage and 1.05M retains both decimals")
+        let store = AgentUsageStore()
+        let now = Date()
+        let file = "conversation"
+        func apply(_ entries: [AgentLogEntry], to source: String = "conversation", parent: String? = nil) {
+            store.apply(entries, file: source, provider: .antigravity, tracksTurns: parent == nil,
+                        parent: parent, modified: now, now: now)
+        }
+        func reply(_ key: String, _ time: Double, _ input: Int, model: String = "gemini-4-neon-high") -> AgentLogEntry {
+            let tokens = AgentTokens(input: input, cacheWrite: 50, cacheRead: 150, output: 100, reasoning: 10)
+            let record = AgentUsageRecord(provider: .antigravity, date: now.addingTimeInterval(time),
+                                          model: model, project: "", session: file, tokens: tokens, cost: nil, savings: 0)
+            return .usage(key: key, record: record, billable: AgentBillable(tokens: tokens))
+        }
+        apply([.turnBegan(now), reply("one", 1, 97_700), reply("two", 3, 700),
+               reply("late", 2, 10_000)])
+        apply([reply("child", 4, 30_000)], to: "child", parent: file)
+        let snapshot = AgentUsageSnapshot(live: store.live)
+        let context = NotchAgentSupport.context(snapshot, providers: [.antigravity])
+        suite.expect(context?.used == 1000 && context?.fraction == 0.001 && store.live.first?.tokens.total == 139_600,
+                     "context shrinks after compaction and ignores older replies and subagent usage while totals keep both")
+        suite.expect(AgentUsageStore(saved: store.saved).live.first?.contextTokens == 1000,
+                     "restoring an open turn derives context from saved requests")
+        suite.expect(NotchAgentSupport.tiles(cards: [.limits, .context], providers: [.antigravity], snapshot: snapshot)
+                        .map(\.card) == [.limits, .context]
+                     && NotchAgentSupport.tiles(cards: [.context], providers: [.codex], snapshot: snapshot).isEmpty,
+                     "the context card follows visible providers")
+        apply([.turnBegan(now), reply("second", 5, 250_000, model: "o3")], to: "second")
+        let latest = NotchAgentSupport.context(AgentUsageSnapshot(live: store.live), providers: [.antigravity])
+        suite.expect(latest?.session.id == "second" && latest?.limit == 400_000,
+                     "the most recent visible session wins and an exceeded estimate moves to a larger tier")
+        apply([reply("oversize", 6, 1_100_000, model: "o3")], to: "second")
+        suite.expect(store.live.first(where: { $0.id == "second" }).flatMap(AgentContextWindow.init) == nil,
+                     "requests beyond all known tiers do not produce a false full ring")
+        _ = store.forget(files: ["second"])
+        suite.expect(store.live.first?.contextTokens == 1000, "removing another session preserves the request index")
+        apply([.turnEnded(now, completed: true, duration: nil)])
+        suite.expect(NotchAgentSupport.tiles(cards: [.context], providers: [.antigravity],
+                                             snapshot: AgentUsageSnapshot(live: store.live)).isEmpty,
+                     "a completed turn leaves no stale live context card")
     }
 
     private static func discoveryAndSymlinks(_ suite: TestSuite) {
