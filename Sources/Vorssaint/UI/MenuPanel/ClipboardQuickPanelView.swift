@@ -1046,7 +1046,7 @@ private struct QuickEntryView: View, Equatable {
     private func entryTrailing(_ entry: ClipboardHistoryEntry, isHovered: Bool) -> some View {
         if isHovered {
             HStack(spacing: 4) {
-                if entry.kind == .image, AppFeature.screenshot.isAvailable {
+                if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     Button { history.editImage(entry) } label: {
                         Image(systemName: "pencil")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -1104,6 +1104,10 @@ private struct QuickEntryView: View, Equatable {
         Button(l10n.s.menuPaste) {
             history.copyQuickEntry(entry)
         }
+        Button(l10n.s.pastePlainName) {
+            history.pasteQuickEntryAsPlainText(entry, presentation: presentationID)
+        }
+        .disabled(!history.canPastePlainText(entry, presentation: presentationID))
         Button(text.copy) {
             history.copyOnlyQuickEntry(entry)
         }
