@@ -399,15 +399,13 @@ private struct CountdownHUDView: View {
                 QuickToolCountdownView(value: model.value, progress: progress, showsCancel: isHovered)
             }
             .frame(width: CountdownHUD.diameter, height: CountdownHUD.diameter)
-            // Fill the whole hit target. No invisible corners or padding
-            // over another app, even on a click with no prior mouse move.
-            .background(.regularMaterial, in: Rectangle())
+            .background(.regularMaterial, in: Circle())
             .overlay(alignment: .topLeading) {
                 Image(systemName: model.tool.systemImageName)
                     .font(.system(size: 11, weight: .semibold))
-                    .padding(4)
+                    .padding(16)
             }
-            .contentShape(Rectangle())
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
