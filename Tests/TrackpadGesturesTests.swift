@@ -185,20 +185,27 @@ enum TrackpadGesturesTests {
         suite.expect(contDecoded == contConfig, "continuous config round-trips through JSON")
 
         var contRec = TrackpadGesturesSupport.Recognizer(config: contConfig)
-        // Horizontal drag -> Switcher begin, step right, step left, end(commit: true)
+        // Horizontal drag -> Switcher begin, step right, step left, commit cleanly on finger lift (3 -> 2 -> 1 -> 0)
         _ = contRec.processFrame(fingerCount: 3, center: (0.40, 0.50), spread: 0.12, now: 20.0, secondsSinceLastKeyDown: 1.0)
-        let swBegin = contRec.processFrame(fingerCount: 3, center: (0.47, 0.50), spread: 0.12, now: 20.05, secondsSinceLastKeyDown: 1.0)
+        let swBegin = contRec.processFrame(fingerCount: 3, center: (0.45, 0.50), spread: 0.12, now: 20.05, secondsSinceLastKeyDown: 1.0)
         suite.expect(swBegin.continuousEvents == [.begin(fingers: .three, action: .switcher, initialDirection: 1)],
                      "3-finger horizontal drag begins switcher session")
-        let swStepR = contRec.processFrame(fingerCount: 3, center: (0.56, 0.50), spread: 0.12, now: 20.10, secondsSinceLastKeyDown: 1.0)
+        let swStepR = contRec.processFrame(fingerCount: 3, center: (0.50, 0.50), spread: 0.12, now: 20.10, secondsSinceLastKeyDown: 1.0)
         suite.expect(swStepR.continuousEvents == [.step(fingers: .three, action: .switcher, delta: 1)],
                      "continuing right steps switcher forward")
-        let swStepL = contRec.processFrame(fingerCount: 3, center: (0.46, 0.50), spread: 0.12, now: 20.15, secondsSinceLastKeyDown: 1.0)
+        let swStepL = contRec.processFrame(fingerCount: 3, center: (0.45, 0.50), spread: 0.12, now: 20.15, secondsSinceLastKeyDown: 1.0)
         suite.expect(swStepL.continuousEvents == [.step(fingers: .three, action: .switcher, delta: -1)],
                      "reversing left steps switcher backward")
+        // Staggered finger lift (3 -> 2 with a large centroid jump) must commit immediately with zero phantom steps
+        let swLift2 = contRec.processFrame(fingerCount: 2, center: (0.62, 0.50), spread: 0.08, now: 20.18, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swLift2.continuousEvents == [.end(fingers: .three, action: .switcher, commit: true)],
+                     "lifting first finger commits switcher immediately without phantom centroid-jump steps")
+        let swLift1 = contRec.processFrame(fingerCount: 1, center: (0.75, 0.50), spread: 0.0, now: 20.19, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swLift1.continuousEvents.isEmpty && swLift1.fired == nil,
+                     "remaining fingers lifting fire nothing")
         let swEnd = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 20.20, secondsSinceLastKeyDown: 1.0)
-        suite.expect(swEnd.continuousEvents == [.end(fingers: .three, action: .switcher, commit: true)],
-                     "lifting fingers commits switcher session")
+        suite.expect(swEnd.continuousEvents.isEmpty && swEnd.fired == nil,
+                     "pad emptying after commit fires nothing")
 
         // Left half vertical drag -> Brightness
         _ = contRec.processFrame(fingerCount: 3, center: (0.25, 0.40), spread: 0.12, now: 21.0, secondsSinceLastKeyDown: 1.0)

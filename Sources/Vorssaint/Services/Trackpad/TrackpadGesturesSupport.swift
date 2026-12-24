@@ -259,9 +259,9 @@ enum TrackpadGestureSensitivity: String, CaseIterable, Identifiable, Codable {
     /// Distance before a continuous drag commits to an axis.
     var continuousStartThreshold: Float {
         switch self {
-        case .low: return 0.075
-        case .medium: return 0.055
-        case .high: return 0.038
+        case .low: return 0.055
+        case .medium: return 0.038
+        case .high: return 0.026
         }
     }
 
@@ -270,15 +270,15 @@ enum TrackpadGestureSensitivity: String, CaseIterable, Identifiable, Codable {
         switch action {
         case .switcher:
             switch self {
-            case .low: return 0.11
-            case .medium: return 0.08
-            case .high: return 0.055
+            case .low: return 0.065
+            case .medium: return 0.042
+            case .high: return 0.028
             }
         case .volume, .brightness:
             switch self {
-            case .low: return 0.055
-            case .medium: return 0.04
-            case .high: return 0.028
+            case .low: return 0.05
+            case .medium: return 0.035
+            case .high: return 0.024
             }
         case .none:
             return 0.10
@@ -599,9 +599,18 @@ enum TrackpadGesturesSupport {
                 return result
             }
 
-            // If we are actively scrubbing a continuous gesture, keep feeding
-            // movement along the locked axis until all fingers lift.
+            // If we are actively scrubbing a continuous gesture, only step while
+            // the full finger count remains on the pad. As soon as any finger
+            // lifts (e.g. 3 -> 2), commit immediately instead of letting the
+            // remaining fingers' shifted centroid fire phantom extra steps.
             if var cont = activeContinuous {
+                if count != cont.fingers.rawValue {
+                    activeContinuous = nil
+                    hasFiredInTouch = true
+                    result.continuousEvents.append(.end(fingers: cont.fingers, action: cont.action, commit: true))
+                    result.nextDeadline = nil
+                    return result
+                }
                 if let center {
                     let current = cont.axis == .horizontal ? center.x : center.y
                     let stepSize = config.sensitivity.continuousStep(for: cont.action)
