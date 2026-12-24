@@ -161,6 +161,7 @@ struct MetricsTests {
             ("features", {
                 FeatureCatalogTests.run(suite)
                 PermissionScopeTests.run(suite)
+                ProtectionIndicatorTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)
                 StartupGatingTests.run(suite)
             }),

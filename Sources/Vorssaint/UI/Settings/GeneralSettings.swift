@@ -9,6 +9,7 @@ struct GeneralSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var appearance = AppAppearanceController.shared
     @ObservedObject private var hotkeys = HotkeyManager.shared
+    @ObservedObject private var permissions = Permissions.shared
     // Seeded from the stored choice so the switch does not flash off while
     // the status read is still on its way.
     @State private var loginRegistration: LaunchAtLoginSupport.Registration =
@@ -17,6 +18,10 @@ struct GeneralSettings: View {
     @State private var loginPending = false
     @State private var loginRefreshID = UUID()
     @AppStorage(DefaultsKey.hotkeyEnabled) private var hotkeyEnabled = true
+    @AppStorage(DefaultsKey.hideSystemAppProtectionIndicator) private var hideIndicator = false
+    // What the backend actually did with the indicator, read back from the
+    // service so the page never claims a hide that macOS refused.
+    @State private var indicatorMode: ProtectionIndicatorMode = ProtectionIndicatorService.shared.mode
 
     private var text: GeneralSettingsStrings { FeatureStrings.generalSettings(l10n.language) }
     private var appearanceStrings: AppearanceStrings { FeatureStrings.appearance(l10n.language) }
@@ -28,6 +33,9 @@ struct GeneralSettings: View {
                 Text(l10n.s.tabGeneral).font(.title2.bold())
                 basicsCard
                 appearanceCard
+                if showsIndicatorCard {
+                    indicatorCard
+                }
                 if AppFeature.keepAwake.isAvailable {
                     shortcutCard
                 }
@@ -37,10 +45,22 @@ struct GeneralSettings: View {
             .frame(maxWidth: .infinity)
             .padding(22)
         }
-        .onAppear { refreshLaunchAtLogin() }
+        .onAppear {
+            refreshLaunchAtLogin()
+            ProtectionIndicatorService.shared.refresh()
+            indicatorMode = ProtectionIndicatorService.shared.mode
+        }
         .onReceive(NotificationCenter.default.publisher(
             for: LaunchAtLoginSupport.settingsRefreshRequested)) { _ in
             refreshLaunchAtLogin()
+        }
+        .onChange(of: hideIndicator) { _, _ in
+            ProtectionIndicatorService.shared.refresh()
+            indicatorMode = ProtectionIndicatorService.shared.mode
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: ProtectionIndicatorService.modeDidChange)) { _ in
+            indicatorMode = ProtectionIndicatorService.shared.mode
         }
     }
 
@@ -119,6 +139,43 @@ struct GeneralSettings: View {
                 .padding(.leading, settingsRowTextInset)
             }
 #endif
+        }
+    }
+
+    private var showsIndicatorCard: Bool {
+        Permissions.supportsScopedAccess && permissions.accessibilityScope.isGranted
+    }
+
+    /// The line that tells the user which of the two outcomes they got: the
+    /// indicator hidden, or the write macOS refused.
+    private var indicatorStatusText: String? {
+        guard hideIndicator else { return nil }
+        switch indicatorMode {
+        case .suppressed: return text.hideIndicatorGuidance
+        case .unavailable, .guidanceOnly: return text.hideIndicatorUnavailable
+        case .inactive: return nil
+        }
+    }
+
+    private var indicatorCard: some View {
+        SettingsCard {
+            SettingsRow(symbol: "lock.shield", title: text.hideIndicatorTitle,
+                        caption: text.hideIndicatorCaption) {
+                Toggle(text.hideIndicatorTitle, isOn: $hideIndicator)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+            if hideIndicator {
+                if let status = indicatorStatusText {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button(text.hideIndicatorOpenSettings) {
+                    NSWorkspace.shared.open(PrivacySettings.url(for: "Privacy_Accessibility"))
+                }
+            }
         }
     }
 
