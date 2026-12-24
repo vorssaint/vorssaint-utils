@@ -5,8 +5,7 @@ import SwiftUI
 
 struct PortManagerView: View {
     @ObservedObject private var service = PortManagerService.shared
-    @State private var pending: PortManagerEntry?
-    @State private var force = false
+    @State private var pending: PortManagerConfirmation?
     @ObservedObject private var l10n = L10n.shared
 
     private var strings: PortManagerFeatureStrings { FeatureStrings.portManager(l10n.language) }
@@ -19,6 +18,7 @@ struct PortManagerView: View {
                     .foregroundStyle(Color.accentColor)
                 Text(strings.title).font(.headline)
                 Spacer()
+                PortManagerViewMenu(service: service, strings: strings)
                 Button {
                     service.refresh()
                 } label: {
@@ -53,25 +53,40 @@ struct PortManagerView: View {
                     loadingState
                 }
             } else {
-                List(service.filteredEntries) { entry in
-                    portRow(entry)
-                        .listRowSeparator(.hidden)
+                List {
+                    if service.groupBySource {
+                        ForEach(service.groups) { group in
+                            PortManagerGroupHeader(group: group, service: service,
+                                                   strings: strings, fontSize: 12) {
+                                if $0.scrollingList.isEmpty { pending = $0 } else { $0.ask(cancel: l10n.s.uninstallerCancel) }
+                            }
+                                .listRowSeparator(.hidden)
+                            ForEach(group.entries) { entry in
+                                portRow(entry)
+                                    .listRowSeparator(.hidden)
+                            }
+                        }
+                    } else {
+                        ForEach(service.filteredEntries) { entry in
+                            portRow(entry)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
                 }
                 .listStyle(.inset)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { service.refresh() }
-        .alert(pending.map { String(format: strings.terminateFormat, $0.processName) } ?? "",
+        .alert(pending?.title ?? "",
                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             Button(l10n.s.uninstallerCancel, role: .cancel) { pending = nil }
-            Button(force ? strings.forceKill : strings.kill, role: .destructive) {
-                if let pending { service.terminate(pending, force: force) }
+            Button(pending?.action ?? strings.kill, role: .destructive) {
+                pending?.perform()
                 pending = nil
             }
         } message: {
-            Text(String(format: strings.terminateMessageFormat,
-                        pending?.port ?? 0, pending?.pid ?? 0))
+            Text(pending?.message ?? "")
         }
     }
 
@@ -125,11 +140,13 @@ struct PortManagerView: View {
             Spacer(minLength: 4)
             if AppFeature.killProcess.isAvailable {
                 HStack(spacing: 4) {
-                    Button(strings.kill) { force = false; pending = entry }
+                    Button(strings.kill) { pending = .entry(entry, force: false, strings: strings, service: service) }
                         .buttonStyle(.bordered).controlSize(.mini)
                         .disabled(entry.startedAt == nil
                                   || KillProcessService.isProtected(pid: entry.pid, name: entry.processName))
-                    Button { force = true; pending = entry } label: { Image(systemName: "bolt.fill") }
+                    Button {
+                        pending = .entry(entry, force: true, strings: strings, service: service)
+                    } label: { Image(systemName: "bolt.fill") }
                         .buttonStyle(.bordered).controlSize(.mini)
                         .accessibilityLabel(strings.forceKill)
                         .disabled(entry.startedAt == nil
@@ -170,6 +187,151 @@ struct PortManagerRowActions: View {
         }, then: { copied in
             if !copied { NSSound.beep() }
         })
+    }
+}
+
+/// A termination waiting for the user's answer, for one row or a whole group.
+struct PortManagerConfirmation {
+    let title: String
+    let message: String
+    let action: String
+    /// A group too long for an alert's text, which would push its buttons off
+    /// the screen. It is shown in a box that scrolls instead.
+    var scrollingList: [String] = []
+    let perform: () -> Void
+
+    /// Asks in an alert of its own, for the Dynamic Island and for long lists.
+    func ask(cancel: String) {
+        DispatchQueue.main.async {
+            guard NSAlert.confirmAboveIsland(title, message: message, action: action, destructive: true,
+                                             cancel: cancel,
+                                             accessory: scrollingList.isEmpty ? nil : Self.box(scrollingList))
+            else { return }
+            perform()
+        }
+    }
+
+    static func box(_ lines: [String]) -> NSView {
+        let list = NSHostingView(rootView: ScrollView {
+            Text(lines.joined(separator: "\n"))
+                .font(.system(size: NSFont.smallSystemFontSize))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+        }
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6)))
+        list.frame = NSRect(x: 0, y: 0, width: 280, height: 260)
+        return list
+    }
+
+    static func entry(_ entry: PortManagerEntry, force: Bool, strings: PortManagerFeatureStrings,
+                      service: PortManagerService) -> PortManagerConfirmation {
+        .init(title: String(format: strings.terminateFormat, entry.processName),
+              message: String(format: strings.terminateMessageFormat, entry.port, entry.pid),
+              action: force ? strings.forceKill : strings.kill,
+              perform: { service.terminate(entry, force: force) })
+    }
+
+    /// Names every program before anything is stopped.
+    static func group(_ name: String, targets: [PortManagerStopTarget], strings: PortManagerFeatureStrings,
+                      service: PortManagerService) -> PortManagerConfirmation {
+        let list = targets.map { target in
+            "\(target.name) (PID \(String(target.pid))): \(target.ports.map(String.init).joined(separator: ", "))"
+        }
+        let scrolls = list.count > 20
+        return .init(title: String(format: strings.killGroupTitleFormat, name),
+                     message: ([strings.killGroupMessage] + (scrolls ? [] : [""] + list)).joined(separator: "\n"),
+                     action: strings.killAll,
+                     scrollingList: scrolls ? list : [],
+                     perform: { service.terminate(targets) })
+    }
+}
+
+/// Grouping, order and which kind of source to show.
+struct PortManagerViewMenu: View {
+    @ObservedObject var service: PortManagerService
+    let strings: PortManagerFeatureStrings
+
+    var body: some View {
+        Menu {
+            Toggle(strings.groupBySource, isOn: $service.groupBySource)
+            Picker(strings.sortBy, selection: $service.sortOrder) {
+                Text(strings.sortPort).tag(PortManagerSortOrder.port)
+                Text(FeatureStrings.killProcess(L10n.shared.language).columnProcess).tag(PortManagerSortOrder.name)
+                Text(strings.sortNewest).tag(PortManagerSortOrder.newest)
+            }
+            Picker(strings.show, selection: $service.kindFilter) {
+                Text(strings.showAll).tag(PortManagerSource.Kind?.none)
+                ForEach(PortManagerSource.Kind.allCases, id: \.self) { kind in
+                    Text(strings.sourceName(kind)).tag(PortManagerSource.Kind?.some(kind))
+                }
+            }
+        } label: {
+            Image(systemName: service.kindFilter == nil
+                  ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(strings.viewOptions)
+        .accessibilityLabel(strings.viewOptions)
+    }
+}
+
+/// Names what started the rows under it, with one button for a project's programs.
+struct PortManagerGroupHeader: View {
+    let group: PortManagerGroup
+    let service: PortManagerService
+    let strings: PortManagerFeatureStrings
+    let fontSize: CGFloat
+    let confirm: (PortManagerConfirmation) -> Void
+
+    var body: some View {
+        let source = group.source
+        let title = source.kind == .other ? strings.sourceName(.other) : source.name
+        let detail = source.kind == .project
+            ? (source.path as NSString).abbreviatingWithTildeInPath
+            : source.kind == .other ? nil : strings.sourceName(source.kind)
+        let targets = service.stopTargets(for: group)
+        HStack(spacing: 8) {
+            Image(systemName: symbol(source.kind))
+                .font(.system(size: fontSize - 1, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: fontSize - 2.5))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            }
+            .help(source.kind == .project ? source.path : title)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            if targets.count > 1 {
+                Button(strings.killAll) {
+                    confirm(.group(title, targets: targets, strings: strings, service: service))
+                }
+                .buttonStyle(.bordered).controlSize(.mini)
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func symbol(_ kind: PortManagerSource.Kind) -> String {
+        switch kind {
+        case .project: return "folder"
+        case .service: return "gearshape.2"
+        case .app: return "app"
+        case .other: return "questionmark.circle"
+        }
     }
 }
 

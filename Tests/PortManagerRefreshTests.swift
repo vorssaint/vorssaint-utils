@@ -41,6 +41,9 @@ enum PortManagerRefreshTests {
         var isRefreshing = false
         var hasLoadedOnce = false
         var refreshFailed = false
+        static func sources(for pids: Set<pid_t>) -> [pid_t: PortManagerSource] {
+            Dictionary(uniqueKeysWithValues: pids.map { ($0, PortManagerSource(kind: .app, name: "App \($0)")) })
+        }
         static func proc_listallpids(_ buffer: UnsafeMutableRawPointer?, _ byteCount: Int32) -> Int32 {
             guard !Processes.enumerationFails else { return -1 }
             guard let buffer else { return Int32(Processes.enumerated.count) }
@@ -77,6 +80,8 @@ enum PortManagerRefreshTests {
         prepare(before: [123: 100, 124: 200], after: [123: 100, 124: 200])
         suite.expect(Service.snapshot()?.map(\.startedAt) == [100, 200],
                      "stable listener identities retain their termination capability")
+        suite.expect(Service.snapshot()?.map(\.source.name) == ["App 123", "App 124"],
+                     "each listener carries what started its own process")
         prepare(before: [123: 100, 124: 200], after: [123: 300, 124: 200])
         let reused = Service.snapshot()
         suite.expect(reused?.count == 2 && reused?[0].startedAt == nil && reused?[1].startedAt == 200,
