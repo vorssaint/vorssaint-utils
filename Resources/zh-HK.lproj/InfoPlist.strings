@@ -8,7 +8,7 @@
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint 只會使用藍牙讀取已連接周邊裝置的電池電量。不會有任何資料離開你的 Mac。";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "只有在你為錄音或螢幕錄製開啟咪高風時，Vorssaint 才會使用咪高風。你可以自行決定是否分享錄製內容。建立臨時連結時，影片會連同你保留的音訊一起上載。";
+"NSMicrophoneUsageDescription" = "只有在你為錄音或螢幕錄製開啟咪高風時，或語音輸入正在聆聽時，Vorssaint 才會使用咪高風。語音輸入的音訊只會保留在 Mac 上。你可以自行決定是否分享錄製內容。建立臨時連結時，影片會連同你保留的音訊一起上載。";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint 只會在你開啟的預覽視窗中顯示相機畫面，讓你在通話前確認自己的狀態。不會錄製任何內容，也不會有任何資料離開你的 Mac。";
