@@ -154,8 +154,9 @@ struct AgentLiveSession: Equatable, Identifiable {
     var project: String
     var tokens: AgentTokens
     var cost: Double
-    /// True when at least one response in this turn has an unknown cost.
-    var hasUnpricedUsage: Bool = false
+    /// Streamed responses can become priced independently as their counters arrive.
+    var unpricedResponses = 0
+    var hasUnpricedUsage: Bool { unpricedResponses > 0 }
     /// Derived from the transcript on publication, never archived as a turn total.
     var contextTokens: Int? = nil
 }

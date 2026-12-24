@@ -387,6 +387,23 @@ enum NotchAgentSupport {
         }
     }
 
+    /// Only changes that affect card layout or the width of the live strip.
+    struct LayoutKey: Equatable {
+        let loaded: Bool
+        let seen: Set<AgentProvider>
+        let cursorProjectsFound: Bool
+        let working: Set<AgentProvider>
+        let contextAvailable: Bool
+
+        init(_ snapshot: AgentUsageSnapshot) {
+            loaded = snapshot.loaded
+            seen = snapshot.seen
+            cursorProjectsFound = snapshot.cursorProjectsFound
+            working = Set(snapshot.live.map(\.provider))
+            contextAvailable = snapshot.live.contains { AgentContextWindow($0) != nil }
+        }
+    }
+
     static func context(_ snapshot: AgentUsageSnapshot, providers: [AgentProvider]) -> AgentContextWindow? {
         snapshot.live.lazy.filter { providers.contains($0.provider) }
             .compactMap(AgentContextWindow.init).max { $0.session.lastActivity < $1.session.lastActivity }

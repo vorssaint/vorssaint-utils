@@ -7,6 +7,7 @@ enum AntigravityAgentTests {
     static func run(_ suite: TestSuite) {
         parsingAndTurns(suite)
         contextWindow(suite)
+        streamedPlannerUsage(suite)
         discoveryAndSymlinks(suite)
         tokenlessAndRepricing(suite)
         quotaParsingAndBounds(suite)
@@ -124,6 +125,67 @@ enum AntigravityAgentTests {
         let largeEntries = reader.parse(largeCall, state: &largeToolState, now: now)
         suite.expect(largeToolState.turnOpen && largeToolState.project == "real-repo" && !largeEntries.isEmpty,
                      "large tool_calls payloads skip file arguments in place and extract only explicit command Cwd fields")
+    }
+
+    private static func streamedPlannerUsage(_ suite: TestSuite) {
+        let now = Date()
+        let reader = AntigravityReader()
+        var state = AgentLogState(session: "streamed")
+        var store = AgentUsageStore()
+        func read(_ json: String) {
+            store.apply(reader.parse(line(json), state: &state, now: now), file: "streamed",
+                        provider: .antigravity, tracksTurns: true, modified: now, now: now)
+        }
+        func snapshot() -> AgentUsageSnapshot {
+            store.snapshot(plans: [:], providers: [.antigravity], now: now)
+        }
+        func height(_ snapshot: AgentUsageSnapshot) -> CGFloat {
+            let tiles = NotchAgentSupport.tiles(cards: [.limits, .context, .spend],
+                                                providers: [.antigravity], snapshot: snapshot)
+            return NotchAgentSupport.contentHeight(NotchAgentSupport.rows(tiles, width: 424))
+        }
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":1}"#)
+        let pending = snapshot()
+        suite.expect(pending.live.first?.hasUnpricedUsage == true && pending.live.first?.contextTokens == nil,
+                     "a model-less running step starts without a context reading or price")
+        read(#"{"type":"PLANNER_RESPONSE","status":"DONE","step_index":1,"model":"claude-opus-5-5","input_tokens":1000,"output_tokens":50,"tool_calls":[{"name":"test"}]}"#)
+        let measured = snapshot()
+        let price = store.records.first?.cost
+        suite.expect(store.records.count == 1 && store.records.first?.model == "claude-opus-5-5"
+                     && (price ?? 0) > 0 && measured.live.first?.cost == price
+                     && measured.live.first?.hasUnpricedUsage == false && measured.live.first?.contextTokens == 1050
+                     && measured.usage(.today).models.first?.name == AgentPricing.displayName("claude-opus-5-5"),
+                     "late model and counters update the same record, summary, context and live price")
+        store.reprice()
+        suite.expect(store.records.first?.cost == price, "late model attribution survives repricing")
+        typealias Layout = NotchAgentSupport.LayoutKey
+        suite.expect(Layout(pending) != Layout(measured) && height(measured) > height(pending),
+                     "a first context reading grows the island without a new live provider")
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":1,"output_tokens":80}"#)
+        suite.expect(Layout(snapshot()) == Layout(measured) && store.live.first?.contextTokens == 1080,
+                     "streaming more tokens does not resize an existing context card")
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2}"#)
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":3}"#)
+        suite.expect(Layout(snapshot()) == Layout(pending), "losing the context reading restores the original layout")
+        let saved = AgentUsageArchive.Contents(providers: [.antigravity], store: store.saved, cursors: [])
+        let data = AgentUsageArchive.encode(saved, build: "stream")
+        guard let decoded = AgentUsageArchive.decode(data, build: "stream") else {
+            suite.expect(false, "the archive restores a turn with multiple outstanding prices")
+            return
+        }
+        store = AgentUsageStore(saved: decoded.store)
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2,"input_tokens":30}"#)
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":2,"input_tokens":30}"#)
+        suite.expect(store.live.first?.unpricedResponses == 1, "replayed counters leave another unresolved step partial")
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":3,"input_tokens":40}"#)
+        suite.expect(store.live.first?.hasUnpricedUsage == false, "only the last resolved step clears partial pricing")
+
+        store = AgentUsageStore()
+        state = AgentLogState(session: "streamed")
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":1,"input_tokens":500}"#)
+        read(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","step_index":1,"model":"claude-opus-5-5"}"#)
+        suite.expect(store.live.first?.hasUnpricedUsage == false && (store.records.first?.cost ?? 0) > 0
+                     && store.live.first?.contextTokens == 500, "model-only updates price already measured tokens")
     }
 
     private static func contextWindow(_ suite: TestSuite) {

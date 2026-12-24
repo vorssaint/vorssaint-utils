@@ -236,6 +236,7 @@ final class AgentUsageStore {
                      turn file: String?, subagent: Bool) {
         var delta = record.tokens
         var extra = record.cost ?? 0
+        var unpricedDelta = record.cost == nil ? 1 : 0
         if let position = index[key] {
             if key.hasPrefix("cursor-transcript:"), record.provider == .cursor {
                 updateCursorResponse(record, at: position, from: source)
@@ -247,6 +248,10 @@ final class AgentUsageStore {
             }
             let old = records[position]
             let previous = billables[position]
+            // Antigravity can publish a RUNNING step before identifying its model.
+            // A model-only update must reprice even if the counters are unchanged.
+            let receivedModel = record.provider == .antigravity && old.model.isEmpty && !record.model.isEmpty
+            let model = receivedModel ? record.model : old.model
             let merged = old.tokens.merged(with: record.tokens)
             let tier = mergedServiceTier(previous, billable, provider: record.provider)
             let assumesStandardTier = previous.assumesStandardTier && billable.assumesStandardTier
@@ -262,7 +267,7 @@ final class AgentUsageStore {
             }
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
-            if merged == old.tokens && !pricingChanged {
+            if merged == old.tokens && !pricingChanged && !receivedModel {
                 if record.provider == .opencode {
                     let newCost: Double?
                     let isReported: Bool
@@ -285,13 +290,18 @@ final class AgentUsageStore {
                            record.date >= turn.started.addingTimeInterval(-1) {
                             waiting[file] = nil
                             turn.cost += extra
+                            if old.cost == nil, newCost != nil { turn.unpricedResponses = max(0, turn.unpricedResponses - 1) }
                             turns[file] = turn
                         }
                     }
                 }
                 return
             }
-            if date == old.date { summary.recordChanged(at: position, previous: old) } else { summary.invalidate() }
+            if date == old.date && !receivedModel {
+                summary.recordChanged(at: position, previous: old)
+            } else {
+                summary.invalidate()
+            }
             var combined = previous
             combined.tokens = merged
             combined.longCacheWrite = max(combined.longCacheWrite, billable.longCacheWrite)
@@ -303,7 +313,7 @@ final class AgentUsageStore {
             combined.isAggregate = combined.isAggregate || billable.isAggregate
             let priced = (record.provider == .antigravity && combined.tokens.total == 0 && combined.webSearches == 0)
                 ? (cost: nil, savings: 0.0)
-                : AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
+                : AgentPricing.cost(combined, model: model, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
             if record.provider == .opencode {
@@ -327,7 +337,9 @@ final class AgentUsageStore {
                                 output: merged.output - old.tokens.output,
                                 reasoning: merged.reasoning - old.tokens.reasoning)
             extra = (newCost ?? 0) - (old.cost ?? 0)
+            unpricedDelta = (newCost == nil ? 1 : 0) - (old.cost == nil ? 1 : 0)
             billables[position] = combined
+            records[position].model = model
             records[position].date = date
             records[position].tokens = merged
             records[position].cost = newCost
@@ -351,7 +363,7 @@ final class AgentUsageStore {
         waiting[file] = nil
         turn.tokens += delta
         turn.cost += extra
-        if record.cost == nil { turn.hasUnpricedUsage = true }
+        turn.unpricedResponses = max(0, turn.unpricedResponses + unpricedDelta)
         turn.lastActivity = max(turn.lastActivity, record.date)
         if !subagent {
             if !record.model.isEmpty { turn.model = record.model }
