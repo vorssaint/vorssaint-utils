@@ -400,29 +400,21 @@ private struct NotchCalendarEventRow: View {
     var body: some View {
         Group {
             if displaysJoinButton, let join {
-                VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .bottomTrailing) {
                     Button(action: open) {
-                        cardContent
-                            .contentShape(Rectangle())
+                        card(reservesJoinRow: true)
                     }
-                    .buttonStyle(NotchButtonStyle(cornerRadius: 8, lifts: false))
+                    .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
                     .help(text.openCalendar)
                     .accessibilityHint(text.openCalendar)
 
-                    HStack {
-                        Spacer(minLength: 0)
-                        joinActionButton(join)
-                    }
+                    joinActionButton(join)
+                        .padding(.leading, 22)
+                        .padding(.trailing, 10)
+                        .padding(.bottom, 10)
                 }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) { colorBar }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(cardBackground)
-                .overlay(cardBorder)
-                .clipped()
             } else {
-                Button(action: open) { card }
+                Button(action: open) { card(reservesJoinRow: false) }
                     .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
                     .help(text.openCalendar)
                     .accessibilityHint(text.openCalendar)
@@ -432,15 +424,25 @@ private struct NotchCalendarEventRow: View {
                                          openInCalendar: open))
     }
 
-    private var card: some View {
-        cardContent
-            .padding(.leading, 12)
-            .overlay(alignment: .leading) { colorBar }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(cardBackground)
-            .overlay(cardBorder)
-            .clipped()
+    private func card(reservesJoinRow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: reservesJoinRow ? 6 : 0) {
+            cardContent
+            if reservesJoinRow {
+                // Reserve space for the sibling Join pill so it never overlaps
+                // text while keeping the rest of the card clickable to open Calendar.
+                Color.clear
+                    .frame(height: 22)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { colorBar }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(cardBackground)
+        .overlay(cardBorder)
+        .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .clipped()
     }
 
     private var colorBar: some View {
