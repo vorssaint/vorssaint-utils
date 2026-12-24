@@ -3,7 +3,9 @@
 
 import AppKit
 import Carbon.HIToolbox
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// How the history window shows its entries: a list in a window that keeps
 /// the size the user gives it, or a shelf of cards along the bottom of the
@@ -1424,6 +1426,122 @@ enum ClipboardHistoryImageSupport {
     static func isImageFileName(_ name: String) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         return imageExtensions.contains(ext)
+    }
+
+    static let heicPasteboardType = NSPasteboard.PasteboardType("public.heic")
+    static let heifPasteboardType = NSPasteboard.PasteboardType("public.heif")
+    private static let maxImageDimension = 16_384
+    private static let maxImagePixels: Int64 = 64_000_000
+
+    static func pngImage(from pasteboard: NSPasteboard,
+                         maxImageBytes: Int,
+                         maxRawImageBytes: Int) -> (data: Data, width: Int, height: Int)? {
+        if let png = pasteboard.data(forType: .png) {
+            if png.count <= maxImageBytes,
+               let image = decodeCGImage(from: png) {
+                return (png, image.width, image.height)
+            }
+            if png.count <= maxRawImageBytes,
+               let cgImage = decodeCGImage(from: png),
+               let encoded = encode8BitPNG(from: cgImage),
+               encoded.count <= maxImageBytes {
+                return (encoded, cgImage.width, cgImage.height)
+            }
+        }
+
+        for type in [heicPasteboardType, heifPasteboardType] {
+            if let raw = pasteboard.data(forType: type),
+               raw.count <= maxRawImageBytes,
+               let cgImage = decodeCGImage(from: raw),
+               let encoded = encode8BitPNG(from: cgImage),
+               encoded.count <= maxImageBytes {
+                return (encoded, cgImage.width, cgImage.height)
+            }
+        }
+
+        if let tiff = pasteboard.data(forType: .tiff),
+           tiff.count <= maxRawImageBytes,
+           let cgImage = decodeCGImage(from: tiff) {
+            let encoded: Data?
+            if cgImage.bitsPerComponent <= 8 {
+                if let direct = encodePNG(from: cgImage), direct.count <= maxImageBytes {
+                    encoded = direct
+                } else {
+                    encoded = encode8BitPNG(from: cgImage)
+                }
+            } else {
+                encoded = encode8BitPNG(from: cgImage)
+            }
+            if let encoded, encoded.count <= maxImageBytes {
+                return (encoded, cgImage.width, cgImage.height)
+            }
+        }
+
+        return nil
+    }
+
+    private static func validatedDimensions(of data: Data) -> (width: Int, height: Int)? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options),
+              CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              width > 0, height > 0,
+              width <= maxImageDimension, height <= maxImageDimension,
+              Int64(width) * Int64(height) <= maxImagePixels else {
+            return nil
+        }
+        return (width, height)
+    }
+
+    private static func decodeCGImage(from data: Data) -> CGImage? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard validatedDimensions(of: data) != nil,
+              let source = CGImageSourceCreateWithData(data as CFData, options),
+              CGImageSourceGetCount(source) > 0 else {
+            return nil
+        }
+        return CGImageSourceCreateImageAtIndex(source, 0, options)
+    }
+
+    private static func encodePNG(from cgImage: CGImage) -> Data? {
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            output, UTType.png.identifier as CFString, 1, nil
+        ) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
+
+    private static func encode8BitPNG(from cgImage: CGImage) -> Data? {
+        let targetColorSpace: CGColorSpace
+        if let cs = cgImage.colorSpace,
+           cs.model == .rgb,
+           !CGColorSpaceUsesITUR_2100TF(cs),
+           !CGColorSpaceUsesExtendedRange(cs) {
+            targetColorSpace = cs
+        } else {
+            targetColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        }
+
+        guard let context = CGContext(
+            data: nil,
+            width: cgImage.width,
+            height: cgImage.height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: targetColorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+        guard let normalized = context.makeImage() else { return nil }
+        return encodePNG(from: normalized)
     }
 
     static func isImageFilePath(_ path: String, fileManager: FileManager = .default) -> Bool {
