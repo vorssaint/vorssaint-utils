@@ -135,10 +135,15 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
             // Desktop can be the only source when the default login is absent.
             return errno == ENOENT && isDefault ? Reading() : rejected
         }
-        guard Self.isProfile(info) else { return rejected }
+        // People who keep their dotfiles in one place link the default login's
+        // file there, and Claude follows the link. It sits in a home only its
+        // owner can change, and the file it leads to is checked once open. A
+        // chosen folder never follows one, or it could pass for the default.
+        let isLinked = isDefault && info.st_mode & S_IFMT == S_IFLNK
+        guard isLinked || Self.isProfile(info) else { return rejected }
         // The picker reads metadata after discovery. Revalidate the file
         // actually opened instead of following a path that could have changed.
-        let fd = openat(folder, ".claude.json", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        let fd = openat(folder, ".claude.json", O_RDONLY | O_NONBLOCK | O_CLOEXEC | (isLinked ? 0 : O_NOFOLLOW))
         guard fd >= 0 else { return rejected }
         defer { close(fd) }
         guard fstat(fd, &info) == 0, Self.isProfile(info), info.st_size <= limit else { return rejected }
