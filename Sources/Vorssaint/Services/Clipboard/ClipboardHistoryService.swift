@@ -1009,7 +1009,7 @@ final class ClipboardHistoryService: ObservableObject {
 
     private static let maxCopiedFiles = 100
     private static let maxImageBytes = 16 * 1024 * 1024
-    private static let maxRawImageBytes = 64 * 1024 * 1024
+    private static let maxRawImageBytes = 160 * 1024 * 1024
 
     private static func copiedFilePaths(from pasteboard: NSPasteboard) -> [String]? {
         guard let urls = pasteboard.readObjects(forClasses: [NSURL.self],
@@ -1022,22 +1022,9 @@ final class ClipboardHistoryService: ObservableObject {
 
     private static func copiedPNGImage(from pasteboard: NSPasteboard)
         -> (data: Data, width: Int, height: Int)? {
-        let png = pasteboard.data(forType: .png)
-        guard let source = png ?? pasteboard.data(forType: .tiff),
-              source.count <= (png == nil ? maxRawImageBytes : maxImageBytes),
-              let rep = NSBitmapImageRep(data: source),
-              rep.pixelsWide > 0, rep.pixelsHigh > 0
-        else { return nil }
-        let data: Data
-        if let png {
-            data = png
-        } else if let converted = rep.representation(using: .png, properties: [:]) {
-            data = converted
-        } else {
-            return nil
-        }
-        guard data.count <= maxImageBytes else { return nil }
-        return (data, rep.pixelsWide, rep.pixelsHigh)
+        ClipboardHistoryImageSupport.pngImage(from: pasteboard,
+                                              maxImageBytes: maxImageBytes,
+                                              maxRawImageBytes: maxRawImageBytes)
     }
 
     private func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?,
