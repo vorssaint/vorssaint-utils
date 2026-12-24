@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 11
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -143,6 +143,7 @@ enum AgentUsageArchive {
             body.bool(entry.billable.assumesStandardTier)
             body.bool(entry.billable.domestic)
             body.int(entry.billable.webSearches)
+            if entry.record.provider == .antigravity { body.bool(entry.billable.inheritedModel) }
             body.count(entry.sources.count)
             for source in entry.sources { body.string(source) }
         }
@@ -220,7 +221,8 @@ enum AgentUsageArchive {
                                              isAggregate: try reader.bool(),
                                              longCacheWrite: try reader.amount(), serviceTier: try reader.serviceTier(),
                                              hasEventTimestamp: try reader.bool(), assumesStandardTier: try reader.bool(),
-                                             domestic: try reader.bool(), webSearches: try reader.amount())
+                                             domestic: try reader.bool(), webSearches: try reader.amount(),
+                                             inheritedModel: record.provider == .antigravity ? try reader.bool() : false)
                 var sources: [String] = []
                 for _ in 0..<(try reader.count()) { sources.append(try reader.string()) }
                 store.records.append(.init(key: key, record: record, billable: billable, sources: sources))
@@ -348,6 +350,7 @@ enum AgentUsageArchive {
             string(value.project)
             tokens(value.tokens)
             double(value.cost)
+            int(value.unpricedResponses)
         }
 
         mutating func state(_ value: AgentLogState, provider: AgentProvider) {
@@ -530,9 +533,11 @@ enum AgentUsageArchive {
         }
 
         mutating func session() throws -> AgentLiveSession {
-            AgentLiveSession(id: try string(), provider: try provider(), started: try date(),
-                             lastActivity: try date(), model: try string(), project: try string(),
-                             tokens: try tokens(), cost: try double())
+            let session = AgentLiveSession(id: try string(), provider: try provider(), started: try date(),
+                                           lastActivity: try date(), model: try string(), project: try string(),
+                                           tokens: try tokens(), cost: try double(), unpricedResponses: try amount())
+            guard session.unpricedResponses <= bytes.count else { throw Malformed() }
+            return session
         }
 
         mutating func state(provider: AgentProvider, offset: UInt64) throws -> AgentLogState {

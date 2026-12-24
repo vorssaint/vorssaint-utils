@@ -25,14 +25,22 @@ struct AgentTotals: Equatable {
     var unpriced = 0
     /// A Cursor reply in this total's scope had no usable counters.
     var includesUnmeteredCursorActivity = false
+    /// Replies without measured token counters, including pending Antigravity steps.
+    var unmeteredResponses = 0
 
-    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity }
+    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity || unmeteredResponses > 0 }
 
     mutating func add(_ record: AgentUsageRecord) {
         tokens += record.tokens
         requests += max(0, record.requests)
         savings += record.savings
-        if let price = record.cost { cost += price } else { unpriced += 1 }
+        if let price = record.cost {
+            cost += price
+        } else if record.provider == .antigravity && record.tokens.total == 0 {
+            unmeteredResponses += 1
+        } else {
+            unpriced += 1
+        }
     }
 
     static func += (lhs: inout AgentTotals, rhs: AgentTotals) {
@@ -42,6 +50,7 @@ struct AgentTotals: Equatable {
         lhs.requests += rhs.requests
         lhs.unpriced += rhs.unpriced
         lhs.includesUnmeteredCursorActivity = lhs.includesUnmeteredCursorActivity || rhs.includesUnmeteredCursorActivity
+        lhs.unmeteredResponses += rhs.unmeteredResponses
     }
 
     /// Cost when every response had a price, tokens otherwise, so shares
@@ -470,8 +479,13 @@ final class AgentUsageSummaryCache {
                                         reasoning: -previous.tokens.reasoning)
             delta.cost -= previous.cost ?? 0
             delta.savings -= previous.savings
-            delta.requests -= previous.requests
-            delta.unpriced -= previous.cost == nil ? 1 : 0
+            // Reverse the same classification used on insertion. A tokenless
+            // Antigravity step is unmetered, not an unknown model price.
+            var prior = AgentTotals()
+            prior.add(previous)
+            delta.requests -= prior.requests
+            delta.unpriced -= prior.unpriced
+            delta.unmeteredResponses -= prior.unmeteredResponses
         }
         history!.days[day].byProvider[record.provider, default: AgentTotals()] += delta
         if day == starts.count - 1, let hour = AgentUsageSummary.index(of: record.date, in: hourStarts) {

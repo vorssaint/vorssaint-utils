@@ -14,6 +14,9 @@ final class AgentUsageStore {
     /// archived session's again in another.
     private var sources: [[String]] = []
     private var index: [String: Int] = [:]
+    /// The last individual request per transcript, independent of turn totals.
+    private var latestRequest: [String: Int] = [:]
+
     /// Only responses present in multiple Cursor transcripts need per-file readings.
     private var cursorCopies: [Int: [String: AgentUsageRecord]] = [:]
     private var cursorUsageRevisions: [String: (count: Int, revision: UInt64)] = [:]
@@ -49,7 +52,27 @@ final class AgentUsageStore {
         provider == .claude ? 3600 : 6 * 3600
     }
 
-    var live: [AgentLiveSession] { Array(turns.values) }
+    private func noteRequest(at position: Int, source: String) {
+        let record = records[position]
+        guard record.provider != .copilot, record.provider != .cursor,
+              record.requests == 1, !billables[position].isAggregate else { return }
+        if let old = latestRequest[source], records[old].date > record.date { return }
+        latestRequest[source] = position
+    }
+
+    var live: [AgentLiveSession] {
+        turns.values.map { turn in
+            var session = turn
+            if let position = latestRequest[turn.id] {
+                let record = records[position]
+                if record.tokens.prompt > 0, turn.model.isEmpty || turn.model == record.model {
+                    session.contextTokens = record.tokens.total
+                    session.model = record.model
+                }
+            }
+            return session
+        }
+    }
 
     /// Any copy with counters resolves the missing usage for that response ID.
     func transcriptActivity(for state: AgentLogState) -> CursorTranscriptActivity {
@@ -213,14 +236,24 @@ final class AgentUsageStore {
                      turn file: String?, subagent: Bool) {
         var delta = record.tokens
         var extra = record.cost ?? 0
+        var unpricedDelta = record.cost == nil ? 1 : 0
+        var responseModel = record.model
         if let position = index[key] {
             if key.hasPrefix("cursor-transcript:"), record.provider == .cursor {
                 updateCursorResponse(record, at: position, from: source)
                 return
             }
-            if !sources[position].contains(source) { sources[position].append(source) }
+            if !sources[position].contains(source) {
+                sources[position].append(source)
+                noteRequest(at: position, source: source)
+            }
             let old = records[position]
             let previous = billables[position]
+            // Antigravity can publish a RUNNING step before identifying its model.
+            // A model-only update must reprice even if the counters are unchanged.
+            let receivedModel = record.provider == .antigravity && !record.model.isEmpty
+                && !billable.inheritedModel && (old.model.isEmpty || previous.inheritedModel)
+            if !receivedModel { responseModel = old.model }
             let merged = old.tokens.merged(with: record.tokens)
             let tier = mergedServiceTier(previous, billable, provider: record.provider)
             let assumesStandardTier = previous.assumesStandardTier && billable.assumesStandardTier
@@ -236,7 +269,7 @@ final class AgentUsageStore {
             }
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
-            if merged == old.tokens && !pricingChanged {
+            if merged == old.tokens && !pricingChanged && !receivedModel {
                 if record.provider == .opencode {
                     let newCost: Double?
                     let isReported: Bool
@@ -259,15 +292,21 @@ final class AgentUsageStore {
                            record.date >= turn.started.addingTimeInterval(-1) {
                             waiting[file] = nil
                             turn.cost += extra
+                            if old.cost == nil, newCost != nil { turn.unpricedResponses = max(0, turn.unpricedResponses - 1) }
                             turns[file] = turn
                         }
                     }
                 }
                 return
             }
-            if date == old.date { summary.recordChanged(at: position, previous: old) } else { summary.invalidate() }
+            if date == old.date && responseModel == old.model {
+                summary.recordChanged(at: position, previous: old)
+            } else {
+                summary.invalidate()
+            }
             var combined = previous
             combined.tokens = merged
+            if receivedModel { combined.inheritedModel = false }
             combined.longCacheWrite = max(combined.longCacheWrite, billable.longCacheWrite)
             combined.webSearches = max(combined.webSearches, billable.webSearches)
             combined.serviceTier = tier
@@ -275,7 +314,9 @@ final class AgentUsageStore {
             combined.hasEventTimestamp = hasEventTimestamp
             combined.domestic = combined.domestic || billable.domestic
             combined.isAggregate = combined.isAggregate || billable.isAggregate
-            let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
+            let priced = (record.provider == .antigravity && combined.tokens.total == 0 && combined.webSearches == 0)
+                ? (cost: nil, savings: 0.0)
+                : AgentPricing.cost(combined, model: responseModel, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
             if record.provider == .opencode {
@@ -299,7 +340,9 @@ final class AgentUsageStore {
                                 output: merged.output - old.tokens.output,
                                 reasoning: merged.reasoning - old.tokens.reasoning)
             extra = (newCost ?? 0) - (old.cost ?? 0)
+            unpricedDelta = (newCost == nil ? 1 : 0) - (old.cost == nil ? 1 : 0)
             billables[position] = combined
+            records[position].model = responseModel
             records[position].date = date
             records[position].tokens = merged
             records[position].cost = newCost
@@ -311,6 +354,7 @@ final class AgentUsageStore {
             records.append(record)
             billables.append(billable)
             sources.append([source])
+            noteRequest(at: records.count - 1, source: source)
             if record.provider == .cursor { cursorKeyCountChanged(for: record.session, by: 1) }
         }
         guard let file else { return }
@@ -322,9 +366,11 @@ final class AgentUsageStore {
         waiting[file] = nil
         turn.tokens += delta
         turn.cost += extra
+        turn.unpricedResponses = max(0, turn.unpricedResponses + unpricedDelta)
         turn.lastActivity = max(turn.lastActivity, record.date)
         if !subagent {
-            if !record.model.isEmpty { turn.model = record.model }
+            let liveModel = record.provider == .antigravity ? responseModel : record.model
+            if !liveModel.isEmpty { turn.model = liveModel }
             if !record.project.isEmpty { turn.project = record.project }
         }
         turns[file] = turn
@@ -398,6 +444,11 @@ final class AgentUsageStore {
         for position in records.indices {
             guard !records[position].reportedCost else { continue }
             let billable = billables[position]
+            if records[position].provider == .antigravity && billable.tokens.total == 0 && billable.webSearches == 0 {
+                records[position].cost = nil
+                records[position].savings = 0
+                continue
+            }
             let date = billable.hasEventTimestamp ? records[position].date : nil
             let priced = AgentPricing.cost(billable, model: records[position].model, at: date)
             // A zero OpenCode recorded for a model the list still does not
@@ -530,7 +581,8 @@ final class AgentUsageStore {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
         return Saved(records: kept,
-                     limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
+                     // Antigravity account limits stay in memory only and never enter the usage archive.
+                     limits: limits.values.filter { $0.provider != .antigravity }.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
                      turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
                      waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
@@ -543,6 +595,7 @@ final class AgentUsageStore {
         sources = saved.records.map(\.sources)
         for (position, entry) in saved.records.enumerated() {
             index[entry.key] = position
+            for source in entry.sources { noteRequest(at: position, source: source) }
             if entry.record.provider == .cursor { cursorKeyCountChanged(for: entry.record.session, by: 1) }
         }
         limits = Dictionary(saved.limits.map { ($0.provider, $0) }, uniquingKeysWith: { $1 })
@@ -573,6 +626,7 @@ final class AgentUsageStore {
     @discardableResult
     func forgetUsage(files: Set<String>) -> Bool {
         guard !files.isEmpty else { return false }
+        for file in files { latestRequest[file] = nil }
         var emptied = false
         var replaced = false
         for position in sources.indices where sources[position].contains(where: files.contains) {
@@ -620,6 +674,7 @@ final class AgentUsageStore {
             positions[old].map { ($0, copies) }
         })
         index = index.compactMapValues { positions[$0] }
+        latestRequest = latestRequest.compactMapValues { positions[$0] }
         records = kept
         billables = keptBillables
         sources = keptSources
@@ -641,7 +696,10 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"),
+         (.antigravity, ".gemini/antigravity/brain"),
+         (.antigravity, ".gemini/antigravity-ide/brain"),
+         (.antigravity, ".gemini/antigravity-cli/brain")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -675,6 +733,10 @@ struct AgentLogRoot: Equatable {
             guard (3...4).contains(parts.count), !parts[0].isEmpty, !parts[0].hasPrefix("."),
                   parts[1] == "agent-transcripts", !parts[2].isEmpty, !parts[2].hasPrefix(".") else { return false }
             return parts.count == 3 || parts[3] == parts[2] + ".jsonl"
+        }
+        if provider == .antigravity {
+            return parts.count == 4 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && parts[1] == ".system_generated" && parts[2] == "logs" && parts[3] == "transcript.jsonl"
         }
         return true
     }
@@ -812,6 +874,7 @@ final class AgentLogCursor {
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
     }
 
     /// The log whose turn a Codex subagent's responses count toward. It can
@@ -885,6 +948,7 @@ final class AgentLogCursor {
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
         fingerprinted = nil
         codexParentSearch = -1
     }
@@ -1165,6 +1229,19 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // Antigravity keeps artifacts, scratch files and chunks beside each
+            // conversation's transcript. Check only the fixed transcript path.
+            if root.provider == .antigravity {
+                let conversations = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for conversation in conversations {
+                    include(conversation
+                        .appending(path: ".system_generated", directoryHint: .isDirectory)
+                        .appending(path: "logs", directoryHint: .isDirectory)
+                        .appending(path: "transcript.jsonl", directoryHint: .notDirectory), from: root)
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,
