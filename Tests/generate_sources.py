@@ -1034,6 +1034,7 @@ def main():
           + "".join(declaration(clipboard, prefix) for prefix in [
               "    func activateQuickCard(", "    private func selectQuickEntry(",
               "    func copyQuickEntry(_ entry:", "    func copyQuickEntries(",
+              "    func pasteQuickEntries(", "    private func reuseQuickEntries(",
               "    func canPastePlainText(", "    func pasteQuickEntryAsPlainText(",
               "    private func invalidatePlainPaste("]).replace("private func invalidatePlainPaste", "func invalidatePlainPaste")
           + declaration(clipboard, "    private var plainPasteSessionIsActive:")

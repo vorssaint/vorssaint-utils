@@ -149,6 +149,7 @@ enum ClipboardFeatureTests {
             static let standard = UserDefaults()
             func bool(forKey key: String) -> Bool {
                 if key == DefaultsKey.clipboardHistoryEnabled { return host?.captureEnabled == true }
+                if key == DefaultsKey.clipboardHistoryPasteOnSelect { return host?.pasteOnSelect == true }
                 return host?.filterSecrets == true
             }
         }
@@ -159,6 +160,7 @@ enum ClipboardFeatureTests {
         var filterSecrets = false
         var secureInput = false
         var captureEnabled = true
+        var pasteOnSelect = true
         var historyAvailable = true
         func IsSecureEventInputEnabled() -> Bool { secureInput }
         enum AppFeature {
@@ -465,9 +467,50 @@ enum ClipboardFeatureTests {
                      "a new presentation accepts a fresh single-click paste")
     }
 
+    private static func copyOnlyPicks(_ suite: TestSuite) {
+        func opened() -> (QuickPasteHost, QuickPasteHost.App) {
+            let host = QuickPasteHost()
+            host.pasteOnSelect = false
+            let target = QuickPasteHost.App(isTerminated: false)
+            host.frontmost = target
+            host.pasteTargetApp = target
+            return (host, target)
+        }
+        let entry = ClipboardHistoryEntry(text: "Picked")
+
+        let (picked, _) = opened()
+        picked.copyQuickEntry(entry)
+        picked.shelfDidLeave()
+        suite.expect(picked.copiedCardIDs == [entry.id] && picked.pasteTargetPIDs.isEmpty
+                     && picked.events.isEmpty && picked.pasteTargetApp == nil,
+                     "with paste on selection off, a pick only copies, found \(picked.events)")
+
+        let (explicit, target) = opened()
+        explicit.pasteQuickEntries([entry])
+        explicit.shelfDidLeave()
+        suite.expect(explicit.pasteTargetPIDs == [target.processIdentifier],
+                     "an explicit Paste still pastes with paste on selection off, found \(explicit.events)")
+
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryPasteOnSelect] as? Bool == true,
+                     "picking a history entry keeps pasting unless the person turns it off")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.clipboardHistoryPasteOnSelect),
+                     "the paste on selection choice travels with the settings backup")
+        let english = FeatureStrings.clipboardPasteOnSelect(.enUS)
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.clipboardPasteOnSelect(language)
+            let values = [strings.title, strings.caption, strings.copyingShortcutCaption]
+            suite.expect(values.allSatisfy { !$0.isEmpty }
+                         && (language == .enUS || (strings.title != english.title
+                             && strings.caption != english.caption
+                             && strings.copyingShortcutCaption != english.copyingShortcutCaption)),
+                         "\(language.rawValue) paste on selection labels are localized")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
         cardClicks(suite)
+        copyOnlyPicks(suite)
         ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)

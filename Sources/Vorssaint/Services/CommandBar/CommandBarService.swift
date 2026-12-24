@@ -3141,6 +3141,11 @@ final class CommandBarService: ObservableObject {
         farewell = .happy
         hide()
         if NotchSupport.isEnabled() { NotchService.shared.reactMascot(.celebrate, after: 0.3) }
+        // A copy needs neither an app to paste into nor Accessibility.
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryPasteOnSelect) else {
+            history.copy(entry) { if !$0 { NSSound.beep() } }
+            return
+        }
         guard let target, let expected, NSWorkspace.shared.frontmostApplication == target.app,
               !target.app.isTerminated, target.app.processIdentifier == target.pid else {
             NSSound.beep()

@@ -711,16 +711,34 @@ final class ClipboardHistoryService: ObservableObject {
         quickSelectionIsVisible = true
     }
 
-    /// The window leaves the screen at once; the paste waits for the write,
-    /// because pasting before it lands would paste whatever the user had
-    /// copied before. A stale entry leaves the clipboard untouched and pastes
-    /// nothing at all.
+    /// Picking an entry: a click, Return or ⌘1–⌘9. It pastes unless the
+    /// person chose to have a pick only copy.
     func copyQuickEntry(_ entry: ClipboardHistoryEntry) {
         copyQuickEntries([entry])
     }
 
     func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
-        let target = pasteTargetApp
+        reuseQuickEntries(selectedEntries,
+                          pasting: UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryPasteOnSelect))
+    }
+
+    /// The commands labelled Paste paste, whatever a pick does.
+    func pasteSelectedQuickEntries() {
+        let selectedEntries = quickEntriesForPrimaryAction()
+        guard !selectedEntries.isEmpty else { return }
+        pasteQuickEntries(selectedEntries)
+    }
+
+    func pasteQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
+        reuseQuickEntries(selectedEntries, pasting: true)
+    }
+
+    /// The window leaves the screen at once; the paste waits for the write,
+    /// because pasting before it lands would paste whatever the user had
+    /// copied before. A stale entry leaves the clipboard untouched and pastes
+    /// nothing at all.
+    private func reuseQuickEntries(_ selectedEntries: [ClipboardHistoryEntry], pasting: Bool) {
+        let target = pasting ? pasteTargetApp : nil
         let presentation = quickWindowPresentationID
         hideHistoryWindow()
         pasteTargetApp = nil

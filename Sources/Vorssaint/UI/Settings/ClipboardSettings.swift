@@ -18,6 +18,7 @@ struct ClipboardSettings: View {
     @AppStorage(DefaultsKey.clipboardHistoryIncludeImagesFiles) private var includeImagesFiles = true
     @AppStorage(DefaultsKey.clipboardHistoryShortcutEnabled) private var shortcutEnabled = true
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
+    @AppStorage(DefaultsKey.clipboardHistoryPasteOnSelect) private var pasteOnSelect = true
     @AppStorage(DefaultsKey.clipboardHistoryLayout) private var historyLayout = ClipboardHistoryLayout.list
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreview) private var menuBarPreview = false
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreviewLength)
@@ -37,6 +38,10 @@ struct ClipboardSettings: View {
 
     private var retentionText: ClipboardRetentionStrings {
         FeatureStrings.clipboardRetention(l10n.language)
+    }
+
+    private var pasteOnSelectText: ClipboardPasteOnSelectStrings {
+        FeatureStrings.clipboardPasteOnSelect(l10n.language)
     }
 
     var body: some View {
@@ -200,7 +205,12 @@ struct ClipboardSettings: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            Text(text.shortcutCaption)
+            Text(pasteOnSelect ? text.shortcutCaption : pasteOnSelectText.copyingShortcutCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            // Not disabled with capture off: saved items are still picked.
+            Toggle(pasteOnSelectText.title, isOn: $pasteOnSelect)
+            Text(pasteOnSelectText.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             // Not disabled with capture off: the window still opens on the
