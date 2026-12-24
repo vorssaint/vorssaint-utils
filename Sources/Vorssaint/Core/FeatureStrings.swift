@@ -2089,7 +2089,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Klein",
         gapMedium: "Normaal",
         gapLarge: "Groot",
-        gapExtraLarge: "Extra groot"
+        gapExtraLarge: "Extra groot",
+        nudgeSection: "Verplaats per punt",
+        nudgeCaption: "Verplaatst het actieve venster met een exact aantal punten, zelfs gedeeltelijk voorbij de schermrand.",
+        nudgeLeft: "Verplaats %d pt naar links",
+        nudgeRight: "Verplaats %d pt naar rechts",
+        nudgeUp: "Verplaats %d pt omhoog",
+        nudgeDown: "Verplaats %d pt omlaag",
+        nudgeStep: "Punten per verplaatsing"
     )
 
     static let ptBR = WindowLayoutFeatureStrings(
@@ -2583,7 +2590,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Petita",
         gapMedium: "Mitjana",
         gapLarge: "Gran",
-        gapExtraLarge: "Molt gran"
+        gapExtraLarge: "Molt gran",
+        nudgeSection: "Mou per punts",
+        nudgeCaption: "Mou la finestra activa un nombre exacte de punts, fins i tot parcialment més enllà de la vora de la pantalla.",
+        nudgeLeft: "Mou %d pt a l’esquerra",
+        nudgeRight: "Mou %d pt a la dreta",
+        nudgeUp: "Mou %d pt amunt",
+        nudgeDown: "Mou %d pt avall",
+        nudgeStep: "Punts per moviment"
     )
 
     static let sk = WindowLayoutFeatureStrings(
@@ -2776,7 +2790,14 @@ struct WindowLayoutFeatureStrings {
         gapSmall: "Malá",
         gapMedium: "Střední",
         gapLarge: "Velká",
-        gapExtraLarge: "Extra velká"
+        gapExtraLarge: "Extra velká",
+        nudgeSection: "Posun o body",
+        nudgeCaption: "Posune aktivní okno o přesný počet bodů, i částečně za okraj obrazovky.",
+        nudgeLeft: "Posunout o %d pt doleva",
+        nudgeRight: "Posunout o %d pt doprava",
+        nudgeUp: "Posunout o %d pt nahoru",
+        nudgeDown: "Posunout o %d pt dolů",
+        nudgeStep: "Body na posun"
     )
 
     static let de = WindowLayoutFeatureStrings(
