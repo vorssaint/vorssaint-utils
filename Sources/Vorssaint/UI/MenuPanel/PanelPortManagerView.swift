@@ -7,8 +7,7 @@ struct PanelPortManagerView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = PortManagerService.shared
     @Environment(\.notchPresentation) private var inNotch
-    @State private var pending: PortManagerEntry?
-    @State private var force = false
+    @State private var pending: PortManagerConfirmation?
 
     var onClose: () -> Void
 
@@ -33,16 +32,15 @@ struct PanelPortManagerView: View {
         }
         .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .alert(pending.map { String(format: strings.terminateFormat, $0.processName) } ?? "",
+        .alert(pending?.title ?? "",
                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             Button(l10n.s.uninstallerCancel, role: .cancel) { pending = nil }
-            Button(force ? strings.forceKill : strings.kill, role: .destructive) {
-                if let pending { service.terminate(pending, force: force) }
+            Button(pending?.action ?? strings.kill, role: .destructive) {
+                pending?.perform()
                 pending = nil
             }
         } message: {
-            Text(String(format: strings.terminateMessageFormat,
-                        pending?.port ?? 0, pending?.pid ?? 0))
+            Text(pending?.message ?? "")
         }
     }
 
@@ -89,6 +87,7 @@ struct PanelPortManagerView: View {
                 TextField(strings.filter, text: $service.query)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 11))
+                PortManagerViewMenu(service: service, strings: strings)
                 Button {
                     service.refresh()
                 } label: {
@@ -117,8 +116,19 @@ struct PanelPortManagerView: View {
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
-                    ForEach(service.filteredEntries) { entry in
-                        portRow(entry)
+                    if service.groupBySource {
+                        ForEach(service.groups) { group in
+                            PortManagerGroupHeader(group: group, service: service,
+                                                   strings: strings, fontSize: 11, confirm: ask)
+                                .padding(.horizontal, 6)
+                            ForEach(group.entries) { entry in
+                                portRow(entry)
+                            }
+                        }
+                    } else {
+                        ForEach(service.filteredEntries) { entry in
+                            portRow(entry)
+                        }
                     }
                 }
             }
@@ -186,11 +196,13 @@ struct PanelPortManagerView: View {
             Spacer(minLength: 4)
             if AppFeature.killProcess.isAvailable {
                 HStack(spacing: 4) {
-                    Button(strings.kill) { confirmTermination(entry, force: false) }
+                    Button(strings.kill) { ask(.entry(entry, force: false, strings: strings, service: service)) }
                         .buttonStyle(.bordered).controlSize(.mini)
                         .disabled(entry.startedAt == nil
                                   || KillProcessService.isProtected(pid: entry.pid, name: entry.processName))
-                    Button { confirmTermination(entry, force: true) } label: { Image(systemName: "bolt.fill") }
+                    Button {
+                        ask(.entry(entry, force: true, strings: strings, service: service))
+                    } label: { Image(systemName: "bolt.fill") }
                         .buttonStyle(.bordered).controlSize(.mini)
                         .accessibilityLabel(strings.forceKill)
                         .disabled(entry.startedAt == nil
@@ -208,18 +220,11 @@ struct PanelPortManagerView: View {
     }
 
     /// The alert would hang from the island as a sheet; there it asks on its own.
-    private func confirmTermination(_ entry: PortManagerEntry, force: Bool) {
-        guard inNotch else {
-            self.force = force
-            pending = entry
+    private func ask(_ confirmation: PortManagerConfirmation) {
+        guard inNotch || !confirmation.scrollingList.isEmpty else {
+            pending = confirmation
             return
         }
-        DispatchQueue.main.async {
-            guard NSAlert.confirmAboveIsland(String(format: strings.terminateFormat, entry.processName),
-                                             message: String(format: strings.terminateMessageFormat, entry.port, entry.pid),
-                                             action: force ? strings.forceKill : strings.kill, destructive: true,
-                                             cancel: l10n.s.uninstallerCancel) else { return }
-            service.terminate(entry, force: force)
-        }
+        confirmation.ask(cancel: l10n.s.uninstallerCancel)
     }
 }
