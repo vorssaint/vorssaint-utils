@@ -568,7 +568,8 @@ final class WindowLayoutService: ObservableObject {
         var unidentified: Set<pid_t> = []
         var active = WindowLayoutActiveWindows()
         for window in windows {
-            guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+            guard let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                  WindowServerSupport.isSnapEligibleWindowLayer(layer),
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
             else { continue }
@@ -1685,7 +1686,8 @@ final class WindowLayoutService: ObservableObject {
             edgeSnapPressOrigin = pressOrigin
             edgeSnapPressCandidate = WindowServerWindowCandidate(pid: processID,
                                                                  windowID: windowID,
-                                                                 frame: initialFrame)
+                                                                 frame: initialFrame,
+                                                                 isFloating: false)
             edgeSnapResolveAttempts = 0
             edgeSnapLastResolveAt = 0
             edgeSnapFollowsMoveGesture = true
@@ -1934,6 +1936,12 @@ final class WindowLayoutService: ObservableObject {
                   AXWindowResolver.windowID(for: $0) == pressCandidate.windowID
               }) else { return nil }
         AXUIElementSetMessagingTimeout(window, 0.25)
+        // Keep the exact hit on a floating window so that rejecting it here
+        // cannot start a snap on a normal window behind it.
+        guard !pressCandidate.isFloating
+                || (app.bundleIdentifier == "com.apple.finder"
+                    && stringAttribute(window, kAXSubroleAttribute as String) == "Quick Look")
+        else { return nil }
         guard let onScreenWindowIDs,
               let target = target(from: window,
                                   app: app,
