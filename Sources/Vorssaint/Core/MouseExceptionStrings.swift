@@ -17,6 +17,7 @@ struct MouseExceptionStrings {
     let captionFocusFollowsMouse: String
     let captionSuperKey: String
     let pausedSuperKey: String
+    var captionTrackpadGestures: String = "Trackpad gestures stay quiet in these apps."
 
     func caption(for scope: MouseExceptionScope) -> String {
         switch scope {
@@ -28,6 +29,7 @@ struct MouseExceptionStrings {
         case .navigation: return captionNavigation
         case .buttonShortcuts: return captionButtonShortcuts
         case .middleClick: return captionMiddleClick
+        case .trackpadGestures: return captionTrackpadGestures
         case .superKey: return captionSuperKey
         }
     }
@@ -136,7 +138,8 @@ extension MouseExceptionStrings {
         captionMiddleClick: "В этих приложениях щелчок тремя пальцами остаётся обычным щелчком.",
         captionFocusFollowsMouse: "В этих приложениях наведение не меняет фокус и не выводит окно на передний план.",
         captionSuperKey: "Пока любое из этих приложений открыто, даже в фоне, Super Key приостановлена, а выбранная клавиша работает как обычно.",
-        pausedSuperKey: "Приостановлено, пока открыто выбранное приложение"
+        pausedSuperKey: "Приостановлено, пока открыто выбранное приложение",
+        captionTrackpadGestures: "В этих приложениях жесты трекпада Vorssaint отключаются."
     )
 
     static let es = MouseExceptionStrings(

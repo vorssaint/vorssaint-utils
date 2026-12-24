@@ -631,6 +631,19 @@ enum SettingsDirectory {
                                       keywords: SuperKeySource.allCases.map {
                                           FeatureStrings.superKey(language).sourceLabel($0)
                                       }),
+                SettingsDirectoryItem(page: .trackpadGestures,
+                                      title: FeatureStrings.trackpadGestures(language).pageTitle,
+                                      icon: "hand.draw",
+                                      keywords: [
+                                          FeatureStrings.trackpadGestures(language).swipeLeft,
+                                          FeatureStrings.trackpadGestures(language).swipeRight,
+                                          FeatureStrings.trackpadGestures(language).pinchIn,
+                                          FeatureStrings.trackpadGestures(language).longTap,
+                                          FeatureStrings.trackpadGestures(language).actionNextApp,
+                                          FeatureStrings.trackpadGestures(language).actionPreviousApp,
+                                          FeatureStrings.trackpadGestures(language).advancedSection,
+                                          FeatureStrings.trackpadGestures(language).sensitivityTitle,
+                                      ]),
                 SettingsDirectoryItem(page: .textSnippets,
                                       title: FeatureStrings.snippets(language).pageTitle,
                                       icon: "text.append",

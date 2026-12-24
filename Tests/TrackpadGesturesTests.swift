@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+enum TrackpadGesturesTests {
+    static func run(_ suite: TestSuite) {
+        // MARK: 2-finger support rules
+        suite.expect(!TrackpadGestureKind.swipeLeft.isSupported(for: .two),
+                     "2-finger swipe left is reserved by macOS")
+        suite.expect(!TrackpadGestureKind.swipeRight.isSupported(for: .two),
+                     "2-finger swipe right is reserved by macOS")
+        suite.expect(!TrackpadGestureKind.swipeUp.isSupported(for: .two),
+                     "2-finger swipe up is reserved by macOS")
+        suite.expect(!TrackpadGestureKind.swipeDown.isSupported(for: .two),
+                     "2-finger swipe down is reserved by macOS")
+        suite.expect(!TrackpadGestureKind.pinchIn.isSupported(for: .two),
+                     "2-finger pinch in is reserved by macOS")
+        suite.expect(!TrackpadGestureKind.pinchOut.isSupported(for: .two),
+                     "2-finger pinch out is reserved by macOS")
+        suite.expect(TrackpadGestureKind.singleTap.isSupported(for: .two),
+                     "2-finger single tap is supported")
+        suite.expect(TrackpadGestureKind.doubleTap.isSupported(for: .two),
+                     "2-finger double tap is supported")
+        suite.expect(TrackpadGestureKind.longTap.isSupported(for: .two),
+                     "2-finger long tap is supported")
+        for kind in TrackpadGestureKind.allCases {
+            suite.expect(kind.isSupported(for: .three), "3-finger \(kind) is supported")
+            suite.expect(kind.isSupported(for: .four), "4-finger \(kind) is supported")
+        }
+
+        // MARK: Default config & persistence round-trip
+        var config = TrackpadGestureConfig.defaultConfig
+        suite.expect(config.isEnabled(.three), "3-finger gestures enabled by default in config")
+        suite.expect(!config.isEnabled(.two), "2-finger gestures off by default in config")
+        suite.expect(!config.isEnabled(.four), "4-finger gestures off by default in config")
+        suite.expect(config.action(for: .three, kind: .swipeLeft) == .nextApp,
+                     "3-finger swipe left defaults to next app")
+        suite.expect(config.action(for: .three, kind: .swipeRight) == .previousApp,
+                     "3-finger swipe right defaults to previous app")
+
+        config.setEnabled(true, for: .two)
+        config.setAction(.commandBar, for: .two, kind: .swipeLeft) // must be ignored
+        suite.expect(config.action(for: .two, kind: .swipeLeft) == .none,
+                     "unsupported 2-finger swipe cannot be bound")
+        config.setAction(.playPause, for: .two, kind: .longTap)
+        let encoded = config.encode()
+        let decoded = TrackpadGestureConfig.decode(encoded)
+        suite.expect(decoded == config, "config encodes and decodes losslessly")
+
+        // MARK: 3-finger swipe left / right
+        var rec = TrackpadGesturesSupport.Recognizer(config: .defaultConfig)
+        _ = rec.processFrame(fingerCount: 3, center: (0.5, 0.5), spread: 0.12, now: 1.0, secondsSinceLastKeyDown: 1.0)
+        let swipeLeft = rec.processFrame(fingerCount: 3, center: (0.38, 0.5), spread: 0.12, now: 1.05, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swipeLeft.fired == .init(fingers: .three, kind: .swipeLeft, action: .nextApp),
+                     "3-finger swipe left fires nextApp")
+        // Continued motion in the same touch does not fire twice.
+        let repeatLeft = rec.processFrame(fingerCount: 3, center: (0.20, 0.5), spread: 0.12, now: 1.10, secondsSinceLastKeyDown: 1.0)
+        suite.expect(repeatLeft.fired == nil, "swipe fires at most once per touch")
+        _ = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 1.15, secondsSinceLastKeyDown: 1.0)
+
+        // Swipe right
+        _ = rec.processFrame(fingerCount: 3, center: (0.4, 0.5), spread: 0.12, now: 2.0, secondsSinceLastKeyDown: 1.0)
+        let swipeRight = rec.processFrame(fingerCount: 3, center: (0.53, 0.5), spread: 0.12, now: 2.05, secondsSinceLastKeyDown: 1.0)
+        suite.expect(swipeRight.fired == .init(fingers: .three, kind: .swipeRight, action: .previousApp),
+                     "3-finger swipe right fires previousApp")
+        _ = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 2.1, secondsSinceLastKeyDown: 1.0)
+
+        // Palm rejection suppresses swipe immediately after typing
+        _ = rec.processFrame(fingerCount: 3, center: (0.5, 0.5), spread: 0.12, now: 3.0, secondsSinceLastKeyDown: 0.05)
+        let palmSuppressed = rec.processFrame(fingerCount: 3, center: (0.35, 0.5), spread: 0.12, now: 3.05, secondsSinceLastKeyDown: 0.05)
+        suite.expect(palmSuppressed.fired == nil, "palm rejection suppresses swipe right after typing")
+        _ = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 3.1, secondsSinceLastKeyDown: 0.1)
+
+        // MARK: 3-finger pinch in / pinch out
+        var pinchConfig = TrackpadGestureConfig.defaultConfig
+        pinchConfig.setAction(.minimizeWindow, for: .three, kind: .pinchIn)
+        pinchConfig.setAction(.toggleFullscreen, for: .three, kind: .pinchOut)
+        rec.updateConfig(pinchConfig)
+
+        _ = rec.processFrame(fingerCount: 3, center: (0.5, 0.5), spread: 0.18, now: 4.0, secondsSinceLastKeyDown: 1.0)
+        let pinchIn = rec.processFrame(fingerCount: 3, center: (0.5, 0.5), spread: 0.11, now: 4.08, secondsSinceLastKeyDown: 1.0)
+        suite.expect(pinchIn.fired == .init(fingers: .three, kind: .pinchIn, action: .minimizeWindow),
+                     "3-finger pinch in fires minimizeWindow")
+        _ = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 4.15, secondsSinceLastKeyDown: 1.0)
+
+        _ = rec.processFrame(fingerCount: 3, center: (0.5, 0.5), spread: 0.10, now: 5.0, secondsSinceLastKeyDown: 1.0)
+        let pinchOut = rec.processFrame(fingerCount: 3, center: (0.5, 0.5), spread: 0.18, now: 5.08, secondsSinceLastKeyDown: 1.0)
+        suite.expect(pinchOut.fired == .init(fingers: .three, kind: .pinchOut, action: .toggleFullscreen),
+                     "3-finger pinch out fires toggleFullscreen")
+        _ = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 5.15, secondsSinceLastKeyDown: 1.0)
+
+        // MARK: 2-finger tap, double tap, long tap (swipes never fire for 2 fingers)
+        var twoConfig = TrackpadGestureConfig(enabledFingerCounts: [.two], bindings: [:], sensitivity: .medium)
+        twoConfig.setAction(.playPause, for: .two, kind: .singleTap)
+        twoConfig.setAction(.muteAudio, for: .two, kind: .doubleTap)
+        twoConfig.setAction(.commandBar, for: .two, kind: .longTap)
+        rec.updateConfig(twoConfig)
+
+        // Double tap fires immediately on second tap
+        _ = rec.processFrame(fingerCount: 2, center: (0.5, 0.5), spread: 0.08, now: 6.0, secondsSinceLastKeyDown: 1.0)
+        let firstLift = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 6.08, secondsSinceLastKeyDown: 1.0)
+        suite.expect(firstLift.fired == nil && firstLift.nextDeadline != nil,
+                     "first tap waits for double-tap window when doubleTap is also bound")
+        _ = rec.processFrame(fingerCount: 2, center: (0.5, 0.5), spread: 0.08, now: 6.18, secondsSinceLastKeyDown: 1.0)
+        let secondLift = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 6.24, secondsSinceLastKeyDown: 1.0)
+        suite.expect(secondLift.fired == .init(fingers: .two, kind: .doubleTap, action: .muteAudio),
+                     "second tap within window fires doubleTap")
+
+        // Single tap fires once double-tap deadline expires
+        _ = rec.processFrame(fingerCount: 2, center: (0.5, 0.5), spread: 0.08, now: 7.0, secondsSinceLastKeyDown: 1.0)
+        let tapLift = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 7.06, secondsSinceLastKeyDown: 1.0)
+        let expired = rec.checkTimers(at: (tapLift.nextDeadline ?? 7.5) + 0.01, secondsSinceLastKeyDown: 1.0)
+        suite.expect(expired.fired == .init(fingers: .two, kind: .singleTap, action: .playPause),
+                     "singleTap fires after double-tap window expires")
+
+        // Long tap fires via timer while holding still
+        _ = rec.processFrame(fingerCount: 2, center: (0.5, 0.5), spread: 0.08, now: 8.0, secondsSinceLastKeyDown: 1.0)
+        let longTick = rec.checkTimers(at: 8.50, secondsSinceLastKeyDown: 1.0)
+        suite.expect(longTick.fired == .init(fingers: .two, kind: .longTap, action: .commandBar),
+                     "2-finger long tap fires after hold duration")
+        _ = rec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 8.60, secondsSinceLastKeyDown: 1.0)
+
+        // MARK: AppCycleSession walks A -> B -> C and steps back C -> B -> A
+        var cycle = TrackpadGesturesSupport.AppCycleSession()
+        let apps: [pid_t] = [100, 200, 300]
+        suite.expect(cycle.step(direction: 1, currentMRU: apps, frontmostPID: 100, now: 10.0) == 200,
+                     "first nextApp picks second most recent app")
+        suite.expect(cycle.step(direction: 1, currentMRU: [200, 100, 300], frontmostPID: 200, now: 10.6) == 300,
+                     "rapid second nextApp advances to third app instead of bouncing back")
+        suite.expect(cycle.step(direction: -1, currentMRU: [300, 200, 100], frontmostPID: 300, now: 11.1) == 200,
+                     "previousApp steps back cleanly")
+        suite.expect(cycle.step(direction: 1, currentMRU: [200, 300, 100], frontmostPID: 200, now: 15.0) == 300,
+                     "after timeout a fresh MRU snapshot is used")
+
+        // MARK: Conflict detection
+        let conflicts = TrackpadGesturesSupport.conflicts(
+            for: .three,
+            config: .defaultConfig,
+            systemThreeFingerDrag: true,
+            systemThreeFingerHorizSwipe: true,
+            systemThreeFingerVertSwipe: false,
+            systemFourFingerHorizSwipe: false,
+            systemFourFingerVertSwipe: false,
+            middleClickTapFingers: 3,
+            radialMenuTapFingers: 0
+        )
+        suite.expect(conflicts.contains(.systemThreeFingerDrag), "detects 3-finger drag conflict")
+        suite.expect(conflicts.contains(.systemThreeFingerSwipe), "detects 3-finger horizontal swipe conflict")
+        suite.expect(!conflicts.contains(.middleClickTap(3)),
+                     "no middle-click tap conflict when no 3-finger tap is bound")
+    }
+}
