@@ -317,7 +317,7 @@ extension BluetoothSleepStrings {
         reconnect: "Reconnecter automatiquement les appareils Bluetooth",
         reconnectCaption: "Mémorise les appareils jumelés qui étaient connectés et tente de les reconnecter lorsque le Bluetooth est réactivé.",
         reconnectRequiresRestore: "Activez la réactivation du Bluetooth au réveil pour utiliser la reconnexion automatique.",
-        pausedForKeepAwake: "L’automatisation du Bluetooth est en pause tant que « %@ » est activé."
+        pausedForKeepAwake: "L’automatisation du Bluetooth est en pause tant que « %@ » est activé."
     )
 
     static let it = BluetoothSleepStrings(
