@@ -259,6 +259,11 @@ enum SelfUninstall {
     /// id is a constant, so there is nothing to inject.
     @discardableResult
     private static func resetTCC() -> Bool {
+        // Undo any foreign state the protection-indicator option may have
+        // written before the grant it depended on is revoked. `ProtectionIndicatorRestore`
+        // is the app-only seam (ProtectionIndicatorService+App.swift) so this
+        // copied body resolves to a no-op double in the uninstall test host.
+        ProtectionIndicatorRestore.run()
         let tcc = Shell.run("/usr/bin/tccutil", ["reset", "All", bundleID])
         if tcc.status != 0 {
             NSLog("Vorssaint TCC reset failed: %@", tcc.output)
@@ -267,6 +272,9 @@ enum SelfUninstall {
     }
 
     private static func removePreferences() {
+        // The revert marker lives in the app's own Application Support folder,
+        // which is removed below, so restore any foreign state first.
+        ProtectionIndicatorRestore.run()
         let id = bundleID
         UserDefaults.standard.removePersistentDomain(forName: id)
         FinderNewFileExchange.removeSnapshot()

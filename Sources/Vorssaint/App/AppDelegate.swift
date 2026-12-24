@@ -11,6 +11,11 @@ import UserNotifications
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     var configuredFeatureKeys: Set<String> = []
     private var statusController: StatusItemController!
+    /// Re-apply hooks for the System & App Protection Override option. The
+    /// service is a no-op unless the option is on and a suppression backend is
+    /// available; these stay cheap so the baseline guidance path pays nothing.
+    private var protectionIndicatorObservers: [NSObjectProtocol] = []
+    private var protectionIndicatorTimer: Timer?
     private let popover = NSPopover()
     private var popoverDismissMonitor: Any?
     private var popoverLocalDismissMonitor: Any?
@@ -174,6 +179,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         setUpPopover()
         bindManagers()
+        ProtectionIndicatorService.shared.start()
+        startProtectionIndicatorReapply()
 
         // A marker from an earlier build may name a hotkey id this build no
         // longer owns; give it back before any feature decides what to hold,
@@ -208,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
+                ProtectionIndicatorService.shared.refresh()
                 var features: [AppFeature] = [
                     .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
@@ -385,6 +393,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
+        // Quitting while the option is on must not leave a hidden indicator with
+        // no process maintaining it. A crash is covered by the write-ahead marker.
+        ProtectionIndicatorService.shared.restore()
+        protectionIndicatorTimer?.invalidate()
         InputSourceBorrow.restore()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
@@ -525,6 +537,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    /// macOS can reassert the System & App Protection Override indicator after
+    /// wake or unlock. Re-evaluate on those transitions and, while a backend is
+    /// actually hiding it, on a cheap periodic drift check. The periodic timer
+    /// stops when the option is off or the backend is not hiding anything.
+    private func startProtectionIndicatorReapply() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification] {
+            protectionIndicatorObservers.append(
+                workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    ProtectionIndicatorService.shared.refresh()
+                    self?.syncProtectionIndicatorTimer()
+                })
+        }
+        protectionIndicatorObservers.append(
+            DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name("com.apple.screenIsUnlocked"),
+                object: nil, queue: .main) { [weak self] _ in
+                ProtectionIndicatorService.shared.refresh()
+                self?.syncProtectionIndicatorTimer()
+            })
+        protectionIndicatorObservers.append(
+            NotificationCenter.default.addObserver(
+                forName: ProtectionIndicatorService.modeDidChange,
+                object: nil, queue: .main) { [weak self] _ in
+                self?.syncProtectionIndicatorTimer()
+            })
+        syncProtectionIndicatorTimer()
+    }
+
+    private func syncProtectionIndicatorTimer() {
+        let needed = ProtectionIndicatorService.shared.mode == .suppressed
+        if needed, protectionIndicatorTimer == nil {
+            let timer = Timer(timeInterval: 60, repeats: true) { _ in
+                ProtectionIndicatorService.shared.refresh()
+            }
+            timer.tolerance = 15
+            RunLoop.main.add(timer, forMode: .common)
+            protectionIndicatorTimer = timer
+        } else if !needed, let timer = protectionIndicatorTimer {
+            timer.invalidate()
+            protectionIndicatorTimer = nil
+        }
+    }
 
     private func bindManagers() {
         KeepAwakeManager.shared.onSessionEnded = { reason in
