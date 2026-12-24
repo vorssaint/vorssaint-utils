@@ -248,6 +248,7 @@ enum CommandBarCatalog {
         case .sound: return hub.groupSound
         case .energyDisplay: return hub.groupEnergyDisplay
         case .tools: return hub.groupTools
+        case .deepWork: return FocusBlurStrings.localized(L10n.shared.language).groupName
         case .dynamicIsland: return FeatureStrings.notch(L10n.shared.language).title
         case .monitor: return hub.groupMonitor
         }
@@ -267,7 +268,9 @@ enum CommandBarCatalog {
                    name: String,
                    id: String) -> CommandBarEntry {
             let isOn = UserDefaults.standard.bool(forKey: key)
-            let needsAccessibility = feature.permissions.contains(.accessibility)
+            // Focus Blur only uses a grant that is already there.
+            let needsAccessibility = feature != .focusBlur
+                && feature.permissions.contains(.accessibility)
                 && !Permissions.shared.accessibility
             return CommandBarEntry(
                 id: id,
