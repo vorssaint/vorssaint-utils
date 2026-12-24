@@ -243,7 +243,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     var pinnedAt: Date?
     let kind: ClipboardHistoryEntryKind
     /// Absolute paths for `.files` entries, in the order they were copied.
-    let filePaths: [String]
+    private(set) var filePaths: [String]
     /// PNG file name inside the clipboard image store for `.image` entries.
     let imageFile: String?
     /// SHA-256 of the PNG data, so re-copying the same image refreshes the
@@ -282,6 +282,30 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
         self.note = note
+    }
+
+    /// Keep the row's identity, pin, note and original copy time when a
+    /// successful cut/paste moves the file or its parent directory.
+    mutating func relocateFiles(_ moves: [(from: String, to: String)]) -> Bool {
+        guard kind == .files else { return false }
+        let paths = filePaths.map { original in
+            var path = URL(fileURLWithPath: original).standardizedFileURL.path
+            let standardized = path
+            for move in moves where !move.from.isEmpty && !move.to.isEmpty {
+                let from = URL(fileURLWithPath: move.from).standardizedFileURL.path
+                let to = URL(fileURLWithPath: move.to).standardizedFileURL.path
+                guard from != "/" && from != to else { continue }
+                if path == from {
+                    path = to
+                } else if path.hasPrefix(from + "/") {
+                    path = to + String(path.dropFirst(from.count))
+                }
+            }
+            return path == standardized ? original : path
+        }
+        guard paths != filePaths else { return false }
+        filePaths = paths
+        return true
     }
 
     /// Older or externally restored history can contain the same ID more than once.

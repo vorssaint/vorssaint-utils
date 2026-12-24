@@ -498,7 +498,7 @@ final class FinderCutPaste: ObservableObject {
             guard let destPath = FinderBridge.insertionLocationPath() else {
                 DispatchQueue.main.async {
                     self?.finishPaste(generation: generation, moved: 0, failed: urls.count,
-                                      stillCut: [])
+                                      stillCut: [], movedItems: [])
                 }
                 return
             }
@@ -507,6 +507,7 @@ final class FinderCutPaste: ObservableObject {
             let plan = Self.progressPlan(urls: urls, dir: dir)
             var moved = 0, failed = 0
             var refused: [URL] = []
+            var movedItems: [(from: String, to: String)] = []
             var finishedBytes: Int64 = 0
             for (index, src) in urls.enumerated() {
                 if plan.showsProgress {
@@ -531,7 +532,11 @@ final class FinderCutPaste: ObservableObject {
                 poller?.cancel()
                 finishedBytes += plan.sizes[index] ?? 0
                 switch outcome {
-                case .moved: moved += 1
+                case let .moved(dest):
+                    moved += 1
+                    let from = src.standardizedFileURL.path
+                    let to = dest.standardizedFileURL.path
+                    if from != to { movedItems.append((from: from, to: to)) }
                 case .failed: failed += 1
                 case .needsPrivileges:
                     refused.append(src)
@@ -548,7 +553,7 @@ final class FinderCutPaste: ObservableObject {
             }
             DispatchQueue.main.async {
                 self?.finishPaste(generation: generation, moved: moved, failed: failed,
-                                  stillCut: stillCut)
+                                  stillCut: stillCut, movedItems: movedItems)
             }
         }
     }
@@ -625,7 +630,9 @@ final class FinderCutPaste: ObservableObject {
         }
     }
 
-    private func finishPaste(generation: Int, moved: Int, failed: Int, stillCut: [URL]) {
+    private func finishPaste(generation: Int, moved: Int, failed: Int, stillCut: [URL],
+                             movedItems: [(from: String, to: String)]) {
+        ClipboardHistoryService.shared.noteMovedFiles(movedItems)
         guard generation == operationGeneration else { return }
         // Invalidate the generation so a progress publish still in flight from
         // a just-cancelled poller can't revive the moving state after this.
@@ -646,7 +653,7 @@ final class FinderCutPaste: ObservableObject {
     }
 
     private enum MoveOutcome {
-        case moved
+        case moved(URL)
         case failed
         case needsPrivileges
     }
@@ -658,14 +665,14 @@ final class FinderCutPaste: ObservableObject {
                              willCopy: (URL) -> Void = { _ in }) -> MoveOutcome {
         // A no-op move (already in the destination) counts as success.
         if src.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path {
-            return .moved
+            return .moved(src)
         }
         guard fm.fileExists(atPath: src.path) else { return .failed }
         let dest = uniqueDestination(for: src.lastPathComponent, in: dir, fm: fm)
         willCopy(dest)
         do {
             try fm.moveItem(at: src, to: dest)
-            return .moved
+            return .moved(dest)
         } catch {
             return CutPastePrivilegeSupport.needsPrivileges(error) ? .needsPrivileges : .failed
         }
