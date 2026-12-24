@@ -35,7 +35,8 @@ final class TrackpadGesturesService: ObservableObject {
     // MRU regular apps for smooth Next / Previous App switching
     private var recentAppPIDs: [pid_t] = []
     private var appCycleSession = TrackpadGesturesSupport.AppCycleSession()
-    private var activeContinuousSwitcherUsesAppSwitcher = false
+    private var holdingCommandForSwitcher = false
+    private var commandReleaseWatchdog: DispatchWorkItem?
     private var workspaceObservers: [Any] = []
 
     private init() {
@@ -146,6 +147,7 @@ final class TrackpadGesturesService: ObservableObject {
     }
 
     private func stop() {
+        releaseHeldCommandForSwitcher()
         cancelScheduledTimer()
         removeButtonObserverTap()
         deviceMissingCancellable = nil
@@ -363,11 +365,7 @@ final class TrackpadGesturesService: ObservableObject {
             case .none:
                 break
             case .switcher:
-                let opened = AppSwitcher.shared.beginGestureSession(reversed: initialDirection < 0)
-                activeContinuousSwitcherUsesAppSwitcher = opened
-                if !opened {
-                    switchApplication(direction: initialDirection)
-                }
+                beginCommandTabHold(initialDirection: initialDirection)
             case .volume:
                 postSystemDefinedMediaKey(initialDirection > 0 ? NX_KEYTYPE_SOUND_UP : NX_KEYTYPE_SOUND_DOWN)
             case .brightness:
@@ -378,22 +376,76 @@ final class TrackpadGesturesService: ObservableObject {
             case .none:
                 break
             case .switcher:
-                if activeContinuousSwitcherUsesAppSwitcher {
-                    AppSwitcher.shared.stepGestureSession(by: delta)
-                } else {
-                    switchApplication(direction: delta)
-                }
+                stepCommandTabHold(delta: delta)
             case .volume:
                 postSystemDefinedMediaKey(delta > 0 ? NX_KEYTYPE_SOUND_UP : NX_KEYTYPE_SOUND_DOWN)
             case .brightness:
                 postSystemDefinedMediaKey(delta > 0 ? NX_KEYTYPE_BRIGHTNESS_UP : NX_KEYTYPE_BRIGHTNESS_DOWN)
             }
-        case .end(_, let action, let commit):
-            if action == .switcher && activeContinuousSwitcherUsesAppSwitcher {
-                activeContinuousSwitcherUsesAppSwitcher = false
-                AppSwitcher.shared.endGestureSession(commit: commit)
+        case .end(_, let action, _):
+            if action == .switcher {
+                releaseHeldCommandForSwitcher()
             }
         }
+    }
+
+    // MARK: - Held Cmd+Tab switcher gesture
+
+    private func beginCommandTabHold(initialDirection: Int) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        if !holdingCommandForSwitcher {
+            if let cmdDown = CGEvent(keyboardEventSource: source,
+                                     virtualKey: CGKeyCode(kVK_Command),
+                                     keyDown: true) {
+                cmdDown.flags = .maskCommand
+                cmdDown.post(tap: .cghidEventTap)
+                holdingCommandForSwitcher = true
+            }
+        }
+        stepCommandTabHold(delta: initialDirection)
+    }
+
+    private func stepCommandTabHold(delta: Int) {
+        guard holdingCommandForSwitcher, delta != 0 else { return }
+        let flags: CGEventFlags = delta > 0 ? .maskCommand : [.maskCommand, .maskShift]
+        let source = CGEventSource(stateID: .hidSystemState)
+        if let tabDown = CGEvent(keyboardEventSource: source,
+                                 virtualKey: CGKeyCode(kVK_Tab),
+                                 keyDown: true),
+           let tabUp = CGEvent(keyboardEventSource: source,
+                               virtualKey: CGKeyCode(kVK_Tab),
+                               keyDown: false) {
+            tabDown.flags = flags
+            tabUp.flags = flags
+            tabDown.post(tap: .cghidEventTap)
+            tabUp.post(tap: .cghidEventTap)
+        }
+        armCommandReleaseWatchdog()
+    }
+
+    private func releaseHeldCommandForSwitcher() {
+        commandReleaseWatchdog?.cancel()
+        commandReleaseWatchdog = nil
+        guard holdingCommandForSwitcher else { return }
+        holdingCommandForSwitcher = false
+        let source = CGEventSource(stateID: .hidSystemState)
+        if let cmdUp = CGEvent(keyboardEventSource: source,
+                               virtualKey: CGKeyCode(kVK_Command),
+                               keyDown: false) {
+            cmdUp.flags = []
+            cmdUp.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Safety net: if a trackpad disconnects mid-gesture and never sends a
+    /// zero-finger frame, release Command automatically so it never sticks.
+    private func armCommandReleaseWatchdog() {
+        commandReleaseWatchdog?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.releaseHeldCommandForSwitcher()
+        }
+        commandReleaseWatchdog = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: item)
     }
 
     func perform(_ action: TrackpadGestureAction) {
