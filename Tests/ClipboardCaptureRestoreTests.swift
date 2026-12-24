@@ -326,5 +326,21 @@ enum ClipboardCaptureRestoreTests {
         suite.expect(linkID != nil && spreadsheet.latestPasteboardEntry?.id == linkID
                      && spreadsheet.latestPasteboardEntry?.text == link,
                      "republishing a URL cell as plain text keeps its literal spelling and identity")
+
+        // History paths follow only successful moves reported by Finder Cut/Paste.
+        let pinnedAt = Date()
+        var movedEntry = ClipboardHistoryEntry(text: "", pinnedAt: pinnedAt, kind: .files,
+                                         filePaths: ["/a/example.doc", "/ab/other.doc"], note: "keep")
+        let id = movedEntry.id
+        suite.expect(movedEntry.relocateFiles([(from: "/a/example.doc", to: "/b/renamed.doc")])
+                     && movedEntry.relocateFiles([(from: "/b", to: "/c/b")])
+                     && movedEntry.filePaths == ["/c/b/renamed.doc", "/ab/other.doc"]
+                     && movedEntry.id == id && movedEntry.pinnedAt == pinnedAt && movedEntry.note == "keep",
+                     "known file and parent moves update paths without altering identity or neighboring paths")
+        suite.expect(!movedEntry.relocateFiles([(from: "/a", to: "/z")]),
+                     "no matching path leaves the entry unchanged")
+        var text = ClipboardHistoryEntry(text: "/a/example.doc")
+        suite.expect(!text.relocateFiles([(from: "/a", to: "/b")]) && text.text == "/a/example.doc",
+                     "ordinary copied text does not follow a file move")
     }
 }

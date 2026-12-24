@@ -164,6 +164,23 @@ final class ClipboardHistoryService: ObservableObject {
         latestPasteboardEntry = nil
     }
 
+    func noteMovedFiles(_ moves: [(from: String, to: String)]) {
+        guard !moves.isEmpty else { return }
+        var updated = entries
+        var changed = false
+        for index in updated.indices {
+            if updated[index].relocateFiles(moves) { changed = true }
+        }
+        guard changed else { return }
+        // Preserve every row and its metadata, even when paths become equal.
+        entries = updated
+        if let latest = latestPasteboardEntry,
+           let relocated = updated.first(where: { $0.id == latest.id }) {
+            latestPasteboardEntry = relocated
+        }
+        save()
+    }
+
     func copy(_ entry: ClipboardHistoryEntry, completion: @escaping (Bool) -> Void) {
         copy([entry], completion: completion)
     }
