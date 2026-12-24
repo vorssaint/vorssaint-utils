@@ -595,6 +595,7 @@ struct SettingsView: View {
         case .energy: EnergySettings(focus: router.destination.sectionAnchor)
         case .monitor: MonitorSettings()
         case .mouse: MouseSettings()
+        case .trackpadGestures: TrackpadGesturesSettings()
         case .switcher: SwitcherSettings()
         case .dock: DockSettings()
         case .keyDebounce: KeyboardDebounceSettings()
