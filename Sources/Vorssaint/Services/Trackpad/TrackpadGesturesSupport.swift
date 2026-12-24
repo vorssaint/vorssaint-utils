@@ -259,9 +259,19 @@ enum TrackpadGestureSensitivity: String, CaseIterable, Identifiable, Codable {
     /// Distance before a continuous drag commits to an axis.
     var continuousStartThreshold: Float {
         switch self {
-        case .low: return 0.055
-        case .medium: return 0.038
-        case .high: return 0.026
+        case .low: return 0.060
+        case .medium: return 0.045
+        case .high: return 0.030
+        }
+    }
+
+    /// Extra distance required after `.begin` before the *second* Switcher step
+    /// fires, so a quick flick cleanly switches by 1 app instead of overshooting
+    /// to 2 apps, while sustained dragging scrubs rapidly at `continuousStep`.
+    func continuousFirstStepMultiplier(for action: TrackpadContinuousAction) -> Float {
+        switch action {
+        case .switcher: return 1.85
+        case .volume, .brightness, .none: return 1.0
         }
     }
 
@@ -527,6 +537,8 @@ enum TrackpadGesturesSupport {
             let axis: ContinuousAxis
             let action: TrackpadContinuousAction
             var anchor: Float
+            let startedAt: TimeInterval
+            var hasStepped: Bool = false
         }
 
         private var config: TrackpadGestureConfig
@@ -613,12 +625,21 @@ enum TrackpadGesturesSupport {
                 }
                 if let center {
                     let current = cont.axis == .horizontal ? center.x : center.y
-                    let stepSize = config.sensitivity.continuousStep(for: cont.action)
+                    let baseStep = config.sensitivity.continuousStep(for: cont.action)
+                    let minFirstStepDelay: TimeInterval = cont.action == .switcher ? 0.09 : 0
                     var diff = current - cont.anchor
-                    while abs(diff) >= stepSize {
+                    while true {
+                        let requiredStep = cont.hasStepped
+                            ? baseStep
+                            : baseStep * config.sensitivity.continuousFirstStepMultiplier(for: cont.action)
+                        if !cont.hasStepped && (now - cont.startedAt) < minFirstStepDelay {
+                            break
+                        }
+                        guard abs(diff) >= requiredStep else { break }
                         let dir = diff > 0 ? 1 : -1
                         result.continuousEvents.append(.step(fingers: cont.fingers, action: cont.action, delta: dir))
-                        cont.anchor += Float(dir) * stepSize
+                        cont.anchor += Float(dir) * requiredStep
+                        cont.hasStepped = true
                         diff = current - cont.anchor
                     }
                     activeContinuous = cont
@@ -795,7 +816,8 @@ enum TrackpadGesturesSupport {
                     fingers: fingers,
                     axis: .horizontal,
                     action: continuousCfg.horizontal,
-                    anchor: center.x
+                    anchor: center.x,
+                    startedAt: now
                 )
                 hasFiredInTouch = true
                 clearPendingTap()
@@ -812,7 +834,8 @@ enum TrackpadGesturesSupport {
                     fingers: fingers,
                     axis: .vertical,
                     action: verticalContinuousAction,
-                    anchor: center.y
+                    anchor: center.y,
+                    startedAt: now
                 )
                 hasFiredInTouch = true
                 clearPendingTap()
