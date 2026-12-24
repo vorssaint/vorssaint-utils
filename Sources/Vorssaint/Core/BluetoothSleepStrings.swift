@@ -82,12 +82,26 @@ extension BluetoothSleepStrings {
 
     static let nl = BluetoothSleepStrings(
         pageTitle: "Bluetooth bij sluimerstand",
-        hubDescription: "Schakelt Bluetooth uit wanneer de Mac sluimert, zodat koptelefoons in een tas geen verbinding meer maken.",
+        hubDescription: "Schakelt Bluetooth uit als je je MacBook dichtklapt en weer in als je hem opent. Beheert Bluetooth ook tijdens de sluimerstand.",
+        permissionName: "Bluetooth",
+        permissionExplanation: "Hiermee kan Vorssaint Bluetooth in- en uitschakelen bij sluimerstand en dekselwijzigingen en apparaten opnieuw verbinden.",
+        installNeedsPermission: "Sta Bluetooth-toegang toe in Systeeminstellingen en kies daarna opnieuw ‘Installeer’.",
         enable: "Schakel Bluetooth uit wanneer de Mac sluimert",
         enableCaption: "Als Bluetooth al vóór de sluimerstand uitstaat, blijft het ook daarna uit.",
         restoreToggle: "Schakel Bluetooth weer in wanneer de Mac uit de sluimerstand komt",
         restoreCaption: "Alleen als Vorssaint het had uitgeschakeld.",
-        unsupported: "Deze Mac heeft geen Bluetooth-controller."
+        unsupported: "Deze Mac heeft geen Bluetooth-controller.",
+        delay: "Wachttijd voor uitschakelen",
+        delayCaption: "Direct schakelt Bluetooth uit bij systeemsluimer. Een wachttijd begint zodra de schermen sluimeren en vervalt als ze weer aangaan of de Mac eerder in sluimerstand gaat.",
+        immediately: "Direct",
+        custom: "Aangepast",
+        customMinutes: "Minuten (1–1440)",
+        lid: "Schakel Bluetooth uit als het deksel sluit",
+        lidCaption: "Bluetooth gaat weer aan als je het deksel opent en deze optie het had uitgeschakeld.",
+        reconnect: "Verbind Bluetooth-apparaten automatisch opnieuw",
+        reconnectCaption: "Onthoudt verbonden, gekoppelde apparaten bij het uitschakelen van Bluetooth en probeert ze opnieuw te verbinden zodra Bluetooth weer aanstaat.",
+        reconnectRequiresRestore: "Schakel Bluetooth-herstel bij ontwaken in om apparaten automatisch opnieuw te verbinden.",
+        pausedForKeepAwake: "Bluetooth-automatisering is gepauzeerd zolang ‘%@’ aanstaat."
     )
 
     static let ptBR = BluetoothSleepStrings(
@@ -188,12 +202,26 @@ extension BluetoothSleepStrings {
 
     static let ca = BluetoothSleepStrings(
         pageTitle: "Bluetooth en repòs",
-        hubDescription: "Desactiva el Bluetooth mentre el Mac està en repòs, perquè els auriculars de la bossa deixin de connectar-s’hi.",
+        hubDescription: "Desactiva el Bluetooth quan tanques la tapa del MacBook i el torna a activar quan l’obres. També gestiona el Bluetooth durant el repòs.",
+        permissionName: "Bluetooth",
+        permissionExplanation: "Permet que el Vorssaint activi i desactivi el Bluetooth durant el repòs i quan mous la tapa, i que torni a connectar els dispositius.",
+        installNeedsPermission: "Permet l’accés al Bluetooth a la Configuració del Sistema i torna a seleccionar «Instal·la».",
         enable: "Desactiva el Bluetooth quan el Mac entri en repòs",
         enableCaption: "Si el Bluetooth ja estava desactivat abans del repòs, no es toca i continua desactivat en sortir-ne.",
         restoreToggle: "Torna a activar el Bluetooth quan el Mac surti del repòs",
         restoreCaption: "Només si l’ha desactivat el Vorssaint.",
-        unsupported: "Aquest Mac no té cap controlador de Bluetooth."
+        unsupported: "Aquest Mac no té cap controlador de Bluetooth.",
+        delay: "Retard abans de desactivar-lo",
+        delayCaption: "Immediatament actua quan el Mac entra en repòs. El retard comença quan les pantalles entren en repòs i es cancel·la si es reactiven o si el Mac entra en repòs abans.",
+        immediately: "Immediatament",
+        custom: "Personalitzat",
+        customMinutes: "Minuts (1–1440)",
+        lid: "Desactiva el Bluetooth en tancar la tapa",
+        lidCaption: "El Bluetooth es torna a activar quan obres la tapa si aquesta opció l’havia desactivat.",
+        reconnect: "Torna a connectar automàticament els dispositius Bluetooth",
+        reconnectCaption: "Recorda els dispositius aparellats que estaven connectats i intenta tornar-los a connectar quan s’activa el Bluetooth.",
+        reconnectRequiresRestore: "Activa la reactivació del Bluetooth en sortir del repòs per tornar a connectar els dispositius automàticament.",
+        pausedForKeepAwake: "L’automatització del Bluetooth està en pausa mentre «%@» està activat."
     )
 
     static let sk = BluetoothSleepStrings(
@@ -222,12 +250,26 @@ extension BluetoothSleepStrings {
 
     static let cs = BluetoothSleepStrings(
         pageTitle: "Bluetooth ve spánku",
-        hubDescription: "Vypne Bluetooth, když Mac spí, aby se sluchátka v tašce přestala připojovat.",
+        hubDescription: "Vypne Bluetooth při zavření víka MacBooku a znovu ho zapne při otevření. Spravuje také Bluetooth během spánku.",
+        permissionName: "Bluetooth",
+        permissionExplanation: "Umožní aplikaci Vorssaint zapínat a vypínat Bluetooth při uspání a pohybu víka a znovu připojovat zařízení.",
+        installNeedsPermission: "Povolte přístup k Bluetooth v Nastavení systému a znovu zvolte Instalovat.",
         enable: "Vypnout Bluetooth, když Mac usne",
         enableCaption: "Bluetooth, které bylo vypnuté už před spánkem, se nemění a po probuzení zůstane vypnuté.",
         restoreToggle: "Znovu zapnout Bluetooth při probuzení Macu",
         restoreCaption: "Jen pokud ho vypnul Vorssaint.",
-        unsupported: "Tento Mac nemá Bluetooth řadič."
+        unsupported: "Tento Mac nemá Bluetooth řadič.",
+        delay: "Prodleva před vypnutím",
+        delayCaption: "Volba Ihned vypne Bluetooth při uspání Macu. Prodleva začne při uspání obrazovek a zruší se, pokud se obrazovky probudí nebo Mac usne dříve.",
+        immediately: "Ihned",
+        custom: "Vlastní",
+        customMinutes: "Minuty (1–1440)",
+        lid: "Vypnout Bluetooth při zavření víka",
+        lidCaption: "Bluetooth se při otevření víka znovu zapne, pokud ho tato volba vypnula.",
+        reconnect: "Automaticky znovu připojit zařízení Bluetooth",
+        reconnectCaption: "Zapamatuje si připojená spárovaná zařízení a po zapnutí Bluetooth se je pokusí znovu připojit.",
+        reconnectRequiresRestore: "Zapněte obnovení Bluetooth po probuzení, aby se zařízení mohla automaticky znovu připojit.",
+        pausedForKeepAwake: "Automatizace Bluetooth je pozastavena, dokud je zapnutá volba „%@“."
     )
 
     static let de = BluetoothSleepStrings(

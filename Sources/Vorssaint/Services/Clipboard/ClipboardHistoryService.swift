@@ -193,6 +193,10 @@ final class ClipboardHistoryService: ObservableObject {
         isRunning && !captureState.needsBaseline ? lastChangeCount : nil
     }
 
+    /// A copy made just before the bar opened would otherwise wait for the
+    /// next poll, and a pick made before it would look out of date.
+    func readCopiesForCommandBar() { captureIfChanged() }
+
     /// Edits keep the ID. Only changes to metadata, including promotion
     /// after a successful copy, may leave a displayed row valid.
     func containsCommandBarEntry(_ entry: ClipboardHistoryEntry) -> Bool {
@@ -1568,12 +1572,18 @@ final class ClipboardHistoryService: ObservableObject {
         return ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier)
     }
 
-    var canPasteFromCommandBar: Bool {
-        plainPasteSessionIsActive && panel?.isVisible != true && !anotherWindowHasKeys
+    /// Secure input blocks only the paste, which checks it before sending the
+    /// keys. The pick still reaches the clipboard.
+    var canCopyFromCommandBar: Bool {
+        historySessionIsActive && panel?.isVisible != true && !anotherWindowHasKeys
     }
 
     private var plainPasteSessionIsActive: Bool {
-        guard SessionActivity.shared.isActive, !ShortcutCapture.isCapturing, !IsSecureEventInputEnabled(),
+        historySessionIsActive && !IsSecureEventInputEnabled()
+    }
+
+    private var historySessionIsActive: Bool {
+        guard SessionActivity.shared.isActive, !ShortcutCapture.isCapturing,
               !CleaningModeManager.shared.isActive, NSApp.modalWindow == nil,
               let session = CGSessionCopyCurrentDictionary() as? [String: Any],
               session[kCGSessionOnConsoleKey as String] as? Bool == true
