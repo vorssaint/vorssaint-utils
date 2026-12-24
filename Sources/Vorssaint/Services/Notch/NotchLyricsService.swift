@@ -374,10 +374,8 @@ final class NotchLyricsService: ObservableObject {
                 var lines: [NotchLyricLine] = []
                 if let handle = try? FileHandle(forReadingFrom: url) {
                     defer { try? handle.close() }
-                    if let data = try? handle.read(upToCount: NotchLyricsSupport.maximumBytes + 1),
-                       data.count <= NotchLyricsSupport.maximumBytes,
-                       let text = String(data: data, encoding: .utf8) {
-                        lines = NotchLyricsSupport.parse(text, duration: track.duration)
+                    if let data = try? handle.read(upToCount: NotchLyricsSupport.maximumBytes + 1) {
+                        lines = NotchLyricsSupport.decodeImport(data, duration: track.duration)
                     }
                 }
                 let imported = lines
