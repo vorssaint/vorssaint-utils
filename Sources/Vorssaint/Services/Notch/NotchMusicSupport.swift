@@ -3,25 +3,68 @@
 
 import Foundation
 
-/// A colour taken from the cover art, deepened so it reads as a halo over the
-/// notch's black base. Artwork with no real colour of its own returns nothing,
-/// which keeps a grey smudge from appearing behind neutral covers.
+/// The cover's own main colour, for a halo and the music bars. Artwork with no
+/// real colour, as black and white covers have, returns nothing.
 struct NotchArtworkTint: Equatable {
     let red: Double
     let green: Double
     let blue: Double
 
-    static func from(red: Double, green: Double, blue: Double) -> NotchArtworkTint? {
-        let channels = [red, green, blue]
-        guard channels.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }),
-              let highest = channels.max(), let lowest = channels.min(),
-              highest > 0.05 else { return nil }
-        let range = highest - lowest
-        guard range / highest >= 0.12 else { return nil }
-        // Stretch the channels onto a fixed range so every cover glows with the
-        // same strength instead of following its own exposure.
-        let stretched = channels.map { min(1, max(0, ($0 - lowest) / range * 0.86 + 0.06)) }
-        return NotchArtworkTint(red: stretched[0], green: stretched[1], blue: stretched[2])
+    private static let hues = 24
+
+    /// Reads RGBA pixels. Averaging them all would mix two colours into a third
+    /// the cover does not have, and would lift the faint cast of a grey cover
+    /// into a loud one, so only clearly coloured pixels count, by their hue.
+    static func dominant(rgba pixels: [UInt8]) -> NotchArtworkTint? {
+        var weight = [Double](repeating: 0, count: hues)
+        var sums = [(red: Double, green: Double, blue: Double)](repeating: (0, 0, 0), count: hues)
+        var coloured = 0
+        for start in stride(from: 0, to: pixels.count - 3, by: 4) {
+            let red = Double(pixels[start]) / 255, green = Double(pixels[start + 1]) / 255
+            let blue = Double(pixels[start + 2]) / 255
+            let highest = max(red, green, blue), range = highest - min(red, green, blue)
+            guard highest >= 0.2, range / highest >= 0.25 else { continue }
+            let bucket = Int(hue(red: red, green: green, blue: blue) * Double(hues)) % hues
+            // Vivid and bright pixels say more about a cover than muddy ones.
+            let value = range / highest * range
+            weight[bucket] += value
+            sums[bucket].red += red * value
+            sums[bucket].green += green * value
+            sums[bucket].blue += blue * value
+            coloured += 1
+        }
+        // A small logo or sticker does not colour an otherwise grey cover.
+        guard coloured > 0, coloured * 25 >= pixels.count / 4 else { return nil }
+        func around(_ index: Int) -> [Int] { [(index + hues - 1) % hues, index, (index + 1) % hues] }
+        func score(_ index: Int) -> Double { around(index).map { weight[$0] }.reduce(weight[index], +) }
+        guard let best = (0..<hues).max(by: { score($0) < score($1) }) else { return nil }
+        let total = around(best).map { weight[$0] }.reduce(0, +)
+        guard total > 0 else { return nil }
+        return shown(red: around(best).map { sums[$0].red }.reduce(0, +) / total,
+                     green: around(best).map { sums[$0].green }.reduce(0, +) / total,
+                     blue: around(best).map { sums[$0].blue }.reduce(0, +) / total)
+    }
+
+    private static func hue(red: Double, green: Double, blue: Double) -> Double {
+        let highest = max(red, green, blue), range = highest - min(red, green, blue)
+        guard range > 0 else { return 0 }
+        let sector: Double
+        if highest == red { sector = (green - blue) / range }
+        else if highest == green { sector = (blue - red) / range + 2 }
+        else { sector = (red - green) / range + 4 }
+        return (sector / 6 + 1).truncatingRemainder(dividingBy: 1)
+    }
+
+    /// Keeps the hue, and how strong it is within what reads over black.
+    private static func shown(red: Double, green: Double, blue: Double) -> NotchArtworkTint? {
+        let highest = max(red, green, blue), lowest = min(red, green, blue)
+        guard highest > 0, highest > lowest else { return nil }
+        let saturation = min(0.85, max(0.45, (highest - lowest) / highest))
+        let brightness = 0.95
+        let channels = [red, green, blue].map {
+            brightness * (1 - saturation * (highest - $0) / (highest - lowest))
+        }
+        return NotchArtworkTint(red: channels[0], green: channels[1], blue: channels[2])
     }
 }
 
