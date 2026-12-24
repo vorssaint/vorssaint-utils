@@ -45,7 +45,7 @@ enum FeatureGroup: String, CaseIterable {
 /// System permissions surfaced by the hub's transparency portal.
 enum AppPermission: String, CaseIterable {
     case accessibility, screenRecording, fullDiskAccess, filesAndFolders, notifications,
-         automationFinder, automationPlayback, audioCapture, microphone, camera, appManagement, calendar
+         automationFinder, automationPlayback, audioCapture, microphone, camera, appManagement, calendar, bluetooth
 }
 
 enum PermissionPollingSupport {
@@ -291,7 +291,9 @@ extension AppFeature {
         case .musicBlock: return [DefaultsKey.musicBlockEnabled]
         case .brightness: return [DefaultsKey.brightnessControlEnabled]
         case .extraBrightness: return [DefaultsKey.extraBrightnessEnabled]
-        case .bluetoothSleep: return [DefaultsKey.bluetoothSleepEnabled]
+        case .bluetoothSleep: return [DefaultsKey.bluetoothSleepEnabled,
+                                      DefaultsKey.bluetoothLidEnabled,
+                                      DefaultsKey.bluetoothReconnectEnabled]
         case .windowLayout, .diskImageInstaller, .mixer, .micMute, .keepAwake,
              .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .screenshot, .cameraPreview, .scratchpad,
@@ -303,14 +305,14 @@ extension AppFeature {
     }
 
     /// Turn on the feature's main behavior at install time. Features with
-    /// several independent controls start with one useful behavior, except
-    /// audio priority, whose output and input controls work together. The
-    /// live equalizer stays off: it asks for system audio recording on the
-    /// first song, so only the user's own switch turns it on.
+    /// several independent controls usually start with one useful behavior.
+    /// Audio priority and Bluetooth on sleep start with all their switches.
+    /// The live equalizer waits for the user's own switch before recording.
     private var initialEnableKeys: [String] {
         switch self {
         case .windowLayout: return [DefaultsKey.windowLayoutShortcutsEnabled]
         case .audioPriority: return enabledKeys
+        case .bluetoothSleep: return enabledKeys + [DefaultsKey.bluetoothSleepRestoreOnWake]
         case .notchLiveEqualizer: return []
         default: return enabledKeys.first.map { [$0] } ?? []
         }
@@ -325,8 +327,11 @@ extension AppFeature {
                DefaultsKey.windowGestureEnabled]
             : enabledKeys
         guard !choices.contains(where: { savedValues[$0] != nil }) else { return }
-        for key in initialEnableKeys {
+        for key in initialEnableKeys where savedValues[key] == nil {
             defaults.set(true, forKey: key)
+        }
+        if self == .bluetoothSleep, savedValues[DefaultsKey.bluetoothSleepDelay] == nil {
+            defaults.set(BluetoothSleepSupport.Delay.fiveMinutes.rawValue, forKey: DefaultsKey.bluetoothSleepDelay)
         }
     }
 
@@ -383,6 +388,7 @@ extension AppFeature {
         case .cameraPreview: return [.camera]
         case .keepAwake: return [.accessibility]
         case .brightness: return [.accessibility]
+        case .bluetoothSleep: return [.bluetooth]
         case .cleaner: return [.fullDiskAccess, .filesAndFolders, .notifications]
         case .uninstaller: return [.fullDiskAccess, .automationFinder]
         case .homebrew: return [.appManagement]
@@ -393,7 +399,7 @@ extension AppFeature {
         case .monitorCPU, .monitorMemory, .monitorDisk, .monitorPower: return [.notifications]
         case .clipboardHistory, .shelf, .urlCleaner,
              .soundOutputSwitcher, .audioPriority,
-             .extraBrightness, .bluetoothSleep, .quickLauncher, .colorPicker, .micMute, .mediaTools,
+             .extraBrightness, .quickLauncher, .colorPicker, .micMute, .mediaTools,
              .scratchpad, .wallpaper, .monitorGPU, .monitorNetwork, .connectedDevices, .fanControl, .killProcess,
              .portManager,
              // Each app gets the ordinary quit request it would from its own menu.
@@ -520,6 +526,14 @@ extension AppFeature {
             let keys = feature.enabledKeys
             guard keys.isEmpty || keys.contains(where: boolFor) else { return false }
             switch (feature, permission) {
+            case (.bluetoothSleep, .bluetooth):
+                guard !BluetoothSleepSupport.pausesForKeepAwake(
+                    keepAwakeAvailable: isAvailable(.keepAwake),
+                    clamshellPreferred: boolFor(DefaultsKey.clamshellPreferred)) else { return false }
+                return boolFor(DefaultsKey.bluetoothSleepEnabled) || boolFor(DefaultsKey.bluetoothLidEnabled)
+                    || BluetoothSleepSupport.shouldReconnect(
+                        enabled: boolFor(DefaultsKey.bluetoothReconnectEnabled),
+                        restoresOnWake: boolFor(DefaultsKey.bluetoothSleepRestoreOnWake))
             case (.notch, .automationPlayback):
                 return !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("music")
             case (.switcher, .screenRecording):
@@ -640,6 +654,7 @@ extension AppPermission {
         case .calendar: return "calendar"
         case .camera: return "camera"
         case .appManagement: return "app.badge"
+        case .bluetooth: return "wave.3.right.circle"
         }
     }
 }
