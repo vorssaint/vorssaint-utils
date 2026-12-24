@@ -164,6 +164,68 @@ enum FanControlRecoveryContract {
         func scheduleExitIfIdle() { exitChecks += 1 }
     }
 
+    /// Runs delayed work on a clock the test moves, so no check has to wait.
+    final class VirtualQueue {
+        struct Moment {
+            var delay: TimeInterval = 0
+            static func now() -> Moment { Moment() }
+            static func + (moment: Moment, delay: TimeInterval) -> Moment { Moment(delay: moment.delay + delay) }
+        }
+        private var clock: TimeInterval = 0
+        private var pending: [(due: TimeInterval, work: () -> Void)] = []
+        func async(_ work: () -> Void) { work() }
+        func asyncAfter(deadline: Moment, execute work: @escaping () -> Void) {
+            pending.append((clock + deadline.delay, work))
+        }
+        func advance(by seconds: TimeInterval) {
+            clock += seconds
+            let due = pending.filter { $0.due <= clock }
+            pending.removeAll { $0.due <= clock }
+            due.forEach { $0.work() }
+        }
+    }
+
+    class LifecycleFixture {
+        let queue = VirtualQueue()
+        let ownership = Ownership()
+        var hardware: FanControlHardware?
+        var owner: UUID?
+        var unregisterSession: UUID?
+        var isCooling = false
+        var isRecovering = false
+        var connectionCount = 0
+        var idleGeneration = 0
+        var exits = 0
+        init(abandoned: Bool) { ownership.marker = abandoned }
+        func startWatchdog() {}
+        func performRestore(reason: FanControlStopReason?) -> Bool {
+            ownership.marker = false
+            ownership.release()
+            return true
+        }
+    }
+
+    private static func checkIdleExit(_ suite: TestSuite) {
+        for abandoned in [false, true] {
+            let start = abandoned ? "a start that recovers abandoned control" : "a clean start"
+            let slow = Lifecycle(abandoned: abandoned)
+            slow.recoverAbandonedControlIfNeeded()
+            slow.queue.advance(by: 10)
+            suite.expect(slow.exits == 0, "\(start) outlives a slow signature check of its first client")
+            slow.connectionOpened()
+            slow.queue.advance(by: 60)
+            suite.expect(slow.exits == 0, "\(start) stays while that client is connected")
+            slow.connectionClosed(UUID())
+            slow.queue.advance(by: 1)
+            suite.expect(slow.exits == 1, "\(start) still exits a second after its last client leaves")
+
+            let unused = Lifecycle(abandoned: abandoned)
+            unused.recoverAbandonedControlIfNeeded()
+            unused.queue.advance(by: 30)
+            suite.expect(unused.exits == 1, "\(start) still exits when no client ever connects")
+        }
+    }
+
     /// Ticks until the verification tolerance is spent.
     private static func exhaustTolerance(_ controller: Controller) {
         for _ in 0..<FanControlPolicy.verificationFailureLimit { controller.watchdogTick() }
@@ -218,6 +280,7 @@ enum FanControlRecoveryContract {
     static func run(_ suite: TestSuite) {
         checkRestoreCapability(suite)
         checkApplyStopReason(suite)
+        checkIdleExit(suite)
         for pendingMarker in [false, true] {
             let idle = Controller()
             idle.isCooling = false
