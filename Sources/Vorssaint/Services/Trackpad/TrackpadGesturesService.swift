@@ -23,6 +23,8 @@ final class TrackpadGesturesService: ObservableObject {
 
     private let stateLock = NSLock()
     private var recognizer = TrackpadGesturesSupport.Recognizer()
+    private var activeConfig = TrackpadGestureConfig.defaultConfig
+    private var scrollGate = TrackpadGesturesSupport.ScrollSuppressionGate()
     private var multitouchConsumerID: UUID?
     private var deviceMissingCancellable: AnyCancellable?
     private var buttonMonitorTap: CFMachPort?
@@ -49,7 +51,9 @@ final class TrackpadGesturesService: ObservableObject {
         let config = TrackpadGestureConfig.decode(defaults.data(forKey: DefaultsKey.trackpadGesturesConfig))
 
         stateLock.withLock {
+            activeConfig = config
             recognizer.updateConfig(config)
+            scrollGate.reset()
         }
         refreshConflicts(config: config)
 
@@ -150,33 +154,34 @@ final class TrackpadGesturesService: ObservableObject {
         }
         stateLock.withLock {
             recognizer.reset()
+            scrollGate.reset()
         }
         isRunning = false
         touchDeviceMissing = false
     }
 
-    // MARK: - Physical click observation (listen-only tap)
+    // MARK: - Event tap (click observation + 3/4-finger scroll suppression)
 
-    /// Watches physical trackpad clicks so a physical click never also fires a
-    /// tap or long-tap gesture.
+    /// Watches physical trackpad clicks (so a click never also fires a tap) and
+    /// swallows continuous trackpad `scrollWheel` events while an enabled 3- or
+    /// 4-finger gesture is active (plus its post-lift momentum tail). When
+    /// macOS's built-in 3-finger swipes are turned off, WindowServer falls back
+    /// to emitting trackpad scroll events for 3-finger motion, which would
+    /// otherwise scroll the app under the pointer alongside our gesture.
     private func installButtonObserverTap() {
         guard buttonMonitorTap == nil else { return }
         let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
+            | CGEventMask(1 << CGEventType.scrollWheel.rawValue)
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
-            place: .tailAppendEventTap,
-            options: .listenOnly,
+            place: .headInsertEventTap,
+            options: .defaultTap,
             eventsOfInterest: mask,
             callback: { _, type, event, userInfo in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let service = Unmanaged<TrackpadGesturesService>.fromOpaque(userInfo).takeUnretainedValue()
-                if type == .leftMouseDown || type == .rightMouseDown {
-                    service.stateLock.withLock {
-                        service.recognizer.notePhysicalButtonPress()
-                    }
-                }
-                return Unmanaged.passUnretained(event)
+                return service.handleEventTap(type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else { return }
@@ -187,6 +192,40 @@ final class TrackpadGesturesService: ObservableObject {
             PointerTapRunLoop.add(source)
         }
         CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    private func handleEventTap(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let port = buttonMonitorTap {
+                CGEvent.tapEnable(tap: port, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        if type == .leftMouseDown || type == .rightMouseDown {
+            stateLock.withLock {
+                recognizer.notePhysicalButtonPress()
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        if type == .scrollWheel {
+            let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+            let scrollPhase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
+            let momentumPhase = event.getIntegerValueField(.scrollWheelEventMomentumPhase)
+            let isTrackpadScroll = isContinuous || scrollPhase != 0 || momentumPhase != 0
+            let now = ProcessInfo.processInfo.systemUptime
+            let swallow = stateLock.withLock {
+                scrollGate.shouldSwallowScroll(
+                    isTrackpadScroll: isTrackpadScroll,
+                    scrollPhase: scrollPhase,
+                    momentumPhase: momentumPhase,
+                    now: now
+                )
+            }
+            if swallow {
+                return nil
+            }
+        }
+        return Unmanaged.passUnretained(event)
     }
 
     private func removeButtonObserverTap() {
@@ -211,14 +250,30 @@ final class TrackpadGesturesService: ObservableObject {
         )
         let center = frame.geometry.map { ($0.centerX, $0.centerY) }
         let spread = frame.geometry?.spread
-        let result = stateLock.withLock {
-            recognizer.processFrame(
+        let result = stateLock.withLock { () -> TrackpadGesturesSupport.StepResult in
+            let isEnabledMultiFinger: Bool = {
+                guard frame.fingerCount >= 3,
+                      let fingers = TrackpadFingerCount(rawValue: frame.fingerCount) else {
+                    return false
+                }
+                return activeConfig.hasAnyActiveBinding(for: fingers)
+            }()
+            scrollGate.noteContactFrame(
+                fingerCount: frame.fingerCount,
+                isEnabledMultiFinger: isEnabledMultiFinger,
+                now: frame.uptime
+            )
+            let step = recognizer.processFrame(
                 fingerCount: frame.fingerCount,
                 center: center,
                 spread: spread,
                 now: frame.uptime,
                 secondsSinceLastKeyDown: secondsSinceKeyDown
             )
+            if let fired = step.fired {
+                scrollGate.noteGestureFired(fingers: fired.fingers, now: frame.uptime)
+            }
+            return step
         }
         applyStepResult(result, now: frame.uptime)
     }
@@ -431,10 +486,12 @@ final class TrackpadGesturesService: ObservableObject {
         ) else { return }
         guard let targetApp = NSRunningApplication(processIdentifier: targetPID),
               !targetApp.isTerminated else { return }
-        if targetApp.isHidden {
-            targetApp.unhide()
-        }
-        targetApp.activate()
+        WindowActivator.activate(
+            pid: targetPID,
+            windowID: nil,
+            appName: targetApp.localizedName ?? "",
+            handoffSourcePID: frontPID
+        )
     }
 
     // MARK: - Synthetic key & media helpers

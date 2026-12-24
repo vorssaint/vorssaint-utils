@@ -331,6 +331,62 @@ enum TrackpadGesturesSupport {
     static let palmRejectionSwipeWindow: TimeInterval = 0.14
     static let palmRejectionTapWindow: TimeInterval = 0.25
     static let appCycleSessionTimeout: TimeInterval = 2.5
+    /// How long after 3/4-finger contact ends we keep suppressing trackpad
+    /// momentum scroll events so inertia from a swipe never scrolls the app
+    /// beneath the cursor.
+    static let scrollSuppressionTail: TimeInterval = 0.50
+
+    /// Decides whether a trackpad `scrollWheel` event belongs to an active
+    /// 3- or 4-finger gesture (or its post-lift momentum tail) and should be
+    /// swallowed so the app under the pointer does not scroll.
+    struct ScrollSuppressionGate {
+        private var currentFingerCount = 0
+        private var activeMultiFingerEnabled = false
+        private var suppressUntil: TimeInterval = 0
+
+        mutating func noteContactFrame(fingerCount: Int,
+                                       isEnabledMultiFinger: Bool,
+                                       now: TimeInterval) {
+            currentFingerCount = fingerCount
+            activeMultiFingerEnabled = isEnabledMultiFinger
+            if isEnabledMultiFinger {
+                suppressUntil = max(suppressUntil, now + TrackpadGesturesSupport.scrollSuppressionTail)
+            }
+        }
+
+        mutating func noteGestureFired(fingers: TrackpadFingerCount, now: TimeInterval) {
+            guard fingers != .two else { return }
+            suppressUntil = max(suppressUntil, now + TrackpadGesturesSupport.scrollSuppressionTail + 0.15)
+        }
+
+        mutating func reset() {
+            currentFingerCount = 0
+            activeMultiFingerEnabled = false
+            suppressUntil = 0
+        }
+
+        /// Returns `true` when the trackpad scroll event should be swallowed.
+        /// Plain mouse wheels (`!isTrackpadScroll`) are never touched.
+        mutating func shouldSwallowScroll(isTrackpadScroll: Bool,
+                                          scrollPhase: Int64,
+                                          momentumPhase: Int64,
+                                          now: TimeInterval) -> Bool {
+            guard isTrackpadScroll else { return false }
+            if activeMultiFingerEnabled {
+                return true
+            }
+            if now < suppressUntil {
+                // A brand-new 2-finger scroll (began phase with 2 fingers down)
+                // ends the momentum tail immediately so normal scrolling never lags.
+                if currentFingerCount == 2 && scrollPhase == 1 && momentumPhase == 0 {
+                    suppressUntil = 0
+                    return false
+                }
+                return true
+            }
+            return false
+        }
+    }
 
     struct RecognizedGesture: Equatable {
         let fingers: TrackpadFingerCount

@@ -149,5 +149,24 @@ enum TrackpadGesturesTests {
         suite.expect(conflicts.contains(.systemThreeFingerSwipe), "detects 3-finger horizontal swipe conflict")
         suite.expect(!conflicts.contains(.middleClickTap(3)),
                      "no middle-click tap conflict when no 3-finger tap is bound")
+
+        // MARK: Scroll suppression gate for 3/4-finger gestures
+        var gate = TrackpadGesturesSupport.ScrollSuppressionGate()
+        gate.noteContactFrame(fingerCount: 2, isEnabledMultiFinger: false, now: 1.0)
+        suite.expect(!gate.shouldSwallowScroll(isTrackpadScroll: true, scrollPhase: 2, momentumPhase: 0, now: 1.01),
+                     "normal 2-finger trackpad scroll passes through")
+        gate.noteContactFrame(fingerCount: 3, isEnabledMultiFinger: true, now: 2.0)
+        suite.expect(gate.shouldSwallowScroll(isTrackpadScroll: true, scrollPhase: 2, momentumPhase: 0, now: 2.02),
+                     "trackpad scroll is swallowed while 3 fingers are active")
+        suite.expect(!gate.shouldSwallowScroll(isTrackpadScroll: false, scrollPhase: 0, momentumPhase: 0, now: 2.02),
+                     "physical mouse wheel is never swallowed")
+        // After lifting 3 fingers, momentum scroll tail is still swallowed
+        gate.noteContactFrame(fingerCount: 0, isEnabledMultiFinger: false, now: 2.10)
+        suite.expect(gate.shouldSwallowScroll(isTrackpadScroll: true, scrollPhase: 0, momentumPhase: 2, now: 2.25),
+                     "post-lift momentum scroll is swallowed during tail window")
+        // A fresh 2-finger scroll (began phase) immediately ends the tail
+        gate.noteContactFrame(fingerCount: 2, isEnabledMultiFinger: false, now: 2.30)
+        suite.expect(!gate.shouldSwallowScroll(isTrackpadScroll: true, scrollPhase: 1, momentumPhase: 0, now: 2.31),
+                     "fresh 2-finger scroll begins immediately without waiting for tail")
     }
 }
