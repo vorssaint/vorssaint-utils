@@ -39,6 +39,8 @@ enum MixerOutputAdjustmentContract {
         static var quantizes: ((Float32) -> Float32?)?
         static var supportsScalarConversion = true
         static var requiresQuantizedKeys = false
+        /// Whether a non-Apple audio plug-in publishes the simulated device.
+        static var thirdPartyPlugIn = false
         static var scalarWrites = 0
         static var queries: [Float32] = []
         static var uptime: TimeInterval = 0
@@ -58,6 +60,7 @@ enum MixerOutputAdjustmentContract {
             quantizes = nil
             supportsScalarConversion = true
             requiresQuantizedKeys = false
+            thirdPartyPlugIn = false
             scalarWrites = 0
             queries = []
             uptime = 0
@@ -794,6 +797,90 @@ enum MixerOutputAdjustmentContract {
             suite.expect(keyResult == .fallback && Hardware.writes.isEmpty,
                          "missing scalar control or conversion returns the key before writing")
         }
+
+        func makeVirtualUSB(volume: Float32 = 0.2, muted: Bool = false) -> Mixer {
+            let mixer = make()
+            Hardware.requiresQuantizedKeys = true
+            Hardware.thirdPartyPlugIn = true
+            Hardware.quantizes = { _ in nil }
+            Hardware.volume = volume
+            Hardware.muted = muted
+            return mixer
+        }
+
+        for delta in [1.0 / 16, -1.0 / 16, 1.0 / 64] {
+            mixer = makeVirtualUSB()
+            keyResult = nil
+            mixer.requestOutputStep(level: step(delta)) { keyResult = $0 }
+            finish(mixer)
+            suite.expect(keyResult == .applied && Hardware.queries.count == 1 && Hardware.scalarWrites == 0
+                         && Hardware.writes.compactMap(\.volume).count == 1,
+                         "a virtual USB device without a conversion takes one ordinary write")
+            suite.expectClose(mixer.systemOutputVolume ?? -1, 0.2 + delta,
+                              "a virtual USB device publishes the plain step it accepted")
+        }
+
+        mixer = makeVirtualUSB(volume: 0.2, muted: true)
+        keyResult = nil
+        mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+        finish(mixer)
+        suite.expect(keyResult == .applied && Hardware.muted == false,
+                     "volume up unmutes a virtual USB device after its level is confirmed")
+
+        // eqMac answers a volume change by writing back the mute state it had
+        // before it, undoing an unmute that arrived in between.
+        for start in [Float32(0), 0.2] {
+            mixer = makeVirtualUSB(volume: start, muted: true)
+            let queue = mixer.halQueue
+            Hardware.afterVolumeWrite = { queue.async { Hardware.muted = true } }
+            keyResult = nil
+            mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+            finish(mixer)
+            suite.expect(keyResult == .applied && Hardware.muted == false && mixer.systemOutputMuted == false
+                         && Hardware.writes.compactMap(\.muted) == [false],
+                         "volume up leaves a virtual USB device unmuted when it restores its old mute state")
+            suite.expectClose(Double(Hardware.volume ?? -1), Double(start) + 1.0 / 16,
+                              "waiting to unmute a virtual USB device keeps the level it accepted")
+        }
+
+        mixer = makeVirtualUSB(volume: 0.05)
+        keyResult = nil
+        mixer.requestOutputStep(level: step(-1.0 / 16)) { keyResult = $0 }
+        finish(mixer)
+        suite.expect(keyResult == .applied && Hardware.volume == 0 && Hardware.muted == true,
+                     "volume down to zero mutes a virtual USB device")
+
+        mixer = makeVirtualUSB(volume: 0.9, muted: true)
+        Hardware.accepts = { _ in 0.9 }
+        var ignoredKeys: [Mixer.OutputKeyResult] = []
+        mixer.requestOutputStep(level: step(1.0 / 64)) { ignoredKeys.append($0) }
+        mixer.requestOutputStep(level: step(1.0 / 64)) { ignoredKeys.append($0) }
+        finish(mixer)
+        suite.expect(ignoredKeys == [.unconfirmed, .fallback] && Hardware.muted == true
+                     && Hardware.writes.compactMap(\.volume).count == 1,
+                     "a virtual USB device that ignores its level stays muted and hands later keys to macOS")
+
+        // Belonging to a plug-in only replaces a missing conversion. One that
+        // answers is still held to the same checks as USB hardware.
+        let answers: [(Float32) -> Float32?] = [{ $0 }, { _ in .nan }, { _ in 1.1 },
+                                                { _ in Hardware.uptime += 0.06; return nil }]
+        for answer in answers {
+            mixer = makeVirtualUSB()
+            Hardware.quantizes = answer
+            keyResult = nil
+            mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+            finish(mixer)
+            suite.expect(keyResult == .fallback && Hardware.writes.isEmpty && Hardware.queries.count <= 11,
+                         "a continuous, invalid or late conversion on a virtual USB device still goes to macOS")
+        }
+
+        mixer = makeVirtualUSB()
+        Hardware.supportsScalarConversion = false
+        keyResult = nil
+        mixer.requestOutputStep(level: step(1.0 / 16)) { keyResult = $0 }
+        finish(mixer)
+        suite.expect(keyResult == .fallback && Hardware.writes.isEmpty && Hardware.queries.isEmpty,
+                     "a virtual USB device without a scalar control still goes to macOS")
 
         mixer = make()
         Hardware.supportsScalarConversion = false
