@@ -59,13 +59,13 @@ struct ClipboardActionsPanel: View {
     }
 
     private func list(_ actions: [ClipboardQuickAction]) -> some View {
-        let rules = zip(actions, actions.dropFirst()).filter { $0.section != $1.section }.count
-        let height = CGFloat(actions.count) * Self.rowHeight + CGFloat(rules) * Self.ruleHeight + 8
+        let rules = ClipboardActionMenu.rules(actions.map(\.action))
+        let height = CGFloat(actions.count) * Self.rowHeight + CGFloat(rules.count) * Self.ruleHeight + 8
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-                        if index > 0, actions[index - 1].section != action.section {
+                        if rules.contains(index) {
                             Divider().opacity(0.6)
                                 .padding(.horizontal, 8)
                                 .frame(height: Self.ruleHeight)

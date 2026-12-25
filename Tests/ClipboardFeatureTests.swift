@@ -511,10 +511,56 @@ enum ClipboardFeatureTests {
         }
     }
 
+    private static func actionsMenu(_ suite: TestSuite) {
+        typealias Menu = ClipboardActionMenu
+        let all = ClipboardMenuAction.allCases
+        let pasting = Menu(pastes: true), copying = Menu(pastes: false)
+        suite.expect(pasting.order == all && Array(copying.order.prefix(3)) == [.copy, .paste, .plain]
+                     && copying.order.count == all.count && copying.hidden.isEmpty,
+                     "the actions menu starts with what a pick does")
+        var menu = copying
+        menu.move(.deleteAll, by: 1)
+        menu.move(.copy, by: -1)
+        suite.expect(menu == copying && !menu.canMove(.copy, by: -1) && !menu.canMove(.deleteAll, by: 1),
+                     "neither end of the actions menu moves past it")
+        menu.move(.paste, by: -1)
+        menu.toggle(.share)
+        let read = Menu(order: menu.orderText, hidden: menu.hiddenText, pastes: true)
+        suite.expect(read == menu && read.order.first == .paste && !read.shows(.share)
+                     && read.order.firstIndex(of: .share) == copying.order.firstIndex(of: .share),
+                     "a chosen order and what it hides are read back, and a hidden action keeps its place")
+        let partial = Menu(order: "delete,nonsense,delete,pin", hidden: "nonsense", pastes: true)
+        suite.expect(Array(partial.order.prefix(3)) == [.delete, .pin, .paste] && Set(partial.order) == Set(all)
+                     && partial.order.count == all.count && partial.hidden.isEmpty,
+                     "an unknown or repeated action is skipped, and one missing from the order follows it")
+        var last = copying
+        for action in all { last.toggle(action) }
+        suite.expect(all.filter(last.shows).count == 1 && !last.canHide(all.first(where: last.shows)!)
+                     && Menu(hidden: all.map(\.rawValue).joined(separator: ","), pastes: true).hidden.isEmpty,
+                     "the actions menu always keeps one action")
+        let batch: [ClipboardMenuAction] = [.copy, .delete, .clear, .deleteAll]
+        let tidy = Menu(order: "delete,copy", hidden: "clear,deleteAll", pastes: true)
+        suite.expect(tidy.arranged(batch, by: { $0 }) == [.delete, .copy]
+                     && Menu(hidden: "copy,delete,clear,deleteAll", pastes: true).arranged(batch, by: { $0 }) == batch,
+                     "only what fits the entry is shown, in the chosen order, and never an empty menu")
+        suite.expect(Menu.rules(all) == [4, 10] && Menu.rules([.delete, .share, .copy]) == [1, 2]
+                     && Menu.rules([.copy, .share, .paste, .delete]) == [3] && Menu.rules([]).isEmpty,
+                     "rules part whole blocks, and only what removes once they are mixed")
+        suite.expect([DefaultsKey.clipboardHistoryActionsOrder, DefaultsKey.clipboardHistoryActionsHidden]
+                        .allSatisfy(SettingsBackupSupport.exportKeys().contains),
+                     "the actions menu travels with the settings backup")
+        for language in AppLanguage.allCases {
+            let caption = FeatureStrings.clipboardDetail(language).actionsListCaption
+            suite.expect(!caption.isEmpty && (language == .enUS || caption != FeatureStrings.clipboardDetail(.enUS).actionsListCaption),
+                         "the actions menu's explanation is localized (\(language.rawValue))")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
         cardClicks(suite)
         copyOnlyPicks(suite)
+        actionsMenu(suite)
         ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)

@@ -615,6 +615,8 @@ enum DefaultsKey {
     static let clipboardHistoryLayout = "clipboardHistoryLayout" // cards | list, how the history window shows entries
     static let clipboardHistoryLiquidGlass = "clipboardHistoryLiquidGlass" // the history window drawn in glass
     static let clipboardHistoryActionsShortcut = "clipboardHistoryActionsShortcut" // opens the actions menu in the history window
+    static let clipboardHistoryActionsOrder = "clipboardHistoryActionsOrder" // the actions menu's lines; empty follows what a pick does
+    static let clipboardHistoryActionsHidden = "clipboardHistoryActionsHidden" // what the actions menu leaves out
     static let clipboardHistoryWindowWidth = "clipboardHistoryWindowWidth" // the list window's chosen size
     static let clipboardHistoryWindowHeight = "clipboardHistoryWindowHeight"
     static let clipboardHistoryWindowX = "clipboardHistoryWindowX"
@@ -1906,6 +1908,8 @@ enum Defaults {
         DefaultsKey.clipboardHistoryOpenAtRecent: false,
         DefaultsKey.clipboardHistoryLiquidGlass: false,
         DefaultsKey.clipboardHistoryActionsShortcut: GlobalShortcut.clipboardActionsDefault.storageValue,
+        DefaultsKey.clipboardHistoryActionsOrder: "",
+        DefaultsKey.clipboardHistoryActionsHidden: "",
         DefaultsKey.clipboardHistoryLayout: ClipboardHistoryLayout.list.rawValue,
         DefaultsKey.clipboardHistoryWindowWidth: 0.0,
         DefaultsKey.clipboardHistoryWindowHeight: 0.0,

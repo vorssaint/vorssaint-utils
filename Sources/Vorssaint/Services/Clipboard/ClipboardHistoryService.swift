@@ -134,7 +134,7 @@ final class ClipboardHistoryService: ObservableObject {
     @Published private(set) var quickActionIndex = 0
     /// The entry the preview should open its editor for.
     @Published var quickEditRequest: UUID?
-    @Published var quickActionQuery = "" { didSet { quickActionIndex = 0 } }
+    @Published var quickActionQuery = "" { didSet { quickActionIndex = firstQuickAction } }
     private var plainPasteTargetPID: pid_t?
     private weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
     private weak var pendingCommandBarPaste: ClipboardHistoryPasteRequest?
@@ -1573,8 +1573,13 @@ final class ClipboardHistoryService: ObservableObject {
 
     func showQuickActions() {
         quickActionQuery = ""
-        quickActionIndex = 0
         quickActionsPresented = true
+    }
+
+    /// The line the menu starts on. Never one that removes something while
+    /// there is another, wherever the person has put it.
+    private var firstQuickAction: Int {
+        visibleQuickActions.firstIndex { $0.isEnabled && !$0.destructive } ?? 0
     }
 
     func closeQuickActions() {

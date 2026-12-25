@@ -185,14 +185,10 @@ struct ClipboardQuickPanelView: View {
                 Button {
                     history.showQuickActions()
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "ellipsis")
-                        Text(ClipboardHistoryService.actionsShortcut.displayString)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .contentShape(Capsule())
+                    Text(ClipboardHistoryService.actionsShortcut.displayString)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .modifier(ClipboardGlassCapsule())
@@ -684,10 +680,7 @@ struct ClipboardQuickPanelView: View {
             Button {
                 history.showQuickActions()
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "ellipsis.circle")
-                    Text(ClipboardHistoryService.actionsShortcut.displayString)
-                }
+                Text(ClipboardHistoryService.actionsShortcut.displayString)
             }
             .help(detailText.actionsShortcut)
             .accessibilityLabel(detailText.actionsShortcut)

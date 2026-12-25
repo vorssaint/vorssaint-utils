@@ -44,7 +44,78 @@ struct ClipboardSettings: View {
     @AppStorage(DefaultsKey.clipboardHistoryLiquidGlass) private var drawsInGlass = false
     @AppStorage(DefaultsKey.clipboardHistoryActionsShortcut)
     private var actionsShortcut = GlobalShortcut.clipboardActionsDefault.storageValue
+    @AppStorage(DefaultsKey.clipboardHistoryActionsOrder) private var actionsOrder = ""
+    @AppStorage(DefaultsKey.clipboardHistoryActionsHidden) private var actionsHidden = ""
     @State private var actionsShortcutError: String?
+
+    /// What the actions menu shows, in its order.
+    private var actionsMenuSection: some View {
+        let menu = ClipboardActionMenu(order: actionsOrder, hidden: actionsHidden, pastes: pasteOnSelect)
+        return Section(detailText.actionsShortcut) {
+            actionsShortcutRow
+            ForEach(menu.order, id: \.self) { actionRow($0, in: menu) }
+            HStack {
+                Text(detailText.actionsListCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(l10n.s.shortcutReset) { (actionsOrder, actionsHidden) = ("", "") }
+                    .disabled(actionsOrder.isEmpty && actionsHidden.isEmpty)
+            }
+        }
+    }
+
+    private func actionRow(_ action: ClipboardMenuAction, in menu: ClipboardActionMenu) -> some View {
+        let title = title(action)
+        return HStack(spacing: 10) {
+            Toggle(isOn: Binding(get: { menu.shows(action) }, set: { _ in
+                var next = menu
+                next.toggle(action)
+                actionsHidden = next.hiddenText
+            })) {
+                Label { Text(title) } icon: { Image(systemName: action.symbol).frame(width: 20) }
+                    .foregroundStyle(menu.shows(action) ? .primary : .secondary)
+            }
+            .toggleStyle(.checkbox)
+            .disabled(!menu.canHide(action))
+            Spacer()
+            moveButton(action, by: -1, in: menu, symbol: "chevron.up", help: text.moveUp, title: title)
+            moveButton(action, by: 1, in: menu, symbol: "chevron.down", help: text.moveDown, title: title)
+        }
+    }
+
+    private func moveButton(_ action: ClipboardMenuAction, by step: Int, in menu: ClipboardActionMenu,
+                            symbol: String, help: String, title: String) -> some View {
+        Button {
+            var next = menu
+            next.move(action, by: step)
+            withAnimation(.easeOut(duration: 0.18)) { actionsOrder = next.orderText }
+        } label: {
+            Image(systemName: symbol).frame(width: 18, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(!menu.canMove(action, by: step))
+        .help(help)
+        .accessibilityLabel("\(help): \(title)")
+    }
+
+    private func title(_ action: ClipboardMenuAction) -> String {
+        switch action {
+        case .paste: return detailText.paste
+        case .copy: return text.copy
+        case .plain: return l10n.s.pastePlainName
+        case .keep: return detailText.copyKeepingWindow
+        case .share: return detailText.share
+        case .edit: return text.edit
+        case .note: return text.addNote
+        case .pin: return text.pin
+        case .moveUp: return text.moveUp
+        case .moveDown: return text.moveDown
+        case .delete: return text.delete
+        case .clear: return text.clearRecent
+        case .deleteAll: return detailText.deleteAll
+        }
+    }
 
     private var actionsShortcutRow: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -103,6 +174,7 @@ struct ClipboardSettings: View {
                 .settingsFormSectionAnchor(.clipboardHistory)
 
                 clipboardShortcutSection
+                actionsMenuSection
                 clipboardMenuBarPreviewSection
 
                 Section {
@@ -264,7 +336,6 @@ struct ClipboardSettings: View {
                 Toggle("Liquid Glass", isOn: $drawsInGlass)
             }
             Toggle(text.showSourceAppIconsInList, isOn: $showSourceAppIcons)
-            actionsShortcutRow
             Button {
                 ClipboardHistoryService.shared.showHistoryWindow()
             } label: {

@@ -25,18 +25,18 @@ struct ClipboardActionKey {
 
 /// One line of the actions panel.
 struct ClipboardQuickAction: Identifiable {
-    let id: String
+    let action: ClipboardMenuAction
     let title: String
     var symbol: String
     /// Shown instead of the symbol: the app a paste would go to.
     var icon: NSImage?
     var key: ClipboardActionKey?
     var isEnabled = true
-    /// Drawn in red: it removes something.
-    var destructive = false
-    /// Which block it belongs to; the panel rules off one from the next.
-    let section: Int
     let run: () -> Void
+
+    var id: String { action.rawValue }
+    /// Drawn in red: it removes something.
+    var destructive: Bool { action.isDestructive }
 }
 
 /// What can be done with the chosen entry, in a panel over the history window
@@ -59,7 +59,7 @@ extension ClipboardHistoryService {
 
     var visibleQuickActions: [ClipboardQuickAction] {
         let query = quickActionQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let all = quickActions()
+        let all = ClipboardActionMenu().arranged(quickActions(), by: \.action)
         return query.isEmpty ? all : all.filter { $0.title.localizedStandardContains(query) }
     }
 
@@ -81,7 +81,8 @@ extension ClipboardHistoryService {
         return true
     }
 
-    /// Runs the action that owns this combination, if one does.
+    /// Runs the action that owns this combination, if one does. Hidden ones
+    /// too: leaving a line out of the menu does not take its keys away.
     func runQuickActionShortcut(_ event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard !modifiers.isEmpty,
               let action = quickActions().first(where: { $0.key?.matches(event, modifiers: modifiers) == true })
@@ -103,97 +104,90 @@ extension ClipboardHistoryService {
         let detail = FeatureStrings.clipboardDetail(language)
         var actions: [ClipboardQuickAction] = []
 
-        func add(_ id: String, _ title: String, _ symbol: String, icon: NSImage? = nil,
-                 key: ClipboardActionKey? = nil, enabled: Bool = true, destructive: Bool = false,
-                 section: Int, _ run: @escaping () -> Void) {
-            actions.append(ClipboardQuickAction(id: id, title: title, symbol: symbol, icon: icon, key: key,
-                                                isEnabled: enabled, destructive: destructive,
-                                                section: section, run: run))
+        func add(_ action: ClipboardMenuAction, _ title: String, symbol: String? = nil, icon: NSImage? = nil,
+                 key: ClipboardActionKey? = nil, enabled: Bool = true, _ run: @escaping () -> Void) {
+            actions.append(ClipboardQuickAction(action: action, title: title, symbol: symbol ?? action.symbol,
+                                                icon: icon, key: key, isEnabled: enabled, run: run))
         }
 
         let returnKey = ClipboardActionKey(code: kVK_Return, cap: "↩")
         let deleteKey = ClipboardActionKey(code: kVK_ANSI_X, modifiers: .control, cap: "X")
         let batch = quickBatchCount
         if batch > 0 {
-            add("copy", String(format: text.copySelectedFormat, batch), "clipboard",
-                key: ClipboardActionKey(code: kVK_ANSI_C, modifiers: .command, cap: "C"), section: 0) {
-                [weak self] in self?.copySelectedQuickEntryOnly()
+            add(.copy, String(format: text.copySelectedFormat, batch),
+                key: ClipboardActionKey(code: kVK_ANSI_C, modifiers: .command, cap: "C")) { [weak self] in
+                self?.copySelectedQuickEntryOnly()
             }
-            add("delete", String(format: text.deleteSelectedFormat, batch), "trash", key: deleteKey,
-                destructive: true, section: 2) { [weak self] in self?.removeSelectedQuickEntries() }
+            add(.delete, String(format: text.deleteSelectedFormat, batch), key: deleteKey) { [weak self] in
+                self?.removeSelectedQuickEntries()
+            }
         } else if let entry = selectedQuickEntry {
             let pastes = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryPasteOnSelect)
             let target = quickPasteTarget
             let paste = target?.name.map { String(format: detail.pasteToFormat, $0) } ?? detail.paste
             let plain = target?.name.map { String(format: detail.pastePlainToFormat, $0) } ?? strings.pastePlainName
-            add("primary", pastes ? paste : text.copy, pastes ? "doc.on.clipboard" : "clipboard",
-                icon: pastes ? target?.icon : nil, key: returnKey, section: 0) { [weak self] in
-                self?.copySelectedQuickEntry()
-            }
+            // What Return does in the history itself carries its key.
             if pastes {
-                add("copy", text.copy, "clipboard",
-                    key: ClipboardActionKey(code: kVK_Return, modifiers: .shift, cap: "↩"), section: 0) {
+                add(.paste, paste, icon: target?.icon, key: returnKey) { [weak self] in
+                    self?.copySelectedQuickEntry()
+                }
+                add(.copy, text.copy, key: ClipboardActionKey(code: kVK_Return, modifiers: .shift, cap: "↩")) {
                     [weak self] in self?.copyOnlyQuickEntry(entry)
                 }
             } else {
-                add("paste", paste, "doc.on.clipboard", icon: target?.icon, section: 0) { [weak self] in
-                    self?.pasteQuickEntries([entry])
-                }
+                add(.copy, text.copy, key: returnKey) { [weak self] in self?.copySelectedQuickEntry() }
+                add(.paste, paste, icon: target?.icon) { [weak self] in self?.pasteQuickEntries([entry]) }
             }
             let presentation = quickWindowPresentationID
-            add("plain", plain, "textformat", icon: target?.icon,
-                enabled: canPastePlainText(entry, presentation: presentation), section: 0) { [weak self] in
+            add(.plain, plain, icon: target?.icon,
+                enabled: canPastePlainText(entry, presentation: presentation)) { [weak self] in
                 self?.pasteQuickEntryAsPlainText(entry, presentation: presentation)
             }
-            add("keep", detail.copyKeepingWindow, "clipboard",
-                key: ClipboardActionKey(code: kVK_Return, modifiers: .option, cap: "↩"), section: 0) {
-                [weak self] in self?.copyKeepingWindow(entry)
+            add(.keep, detail.copyKeepingWindow,
+                key: ClipboardActionKey(code: kVK_Return, modifiers: .option, cap: "↩")) { [weak self] in
+                self?.copyKeepingWindow(entry)
             }
 
-            add("share", detail.share, "square.and.arrow.up", section: 1) { [weak self] in
-                self?.share(entry)
-            }
+            add(.share, detail.share) { [weak self] in self?.share(entry) }
             if entry.kind == .text
                 || (ClipboardHistoryImageSupport.canEdit(entry) && AppFeature.screenshot.isAvailable) {
-                add("edit", text.edit, "pencil",
-                    key: ClipboardActionKey(code: kVK_ANSI_E, modifiers: .command, cap: "E"), section: 1) {
+                add(.edit, text.edit, key: ClipboardActionKey(code: kVK_ANSI_E, modifiers: .command, cap: "E")) {
                     [weak self] in self?.editQuickEntry(entry)
                 }
             }
-            add("note", entry.note == nil ? text.addNote : text.editNote, "character.textbox",
-                key: ClipboardActionKey(code: kVK_ANSI_E, modifiers: [.shift, .command], cap: "E"), section: 1) {
-                [weak self] in self?.promptNote(for: entry) { self?.historyWindow }
+            add(.note, entry.note == nil ? text.addNote : text.editNote,
+                key: ClipboardActionKey(code: kVK_ANSI_E, modifiers: [.shift, .command], cap: "E")) { [weak self] in
+                self?.promptNote(for: entry) { self?.historyWindow }
             }
-            add("pin", entry.isPinned ? text.unpin : text.pin, entry.isPinned ? "pin.slash" : "pin",
-                key: ClipboardActionKey(code: kVK_ANSI_Period, modifiers: .command, cap: "."), section: 1) {
-                [weak self] in self?.togglePin(entry)
+            add(.pin, entry.isPinned ? text.unpin : text.pin, symbol: entry.isPinned ? "pin.slash" : nil,
+                key: ClipboardActionKey(code: kVK_ANSI_Period, modifiers: .command, cap: ".")) { [weak self] in
+                self?.togglePin(entry)
             }
             // Reordering only means something on the unfiltered list.
             let ordered = quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 && quickTypeFilter == .all
             if ordered, canMove(entry, .up) {
-                add("up", text.moveUp, "arrow.up",
-                    key: ClipboardActionKey(code: kVK_UpArrow, modifiers: [.option, .command], cap: "↑"),
-                    section: 1) { [weak self] in self?.move(entry, .up) }
+                add(.moveUp, text.moveUp,
+                    key: ClipboardActionKey(code: kVK_UpArrow, modifiers: [.option, .command], cap: "↑")) {
+                    [weak self] in self?.move(entry, .up)
+                }
             }
             if ordered, canMove(entry, .down) {
-                add("down", text.moveDown, "arrow.down",
-                    key: ClipboardActionKey(code: kVK_DownArrow, modifiers: [.option, .command], cap: "↓"),
-                    section: 1) { [weak self] in self?.move(entry, .down) }
+                add(.moveDown, text.moveDown,
+                    key: ClipboardActionKey(code: kVK_DownArrow, modifiers: [.option, .command], cap: "↓")) {
+                    [weak self] in self?.move(entry, .down)
+                }
             }
 
-            add("delete", text.delete, "trash", key: deleteKey, destructive: true, section: 2) { [weak self] in
-                self?.removeSelectedQuickEntries()
-            }
+            add(.delete, text.delete, key: deleteKey) { [weak self] in self?.removeSelectedQuickEntries() }
         }
-        add("clear", text.clearRecent, "clock",
-            key: ClipboardActionKey(code: kVK_ANSI_X, modifiers: [.shift, .command], cap: "X"),
-            enabled: !recentEntries.isEmpty, destructive: true, section: 2) { [weak self] in
+        add(.clear, text.clearRecent, key: ClipboardActionKey(code: kVK_ANSI_X, modifiers: [.shift, .command], cap: "X"),
+            enabled: !recentEntries.isEmpty) { [weak self] in
             self?.confirmClearing(everything: false)
         }
-        add("deleteAll", detail.deleteAll, "trash",
+        add(.deleteAll, detail.deleteAll,
             key: ClipboardActionKey(code: kVK_ANSI_X, modifiers: [.control, .shift], cap: "X"),
-            enabled: !entries.isEmpty, destructive: true, section: 2) { [weak self] in
+            enabled: !entries.isEmpty) { [weak self] in
             self?.confirmClearing(everything: true)
         }
         return actions
