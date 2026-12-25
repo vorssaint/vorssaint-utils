@@ -23,6 +23,12 @@ final class ScreenshotSelectionController {
         /// The captured area in Cocoa global coordinates.
         let anchorRect: CGRect
         var sourceFormat: MediaImageFormat = .png
+        var displayID: CGDirectDisplayID? = nil
+
+        var pinAnchor: ScreenshotSupport.PinAnchor? {
+            guard let displayID, displayID != 0, !anchorRect.isEmpty else { return nil }
+            return .init(rect: anchorRect, displayID: displayID)
+        }
     }
 
     /// What the caller wants out of the same gesture. The screenshot tool
@@ -708,7 +714,8 @@ final class ScreenshotSelectionController {
             scale: panel.pixelScale,
             anchorRect: ScreenshotSupport.cocoaRect(
                 fromFlippedView: viewRect,
-                screenFrame: panel.screenFrame))))
+                screenFrame: panel.screenFrame),
+            displayID: panel.displayID)))
     }
 
     fileprivate func confirmWindow(_ windowID: CGWindowID,
@@ -743,7 +750,8 @@ final class ScreenshotSelectionController {
                 scale: capture.scale,
                 anchorRect: ScreenshotSupport.cocoaRect(
                     fromFlippedView: frame,
-                    screenFrame: panel.screenFrame))))
+                    screenFrame: panel.screenFrame),
+                displayID: panel.displayID)))
         }
     }
 
@@ -769,7 +777,8 @@ final class ScreenshotSelectionController {
         if let frozen = panel.frozenImage {
             finish(.captured(Capture(image: frozen,
                                      scale: panel.pixelScale,
-                                     anchorRect: panel.screenFrame)))
+                                     anchorRect: panel.screenFrame,
+                                     displayID: panel.displayID)))
         } else {
             captureLive(displayID: panel.displayID,
                         pixelRect: nil,
@@ -836,7 +845,8 @@ final class ScreenshotSelectionController {
             }
             self.finish(.captured(Capture(image: image,
                                           scale: scale,
-                                          anchorRect: anchorRect)))
+                                          anchorRect: anchorRect,
+                                          displayID: displayID)))
         }
     }
 

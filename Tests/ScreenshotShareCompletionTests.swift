@@ -22,6 +22,7 @@ enum ScreenshotShareCompletionTests {
     }
 
     enum ScreenshotRenderer {
+        typealias Export = ScreenshotShareCompletionTests.Export
         static var gate: RenderingGate?
         static func pngData(from image: Int, scale: Double) -> Data? {
             gate?.wait()
@@ -184,7 +185,9 @@ enum ScreenshotShareCompletionTests {
     final class ScreenshotEditorController {
         let capture: Int
         var shown = false
-        init(capture: Int) { self.capture = capture }
+        init(capture: Int, saveToPin: ((ScreenshotRenderer.Export) -> Bool)? = nil) {
+            self.capture = capture
+        }
         func show() { shown = true }
     }
 
@@ -543,6 +546,12 @@ enum ScreenshotShareCompletionTests {
         failedUpload.uploadLastCapture()
         failedUpload.completion?(nil)
         suite.expect(failedUpload.uploadingCaptureID == nil, "failed upload clears pending shortcut state")
+
+        let pinEditing = Uploader()
+        let pinEditor = pinEditing.openEditor(with: 2, saveToPin: { _ in true })
+        suite.expect(pinEditor.shown && !pinEditing.latestCaptureWithheld && !ScreenshotLastCaptureStore.isWithheld,
+                     "editing a pin leaves the latest capture available after the editor closes")
+        pinEditing.editorDidClose(pinEditor)
 
         service.records = [record]
         service.copies = []

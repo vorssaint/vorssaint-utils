@@ -21,6 +21,7 @@ struct RecentCaptureEntry: Codable, Equatable, Identifiable {
     let anchorY: Double?
     let anchorWidth: Double?
     let anchorHeight: Double?
+    var displayID: UInt32? = nil
 
     var audioOnly: Bool? = nil
     var screenshotDigest: Data?
