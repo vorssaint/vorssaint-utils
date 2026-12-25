@@ -386,6 +386,21 @@ enum IconChangerTests {
                              && !IconChangerSupport.hasIntactCustomIcon(
                                 at: appURL, expectedInode: inodeV2, expectedVersion: "2.0 (200)"),
                              "restoring the original icon clears kHasCustomIcon and removes the custom icon")
+
+                // Uninstall restoration continues past missing apps and restores every reachable bundle
+                let validRule = IconChangerSupport.IconRule(
+                    bundleID: "com.vorssaint.tests.mockapp", appName: "MockApp", appPath: appURL.path, iconFileName: "mock.png")
+                let missingRule = IconChangerSupport.IconRule(
+                    bundleID: "com.vorssaint.tests.missing", appName: "Missing",
+                    appPath: tempRoot.appendingPathComponent("Missing.app").path, iconFileName: "missing.png")
+                var clearedPaths: [String] = []
+                let batch = IconChangerSupport.restoreAll(
+                    [missingRule, validRule],
+                    runningFor: { _ in [] },
+                    locate: { _ in nil },
+                    clear: { url, _ in clearedPaths.append(url.path); return true })
+                suite.expect(batch.attempted == 2 && batch.restored == 1 && clearedPaths == [appURL.path],
+                             "uninstall batch restore clears every reachable app icon even when another rule is missing")
             } else {
                 suite.expect(false, "could build test icon image for filesystem check")
             }

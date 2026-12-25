@@ -67,6 +67,35 @@ final class IconChangerService: ObservableObject {
 
     func syncWithPreferences() { updateWatchers(verifyIfActive: true) }
 
+    /// Stops FSEvents, workspace observers, timers and pending rechecks during permission
+    /// reset or uninstall so no background reapply can race with teardown.
+    func suspendForSystemTeardown() {
+        precondition(Thread.isMainThread)
+        stopWatching()
+    }
+
+    /// Waits for any in-flight icon work on `workQueue` to finish before teardown removes files.
+    func waitForPendingWork() {
+        workQueue.sync {}
+    }
+
+    /// Best-effort restoration of every custom app icon rule before uninstall revokes
+    /// App Management permission and deletes stored icon rules.
+    @discardableResult
+    static func restoreAllForUninstall(defaults: UserDefaults = .standard) -> (attempted: Int, restored: Int) {
+        let saved = Support.decodeRules(defaults.string(forKey: DefaultsKey.iconChangerRules))
+        guard !saved.isEmpty else { return (0, 0) }
+        let result = Support.restoreAll(
+            saved,
+            runningFor: { Self.runningApps(bundleID: $0.bundleID, paths: $0.allPaths).compactMap(\.bundleURL) },
+            locate: Self.locate,
+            clear: { Self.applyIcon(nil, to: $0, expectedID: $1) })
+        if result.restored > 0 && defaults.bool(forKey: DefaultsKey.iconChangerRefreshDock) {
+            Self.flushDockCacheAndRestart()
+        }
+        return result
+    }
+
     private func updateWatchers(verifyIfActive: Bool = false) {
         precondition(Thread.isMainThread)
         guard shouldWatch else { stopWatching(); return }

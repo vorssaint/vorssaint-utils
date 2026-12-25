@@ -129,6 +129,21 @@ enum IconChangerSupport {
         }
     }
 
+    /// Best-effort restoration of every custom icon rule during a full uninstall,
+    /// continuing past missing or protected bundles so every reachable app is restored.
+    static func restoreAll(_ rules: [IconRule],
+                           runningFor: (IconRule) -> [URL],
+                           locate: (String) -> URL?,
+                           clear: (URL, String?) -> Bool) -> (attempted: Int, restored: Int) {
+        var restored = 0
+        for rule in rules {
+            if restore(rule, running: runningFor(rule), locate: locate, clear: clear) == nil {
+                restored += 1
+            }
+        }
+        return (rules.count, restored)
+    }
+
     /// Companion `.app` bundles sharing the same bundle ID (e.g. Discord Phoenix).
     static func companionAppURLs(bundleID: String?, primaryPath: String, runningBundleURLs: [URL],
                                  recordedCompanionPaths: [String] = [], fileManager: FileManager = .default) -> [URL] {
