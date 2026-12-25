@@ -148,6 +148,11 @@ enum NotchMascotTests {
         suite.expect(NotchMascotSupport.commandBarStyle(in: defaults) == nil,
                      "turning off the legacy Companion preference restores the standalone route")
         defaults.set(true, forKey: DefaultsKey.notchCommandBar)
+        defaults.set(false, forKey: DefaultsKey.notchCommandBarFromIsland)
+        suite.expect(NotchMascotSupport.commandBarStyle(in: defaults) == nil
+                     && NotchCommandBarSupport.style(in: defaults) == nil,
+                     "turning off the Command Bar's island switch keeps it out, Companion or not")
+        defaults.set(true, forKey: DefaultsKey.notchCommandBarFromIsland)
         defaults.set(NotchCommandBarStyle.droplet.rawValue, forKey: DefaultsKey.notchCommandBarStyle)
         defaults.set(false, forKey: DefaultsKey.notchMascotReactions)
         suite.expect(NotchMascotSupport.isEnabled(in: defaults) && !NotchMascotSupport.reacts(in: defaults)
