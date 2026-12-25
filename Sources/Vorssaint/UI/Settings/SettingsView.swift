@@ -235,7 +235,7 @@ struct SettingsView: View {
     /// opaque sidebar chrome.
     @ViewBuilder
     private func sidebar(searchResults: SearchResultsSnapshot) -> some View {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 27, *) {
             sidebarList(searchResults: searchResults)
                 .searchable(text: $searchQuery,

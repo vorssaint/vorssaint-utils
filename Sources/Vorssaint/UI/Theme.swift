@@ -194,7 +194,7 @@ private struct PanelGlassSurface: View {
 
     @ViewBuilder
     private var surface: some View {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26.0, *), liquidGlassEnabled, !reduceTransparency {
             Rectangle()
                 .fill(Color.clear)

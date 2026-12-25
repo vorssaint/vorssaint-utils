@@ -112,7 +112,7 @@ private struct NotchLockScreenGlass: ViewModifier {
     }
 
     @ViewBuilder private func glass(_ shape: RoundedRectangle) -> some View {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26, *) {
             Color.clear
                 .glassEffect(.clear, in: shape)

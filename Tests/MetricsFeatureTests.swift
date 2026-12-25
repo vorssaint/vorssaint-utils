@@ -769,6 +769,11 @@ enum MetricsFeatureTests {
         ) == nil, "A18 Pro remains unavailable when no CPU sensor answers")
         suite.expect(TemperatureSensorSelector.platform(brandString: "Generic CPU") == .generic,
                "other processors keep the generic CPU sensor path")
+        suite.expect(TemperatureSensorSelector.isCPUTemperatureKey("TC0P", platform: .generic)
+                && !TemperatureSensorSelector.isCPUTemperatureKey("TC0P", platform: .appleM1Family)
+                && TemperatureSensorSelector.isGPUTemperatureKey("TG0P")
+                && TemperatureSensorSelector.isGPUTemperatureKey("Tg0P"),
+               "Intel SMC CPU and GPU sensor families are recognized without broadening Apple Silicon mappings")
         suite.expect(TemperatureSensorSelector.isCPUTemperatureKey("Tf4E", platform: .appleM3Family)
                 && !TemperatureSensorSelector.isCPUTemperatureKey("Tf4E", platform: .appleM4Family)
                 && TemperatureSensorSelector.isCPUTemperatureKey("Tp01", platform: .appleM4Family),

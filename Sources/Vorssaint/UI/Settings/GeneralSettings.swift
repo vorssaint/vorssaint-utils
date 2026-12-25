@@ -103,7 +103,7 @@ struct GeneralSettings: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
             if #available(macOS 26.0, *) {
                 Divider()
                 SettingsRow(symbol: "sparkles", title: appearanceStrings.liquidGlass,

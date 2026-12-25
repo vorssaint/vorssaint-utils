@@ -64,7 +64,7 @@ struct NotchView: View {
     }
 
     private var usesGlassSurface: Bool {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26, *), glass, !reduceTransparency {
             // Resting wings, compact activities and small status notices keep
             // blending into the physical camera cutout.

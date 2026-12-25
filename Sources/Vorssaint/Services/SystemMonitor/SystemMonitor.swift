@@ -1073,7 +1073,7 @@ final class SystemMonitor: ObservableObject {
 
         let all = client.keys { name in
             TemperatureSensorSelector.isCPUTemperatureKey(name, platform: cpuTemperaturePlatform)
-                || name.hasPrefix("Tg")
+                || TemperatureSensorSelector.isGPUTemperatureKey(name)
                 || name.range(of: "^TB[0-9]T$", options: .regularExpression) != nil
         }
         cpuKeys = all.filter {
@@ -1088,8 +1088,10 @@ final class SystemMonitor: ObservableObject {
         // chip, which is what left a Mac carrying none of its generation's
         // core sensors with no reading at all.
         let preferredNames = Set(preferredCPUKeys.map(\.name))
-        fallbackCPUKeys = cpuKeys.filter { !preferredNames.contains($0.name) }
-        gpuKeys = all.filter { $0.name.hasPrefix("Tg") }
+        fallbackCPUKeys = TemperatureSensorSelector.hasCPUCoreSet(platform: cpuTemperaturePlatform)
+            ? []
+            : cpuKeys.filter { !preferredNames.contains($0.name) }
+        gpuKeys = all.filter { TemperatureSensorSelector.isGPUTemperatureKey($0.name) }
         batteryKeys = all.filter { $0.name.hasPrefix("TB") }
     }
 

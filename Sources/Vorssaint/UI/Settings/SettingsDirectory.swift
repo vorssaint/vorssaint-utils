@@ -254,7 +254,7 @@ enum SettingsDirectory {
         let notchAgents = FeatureStrings.notchAgents(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26.0, *) {
             liquidGlass = [FeatureStrings.appearance(language).liquidGlass,
                            FeatureStrings.generalSettings(language).liquidGlassOtherWindows]
