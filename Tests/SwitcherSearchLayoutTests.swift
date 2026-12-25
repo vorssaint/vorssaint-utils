@@ -109,7 +109,6 @@ enum SwitcherSearchLayoutTests {
         @ObservedObject var switcher: Model
         let l10n = Strings()
         let minimalPreviews = false
-        var iconRowMode: Bool { switcher.usesIconRowLayout }
         var simpleMode: Bool { switcher.simpleModeEnabled }
         var usesWindowRow: Bool { switcher.usesWindowRow }
         var iconRowContentWidth: CGFloat {

@@ -230,7 +230,7 @@ extension Strings {
         switcherNoWindows: "Žádná otevřená okna",
         switcherIconRowMode: "Zobrazit %@ s velkými ikonami",
         switcherIconRowModeCaption: "Zobrazí jednu ikonu na aplikaci a nad ní náhledy jejích oken.",
-        switcherSimpleModeCaption: "Zobrazí ikony aplikací a názvy oken, bez náhledů a bez snímání obrazovky přepínačem.",
+        switcherSimpleModeCaption: "Při přepínání mezi aplikacemi zobrazí jen ikony aplikací a názvy oken.",
         switcherShortcutHintApps: "Aplikace",
         switcherShortcutHintWindows: "Okna",
         switcherWindowShortcutCaption: "Otevře přepínač oken aplikace v popředí. Dokud je otevřený přepínač, prochází mezi okny vybrané aplikace.",
