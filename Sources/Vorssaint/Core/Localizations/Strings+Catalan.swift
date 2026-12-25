@@ -960,6 +960,8 @@ extension Strings {
         cleaningOverlayMouseHint: "El ratolí i el trackpad continuen funcionant",
         cleaningKeepScreenVisibleToggle: "Mantén la pantalla visible",
         cleaningKeepScreenVisibleCaption: "Mostra un indicador discret en un angle de la pantalla en lloc d’enfosquir el contingut.",
+        cleaningBuiltInOnlyToggle: "Cobreix només la pantalla integrada",
+        cleaningBuiltInOnlyCaption: "Permet continuar utilitzant les pantalles externes mentre el teclat està bloquejat. Si no hi ha cap pantalla integrada connectada, es cobreixen totes les pantalles.",
         cleaningStartNow: "Bloqueja el teclat ara",
         cleaningNeedsAxTitle: "Cal el permís d’Accessibilitat",
         cleaningNeedsAxBody: "Per bloquejar el teclat amb seguretat, el Vorssaint necessita el permís d’Accessibilitat. Concedeix-lo a l’app Configuració del Sistema i torna-ho a provar.",
