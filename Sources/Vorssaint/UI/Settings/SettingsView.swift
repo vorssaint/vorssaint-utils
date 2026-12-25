@@ -800,7 +800,7 @@ struct SettingsView: View {
                     .controlSize(.small)
                     .disabled(!canPerformFeatureHeroAction(feature))
                 }
-                if feature == .keepAwake || !feature.primaryEnabledKeys.isEmpty {
+                if feature == .keepAwake || feature.headerOwnsSwitch {
                     Toggle(isOn: featureActivationBinding(for: feature)) { EmptyView() }
                     .toggleStyle(.switch)
                     .labelsHidden()
@@ -1037,7 +1037,7 @@ private final class SettingsSidebarUndoController {
         undoManager.registerUndo(withTarget: self) { controller in
             controller.restore(previousOrder)
         }
-        undoManager.setActionName("Reorder Sidebar")
+        undoManager.setActionName(SettingsSidebarStrings.localized(L10n.shared.language).organize)
     }
 
     private func restore(_ order: String) {
@@ -1047,7 +1047,7 @@ private final class SettingsSidebarUndoController {
         undoManager.registerUndo(withTarget: self) { controller in
             controller.restore(currentOrder)
         }
-        undoManager.setActionName("Reorder Sidebar")
+        undoManager.setActionName(SettingsSidebarStrings.localized(L10n.shared.language).organize)
         UserDefaults.standard.set(order, forKey: DefaultsKey.settingsSidebarOrder)
     }
 }
