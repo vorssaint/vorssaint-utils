@@ -60,6 +60,11 @@ def main():
           + "extension NotchCalendarRestartTests {\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift", "final class NotchCalendarService:")
           + "}\n")
+    write("CommandBarPathCancellation.swift", "import CoreServices\nimport Foundation\n"
+          + "extension CommandBarPathCancellationTests {\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarFileSearch.swift",
+                        "final class CommandBarFileSearch {")
+          + "}\n")
     shortcut_row = "Sources/Vorssaint/UI/ShortcutRecorderButton.swift"
     # Keep the registrars, takeover ownership and recording lifecycle intact.
     # Only the existing preference-reader arguments point at the isolated suite;
@@ -1022,6 +1027,48 @@ def main():
                         "    private func toggleCPUApps(").replace("private func", "func", 1)
           + "}\n}\n")
     uninstall = "Sources/Vorssaint/Services/Uninstall/AppUninstaller.swift"
+    bar_catalog = "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift"
+    write("CommandBarPathActivation.swift", "import AppKit\nimport Carbon.HIToolbox\nimport Combine\n"
+          + "extension CommandBarPathActivationTests {\n"
+          + declaration(bar_catalog, "struct CommandBarEntry: Identifiable")
+          + declaration(bar, "    enum Mode:")
+          + declaration(bar, "    struct RowAction:")
+          + "final class Service: Fixture {\n"
+          + "".join(declaration(bar, prefix).replace("private ", "", 1) for prefix in [
+              "    @Published var query =",
+              "    private func refreshResults()",
+              "    private func setCompactHome(",
+              "    static func uniqued(",
+              "    private func numericCommandMatches(",
+              "    private func rankingTitle(",
+              "    private func searchRows(",
+              "    private func clipboardRows(",
+              "    private func observeClipboardSearch(",
+              "    private func refreshClipboardSearch(",
+              "    private func stopClipboardSearch(",
+              "    func moveSelection(",
+              "    func moveSelectionInGrid(",
+              "    private func stepSelection(",
+              "    private var isActionsMode:",
+              "    func select(_ index:",
+              "    var selectedEntry:",
+              "    func entry(withID",
+              "    var actionRows:",
+              "    var canOpenActions:",
+              "    private func actions(for",
+              "    func revealInFinder(",
+              "    func openActions()",
+              "    func runSelectedAction()",
+              "    func runSelected(",
+              "    func run(at index:",
+              "    private func run(_ entry:",
+              "    private static func digitIndex("])
+          + "    func installKeyMonitor(for panel: NSPanel) {\n"
+          + declaration(bar, "        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown)")
+          + "    }\n}\n}\n"
+          + "extension CommandBarPathActivationTests.Catalog {\n"
+          + declaration(bar_catalog, "    static func fileEntries(")
+          + "}\n")
     for host, path in [("Settings", "Sources/Vorssaint/UI/Settings/URLCleanerSettings.swift"),
                        ("Panel", "Sources/Vorssaint/UI/MenuPanel/PanelURLCleanerView.swift")]:
         write(f"URLCleanerManual{host}.swift", "import Foundation\n"
