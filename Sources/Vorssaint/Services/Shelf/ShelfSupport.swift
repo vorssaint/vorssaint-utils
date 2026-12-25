@@ -1346,30 +1346,21 @@ struct ShelfEdgeScreen: Equatable {
 }
 
 enum ShelfEdgeDragSupport {
-    /// How close the pointer has to be to a screen's outer edge to count as
-    /// heading for it.
-    static let triggerDistance: CGFloat = 200
-    /// Wider than the trigger distance on purpose: the boundary needs its
-    /// own hysteresis, or hovering right at the edge would flicker between
-    /// shown and retracted.
+    // Require a drag at the edge, then leave room to reach every tile
+    // on the 304-point card without retracting it.
+    static let triggerDistance: CGFloat = 10
     static let retreatDistance: CGFloat = 330
-    /// How long the pointer has to stay within the trigger distance before
-    /// it counts as heading for the edge, so a fast pass through the zone
-    /// (e.g. flicking the pointer past it on the way elsewhere) does not
-    /// fire. `match`'s Dock-margin exclusion keeps parking on a Dock icon
-    /// from triggering it at all; a slow approach through the rest of the
-    /// zone before ever reaching the Dock can still dwell long enough to
-    /// fire, the same as approaching any other point near the edge would.
-    static let dwell: TimeInterval = 0.15
+    static let dwell: TimeInterval = 0.2
 
-    /// The left or right edge of whichever screen the point is closest to,
-    /// within `distance` of that edge, or nil when nothing qualifies. A
-    /// seam shared by two adjacent displays never counts as either
-    /// screen's own outer edge, so a drag crossing between displays there
-    /// is never caught. A point resting inside a side-mounted Dock's own
-    /// reserved margin (`frame` minus `visibleFrame`, horizontally) never
-    /// counts either, so parking over a Dock icon to drop there doesn't
-    /// also peek the shelf.
+    static func panelFrame(size: CGSize, visible: CGRect, mouseY: CGFloat, edge: ShelfEdge) -> CGRect {
+        let width = min(size.width, visible.width)
+        let height = min(size.height, visible.height)
+        let x = edge == .left ? visible.minX : visible.maxX - width
+        let y = min(max(visible.minY, mouseY - height / 2), visible.maxY - height)
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// Measure from the usable edge, excluding the Dock and display seams.
     static func match(at point: CGPoint, screens: [ShelfEdgeScreen], distance: CGFloat) -> ShelfEdgeMatch? {
         let ordered = screens.enumerated().sorted {
             distanceSquared(from: point, to: $0.element.frame) < distanceSquared(from: point, to: $1.element.frame)
@@ -1378,16 +1369,16 @@ enum ShelfEdgeDragSupport {
             let frame = screen.frame
             guard frame.width > 0, frame.height > 0,
                   point.x >= frame.minX - distance, point.x <= frame.maxX + distance,
-                  point.y >= frame.minY - distance, point.y <= frame.maxY + distance
+                  point.y >= screen.visibleFrame.minY, point.y <= screen.visibleFrame.maxY
             else { continue }
             let others = screens.enumerated().compactMap { $0.offset == index ? nil : $0.element.frame }
-            let nearLeft = point.x <= frame.minX + distance
+            let nearLeft = point.x <= screen.visibleFrame.minX + distance
                 && point.x >= screen.visibleFrame.minX
-                && !hasNeighbor(at: CGPoint(x: frame.minX - distance - 1, y: point.y), frames: others)
+                && !hasNeighbor(at: CGPoint(x: frame.minX - 1, y: point.y), frames: others)
             if nearLeft { return ShelfEdgeMatch(edge: .left, screen: frame) }
-            let nearRight = point.x >= frame.maxX - distance
+            let nearRight = point.x >= screen.visibleFrame.maxX - distance
                 && point.x <= screen.visibleFrame.maxX
-                && !hasNeighbor(at: CGPoint(x: frame.maxX + distance + 1, y: point.y), frames: others)
+                && !hasNeighbor(at: CGPoint(x: frame.maxX + 1, y: point.y), frames: others)
             if nearRight { return ShelfEdgeMatch(edge: .right, screen: frame) }
         }
         return nil
@@ -1453,6 +1444,25 @@ enum ShelfDockPlacement: String {
 }
 
 enum ShelfDockDragSupport {
+    /// Save the full position. Only the presentation of a resting side pill
+    /// moves offscreen, and never into a second display or a side Dock.
+    static func restingPill(_ frame: CGRect, on screen: ShelfEdgeScreen,
+                            neighbors: [CGRect], revealed: Bool) -> CGRect {
+        let bounds = screen.frame
+        let left = frame.midX < bounds.midX
+        let x = left ? bounds.minX : bounds.maxX
+        let gap = left ? frame.minX - x : x - frame.maxX
+        let usableEdge = left ? screen.visibleFrame.minX : screen.visibleFrame.maxX
+        guard gap <= 24, abs(usableEdge - x) < 1 else { return frame }
+        // Keep a consistent grip even when the count or badge width changes.
+        // The window includes eight points of transparent shadow padding.
+        let grip = min(frame.width / 2, 34)
+        var tucked = frame
+        tucked.origin.x = left ? x + grip - frame.width : x - grip
+        guard !neighbors.contains(where: { $0.intersects(tucked) }) else { return frame }
+        return revealed ? frame.offsetBy(dx: left ? -gap : gap, dy: 0) : tucked
+    }
+
     /// How long the pointer has to stay within the collapsed pill trigger
     /// area before expanding into the full shelf card, so a fast pass
     /// across the menu bar does not fire unintentionally.

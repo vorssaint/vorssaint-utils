@@ -13,8 +13,7 @@ struct DockedShelfView: View {
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
-        // No open/close animation on purpose: the panel resize and the SwiftUI
-        // content swap cannot be kept in step, and half-synced frames lag.
+        // Resize once. ShelfView animates the card inside its final window.
         Group {
             if shelf.dockedExpanded {
                 ShelfView(dismissSystemImage: "chevron.up",
@@ -43,16 +42,18 @@ private struct ShelfPill: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            leadingGlyph
+            leadingGlyph.offset(x: shelf.pillTucked ? -6 : 0)
             if shelf.itemCount > 0 {
                 Text("\(shelf.itemCount)")
                     .font(.system(size: 12.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
+                    .opacity(shelf.pillTucked ? 0 : 1)
             }
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.secondary)
+                .offset(x: shelf.pillTucked ? 4 : 0)
                 .opacity(hovered || targeted ? 1 : 0.55)
         }
         .padding(.horizontal, shelf.itemCount > 0 ? 12 : 11)
@@ -74,6 +75,11 @@ private struct ShelfPill: View {
         .animation(.easeOut(duration: 0.13), value: targeted)
         .animation(.easeOut(duration: 0.15), value: shelf.dockedJustCaught)
         .padding(8)
+        .overlay(DockedPillDragOverlay(
+            onClick: { shelf.expandDocked() },
+            onMove: { shelf.moveDockedPill(centerX: $0, top: $1) },
+            onMoveEnded: { shelf.finishDockedPillDrag() },
+            onHover: { hovered = $0; shelf.hoverPill($0) }))
 
     }
 
@@ -112,11 +118,13 @@ private struct ShelfTopCenterBadge: View {
                     .foregroundStyle(.green)
             } else {
                 BrandMark(width: 18, tint: foreground)
+                    .offset(x: shelf.pillTucked ? -8 : 0)
             }
             Text(l10n.s.shelfTitle)
                 .font(.system(.callout, weight: .medium))
                 .lineLimit(1)
                 .frame(maxWidth: 150, alignment: .leading)
+                .opacity(shelf.pillTucked ? 0 : 1)
             if shelf.itemCount > 0 {
                 Text("\(shelf.itemCount)")
                     .font(.system(.subheadline, weight: .semibold))
@@ -124,9 +132,11 @@ private struct ShelfTopCenterBadge: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(foreground.opacity(0.08), in: Capsule())
+                    .opacity(shelf.pillTucked ? 0 : 1)
             }
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))
+                .offset(x: shelf.pillTucked ? 4 : 0)
                 .opacity(hovered || targeted ? 1 : 0.7)
         }
         .foregroundStyle(foreground)
@@ -150,5 +160,98 @@ private struct ShelfTopCenterBadge: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { shelf.expandDocked() }
         .padding(8)
+        .overlay(DockedPillDragOverlay(
+            onClick: { shelf.expandDocked() },
+            onMove: { shelf.moveDockedPill(centerX: $0, top: $1) },
+            onMoveEnded: { shelf.finishDockedPillDrag() },
+            onHover: { hovered = $0; shelf.hoverPill($0) }))
+    }
+}
+
+/// A transparent drag surface for the collapsed shelf. It tracks AppKit mouse
+/// events directly so moving the pill never starts a file drag, while a plain
+/// click still expands the same pill or badge. Its view follows the window as
+/// the service clamps each proposed global-point position.
+private struct DockedPillDragOverlay: NSViewRepresentable {
+    let onClick: () -> Void
+    let onMove: (_ centerX: CGFloat, _ top: CGFloat) -> Void
+    let onMoveEnded: () -> Void
+    let onHover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> DockedPillTrackingView {
+        let view = DockedPillTrackingView()
+        view.onClick = onClick
+        view.onMove = onMove
+        view.onMoveEnded = onMoveEnded
+        view.onHover = onHover
+        return view
+    }
+
+    func updateNSView(_ view: DockedPillTrackingView, context: Context) {
+        view.onClick = onClick
+        view.onMove = onMove
+        view.onMoveEnded = onMoveEnded
+        view.onHover = onHover
+    }
+}
+
+private final class DockedPillTrackingView: NSView {
+    var onClick: (() -> Void)?
+    var onMove: ((_ centerX: CGFloat, _ top: CGFloat) -> Void)?
+    var onMoveEnded: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
+    private var hoverTrackingArea: NSTrackingArea?
+    private var initialPointer: CGPoint?
+    private var initialCenterX: CGFloat = 0
+    private var initialTop: CGFloat = 0
+    private var hasDragged = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        initialPointer = NSEvent.mouseLocation
+        initialCenterX = window.frame.midX
+        initialTop = window.frame.maxY
+        hasDragged = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let initialPointer, window != nil else { return }
+        let pointer = NSEvent.mouseLocation
+        let dx = pointer.x - initialPointer.x
+        let dy = pointer.y - initialPointer.y
+        if !hasDragged {
+            guard dx * dx + dy * dy >= 16 else { return }
+            hasDragged = true
+        }
+        onMove?(initialCenterX + dx, initialTop + dy)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard initialPointer != nil else { return }
+        let dragged = hasDragged
+        initialPointer = nil
+        hasDragged = false
+        if dragged {
+            onMoveEnded?()
+        } else {
+            onClick?()
+        }
     }
 }

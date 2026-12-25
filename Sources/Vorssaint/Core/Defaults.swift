@@ -227,6 +227,7 @@ enum DefaultsKey {
     static let shelfShiftToOpen = "shelfShiftToOpen"
     static let shelfDropZoneEnabled = "shelfDropZoneEnabled"
     static let shelfDockPlacement = "shelfDockPlacement"   // ShelfDockPlacement raw value
+    static let shelfPillPosition = "shelfLocalPillPosition" // Display and normalized anchor by placement
     static let shelfEdgeDragEnabled = "shelfEdgeDragEnabled"
     static let shelfCloseAfterDrop = "shelfCloseAfterDrop"
     static let shelfRemoveAfterDrop = "shelfRemoveAfterDrop"

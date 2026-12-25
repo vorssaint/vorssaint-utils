@@ -16,6 +16,9 @@ enum NotchFileToolsTests {
                "installed downloads start enabled in the island")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchDownloadsEnabled),
                "the download preference is portable")
+        suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.shelfPillPosition)
+                && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.shelfPillPosition),
+               "the shelf pill position belongs to the displays on this Mac")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchFilesDragToReorder] as? Bool == false
                 && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchFilesDragToReorder),
                "dragging stacks files by default and the alternate drag mode is portable")

@@ -137,14 +137,14 @@ struct ShelfTilesView: NSViewRepresentable {
         // still offer optimizing instead of landing straight on the shelf.
         document.acceptsDrops = !sideways
         document.sideways = sideways
-        if sideways { document.wantsLayer = true }
+        document.wantsLayer = true
         scroll.documentView = document
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         if let document = scroll.documentView as? FlippedView {
-            document.dragToReorder = sideways && dragToReorder
+            document.dragToReorder = dragToReorder
             document.filePreviewCallback = filePreviewCallback
         }
         Self.rebuildTiles(scroll: scroll, items: items, selection: selection, expandedBatches: expandedBatches,
@@ -356,7 +356,7 @@ struct ShelfTilesView: NSViewRepresentable {
         func preview(_ id: UUID, placement: ShelfTileDropPlacement) {
             pendingExit?.cancel()
             pendingExit = nil
-            guard sideways, previewTarget?.id != id || previewTarget?.placement != placement else { return }
+            guard dragToReorder, previewTarget?.id != id || previewTarget?.placement != placement else { return }
             let tiles = subviews.compactMap { $0 as? ShelfTileView }
             guard let slots = ShelfService.shared.previewSlots(relativeTo: id, placement: placement),
                   slots.count <= tiles.count else { resetPreview(); return }
@@ -397,33 +397,37 @@ struct ShelfTilesView: NSViewRepresentable {
         private func endTarget(_ sender: NSDraggingInfo) -> UUID? {
             guard dragToReorder, let last = subviews.last, ShelfService.shared.canExtractDrag else { return nil }
             let point = convert(sender.draggingLocation, from: nil)
-            guard point.x > last.frame.maxX || (point.x >= last.frame.minX && point.y > last.frame.maxY) else {
-                return nil
-            }
+            let afterLast = sideways
+                ? point.x > last.frame.maxX || (point.x >= last.frame.minX && point.y > last.frame.maxY)
+                : point.y > last.frame.maxY || (point.y >= last.frame.minY && point.x > last.frame.maxX)
+            guard afterLast else { return nil }
             return ShelfService.shared.items.last?.id
         }
 
         override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-            guard sideways else { return super.draggingUpdated(sender) }
-            guard let id = endTarget(sender) else { return [] }
-            preview(id, placement: .after)
-            return .move
+            if let id = endTarget(sender) {
+                preview(id, placement: .after)
+                return .move
+            }
+            if let id = previewTarget?.id { leaveSlot(id) }
+            return sideways ? [] : super.draggingUpdated(sender)
         }
 
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-            sideways ? draggingUpdated(sender) : super.draggingEntered(sender)
+            draggingUpdated(sender)
         }
 
         override func draggingExited(_ sender: NSDraggingInfo?) {
-            guard sideways else { super.draggingExited(sender); return }
+            if !sideways { super.draggingExited(sender) }
             if let id = previewTarget?.id { leaveSlot(id) }
         }
 
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            guard sideways else { return super.performDragOperation(sender) }
             resetPreview()
-            guard let id = endTarget(sender) else { return false }
-            return ShelfService.shared.reorderInternalDrag(relativeTo: id, placement: .after)
+            if let id = endTarget(sender) {
+                return ShelfService.shared.reorderInternalDrag(relativeTo: id, placement: .after)
+            }
+            return !sideways && super.performDragOperation(sender)
         }
 
         // The island is a fixed window, so its empty tile space must not
@@ -876,12 +880,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     @objc private func removeSelf() {
-        if strip?.sideways == true {
-            window?.makeKey()
-            ShelfService.shared.removeFromFiles([item.id])
-        } else {
-            ShelfService.shared.removeItem(item.id)
-        }
+        window?.makeKey()
+        ShelfService.shared.removeFromFiles([item.id])
     }
 
     @objc private func ungroup() {
@@ -963,6 +963,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
         guard !item.isBatch, let strip, strip.dragToReorder, ShelfService.shared.canExtractDrag else { return }
+        guard strip.sideways else { return }
         extractionStrip = strip
         strip.registerForDraggedTypes(ShelfService.tileDropTypes)
     }
@@ -994,7 +995,9 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let operation = draggingUpdated(sender)
-        if operation != [] { ShelfService.shared.noteInteraction() }
+        if operation != [], ShelfService.shared.edgePeekReveal == nil {
+            ShelfService.shared.noteInteraction()
+        }
         return operation
     }
 

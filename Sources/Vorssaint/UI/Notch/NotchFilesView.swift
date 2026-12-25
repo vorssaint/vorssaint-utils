@@ -78,7 +78,7 @@ struct NotchFilesView: View {
                                revealSerial: shelf.addSerial,
                                sideways: true, dragToReorder: dragToReorder,
                                filePreviewCallback: quickLookEnabled && !preview ? { id, url in
-                                   filePreview.show(id: id, url: url, shelf: shelf, island: service.presentationWindow)
+                                   filePreview.show(id: id, url: url, shelf: shelf, presenter: service.presentationWindow)
                                } : nil)
                     .frame(maxHeight: .infinity)
                     .background { if dragToReorder { reorderBackground } }
@@ -420,16 +420,16 @@ struct NotchFilesView: View {
     }
 }
 
-/// The island owns only its own Quick Look session. Never activate the app
-/// or open a file externally when the preview preference is on.
+/// Each Shelf presentation owns its Quick Look session. Keep the current
+/// Space and foreground app when previewing from a nonactivating panel.
 @MainActor
-private final class ShelfFilePreview: NSObject, ObservableObject, @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+final class ShelfFilePreview: NSObject, ObservableObject, @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     @Published private(set) var itemID: UUID?
     private var urls: [URL] = []
     private weak var panel: QLPreviewPanel?
     private var resolution: ShelfFileResolution.Cancellation?
 
-    func show(id: UUID, url: URL, shelf: ShelfService, island: NSPanel?) {
+    func show(id: UUID, url: URL, shelf: ShelfService, presenter: NSPanel?) {
         guard let panel = QLPreviewPanel.shared() else { return }
         resolution?.cancel()
         itemID = id
@@ -442,7 +442,7 @@ private final class ShelfFilePreview: NSObject, ObservableObject, @preconcurrenc
         panel.reloadData()
         panel.currentPreviewItemIndex = 0
         panel.makeKeyAndOrderFront(nil)
-        if let island { panel.level = NSWindow.Level(rawValue: island.level.rawValue + 1) }
+        if let presenter { panel.level = NSWindow.Level(rawValue: presenter.level.rawValue + 1) }
 
         // Present the verified double-click immediately. Resolve the other
         // selected files off the main thread for arrow-key navigation.
