@@ -66,6 +66,7 @@ enum ClipboardFeatureTests {
         func ensurePanel() -> NSPanel { openingPanel }
         func rememberPasteTarget() {}
         func clearQuickBatchSelection() {}
+        var quickTypeFilter = ClipboardTypeFilter.all
         func resetQuickSelection() {}
         func installKeyMonitor(for panel: NSPanel) {}
         func installDismissMonitors(for panel: NSPanel) {}
@@ -133,6 +134,7 @@ enum ClipboardFeatureTests {
         var quickWindowPresentationID = UUID()
         var quickSelectionID: UUID?
         var quickSelectionIsVisible = false
+        var quickSelectionIsChosen = false
         var pasteTargetApp: App?
         var copiedCardIDs: [UUID] = []
         var isRunning = true
@@ -1672,11 +1674,27 @@ enum ClipboardFeatureTests {
                                                          resultIDs: ["b", "a"]) == 0,
                "Settings search selection follows the same result after reranking")
 
-        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionIsVisible: false, hasModifiers: false),
+        let history = [ClipboardHistoryEntry(text: "kept", pinnedAt: Date()), ClipboardHistoryEntry(text: "https://example.com/a"),
+                       ClipboardHistoryEntry(text: " person@example.com "), ClipboardHistoryEntry(text: "two words here")]
+        suite.expect(ClipboardHistorySelection.openingID(in: history) == history[1].id
+                     && ClipboardHistorySelection.openingID(in: [history[0]]) == nil,
+                     "the window can open on the newest entry below the pinned ones")
+        suite.expect(history.map(\.filterType) == [.text, .links, .emails, .text]
+                     && ClipboardTypeFilter.links.applied(to: history) == [history[1]]
+                     && ClipboardTypeFilter.all.applied(to: history) == history
+                     && ClipboardHistoryEntry(text: "a@b").emailAddress == nil && history[3].wordCount == 3,
+                     "each entry answers to one type filter")
+        var counted = ClipboardHistoryEntry(text: "again")
+        counted.copyCount = 4
+        let reread = try? JSONDecoder().decode(ClipboardHistoryEntry.self, from: JSONEncoder().encode(counted))
+        let old = try? JSONDecoder().decode(ClipboardHistoryEntry.self, from: Data(#"{"text":"old"}"#.utf8))
+        suite.expect(reread?.timesCopied == 4 && old?.timesCopied == 1,
+                     "how often an entry was copied survives storage, and older histories count once")
+        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionWasChosen: false, hasModifiers: false),
                "clipboard preview leaves spaces typed into search alone")
-        suite.expect(ClipboardHistoryPreview.handlesSpace(selectionIsVisible: true, hasModifiers: false),
+        suite.expect(ClipboardHistoryPreview.handlesSpace(selectionWasChosen: true, hasModifiers: false),
                "clipboard preview uses Space after keyboard navigation")
-        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionIsVisible: true, hasModifiers: true),
+        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionWasChosen: true, hasModifiers: true),
                "clipboard preview never steals modified Space shortcuts")
         suite.expect(ClipboardHistoryEscape.action(batchCount: 0) == .hideWindow,
                "Esc closes the panel when nothing is selected")
@@ -2456,8 +2474,10 @@ enum ClipboardPreviewContract {
         func trimToLimit() {}
         func save() {}
         var quickQuery = ""
+        var quickTypeFilter = ClipboardTypeFilter.all
         var quickSelectionID: UUID?
         var quickSelectionIsVisible = false
+        var quickSelectionIsChosen = false
         var quickBatchEntryIDs: Set<UUID> = []
         var keyboardSelectionPointer: NSPoint?
         enum NSCursor { static func setHiddenUntilMouseMoves(_ hidden: Bool) {} }

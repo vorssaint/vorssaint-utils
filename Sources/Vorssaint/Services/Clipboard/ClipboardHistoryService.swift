@@ -69,6 +69,16 @@ final class ClipboardHistoryService: ObservableObject {
     /// a different entry than the one Return is about to paste.
     @Published private(set) var quickSelectionID: UUID?
     @Published private(set) var quickSelectionIsVisible = false
+    /// The person moved or clicked the highlight, rather than it opening there.
+    private(set) var quickSelectionIsChosen = false
+    @Published var quickTypeFilter = ClipboardTypeFilter.all {
+        didSet {
+            if quickTypeFilter != oldValue {
+                clearQuickBatchSelection()
+                resetQuickSelection()
+            }
+        }
+    }
     @Published private(set) var quickWindowPresentationID = UUID()
     @Published private(set) var quickPreviewPresented = UserDefaults.standard.bool(
         forKey: DefaultsKey.clipboardHistoryQuickPreview
@@ -508,7 +518,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     var filteredQuickEntries: [ClipboardHistoryEntry] {
-        filteredEntries(matching: quickQuery)
+        quickTypeFilter.applied(to: filteredEntries(matching: quickQuery))
     }
 
     var selectedQuickEntryID: UUID? {
@@ -551,6 +561,7 @@ final class ClipboardHistoryService: ObservableObject {
         quickBatchEntryIDs = quickBatchEntryIDs.union(ids)
         quickSelectionID = entry.id
         quickSelectionIsVisible = true
+        quickSelectionIsChosen = true
     }
 
     /// Selects every visible result, so "search, select all, copy" works.
@@ -709,6 +720,7 @@ final class ClipboardHistoryService: ObservableObject {
         let index = quickSelectionIsVisible ? min(max(current + delta, 0), matches.count - 1) : current
         quickSelectionID = matches[index].id
         quickSelectionIsVisible = true
+        quickSelectionIsChosen = true
     }
 
     /// Picking an entry: a click, Return or ⌘1–⌘9. It pastes unless the
@@ -1072,7 +1084,8 @@ final class ClipboardHistoryService: ObservableObject {
                                                  imageHash: hash,
                                                  imageWidth: existing.imageWidth,
                                                  imageHeight: existing.imageHeight,
-                                                 note: existing.note),
+                                                 note: existing.note,
+                                                 copyCount: existing.timesCopied + (keepsSource ? 0 : 1)),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             guard let name = ClipboardImageStore.store(image.data) else { return }
@@ -1098,7 +1111,8 @@ final class ClipboardHistoryService: ObservableObject {
                                                  pinnedAt: existing.pinnedAt,
                                                  kind: .files,
                                                  filePaths: paths,
-                                                 note: existing.note),
+                                                 note: existing.note,
+                                                 copyCount: existing.timesCopied + (keepsSource ? 0 : 1)),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: "", kind: .files, filePaths: paths), source: source)
@@ -1149,7 +1163,8 @@ final class ClipboardHistoryService: ObservableObject {
                                                  text: text,
                                                  copiedAt: Date(),
                                                  pinnedAt: existing.pinnedAt,
-                                                 note: existing.note),
+                                                 note: existing.note,
+                                                 copyCount: existing.timesCopied + (keepsSource ? 0 : 1)),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: text), source: source)
@@ -1466,6 +1481,7 @@ final class ClipboardHistoryService: ObservableObject {
         rememberPasteTarget()
         refreshQuickLayout()
         quickQuery = ""
+        quickTypeFilter = .all
         clearQuickBatchSelection()
         resetQuickSelection()
         position(panel)
@@ -1930,7 +1946,7 @@ final class ClipboardHistoryService: ObservableObject {
             // Finder-style Quick Look without stealing ordinary spaces typed
             // into search: the list claims Space only after arrow navigation.
             if event.keyCode == UInt16(kVK_Space),
-               ClipboardHistoryPreview.handlesSpace(selectionIsVisible: self.quickSelectionIsVisible,
+               ClipboardHistoryPreview.handlesSpace(selectionWasChosen: self.quickSelectionIsChosen,
                                                      hasModifiers: !modifiers.isEmpty) {
                 self.toggleQuickPreview()
                 return nil
@@ -2069,11 +2085,14 @@ final class ClipboardHistoryService: ObservableObject {
         quickCommandHeld = false
     }
 
+    /// One entry is always highlighted, so Return acts on what can be seen.
     private func resetQuickSelection() {
-        quickSelectionID = nil
-        // The shelf shows its first card chosen until a search starts: Space
-        // then types instead of previewing.
-        quickSelectionIsVisible = quickLayout == .cards && quickQuery.isEmpty
+        let skipsPinned = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryOpenAtRecent)
+            && quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        quickSelectionID = skipsPinned ? ClipboardHistorySelection.openingID(in: filteredQuickEntries) : nil
+        quickSelectionIsVisible = true
+        // The shelf's Space previews its first card until a search starts.
+        quickSelectionIsChosen = quickLayout == .cards && quickQuery.isEmpty
     }
 
     func activateQuickCard(_ entry: ClipboardHistoryEntry, selectingOnly: Bool) {
@@ -2090,6 +2109,7 @@ final class ClipboardHistoryService: ObservableObject {
         // Each publish redraws the window; a click on the chosen card changes nothing.
         if quickSelectionID != entry.id { quickSelectionID = entry.id }
         if !quickSelectionIsVisible { quickSelectionIsVisible = true }
+        quickSelectionIsChosen = true
     }
 
     func previewQuickEntry(_ entry: ClipboardHistoryEntry) {

@@ -258,6 +258,11 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     /// A short user-written label. Optional, so older histories decode and an
     /// older version reading this file skips the key.
     var note: String?
+    /// How often the same content has been copied. Optional, so older
+    /// histories decode and count as once.
+    var copyCount: Int?
+
+    var timesCopied: Int { max(1, copyCount ?? 1) }
 
     init(id: UUID = UUID(),
          text: String,
@@ -269,7 +274,9 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
          imageHash: String? = nil,
          imageWidth: Int? = nil,
          imageHeight: Int? = nil,
-         note: String? = nil) {
+         note: String? = nil,
+         copyCount: Int? = nil) {
+        self.copyCount = copyCount
         self.id = id
         self.text = text
         self.characterCount = text.count
@@ -426,7 +433,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, text, copiedAt, pinnedAt, kind, filePaths, imageFile, imageHash, imageWidth, imageHeight
-        case sourceBundleID, note
+        case sourceBundleID, note, copyCount
     }
 
     init(from decoder: Decoder) throws {
@@ -445,6 +452,42 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         imageHeight = try container.decodeIfPresent(Int.self, forKey: .imageHeight)
         sourceBundleID = try container.decodeIfPresent(String.self, forKey: .sourceBundleID)
         note = try container.decodeIfPresent(String.self, forKey: .note)
+        copyCount = try container.decodeIfPresent(Int.self, forKey: .copyCount)
+    }
+
+    /// The address a text entry holds, if it holds nothing else.
+    var emailAddress: String? {
+        guard kind == .text, text.utf8.count <= 512 else { return nil }
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("mailto:") { trimmed.removeFirst(7) }
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              !trimmed.contains("/"), !trimmed.contains(":"),
+              parts[1].contains("."), !parts[1].hasPrefix("."), !parts[1].hasSuffix(".")
+        else { return nil }
+        return trimmed
+    }
+
+    /// Which of the history's type filters an entry answers to.
+    var filterType: ClipboardTypeFilter {
+        switch kind {
+        case .image: return .images
+        case .files: return .files
+        case .text: return linkURL != nil ? .links : emailAddress != nil ? .emails : .text
+        }
+    }
+
+    var wordCount: Int {
+        text.split(whereSeparator: \.isWhitespace).count
+    }
+}
+
+/// What the history window lists.
+enum ClipboardTypeFilter: CaseIterable {
+    case all, text, images, files, links, emails
+
+    func applied(to entries: [ClipboardHistoryEntry]) -> [ClipboardHistoryEntry] {
+        self == .all ? entries : entries.filter { $0.filterType == self }
     }
 }
 
@@ -1051,11 +1094,19 @@ enum ClipboardHistorySelection {
         }
         return selectedEntry
     }
+
+    /// The entry chosen as the window opens when it is to skip the pinned
+    /// ones; nil leaves the choice with the first row.
+    static func openingID(in entries: [ClipboardHistoryEntry]) -> UUID? {
+        entries.first { !$0.isPinned }?.id
+    }
 }
 
 enum ClipboardHistoryPreview {
-    static func handlesSpace(selectionIsVisible: Bool, hasModifiers: Bool) -> Bool {
-        selectionIsVisible && !hasModifiers
+    /// Space types into the search until the person has chosen an entry; the
+    /// highlight the window opens with is not a choice.
+    static func handlesSpace(selectionWasChosen: Bool, hasModifiers: Bool) -> Bool {
+        selectionWasChosen && !hasModifiers
     }
 }
 

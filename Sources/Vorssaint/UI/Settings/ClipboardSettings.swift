@@ -40,6 +40,12 @@ struct ClipboardSettings: View {
         FeatureStrings.clipboardRetention(l10n.language)
     }
 
+    @AppStorage(DefaultsKey.clipboardHistoryOpenAtRecent) private var opensAtRecent = false
+
+    private var detailText: ClipboardDetailStrings {
+        FeatureStrings.clipboardDetail(l10n.language)
+    }
+
     private var pasteOnSelectText: ClipboardPasteOnSelectStrings {
         FeatureStrings.clipboardPasteOnSelect(l10n.language)
     }
@@ -213,6 +219,10 @@ struct ClipboardSettings: View {
             Text(pasteOnSelectText.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Picker(detailText.openingSelection, selection: $opensAtRecent) {
+                Text(detailText.selectTop).tag(false)
+                Text(detailText.selectRecent).tag(true)
+            }
             // Not disabled with capture off: the window still opens on the
             // saved items, like the button below.
             Picker(text.historyLayout, selection: $historyLayout) {

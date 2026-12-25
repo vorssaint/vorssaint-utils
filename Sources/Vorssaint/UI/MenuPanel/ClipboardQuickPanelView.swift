@@ -132,6 +132,7 @@ struct ClipboardQuickPanelView: View {
         Menu {
             Toggle(text.previewLabel, isOn: Binding(get: { history.quickPreviewPresented },
                                                     set: { history.setQuickPreviewPresented($0) }))
+            typePicker
             Divider()
             Button(text.clearRecent, role: .destructive) {
                 clearingIDs = history.recentEntriesSnapshot
@@ -203,11 +204,47 @@ struct ClipboardQuickPanelView: View {
             TextField(text.search, text: $history.quickQuery)
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
+            typeMenu
             previewButton
             closeButton
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
+    }
+
+    private var detailText: ClipboardDetailStrings {
+        FeatureStrings.clipboardDetail(l10n.language)
+    }
+
+    private var typePicker: some View {
+        Picker(detailText.type, selection: $history.quickTypeFilter) {
+            ForEach(ClipboardTypeFilter.allCases, id: \.self) { filter in
+                Label(detailText.title(filter), systemImage: Self.symbol(filter)).tag(filter)
+            }
+        }
+    }
+
+    private var typeMenu: some View {
+        Menu {
+            typePicker.pickerStyle(.inline).labelsHidden()
+        } label: {
+            Label(detailText.title(history.quickTypeFilter), systemImage: Self.symbol(history.quickTypeFilter))
+                .labelStyle(.titleAndIcon)
+        }
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(detailText.type)
+    }
+
+    private static func symbol(_ filter: ClipboardTypeFilter) -> String {
+        switch filter {
+        case .all: return "list.bullet"
+        case .text: return "textformat"
+        case .images: return "photo"
+        case .files: return "doc"
+        case .links: return "link"
+        case .emails: return "at"
+        }
     }
 
     private var previewButton: some View {
@@ -306,7 +343,10 @@ struct ClipboardQuickPanelView: View {
                 // ⌘1 to ⌘9 already start from the first entries.
                 .onChange(of: history.quickWindowPresentationID) { _, _ in
                     proxy.scrollTo(Self.topAnchorID, anchor: layout == .list ? .top : .leading)
+                    // The choice it opens on may be below many pinned entries.
+                    DispatchQueue.main.async { scrollSelectedEntry(with: proxy) }
                 }
+                .onAppear { DispatchQueue.main.async { scrollSelectedEntry(with: proxy) } }
             }
         }
     }
@@ -340,8 +380,8 @@ struct ClipboardQuickPanelView: View {
     private var sections: some View {
         let context = renderContext
         if history.quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let pinned = history.pinnedEntries
-            let recent = history.recentEntries
+            let pinned = context.filtered.filter(\.isPinned)
+            let recent = context.filtered.filter { !$0.isPinned }
             if layout == .list {
                 rows(title: text.pinned, entries: pinned, context: context)
                 rows(title: text.recent, entries: recent, followsSection: !pinned.isEmpty, context: context)
