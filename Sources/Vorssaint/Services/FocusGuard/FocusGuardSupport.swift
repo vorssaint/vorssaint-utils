@@ -24,6 +24,9 @@ struct FocusGuardState {
         /// False for system dialogs, allowed apps and anything else that may
         /// always come forward.
         let isGuarded: Bool
+        /// A web browser is on one side of the switch, so it may be a link
+        /// opening or a sign-in page returning to its app.
+        var involvesBrowser = false
     }
 
     enum Decision: Equatable {
@@ -38,13 +41,20 @@ struct FocusGuardState {
     /// Work in the current app does not excuse an app that launched on its own
     /// this recently.
     static let settlingWindow: TimeInterval = 15
+    /// How long a web page may take to hand over to another app, as long as
+    /// the user is still waiting for it.
+    static let redirectWindow: TimeInterval = 10
     /// An app that keeps coming back wins, so the two never fight.
     static let maxSendBacks = 4
     static let sendBackPeriod: TimeInterval = 10
+    static let burst: TimeInterval = 1
 
     /// The app the user is working in.
     private(set) var home: pid_t?
-    private var intents: [(time: TimeInterval, kind: Intent)] = []
+    private var intents: [(time: TimeInterval, kind: Intent, isModifier: Bool)] = []
+    private var lastInput: TimeInterval = -.infinity
+    /// Command is still held after a shortcut such as Command-C.
+    private var isEditing = false
     private var sentBack: [(time: TimeInterval, processID: pid_t)] = []
     /// Launch times of apps that have already come forward once.
     private var arrived: [pid_t: TimeInterval] = [:]
@@ -52,17 +62,38 @@ struct FocusGuardState {
 
     init(home: pid_t?) { self.home = home }
 
-    mutating func record(_ kind: Intent, at time: TimeInterval) {
+    mutating func record(_ kind: Intent, at time: TimeInterval, isModifier: Bool = false) {
+        lastInput = time
         intents.removeAll { $0.time < time - Self.launchWindow - Self.responseWindow }
         // Key repeat and fast clicking add nothing to the last entry.
-        if let last = intents.last, last.kind == kind, time - last.time < 0.1 { intents.removeLast() }
-        intents.append((time, kind))
+        if let last = intents.last, last.kind == kind, last.isModifier == isModifier, time - last.time < 0.1 {
+            intents.removeLast()
+        }
+        intents.append((time, kind, isModifier))
+    }
+
+    mutating func recordKey(type: CGEventType, keyCode: Int64, flags: CGEventFlags, character: String,
+                            at time: TimeInterval) {
+        lastInput = time
+        if type == .keyDown {
+            isEditing = FocusGuardSupport.isEditingShortcut(character: character, flags: flags)
+            if isEditing {
+                // Command went down first and looked like the start of a switch.
+                if let last = intents.last, last.isModifier { intents.removeLast() }
+                return
+            }
+        } else if type == .flagsChanged, isEditing {
+            isEditing = flags.contains(.maskCommand)
+            return
+        }
+        guard let intent = FocusGuardSupport.intent(type: type, keyCode: keyCode, flags: flags) else { return }
+        record(intent, at: time, isModifier: type == .flagsChanged)
     }
 
     /// Waking or unlocking brings apps forward by itself.
     mutating func allowEverything(until time: TimeInterval) { quietUntil = max(quietUntil, time) }
 
-    var lastIntent: (time: TimeInterval, kind: Intent)? { intents.last }
+    var lastIntent: (time: TimeInterval, kind: Intent)? { intents.last.map { ($0.time, $0.kind) } }
 
     func hasActed(after time: TimeInterval) -> Bool { intents.contains { $0.time > time } }
 
@@ -73,7 +104,10 @@ struct FocusGuardState {
         guard app.isGuarded, homeIsUsable, now >= quietUntil,
               attempts < Self.maxSendBacks, !wasAskedFor(app, at: now)
         else { return accept(app, at: now) }
-        sentBack.append((now, app.processID))
+        // One request often arrives as several activations in a row.
+        if !sentBack.contains(where: { $0.processID == app.processID && now - $0.time < Self.burst }) {
+            sentBack.append((now, app.processID))
+        }
         return .sendBack(to: home)
     }
 
@@ -95,7 +129,10 @@ struct FocusGuardState {
             if acted(before: launchedAt, [.switching, .working]) { return true }
             if now - launchedAt < Self.settlingWindow { return false }
         }
-        return acted(before: now, [.working])
+        if acted(before: now, [.working]) { return true }
+        // Someone who clicked and then touched nothing is waiting for the page.
+        guard app.involvesBrowser, let last = intents.last, last.kind == .working else { return false }
+        return last.time >= lastInput && now - last.time <= Self.redirectWindow
     }
 }
 
@@ -121,6 +158,14 @@ enum FocusGuardSupport {
     /// Command, Option, Control and Globe. Releasing one ends the app switcher.
     private static let modifierKeys: Set<Int64> = [54, 55, 58, 61, 59, 62, 63]
 
+    /// Shortcuts that act on text and never bring another app forward.
+    static func isEditingShortcut(character: String, flags: CGEventFlags) -> Bool {
+        let held = flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        let key = character.lowercased()
+        return held == .maskCommand && ["a", "c", "v", "x", "z", "s", "f"].contains(key)
+            || held == [.maskCommand, .maskShift] && key == "z"
+    }
+
     /// Nil for keys that never switch apps, such as plain typing.
     static func intent(type: CGEventType, keyCode: Int64, flags: CGEventFlags) -> FocusGuardState.Intent? {
         switch type {
@@ -134,8 +179,17 @@ enum FocusGuardSupport {
         }
     }
 
-    static func isGuarded(bundleIdentifier: String?, isRegularApp: Bool, allowed: [String]) -> Bool {
-        guard isRegularApp, let bundleIdentifier else { return false }
+    /// Menu bar apps count too: Docker opens its window from one. Without a
+    /// Dock icon, Apple's own are system dialogs, and an app inside another app
+    /// is a helper of something the user already has open.
+    static func isGuarded(bundleIdentifier: String?, bundlePath: String?, isRegularApp: Bool,
+                          allowed: [String]) -> Bool {
+        guard let bundleIdentifier else { return false }
+        if !isRegularApp {
+            guard let bundlePath, bundlePath.hasSuffix(".app"),
+                  bundlePath.components(separatedBy: ".app/").count == 1,
+                  !bundleIdentifier.hasPrefix("com.apple.") else { return false }
+        }
         return !alwaysAllowed.contains(bundleIdentifier) && !allowed.contains(bundleIdentifier)
     }
 }

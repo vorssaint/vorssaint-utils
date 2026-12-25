@@ -63,6 +63,37 @@ enum FocusGuardTests {
                                      homeIsUsable: true) == .sendBack(to: docker),
                      "and is then protected in turn")
 
+        /// The user clicks in the browser at 95 s; a running app comes forward at 100 s.
+        func redirect(browser: Bool = true, launchedAt: TimeInterval = 0, after click: TimeInterval = 95,
+                      then type: CGEventType? = nil) -> FocusGuardState.Decision {
+            var state = FocusGuardState(home: editor)
+            state.record(.working, at: click)
+            if let type { state.recordKey(type: type, keyCode: 0, flags: [], character: "a", at: click + 1) }
+            return state.decide(.init(processID: docker, launchedAt: launchedAt, isGuarded: true,
+                                      involvesBrowser: browser), at: 100, homeIsUsable: true)
+        }
+        suite.expect(redirect() == .accept, "a sign-in page may take a while to return to its app")
+        suite.expect(redirect(then: .keyDown) == sentBack, "but not once the user has gone back to typing")
+        suite.expect(redirect(browser: false) == sentBack, "or when no browser is involved")
+        suite.expect(redirect(after: 85) == sentBack, "or after too long")
+        suite.expect(redirect(launchedAt: 98) == sentBack, "and it does not excuse an app something else launched")
+
+        /// Command goes down, a key is pressed, Command comes up, and an app comes forward at 100 s.
+        func shortcut(_ character: String, _ key: Int64, _ flags: CGEventFlags = .maskCommand)
+            -> FocusGuardState.Decision {
+            var state = FocusGuardState(home: editor)
+            state.recordKey(type: .flagsChanged, keyCode: 55, flags: flags, character: "", at: 99)
+            state.recordKey(type: .keyDown, keyCode: key, flags: flags, character: character, at: 99.2)
+            state.recordKey(type: .flagsChanged, keyCode: 55, flags: [], character: "", at: 99.4)
+            return state.decide(.init(processID: docker, launchedAt: 0, isGuarded: true), at: 100, homeIsUsable: true)
+        }
+        suite.expect(shortcut("c", 8) == sentBack && shortcut("v", 9) == sentBack,
+                     "copying and pasting do not excuse an app")
+        suite.expect(shortcut("\t", 48) == .accept && shortcut(" ", 49) == .accept,
+                     "switching apps and opening Spotlight do")
+        suite.expect(shortcut("c", 8, [.maskCommand, .maskAlternate]) == .accept,
+                     "a longer shortcut may belong to a launcher")
+
         func intent(_ type: CGEventType, _ key: Int64 = 0, _ flags: CGEventFlags = []) -> FocusGuardState.Intent? {
             FocusGuardSupport.intent(type: type, keyCode: key, flags: flags)
         }
@@ -74,12 +105,23 @@ enum FocusGuardTests {
         suite.expect(intent(.keyDown, 160) == .switching, "the Mission Control key counts")
         suite.expect(intent(FocusGuardSupport.desktopSwipe) == .switching, "a swipe between desktops counts")
 
-        func guarded(_ id: String?, regular: Bool = true) -> Bool {
-            FocusGuardSupport.isGuarded(bundleIdentifier: id, isRegularApp: regular, allowed: ["com.example.allowed"])
+        func guarded(_ id: String?, regular: Bool = true, path: String? = "/Applications/Example.app") -> Bool {
+            FocusGuardSupport.isGuarded(bundleIdentifier: id, bundlePath: path, isRegularApp: regular,
+                                        allowed: ["com.example.allowed"])
         }
-        suite.expect(guarded("com.docker.docker"), "ordinary apps are guarded")
+        suite.expect(guarded("com.example.editor"), "ordinary apps are guarded")
+        suite.expect(guarded("com.docker.docker", regular: false, path: "/Applications/Docker.app"),
+                     "menu bar apps are guarded, since Docker opens its window from one")
+        suite.expect(!guarded("com.example.helper", regular: false,
+                              path: "/Applications/Example.app/Contents/Helpers/Helper.app"),
+                     "helpers inside another app are not")
         suite.expect(!guarded("com.example.allowed") && !guarded("com.apple.SecurityAgent")
-                        && !guarded("com.example.agent", regular: false) && !guarded(nil),
-                     "allowed apps, password prompts and background agents are not")
+                        && !guarded("com.apple.CoreLocationAgent", regular: false) && !guarded(nil),
+                     "allowed apps, password prompts and system dialogs are not")
+        var linked = FocusGuardState(home: editor)
+        let links = [0, 0.1, 2, 2.1, 4, 4.1].map { step in
+            linked.decide(.init(processID: docker, launchedAt: 0, isGuarded: true), at: 100 + step, homeIsUsable: true)
+        }
+        suite.expect(links.allSatisfy { $0 == sentBack }, "one link that activates a browser twice counts once")
     }
 }

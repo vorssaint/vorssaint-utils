@@ -3,6 +3,7 @@
 
 import AppKit
 import Combine
+import UniformTypeIdentifiers
 #if VORSSAINT_DEVELOPMENT
 import os
 #endif
@@ -28,6 +29,7 @@ final class FocusGuardService: ObservableObject {
     private var state = FocusGuardState(home: nil)
     private var eventTap: EventTap?
     private var observers: [NSObjectProtocol] = []
+    private var browsers: Set<String> = []
     #if VORSSAINT_DEVELOPMENT
     private static let log = Logger(subsystem: "com.vorssaint.focus-guard", category: "decisions")
     #endif
@@ -118,6 +120,7 @@ final class FocusGuardService: ObservableObject {
                 self?.state.allowEverything(until: Self.now + Self.wakeGrace)
             }
         }
+        browsers = Self.installedBrowsers()
         isRunning = true
     }
 
@@ -127,6 +130,15 @@ final class FocusGuardService: ObservableObject {
         eventTap?.stop()
         eventTap = nil
         if isRunning { isRunning = false }
+    }
+
+    /// Apps that open both web addresses and web pages. Terminals claim only
+    /// the first and text editors only the second.
+    private static func installedBrowsers() -> Set<String> {
+        guard let address = URL(string: "https://example.com") else { return [] }
+        let opensAddresses = Set(NSWorkspace.shared.urlsForApplications(toOpen: address))
+        return Set(NSWorkspace.shared.urlsForApplications(toOpen: UTType.html)
+            .filter(opensAddresses.contains).compactMap { Bundle(url: $0)?.bundleIdentifier })
     }
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -142,12 +154,19 @@ final class FocusGuardService: ObservableObject {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown:
             state.record(isInsideHome(event.location) ? .working : .switching, at: Self.now)
         default:
-            if let intent = FocusGuardSupport.intent(type: type,
-                                                     keyCode: event.getIntegerValueField(.keyboardEventKeycode),
-                                                     flags: event.flags) {
-                state.record(intent, at: Self.now)
-            }
+            state.recordKey(type: type, keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+                            flags: event.flags, character: type == .keyDown ? Self.character(of: event) : "",
+                            at: Self.now)
         }
+    }
+
+    /// The typed character, so shortcuts are recognized on every keyboard layout.
+    private static func character(of event: CGEvent) -> String {
+        var length = 0
+        var buffer = [UniChar](repeating: 0, count: 4)
+        event.keyboardGetUnicodeString(maxStringLength: buffer.count, actualStringLength: &length,
+                                       unicodeString: &buffer)
+        return String(utf16CodeUnits: buffer, count: length)
     }
 
     private func isInsideHome(_ point: CGPoint) -> Bool {
@@ -172,17 +191,18 @@ final class FocusGuardService: ObservableObject {
         let now = Self.now
         let home = state.home.flatMap(NSRunningApplication.init(processIdentifier:))
         let guarded = !isSelf && !followsPointer(app)
-            && FocusGuardSupport.isGuarded(bundleIdentifier: app.bundleIdentifier,
+            && FocusGuardSupport.isGuarded(bundleIdentifier: app.bundleIdentifier, bundlePath: app.bundleURL?.path,
                                            isRegularApp: app.activationPolicy == .regular, allowed: allowedApps)
         let decision = state.decide(
             .init(processID: app.processIdentifier,
                   launchedAt: app.launchDate.map { now + $0.timeIntervalSinceNow },
-                  isGuarded: guarded),
+                  isGuarded: guarded,
+                  involvesBrowser: [app, home].contains { $0?.bundleIdentifier.map(browsers.contains) ?? false }),
             at: now,
             // Hiding or quitting an app always brings another one forward.
             homeIsUsable: home.map { !$0.isTerminated && !$0.isHidden } ?? false)
         #if VORSSAINT_DEVELOPMENT
-        let last = state.lastIntent.map { "\($0.kind) \(String(format: "%.2f", now - $0.time))s ago" } ?? "none"
+        let last = state.lastIntent.map { "\($0.kind) \(Int((now - $0.time) * 1000)) ms ago" } ?? "none"
         Self.log.notice("""
             \(app.bundleIdentifier ?? "?", privacy: .public) came forward over \
             \(home?.bundleIdentifier ?? "?", privacy: .public): \(String(describing: decision), privacy: .public), \
