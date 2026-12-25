@@ -867,6 +867,12 @@ enum SettingsFeatureTests {
                "an ordinary stored shortcut still reads back")
         suite.expect(!backupKeys.contains(DefaultsKey.startupDidNotFinish),
                "the backup never carries a note about a start that did not finish")
+        suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.builtInBrightnessSavedLevel)
+                && !backupKeys.contains(DefaultsKey.builtInBrightnessSavedLevel),
+               "the built-in brightness remembered across a closed lid stays on this Mac")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.builtInBrightnessLidRestoreEnabled] as? Bool == false
+                && backupKeys.contains(DefaultsKey.builtInBrightnessLidRestoreEnabled),
+               "restoring brightness when the lid opens is a switch that starts off")
         suite.expect(backupKeys.contains(DefaultsKey.hasOnboarded)
                 && backupKeys.contains(DefaultsKey.featuresOnboardingVersion)
                 && backupKeys.contains(DefaultsKey.lastUpdateIntroVersion)
