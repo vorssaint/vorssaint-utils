@@ -91,6 +91,11 @@ struct RadialMenuSettings: View {
                     Text(text.positionCenter).tag(false)
                 }
                 .pickerStyle(.segmented)
+                // The header opens the default wheel; this one previews the
+                // profile being edited.
+                Button(text.tryButton) {
+                    RadialMenuService.shared.presentPreview(for: selectedProfile)
+                }
             }
 
             if RadialMenuSupport.needsAccessibility(profiles), !permissions.accessibility {
