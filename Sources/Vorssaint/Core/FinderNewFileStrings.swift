@@ -471,3 +471,54 @@ struct FinderNewFileStrings {
         ),
     ]
 }
+
+struct FinderPathStrings {
+    let title: String
+    private let absolute, git, home, shell, fileURL: String
+
+    private init(_ title: String, _ absolute: String, _ git: String, _ home: String, _ shell: String, _ fileURL: String) {
+        self.title = title
+        self.absolute = absolute
+        self.git = git
+        self.home = home
+        self.shell = shell
+        self.fileURL = fileURL
+    }
+
+    func label(for format: FinderPathFormat) -> String {
+        switch format {
+        case .absolute: return absolute
+        case .git: return git
+        case .home: return home
+        case .shell: return shell
+        case .fileURL: return fileURL
+        }
+    }
+
+    static let supportedCodes = Set(table.keys)
+
+    static func localized(_ code: String) -> Self {
+        table[code] ?? table["en-US"]!
+    }
+
+    private static let table: [String: Self] = [
+        "en-US": .init("Copy Path", "Absolute Path", "Relative to Git Root", "Relative to Home", "Shell-Quoted Path", "File URL"),
+        "nl": .init("Kopieer pad", "Absoluut pad", "Relatief aan Git-hoofdmap", "Relatief aan thuismap", "Pad voor shell", "Bestands-URL"),
+        "pt-BR": .init("Copiar caminho", "Caminho absoluto", "Relativo à raiz do Git", "Relativo à pasta pessoal", "Caminho entre aspas para o shell", "URL do arquivo"),
+        "tr": .init("Yolu Kopyala", "Mutlak Yol", "Git Köküne Göre", "Ana Klasöre Göre", "Kabuk İçin Tırnaklı Yol", "Dosya URL’si"),
+        "ru": .init("Скопировать путь", "Абсолютный путь", "От корня Git", "От домашней папки", "Путь в кавычках для терминала", "URL файла"),
+        "es": .init("Copiar ruta", "Ruta absoluta", "Relativa a la raíz de Git", "Relativa a la carpeta de inicio", "Ruta entre comillas para Terminal", "URL del archivo"),
+        "ca": .init("Copia el camí", "Camí absolut", "Relatiu a l’arrel de Git", "Relatiu a la carpeta d’inici", "Camí entre cometes per al Terminal", "URL del fitxer"),
+        "sk": .init("Kopírovať cestu", "Absolútna cesta", "Od koreňa Git", "Od domovského priečinka", "Cesta v úvodzovkách pre terminál", "URL súboru"),
+        "cs": .init("Kopírovat cestu", "Absolutní cesta", "Od kořene Gitu", "Od domovské složky", "Cesta v uvozovkách pro terminál", "URL souboru"),
+        "de": .init("Pfad kopieren", "Absoluter Pfad", "Relativ zum Git-Stammverzeichnis", "Relativ zum Benutzerordner", "Pfad in Anführungszeichen für die Shell", "Datei-URL"),
+        "fr": .init("Copier le chemin", "Chemin absolu", "Relatif à la racine Git", "Relatif au dossier de départ", "Chemin entre guillemets pour le terminal", "URL du fichier"),
+        "it": .init("Copia percorso", "Percorso assoluto", "Relativo alla radice Git", "Relativo alla cartella Inizio", "Percorso tra virgolette per il terminale", "URL del file"),
+        "ja": .init("パスをコピー", "絶対パス", "Git ルートからの相対パス", "ホームからの相対パス", "シェル用の引用符付きパス", "ファイル URL"),
+        "ko": .init("경로 복사", "절대 경로", "Git 루트 기준 상대 경로", "홈 폴더 기준 상대 경로", "셸용 따옴표로 묶은 경로", "파일 URL"),
+        "uk": .init("Скопіювати шлях", "Абсолютний шлях", "Від кореня Git", "Від домашньої теки", "Шлях у лапках для термінала", "URL файлу"),
+        "zh-Hans": .init("复制路径", "绝对路径", "相对于 Git 根目录", "相对于个人目录", "带引号的 Shell 路径", "文件 URL"),
+        "zh-TW": .init("拷貝路徑", "絕對路徑", "相對於 Git 根目錄", "相對於個人專屬目錄", "加上引號的 Shell 路徑", "檔案 URL"),
+        "zh-HK": .init("複製路徑", "絕對路徑", "相對於 Git 根目錄", "相對於個人專屬目錄", "加上引號的 Shell 路徑", "檔案 URL")
+    ]
+}

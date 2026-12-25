@@ -201,8 +201,37 @@ struct FinderNewFileSnapshot: Codable {
     let entries: [FinderNewFileMenuItem]
 }
 
-/// A short-lived request identifies an item and either supplies Finder's
-/// directory or explicitly asks the host to present a folder chooser.
+enum FinderPathFormat: String, Codable, CaseIterable {
+    case absolute, git, home, shell, fileURL
+
+    func text(for item: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
+        let path = item.path
+        switch self {
+        case .absolute: return path
+        case .fileURL: return item.absoluteString
+        case .shell: return "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        case .home:
+            if path == home.path { return "~" }
+            guard path.hasPrefix(home.path + "/") else { return path }
+            return "~" + path.dropFirst(home.path.count)
+        case .git:
+            // Check marker existence only. A worktree uses a file instead of a directory.
+            var folder = item.hasDirectoryPath ? item : item.deletingLastPathComponent()
+            while true {
+                let marker = folder.appendingPathComponent(".git", isDirectory: false)
+                if FileManager.default.fileExists(atPath: marker.path) {
+                    if folder.path == path { return "." }
+                    return String(path.dropFirst(folder.path == "/" ? 1 : folder.path.count + 1))
+                }
+                if folder.path == "/" { return item.lastPathComponent }
+                folder.deleteLastPathComponent()
+            }
+        }
+    }
+}
+
+/// A short-lived request either copies the selected item's path or creates
+/// a file in a supplied or interactively chosen directory.
 /// The older built-in kind field is accepted only for wire compatibility.
 /// The host separately authenticates the system-provided Apple event sender.
 struct FinderNewFileRequest: Codable, Equatable {
@@ -211,6 +240,8 @@ struct FinderNewFileRequest: Codable, Equatable {
     let customID: UUID?
     let directory: URL?
     private let chooseDirectory: Bool?
+    let pathFormat: FinderPathFormat?
+    let selectedItem: URL?
     let createdAt: Date
 
     init(kind: FinderNewFileKind, directory: URL, id: UUID = UUID(), createdAt: Date = Date()) {
@@ -219,6 +250,8 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.customID = nil
         self.directory = directory
         self.chooseDirectory = nil
+        self.pathFormat = nil
+        self.selectedItem = nil
         self.createdAt = createdAt
     }
 
@@ -228,6 +261,8 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.customID = customID
         self.directory = directory
         self.chooseDirectory = nil
+        self.pathFormat = nil
+        self.selectedItem = nil
         self.createdAt = createdAt
     }
 
@@ -237,7 +272,20 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.customID = customID
         self.directory = nil
         self.chooseDirectory = true
+        self.pathFormat = nil
+        self.selectedItem = nil
         self.createdAt = createdAt
+    }
+
+    init(copy format: FinderPathFormat, item: URL) {
+        id = UUID()
+        kind = nil
+        customID = nil
+        directory = nil
+        chooseDirectory = nil
+        pathFormat = format
+        selectedItem = item
+        createdAt = Date()
     }
 
     static let maximumAge: TimeInterval = 60
@@ -253,7 +301,12 @@ struct FinderNewFileRequest: Codable, Equatable {
 
     func isValid(now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(createdAt)
-        guard (kind != nil) != (customID != nil), age >= -2, age <= Self.maximumAge else { return false }
+        guard age >= -2, age <= Self.maximumAge else { return false }
+        if let selectedItem {
+            return pathFormat != nil && kind == nil && customID == nil && directory == nil
+                && chooseDirectory == nil && Self.isLocalDirectoryURL(selectedItem)
+        }
+        guard pathFormat == nil, (kind != nil) != (customID != nil) else { return false }
         if let directory { return chooseDirectory == nil && Self.isLocalDirectoryURL(directory) }
         return chooseDirectory == true && customID != nil
     }
@@ -271,7 +324,7 @@ struct FinderNewFileRequest: Codable, Equatable {
               data.count <= Self.maximumPayloadBytes else { return nil }
         var parts = URLComponents()
         parts.scheme = Self.scheme
-        parts.host = "create"
+        parts.host = pathFormat == nil ? "create" : "copy-path"
         parts.queryItems = [URLQueryItem(name: "request", value: data.base64EncodedString())]
         guard let url = parts.url, url.absoluteString.utf8.count <= 32_768 else { return nil }
         return url
@@ -280,12 +333,13 @@ struct FinderNewFileRequest: Codable, Equatable {
     static func decode(_ url: URL, now: Date = Date()) -> Self? {
         guard url.absoluteString.utf8.count <= 32_768,
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme == scheme, parts.host == "create", parts.path.isEmpty,
+              parts.scheme == scheme, parts.path.isEmpty,
               parts.fragment == nil, parts.user == nil, parts.password == nil, parts.port == nil,
               let query = parts.queryItems, query.count == 1, query[0].name == "request",
               let value = query[0].value, let data = Data(base64Encoded: value),
               data.count <= maximumPayloadBytes,
               let request = try? JSONDecoder().decode(Self.self, from: data),
+              parts.host == (request.pathFormat == nil ? "create" : "copy-path"),
               request.isValid(now: now) else { return nil }
         return request
     }

@@ -149,8 +149,20 @@ enum FinderNewFileService {
     }
 
     private static func handle(_ request: FinderNewFileRequest) {
-        guard !quitting, enabled, extensionEnabled,
-              let id = request.customID ?? request.kind?.itemID,
+        guard !quitting, enabled, extensionEnabled else { return }
+        if let format = request.pathFormat, let selected = request.selectedItem {
+            guard items.contains(where: \.isEnabled), replayGuard.accept(request),
+                  let ticket = io.ticket else { return }
+            io.enqueue({ format.text(for: selected) }, completion: { text in
+                guard !quitting, enabled, extensionEnabled, io.isCurrent(ticket),
+                      items.contains(where: \.isEnabled) else { return }
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(text, forType: .string)
+            })
+            return
+        }
+        guard let id = request.customID ?? request.kind?.itemID,
               let item = items.first(where: { $0.id == id && $0.isEnabled }),
               replayGuard.accept(request), let ticket = io.ticket else { return }
         if let directory = request.directory {
