@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum PreferencesFeatureTests {
     static func run(_ suite: TestSuite) {
+        symbolCatalog(suite)
         // MARK: Registered defaults
 
         let registeredDefaults = Defaults.registeredDefaults
@@ -189,6 +190,13 @@ enum PreferencesFeatureTests {
                "valid keep-awake active icon is preserved")
         suite.expect(Defaults.sanitizedKeepAwakeActiveIcon("bad") == .vorssaint,
                "invalid keep-awake active icon falls back to the Vorssaint glyph")
+        suite.expect(Defaults.sanitizedKeepAwakeActiveIcon("symbol:tortoise.fill").systemSymbolName == "tortoise.fill"
+                     && KeepAwakeActiveIcon(symbolName: "tortoise.fill").rawValue == "symbol:tortoise.fill"
+                     && KeepAwakeActiveIcon(symbolName: "eye.fill") == .eye
+                     && KeepAwakeActiveIcon(rawValue: "symbol:eye.fill") == .eye
+                     && Defaults.sanitizedKeepAwakeActiveIcon("symbol: ") == .vorssaint
+                     && KeepAwakeActiveIcon.allCases.allSatisfy { KeepAwakeActiveIcon(rawValue: $0.rawValue) == $0 },
+               "keep-awake takes any symbol from the picker, and a suggested one stays itself")
         suite.expect(KeepAwakeActiveIcon.eye.systemSymbolName == "eye.fill",
                "keep-awake eye option maps to its menu bar symbol")
         suite.expect(registeredDefaults[DefaultsKey.menuBarIconSymbol] as? String == "",
@@ -200,10 +208,6 @@ enum PreferencesFeatureTests {
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.menuBarIconSymbol),
                "the chosen menu bar symbol follows settings backups")
         let symbolExists: (String) -> Bool = { NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil }
-        suite.expect(Defaults.menuBarIconSymbolToSave(typed: " bolt.fill ", opening: "", exists: symbolExists) == "bolt.fill"
-                     && Defaults.menuBarIconSymbolToSave(typed: "bolt.fil", opening: "star.fill", exists: symbolExists) == "star.fill"
-                     && Defaults.menuBarIconSymbolToSave(typed: "  ", opening: "star.fill", exists: symbolExists) == "",
-               "a typed menu bar symbol applies when this Mac has it, blank brings back the glyph, anything else keeps the opening icon")
         let gallery = Defaults.menuBarIconGallery
         suite.expect(gallery.count >= 30 && Set(gallery).count == gallery.count
                      && gallery.allSatisfy { !$0.isEmpty && Defaults.sanitizedMenuBarIconSymbol($0) == $0 },
@@ -416,5 +420,26 @@ enum PreferencesFeatureTests {
         suite.expect(SudoersSupport.clamshellRule(uid: uid_t.max)
                .range(of: #"^#[0-9]+ [A-Za-z0-9()=:,./ ]+$"#, options: .regularExpression) != nil,
                "the closed-lid sudoers rule never contains shell or sudoers metacharacters")
+    }
+
+    private static func symbolCatalog(_ suite: TestSuite) {
+        let catalog = SymbolCatalog(suggested: ["bolt.fill"],
+                                    names: ["1.circle", "cup.and.saucer", "book", "book.ar", "book.fill.ar", "bolt.fill", "clock.badge.ar"],
+                                    keywords: ["cup.and.saucer": ["coffee", "hot drink"], "book": ["cup board"]])
+        suite.expect(catalog.matches(" ") == ["bolt.fill", "cup.and.saucer", "book", "book.fill.ar", "clock.badge.ar", "1.circle"],
+                     "suggestions lead the icons once, numbered ones close them, and only a copy drawn for another script is left out")
+        suite.expect(catalog.matches("Cup") == ["cup.and.saucer", "book"] && catalog.matches("coff") == ["cup.and.saucer"]
+                     && catalog.matches("drink saucer") == ["cup.and.saucer"] && catalog.matches("cup.and") == ["cup.and.saucer"]
+                     && catalog.matches("aucer").isEmpty,
+                     "icons are found by the start of any word, by name before keyword")
+        suite.expect(SymbolCatalog(suggested: ["star"], names: [], keywords: [:]).matches("") == ["star"],
+                     "without the system's list the suggestions remain")
+        let system = SymbolCatalog.system(suggested: RadialMenuSupport.symbolNames)
+        suite.expect(system.entries.count > 5_000 && system.matches("coffee").contains("cup.and.saucer.fill"),
+                     "macOS supplies its whole symbol list")
+        for language in AppLanguage.allCases {
+            suite.expect(!SymbolPickerStrings.localized(language).search.isEmpty,
+                         "the symbol picker has \(language.rawValue) strings")
+        }
     }
 }
