@@ -7,7 +7,7 @@ import Foundation
 // MARK: - Preferences vocabulary
 
 enum DictationEngineKind: String, CaseIterable, Codable, Sendable {
-    case apple, whisper
+    case apple, whisper, cloud
     static let defaultValue: Self = .apple
     static func sanitized(_ raw: String?) -> Self { Self(rawValue: raw ?? "") ?? defaultValue }
 }
@@ -138,6 +138,7 @@ enum DictationUnsupportedReason: Equatable, Sendable {
     case architectureNotSupported
     case insufficientMemory
     case assetsUnavailable
+    case cloudNotConfigured
 }
 
 enum DictationEngineAvailability: Equatable, Sendable {
@@ -187,6 +188,8 @@ enum DictationCorrectorAvailability: Equatable, Sendable {
     case noLocalModel
     /// Local model: the app's llama.cpp helper is missing.
     case localRunnerMissing
+    /// Cloud AI: no API key or valid custom endpoint configured for the selected provider.
+    case cloudNotConfigured
     var isAvailable: Bool { self == .available }
 }
 
@@ -209,7 +212,7 @@ enum DictationKeepLoaded: String, CaseIterable, Codable, Sendable {
 
 /// Which language model corrects and tidies the transcript.
 enum DictationCorrectorKind: String, CaseIterable, Codable, Sendable {
-    case appleIntelligence, local
+    case appleIntelligence, local, cloud
     static let defaultValue: Self = .appleIntelligence
     static func sanitized(_ raw: String?) -> Self { Self(rawValue: raw ?? "") ?? defaultValue }
 }
@@ -230,6 +233,7 @@ enum DictationError: Error, Equatable, Sendable {
     case microphonePermissionDenied, speechPermissionDenied, accessibilityPermissionDenied
     case noInputDevice, noModelSelected, modelMissing, speechModelNotInstalled, engineUnavailable
     case nothingRecognized, secureInputActive, insertionFailed, cancelled
+    case cloudNotConfigured, cloudAuthenticationFailed, cloudRateLimited, cloudRequestFailed
     case underlying(String)
 }
 
@@ -339,6 +343,11 @@ struct DictationPreferences: Equatable, Sendable {
     var speechKeepLoaded: DictationKeepLoaded = .speechDefault
     var correctorKeepLoaded: DictationKeepLoaded = .correctorDefault
     var vocabulary: [DictationVocabularyEntry] = []
+    var cloudSpeechProvider: CloudAIProvider = .defaultSpeech
+    var cloudSpeechModel: String? = nil
+    var cloudCorrectorProvider: CloudAIProvider = .defaultText
+    var cloudCorrectorModel: String? = nil
+    var cloudCustomBaseURL: String = ""
 
     /// The primary (first) language: Apple speech recognizes one locale at a time.
     var language: DictationLanguage { languages.first ?? .automatic }
@@ -346,6 +355,8 @@ struct DictationPreferences: Equatable, Sendable {
     static func load(boolFor: (String) -> Bool, stringFor: (String) -> String?) -> DictationPreferences {
         let model = stringFor(DefaultsKey.dictationWhisperModel)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let correctorModel = stringFor(DefaultsKey.dictationCorrectorModel)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cloudSpeechModel = stringFor(DefaultsKey.dictationCloudSpeechModel)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cloudCorrectorModel = stringFor(DefaultsKey.dictationCloudCorrectorModel)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return DictationPreferences(
             isEnabled: boolFor(DefaultsKey.dictationEnabled),
             engine: .sanitized(stringFor(DefaultsKey.dictationEngine)),
@@ -361,7 +372,12 @@ struct DictationPreferences: Equatable, Sendable {
             liveTranscriptionEnabled: boolFor(DefaultsKey.dictationLiveTranscription),
             speechKeepLoaded: .sanitized(stringFor(DefaultsKey.dictationSpeechKeepLoaded), default: .speechDefault),
             correctorKeepLoaded: .sanitized(stringFor(DefaultsKey.dictationCorrectorKeepLoaded), default: .correctorDefault),
-            vocabulary: DictationVocabulary.decode(stringFor(DefaultsKey.dictationVocabulary)))
+            vocabulary: DictationVocabulary.decode(stringFor(DefaultsKey.dictationVocabulary)),
+            cloudSpeechProvider: .sanitizedSpeech(stringFor(DefaultsKey.dictationCloudSpeechProvider)),
+            cloudSpeechModel: cloudSpeechModel.isEmpty ? nil : cloudSpeechModel,
+            cloudCorrectorProvider: .sanitized(stringFor(DefaultsKey.dictationCloudCorrectorProvider), default: .defaultText),
+            cloudCorrectorModel: cloudCorrectorModel.isEmpty ? nil : cloudCorrectorModel,
+            cloudCustomBaseURL: stringFor(DefaultsKey.dictationCloudCustomBaseURL)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
     }
 
     static func load(from defaults: UserDefaults = .standard) -> DictationPreferences {

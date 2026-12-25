@@ -176,13 +176,21 @@ final class DictationSession {
     static let liveTranscriptInterval: TimeInterval = 1.0 / 12
 
     private struct CorrectorKey: Equatable {
-        let kind: DictationCorrectorKind, modelID: String?
-        init(_ p: DictationPreferences) { kind = p.corrector; modelID = p.corrector == .local ? p.correctorModelID : nil }
+        let kind: DictationCorrectorKind, modelID: String?, cloudProvider: CloudAIProvider?
+        init(_ p: DictationPreferences) {
+            kind = p.corrector
+            modelID = p.corrector == .local ? p.correctorModelID : (p.corrector == .cloud ? p.cloudCorrectorModel : nil)
+            cloudProvider = p.corrector == .cloud ? p.cloudCorrectorProvider : nil
+        }
     }
 
     private struct EngineKey: Equatable {
-        let kind: DictationEngineKind, modelID: String?
-        init(_ p: DictationPreferences) { kind = p.engine; modelID = p.engine == .whisper ? p.whisperModelID : nil }
+        let kind: DictationEngineKind, modelID: String?, cloudProvider: CloudAIProvider?
+        init(_ p: DictationPreferences) {
+            kind = p.engine
+            modelID = p.engine == .whisper ? p.whisperModelID : (p.engine == .cloud ? p.cloudSpeechModel : nil)
+            cloudProvider = p.engine == .cloud ? p.cloudSpeechProvider : nil
+        }
     }
 
     private let env: Environment
@@ -459,6 +467,7 @@ final class DictationSession {
         case .installing: return .engineUnavailable
         case .unsupported(.noModelSelected): return .noModelSelected
         case .unsupported(.modelMissing): return .modelMissing
+        case .unsupported(.cloudNotConfigured): return .cloudNotConfigured
         case .unsupported: return .engineUnavailable
         }
     }
@@ -516,6 +525,10 @@ extension DictationControlStrings {
         case .nothingRecognized: return errorNothingRecognized
         case .secureInputActive: return errorSecureInput
         case .insertionFailed: return errorInsertionFailed
+        case .cloudNotConfigured: return errorCloudNotConfigured
+        case .cloudAuthenticationFailed: return errorCloudAuthenticationFailed
+        case .cloudRateLimited: return errorCloudRateLimited
+        case .cloudRequestFailed: return errorCloudRequestFailed
         case .cancelled, .underlying: return errorGeneric
         }
     }

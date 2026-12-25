@@ -15,6 +15,7 @@ enum DictationTests {
         whisperEngine(suite)
         DictationAppleTests.run(suite)
         DictationControlTests.run(suite)
+        DictationCloudTests.run(suite)
     }
 
     // MARK: - Custom dictionary
@@ -124,7 +125,7 @@ enum DictationTests {
                      "registered defaults round-trip through DictationPreferences.load")
 
         let edited: [String: Any] = [
-            DefaultsKey.dictationEngine: "cloud", DefaultsKey.dictationWhisperModel: "  base.en ",
+            DefaultsKey.dictationEngine: "invalid", DefaultsKey.dictationWhisperModel: "  base.en ",
             DefaultsKey.dictationLanguage: "pt_BR", DefaultsKey.dictationActivationMode: "bad",
             DefaultsKey.dictationSoundTheme: "loud",
         ]

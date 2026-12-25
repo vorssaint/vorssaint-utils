@@ -26,7 +26,11 @@ final class DictationController: ObservableObject {
     private static let whisperEngine = WhisperEngine(installedFileURL: { WhisperModelFiles.installedURL(forModelID: $0) })
 
     static func engine(for kind: DictationEngineKind) -> DictationEngine {
-        kind == .apple ? AppleSpeechEngine.shared : whisperEngine
+        switch kind {
+        case .apple: return AppleSpeechEngine.shared
+        case .whisper: return whisperEngine
+        case .cloud: return CloudSpeechEngine.shared
+        }
     }
 
     private init() {
@@ -119,7 +123,7 @@ final class DictationController: ObservableObject {
                 }
             },
             makeEngine: { kind, _ -> DictationEngine in
-                kind == .apple ? AppleSpeechEngine.shared : Self.whisperEngine
+                Self.engine(for: kind)
             },
             makeCorrector: { [weak self] in
                 DictationCorrectorChoice.corrector(for: self?.session?.preferences.corrector ?? DictationPreferences.load().corrector)

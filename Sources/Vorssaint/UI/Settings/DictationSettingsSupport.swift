@@ -173,6 +173,7 @@ enum DictationSettingsSupport {
         case .architectureNotSupported: return strings.unsupportedProcessor
         case .insufficientMemory: return strings.unsupportedMemory
         case .assetsUnavailable: return strings.unsupportedAssets
+        case .cloudNotConfigured: return FeatureStrings.dictationCloud(language).errorNotConfigured
         }
     }
 
@@ -268,7 +269,9 @@ enum DictationSettingsSupport {
 
     /// Why live transcription is off for this engine and model, or nil when it works.
     static func liveTranscriptionNote(engine: DictationEngineKind, selectedModel: WhisperModelDescriptor?,
-                                      strings: DictationStrings) -> String? {
+                                      strings: DictationStrings,
+                                      cloud: DictationCloudStrings = .enUS) -> String? {
+        if engine == .cloud { return cloud.liveCloudUnsupported }
         guard engine == .whisper else { return nil }
         guard let selectedModel else { return strings.liveNeedsModel }
         return selectedModel.supportsStreaming ? nil : String(format: strings.liveUnsupportedFormat, selectedModel.displayName)
@@ -411,7 +414,9 @@ enum DictationSettingsSupport {
         return !WhisperModelCatalog.supports(selectedModel, languages)
     }
 
-    static func correctorExplanation(_ availability: DictationCorrectorAvailability, strings: DictationStrings) -> String? {
+    static func correctorExplanation(_ availability: DictationCorrectorAvailability,
+                                     strings: DictationStrings,
+                                     cloud: DictationCloudStrings = .enUS) -> String? {
         switch availability {
         case .available: return nil
         case .appleIntelligenceDisabled: return strings.correctorIntelligenceOff
@@ -421,6 +426,28 @@ enum DictationSettingsSupport {
         case .unknown: return strings.correctorUnknown
         case .noLocalModel: return strings.correctorLocalChooseModel
         case .localRunnerMissing: return strings.correctorLocalHelperMissing
+        case .cloudNotConfigured: return cloud.configurePrompt
+        }
+    }
+
+    static func cloudProviderName(_ provider: CloudAIProvider, strings: DictationCloudStrings) -> String {
+        provider.brandName ?? strings.customProviderName
+    }
+
+    static func cloudErrorText(_ error: CloudAIError, strings: DictationCloudStrings) -> String {
+        switch error {
+        case .notConfigured, .unsupportedProvider, .invalidModel:
+            return strings.errorNotConfigured
+        case .invalidBaseURL:
+            return strings.errorInvalidBaseURL
+        case .unauthorized:
+            return strings.errorAuthFailed
+        case .rateLimited:
+            return strings.errorRateLimited
+        case .serverError(_, let message?):
+            return message.isEmpty ? strings.errorRequestFailed : message
+        case .serverError, .responseTooLarge, .invalidResponse, .network, .cancelled:
+            return strings.errorRequestFailed
         }
     }
 

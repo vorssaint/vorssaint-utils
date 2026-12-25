@@ -392,6 +392,11 @@ enum DefaultsKey {
     static let dictationSpeechKeepLoaded = "dictationSpeechKeepLoaded"        // DictationKeepLoaded.rawValue
     static let dictationCorrectorKeepLoaded = "dictationCorrectorKeepLoaded"  // DictationKeepLoaded.rawValue
     static let dictationVocabulary = "dictationVocabulary"              // JSON [DictationVocabularyEntry]
+    static let dictationCloudSpeechProvider = "dictationCloudSpeechProvider"        // CloudAIProvider.rawValue
+    static let dictationCloudSpeechModel = "dictationCloudSpeechModel"              // model id; "" = provider default
+    static let dictationCloudCorrectorProvider = "dictationCloudCorrectorProvider"  // CloudAIProvider.rawValue
+    static let dictationCloudCorrectorModel = "dictationCloudCorrectorModel"        // model id; "" = provider default
+    static let dictationCloudCustomBaseURL = "dictationCloudCustomBaseURL"          // OpenAI-compatible base URL; machine-local
     static let panelUtilityMedia = "panelUtilityMedia"
     static let panelUtilityClipboard = "panelUtilityClipboard"
     static let panelUtilityWindowLayout = "panelUtilityWindowLayout"
@@ -1739,6 +1744,11 @@ enum Defaults {
         DefaultsKey.dictationSpeechKeepLoaded: DictationKeepLoaded.speechDefault.rawValue,
         DefaultsKey.dictationCorrectorKeepLoaded: DictationKeepLoaded.correctorDefault.rawValue,
         DefaultsKey.dictationVocabulary: "[]",
+        DefaultsKey.dictationCloudSpeechProvider: CloudAIProvider.defaultSpeech.rawValue,
+        DefaultsKey.dictationCloudSpeechModel: "",
+        DefaultsKey.dictationCloudCorrectorProvider: CloudAIProvider.defaultText.rawValue,
+        DefaultsKey.dictationCloudCorrectorModel: "",
+        DefaultsKey.dictationCloudCustomBaseURL: "",
         DefaultsKey.panelUtilityMedia: true,
         DefaultsKey.panelUtilityClipboard: true,
         DefaultsKey.panelUtilityWindowLayout: true,

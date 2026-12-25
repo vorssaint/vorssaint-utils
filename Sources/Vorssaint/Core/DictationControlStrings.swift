@@ -33,6 +33,10 @@ struct DictationControlStrings {
     let errorNothingRecognized: String
     let errorSecureInput: String
     let errorInsertionFailed: String
+    let errorCloudNotConfigured: String
+    let errorCloudAuthenticationFailed: String
+    let errorCloudRateLimited: String
+    let errorCloudRequestFailed: String
     let errorGeneric: String
 }
 
@@ -81,6 +85,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "No speech was recognized",
         errorSecureInput: "A password field is active, so nothing was typed",
         errorInsertionFailed: "The text couldn’t be typed into the app",
+        errorCloudNotConfigured: "Add a cloud API key in Dictation settings",
+        errorCloudAuthenticationFailed: "Cloud authentication failed. Check your API key in Dictation settings",
+        errorCloudRateLimited: "Cloud API rate limit or quota reached",
+        errorCloudRequestFailed: "Could not reach the cloud dictation service",
         errorGeneric: "Dictation failed")
 
     static let nl = DictationControlStrings(
@@ -102,6 +110,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Er is geen spraak herkend",
         errorSecureInput: "Er is een wachtwoordveld actief, dus er is niets getypt",
         errorInsertionFailed: "De tekst kon niet in de app worden getypt",
+        errorCloudNotConfigured: "Voeg een cloud-API-sleutel toe in de instellingen voor Dicteren",
+        errorCloudAuthenticationFailed: "Cloudauthenticatie mislukt. Controleer je API-sleutel in de instellingen voor Dicteren",
+        errorCloudRateLimited: "Limiet of quotum voor de cloud-API bereikt",
+        errorCloudRequestFailed: "Kan de clouddienst voor dicteren niet bereiken",
         errorGeneric: "Dicteren is mislukt")
 
     static let ptBR = DictationControlStrings(
@@ -123,6 +135,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Nenhuma fala foi reconhecida",
         errorSecureInput: "Um campo de senha está ativo, então nada foi digitado",
         errorInsertionFailed: "Não foi possível digitar o texto no app",
+        errorCloudNotConfigured: "Adicione uma chave de API na nuvem nos ajustes de Ditado",
+        errorCloudAuthenticationFailed: "Falha na autenticação na nuvem. Verifique sua chave de API nos ajustes de Ditado",
+        errorCloudRateLimited: "Limite de taxa ou cota da API na nuvem atingido",
+        errorCloudRequestFailed: "Não foi possível conectar ao serviço de ditado na nuvem",
         errorGeneric: "O ditado falhou")
 
     static let tr = DictationControlStrings(
@@ -144,6 +160,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Konuşma tanınmadı",
         errorSecureInput: "Bir parola alanı etkin, bu yüzden hiçbir şey yazılmadı",
         errorInsertionFailed: "Metin uygulamaya yazılamadı",
+        errorCloudNotConfigured: "Dikte ayarlarında bir bulut API anahtarı ekleyin",
+        errorCloudAuthenticationFailed: "Bulut kimlik doğrulaması başarısız oldu. Dikte ayarlarında API anahtarınızı kontrol edin",
+        errorCloudRateLimited: "Bulut API istek sınırı veya kota doldu",
+        errorCloudRequestFailed: "Bulut dikte hizmetine ulaşılamadı",
         errorGeneric: "Dikte başarısız oldu")
 
     static let ru = DictationControlStrings(
@@ -165,6 +185,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Речь не распознана",
         errorSecureInput: "Активно поле пароля, поэтому ничего не введено",
         errorInsertionFailed: "Не удалось ввести текст в приложение",
+        errorCloudNotConfigured: "Добавьте облачный API-ключ в настройках диктовки",
+        errorCloudAuthenticationFailed: "Ошибка авторизации в облаке. Проверьте API-ключ в настройках диктовки",
+        errorCloudRateLimited: "Достигнут лимит запросов или квоты облачного API",
+        errorCloudRequestFailed: "Не удалось связаться с облачным сервисом диктовки",
         errorGeneric: "Ошибка диктовки")
 
     static let es = DictationControlStrings(
@@ -186,6 +210,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "No se ha reconocido ninguna voz",
         errorSecureInput: "Hay un campo de contraseña activo, así que no se ha escrito nada",
         errorInsertionFailed: "No se ha podido escribir el texto en la app",
+        errorCloudNotConfigured: "Añade una clave de API en la nube en los ajustes de Dictado",
+        errorCloudAuthenticationFailed: "Error de autenticación en la nube. Revisa tu clave de API en los ajustes de Dictado",
+        errorCloudRateLimited: "Se ha alcanzado el límite o la cuota de la API en la nube",
+        errorCloudRequestFailed: "No se ha podido conectar con el servicio de dictado en la nube",
         errorGeneric: "El dictado ha fallado")
 
     static let ca = DictationControlStrings(
@@ -207,6 +235,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "No s’ha reconegut cap veu",
         errorSecureInput: "Hi ha un camp de contrasenya actiu, així que no s’ha escrit res",
         errorInsertionFailed: "No s’ha pogut escriure el text a l’app",
+        errorCloudNotConfigured: "Afegeix una clau d’API al núvol als ajustos de Dictat",
+        errorCloudAuthenticationFailed: "Ha fallat l’autenticació al núvol. Revisa la clau d’API als ajustos de Dictat",
+        errorCloudRateLimited: "S’ha arribat al límit o quota de l’API al núvol",
+        errorCloudRequestFailed: "No s’ha pogut contactar amb el servei de dictat al núvol",
         errorGeneric: "El dictat ha fallat")
 
     static let sk = DictationControlStrings(
@@ -228,6 +260,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Nebola rozpoznaná žiadna reč",
         errorSecureInput: "Je aktívne pole na heslo, preto sa nič nenapísalo",
         errorInsertionFailed: "Text sa nepodarilo napísať do aplikácie",
+        errorCloudNotConfigured: "Pridajte cloudový API kľúč v nastaveniach diktovania",
+        errorCloudAuthenticationFailed: "Overenie v cloude zlyhalo. Skontrolujte API kľúč v nastaveniach diktovania",
+        errorCloudRateLimited: "Bol dosiahnutý limit alebo kvóta cloudového API",
+        errorCloudRequestFailed: "Nepodarilo sa spojiť s cloudovou službou diktovania",
         errorGeneric: "Diktovanie zlyhalo")
 
     static let cs = DictationControlStrings(
@@ -249,6 +285,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Nebyla rozpoznána žádná řeč",
         errorSecureInput: "Je aktivní pole pro heslo, proto se nic nenapsalo",
         errorInsertionFailed: "Text se nepodařilo napsat do aplikace",
+        errorCloudNotConfigured: "Přidejte cloudový klíč API v nastavení diktování",
+        errorCloudAuthenticationFailed: "Ověření v cloudu selhalo. Zkontrolujte klíč API v nastavení diktování",
+        errorCloudRateLimited: "Byl dosažen limit nebo kvóta cloudového API",
+        errorCloudRequestFailed: "Nepodařilo se spojit s cloudovou službou diktování",
         errorGeneric: "Diktování selhalo")
 
     static let de = DictationControlStrings(
@@ -270,6 +310,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Es wurde keine Sprache erkannt",
         errorSecureInput: "Ein Passwortfeld ist aktiv, daher wurde nichts getippt",
         errorInsertionFailed: "Der Text konnte nicht in die App getippt werden",
+        errorCloudNotConfigured: "Füge in den Diktat-Einstellungen einen Cloud-API-Schlüssel hinzu",
+        errorCloudAuthenticationFailed: "Cloud-Authentifizierung fehlgeschlagen. Prüfe den API-Schlüssel in den Diktat-Einstellungen",
+        errorCloudRateLimited: "Limit oder Kontingent der Cloud-API erreicht",
+        errorCloudRequestFailed: "Der Cloud-Diktatdienst konnte nicht erreicht werden",
         errorGeneric: "Diktieren fehlgeschlagen")
 
     static let fr = DictationControlStrings(
@@ -291,6 +335,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Aucune parole reconnue",
         errorSecureInput: "Un champ de mot de passe est actif, rien n’a donc été saisi",
         errorInsertionFailed: "Impossible de saisir le texte dans l’app",
+        errorCloudNotConfigured: "Ajoutez une clé API cloud dans les réglages de Dictée",
+        errorCloudAuthenticationFailed: "Échec de l’authentification cloud. Vérifiez votre clé API dans les réglages de Dictée",
+        errorCloudRateLimited: "Limite ou quota de l’API cloud atteint",
+        errorCloudRequestFailed: "Impossible de joindre le service de dictée cloud",
         errorGeneric: "La dictée a échoué")
 
     static let it = DictationControlStrings(
@@ -312,6 +360,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Nessuna voce riconosciuta",
         errorSecureInput: "È attivo un campo password, quindi non è stato scritto nulla",
         errorInsertionFailed: "Impossibile scrivere il testo nell’app",
+        errorCloudNotConfigured: "Aggiungi una chiave API cloud nelle impostazioni di Dettatura",
+        errorCloudAuthenticationFailed: "Autenticazione cloud non riuscita. Controlla la chiave API nelle impostazioni di Dettatura",
+        errorCloudRateLimited: "Limite o quota dell’API cloud raggiunta",
+        errorCloudRequestFailed: "Impossibile raggiungere il servizio di dettatura cloud",
         errorGeneric: "Dettatura non riuscita")
 
     static let ja = DictationControlStrings(
@@ -333,6 +385,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "音声を認識できませんでした",
         errorSecureInput: "パスワード入力欄が有効なため、何も入力されませんでした",
         errorInsertionFailed: "アプリにテキストを入力できませんでした",
+        errorCloudNotConfigured: "音声入力の設定でクラウド API キーを追加してください",
+        errorCloudAuthenticationFailed: "クラウド認証に失敗しました。音声入力の設定で API キーを確認してください",
+        errorCloudRateLimited: "クラウド API のレート制限または利用上限に達しました",
+        errorCloudRequestFailed: "クラウド音声入力サービスに接続できませんでした",
         errorGeneric: "音声入力に失敗しました")
 
     static let ko = DictationControlStrings(
@@ -354,6 +410,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "인식된 음성이 없습니다",
         errorSecureInput: "암호 입력란이 활성화되어 있어 아무것도 입력하지 않았습니다",
         errorInsertionFailed: "앱에 텍스트를 입력할 수 없습니다",
+        errorCloudNotConfigured: "받아쓰기 설정에서 클라우드 API 키를 추가하세요",
+        errorCloudAuthenticationFailed: "클라우드 인증에 실패했습니다. 받아쓰기 설정에서 API 키를 확인하세요",
+        errorCloudRateLimited: "클라우드 API 요청 한도 또는 할당량에 도달했습니다",
+        errorCloudRequestFailed: "클라우드 받아쓰기 서비스에 연결할 수 없습니다",
         errorGeneric: "받아쓰기에 실패했습니다")
 
     static let uk = DictationControlStrings(
@@ -375,6 +435,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "Мовлення не розпізнано",
         errorSecureInput: "Активне поле пароля, тому нічого не введено",
         errorInsertionFailed: "Не вдалося ввести текст у програму",
+        errorCloudNotConfigured: "Додайте хмарний API-ключ у параметрах диктування",
+        errorCloudAuthenticationFailed: "Помилка автентифікації в хмарі. Перевірте API-ключ у параметрах диктування",
+        errorCloudRateLimited: "Досягнуто ліміту або квоти хмарного API",
+        errorCloudRequestFailed: "Не вдалося зв’язатися з хмарним сервісом диктування",
         errorGeneric: "Помилка диктування")
 
     static let zhHans = DictationControlStrings(
@@ -396,6 +460,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "未识别到语音",
         errorSecureInput: "密码输入框处于活动状态，因此没有输入任何内容",
         errorInsertionFailed: "无法将文本输入到 App 中",
+        errorCloudNotConfigured: "请在听写设置中添加云端 API 密钥",
+        errorCloudAuthenticationFailed: "云端身份验证失败。请在听写设置中检查 API 密钥",
+        errorCloudRateLimited: "云端 API 已达到速率限制或配额上限",
+        errorCloudRequestFailed: "无法连接到云端听写服务",
         errorGeneric: "听写失败")
 
     static let zhTW = DictationControlStrings(
@@ -417,6 +485,10 @@ extension DictationControlStrings {
         errorNothingRecognized: "未辨識到語音",
         errorSecureInput: "密碼欄位正在使用中，因此沒有輸入任何內容",
         errorInsertionFailed: "無法將文字輸入到 App 中",
+        errorCloudNotConfigured: "請在聽寫設定中新增雲端 API 金鑰",
+        errorCloudAuthenticationFailed: "雲端驗證失敗。請在聽寫設定中檢查 API 金鑰",
+        errorCloudRateLimited: "雲端 API 已達到速率限制或配額上限",
+        errorCloudRequestFailed: "無法連線到雲端聽寫服務",
         errorGeneric: "聽寫失敗")
 
     static let zhHK = DictationControlStrings(
@@ -438,5 +510,9 @@ extension DictationControlStrings {
         errorNothingRecognized: "未能辨識語音",
         errorSecureInput: "密碼欄位正在使用中，因此沒有輸入任何內容",
         errorInsertionFailed: "無法將文字輸入到 App 中",
+        errorCloudNotConfigured: "請喺聽寫設定加入雲端 API 金鑰",
+        errorCloudAuthenticationFailed: "雲端驗證失敗。請喺聽寫設定檢查 API 金鑰",
+        errorCloudRateLimited: "雲端 API 已達到速率限制或配額上限",
+        errorCloudRequestFailed: "無法連線到雲端聽寫服務",
         errorGeneric: "聽寫失敗")
 }

@@ -484,6 +484,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/PortManagerStrings.swift
         Sources/Vorssaint/Core/DictationStrings.swift
         Sources/Vorssaint/Core/DictationControlStrings.swift
+        Sources/Vorssaint/Core/DictationCloudStrings.swift
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift
@@ -644,6 +645,11 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Dictation/LocalLanguageModelStore.swift
         Sources/Vorssaint/Services/Dictation/LocalLanguageModelRunner.swift
         Sources/Vorssaint/Services/Dictation/LocalLanguageModelCorrector.swift
+        Sources/Vorssaint/Services/CloudAI/CloudAIProvider.swift
+        Sources/Vorssaint/Services/CloudAI/CloudAICredentials.swift
+        Sources/Vorssaint/Services/CloudAI/CloudAIClient.swift
+        Sources/Vorssaint/Services/Dictation/CloudSpeechEngine.swift
+        Sources/Vorssaint/Services/Dictation/CloudLanguageModelCorrector.swift
         Sources/Vorssaint/Services/Dictation/DictationSession.swift
         Sources/Vorssaint/Services/Dictation/DictationMicrophoneTester.swift
         Sources/Vorssaint/Services/Dictation/DictationTranscriptionTester.swift

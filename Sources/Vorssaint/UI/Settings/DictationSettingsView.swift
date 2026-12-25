@@ -35,6 +35,9 @@ struct DictationSettingsView: View {
     @State private var modelRowHeights: [String: CGFloat] = [:]
     @AppStorage(DefaultsKey.dictationHUDPosition) private var hudPositionRaw = DictationHUDPosition.defaultValue.rawValue
     @AppStorage(DefaultsKey.dictationSoundTheme) private var soundThemeRaw = DictationSoundTheme.defaultValue.rawValue
+    @AppStorage(DefaultsKey.dictationCloudSpeechProvider) private var cloudSpeechProviderRaw = CloudAIProvider.defaultSpeech.rawValue
+    @AppStorage(DefaultsKey.dictationCloudSpeechModel) private var cloudSpeechModel = ""
+    @AppStorage(DefaultsKey.dictationCloudCustomBaseURL) private var cloudCustomBaseURL = ""
     @State private var pendingDelete: WhisperModelDescriptor?
 
     init(model: DictationSettingsModel? = nil) {
@@ -43,6 +46,7 @@ struct DictationSettingsView: View {
     }
 
     private var strings: DictationStrings { FeatureStrings.dictation(l10n.language) }
+    private var cloudStrings: DictationCloudStrings { FeatureStrings.dictationCloud(l10n.language) }
     private var engine: DictationEngineKind { .sanitized(engineRaw) }
     private var languages: [DictationLanguage] { [DictationLanguage](storageValue: languageRaw) }
     /// The primary language, which Apple speech uses.
@@ -55,12 +59,17 @@ struct DictationSettingsView: View {
             languageSection
             engineSection
             languageModelSection
+            DictationCloudConnectionsSection(isEnabled: enabled)
             if correctionEnabled { correctionPromptSection }
             permissionsSection
         }
         .formStyle(.grouped)
-        .onAppear { model.refresh(language: language) }
+        .onAppear {
+            CloudAIStore.shared.refresh()
+            model.refresh(language: language)
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            CloudAIStore.shared.refresh()
             model.refresh(language: language)
         }
         .confirmationDialog(
@@ -144,11 +153,13 @@ struct DictationSettingsView: View {
                 )) {
                     Text(strings.engineApple).tag(DictationEngineKind.apple)
                     Text(strings.engineWhisper).tag(DictationEngineKind.whisper)
+                    Text(cloudStrings.engineCloud).tag(DictationEngineKind.cloud)
                 }
                 .pickerStyle(.radioGroup)
-                caption(engine == .apple ? strings.engineAppleCaption : strings.engineWhisperCaption)
+                caption(engineCaption)
             }
             if engine == .apple { appleStatusRow }
+            if engine == .cloud { DictationCloudSpeechSettings() }
             liveTranscriptionRow
             if engine == .whisper {
                 keepLoadedRow(selection: syncedBinding(
@@ -158,10 +169,20 @@ struct DictationSettingsView: View {
             DictationTranscriptionTestRow(engine: engine, isEnabled: enabled && !controller.phase.isBusy,
                                           active: $transcriptionTesting)
                 .disabled(microphoneTesting)
-                .id([microphoneUID, languageRaw, engine == .whisper ? model.models?.selectedModelID ?? "" : ""])
+                .id([microphoneUID, languageRaw,
+                     engine == .whisper ? model.models?.selectedModelID ?? "" : "",
+                     engine == .cloud ? "\(cloudSpeechProviderRaw)|\(cloudSpeechModel)|\(cloudCustomBaseURL)" : ""])
             if engine == .whisper { modelsSection }
         }
         .disabled(!enabled)
+    }
+
+    private var engineCaption: String {
+        switch engine {
+        case .apple: return strings.engineAppleCaption
+        case .whisper: return strings.engineWhisperCaption
+        case .cloud: return cloudStrings.engineCloudCaption
+        }
     }
 
     private func keepLoadedRow(selection: Binding<DictationKeepLoaded>) -> some View {
@@ -179,7 +200,7 @@ struct DictationSettingsView: View {
     /// Apple always streams; a local model only when it's marked Live.
     private var liveTranscriptionRow: some View {
         let note = DictationSettingsSupport.liveTranscriptionNote(
-            engine: engine, selectedModel: model.models?.selectedModel, strings: strings)
+            engine: engine, selectedModel: model.models?.selectedModel, strings: strings, cloud: cloudStrings)
         return VStack(alignment: .leading, spacing: 4) {
             Toggle(strings.liveTranscriptionToggle, isOn: note == nil
                    ? syncedBinding(get: { liveTranscription }, set: { liveTranscription = $0 }) : .constant(false))
@@ -487,7 +508,8 @@ struct DictationSettingsView: View {
 
     private var languageModelSection: some View {
         let corrector = DictationCorrectorKind.sanitized(correctorRaw)
-        let explanation = DictationSettingsSupport.correctorExplanation(model.correctorAvailability, strings: strings)
+        let explanation = DictationSettingsSupport.correctorExplanation(
+            model.correctorAvailability, strings: strings, cloud: cloudStrings)
         return Section(strings.languageModelSectionTitle) {
             VStack(alignment: .leading, spacing: 4) {
                 Toggle(strings.correctionToggle, isOn: syncedBinding(get: { correctionEnabled }, set: { correctionEnabled = $0 }))
@@ -500,12 +522,13 @@ struct DictationSettingsView: View {
                     )) {
                         Text(strings.correctorAppleIntelligence).tag(DictationCorrectorKind.appleIntelligence)
                         Text(strings.correctorLocal).tag(DictationCorrectorKind.local)
+                        Text(cloudStrings.correctorCloud).tag(DictationCorrectorKind.cloud)
                     }
                     .pickerStyle(.radioGroup)
                     if corrector == .appleIntelligence, let explanation {
                         Text(explanation).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        caption(corrector == .appleIntelligence ? strings.correctorAppleCaption : strings.correctorLocalCaption)
+                        caption(correctorCaption(for: corrector))
                     }
                 }
                 if corrector == .local {
@@ -513,10 +536,20 @@ struct DictationSettingsView: View {
                         get: { DictationKeepLoaded.sanitized(correctorKeepLoadedRaw, default: .correctorDefault) },
                         set: { correctorKeepLoadedRaw = $0.rawValue }))
                     DictationLanguageModelList()
+                } else if corrector == .cloud {
+                    DictationCloudCorrectorSettings()
                 }
             }
         }
         .disabled(!enabled)
+    }
+
+    private func correctorCaption(for corrector: DictationCorrectorKind) -> String {
+        switch corrector {
+        case .appleIntelligence: return strings.correctorAppleCaption
+        case .local: return strings.correctorLocalCaption
+        case .cloud: return cloudStrings.correctorCloudCaption
+        }
     }
 
     private var correctionPromptSection: some View {

@@ -597,6 +597,7 @@ enum DictationControlTests {
             .microphonePermissionDenied, .speechPermissionDenied, .accessibilityPermissionDenied, .noInputDevice,
             .noModelSelected, .modelMissing, .speechModelNotInstalled, .engineUnavailable,
             .nothingRecognized, .secureInputActive, .insertionFailed,
+            .cloudNotConfigured, .cloudAuthenticationFailed, .cloudRateLimited, .cloudRequestFailed,
         ]
         for lang in AppLanguage.allCases {
             let cs = FeatureStrings.dictationControl(lang)

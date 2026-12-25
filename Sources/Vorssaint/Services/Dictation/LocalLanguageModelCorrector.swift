@@ -9,6 +9,7 @@ enum DictationCorrectorChoice {
         switch kind {
         case .appleIntelligence: return FoundationModelsCorrector.shared
         case .local: return LocalLanguageModelCorrector.shared
+        case .cloud: return CloudLanguageModelCorrector.shared
         }
     }
 }
