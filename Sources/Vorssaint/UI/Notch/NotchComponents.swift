@@ -255,8 +255,16 @@ struct NotchContentTransferHandle: View {
 struct MoveContentToIslandButton: View {
     let content: NotchTransferContent
     @ObservedObject private var l10n = L10n.shared
+    // Observed so the button follows the island being switched on or off.
+    @AppStorage(DefaultsKey.notchEnabled) private var islandEnabled = false
 
     var body: some View {
+        if islandEnabled, NotchSupport.isEnabled(), NotchSupport.modules().contains(content.module) {
+            button
+        }
+    }
+
+    private var button: some View {
         Button {
             NotchService.shared.moveContentIntoIsland(content)
         } label: {
