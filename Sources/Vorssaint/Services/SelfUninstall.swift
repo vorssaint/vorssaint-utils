@@ -116,6 +116,10 @@ enum SelfUninstall {
                         stop(L10n.shared.s.advancedUninstallFailedBody, sleepRestored: true)
                         return
                     }
+                    // Restore custom app icons while App Management permission is still active,
+                    // after cancellable prompts and fan teardown have succeeded.
+                    IconChangerService.shared.waitForPendingWork()
+                    _ = IconChangerService.restoreAllForUninstall()
                     let finderReset = FinderNewFileService.clearExtensionPermission()
                     let tccReset = resetTCC()
                     guard finderReset && tccReset else {
@@ -197,6 +201,7 @@ enum SelfUninstall {
         // with a silent input and no indicator anywhere.
         MicMuteService.shared.unmuteForTeardown()
         MicMuteService.shared.suspend()
+        IconChangerService.shared.suspendForSystemTeardown()
         return mouseAccelerationRestored
     }
 

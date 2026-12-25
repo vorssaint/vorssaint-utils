@@ -484,8 +484,10 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Homebrew/HomebrewManager.swift
         Sources/Vorssaint/UI/MenuPanel/PanelHomebrewFilterPicker.swift
         Sources/Vorssaint/UI/HomebrewOperationStatusView.swift
+        Sources/Vorssaint/Services/IconChanger/IconChangerSupport.swift
         Sources/Vorssaint/Services/AppUpdates/AppUpdatesSupport.swift
         Sources/Vorssaint/Services/AppUpdates/AppUpdateFeedSupport.swift
+        Sources/Vorssaint/Core/IconChangerStrings.swift
         Sources/Vorssaint/Core/AppUpdateStrings.swift
         Sources/Vorssaint/Core/DiskImageInstallerStrings.swift
         Sources/Vorssaint/Services/DiskImageInstaller/DiskImageInstallerSupport.swift
