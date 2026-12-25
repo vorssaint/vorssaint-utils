@@ -66,7 +66,7 @@ enum WindowEdgeSnapRestoreTests {
                                                           pointerStart: CGPoint(x: 720, y: 400),
                                                           pointerNow: CGPoint(x: 800, y: 500),
                                                           screenFrame: screen)
-        suite.expect(tooTall.minY >= 480 && tooTall.contains(CGPoint(x: 800, y: tooTall.maxY - 1)),
+        suite.expect(tooTall.minY >= 480 && tooTall.contains(CGPoint(x: 800, y: 500)),
                      "a grab deeper than the restored height stays on the window")
 
         let noScreen = WindowEdgeSnapSupport.restoredFrame(snapped: maximized,
