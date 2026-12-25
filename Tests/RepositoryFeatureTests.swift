@@ -2026,9 +2026,11 @@ enum RepositoryFeatureTests {
                 && !queryHabitSupportSource.contains("SecItem")
                 && !queryHabitSupportSource.contains("import Security")
                 && !selfUninstallSource.contains("removeInstallationKey")
-                && !uninstallScriptSource.contains("delete-generic-password")
                 && queryHabitServiceSource.contains("DefaultsKey.commandBarQueryHabits"),
                "query learning persists locally without Keychain access")
+        suite.expect(selfUninstallSource.contains("KeychainCloudAICredentialStore.removeAllForUninstall")
+                && uninstallScriptSource.contains("$BUNDLE.cloud-ai"),
+               "both in-app and script uninstall clear Cloud AI Keychain entries")
         let requiredSubpaths = ["Library/Application Support", "Library/Caches", "Library/HTTPStorages"]
         for subpath in requiredSubpaths {
             suite.expect(selfUninstallSource.contains(subpath) && uninstallScriptSource.contains(subpath),

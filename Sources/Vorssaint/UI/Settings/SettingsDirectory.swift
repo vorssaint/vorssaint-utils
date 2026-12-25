@@ -596,6 +596,13 @@ enum SettingsDirectory {
                                                  FeatureStrings.commandBar(language).searchPlaceholder,
                                                  FeatureStrings.commandBar(language).appCenterTitle,
                                                  FeatureStrings.commandBar(language).appAliasLabel]),
+                SettingsDirectoryItem(page: .dictation,
+                                      title: FeatureStrings.dictation(language).pageTitle,
+                                      icon: AppFeature.dictation.symbolName,
+                                      keywords: [FeatureStrings.dictation(language).enableTitle,
+                                                 FeatureStrings.dictation(language).engineSectionTitle,
+                                                 FeatureStrings.dictation(language).modelsSectionTitle,
+                                                 "dictation", "speech", "voice", "whisper", "transcribe"]),
                 SettingsDirectoryItem(page: .quickTools, title: s.quickToolsTab, icon: "wand.and.rays",
                                        featureKeywords: [
                                         (.quickLauncher, [s.launcherName]),

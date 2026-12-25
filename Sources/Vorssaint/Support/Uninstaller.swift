@@ -42,6 +42,9 @@ enum Uninstaller {
                   ? "UNINSTALL: Space rearranging restored"
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
         }
+        KeychainCloudAICredentialStore.removeAllForUninstall(
+            bundleID: Bundle.main.bundleIdentifier ?? "com.vorssaint.utils")
+        print("UNINSTALL: Cloud AI Keychain items cleared")
         do {
             try SMAppService.mainApp.unregister()
             print("UNINSTALL: login item unregistered")

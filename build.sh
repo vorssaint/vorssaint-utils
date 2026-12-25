@@ -62,6 +62,10 @@ FAN_HELPER_ID="$APP_BUNDLE_ID.fan-control"
 # Sources/NowPlayingAdapter. Staged under Contents/Frameworks, signed on its own.
 NOW_PLAYING_ADAPTER_ID="$APP_BUNDLE_ID.now-playing"
 NOW_PLAYING_ADAPTER="libVorssaintNowPlaying.dylib"
+# Dictation's local language model runs in its own process so its ggml never
+# collides with the speech engine's. Staged under Contents/Helpers, signed on its own.
+LLM_HELPER_ID="$APP_BUNDLE_ID.llm"
+LLM_HELPER="vorssaint-llm"
 TARGET="arm64-apple-macosx14.0"
 ENTITLEMENTS="Resources/Vorssaint.entitlements"
 LEGACY_IDENTITY="Vorssaint Utils Signing"
@@ -167,6 +171,7 @@ finalize_installed_bundle_after_child() {
     local bundle="$1"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local llm_helper="$bundle/Contents/Helpers/$LLM_HELPER"
     local devid
     devid="$(developer_id_identity)"
 
@@ -178,6 +183,8 @@ finalize_installed_bundle_after_child() {
             --options runtime --timestamp --identifier "$FAN_HELPER_ID" --sign "$devid" "$helper"
         [[ -f "$adapter" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
             --options runtime --timestamp --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$devid" "$adapter"
+        [[ -f "$llm_helper" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
+            --options runtime --timestamp --identifier "$LLM_HELPER_ID" --sign "$devid" "$llm_helper"
         codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
             --entitlements "$bundle/Contents/Resources/Signing.entitlements" --sign "$devid" "$bundle"
     elif legacy_identity_installed; then
@@ -186,6 +193,8 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign "$LEGACY_IDENTITY" "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$LEGACY_IDENTITY" "$adapter"
+        [[ -f "$llm_helper" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --identifier "$LLM_HELPER_ID" --sign "$LEGACY_IDENTITY" "$llm_helper"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$bundle"
     else
         sign_finder_new_file_extension "$bundle" -
@@ -193,10 +202,13 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign - "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$adapter"
+        [[ -f "$llm_helper" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --identifier "$LLM_HELPER_ID" --sign - "$llm_helper"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$bundle"
     fi
     [[ -f "$helper" ]] && /usr/bin/codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && /usr/bin/codesign --verify --strict "$adapter"
+    [[ -f "$llm_helper" ]] && /usr/bin/codesign --verify --strict "$llm_helper"
     /usr/bin/codesign --verify --deep --strict "$bundle"
     echo "✓ Signature ready: $bundle"
 }
@@ -228,6 +240,16 @@ CORE_AUDIO_TAP_FLAGS=(-I Sources/CoreAudioTapCompat)
 GIF_CODEC_FLAGS=(-I Sources/RecorderGIFCodec)
 GIF_CODEC_OBJECTS=(build/objects/recorder-gif-codec/RecorderGIFCodec.o
                    build/objects/recorder-gif-codec/cgif_raw.o)
+# Dictation's vendored transcribe.cpp (Sources/TranscribeCpp/vendor/VENDORED.md):
+# one static library, rebuilt only when its sources or flags change. The
+# module map links libc++, Accelerate, Foundation and Metal.
+TRANSCRIBE_CPP_FLAGS=(-I Sources/TranscribeCpp)
+TRANSCRIBE_CPP_DIR="build/objects/transcribe-cpp"
+TRANSCRIBE_CPP_LIBRARY="$TRANSCRIBE_CPP_DIR/libTranscribeCpp.a"
+# Dictation's vendored llama.cpp (Sources/LlamaCpp/vendor/VENDORED.md):
+# compiled into a standalone helper executable, cached under build/objects.
+LLAMA_CPP_DIR="build/objects/llama-cpp"
+LLAMA_CPP_HELPER="$LLAMA_CPP_DIR/$LLM_HELPER"
 if [[ "$SDK" == "$PINNED_SDK" ]]; then
     # Swift 6.4 can read the SDK 26 interfaces when given their compiler version.
     SDK_COMPAT_FLAGS=(-Xfrontend -interface-compiler-version -Xfrontend 6.3.2)
@@ -271,6 +293,9 @@ xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/RecorderGIFCodec.c -o "$GIF_CODEC_OBJECTS[1]"
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/vendor/cgif/cgif_raw.c -o "$GIF_CODEC_OBJECTS[2]"
+./Tools/build-transcribe-cpp.sh "$SDK" "$TARGET" "$TRANSCRIBE_CPP_DIR"
+
+./Tools/build-llama-cpp.sh "$SDK" "$TARGET" "$LLAMA_CPP_DIR"
 
 if (( TEST )); then
     python3 Tests/generate_sources.py
@@ -457,6 +482,9 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FeatureStrings.swift
         Sources/Vorssaint/Core/KillProcessStrings.swift
         Sources/Vorssaint/Core/PortManagerStrings.swift
+        Sources/Vorssaint/Core/DictationStrings.swift
+        Sources/Vorssaint/Core/DictationControlStrings.swift
+        Sources/Vorssaint/Core/DictationCloudStrings.swift
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift
@@ -604,6 +632,30 @@ if (( TEST )); then
         Sources/Vorssaint/Services/DetachedProcess.swift
         Sources/Vorssaint/Services/ShellSupport.swift
         Sources/Vorssaint/Services/PortManager/PortManagerSupport.swift
+        Sources/Vorssaint/Services/Dictation/DictationContracts.swift
+        Sources/Vorssaint/Services/Dictation/DictationVocabulary.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelCatalogSnapshot.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelCatalog.swift
+        Sources/Vorssaint/Services/Dictation/WhisperModelStore.swift
+        Sources/Vorssaint/Services/Dictation/WhisperEngine.swift
+        Sources/Vorssaint/Services/Dictation/DictationAudioRecorder.swift
+        Sources/Vorssaint/Services/Dictation/AppleSpeechEngine.swift
+        Sources/Vorssaint/Services/Dictation/FoundationModelsCorrector.swift
+        Sources/Vorssaint/Services/Dictation/LocalLanguageModelCatalog.swift
+        Sources/Vorssaint/Services/Dictation/LocalLanguageModelStore.swift
+        Sources/Vorssaint/Services/Dictation/LocalLanguageModelRunner.swift
+        Sources/Vorssaint/Services/Dictation/LocalLanguageModelCorrector.swift
+        Sources/Vorssaint/Services/CloudAI/CloudAIProvider.swift
+        Sources/Vorssaint/Services/CloudAI/CloudAICredentials.swift
+        Sources/Vorssaint/Services/CloudAI/CloudAIClient.swift
+        Sources/Vorssaint/Services/Dictation/CloudSpeechEngine.swift
+        Sources/Vorssaint/Services/Dictation/CloudLanguageModelCorrector.swift
+        Sources/Vorssaint/Services/Dictation/DictationSession.swift
+        Sources/Vorssaint/Services/Dictation/DictationMicrophoneTester.swift
+        Sources/Vorssaint/Services/Dictation/DictationTranscriptionTester.swift
+        Sources/Vorssaint/UI/Dictation/DictationHUD.swift
+        Sources/Vorssaint/UI/Settings/DictationSettingsSupport.swift
+        Sources/Vorssaint/UI/Settings/ScrollContainment.swift
         Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift
         Sources/Vorssaint/Services/Metrics/NetworkSampler.swift
         Sources/Vorssaint/Services/Metrics/NetworkAddressService.swift
@@ -648,8 +700,8 @@ if (( TEST )); then
         -module-name VorssaintTests -output-file-map "$TEST_OUTPUT_FILE_MAP" \
         -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" \
         "${VM_STATISTICS_COMPAT_FLAGS[@]}" "${HID_EVENT_SYSTEM_FLAGS[@]}" \
-        "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" \
-        "${TEST_SOURCES[@]}" "${GIF_CODEC_OBJECTS[@]}" -o build/metrics-tests
+        "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" "${TRANSCRIBE_CPP_FLAGS[@]}" \
+        "${TEST_SOURCES[@]}" "${GIF_CODEC_OBJECTS[@]}" "$TRANSCRIBE_CPP_LIBRARY" -o build/metrics-tests
     test_status=0
     ./build/metrics-tests "${TEST_ARGS[@]}" || test_status=$?
     if (( ${#TEST_ARGS} == 0 )); then
@@ -682,9 +734,9 @@ write_swift_output_file_map "$APP_OUTPUT_FILE_MAP" "$APP_OBJECT_DIR" "${APP_SOUR
 swiftc "${APP_OPTIMIZATION_FLAGS[@]}" -incremental -enable-batch-mode -j "$(sysctl -n hw.logicalcpu)" \
     -output-file-map "$APP_OUTPUT_FILE_MAP" \
     -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${VM_STATISTICS_COMPAT_FLAGS[@]}" "${HID_EVENT_SYSTEM_FLAGS[@]}" \
-    "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" \
+    "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" "${TRANSCRIBE_CPP_FLAGS[@]}" \
     "${BUILD_VARIANT_FLAGS[@]}" \
-    "${APP_SOURCES[@]}" "${GIF_CODEC_OBJECTS[@]}" -o "build/$EXECUTABLE"
+    "${APP_SOURCES[@]}" "${GIF_CODEC_OBJECTS[@]}" "$TRANSCRIBE_CPP_LIBRARY" -o "build/$EXECUTABLE"
 xcrun dyld_info -imports "build/$EXECUTABLE" | awk -f Tests/AudioTapImports.awk
 
 echo "▸ Compiling Finder New File extension…"
@@ -758,8 +810,9 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" \
     "$STAGE/Contents/Library/LaunchDaemons" "$STAGE/Contents/Library/LaunchServices"
 cp "build/$EXECUTABLE" "$STAGE/Contents/MacOS/$EXECUTABLE"
 cp "build/$FAN_HELPER_ID" "$STAGE/Contents/Library/LaunchServices/$FAN_HELPER_ID"
-mkdir -p "$STAGE/Contents/Frameworks"
+mkdir -p "$STAGE/Contents/Frameworks" "$STAGE/Contents/Helpers"
 cp "build/$NOW_PLAYING_ADAPTER" "$STAGE/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+cp "$LLAMA_CPP_HELPER" "$STAGE/Contents/Helpers/$LLM_HELPER"
 cp Resources/now-playing.pl "$STAGE/Contents/Resources/now-playing.pl"
 cp Resources/agent-prices.json "$STAGE/Contents/Resources/agent-prices.json"
 cp Resources/com.vorssaint.utils.fan-control.plist \
@@ -813,6 +866,10 @@ FAN_HELPER_VERSION="$(
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 cp build/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
 cp Sources/RecorderGIFCodec/vendor/cgif/LICENSE "$STAGE/Contents/Resources/cgif-LICENSE.txt"
+cp Sources/LlamaCpp/vendor/llama.cpp/LICENSE "$STAGE/Contents/Resources/llama.cpp-LICENSE.txt"
+cp Sources/TranscribeCpp/vendor/transcribe.cpp/LICENSE "$STAGE/Contents/Resources/transcribe.cpp-LICENSE.txt"
+cp Sources/TranscribeCpp/vendor/transcribe.cpp/THIRD-PARTY-LICENSES.md "$STAGE/Contents/Resources/transcribe.cpp-THIRD-PARTY-LICENSES.md"
+cp Resources/Dictation-LICENSES.txt "$STAGE/Contents/Resources/"
 cp build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png "$STAGE/Contents/Resources/"
 if [[ -f build/Assets.car ]]; then
     cp build/Assets.car "$STAGE/Contents/Resources/Assets.car"
@@ -890,11 +947,25 @@ codesign_now_playing_adapter() {
     fi
 }
 
+codesign_llm_helper() {
+    local target="$1"
+    if [[ -n "$DEVID" ]]; then
+        codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+            --identifier "$LLM_HELPER_ID" --sign "$DEVID" "$target"
+    elif legacy_identity_installed; then
+        codesign --force --strip-disallowed-xattrs --identifier "$LLM_HELPER_ID" \
+            --sign "$LEGACY_IDENTITY" "$target"
+    else
+        codesign --force --strip-disallowed-xattrs --identifier "$LLM_HELPER_ID" --sign - "$target"
+    fi
+}
+
 sign_bundle() {
     local bundle="$1"
     local executable="$bundle/Contents/MacOS/$EXECUTABLE"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local llm_helper="$bundle/Contents/Helpers/$LLM_HELPER"
 
     if [[ -n "$DEVID" ]]; then
         echo "  signing with Developer ID (hardened runtime): $DEVID"
@@ -905,6 +976,7 @@ sign_bundle() {
     fi
     [[ -f "$helper" ]] && codesign_fan_helper "$helper"
     [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+    [[ -f "$llm_helper" ]] && codesign_llm_helper "$llm_helper"
     codesign_app "$bundle"
 
     # If local filesystem metadata invalidates the first signature, sign once
@@ -914,11 +986,13 @@ sign_bundle() {
         xattr -c -r "$bundle" 2>/dev/null || true
         [[ -f "$helper" ]] && codesign_fan_helper "$helper"
         [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+        [[ -f "$llm_helper" ]] && codesign_llm_helper "$llm_helper"
         codesign_app "$bundle"
     fi
     [[ -f "$executable" ]] && codesign --verify --strict "$executable"
     [[ -f "$helper" ]] && codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && codesign --verify --strict "$adapter"
+    [[ -f "$llm_helper" ]] && codesign --verify --strict "$llm_helper"
     codesign --verify --deep --strict "$bundle"
 }
 

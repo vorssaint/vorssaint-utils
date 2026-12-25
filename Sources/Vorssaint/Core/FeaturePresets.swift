@@ -153,7 +153,10 @@ extension AppFeature {
              .bluetoothSleep, .keepAwake, .quickLauncher, .quickToggles, .quitApps, .colorPicker,
              .screenOCR, .cleaningMode, .mediaTools, .cleaner, .uninstaller, .homebrew, .screenshot,
              .cameraPreview, .scratchpad, .commandBar, .screenRecorder, .wallpaper, .fanControl,
-             .diskImageInstaller, .killProcess, .portManager:
+             .diskImageInstaller, .killProcess, .portManager,
+             // A Carbon hotkey at rest; the microphone and the models only
+             // run between the shortcut's press and the inserted text.
+             .dictation:
             return .idle
         case .appUpdates:
             // The list is on demand; only a background schedule keeps a timer.

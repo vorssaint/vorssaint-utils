@@ -31,6 +31,9 @@ enum ShortcutCapture {
         SoundOutputSwitcher.shared.suspendShortcut()
         WindowLayoutService.shared.suspendShortcuts()
         QuickToolHotkey.unregisterAll()
+        if AppFeature.dictation.isAvailable {
+            MainActor.assumeIsolated { DictationController.shared.suspendShortcut() }
+        }
     }
 
     /// Gives every key back. Safe to call when nothing was suspended, and safe
