@@ -388,7 +388,7 @@ enum RecorderFeatureTests {
                                                  withIntermediateDirectories: true)
         let importedTake = RecorderTakeStore.Take(id: importedID, folder: importedFolder)
         suite.expect(RecorderTakeStore.shared.importVideo(at: importSource, into: importedTake),
-               "an ordinary video is staged as an editor take")
+               "an ordinary video is staged as an editor take (\(RecorderDiskSpaceTests.readings(at: importedFolder)))")
         suite.expect((try? Data(contentsOf: importedTake.videoURL)) == masterBytes,
                "the staged editor take keeps every source byte")
         let changedSourceBytes = Data("changed outside the editor".utf8)
@@ -1151,7 +1151,7 @@ enum RecorderFeatureTests {
         let storedPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         let secondPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         suite.expect(storedPicture != nil && secondPicture != nil && storedPicture != secondPicture,
-               "images with the same filename get independent copies inside the recording")
+               "images with the same filename get independent copies inside the recording (\(RecorderDiskSpaceTests.readings(at: pictureTake.folder)))")
         if let storedPicture {
             suite.expect(MediaSupport.imageThumbnail(at: storedPicture, maxPixel: 2) != nil,
                    "the picked filename is decoded without trimming away meaningful whitespace")
