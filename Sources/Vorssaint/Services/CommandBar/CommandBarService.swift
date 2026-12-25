@@ -143,6 +143,20 @@ final class CommandBarService: ObservableObject {
     /// so Settings can offer the way back.
     @Published private(set) var hasCustomPosition = false
 
+    /// The place on the screen the bar lines up with, and whether it was
+    /// dragged somewhere of its own instead.
+    @Published private(set) var alignment = CommandBarAlignment.standard
+    @Published private(set) var isFreelyPlaced = false
+
+    /// The size of the bar's own window. No list height means the list is as
+    /// tall as its rows, up to the default ceiling.
+    @Published private(set) var panelWidth = CommandBarLayout.defaultWidth
+    @Published private(set) var panelListHeight: CGFloat?
+    /// The list as it is drawn now, where a drag of the lower edge starts.
+    var visibleListHeight: CGFloat = 0
+    private var resizeStart: (frame: CGRect, listHeight: CGFloat)?
+    private var dragSnap: CommandBarLayout.Snap?
+
     /// True while the bar is the field alone: compact mode, nothing typed,
     /// no category open. The panel drops its divider and footer while this
     /// is set.
@@ -1277,7 +1291,7 @@ final class CommandBarService: ObservableObject {
             UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
         shortcutCache = rowShortcuts
         compactMode = UserDefaults.standard.bool(forKey: DefaultsKey.commandBarCompactMode)
-        hasCustomPosition = positionOffset != .zero
+        reloadPlacement()
         reloadFileSearchCaches()
     }
 
@@ -3652,41 +3666,95 @@ final class CommandBarService: ObservableObject {
         return panel
     }
 
-    /// Centered, a bit above the middle of the screen the pointer is on:
-    /// where the eye already is, and where the system's own search field
-    /// puts itself. Anchored by the top edge so the list can grow and shrink
-    /// below a field that never moves. Wherever the person dragged the bar
-    /// away from that spot is added on, so the choice survives the close.
+    /// On the place the person chose, by default centered a bit above the
+    /// middle of the screen the pointer is on: where the eye already is, and
+    /// where the system's own search field puts itself. Anchored by the top
+    /// edge so the list can grow and shrink below a field that never moves.
+    /// Wherever the person dragged the bar away from that spot is added on,
+    /// so the choice survives the close.
     private func position(_ panel: NSPanel, animated: Bool = false) {
-        panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: 560, height: 380)
         // Decided once, here: moving the pointer to another display while
         // typing must not clamp the panel against a screen it is not on.
         let screen = NSScreen.pointerVisibleFrame
         panelScreen = screen
+        reloadPanelSize(in: screen)
+        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: panelWidth, height: 380)
         let offset = positionOffset
-        let origin = CommandBarPreferences.clampedPanelOrigin(
-            size: size, in: screen, offset: offset)
+        let origin: CGPoint
+        if offset == .zero {
+            let corner = CommandBarLayout.topLeft(alignment, width: size.width,
+                                                  fullHeight: fullPanelHeight, in: screen)
+            origin = CGPoint(x: corner.x,
+                             y: max(screen.minY + CommandBarLayout.margin, corner.y - size.height))
+        } else {
+            origin = CommandBarPreferences.clampedPanelOrigin(size: size, in: screen, offset: offset)
+        }
         panel.setFrame(NSRect(origin: origin, size: size),
                        display: true,
                        animate: animated)
     }
 
     /// How far the person dragged the bar from the spot it would otherwise
-    /// open on.
+    /// open on. Empty while the bar stands on one of the nine places.
     private var positionOffset: CGSize {
         CommandBarPreferences.decodePositionOffset(
             UserDefaults.standard.string(forKey: DefaultsKey.commandBarPositionOffset) ?? "")
     }
 
+    private var storedListHeight: CGFloat {
+        CGFloat(UserDefaults.standard.double(forKey: DefaultsKey.commandBarListHeight))
+    }
+
+    private var fullPanelHeight: CGFloat {
+        CommandBarLayout.fullHeight(storedListHeight: storedListHeight)
+    }
+
+    private func reloadPanelSize(in screen: CGRect) {
+        let offset = positionOffset
+        let top = offset == .zero
+            ? CommandBarLayout.top(alignment.vertical, fullHeight: fullPanelHeight, in: screen)
+            : min(screen.minY + screen.height * 0.72 + offset.height, screen.maxY - CommandBarLayout.margin)
+        let width = CommandBarLayout.width(
+            stored: CGFloat(UserDefaults.standard.double(forKey: DefaultsKey.commandBarWidth)), in: screen)
+        let height = CommandBarLayout.listHeight(stored: storedListHeight, below: top, in: screen)
+        if panelWidth != width { panelWidth = width }
+        if panelListHeight != height { panelListHeight = height }
+    }
+
     // MARK: - Moving the bar
+
+    /// The bar follows the pointer and settles on a line it comes close to,
+    /// with the trackpad's own tick when it does.
+    func dragPanel(toTopLeft topLeft: CGPoint) {
+        guard let panel, presentation == .window else { return }
+        let screen = NSScreen.pointerVisibleFrame
+        panelScreen = screen
+        let snap = CommandBarLayout.snap(topLeft: topLeft, width: panel.frame.width,
+                                         fullHeight: fullPanelHeight, in: screen)
+        if (snap.horizontal != nil && snap.horizontal != dragSnap?.horizontal)
+            || (snap.vertical != nil && snap.vertical != dragSnap?.vertical) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+        dragSnap = snap
+        panel.setFrameTopLeftPoint(snap.topLeft)
+    }
 
     /// Clamps and saves only after the person's drag has ended. Programmatic
     /// positioning and content-driven resizing never rewrite this preference.
     func finishPanelDrag() {
         guard let panel else { return }
-        let screen = panel.screen?.visibleFrame ?? panelScreen ?? NSScreen.pointerVisibleFrame
-        panelScreen = screen
+        let snap = dragSnap
+        dragSnap = nil
+        if let place = snap?.alignment {
+            setAlignment(place)
+            return
+        }
+        savePanelOffset(panel)
+    }
+
+    private func savePanelOffset(_ panel: NSPanel) {
+        let screen = panelScreen ?? panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
         let draggedOffset = CGSize(
             width: panel.frame.midX - screen.midX,
             height: panel.frame.maxY - (screen.minY + screen.height * 0.72))
@@ -3701,15 +3769,94 @@ final class CommandBarService: ObservableObject {
         } else {
             UserDefaults.standard.set(encoded, forKey: DefaultsKey.commandBarPositionOffset)
         }
-        hasCustomPosition = !encoded.isEmpty
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarAlignment)
+        reloadPlacement()
+    }
+
+    /// Lines the bar up with one of the nine places on the screen.
+    func setAlignment(_ place: CommandBarAlignment) {
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarPositionOffset)
+        if place.raw.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarAlignment)
+        } else {
+            UserDefaults.standard.set(place.raw, forKey: DefaultsKey.commandBarAlignment)
+        }
+        reloadPlacement()
+        guard let panel, panel.isVisible, presentation == .window else { return }
+        position(panel, animated: true)
+    }
+
+    private func reloadPlacement() {
+        let place = CommandBarAlignment(
+            raw: UserDefaults.standard.string(forKey: DefaultsKey.commandBarAlignment) ?? "")
+        if alignment != place { alignment = place }
+        let moved = positionOffset != .zero
+        if isFreelyPlaced != moved { isFreelyPlaced = moved }
+        let custom = moved || place != .standard
+        if hasCustomPosition != custom { hasCustomPosition = custom }
     }
 
     /// The way back: a double-click on the mark, or the button in Settings,
     /// returns the bar to the spot it opens on by default, with the same
     /// short slide it took on the way there.
     func resetPanelPosition() {
-        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarPositionOffset)
-        hasCustomPosition = false
+        setAlignment(.standard)
+    }
+
+    // MARK: - Resizing the bar
+
+    /// The list has a height to drag only while it is on screen.
+    var canResizeHeight: Bool { mode == .search && !rows.isEmpty }
+
+    func beginPanelResize() {
+        guard let panel, presentation == .window else { return }
+        resizeStart = (panel.frame, visibleListHeight)
+    }
+
+    /// `side` is the dragged edge, -1 left, 1 right, 0 neither. `translation`
+    /// is measured from where the drag began, y growing upward.
+    func resizePanel(side: CGFloat, vertical: Bool, translation: CGSize) {
+        guard let panel, presentation == .window, let start = resizeStart else { return }
+        let screen = panelScreen ?? NSScreen.pointerVisibleFrame
+        var x = start.frame.minX
+        if side != 0 {
+            let anchor: CommandBarAlignment.Horizontal? = positionOffset == .zero ? alignment.horizontal
+                : (abs(positionOffset.width) < 1 ? .center : nil)
+            let sized = CommandBarLayout.resized(from: start.frame, side: side,
+                                                 translation: translation.width, anchor: anchor, in: screen)
+            x = sized.x.rounded()
+            let width = sized.width.rounded()
+            if panelWidth != width { panelWidth = width }
+        }
+        if vertical, start.listHeight > 0 {
+            let room = start.listHeight + start.frame.minY - screen.minY - CommandBarLayout.margin
+            let range = CommandBarLayout.listHeightRange
+            let height = min(max(start.listHeight - translation.height, range.lowerBound),
+                             max(range.lowerBound, min(range.upperBound, room))).rounded()
+            if panelListHeight != height { panelListHeight = height }
+        }
+        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        let size = panel.contentViewController?.view.fittingSize ?? panel.frame.size
+        panel.setFrame(NSRect(x: x, y: start.frame.maxY - size.height, width: size.width, height: size.height),
+                       display: true)
+    }
+
+    func finishPanelResize(side: CGFloat, vertical: Bool) {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        if side != 0 { UserDefaults.standard.set(Double(panelWidth), forKey: DefaultsKey.commandBarWidth) }
+        if vertical, let panelListHeight {
+            UserDefaults.standard.set(Double(panelListHeight), forKey: DefaultsKey.commandBarListHeight)
+        }
+        guard let panel, side != 0, positionOffset != .zero else { return }
+        savePanelOffset(panel)
+    }
+
+    /// Back to the size the bar ships with.
+    func resetPanelSize() {
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarWidth)
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarListHeight)
+        resizeStart = nil
         guard let panel, panel.isVisible, presentation == .window else { return }
         position(panel, animated: true)
     }
