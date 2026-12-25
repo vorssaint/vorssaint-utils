@@ -673,6 +673,7 @@ enum DefaultsKey {
     static let commandBarQueryHabitKey = "commandBarQueryHabitKey" // local key for stable digests
     static let commandBarDisabledSources = "commandBarDisabledSources" // kinds of result switched off
     static let commandBarAliases = "commandBarAliases"       // {row id: the name the person gave it}
+    static let commandBarSourceAliases = "commandBarSourceAliases" // {kind of result: the name that searches it alone}
     static let commandBarPins = "commandBarPins"             // row keys kept at the top, in order
     static let commandBarHidden = "commandBarHidden"         // row keys the person never wants offered
     static let commandBarLinks = "commandBarLinks"           // Data: [CommandBarLink] JSON
@@ -1958,6 +1959,7 @@ enum Defaults {
         DefaultsKey.commandBarASCIILayoutEnabled: false,
         DefaultsKey.commandBarDisabledSources: "",
         DefaultsKey.commandBarAliases: "",
+        DefaultsKey.commandBarSourceAliases: "",
         DefaultsKey.commandBarPins: "",
         DefaultsKey.commandBarHidden: "",
         DefaultsKey.commandBarFileScopes: "",

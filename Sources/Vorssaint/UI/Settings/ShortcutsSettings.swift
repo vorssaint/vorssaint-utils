@@ -77,7 +77,7 @@ struct ShortcutsSettings: View {
         .onAppear { revealKeyboardBrightnessShortcuts() }
         .onChange(of: router.requestID) { _, _ in revealKeyboardBrightnessShortcuts() }
         .sheet(isPresented: $showsAppShortcuts) {
-            CommandBarAppShortcutsView()
+            CommandBarAppShortcutsView(kind: .apps)
         }
     }
 

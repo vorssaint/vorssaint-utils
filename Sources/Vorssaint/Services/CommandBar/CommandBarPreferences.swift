@@ -104,6 +104,10 @@ enum CommandBarPreferences {
         emojiBrowserRowID, killProcessBrowserRowID, "uninstall.browse", "uninstall.finder",
     ]
 
+    static let emptyTrashRowID = "action.emptyTrash"
+
+    static func isLayoutRow(_ id: String) -> Bool { id.hasPrefix("action.layout.") }
+
     // MARK: - Sources
 
     static func disabledSources(from raw: String) -> Set<CommandBarSource> {
@@ -284,6 +288,43 @@ enum CommandBarPreferences {
             if !words.isDisjoint(with: wanted) { return rowKey }
         }
         return nil
+    }
+
+    // MARK: - Names for whole kinds
+
+    /// A search asked of one kind alone by the name the person gave it: "em
+    /// cat" looks for a cat among the emoji.
+    struct SourceScope: Equatable {
+        let source: CommandBarSource
+        /// The name as it was typed, with the space after it.
+        let prefix: String
+        /// What to look for there; empty lists everything of that kind.
+        let text: String
+    }
+
+    /// The kind that answers to this word, unless it is switched off. Stored
+    /// like the names of rows, by the kind's raw value.
+    static func source(named word: String, in aliases: [String: String],
+                       disabled: Set<CommandBarSource>) -> CommandBarSource? {
+        guard !aliases.isEmpty else { return nil }
+        let wanted = CommandBarSearch.normalized(word)
+        guard !wanted.isEmpty, !wanted.contains(" ") else { return nil }
+        return CommandBarSource.allCases.first { source in
+            guard isEnabled(source, disabled: disabled), let alias = aliases[source.rawValue] else { return false }
+            return aliasHit(alias, normalizedQuery: wanted) == .exact
+        }
+    }
+
+    /// The name counts once a space follows it, so the first letters of an
+    /// ordinary search never fall into one kind.
+    static func sourceScope(of query: String, in aliases: [String: String],
+                            disabled: Set<CommandBarSource>) -> SourceScope? {
+        guard !aliases.isEmpty else { return nil }
+        let typed = query.drop(while: \.isWhitespace)
+        guard let gap = typed.firstIndex(where: \.isWhitespace),
+              let source = source(named: String(typed[..<gap]), in: aliases, disabled: disabled) else { return nil }
+        return SourceScope(source: source, prefix: String(typed[..<gap]) + " ",
+                           text: typed[gap...].trimmingCharacters(in: .whitespaces))
     }
 
     // MARK: - Pins

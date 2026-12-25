@@ -26,7 +26,9 @@ struct CommandBarSettings: View {
     @State private var ignoreDraft = ""
     @State private var showsFileOptions = false
     @State private var showsLayoutOptions = false
-    @State private var showsAppShortcuts = false
+    @State private var managing: CommandBarAppShortcutsView.Kind?
+    @AppStorage(DefaultsKey.commandBarSourceAliases) private var sourceAliasesRaw = ""
+    @State private var aliasProblem: String?
     /// The take-over the emoji key's toggle is asking about. Shown until the
     /// person accepts (the toggle arms with the take-over written) or declines
     /// (the toggle stays off: a key macOS answers is not taken quietly).
@@ -233,29 +235,49 @@ struct CommandBarSettings: View {
             CommandBarLayoutSettings()
 
             Section {
-                Button {
-                    showsAppShortcuts = true
-                } label: {
-                    Label(text.appCenterTitle, systemImage: "app.badge")
-                }
-                Text(text.appCenterCaption)
+                manageRow(.commands, title: text.sourceActions, symbol: CommandBarSource.actions.symbolName)
+                manageRow(.apps, title: text.sourceApps, symbol: CommandBarSource.apps.symbolName)
+            } header: {
+                Text(aliasText.manageTitle)
+            } footer: {
+                Text(aliasText.manageCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section {
+                let aliases = CommandBarPreferences.decodeAliases(sourceAliasesRaw)
                 ForEach(CommandBarSource.allCases) { source in
-                    Toggle(isOn: binding(for: source)) {
-                        Label(title(for: source), systemImage: source.symbolName)
-                    }
-                    .disabled(source.isAlwaysOn)
+                    let name = title(for: source)
+                    sourceRow(name, symbol: source.symbolName, isOn: binding(for: source),
+                              isFixed: source.isAlwaysOn, alias: aliases[source.rawValue] ?? "",
+                              owner: { service.ownerOfAlias($0, excludingSource: source) },
+                              save: { service.setAlias($0, for: source) })
+                }
+                // One command among the kinds: it is the one people look for here.
+                let trash = CommandBarPreferences.emptyTrashRowID
+                sourceRow(FeatureStrings.quickToggles(l10n.language).emptyTrashTitle, symbol: "trash",
+                          isOn: Binding(get: { !CommandBarPreferences.decodeHidden(hiddenRaw).contains(trash) },
+                                        set: { shown in
+                                            guard shown == CommandBarPreferences.decodeHidden(hiddenRaw).contains(trash)
+                                            else { return }
+                                            service.toggleHidden(key: trash)
+                                        }),
+                          alias: CommandBarPreferences.decodeAliases(aliasesRaw)[trash] ?? "",
+                          owner: { service.ownerOfAlias($0, excludingRow: trash) },
+                          save: { service.setAlias($0, forKey: trash) })
+                if let aliasProblem {
+                    Text(aliasProblem).font(.caption).foregroundStyle(.orange)
                 }
             } header: {
                 Text(text.sourcesTitle)
             } footer: {
-                Text(text.sourcesCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(text.sourcesCaption)
+                    Text(aliasText.aliasCaption)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             Section {
@@ -469,8 +491,8 @@ struct CommandBarSettings: View {
         }
         .formStyle(.grouped)
         .observesSecureInput()
-        .sheet(isPresented: $showsAppShortcuts) {
-            CommandBarAppShortcutsView()
+        .sheet(item: $managing) { kind in
+            CommandBarAppShortcutsView(kind: kind)
         }
         .sheet(item: $editing) { link in
             CommandBarLinkEditor(draft: link, text: text, common: common) { saved in
@@ -546,6 +568,48 @@ struct CommandBarSettings: View {
         CommandBarPreferences.decodeHidden(hiddenRaw)
             .sorted()
             .map { NamedRow(key: $0, title: title(forKey: $0), alias: "") }
+    }
+
+    private var aliasText: CommandBarAliasStrings { FeatureStrings.commandBarAliases(l10n.language) }
+
+    /// One kind of result: what it is, the name that searches it alone, and
+    /// its switch.
+    private func sourceRow(_ name: String, symbol: String, isOn: Binding<Bool>, isFixed: Bool = false,
+                           alias: String, owner: @escaping (String) -> String?,
+                           save: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 12) {
+            Label(name, systemImage: symbol)
+            Spacer(minLength: 8)
+            CommandBarAliasField(name: name, savedAlias: alias, placeholder: text.appAliasLabel,
+                                 owner: owner, save: save,
+                                 report: { problem in aliasProblem = problem.map { "\(name): \($0)" } })
+                .frame(width: 120)
+                .disabled(!isOn.wrappedValue)
+            Toggle(name, isOn: isOn)
+                .labelsHidden()
+                .disabled(isFixed)
+        }
+    }
+
+    /// Opens the list where each command or app is switched, named and bound.
+    private func manageRow(_ kind: CommandBarAppShortcutsView.Kind, title: String, symbol: String) -> some View {
+        let source: CommandBarSource = kind == .apps ? .apps : .actions
+        let off = CommandBarPreferences.decodeHidden(hiddenRaw)
+            .filter { CommandBarPreferences.source(ofRowID: $0) == source }.count
+        return Button { managing = kind } label: {
+            HStack(spacing: 8) {
+                Label(title, systemImage: symbol)
+                Spacer()
+                if off > 0 {
+                    Text(String(format: aliasText.offCountFormat, off)).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func binding(for source: CommandBarSource) -> Binding<Bool> {

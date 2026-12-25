@@ -1078,7 +1078,33 @@ struct CommandBarView: View {
 
     // MARK: - Empty, argument and confirm states
 
-    private var emptyState: some View {
+    /// A kind asked for by its alias, before there is anything to look for.
+    private func sourcePrompt(_ source: CommandBarSource) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: source.symbolName)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.tertiary)
+                .frame(height: 26)
+            Text(service.categoryTitle(source))
+                .font(.system(size: 12, weight: .medium))
+            Text(text.linkSearchHint)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if let source = service.sourceAwaitingText {
+            sourcePrompt(source)
+        } else {
+            noResults
+        }
+    }
+
+    private var noResults: some View {
         VStack(spacing: 9) {
             BrandMark(width: 26, tint: markTint)
                 .opacity(0.3)

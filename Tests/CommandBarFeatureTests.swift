@@ -48,6 +48,11 @@ enum CommandBarFeatureTests {
             var query = ""
             var queryBeforeCompletion: String?
             var completedQuery: String?
+            var aliases: [String: String] = [:]
+            var sourceScope: CommandBarPreferences.SourceScope? {
+                CommandBarPreferences.sourceScope(of: query, in: aliases, disabled: [])
+            }
+            static let sourceRowPrefix = "source."
         }
 
         final class Pasteboard {
@@ -1361,6 +1366,33 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarPreferences.rowUsingAlias("codex", in: ["app.a": "codex"], excluding: "app.a")
                 == nil,
                "renaming a row never conflicts with itself")
+        let kinds = ["emoji": "em smile", "clipboard": "cb", "files": "f"]
+        func scope(_ query: String, disabled: Set<CommandBarSource> = []) -> CommandBarPreferences.SourceScope? {
+            CommandBarPreferences.sourceScope(of: query, in: kinds, disabled: disabled)
+        }
+        suite.expect(scope("em cat") == .init(source: .emoji, prefix: "em ", text: "cat")
+                && scope("Smile  big cat ")?.text == "big cat" && scope(" CB ")?.source == .clipboard
+                && scope("cb ")?.text == "",
+               "an alias and a space search one kind alone, with or without words after it")
+        suite.expect(scope("em") == nil && scope("email me") == nil && scope("cat em") == nil && scope("") == nil,
+               "an ordinary search never falls into one kind by its first letters")
+        suite.expect(scope("em cat", disabled: [.emoji]) == nil
+                && CommandBarPreferences.source(named: "em", in: kinds, disabled: [.emoji]) == nil,
+               "the alias of a kind that is switched off does nothing")
+        suite.expect(CommandBarPreferences.source(named: "F", in: kinds, disabled: []) == .files
+                && CommandBarPreferences.source(named: "c", in: kinds, disabled: []) == nil
+                && CommandBarPreferences.source(named: "f", in: [:], disabled: []) == nil,
+               "only the whole alias names a kind")
+        suite.expect(CommandBarPreferences.rowUsingAlias("CB", in: kinds, excluding: "emoji") == "clipboard"
+                && CommandBarPreferences.rowUsingAlias("cb", in: kinds, excluding: "clipboard") == nil,
+               "two kinds cannot answer to one alias")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.commandBarSourceAliases] as? String == ""
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.commandBarSourceAliases),
+               "the aliases of kinds start empty and travel with an exported setup")
+        for language in AppLanguage.allCases {
+            suite.expect(String(format: FeatureStrings.commandBarAliases(language).offCountFormat, 3).contains("3"),
+                         "the count of what is turned off is written out in \(language.rawValue)")
+        }
         var barHidden = CommandBarPreferences.togglingHidden("app.x", in: [])
         suite.expect(barHidden == ["app.x"], "a row can be told never to show")
         barHidden = CommandBarPreferences.togglingHidden("app.x", in: barHidden)
@@ -2003,6 +2035,12 @@ enum CommandBarFeatureTests {
             completion.completeSelection()
             suite.expect(completion.query == "Safari" && completion.queryBeforeCompletion == "saf",
                          "Tab still completes a selected search result and remembers what was typed")
+            completion.aliases = ["apps": "a"]
+            completion.query = "a saf"
+            completion.completeSelection()
+            suite.expect(completion.query == "a Safari",
+                         "Tab keeps the alias, so the completed name is still looked for among that kind")
+            completion.aliases = [:]
             completion.mode = .actions
             completion.selectedEntry = row
             completion.query = input
@@ -3846,6 +3884,10 @@ enum CommandBarAppSortContract {
                      "pinned rows come first, each group ordered by name")
         suite.expect(order(.pinned, ascending: false) == ["app10", "mail", "notes", "app2", "safari"],
                      "reversing the pinned column puts unpinned rows first")
+        let shown = CommandBarAppSort.sorted(rows, by: .shown, ascending: true, title: \.title, key: \.key,
+                                             aliases: [:], shortcuts: [:], pins: [], hidden: ["mail", "notes"])
+        suite.expect(shown.prefix(2).map(\.key) == ["mail", "notes"],
+                     "what is turned off can be brought together")
         let same = GlobalShortcut(keyCode: 11, modifiers: [.command])
         let tied = CommandBarAppSort.sorted(rows, by: .shortcut, ascending: false,
                                             title: \.title, key: \.key, aliases: [:],
