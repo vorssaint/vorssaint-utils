@@ -13,6 +13,8 @@ struct NotchNotice: Equatable {
     let symbol: String
     var accessibilityDetail: String? = nil
     var level: Double? = nil
+    /// The hold a prompt is waiting out.
+    var hold: NotchHoldProgress? = nil
     var notification: NotchNotificationContent? = nil
     var notificationID: UUID? = nil
     /// The agent an AI notice is about, which tints its mark.
@@ -101,6 +103,13 @@ struct NotchNotice: Equatable {
     /// curved edge, so a short one leaves its spare room beside the camera
     /// rather than at one end. Levels and banners keep their own layout.
     var readsFromEnds: Bool { level == nil && notification == nil }
+
+    /// Asks for one more key press, in words alone, below the camera.
+    var isPrompt: Bool { event == .quitPrompt }
+
+    func promptSize(in geometry: NotchGeometry) -> CGSize {
+        NotchPromptLayout.size(message: detail, showsProgress: hold != nil, in: geometry)
+    }
 
     /// Room text keeps from the camera; battery labels need breathing room
     /// at both the curved edge and the camera.
@@ -1176,6 +1185,7 @@ final class NotchService: ObservableObject {
         if expanded { return showingCommandBar ? commandBarSurfaceSize : expandedSize }
         if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
         if let notice {
+            if notice.isPrompt { return notice.promptSize(in: geometry) }
             guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
             return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
                                                     contentHeight: notice.previewContentHeight)
@@ -1202,7 +1212,7 @@ final class NotchService: ObservableObject {
     /// further toward its wider side. A capsule runs its strips end to end.
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
-        if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
+        if let notice { return noticeExpanded || notice.isPrompt ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
         return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
     }
 
@@ -1220,7 +1230,7 @@ final class NotchService: ObservableObject {
     private var capsuleSurfaceSize: CGSize? {
         guard geometry.floats, !fullscreenCompact, !expanded, !dragPlaceholder else { return nil }
         if captureControls != nil { return captureControlsCollapsed ? NotchCapsuleLayout.captureSurface(geometry: geometry) : nil }
-        if let notice { return noticeExpanded ? nil : capsuleNoticeSize(notice) }
+        if let notice { return noticeExpanded || notice.isPrompt ? nil : capsuleNoticeSize(notice) }
         if peeking || showsCompactActivityPicker { return nil }
         // At rest the charge or the allowance fits inside the bare capsule.
         let resting = compactActivity.map { capsuleStripSize(for: $0, companion: compactCompanion) }
@@ -2921,6 +2931,17 @@ final class NotchService: ObservableObject {
         let notice = NotchNotice(event: event, title: "", detail: message, symbol: symbol)
         guard noticeCanPresent, panel?.isVisible == true, NotchNotice.fitsWing(message) else { return false }
         return show(notice)
+    }
+
+    /// Quit and close protection's request, with the hold it waits out. The
+    /// words say everything, so it has no symbol.
+    @discardableResult
+    func showQuitPrompt(_ message: String, hint: String, holdDeadline: Date?) -> Bool {
+        guard noticeCanPresent, panel?.isVisible == true,
+              NotchPromptLayout.fits(message, in: geometry) else { return false }
+        return show(NotchNotice(event: .quitPrompt, title: "", detail: message, symbol: "",
+                                accessibilityDetail: "\(message), \(hint)",
+                                hold: holdDeadline.map { NotchHoldProgress(start: Date(), end: $0) }))
     }
 
     func retractPrompt(_ event: NotchEvent) {

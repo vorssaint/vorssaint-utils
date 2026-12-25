@@ -2290,10 +2290,10 @@ enum NotchSupport {
         case .cleaningMode:
             return AppFeature.cleaningMode.isAvailable(in: defaults)
         case .track: return modules(in: defaults).contains(.music)
-        // These need no feature of their own, only their own toggle.
         case .quitPrompt: return AppFeature.quitWindowProtection.isAvailable(in: defaults)
         case .cutPaste: return AppFeature.finderCutPaste.isAvailable(in: defaults)
         case .appInstall: return AppFeature.diskImageInstaller.isAvailable(in: defaults)
+        // These need no feature of their own, only their own toggle.
         case .inputSource, .toolMessage: return true
         }
     }
@@ -2478,6 +2478,57 @@ struct NotchNoticeWings: Equatable {
     var trailing: CGFloat
     static let zero = NotchNoticeWings(leading: 0, trailing: 0)
     var widest: CGFloat { max(leading, trailing) }
+}
+
+/// A key held to confirm something, which counts as confirmed at `end`.
+struct NotchHoldProgress: Equatable {
+    let start: Date
+    let end: Date
+
+    func fraction(at date: Date) -> Double {
+        let length = end.timeIntervalSince(start)
+        guard length > 0 else { return 1 }
+        return min(1, max(0, date.timeIntervalSince(start) / length))
+    }
+}
+
+/// A prompt has no mark for the camera's other side, so its words are centred
+/// below the camera and the island grows a little to hold them. A hold adds a
+/// bar under the words that fills until it confirms.
+enum NotchPromptLayout {
+    static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+    static let lineHeight: CGFloat = 16
+    static let topGap: CGFloat = 6
+    static let barGap: CGFloat = 8
+    static let barHeight: CGFloat = 4
+    /// Keeps the bar's ends clear of the island's bottom corners.
+    static let barInset: CGFloat = 10
+    static let bottomInset: CGFloat = 12
+    static let minimumTextWidth: CGFloat = 200
+    static let maximumTextWidth: CGFloat = 420
+
+    static func textWidth(_ message: String) -> CGFloat {
+        (message as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+    }
+
+    /// Whether the prompt shows whole on this display, on one line.
+    static func fits(_ message: String, in geometry: NotchGeometry) -> Bool {
+        !message.contains(where: \.isNewline)
+            && textWidth(message) <= min(maximumTextWidth, geometry.screen.width - 24 - NotchLayout.horizontalInset * 2)
+    }
+
+    /// Where the words start: below the camera, or inside a floating island,
+    /// which has none to clear.
+    static func top(_ geometry: NotchGeometry) -> CGFloat {
+        geometry.floats ? geometry.safeContentTop : geometry.stripHeight + topGap
+    }
+
+    static func size(message: String, showsProgress: Bool, in geometry: NotchGeometry) -> CGSize {
+        let text = min(maximumTextWidth, max(minimumTextWidth, textWidth(message)))
+        let width = max(geometry.cameraWidth + 40, text + NotchLayout.horizontalInset * 2)
+        return CGSize(width: min(geometry.screen.width - 24, width),
+                      height: top(geometry) + lineHeight + (showsProgress ? barGap + barHeight : 0) + bottomInset)
+    }
 }
 
 struct NotchGeometry: Equatable {

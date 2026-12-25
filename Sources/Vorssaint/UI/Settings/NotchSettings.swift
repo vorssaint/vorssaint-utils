@@ -673,7 +673,7 @@ struct NotchSettings: View {
                                reservesReason: reserves, unavailableAction: { AppFeature.screenRecorder.showInFeatures() })
                     toggleCard(indicators.toolMessages, symbol: "checkmark.circle", value: $toolMessages,
                                available: true, reservesReason: reserves)
-                    toggleCard(indicators.quitPrompt, symbol: "power", value: $quitPrompt,
+                    toggleCard(indicators.quitPrompt, symbol: AppFeature.quitWindowProtection.symbolName, value: $quitPrompt,
                                available: AppFeature.quitWindowProtection.isAvailable,
                                reason: AppFeature.quitWindowProtection.enableReason(l10n), reservesReason: reserves,
                                unavailableAction: { AppFeature.quitWindowProtection.showInFeatures() })

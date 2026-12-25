@@ -1315,7 +1315,46 @@ enum NotchTests {
             }
         }
         suite.expect(NotchEvent.track.duration == 3, "New Track keeps its three-second preview")
+        quitPromptContracts(suite, screen: screen)
         notificationBannerContracts(suite, screen: screen)
+    }
+
+    /// Quit and close protection asks in words alone, below the camera, with
+    /// a bar that fills over the hold it waits out.
+    private static func quitPromptContracts(_ suite: TestSuite, screen: CGRect) {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        let hold = NotchHoldProgress(start: start, end: start.addingTimeInterval(0.8))
+        suite.expect(hold.fraction(at: start) == 0 && abs(hold.fraction(at: start.addingTimeInterval(0.4)) - 0.5) < 0.001
+                     && hold.fraction(at: start.addingTimeInterval(0.8)) == 1,
+                     "a hold's bar goes from empty to full as the hold confirms")
+        suite.expect(hold.fraction(at: start.addingTimeInterval(-1)) == 0 && hold.fraction(at: start.addingTimeInterval(9)) == 1
+                     && NotchHoldProgress(start: start, end: start).fraction(at: start) == 1,
+                     "a hold's bar never leaves its track, even with no time left")
+        let geometries = [NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180),
+                          NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0)]
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.quitProtection(language)
+            for shortcut in QuitProtectionShortcut.allCases {
+                let words = String(format: strings.holdHUDFormat(for: shortcut), shortcut.symbol)
+                let held = NotchNotice(event: .quitPrompt, title: "", detail: words, symbol: "", hold: hold)
+                let plain = NotchNotice(event: .quitPrompt, title: "", detail: words, symbol: "")
+                for geometry in geometries {
+                    let size = held.promptSize(in: geometry)
+                    suite.expect(NotchPromptLayout.fits(words, in: geometry)
+                                 && NotchPromptLayout.textWidth(words) <= size.width - NotchLayout.horizontalInset * 2,
+                                 "the hold prompt shows whole in \(language.rawValue)")
+                    suite.expect(size.width > geometry.cameraWidth && size.width <= geometry.screen.width - 24
+                                 && NotchPromptLayout.top(geometry) >= geometry.stripHeight,
+                                 "the prompt's words sit below the camera")
+                    suite.expect(size.height == plain.promptSize(in: geometry).height
+                                    + NotchPromptLayout.barGap + NotchPromptLayout.barHeight,
+                                 "only a hold makes room for a bar")
+                }
+            }
+        }
+        suite.expect(!NotchPromptLayout.fits(String(repeating: "long words ", count: 20), in: geometries[0])
+                     && !NotchPromptLayout.fits("one\ntwo", in: geometries[0]),
+                     "words that would be cut off stay in the floating prompt")
     }
 
     /// Mirrored banners take the width their longer side needs, as the other
