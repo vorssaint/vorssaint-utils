@@ -855,6 +855,11 @@ final class BrightnessService: ObservableObject {
                 && backlights.online[id] == fingerprint
         }) else { return }
         let clamped = min(max(value, 0), 1)
+        // A queued lid or lock restore keeps writing its level for a few
+        // seconds. A control the person moved is newer than that queue.
+        if CGDisplayIsBuiltin(id) > 0 {
+            LidBrightnessWatcher.shared.userAdjustedBuiltInBrightness(to: clamped)
+        }
         // Notch presentation may reenter the service. Never hold the lock
         // across UI work, and check the owner again before queuing a write.
         let shownInNotch = announces && NotchService.shared.showBrightness(clamped)
@@ -1704,6 +1709,7 @@ final class BrightnessService: ObservableObject {
         // A press the system performs itself still takes a finer step, as
         // the system's own quarter steps. Modified presses never got here.
         func leaveToSystem() -> Unmanaged<CGEvent>? {
+            LidBrightnessRestore.controlHandler?(nil)
             guard let count = keyStep.systemQuarterSteps else {
                 return consumed ? nil : Unmanaged.passUnretained(event)
             }
@@ -1954,8 +1960,10 @@ final class BrightnessService: ObservableObject {
         if !press.isRepeat { swallowedMediaKeys.remove(increases) }
         let consumed = swallowedMediaKeys.contains(increases)
         if press.isRepeat, !consumed { return Unmanaged.passUnretained(event) }
-        guard case .app(let ownedDelta) = owner
-        else { return Unmanaged.passUnretained(event) }
+        guard case .app(let ownedDelta) = owner else {
+            LidBrightnessRestore.controlHandler?(nil)
+            return Unmanaged.passUnretained(event)
+        }
 
         let defaults = UserDefaults.standard
         let followsPointer = defaults.bool(forKey: DefaultsKey.brightnessKeysEnabled)
@@ -1965,6 +1973,7 @@ final class BrightnessService: ObservableObject {
         // A press left to the system still takes a finer step, as the
         // system's own quarter steps, and both of its halves are replaced.
         func leaveToSystem() -> Unmanaged<CGEvent>? {
+            LidBrightnessRestore.controlHandler?(nil)
             guard let count = BrightnessSupport.systemQuarterSteps(
                 for: keyStep, command: event.flags.contains(.maskCommand),
                 control: event.flags.contains(.maskControl),

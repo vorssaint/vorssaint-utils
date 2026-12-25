@@ -237,6 +237,8 @@ enum SettingsBackupSupport {
         // A fit measured against one Mac's camera housing would misfit another's.
         DefaultsKey.notchCameraFitWidth,
         DefaultsKey.notchCameraFitHeight,
+        // The panel level to put back when this Mac's lid opens. Another Mac has its own.
+        DefaultsKey.builtInBrightnessSavedLevel,
     ]
 
     /// The file's content: an envelope with the format version, the app
