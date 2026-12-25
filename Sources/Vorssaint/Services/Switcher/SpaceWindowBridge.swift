@@ -435,15 +435,12 @@ enum SpaceWindowBridge {
     /// window as the one that comes up front, marked as user-initiated. Older
     /// macOS also travels to the window's Space; current macOS ignores the
     /// Space part, which is why SpaceHop verifies the outcome and escalates.
-    /// Native apps also receive a lone press to make the window key, aimed
-    /// far past the bottom-right of any window. Wine must never receive this
-    /// press: a game capturing the mouse treats it as a button held down. A
-    /// point just outside the frame lands on the invisible resize border, and
-    /// the repeated focus pass then finished a resize that dragged the
-    /// window's top-left corner to the screen's own. An all-ones (NaN) point
-    /// is turned back into (0, 0) by some apps, which then click whatever sits
-    /// at their top-left corner; a far positive point keeps any such fallback
-    /// on the opposite corner.
+    /// Native apps also receive a press and its release to make the window
+    /// key, sent by `postKeyPress`: both aimed far past the bottom-right of
+    /// any window, on screen and relative to the window. The release must
+    /// follow: SDL holds back mouse capture after a press outside the content
+    /// until the button comes up (issue #3705). Wine receives neither event: a
+    /// game capturing the mouse treats the press as a button held down.
     /// Returns false when the window server did not take the request, so the
     /// caller can fall back to app-level activation.
     @discardableResult
@@ -458,17 +455,7 @@ enum SpaceWindowBridge {
         let userGenerated: UInt32 = 0x200
         guard setFrontProcess(&psn, windowID, userGenerated) == .success else { return false }
         guard usesClick else { return true }
-        guard let postEventRecord else { return false }
-        var targetID = windowID
-        var record = [UInt8](repeating: 0, count: 0x100)
-        record[0x04] = 0xf8 // declared record length
-        record[0x3a] = 0x10
-        withUnsafeBytes(of: &targetID) { record.replaceSubrange(0x3c..<0x3c + $0.count, with: $0) }
-        // Window-relative location, far past the bottom-right of any window.
-        var farPoint = CGPoint(x: 300_000, y: 300_000)
-        withUnsafeBytes(of: &farPoint) { record.replaceSubrange(0x20..<0x20 + $0.count, with: $0) }
-        record[0x08] = 0x01 // left mouse down alone makes the window key
-        return postEventRecord(&psn, &record) == .success
+        return postKeyPress(windowID, psn: &psn) == .delivered
     }
 
     /// Hands the keyboard to a window and leaves the stacking order alone,
@@ -659,7 +646,10 @@ enum SpaceWindowBridge {
     }
 
     /// Both the screen and the window coordinates must miss the content
-    /// and resize border. Release only a delivered press, on the same PSN.
+    /// and resize border: a point just outside the frame lands on the
+    /// invisible resize border, and an all-ones (NaN) point is turned back
+    /// into (0, 0) by some apps, which then click at their top-left corner.
+    /// Release only a delivered press, on the same PSN.
     private static func postKeyPress(_ windowID: CGWindowID, psn: inout ProcessSerialNumber) -> FocusAttempt {
         guard let postEventRecord else { return .failed }
         var targetID = windowID
