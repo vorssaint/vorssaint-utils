@@ -282,6 +282,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/MainThreadGate.swift
         Sources/Vorssaint/Services/MainHandledTap.swift
         Sources/Vorssaint/Services/EventTap.swift
+        Sources/Vorssaint/Services/FocusGuard/FocusGuardSupport.swift
+        Sources/Vorssaint/Core/FocusGuardStrings.swift
         Sources/Vorssaint/Core/QuitProtectionSupport.swift
         Sources/Vorssaint/Core/QuitProtectionStrings.swift
         Sources/Vorssaint/Core/CalendarPermissionReader.swift
