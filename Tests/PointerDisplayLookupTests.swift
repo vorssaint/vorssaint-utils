@@ -39,6 +39,7 @@ enum PointerDisplayLookupContract {
                 let image: CGImage
                 let scale: CGFloat
                 let anchorRect: CGRect
+                var displayID: CGDirectDisplayID? = nil
             }
         }
         @MainActor enum ScreenshotCaptureEngine {
