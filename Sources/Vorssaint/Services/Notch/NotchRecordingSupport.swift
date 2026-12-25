@@ -41,10 +41,11 @@ enum NotchRecordingSupport {
         return (max(left, right) + NotchTimerSupport.stripCameraGap).rounded(.up)
     }
 
-    /// Whether the island is where the recording's controls are. An open
-    /// island, or a notice passing over the strip, gives them back by itself.
+    /// Whether the island is where the recording's controls are. A notice
+    /// passing over the strip gives them back by itself, so it does not count
+    /// as covered. An open island, or a notice that stays, does.
     static func carriesControls(recording: Bool, onScreen: Bool, showsRecording: Bool,
-                                floats: Bool, wing: CGFloat) -> Bool {
-        recording && onScreen && showsRecording && (floats || wing > 0)
+                                covered: Bool, floats: Bool, wing: CGFloat) -> Bool {
+        recording && onScreen && showsRecording && !covered && (floats || wing > 0)
     }
 }
