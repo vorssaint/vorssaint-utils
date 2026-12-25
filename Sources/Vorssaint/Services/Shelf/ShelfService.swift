@@ -271,10 +271,11 @@ final class ShelfService: ObservableObject {
     /// opening (which uses the ordinary idle-timer auto-hide instead).
     private var edgePeekMatch: ShelfEdgeMatch?
     private var edgePeekEndWork: DispatchWorkItem?
-    private var edgePeekOpenWork: DispatchWorkItem?
-    private var edgePeekRetractWork: DispatchWorkItem?
+    private var edgeTransition: DispatchWorkItem?
     @Published private(set) var edgePeekReveal: EdgePeekReveal?
     private var promiseTransfers: [UUID: (target: UUID?, transfer: ShelfFilePromiseTransfer, additions: [Item])] = [:]
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     struct EdgePeekReveal: Equatable {
         let origin: UnitPoint
@@ -803,9 +804,7 @@ final class ShelfService: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.dockedEndWork = nil
-            self.dockedTransition?.cancel()
-            self.dockedTransition = nil
-            self.dockedReveal = nil
+            self.resetDockedReveal()
             self.dockedDragActive = false
             self.dockedProximate = false
             // A drop keeps the tick pill; a miss just collapses.
@@ -912,30 +911,24 @@ final class ShelfService: ObservableObject {
                        display: true)
         let y = (panel.frame.maxY - mouse.y) / max(1, panel.frame.height)
         let origin = UnitPoint(x: match.edge == .left ? 0 : 1, y: min(1, max(0, y)))
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        edgePeekReveal = EdgePeekReveal(origin: origin, isExpanded: reduceMotion)
-        // Keep the first presented frame collapsed. The next run-loop turn
-        // expands it only after SwiftUI has laid out the card, so the full
-        // panel never flashes before its edge reveal begins.
-        // Do not let AppKit add its own zoom on top of the card's spring.
+        let animated = !reduceMotion
+        edgePeekReveal = EdgePeekReveal(origin: origin, isExpanded: !animated)
+        // Let SwiftUI install the collapsed card before showing the first frame.
         panel.animationBehavior = .none
-        panel.alphaValue = reduceMotion ? 1 : 0
+        panel.alphaValue = animated ? 0 : 1
         panel.orderFrontRegardless()
-        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        view.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
         updatePointerInsidePanel()
         scheduleDockedSync()
-        guard !reduceMotion else { return }
+        guard animated else { return }
         let work = DispatchWorkItem { [weak self, weak panel] in
-            guard let self, let panel,
-                  self.edgePeekMatch == match,
-                  var reveal = self.edgePeekReveal, !reveal.isExpanded else { return }
-            self.edgePeekOpenWork = nil
-            reveal.isExpanded = true
-            self.edgePeekReveal = reveal
+            guard let self, let panel, self.edgePeekMatch == match else { return }
+            self.edgeTransition = nil
+            self.edgePeekReveal?.isExpanded = true
             panel.alphaValue = 1
         }
-        edgePeekOpenWork = work
+        edgeTransition = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60, execute: work)
     }
 
@@ -958,9 +951,7 @@ final class ShelfService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
-    /// Reverses an edge reveal, then orders the panel out after the card has
-    /// collapsed. State is cleared only after `orderOut` so an ordinary shelf
-    /// can never inherit the transition.
+    /// Clear the reveal only after ordering out the collapsed card.
     private func retractEdgePeek() {
         guard edgePeekMatch != nil || edgePeekReveal != nil else { return }
         cancelEdgePeekWork()
@@ -970,37 +961,32 @@ final class ShelfService: ObservableObject {
         interactionDepth = 0
         edgePeekMatch = nil
         ShelfTooltipPopover.shared.hide()
-        guard let panel, panel.isVisible, var reveal = edgePeekReveal,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            edgePeekReveal = nil
-            panel?.orderOut(nil)
-            panel?.animationBehavior = .default
-            panel?.alphaValue = 1
-            scheduleDockedSync()
-            return
-        }
-        reveal.isExpanded = false
-        edgePeekReveal = reveal
-        let work = DispatchWorkItem { [weak self, weak panel] in
-            guard let self, self.edgePeekRetractWork != nil else { return }
-            self.edgePeekRetractWork = nil
-            panel?.orderOut(nil)
-            panel?.alphaValue = 1
-            self.edgePeekReveal = nil
-            panel?.animationBehavior = .default
+        let finish = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.edgeTransition = nil
+            self.panel?.orderOut(nil)
+            self.resetEdgeAppearance()
             self.scheduleDockedSync()
         }
-        edgePeekRetractWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: work)
+        if panel?.isVisible == true, edgePeekReveal != nil, !reduceMotion {
+            edgeTransition = finish
+            edgePeekReveal?.isExpanded = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: finish)
+        } else {
+            finish.perform()
+        }
     }
 
-    /// Cancels every scheduled edge-reveal transition and restores the card
-    /// before a normal show or hide takes ownership of the classic panel.
+    /// A drop or shortcut takes over the panel, even during retraction.
     private func finishEdgePeekReveal() {
         cancelEdgePeekWork()
         edgeDwellMatch = nil
         edgeDwellStart = nil
         edgePeekMatch = nil
+        resetEdgeAppearance()
+    }
+
+    private func resetEdgeAppearance() {
         if edgePeekReveal != nil {
             edgePeekReveal = nil
             panel?.animationBehavior = .default
@@ -1011,10 +997,14 @@ final class ShelfService: ObservableObject {
     private func cancelEdgePeekWork() {
         edgePeekEndWork?.cancel()
         edgePeekEndWork = nil
-        edgePeekOpenWork?.cancel()
-        edgePeekOpenWork = nil
-        edgePeekRetractWork?.cancel()
-        edgePeekRetractWork = nil
+        edgeTransition?.cancel()
+        edgeTransition = nil
+    }
+
+    private func resetDockedReveal() {
+        dockedTransition?.cancel()
+        dockedTransition = nil
+        if dockedReveal != nil { dockedReveal = nil }
     }
 
     /// Called by the docked view when a drop lands on it: settle back to the
@@ -1022,9 +1012,7 @@ final class ShelfService: ObservableObject {
     /// staying in the way.
     func dockDidAccept() {
         dockDwellStart = nil
-        dockedTransition?.cancel()
-        dockedTransition = nil
-        dockedReveal = nil
+        resetDockedReveal()
         dockedJustCaught = true
         dockedCollapsed = true
         dockedForcedOpen = false
@@ -1044,10 +1032,8 @@ final class ShelfService: ObservableObject {
         // One shelf at a time: an explicit docked open takes over from a
         // classic panel left on screen.
         if isVisible { hide() }
-        dockedTransition?.cancel()
-        dockedTransition = nil
+        resetDockedReveal()
         guard !dockedExpanded else {
-            dockedReveal = nil
             dockedPanel?.alphaValue = 1
             return
         }
@@ -1055,7 +1041,7 @@ final class ShelfService: ObservableObject {
         cancelPillReturn()
         pillHovered = false
         let pill = dockedPanel?.frame
-        let animate = dockedVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = dockedVisible && !reduceMotion
         if animate {
             dockedPanel?.alphaValue = 0
             dockedReveal = EdgePeekReveal(origin: .top, isExpanded: false)
@@ -1103,7 +1089,7 @@ final class ShelfService: ObservableObject {
             self.scheduleDockedSync()
             DispatchQueue.main.async { [weak self] in self?.trackPillAfterCollapse() }
         }
-        if dockedVisible, dockedReveal?.isExpanded == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if dockedVisible, dockedReveal?.isExpanded == true, !reduceMotion {
             dockedTransition = finish
             dockedReveal?.isExpanded = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: finish)
@@ -1143,12 +1129,10 @@ final class ShelfService: ObservableObject {
     }
 
     private func hideDocked() {
-        dockedTransition?.cancel()
-        dockedTransition = nil
+        resetDockedReveal()
         cancelPillReturn()
         pillHovered = false
         movingPill = false
-        if dockedReveal != nil { dockedReveal = nil }
         dockedForcedOpen = false
         guard let dockedPanel, dockedPanel.isVisible else { return }
         ShelfTooltipPopover.shared.hide()
@@ -1266,7 +1250,7 @@ final class ShelfService: ObservableObject {
             }
             let tucked = !dockedExpanded && (frame.minX < saved.screen.frame.minX || frame.maxX > saved.screen.frame.maxX)
             if pillTucked != tucked { pillTucked = tucked }
-            if slide && frame != panel.frame && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if slide && frame != panel.frame && !reduceMotion {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = pillHovered ? 0.17 : 0.23
                     context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -1504,6 +1488,14 @@ final class ShelfService: ObservableObject {
         selection.formUnion(range)
         selectionAnchor = id
         noteInteraction()
+    }
+
+    var allVisibleItemsSelected: Bool {
+        !selection.isEmpty && visibleItems.allSatisfy { selection.contains($0.id) }
+    }
+
+    func toggleVisibleSelection() {
+        if allVisibleItemsSelected { clearSelection() } else { selectAllVisibleItems() }
     }
 
     /// Selects every tile currently presented by the Shelf, including items
@@ -3182,10 +3174,7 @@ final class ShelfService: ObservableObject {
     func noteInteraction() {
         guard panel?.isVisible == true else { return }
         cancelAutoHideFade()
-        // Anything landing during an edge peek graduates it to an ordinary,
-        // already expanded panel. Cancelling the reveal work first also
-        // prevents the drag-end grace period from ordering the caught panel
-        // back out.
+        // A successful drop keeps the panel open past the drag-end grace period.
         if edgePeekMatch != nil || edgePeekReveal != nil {
             finishEdgePeekReveal()
         }

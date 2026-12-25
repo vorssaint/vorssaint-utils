@@ -19,7 +19,7 @@ struct DockedShelfView: View {
                 ShelfView(dismissSystemImage: "chevron.up",
                           dismissHelp: l10n.s.shelfCollapse,
                           onDismiss: { shelf.collapseDocked() },
-                          brandWatermark: true)
+                          docked: true)
             } else if shelf.dockedPlacement == .topCenter {
                 ShelfTopCenterBadge()
             } else {
@@ -38,7 +38,6 @@ private struct ShelfPill: View {
     @Environment(\.colorScheme) private var colorScheme
     private var targeted: Bool { shelf.dropTargeted }
     @State private var hovered = false
-
 
     var body: some View {
         HStack(spacing: 7) {
@@ -75,12 +74,7 @@ private struct ShelfPill: View {
         .animation(.easeOut(duration: 0.13), value: targeted)
         .animation(.easeOut(duration: 0.15), value: shelf.dockedJustCaught)
         .padding(8)
-        .overlay(DockedPillDragOverlay(
-            onClick: { shelf.expandDocked() },
-            onMove: { shelf.moveDockedPill(centerX: $0, top: $1) },
-            onMoveEnded: { shelf.finishDockedPillDrag() },
-            onHover: { hovered = $0; shelf.hoverPill($0) }))
-
+        .overlay(DockedPillDragOverlay(shelf: shelf, hovered: $hovered))
     }
 
     /// The Vorssaint mark, quiet, so the pill is unmistakably the app's; it
@@ -160,11 +154,7 @@ private struct ShelfTopCenterBadge: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { shelf.expandDocked() }
         .padding(8)
-        .overlay(DockedPillDragOverlay(
-            onClick: { shelf.expandDocked() },
-            onMove: { shelf.moveDockedPill(centerX: $0, top: $1) },
-            onMoveEnded: { shelf.finishDockedPillDrag() },
-            onHover: { hovered = $0; shelf.hoverPill($0) }))
+        .overlay(DockedPillDragOverlay(shelf: shelf, hovered: $hovered))
     }
 }
 
@@ -173,85 +163,63 @@ private struct ShelfTopCenterBadge: View {
 /// click still expands the same pill or badge. Its view follows the window as
 /// the service clamps each proposed global-point position.
 private struct DockedPillDragOverlay: NSViewRepresentable {
-    let onClick: () -> Void
-    let onMove: (_ centerX: CGFloat, _ top: CGFloat) -> Void
-    let onMoveEnded: () -> Void
-    let onHover: (Bool) -> Void
+    let shelf: ShelfService
+    @Binding var hovered: Bool
 
     func makeNSView(context: Context) -> DockedPillTrackingView {
         let view = DockedPillTrackingView()
-        view.onClick = onClick
-        view.onMove = onMove
-        view.onMoveEnded = onMoveEnded
-        view.onHover = onHover
+        view.addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: view))
         return view
     }
 
     func updateNSView(_ view: DockedPillTrackingView, context: Context) {
-        view.onClick = onClick
-        view.onMove = onMove
-        view.onMoveEnded = onMoveEnded
-        view.onHover = onHover
+        view.shelf = shelf
+        view.hovered = $hovered
     }
 }
 
 private final class DockedPillTrackingView: NSView {
-    var onClick: (() -> Void)?
-    var onMove: ((_ centerX: CGFloat, _ top: CGFloat) -> Void)?
-    var onMoveEnded: (() -> Void)?
-    var onHover: ((Bool) -> Void)?
-    private var hoverTrackingArea: NSTrackingArea?
-    private var initialPointer: CGPoint?
-    private var initialCenterX: CGFloat = 0
-    private var initialTop: CGFloat = 0
+    weak var shelf: ShelfService?
+    var hovered: Binding<Bool>?
+    private var start: (pointer: CGPoint, frame: CGRect)?
     private var hasDragged = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil)
-        addTrackingArea(area)
-        hoverTrackingArea = area
+    override func mouseEntered(with event: NSEvent) {
+        hovered?.wrappedValue = true
+        shelf?.hoverPill(true)
     }
 
-    override func mouseEntered(with event: NSEvent) { onHover?(true) }
-    override func mouseExited(with event: NSEvent) { onHover?(false) }
+    override func mouseExited(with event: NSEvent) {
+        hovered?.wrappedValue = false
+        shelf?.hoverPill(false)
+    }
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
-        initialPointer = NSEvent.mouseLocation
-        initialCenterX = window.frame.midX
-        initialTop = window.frame.maxY
+        start = (NSEvent.mouseLocation, window.frame)
         hasDragged = false
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let initialPointer, window != nil else { return }
+        guard let start, window != nil else { return }
         let pointer = NSEvent.mouseLocation
-        let dx = pointer.x - initialPointer.x
-        let dy = pointer.y - initialPointer.y
-        if !hasDragged {
-            guard dx * dx + dy * dy >= 16 else { return }
-            hasDragged = true
-        }
-        onMove?(initialCenterX + dx, initialTop + dy)
+        let dx = pointer.x - start.pointer.x
+        let dy = pointer.y - start.pointer.y
+        guard hasDragged || hypot(dx, dy) >= 4 else { return }
+        hasDragged = true
+        shelf?.moveDockedPill(centerX: start.frame.midX + dx, top: start.frame.maxY + dy)
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard initialPointer != nil else { return }
-        let dragged = hasDragged
-        initialPointer = nil
-        hasDragged = false
-        if dragged {
-            onMoveEnded?()
+        guard start != nil else { return }
+        start = nil
+        if hasDragged {
+            shelf?.finishDockedPillDrag()
         } else {
-            onClick?()
+            shelf?.expandDocked()
         }
     }
 }

@@ -100,8 +100,7 @@ struct ShelfTilesView: NSViewRepresentable {
     /// continue past its edge, so a short strip never scrolls down.
     var sideways = false
     var dragToReorder = false
-    /// The island supplies this only while Quick Look is enabled.
-    /// Its absence keeps the Shelf's ordinary external-open behavior.
+    /// Without a Quick Look callback, double-click opens the file externally.
     var filePreviewCallback: ((UUID, URL) -> Void)?
 
     static let tileSize = NSSize(width: 78, height: 88)
@@ -439,6 +438,16 @@ struct ShelfTilesView: NSViewRepresentable {
     }
 }
 
+extension ShelfTilesView {
+    init(shelf: ShelfService, sideways: Bool = false, dragToReorder: Bool,
+         filePreviewCallback: ((UUID, URL) -> Void)?) {
+        self.init(items: shelf.visibleItems, contentRevision: shelf.contentRevision,
+                  selection: shelf.selection, expandedBatches: shelf.expandedBatches,
+                  pinnedIDs: shelf.pinnedIDs, revealID: shelf.revealTargetID, revealSerial: shelf.addSerial,
+                  sideways: sideways, dragToReorder: dragToReorder, filePreviewCallback: filePreviewCallback)
+    }
+}
+
 /// One tile. Click toggles selection; dragging starts a drag of the whole
 /// selection (or just this tile if it isn't selected); a successful drop
 /// removes the dragged tiles from the shelf.
@@ -507,11 +516,11 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     private func syncChrome() {
         layer?.backgroundColor = isSelected
-            ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
+            ? NSColor.controlAccentColor.withAlphaComponent(0.09).cgColor
             : nil
         if isSelected || isDropTargeted {
-            layer?.borderWidth = 2
-            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.borderWidth = isDropTargeted ? 2 : 1
+            layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(isDropTargeted ? 1 : 0.55).cgColor
         } else {
             layer?.borderWidth = 0
             layer?.borderColor = nil
@@ -962,8 +971,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private weak var extractionStrip: ShelfTilesView.FlippedView?
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
-        guard !item.isBatch, let strip, strip.dragToReorder, ShelfService.shared.canExtractDrag else { return }
-        guard strip.sideways else { return }
+        guard !item.isBatch, let strip, strip.sideways, strip.dragToReorder,
+              ShelfService.shared.canExtractDrag else { return }
         extractionStrip = strip
         strip.registerForDraggedTypes(ShelfService.tileDropTypes)
     }

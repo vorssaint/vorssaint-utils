@@ -69,19 +69,11 @@ struct NotchFilesView: View {
                     .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(.white.opacity(0.18), style: StrokeStyle(lineWidth: 0.75, dash: [4, 5])) }
             } else {
-                ShelfTilesView(items: shelf.visibleItems,
-                               contentRevision: shelf.contentRevision,
-                               selection: shelf.selection,
-                               expandedBatches: shelf.expandedBatches,
-                               pinnedIDs: shelf.pinnedIDs,
-                               revealID: shelf.revealTargetID,
-                               revealSerial: shelf.addSerial,
-                               sideways: true, dragToReorder: dragToReorder,
+                ShelfTilesView(shelf: shelf, sideways: true, dragToReorder: dragToReorder,
                                filePreviewCallback: quickLookEnabled && !preview ? { id, url in
                                    filePreview.show(id: id, url: url, shelf: shelf, presenter: service.presentationWindow)
                                } : nil)
                     .frame(maxHeight: .infinity)
-                    .background { if dragToReorder { reorderBackground } }
             }
             if showsArchiveStatus {
                 archiveStatus
@@ -170,10 +162,6 @@ struct NotchFilesView: View {
         band.besideCamera && band.side < 265
     }
 
-    private var allSelected: Bool {
-        !shelf.selection.isEmpty && shelf.visibleItems.allSatisfy { shelf.selection.contains($0.id) }
-    }
-
     private var undoButton: some View {
         NotchIconButton(symbol: "arrow.uturn.backward", title: l10n.s.menuUndo + " (⌘Z)") {
             shelf.undoFilesEdit()
@@ -207,14 +195,15 @@ struct NotchFilesView: View {
     }
 
     private var expandedTools: some View {
-        HStack(spacing: 1) {
+        let allSelected = shelf.allVisibleItemsSelected
+        return HStack(spacing: 1) {
             undoButton
             NotchIconButton(symbol: "arrow.up.arrow.down", title: text.dragToReorder, selected: dragToReorder) {
                 dragToReorder.toggle()
             }
             NotchIconButton(symbol: allSelected ? "minus.circle" : "checkmark.circle",
                             title: allSelected ? FeatureStrings.clipboard(l10n.language).clearSelection : l10n.s.menuSelectAll) {
-                if allSelected { shelf.clearSelection() } else { shelf.selectAllVisibleItems() }
+                shelf.toggleVisibleSelection()
             }
             NotchIconButton(symbol: quickLookEnabled ? "eye.fill" : "eye",
                             title: text.previewFiles + " · Quick Look", selected: quickLookEnabled) {
@@ -243,16 +232,6 @@ struct NotchFilesView: View {
         }
         .buttonStyle(.borderless)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var reorderBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
-        return shape.fill(LinearGradient(colors: [Color.accentColor.opacity(0.14), Color.accentColor.opacity(0.04)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay {
-                shape.strokeBorder(Color.accentColor.opacity(0.62), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [5, 5]))
-            }
-            .allowsHitTesting(false)
     }
 
     /// Two lines of quiet guidance, or how many tiles are selected.
