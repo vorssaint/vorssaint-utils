@@ -302,7 +302,14 @@ final class FeatureRuntime: ObservableObject {
         .mouseClickDebounce: { MouseClickDebounceService.shared.syncWithPreferences() },
         .keyboardDebounce: { KeyboardDebounceService.shared.syncWithPreferences() },
         .keyRemapping: { KeyboardRemappingService.shared.syncWithPreferences() },
-        .quitWindowProtection: { QuitProtectionService.shared.syncWithPreferences() },
+        .quitWindowProtection: {
+            let protection = QuitProtectionService.shared
+            protection.showInIsland = {
+                NotchService.shared.showPrompt(.quitPrompt, symbol: "power", message: $0)
+            }
+            protection.retractFromIsland = { NotchService.shared.retractPrompt(.quitPrompt) }
+            protection.syncWithPreferences()
+        },
         .superKey: { SuperKeyService.shared.syncWithPreferences() },
         .textSnippets: {
             TextSnippetService.shared.syncWithPreferences()

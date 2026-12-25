@@ -112,6 +112,9 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchKeepAwakeActivity) private var keepAwakeActivity = false
     @AppStorage(DefaultsKey.notchRecordingActivity) private var recordingActivity = true
     @AppStorage(DefaultsKey.notchToolMessages) private var toolMessages = true
+    @AppStorage(DefaultsKey.notchQuitPrompt) private var quitPrompt = false
+    @AppStorage(DefaultsKey.notchCutPaste) private var cutPaste = false
+    @AppStorage(DefaultsKey.notchAppInstall) private var appInstall = false
     @AppStorage(DefaultsKey.notchScratchpad) private var scratchpad = true
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessControlEnabled = false
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardHistoryEnabled = false
@@ -148,7 +151,8 @@ struct NotchSettings: View {
          String(capture), String(trackChange), captureAction, String(showInCaptures),
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
          String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(recordingActivity),
-         String(toolMessages), String(shortcutEnabled)]
+         String(toolMessages), String(shortcutEnabled),
+         String(quitPrompt), String(cutPaste), String(appInstall)]
     }
 
     private var access: Binding<NotchQuickAccessConfiguration> {
@@ -669,6 +673,22 @@ struct NotchSettings: View {
                                reservesReason: reserves, unavailableAction: { AppFeature.screenRecorder.showInFeatures() })
                     toggleCard(indicators.toolMessages, symbol: "checkmark.circle", value: $toolMessages,
                                available: true, reservesReason: reserves)
+                    toggleCard(indicators.quitPrompt, symbol: "power", value: $quitPrompt,
+                               available: AppFeature.quitWindowProtection.isAvailable,
+                               reason: AppFeature.quitWindowProtection.enableReason(l10n), reservesReason: reserves,
+                               unavailableAction: { AppFeature.quitWindowProtection.showInFeatures() })
+                    toggleCard(indicators.cutPaste, symbol: "scissors", value: $cutPaste,
+                               available: AppFeature.finderCutPaste.isAvailable,
+                               reason: AppFeature.finderCutPaste.enableReason(l10n), reservesReason: reserves,
+                               unavailableAction: { AppFeature.finderCutPaste.showInFeatures() })
+                    toggleCard(indicators.appInstall, symbol: "arrow.down.app", value: $appInstall,
+                               available: AppFeature.diskImageInstaller.isAvailable,
+                               reason: AppFeature.diskImageInstaller.enableReason(l10n), reservesReason: reserves,
+                               unavailableAction: { AppFeature.diskImageInstaller.showInFeatures() })
+                }
+                if quitPrompt || cutPaste || appInstall {
+                    Text(indicators.popupHint).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if recordingActivity, recorderAvailable {
                     Text(indicators.recordingHint).font(.caption).foregroundStyle(.secondary)

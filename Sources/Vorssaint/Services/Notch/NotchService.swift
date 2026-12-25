@@ -2793,7 +2793,10 @@ final class NotchService: ObservableObject {
         let shown = stripNotice
         guard shown?.clickTarget == selectedNotice.clickTarget
             || (fromEdgePress && shown == nil) else { return }
-        if selectedNotice.event == .toolMessage { dismissNotice(); return }
+        if [.toolMessage, .quitPrompt, .cutPaste, .appInstall].contains(selectedNotice.event) {
+            dismissNotice()
+            return
+        }
         if selectedNotice.event == .cleaningMode {
             CleaningModeManager.shared.deactivate()
             return
@@ -2907,6 +2910,19 @@ final class NotchService: ObservableObject {
         let notice = NotchNotice(event: .toolMessage, title: "", detail: message, symbol: symbol)
         guard noticeCanPresent, panel?.isVisible == true, NotchNotice.fitsWing(message) else { return false }
         return show(notice)
+    }
+
+    /// What another tool's own panel would say, beside the camera. False
+    /// leaves it to that panel, like a tool message.
+    @discardableResult
+    func showPrompt(_ event: NotchEvent, symbol: String, message: String) -> Bool {
+        let notice = NotchNotice(event: event, title: "", detail: message, symbol: symbol)
+        guard noticeCanPresent, panel?.isVisible == true, NotchNotice.fitsWing(message) else { return false }
+        return show(notice)
+    }
+
+    func retractPrompt(_ event: NotchEvent) {
+        if notice?.event == event { dismissNotice() }
     }
 
     @discardableResult

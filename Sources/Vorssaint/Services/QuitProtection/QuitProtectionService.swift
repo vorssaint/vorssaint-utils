@@ -33,6 +33,10 @@ final class QuitProtectionService: ObservableObject {
     private var frontmostBundleIdentifier: String?
     private var frontmostProcessIdentifier: pid_t?
     private let hud = QuitProtectionHUD()
+    /// The island, set by the app, which this file does not reach itself.
+    /// True from `showInIsland` means the floating panel is not needed.
+    var showInIsland: (String) -> Bool = { _ in false }
+    var retractFromIsland: () -> Void = {}
 
     private init(tapCreation: EventTap.Creation = .live) {
         self.tapCreation = tapCreation
@@ -552,11 +556,15 @@ final class QuitProtectionService: ObservableObject {
         } else {
             title = String(format: strings.doubleHUDFormat(for: shortcut), shortcut.symbol)
         }
+        guard !showInIsland(title) else { return hud.hide() }
         hud.show(title: title, detail: strings.cancelHint,
                  holdDeadline: configuration.mode == .hold ? holdTimer?.fireDate : nil)
     }
 
-    private func hideHUD() { hud.hide() }
+    private func hideHUD() {
+        hud.hide()
+        retractFromIsland()
+    }
 
     // MARK: Selection confirmation
 
@@ -589,12 +597,12 @@ final class QuitProtectionService: ObservableObject {
     /// in the same words and the same place.
     func showSelectionHUD(for shortcut: QuitProtectionShortcut, on screen: NSScreen?) {
         let strings = FeatureStrings.quitProtection(L10n.shared.language)
-        hud.show(title: String(format: strings.doubleHUDFormat(for: shortcut), shortcut.character.uppercased()),
-                 detail: strings.cancelHint,
-                 on: screen)
+        let title = String(format: strings.doubleHUDFormat(for: shortcut), shortcut.character.uppercased())
+        guard !showInIsland(title) else { return hud.hide() }
+        hud.show(title: title, detail: strings.cancelHint, on: screen)
     }
 
-    func hideSelectionHUD() { hud.hide() }
+    func hideSelectionHUD() { hideHUD() }
 
     private func modifierSymbol(_ modifier: QuitProtectionExtraModifier) -> String {
         switch modifier {

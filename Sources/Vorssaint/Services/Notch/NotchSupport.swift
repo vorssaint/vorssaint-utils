@@ -1713,13 +1713,16 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, cleaningMode, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, toolMessage
+    case volume, brightness, battery, clipboard, capture, cleaningMode, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, toolMessage, quitPrompt, cutPaste, appInstall
 
     var preferenceKey: String {
         switch self {
         case .cleaningMode: return DefaultsKey.notchEnabled
         case .microphone: return DefaultsKey.notchMicrophone
         case .toolMessage: return DefaultsKey.notchToolMessages
+        case .quitPrompt: return DefaultsKey.notchQuitPrompt
+        case .cutPaste: return DefaultsKey.notchCutPaste
+        case .appInstall: return DefaultsKey.notchAppInstall
         case .track: return DefaultsKey.notchTrackChange
         case .timer: return DefaultsKey.notchTimerEnabled
         case .watch: return DefaultsKey.notchWatchEnabled
@@ -1739,9 +1742,9 @@ enum NotchEvent: String, CaseIterable {
 
     var priority: Int {
         switch self {
-        case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
-        case .capture, .timer, .watch, .toolMessage: return 2
-        case .battery, .systemNotification, .accessory, .agents: return 1
+        case .volume, .brightness, .keyboardLight, .microphone, .inputSource, .quitPrompt: return 3
+        case .capture, .timer, .watch, .toolMessage, .cutPaste: return 2
+        case .battery, .systemNotification, .accessory, .agents, .appInstall: return 1
         case .clipboard, .download, .track, .cleaningMode: return 0
         }
     }
@@ -1753,12 +1756,14 @@ enum NotchEvent: String, CaseIterable {
         case .timer, .download, .watch: return 6
         case .agents: return 5
         case .battery, .accessory: return 4
-        case .clipboard, .toolMessage: return 2.5
+        case .clipboard, .toolMessage, .cutPaste: return 2.5
+        // Both are retracted by what raised them.
+        case .quitPrompt, .appInstall: return 12
         case .capture, .cleaningMode: return 12
         }
     }
 
-    var persistsUntilReplaced: Bool { self == .cleaningMode }
+    var persistsUntilReplaced: Bool { self == .cleaningMode || self == .appInstall }
 }
 
 enum NotchSupport {
@@ -2286,6 +2291,9 @@ enum NotchSupport {
             return AppFeature.cleaningMode.isAvailable(in: defaults)
         case .track: return modules(in: defaults).contains(.music)
         // These need no feature of their own, only their own toggle.
+        case .quitPrompt: return AppFeature.quitWindowProtection.isAvailable(in: defaults)
+        case .cutPaste: return AppFeature.finderCutPaste.isAvailable(in: defaults)
+        case .appInstall: return AppFeature.diskImageInstaller.isAvailable(in: defaults)
         case .inputSource, .toolMessage: return true
         }
     }

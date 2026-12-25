@@ -932,6 +932,9 @@ enum DefaultsKey {
     static let notchHidesMenuBarIcon = "notchHidesMenuBarIcon" // the island takes the glyph's place while it is on
     static let notchRecordingActivity = "notchRecordingActivity" // a running recording, with Pause and Stop, in the closed island
     static let notchToolMessages = "notchToolMessages" // short tool confirmations in the island instead of the floating panel
+    static let notchQuitPrompt = "notchQuitPrompt" // hold or press-again quit prompt in the island
+    static let notchCutPaste = "notchCutPaste" // what was cut or moved, in the island
+    static let notchAppInstall = "notchAppInstall" // disk image install progress in the island
     static let notchKeepAwakeActivity = "notchKeepAwakeActivity" // a running Keep Awake session in the closed island
     static let notchScratchpad = "notchScratchpad"
     static let notchHoverExpands = "notchHoverExpands"
@@ -1620,6 +1623,9 @@ enum Defaults {
         DefaultsKey.notchHidesMenuBarIcon: false,
         DefaultsKey.notchRecordingActivity: true,
         DefaultsKey.notchToolMessages: true,
+        DefaultsKey.notchQuitPrompt: false,
+        DefaultsKey.notchCutPaste: false,
+        DefaultsKey.notchAppInstall: false,
         DefaultsKey.notchKeepAwakeActivity: false,
         DefaultsKey.notchScratchpad: true,
         DefaultsKey.notchHoverExpands: true,

@@ -8,6 +8,14 @@ import SwiftUI
 
 enum NotchCustomShortcutTests {
     static func run(_ suite: TestSuite) {
+        let popupsName = "com.vorssaint.tests.notch-popups-\(UUID().uuidString)"
+        let popups = UserDefaults(suiteName: popupsName)!
+        defer { popups.removePersistentDomain(forName: popupsName) }
+        popups.set(true, forKey: DefaultsKey.notchEnabled)
+        for event in [NotchEvent.quitPrompt, .cutPaste, .appInstall] {
+            popups.set(false, forKey: event.preferenceKey)
+            suite.expect(!NotchSupport.routes(event, in: popups), "\(event) keeps its own panel until chosen")
+        }
         let valid = NotchCustomShortcut(name: "  Morning Focus  ", shortcutName: "  Start Focus  ", symbol: "bolt.fill")
         suite.expect(NotchCustomShortcutSupport.isValid(name: valid.name, shortcutName: valid.shortcutName, symbol: valid.symbol),
                      "a named Shortcut with a valid SF Symbol can be saved")
