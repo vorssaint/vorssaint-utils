@@ -55,13 +55,6 @@ struct SwitcherSettings: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(l10n.s.tabSwitcher).font(.title2.bold())
-                    Text(pages.switcherDescription)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if AppFeature.switcher.isAvailable {
                     switcherCard
                         .settingsSectionAnchor(.switcher, cornerRadius: 16)
@@ -117,7 +110,7 @@ struct SwitcherSettings: View {
     }
 
     private var switcherCard: some View {
-        SettingsCard(title: l10n.s.switcherSection) {
+        SettingsCard {
             SettingsRow(symbol: "rectangle.on.rectangle", title: l10n.s.switcherEnable,
                         caption: l10n.s.switcherEnableCaption) {
                 Toggle(l10n.s.switcherEnable, isOn: $switcherEnabled)
@@ -125,6 +118,7 @@ struct SwitcherSettings: View {
                     .onChange(of: switcherEnabled) { _, _ in
                         AppSwitcher.shared.syncWithPreferences()
                     }
+                    .modifier(FeaturePrimaryToggleModifier(feature: .switcher))
             }
             Group {
                 VStack(alignment: .leading, spacing: 8) {
@@ -144,6 +138,8 @@ struct SwitcherSettings: View {
                             choose(.simple)
                         }
                     }
+                    // The longest caption sets the height of all three.
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
                 ShortcutPreferenceRow(role: .switcher,
@@ -494,7 +490,7 @@ private struct SwitcherLayoutChoice: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(10)
             .background(selected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.05),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))

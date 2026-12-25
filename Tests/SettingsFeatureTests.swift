@@ -384,6 +384,8 @@ enum SettingsFeatureTests {
 
     static func run(_ suite: TestSuite) {
         search(suite)
+        suite.expect([AppFeature.screenRecorder, .screenOCR, .colorPicker, .micMute].allSatisfy(\.hasHeroAction),
+                     "screen recording, copy text, color picker and microphone mute can be run from their page")
         let isCodeLine: (String) -> Bool = {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
         }

@@ -17,7 +17,13 @@ struct FeatureHubSettings: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .features
     @State private var searchQuery = ""
+    @AppStorage(DefaultsKey.featureHubCategoryFilter) private var categoryFilter = "all"
+    @AppStorage(DefaultsKey.featureHubStatusFilter) private var statusFilter = "all"
+    @AppStorage(DefaultsKey.featureHubSortOrder) private var sortOrder = FeatureCatalogSortOrder.defaultOrder.rawValue
+    @AppStorage(DefaultsKey.featureHubLayout) private var layout = FeatureCatalogLayout.cards.rawValue
     @State private var confirmingPreset: FeaturePreset?
+    @State private var confirmingUninstallAll = false
+    @State private var confirmingNeverUsedUninstall = false
     /// Tracks the feature-target request currently being revealed, so a
     /// delayed retry from an older request cannot act after a newer one has
     /// already taken over (same convention as `SettingsSectionFocusModifier`).
@@ -28,7 +34,6 @@ struct FeatureHubSettings: View {
     @State private var highlightedFeature: AppFeature?
     @State private var expandedGroups = Set(FeatureGroup.allCases)
     @State private var islandExtensionsExpanded = true
-    @State private var presetsExpanded = true
     /// Installed switches never once turned on, read when the page appears
     /// and after every install change rather than on every redraw.
     @State private var neverUsed: [AppFeature] = []
@@ -41,8 +46,57 @@ struct FeatureHubSettings: View {
     private enum Tab { case features, permissions }
 
     private var hub: FeatureHubStrings { FeatureStrings.hub(l10n.language) }
+    private var catalog: FeatureCatalogStrings { FeatureStrings.featureCatalog(l10n.language) }
+
+    private func clearFilters() {
+        searchQuery = ""
+        categoryFilter = "all"
+        statusFilter = FeatureCatalogStatusFilter.all.rawValue
+    }
+
     private var isSearching: Bool {
         !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var matchingFeatures: Set<AppFeature> {
+        let category = FeatureGroup(rawValue: categoryFilter)
+        return Set(FeatureCatalogQuery.filter(
+            AppFeature.allCases,
+            text: searchQuery,
+            category: category,
+            status: FeatureCatalogStatusFilter(rawValue: statusFilter) ?? .all,
+            searchTerms: { feature in
+                [feature.hubTitle(l10n.s, hub: hub),
+                 feature.hubDescription(hub),
+                 feature.group.rawValue,
+                 groupTitle(feature.group),
+                 feature.permissions.map { $0.name(hub) }.joined(separator: " ")]
+                    .joined(separator: " ")
+            },
+            isInstalled: { $0.isAvailable },
+            isEnabled: featureIsEnabled))
+    }
+
+    private var hasCatalogFilter: Bool {
+        isSearching || categoryFilter != "all" || statusFilter != FeatureCatalogStatusFilter.all.rawValue
+    }
+
+    private var selectedLayout: FeatureCatalogLayout {
+        FeatureCatalogLayout(rawValue: layout) ?? .cards
+    }
+
+    private func featureIsEnabled(_ feature: AppFeature) -> Bool {
+        if feature == .keepAwake { return KeepAwakeManager.shared.isActive }
+        return feature.enabledKeys.contains { UserDefaults.standard.bool(forKey: $0) }
+    }
+
+    private func orderedFeatures(in group: FeatureGroup, from matches: Set<AppFeature>) -> [AppFeature] {
+        let members = AppFeature.features(in: group).filter(matches.contains)
+        return FeatureCatalogQuery.sort(
+            members,
+            by: FeatureCatalogSortOrder(rawValue: sortOrder) ?? .defaultOrder,
+            isInstalled: { $0.isAvailable },
+            title: { $0.hubTitle(l10n.s, hub: hub) })
     }
 
     var body: some View {
@@ -55,6 +109,29 @@ struct FeatureHubSettings: View {
                 .onChange(of: router.requestID) { _, _ in revealPendingFeatureTarget(using: proxy) }
                 .onChange(of: features.revision) { _, _ in refreshNeverUsed() }
         }
+        .confirmationDialog(
+            confirmingUninstallAll ? hub.uninstallAllButton : hub.neverUsedUninstall,
+            isPresented: Binding(
+                get: { confirmingUninstallAll || confirmingNeverUsedUninstall },
+                set: {
+                    if !$0 {
+                        confirmingUninstallAll = false
+                        confirmingNeverUsedUninstall = false
+                    }
+                }),
+            titleVisibility: .visible) {
+            if confirmingUninstallAll {
+                Button(hub.uninstallAllButton, role: .destructive) {
+                    confirmingUninstallAll = false
+                    FeatureRuntime.shared.setAllAvailable(false)
+                }
+            } else {
+                Button(hub.neverUsedUninstall, role: .destructive, action: uninstallNeverUsed)
+            }
+            Button(hub.presetConfirmCancel, role: .cancel) {}
+        } message: {
+            Text(confirmingUninstallAll ? hub.uninstallAllButton : hub.neverUsedTitle)
+        }
     }
 
     private var content: some View {
@@ -63,57 +140,16 @@ struct FeatureHubSettings: View {
         // the viewport in the lazy layout loop reported in #2311 and #2642.
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                // Keep the header's identity stable when the notice changes.
-                VStack(alignment: .leading, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(hub.pageTitle).font(.title2.bold())
-                        Text(tab == .features ? hub.intro : hub.permissionsIntro)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Picker(hub.pageTitle, selection: $tab) {
-                        Text(hub.tabFeatures).tag(Tab.features)
-                        Text(hub.tabPermissions).tag(Tab.permissions)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    if tab == .features { featureSearchField }
-                    // The restart notice comes first on either tab.
-                    if features.needsRestartToUnload {
-                        restartCard
-                    }
-                    if tab == .features && !isSearching {
-                        VStack(alignment: .leading, spacing: 20) {
-                            summaryCard
-                            neverUsedCard
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background { FeatureHubScrollAnchor() }
-                if tab == .features && isSearching {
-                    searchResults
-                } else if tab == .features {
-                    dynamicIslandCard
-                    presetsCard
-                    ForEach(FeatureGroup.allCases.filter { $0 != .dynamicIsland }, id: \.self) { group in
-                        groupCard(group)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(hub.footerNote)
-                        Text(hub.energyHelp)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                self.featureHubHeader
+                if tab == .features {
+                    self.featureCatalog
                 } else {
                     SettingsCard {
                         PermissionsPortalSections(hub: hub)
                     }
                 }
             }
-            .frame(maxWidth: 760)
+            .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)
             .padding(22)
         }
@@ -134,7 +170,77 @@ struct FeatureHubSettings: View {
             }
             Button(hub.presetConfirmCancel, role: .cancel) {}
         } message: { preset in
-            Text(String(format: hub.presetConfirmFormat, presetName(preset)))
+            Text([presetDescription(preset),
+                  String(format: hub.presetConfirmFormat, presetName(preset))].joined(separator: "\n\n"))
+        }
+    }
+
+    private var featureHubHeader: some View {
+        // Keep the header's identity stable when the notice changes.
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Picker(hub.pageTitle, selection: $tab) {
+                        Text(hub.tabFeatures).tag(Tab.features)
+                        Text(hub.tabPermissions).tag(Tab.permissions)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    Spacer(minLength: 0)
+                    if tab == .features { installedMenu }
+                }
+                if tab == .features {
+                    HStack(spacing: 8) {
+                        self.featureSearchField
+                        self.catalogControls
+                    }
+                }
+            }
+            if features.needsRestartToUnload {
+                restartCard
+            }
+            if tab == .features && !self.isSearching {
+                neverUsedCard
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { FeatureHubScrollAnchor() }
+    }
+
+    @ViewBuilder
+    private var featureCatalog: some View {
+        let matches = self.matchingFeatures
+        if !self.hasCatalogFilter {
+            startingPointsCard
+        }
+        ForEach(FeatureGroup.featureHubDisplayOrder, id: \.self) { group in
+            if AppFeature.features(in: group).contains(where: matches.contains) {
+                if group == .dynamicIsland {
+                    dynamicIslandCard
+                } else {
+                    groupCard(group)
+                }
+            }
+        }
+        if matches.isEmpty {
+            ContentUnavailableView {
+                Label(catalog.noMatchesTitle, systemImage: "line.3.horizontal.decrease.circle")
+            } description: {
+                Text(catalog.noMatchesDescription)
+            } actions: {
+                Button(catalog.clearFilters, action: clearFilters)
+            }
+            .frame(maxWidth: .infinity, minHeight: 180)
+        }
+        if !self.hasCatalogFilter {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(hub.footerNote)
+                Text(hub.energyHelp)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -147,7 +253,8 @@ struct FeatureHubSettings: View {
         guard let request = router.pendingFeatureTarget else { return }
         router.consumeFeatureTarget(id: request.id)
         revealID = request.id
-        searchQuery = ""
+        // A filter left on would keep the requested row off the page.
+        clearFilters()
         if tab == .permissions { tab = .features }
         if request.feature.group == .dynamicIsland {
             if request.feature != .notch { islandExtensionsExpanded = true }
@@ -215,43 +322,6 @@ struct FeatureHubSettings: View {
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
     }
 
-    @ViewBuilder
-    private var searchResults: some View {
-        let groups = [FeatureGroup.dynamicIsland] + FeatureGroup.allCases.filter { $0 != .dynamicIsland }
-        let matches = groups.compactMap { group -> (group: FeatureGroup, features: [AppFeature])? in
-            let title = groupTitle(group)
-            let features = AppFeature.features(in: group).filter { feature in
-                SettingsSearchSupport.matches(query: searchQuery, title: feature.hubTitle(l10n.s, hub: hub),
-                                              keywords: [feature.hubDescription(hub), title])
-            }
-            return features.isEmpty ? nil : (group, features)
-        }
-        if matches.isEmpty {
-            Text(FeatureStrings.clipboard(l10n.language).noResults)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 90)
-        } else {
-            ForEach(matches, id: \.group) { match in
-                SettingsCard {
-                    Text(groupTitle(match.group)).font(.headline)
-                    featureRows(match.features)
-                }
-            }
-        }
-    }
-
-    private func featureRows(_ members: [AppFeature]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(members, id: \.self) { feature in
-                FeatureHubRow(feature: feature, hub: hub, isHighlighted: highlightedFeature == feature)
-                    .id(feature)
-                if feature != members.last {
-                    Divider().padding(.leading, 8)
-                }
-            }
-        }
-    }
-
     private var restartCard: some View {
         HStack(spacing: 12) {
             Image(systemName: "arrow.clockwise.circle.fill")
@@ -271,24 +341,94 @@ struct FeatureHubSettings: View {
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    /// The tally as a bar, with the two bulk actions beside it.
-    private var summaryCard: some View {
-        SettingsCard {
-            HStack(spacing: 12) {
-                Text(String(format: hub.activeCountFormat,
-                            features.availableCount, features.installableCount))
-                    .font(.headline)
-                Spacer(minLength: 12)
-                Button(hub.installAllButton) {
-                    FeatureRuntime.shared.setAllAvailable(true)
-                }
+    /// The tally, opening the two bulk actions.
+    private var installedMenu: some View {
+        Menu(String(format: hub.activeCountFormat,
+                    features.availableCount, features.installableCount)) {
+            Button(hub.installAllButton) { FeatureRuntime.shared.setAllAvailable(true) }
                 .disabled(features.availableCount == features.installableCount)
-                Button(hub.uninstallAllButton) {
-                    FeatureRuntime.shared.setAllAvailable(false)
-                }
+            Button(hub.uninstallAllButton) { confirmingUninstallAll = true }
                 .disabled(features.availableCount == 0)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    /// The filters in use, named on the menu's button so a short list never
+    /// looks like the whole catalog.
+    private var activeFilterTitle: String? {
+        let titles = [FeatureGroup(rawValue: categoryFilter).map { groupTitle($0) },
+                      statusFilter == FeatureCatalogStatusFilter.all.rawValue ? nil
+                          : FeatureCatalogStatusFilter(rawValue: statusFilter).map { catalog.title($0) }]
+            .compactMap { $0 }
+        return titles.isEmpty ? nil : titles.joined(separator: ", ")
+    }
+
+    private var catalogControls: some View {
+        HStack(spacing: 8) {
+            Menu {
+                Picker(catalog.category, selection: $categoryFilter) {
+                    Text(catalog.allCategories).tag("all")
+                    Divider()
+                    ForEach(FeatureGroup.featureHubDisplayOrder, id: \.rawValue) { group in
+                        Text(groupTitle(group)).tag(group.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                Picker(catalog.status, selection: $statusFilter) {
+                    ForEach(FeatureCatalogStatusFilter.allCases) { filter in
+                        Text(catalog.title(filter)).tag(filter.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                Picker(catalog.sort, selection: $sortOrder) {
+                    ForEach(FeatureCatalogSortOrder.allCases) { order in
+                        Text(catalog.title(order)).tag(order.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+                Divider()
+                Button(catalog.clearFilters, action: clearFilters)
+                    .disabled(!hasCatalogFilter)
+            } label: {
+                if let activeFilterTitle {
+                    Label(activeFilterTitle, systemImage: "line.3.horizontal.decrease.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                } else {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                }
             }
-            InstalledShareBar(installed: features.availableCount, total: features.installableCount)
+            .fixedSize()
+            .help([catalog.category, catalog.status, catalog.sort].joined(separator: ", "))
+            .accessibilityLabel(activeFilterTitle
+                ?? [catalog.category, catalog.status, catalog.sort].joined(separator: ", "))
+            Picker(catalog.layout, selection: $layout) {
+                ForEach(FeatureCatalogLayout.allCases) { option in
+                    Image(systemName: option.symbolName)
+                        .accessibilityLabel(catalog.title(option))
+                        .help(catalog.title(option))
+                        .tag(option.rawValue)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+        }
+    }
+
+    /// A ready-made set, for choosing without reading the whole catalog. Nobody arrives wanting 80 decisions.
+    private var startingPointsCard: some View {
+        SettingsCard {
+            SettingsRow(symbol: "shippingbox", title: hub.presetsTitle, caption: hub.presetsCaption) {
+                Menu(hub.presetApplyButton) {
+                    ForEach(FeaturePreset.allCases) { preset in
+                        Button { confirmingPreset = preset } label: {
+                            Label(presetName(preset), systemImage: preset.symbolName)
+                        }
+                    }
+                }
+                .fixedSize()
+            }
         }
     }
 
@@ -322,7 +462,7 @@ struct FeatureHubSettings: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button(hub.neverUsedKeep, action: keepNeverUsed)
-                    Button(hub.neverUsedUninstall, action: uninstallNeverUsed)
+                    Button(hub.neverUsedUninstall) { confirmingNeverUsedUninstall = true }
                 }
             }
         }
@@ -366,32 +506,6 @@ struct FeatureHubSettings: View {
         }
     }
 
-    /// Three one-click starting points. Nobody arrives wanting 67 decisions;
-    /// a preset shapes the app in one move and everything else stays one
-    /// click away in the list below.
-    private var presetsCard: some View {
-        SettingsCard {
-            DisclosureGroup(hub.presetsTitle, isExpanded: $presetsExpanded) {
-                if presetsExpanded {
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(FeaturePreset.allCases) { preset in
-                            PresetCard(preset: preset,
-                                       name: presetName(preset),
-                                       caption: presetDescription(preset),
-                                       applyTitle: hub.presetApplyButton) {
-                                confirmingPreset = preset
-                            }
-                        }
-                    }
-                    Text(hub.presetsCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
     private func presetName(_ preset: FeaturePreset) -> String {
         switch preset {
         case .essential: return hub.presetEssentialName
@@ -411,13 +525,13 @@ struct FeatureHubSettings: View {
     /// The island stays near the top, with its additions in a group the user
     /// can close when they want a shorter catalog.
     private var dynamicIslandCard: some View {
-        let members = AppFeature.features(in: .dynamicIsland)
+        let members = orderedFeatures(in: .dynamicIsland, from: matchingFeatures)
         let installed = members.filter(\.isAvailable).count
         return SettingsCard {
             groupHeader(.dynamicIsland, installed: installed, total: members.count)
-            FeatureHubRow(feature: .notch, hub: hub,
-                          isHighlighted: highlightedFeature == .notch)
-                .id(AppFeature.notch)
+            if members.contains(.notch) {
+                featureRows([.notch])
+            }
             DisclosureGroup(
                 FeatureStrings.notch(l10n.language).modules,
                 isExpanded: $islandExtensionsExpanded
@@ -433,7 +547,7 @@ struct FeatureHubSettings: View {
     /// Groups start open and are measured before scrolling begins.
     /// Closing a group removes its feature rows until the user reopens it.
     private func groupCard(_ group: FeatureGroup) -> some View {
-        let members = AppFeature.features(in: group)
+        let members = orderedFeatures(in: group, from: matchingFeatures)
         let installed = members.filter(\.isAvailable).count
         return SettingsCard {
             DisclosureGroup(isExpanded: Binding(
@@ -458,6 +572,28 @@ struct FeatureHubSettings: View {
             }
         }
         .id(group)
+    }
+
+    @ViewBuilder
+    private func featureRows(_ members: [AppFeature]) -> some View {
+        if selectedLayout == .cards {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)],
+                      alignment: .leading, spacing: 12) {
+                ForEach(members, id: \.self) { feature in
+                    FeatureHubRow(feature: feature, hub: hub, layout: .cards,
+                                  isHighlighted: highlightedFeature == feature)
+                        .id(feature)
+                }
+            }
+        } else {
+            VStack(spacing: 7) {
+                ForEach(members, id: \.self) { feature in
+                    FeatureHubRow(feature: feature, hub: hub, layout: .list,
+                                  isHighlighted: highlightedFeature == feature)
+                        .id(feature)
+                }
+            }
+        }
     }
 
     private func groupHeader(_ group: FeatureGroup, installed: Int, total: Int) -> some View {
@@ -681,44 +817,6 @@ private struct InstalledShareBar: View {
     }
 }
 
-// MARK: - Preset card
-
-private struct PresetCard: View {
-    let preset: FeaturePreset
-    let name: String
-    let caption: String
-    let applyTitle: String
-    let onApply: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: preset.symbolName)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 34, height: 34)
-                .background(Color.accentColor.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            Text(name)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-            Text(caption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
-            Button(applyTitle, action: onApply)
-                .controlSize(.small)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
-        .background(Color.primary.opacity(0.05),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name). \(caption)")
-    }
-}
-
 // MARK: - Feature row
 
 /// Icon, name and one line about the feature; small icons for the
@@ -728,10 +826,12 @@ private struct FeatureHubRow: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @State private var confirmingExtensions = false
+    @State private var confirmingUninstall = false
     @State private var hovering = false
     @State private var showingMetadata = false
     let feature: AppFeature
     let hub: FeatureHubStrings
+    var layout: FeatureCatalogLayout = .cards
     var isHighlighted: Bool = false
 
     private var installed: Bool { feature.isAvailable }
@@ -786,9 +886,14 @@ private struct FeatureHubRow: View {
                 primaryRow
             }
         }
-        .padding(.vertical, 7)
-        .padding(.horizontal, 8)
-        .background(rowFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(layout == .cards ? 12 : 9)
+        .frame(maxWidth: .infinity, minHeight: layout == .cards ? 116 : 52,
+               alignment: layout == .cards ? .topLeading : .leading)
+        .background(rowFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(Color.primary.opacity(isHighlighted ? 0.18 : 0.07), lineWidth: 1)
+        }
         .onHover { hovering = $0 }
         .alert(hub.notchUninstallTitle, isPresented: $confirmingExtensions) {
             Button(hub.notchUninstallWithExtensions) { flip(to: false, alongside: installedExtensions) }
@@ -799,10 +904,21 @@ private struct FeatureHubRow: View {
                         installedExtensions.map { $0.hubTitle(l10n.s, hub: hub) }
                             .joined(separator: ", ")))
         }
+        .confirmationDialog(hub.uninstallButton, isPresented: $confirmingUninstall,
+                            titleVisibility: .visible) {
+            Button(hub.uninstallButton, role: .destructive) { flip(to: false) }
+            Button(hub.presetConfirmCancel, role: .cancel) {}
+        } message: {
+            Text(accessibilityTitle)
+        }
     }
 
     private var primaryRow: some View {
-        HStack(spacing: 12) {
+        // The list keeps everything on one line; a card stacks it.
+        let arrangement = layout == .list
+            ? AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        return arrangement {
             if opensSettings {
                 Button {
                     SettingsRouter.shared.request(feature.settingsDestination,
@@ -822,34 +938,39 @@ private struct FeatureHubRow: View {
                     .opacity(unsupportedReason == nil ? 1 : 0.4)
                     .saturation(unsupportedReason == nil ? 1 : 0)
             }
-            metadata
-            installAction
+            HStack(spacing: 12) {
+                metadata
+                if layout == .cards { Spacer(minLength: 4) }
+                installAction
+            }
+            .fixedSize(horizontal: layout == .list, vertical: false)
         }
     }
 
     private var rowFill: Color {
         if isHighlighted { return Color.accentColor.opacity(0.10) }
-        return hovering && opensSettings ? Color.primary.opacity(0.04) : Color.clear
+        if hovering && opensSettings { return Color.primary.opacity(0.08) }
+        return Color.primary.opacity(0.035)
     }
 
     private func rowContent(showsChevron: Bool) -> some View {
         HStack(spacing: 12) {
+            SettingsIconTile(symbol: feature.symbolName, size: layout == .cards ? 34 : 28,
+                             accentGroup: feature.group)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(feature.hubTitle(l10n.s, hub: hub))
-                        .foregroundStyle(installed ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                     if feature == .notch {
-                        Text(hub.experimentalBadge.uppercased())
-                            .font(.system(size: 9, weight: .bold))
+                        Text(hub.experimentalBadge)
+                            .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .foregroundStyle(.orange)
-                            .background(Capsule().fill(Color.orange.opacity(0.14)))
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.orange.opacity(0.22)))
                             .accessibilityHidden(true)
                     }
                     if feature.isBeta {
                         Text(l10n.s.betaBadge)
-                            .font(.system(size: 8, weight: .bold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color.white)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -859,7 +980,7 @@ private struct FeatureHubRow: View {
                 }
                 Text(feature.hubDescription(hub))
                     .font(.caption)
-                    .foregroundStyle(installed ? Color.secondary : Color.secondary.opacity(0.7))
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -913,7 +1034,11 @@ private struct FeatureHubRow: View {
     private var installAction: some View {
         if installed {
             Button(hub.uninstallButton) {
-                if installedExtensions.isEmpty { flip(to: false) } else { confirmingExtensions = true }
+                if feature == .notch, !installedExtensions.isEmpty {
+                    confirmingExtensions = true
+                } else {
+                    confirmingUninstall = true
+                }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -931,8 +1056,9 @@ private struct FeatureHubRow: View {
             }
             .help(reason)
         } else {
+            // One per row, so none of them can be the page's prominent action.
             Button(hub.installButton) { flip(to: true) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .controlSize(.small)
                 .accessibilityLabel("\(hub.installButton) \(accessibilityTitle)")
         }
@@ -1349,7 +1475,7 @@ extension AppFeature {
         case .quitWindowProtection: return FeatureStrings.quitProtection(L10n.shared.language).description
         case .scrollInverter: return hub.descScrollInverter
         case .scrollHorizontal: return L10n.shared.s.scrollHorizontalCaption
-        case .scrollZoom: return L10n.shared.s.pinchZoom
+        case .scrollZoom: return L10n.shared.s.zoomControlNote
         case .focusFollowsMouse: return L10n.shared.s.focusFollowsMouseCaption
         case .smoothScroll: return hub.descSmoothScroll
         case .linearScroll: return L10n.shared.s.linearScrollCaption
@@ -1359,7 +1485,8 @@ extension AppFeature {
         case .mouseButtonShortcuts: return FeatureStrings.mouseButtons(L10n.shared.language).hubDescription
         case .middleClick: return hub.descMiddleClick
         case .keyboardDebounce: return hub.descKeyboardDebounce
-        case .keyRemapping: return FeatureStrings.settingsPages(L10n.shared.language).keyRemappingDescription
+        case .keyRemapping:
+            return FeatureStrings.settingsPages(L10n.shared.language).keyRemappingDescription
         case .textSnippets: return FeatureStrings.snippets(L10n.shared.language).hubDescription
         case .superKey: return FeatureStrings.superKey(L10n.shared.language).hubDescription
         case .mouseClickDebounce:
