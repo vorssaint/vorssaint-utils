@@ -621,6 +621,7 @@ struct UtilitiesSection: View {
     @AppStorage(DefaultsKey.panelUtilityScreenRecorder) private var showScreenRecorder = true
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
     @ObservedObject private var recorder = ScreenRecorderService.shared
+    @ObservedObject private var capture = ScreenCaptureService.shared
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardEnabled = false
     @AppStorage(DefaultsKey.panelUtilityOrder) private var utilityOrderRaw = ""
     @State private var draggingItem: UtilityPanelItem?
@@ -926,6 +927,9 @@ struct UtilitiesSection: View {
             let audioTakeID = recorder.activeAudioTakeID
             let videoTakeID = recorder.activeVideoTakeID
             let pendingVideoStart = recorder.pendingVideoStart
+            let tool: ScreenCaptureTool = audioTakeID == nil ? .recording : .audioRecording
+            let hint = capture.toolShortcutRegistrationFailures.contains(tool)
+                ? nil : shortcutHint(tool.dedicatedShortcut.role)
             UtilityActionButton(title: screenRecorderTitle,
                                 caption: screenRecorderCaption,
                                 systemImage: recorder.isRecording ? "stop.circle" : "record.circle",
@@ -936,7 +940,7 @@ struct UtilitiesSection: View {
                                 captionStaysVisible: recorder.isRecording,
                                 permissionButtonTitle: l10n.s.permissionRequest,
                                 permissionAction: recorder.isRecording || permissions.screenRecording ? nil : grantScreenRecordingPermission,
-                                shortcutHint: shortcutHint(.screenRecorder),
+                                shortcutHint: hint,
                                 accessoryTitle: recorder.isRecording
                                     ? nil
                                     : FeatureStrings.recentCaptures(l10n.language).title,
