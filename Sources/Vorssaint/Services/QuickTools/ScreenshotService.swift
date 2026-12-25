@@ -61,6 +61,9 @@ final class ScreenshotService: ObservableObject {
         if let number = QuickToolHUD.currentWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
+        for number in QuickToolHUD.currentCountdownWindowNumbers where number > 0 {
+            ids.insert(CGWindowID(number))
+        }
         if let number = QuickToolHUD.currentScrollingWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
@@ -672,9 +675,13 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    /// Opens a picture from the shelf through the same size choice as the clipboard.
     func editImage(at url: URL) {
-        importImage({ ScreenshotImageImport(url: url) }, from: .file) { capture in
+        editImage(at: url as NSURL)
+    }
+
+    /// The Shelf's file reference must survive until the background read.
+    func editImage(at file: NSURL) {
+        importImage({ ScreenshotImageImport(file: file) }, from: .file) { capture in
             NotchService.shared.perform {
                 ScreenshotService.shared.openEditor(with: capture)
             }
@@ -788,10 +795,6 @@ final class ScreenshotService: ObservableObject {
         let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
         let imageOnly = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly)
         let folder = imageOnly ? nil : ScreenshotSupport.copiedFilesDirectory()
-        guard imageOnly || folder != nil else {
-            NSSound.beep()
-            return
-        }
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date())
         let generation = autoCopyGeneration
         autoCopyTask = Task { @MainActor [weak self] in
@@ -801,9 +804,10 @@ final class ScreenshotService: ObservableObject {
                 }
                 let payload = ScreenshotEditorController.clipboardPayload(from: export)
                 guard let png = payload.png else { return nil }
-                if imageOnly { return (nil, payload) }
-                guard let folder, let url = try? ScreenshotSupport.copiedFile(
-                        data: png, name: name, directory: folder) else { return nil }
+                // Without a usable cache folder the image is copied alone.
+                let url = folder.flatMap {
+                    try? ScreenshotSupport.copiedFile(data: png, name: name, directory: $0)
+                }
                 return (url, payload)
             }.value
             guard let output else {
@@ -819,7 +823,7 @@ final class ScreenshotService: ObservableObject {
                 return
             }
             guard ScreenshotEditorController.copyFile(output.0, payload: output.1,
-                                                       imageOnly: imageOnly)
+                                                       imageOnly: output.0 == nil)
             else {
                 if let url = output.0 { try? FileManager.default.removeItem(at: url) }
                 NSSound.beep()
@@ -991,8 +995,8 @@ final class ScreenshotService: ObservableObject {
             downscaleTo1x: UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale))
     }
 
-    private static func flatten(_ capture: ScreenshotSelectionController.Capture,
-                                downscaleTo1x: Bool) -> ScreenshotRenderer.Export? {
+    static func flatten(_ capture: ScreenshotSelectionController.Capture,
+                        downscaleTo1x: Bool) -> ScreenshotRenderer.Export? {
         ScreenshotRenderer.renderExport(
             baseImage: capture.image,
             annotations: [],

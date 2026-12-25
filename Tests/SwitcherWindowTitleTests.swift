@@ -98,7 +98,7 @@ enum SwitcherWindowTitleTests {
         defer { watcher.stop() }
         var reads: [pid_t] = []
         var attachedAtRead = 0
-        watcher.onChange = { owner in
+        watcher.onChange = { owner, _ in
             reads.append(owner)
             attachedAtRead = attached.count
             if owner == document.windowOwnerPID {
@@ -156,7 +156,11 @@ enum SwitcherWindowTitleTests {
     static func run(_ suite: TestSuite) {
         let watcher = SwitcherWindowTitles()
         var changes: [pid_t] = []
-        watcher.onChange = { changes.append($0) }
+        var changedWindow: CGWindowID?
+        watcher.onChange = { owner, id in
+            changes.append(owner)
+            changedWindow = id
+        }
         func reset() {
             watcher.stop()
             deliver()
@@ -214,13 +218,13 @@ enum SwitcherWindowTitleTests {
         suite.expect(changes.isEmpty, "a sibling's refusal leaves the accepted titles covered")
         let previousNotification = accepted.notify
         previousNotification?()
-        suite.expect(changes == [11], "the accepted sibling still delivers title changes through its observer")
+        suite.expect(changes == [11] && changedWindow == 1, "the accepted sibling identifies its own title change")
         changes = []
         watcher.refreshUnobserved(in: [accepted.item, refused.item, transient.item], accessibilityGranted: true)
         watcher.update(elements)
         deliver()
         watcher.refreshUnobserved(in: [refused.item], accessibilityGranted: true)
-        suite.expect(changes == [11, 11] && createAttempts == 1 && refused.attempts == 1,
+        suite.expect(changes == [11, 11] && changedWindow == nil && createAttempts == 1 && refused.attempts == 1,
                      "a refused window stays eligible on each shortcut without replacing healthy subscriptions")
         watcher.update([1: accepted])
         deliver()

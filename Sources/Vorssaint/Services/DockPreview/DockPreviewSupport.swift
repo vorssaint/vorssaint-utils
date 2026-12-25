@@ -27,6 +27,56 @@ enum DockPreviewFrameSupport {
     }
 }
 
+/// Matches the app represented by the Dock tile. The frontmost app only
+/// matters to the separate thumbnail capture pause list.
+struct DockPreviewAppFilter: Equatable {
+    enum Scope: String {
+        case all, selectedOnly, allExceptSelected
+    }
+
+    let scope: Scope
+    let bundleIDs: Set<String>
+    // Some system apps use underscores, including com.apple.Image_Capture.
+    private static let identifierCharacters = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+
+    init(defaults: UserDefaults = .standard) {
+        scope = defaults.string(forKey: DefaultsKey.dockPreviewAppScope).flatMap(Scope.init(rawValue:)) ?? .all
+        let selected = defaults.stringArray(forKey: DefaultsKey.dockPreviewSelectedApps) ?? []
+        bundleIDs = Set(Self.sanitizedSelection(selected))
+    }
+
+    /// This picker accepts apps only. Other exception lists can also contain
+    /// executable paths, which the shared list UI would resolve on this Mac.
+    static func sanitizedSelection(_ apps: [String]) -> [String] {
+        Defaults.sanitizedBundleIdentifierList(apps).filter { id in
+            id.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
+                !part.isEmpty && part.unicodeScalars.allSatisfy(identifierCharacters.contains)
+            }
+        }
+    }
+
+    static func setSelected(_ selected: Bool, bundleID: String, defaults: UserDefaults = .standard) {
+        // The picker can outlive the list that presented it.
+        var apps = Self(defaults: defaults).bundleIDs
+        if selected {
+            guard let id = sanitizedSelection([bundleID]).first else { return }
+            apps.insert(id)
+        } else {
+            apps.remove(bundleID)
+        }
+        defaults.set(apps.sorted(), forKey: DefaultsKey.dockPreviewSelectedApps)
+    }
+
+    func allows(_ bundleID: @autoclosure () -> String?) -> Bool {
+        switch scope {
+        case .all: return true
+        case .selectedOnly: return bundleID().map(bundleIDs.contains) ?? false
+        case .allExceptSelected: return !(bundleID().map(bundleIDs.contains) ?? false)
+        }
+    }
+}
+
 enum DockPreviewOrientation: String, Equatable {
     case bottom
     case left

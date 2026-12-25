@@ -85,6 +85,24 @@ enum ScreenshotImageImportTests {
             try (pdf as Data).write(to: pdfURL)
             suite.expect(ScreenshotImageImport(url: pdfURL)?.decode() != nil,
                          "file editing retains the AppKit fallback for images Image I/O cannot decode")
+            // The Shelf may have handed Edit a reference before the read queue runs.
+            for source in [url, pdfURL] {
+                let candidate = ShelfFileResolution.Candidate(shelving: source)
+                guard let reference = candidate.openingURL(in: ShelfFileResolution.resolve([candidate])) else {
+                    suite.expect(false, "the editor fixture supplies a native file reference")
+                    continue
+                }
+                let moved = source.appendingPathExtension("moved")
+                let size = ScreenshotImageImport(url: source)?.pixelSize
+                try FileManager.default.moveItem(at: source, to: moved)
+                let replacement = NSBitmapImageRep(cgImage: ScreenshotCanvasSupportTests.image(width: 3, height: 4))
+                try replacement.representation(using: .png, properties: [:])!.write(to: source)
+                suite.expect(size != nil && ScreenshotImageImport(file: reference)?.pixelSize == size,
+                             "editing follows the original \(source.pathExtension) through a rename and replacement")
+                try FileManager.default.removeItem(at: moved)
+                suite.expect(ScreenshotImageImport(file: reference) == nil,
+                             "the editor cannot import the replacement after the original disappears")
+            }
             board.clearContents()
             board.setString("plain text", forType: .string)
             suite.expect(ScreenshotImageImport(pasteboard: board) == nil

@@ -101,6 +101,15 @@ enum WindowDirectionalModifierRuntimeTests {
             }
             return port
         }
+        // The relay's thread is not part of these checks: the stand-in ports
+        // stay on the main run loop and are handed back at once.
+        func serveTap(_ source: CFRunLoopSource?) {
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        func retireTap(_ port: CFMachPort?, source: CFRunLoopSource?) {
+            if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
+            if let port { CFMachPortInvalidate(port) }
+        }
         func handlePointerTapEvent(proxy: CGEventTapProxy?, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
             pointerEvents.append(type)
             return Unmanaged.passUnretained(event)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreGraphics
 import Foundation
 
 /// Pure state machine for the cleaning-mode unlock gesture: it counts deliberate
@@ -45,6 +46,44 @@ struct CleaningUnlockCounter {
     mutating func reset() {
         progress = 0
         lastKeyTime = -.greatestFiniteMagnitude
+    }
+}
+
+/// The normal handler runs on the main thread. While that thread is stalled
+/// a separate sequence keeps the lock effective and Escape usable. Only the
+/// relay thread touches this state, once per event for a single installation.
+final class CleaningStallPolicy: MainHandledTap.StallPolicy {
+    private var unlock: CleaningUnlockCounter
+    private let requestUnlock: (CleaningStallPolicy) -> Void
+    private var released = false
+
+    init(unlock: CleaningUnlockCounter, requestUnlock: @escaping (CleaningStallPolicy) -> Void) {
+        self.unlock = unlock
+        self.requestUnlock = requestUnlock
+    }
+
+    func reset() { unlock.reset() }
+
+    func suppress(_ type: CGEventType, event: CGEvent) -> Bool {
+        guard !released else { return false }
+        switch type {
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp:
+            return false
+        case .keyDown:
+            if unlock.registerKeyDown(code: event.getIntegerValueField(.keyboardEventKeycode),
+                                      time: ProcessInfo.processInfo.systemUptime,
+                                      isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0) {
+                // Swallow the last Escape, but never strand the user if the
+                // app cannot process the request to dismiss its overlay.
+                released = true
+                requestUnlock(self)
+            }
+        case .flagsChanged:
+            unlock.reset()
+        default:
+            if type.rawValue == CleaningSystemKeyEvent.systemDefinedEventTypeRawValue { unlock.reset() }
+        }
+        return true
     }
 }
 

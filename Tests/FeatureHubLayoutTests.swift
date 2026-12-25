@@ -91,12 +91,8 @@ enum FeatureHubLayoutTests {
             runtime.needsRestartToUnload = false
             runtime.offersNeverUsed = false
         }
-        func settle(_ target: NSView? = nil) {
-            let deadline = Date().addingTimeInterval(0.3)
-            while Date() < deadline {
-                (target ?? host).layoutSubtreeIfNeeded()
-                RunLoop.current.run(until: min(deadline, Date().addingTimeInterval(0.01)))
-            }
+        func settle(_ target: NSView? = nil, animated: Bool = false) {
+            TestLayout.settle(target ?? host, animated: animated)
         }
         settle()
         guard let scroll = descendant(NSScrollView.self, in: host) else {
@@ -146,7 +142,7 @@ enum FeatureHubLayoutTests {
                     runtime.offersNeverUsed = offers
                     runtime.needsRestartToUnload = restart
                 }
-                settle()
+                settle(animated: true)
                 suite.expect(abs(scroll.contentView.bounds.minY - offset) < 2,
                              "a visible notice leaves the viewport at \(offset)pt")
             }
@@ -178,10 +174,54 @@ enum FeatureHubLayoutTests {
                          "a pending notice adjustment does not override \(resize ? "a resized viewport" : "a new scroll or navigation")")
             window.setContentSize(NSSize(width: 560, height: 848))
             settle()
+            if resize {
+                // No scroll between the completed resize and the next change.
+                let height = document.frame.height
+                let offset = scroll.contentView.bounds.minY
+                runtime.needsRestartToUnload = false
+                settle()
+                let movement = scroll.contentView.bounds.minY - offset
+                suite.expect(abs(movement - (document.frame.height - height)) < 2,
+                             "the next notice adjustment uses the resized viewport")
+            }
         }
         func rowFrame(_ feature: AppFeature) -> NSRect? {
             guard let row = row(feature, in: host) else { return nil }
             return row.convert(row.bounds, to: host)
+        }
+        // AppKit clamps the viewport as soon as the document shrinks. If
+        // the notice comes back before the queued adjustment, the new
+        // bottom no longer reveals that intermediate clamp.
+        for restart in [false, true] {
+            runtime.needsRestartToUnload = true
+            runtime.offersNeverUsed = true
+            settle()
+            let bottom = document.frame.height - scroll.contentView.bounds.height
+            scrollToOffset(bottom - (restart ? 24 : 0))
+            settle()
+            guard let initial = rowFrame(.fanControl), host.bounds.contains(initial) else {
+                suite.expect(false, "the last row is visible before both notice changes")
+                continue
+            }
+            let offset = scroll.contentView.bounds.minY
+            for visible in [false, true] {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    if restart { runtime.needsRestartToUnload = visible }
+                    else { runtime.offersNeverUsed = visible }
+                }
+                host.needsLayout = true
+                host.layoutSubtreeIfNeeded()
+                if !visible {
+                    suite.expect(scroll.contentView.bounds.minY < offset,
+                                 "removing the notice clamps the viewport before the next layout")
+                }
+            }
+            settle(animated: true)
+            let current = rowFrame(.fanControl)
+            suite.expect(abs(scroll.contentView.bounds.minY - offset) < 2,
+                         "two pending notice changes preserve the distance from the bottom")
+            suite.expect(current.map { abs($0.midY - initial.midY) < 2 && host.bounds.contains($0) } == true,
+                         "the last row stays in place across two layouts: \(String(describing: current)) vs \(initial)")
         }
         // Check the middle of the page as well as the last row: staying at
         // the document's bottom alone can hide a lost offscreen anchor.
@@ -205,7 +245,7 @@ enum FeatureHubLayoutTests {
                 withAnimation(.easeOut(duration: 0.22)) {
                     runtime.needsRestartToUnload = restart
                 }
-                settle()
+                settle(animated: true)
                 let current = rowFrame(feature)
                 suite.expect(current.map { host.bounds.contains($0) } == true,
                              "\(feature.rawValue) stays visible when the offscreen restart notice is \(restart ? "added" : "removed")")
@@ -222,7 +262,7 @@ enum FeatureHubLayoutTests {
                     runtime.offersNeverUsed = offers
                     runtime.needsRestartToUnload = restart
                 }
-                settle()
+                settle(animated: true)
                 let current = rowFrame(feature)
                 suite.expect(current.map { host.bounds.contains($0) } == true,
                              "\(feature.rawValue) stays visible when the offscreen never-used offer is \(offers ? "added" : "removed")")

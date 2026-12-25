@@ -77,10 +77,13 @@ final class JunkCleaner: ObservableObject {
     private init() {}
 
     /// Serializes scans so a re-scan started while one runs is ignored.
-    private var scanToken = UUID()
+    private(set) var scanToken = UUID()
     /// Lets the running scan's background loop see a cancel; the token only
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?
+    private var scanHost: UUID?
+    private var scanWasViewed = false
+    let presentations = CleanupPresentations()
 
     var selectedSize: Int64 { items.filter(\.include).reduce(0) { $0 + $1.size } }
     var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
@@ -95,6 +98,18 @@ final class JunkCleaner: ObservableObject {
         items[index].include = include
     }
 
+    /// A whole group in one pass and one published change. Going item by
+    /// item searches the list and republishes it for each one, which holds
+    /// the app for seconds on a group of thousands.
+    func setInclude(_ include: Bool, forItems ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        var updated = items
+        for index in updated.indices where ids.contains(updated[index].id) {
+            updated[index].include = include
+        }
+        items = updated
+    }
+
     func setInclude(_ include: Bool, forCategory category: CleanerSupport.Category) {
         for index in items.indices where items[index].category == category {
             items[index].include = include
@@ -105,18 +120,41 @@ final class JunkCleaner: ObservableObject {
         scanToken = UUID()
         scanCancellation?.cancel()
         scanCancellation = nil
+        scanHost = nil
         items = []
         scanningCategory = nil
         phase = .idle
+    }
+
+    /// Only the close button of the panel that started a scan cancels it.
+    func cancelHostedScan(from host: UUID) {
+        if phase == .scanning && scanHost == host { reset() }
+    }
+
+    /// Stopping the schedule can discard only its own unseen, unedited work.
+    func discardUnseenScan(_ token: UUID) {
+        guard scanToken == token, phase == .scanning || phase == .results,
+              !scanWasViewed, !presentations.hasViewers,
+              items.allSatisfy({ $0.include == $0.recommended }) else { return }
+        reset()
+    }
+
+    /// The scheduler must get its own completion before it resets the model.
+    func endHostedSession() {
+        // Remember even a brief visit in case the schedule is switched off.
+        if presentations.hasViewers { scanWasViewed = true }
+        guard case .done(_, failed: 0) = phase, !CleanerScheduler.shared.isRunning else { return }
+        reset()
     }
 
     // MARK: - Scan
 
     /// `attended: false` is a pass nobody watches: it skips the screenshot
     /// search, which reads the user's own folders and can ask for access.
-    func scan(attended: Bool) {
+    func scan(attended: Bool, host: UUID? = nil, token: UUID = UUID()) {
         guard phase != .scanning else { return }
-        let token = UUID()
+        scanHost = attended ? host : nil
+        scanWasViewed = attended || presentations.hasViewers
         scanToken = token
         scanCancellation?.cancel()
         let cancellation = CleanerSupport.ScanCancellation()
@@ -194,6 +232,7 @@ final class JunkCleaner: ObservableObject {
     func cleanSelected(escalate: Bool) {
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
+        let token = scanToken
         phase = .cleaning
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -242,7 +281,7 @@ final class JunkCleaner: ObservableObject {
             }
 
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.phase == .cleaning else { return }
+                guard let self, self.scanToken == token, self.phase == .cleaning else { return }
                 self.items = []
                 self.phase = .done(freed: freed, failed: failed)
             }
@@ -269,6 +308,10 @@ final class JunkCleaner: ObservableObject {
               UninstallerSupport.fileIdentity(at: url) == expectedIdentity,
               !UninstallerSupport.isSymbolicLink(url),
               url.resolvingSymlinksInPath().standardizedFileURL.path == path else { return false }
+        // Xcode may have opened since the scan. A folder offered unchecked
+        // was explicitly selected by the user and stays eligible.
+        if item.category == .developer, item.recommended,
+           path == home + CleanerPolicy.derivedDataPath, isXcodeRunning() { return false }
         let parent = url.deletingLastPathComponent()
         let isLeftoverCache = item.category == .leftovers && parent.lastPathComponent == "Caches"
         if item.category == .caches || isLeftoverCache {
@@ -628,9 +671,15 @@ final class JunkCleaner: ObservableObject {
         return sorted(found)
     }
 
+    private static func isXcodeRunning() -> Bool {
+        NSWorkspace.shared.runningApplications
+            .contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
+    }
+
     private static func scanDeveloperJunk() -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
+        let xcodeRunning = isXcodeRunning()
         for path in CleanerPolicy.developerJunkPaths {
             let url = URL(fileURLWithPath: NSHomeDirectory() + path)
             guard fm.fileExists(atPath: url.path) else { continue }
@@ -638,7 +687,7 @@ final class JunkCleaner: ObservableObject {
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .developer, size: size,
                               detail: url.lastPathComponent,
-                              recommended: CleanerPolicy.precheckDeveloper))
+                              recommended: CleanerPolicy.precheckDeveloperPath(path, xcodeRunning: xcodeRunning)))
         }
         return sorted(found)
     }

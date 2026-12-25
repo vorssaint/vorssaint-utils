@@ -109,6 +109,17 @@ enum MouseNavigationKeys {
     /// next one arrives.
     static func reset() { resolved.removeAll() }
 
+    /// Resolve the active menu equivalent in the Command map. Never drop
+    /// extra modifiers and send a different shortcut in their place.
+    static func commandStroke(for shortcut: Shortcut, layout: Data? = nil)
+        -> (keyCode: CGKeyCode, needsShift: Bool)? {
+        guard shortcut.menuModifiers == 0 || shortcut.menuModifiers == 1 else { return nil }
+        let stroke = layout.map { keyStroke(for: shortcut.character, layout: $0, command: true) }
+            ?? keyStroke(for: shortcut.character, command: true)
+        guard let stroke else { return nil }
+        return (stroke.keyCode, stroke.needsShift || shortcut.menuModifiers == 1)
+    }
+
     /// The key a finger would press for a character on the current keyboard,
     /// for the rare fallback that has to type the shortcut instead of pressing
     /// the menu item. Nil when no key produces it without Option, which is the

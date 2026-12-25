@@ -12,6 +12,10 @@ struct MixerScreenSharingStrings {
             allowVolumeControl: "Allow volume control",
             protectedCaption: "Volume control is off to prevent echo when sharing audio.",
             sharingWarning: "Turn off volume control before sharing audio to avoid echo.")
+        case .nl: return .init(
+            allowVolumeControl: "Sta volumeregeling toe",
+            protectedCaption: "Volumeregeling staat uit om echo bij het delen van audio te voorkomen.",
+            sharingWarning: "Schakel volumeregeling uit voordat je audio deelt om echo te voorkomen.")
         case .ptBR: return .init(
             allowVolumeControl: "Permitir controle de volume",
             protectedCaption: "O controle de volume está desativado para evitar eco ao compartilhar áudio.",
@@ -28,10 +32,18 @@ struct MixerScreenSharingStrings {
             allowVolumeControl: "Permitir el control de volumen",
             protectedCaption: "El control de volumen está desactivado para evitar eco al compartir audio.",
             sharingWarning: "Desactiva el control de volumen antes de compartir audio para evitar eco.")
+        case .ca: return .init(
+            allowVolumeControl: "Permet el control de volum",
+            protectedCaption: "El control de volum està desactivat per evitar l’eco en compartir àudio.",
+            sharingWarning: "Desactiva el control de volum abans de compartir àudio per evitar l’eco.")
         case .sk: return .init(
             allowVolumeControl: "Povoliť ovládanie hlasitosti",
             protectedCaption: "Ovládanie hlasitosti je vypnuté, aby pri zdieľaní zvuku nevznikala ozvena.",
             sharingWarning: "Pred zdieľaním zvuku vypnite ovládanie hlasitosti, aby nevznikala ozvena.")
+        case .cs: return .init(
+            allowVolumeControl: "Povolit ovládání hlasitosti",
+            protectedCaption: "Ovládání hlasitosti je vypnuté, aby při sdílení zvuku nevznikala ozvěna.",
+            sharingWarning: "Před sdílením zvuku vypněte ovládání hlasitosti, aby nevznikala ozvěna.")
         case .de: return .init(
             allowVolumeControl: "Lautstärkeregelung erlauben",
             protectedCaption: "Die Lautstärkeregelung ist aus, um Echo beim Teilen von Audio zu vermeiden.",

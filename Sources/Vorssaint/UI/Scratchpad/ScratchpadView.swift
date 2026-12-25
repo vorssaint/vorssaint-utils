@@ -296,7 +296,10 @@ struct ScratchpadView: View {
                             continuesLists: true,
                             onCommandReturn: { service.togglePreview() },
                             isActive: !service.isPreviewing,
-                            onCreate: { ScratchpadService.shared.registerTextView($0) })
+                            onCreate: { view in
+                                PlainTextEditor.trackDocument(in: view, text: service.$text) { [service] in service.selectedPadID }
+                                service.registerTextView(view)
+                            })
                 .opacity(service.isPreviewing ? 0 : 1)
                 .allowsHitTesting(!service.isPreviewing)
                 .accessibilityHidden(service.isPreviewing)
@@ -315,9 +318,13 @@ struct ScratchpadView: View {
                 }
 
             if service.isPreviewing {
-                MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(service.text),
+                MarkdownPreview(source: service.text,
                                 baseSize: textSize,
                                 taskStates: (done: text.taskDone, notDone: text.taskNotDone),
+                                document: { [service] in service.previewDocument },
+                                isCurrent: { [service, id = service.selectedPadID] in
+                                    service.isPreviewing && service.selectedPadID == id
+                                },
                                 onToggleTask: { service.toggleTask(box: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -577,10 +584,12 @@ private struct ScratchpadResizeOverlay: NSViewRepresentable {
 /// not receive clicks reliably.
 /// Shared with the island's page, which shows the same formatted reading.
 struct MarkdownPreview: NSViewRepresentable {
-    let blocks: [ScratchpadMarkdownBlock]
+    let source: String
     var baseSize: CGFloat = PlainTextEditor.defaultFontSize
     /// How a task's checkbox tells VoiceOver it is done or not.
     let taskStates: (done: String, notDone: String)
+    var document: () -> (text: String, editor: NSTextView?)
+    let isCurrent: () -> Bool
     /// Called with the text offset of the box whose checkbox is clicked; the
     /// owner edits the text, and the preview follows from it.
     var onToggleTask: ((Int) -> Void)?
@@ -601,29 +610,42 @@ struct MarkdownPreview: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = textView
-        textView.onToggleTask = onToggleTask
+        connect(textView, to: context.coordinator)
         textView.delegate = context.coordinator
         textView.drawsBackground = false
         textView.isEditable = false
+        textView.allowsUndo = true
         textView.isSelectable = true
         textView.isRichText = true
         textView.textContainerInset = NSSize(width: 7, height: 2)
         textView.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor]
-        context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, in: textView)
+        context.coordinator.show(source, base: baseSize, taskStates: taskStates, in: textView)
         return scroll
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let textView = nsView.documentView as? NSTextView else { return }
-        context.coordinator.onToggleTask = onToggleTask
-        (textView as? TaskPreviewTextView)?.onToggleTask = onToggleTask
-        context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, in: textView)
+        guard let textView = nsView.documentView as? TaskPreviewTextView else { return }
+        connect(textView, to: context.coordinator)
+        context.coordinator.show(source, base: baseSize, taskStates: taskStates, in: textView)
     }
 
-    func makeCoordinator() -> Coordinator {
-        let coordinator = Coordinator()
-        coordinator.onToggleTask = onToggleTask
-        return coordinator
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    private func connect(_ view: TaskPreviewTextView, to coordinator: Coordinator) {
+        coordinator.documentUndo = { [document] in document().editor?.undoManager }
+        view.onToggleTask = { [weak view, source, document, isCurrent, onToggleTask] box in
+            // Different tabs can have identical text. A pending click belongs
+            // only to the note whose preview is still open.
+            guard let view, view.window != nil, isCurrent() else { return }
+            view.focusForUndo()
+            // A tab change or undo can reach the editor before the preview
+            // redraws. Only apply offsets to the exact source we rendered.
+            let (text, editor) = document()
+            guard (source as NSString).isEqual(to: text),
+                  (source as NSString).isEqual(to: editor?.string ?? text) else { return }
+            onToggleTask?(box)
+        }
+        coordinator.onToggleTask = view.onToggleTask
     }
 
     /// Where a list item's text starts, which is where the items nested under
@@ -817,17 +839,34 @@ struct MarkdownPreview: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var onToggleTask: ((Int) -> Void)?
+        var documentUndo: (() -> UndoManager?)?
+
+        func undoManager(for view: NSTextView) -> UndoManager? { documentUndo?() }
+
         /// What the reading was last drawn from. Every render makes new
         /// checkbox attachments, and two attachments never compare equal, so
         /// the drawn text cannot tell an unchanged reading from a new one;
         /// replacing it on every view update would drop its selection.
-        private var shown: (blocks: [ScratchpadMarkdownBlock], base: CGFloat, done: String, notDone: String)?
+        private var shown: (source: String, blocks: [ScratchpadMarkdownBlock], base: CGFloat,
+                            done: String, notDone: String)?
 
-        func show(_ blocks: [ScratchpadMarkdownBlock], base: CGFloat,
-                  taskStates: (done: String, notDone: String), in textView: NSTextView) {
-            if let shown, shown.blocks == blocks, shown.base == base,
-               shown.done == taskStates.done, shown.notDone == taskStates.notDone { return }
-            shown = (blocks, base, taskStates.done, taskStates.notDone)
+        func show(_ source: String, base: CGFloat, taskStates: (done: String, notDone: String),
+                  in textView: NSTextView,
+                  parse: (String) -> [ScratchpadMarkdownBlock] = ScratchpadSupport.markdownPreview) {
+            // SwiftUI updates a preview again just after making it. Task offsets
+            // are in UTF-16, so even equivalent spellings can need a new parse.
+            let blocks: [ScratchpadMarkdownBlock]
+            if let shown, (shown.source as NSString).isEqual(to: source) {
+                blocks = shown.blocks
+            } else {
+                blocks = parse(source)
+            }
+            // Keep the latest spelling for the next redraw even if the
+            // rendered blocks compare equal and the selection can stay put.
+            let previous = shown
+            shown = (source, blocks, base, taskStates.done, taskStates.notDone)
+            if let previous, previous.blocks == blocks, previous.base == base,
+               previous.done == taskStates.done, previous.notDone == taskStates.notDone { return }
             textView.textStorage?.setAttributedString(MarkdownPreview.rendered(blocks, base: base, taskStates: taskStates))
         }
 
@@ -875,6 +914,19 @@ final class TaskBoxAttachment: NSTextAttachment {
 /// pointer over one becomes a hand, as over any button of the island.
 final class TaskPreviewTextView: NSTextView {
     var onToggleTask: ((Int) -> Void)?
+
+    // The hidden editor gives up focus when preview opens. Keep Undo and
+    // Redo on its document without taking focus from another field.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusForUndo()
+    }
+
+    func focusForUndo() {
+        guard let window, window.isKeyWindow, window.firstResponder === window else { return }
+        window.makeFirstResponder(self)
+    }
+
     private var pointerArea: NSTrackingArea?
     /// Kept while their boxes stay, so the one VoiceOver is on lives on.
     private var boxElements: [Int: BoxElement] = [:]

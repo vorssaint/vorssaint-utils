@@ -51,6 +51,56 @@ enum RecorderAudioSource: String, CaseIterable, Hashable {
     }
 }
 
+/// The rate a take was captured at, which its video track carries in metadata.
+///
+/// A recording holds a frame only when the screen changes, so the rate its
+/// file reports is an average that sinks while the screen sits still: a
+/// recording made at 30 frames a second that rests for half of its length
+/// reports 15. Working the capture rate back from that average got it wrong
+/// both ways. Such a recording was drawn and saved at 60, twice the frames it
+/// holds, which doubled the time it took and the size of the file whenever
+/// a pointer, a zoom or anything else was drawn on it. And a recording made
+/// at 60 whose average happened to land on 30 was saved at 30, without half
+/// of its frames. A file that does not say, an imported video or a take from
+/// before the rate was kept, is still read by its average.
+enum RecorderCaptureRate {
+    private static let prefix = "com.vorssaint.recorder.video.rate."
+
+    static func trackMetadata(frameRate: Int) -> [AVMetadataItem] {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataContentIdentifier
+        item.value = (prefix + String(frameRate)) as NSString
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        return [item]
+    }
+
+    /// The rate a metadata value names, when it is one a recording is made at.
+    static func frameRate(named value: String) -> Int? {
+        guard value.hasPrefix(prefix), let rate = Int(value.dropFirst(prefix.count)),
+              RecorderSupport.frameRates.contains(rate) else { return nil }
+        return rate
+    }
+
+    static func resolved(stored: Int?, nominal: Float) -> Int {
+        if let stored { return stored }
+        guard nominal.isFinite else { return RecorderSupport.sanitizedFrameRate(0) }
+        return RecorderSupport.sanitizedFrameRate(Int(nominal.rounded()))
+    }
+
+    /// The rate a take's video is drawn and saved at.
+    static func frameRate(of track: AVAssetTrack) async -> Int {
+        var stored: Int?
+        let metadata = (try? await track.load(.metadata)) ?? []
+        for item in metadata where item.identifier == .quickTimeMetadataContentIdentifier {
+            guard let value = try? await item.load(.stringValue) else { continue }
+            stored = frameRate(named: value)
+            if stored != nil { break }
+        }
+        let nominal = (try? await track.load(.nominalFrameRate)) ?? 60
+        return resolved(stored: stored, nominal: nominal)
+    }
+}
+
 /// Turns the stretches of a recording that survive the trim and the cuts into
 /// one continuous asset.
 ///

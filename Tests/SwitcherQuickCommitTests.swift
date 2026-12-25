@@ -72,7 +72,7 @@ enum SwitcherQuickCommitTests {
         // window server names that the running-apps snapshot cannot see.
         let apps = (1...2).map { id in
             Enumerator.AppSnapshot(pid: pid_t(id), bundleIdentifier: "test.app.\(id)",
-                                   localizedName: "App \(id)", isRegular: true, isHidden: false,
+                                   localizedName: "App \(id)", activationPolicy: .regular, isHidden: false,
                                    bundlePath: nil, executablePath: nil)
         }
         let snapshot = Enumerator.Snapshot(accessibilityGranted: true, runningApps: apps,
@@ -199,6 +199,7 @@ enum SwitcherQuickCommitTests {
         suite.expect(handoff.windows == [1, 4, 2] && handoff.focusHistory.frontAppFocus(for: 10).observedWindows == [1, 4, 2],
                      "reactivating the source app before its inventory reply protects the newer focus in both histories")
 
+        embeddedHelperQueries(suite)
         newEmbeddedOwner(suite)
         frontAppSources(suite, snapshot: snapshot)
     }
@@ -274,15 +275,49 @@ enum SwitcherQuickCommitTests {
                      "raising an already known window without focusing it preserves the observed previous window")
     }
 
+    private static func embeddedHelperQueries(_ suite: TestSuite) {
+        // Identical helper bundles can have different policies even before any window appears.
+        let host = "/Applications/Editor.app"
+        let path = host + "/Contents/Helpers/Renderer.app"
+        func app(_ pid: pid_t, _ policy: NSApplication.ActivationPolicy, _ path: String?,
+                 executable: String? = nil) -> Enumerator.AppSnapshot {
+            .init(pid: pid, bundleIdentifier: nil, localizedName: "App", activationPolicy: policy,
+                  isHidden: false, bundlePath: path, executablePath: executable)
+        }
+        let apps = [app(20, .regular, host), app(21, .accessory, path), app(23, .prohibited, path)]
+        func walk(_ filter: pid_t?, adding extra: [Enumerator.AppSnapshot] = []) -> Enumerator.WalkApps {
+            Enumerator.walkApps(runningApps: apps + extra, ownPID: 99, filterPID: filter)
+        }
+        for filter: pid_t? in [nil, 20] {
+            let result = walk(filter)
+            suite.expect(result.accessibilityPIDs == [20, 21] && result.embeddedHostPIDs == [21: 20, 23: 20],
+                         "only the accessory helper needs an AX query, but both helpers keep their host")
+        }
+        suite.expect(walk(23).accessibilityPIDs.isEmpty && walk(98).accessibilityPIDs == [98]
+                     && walk(24, adding: [app(24, .prohibited, nil)]).accessibilityPIDs == [24],
+                     "a direct lookup skips only a known prohibited helper, preserving unknown or unmapped PIDs")
+        let conflicts = [app(21, .prohibited, path), app(23, .accessory, path)]
+        suite.expect(walk(20, adding: conflicts).accessibilityPIDs == [20, 21, 23],
+                     "a conflicting policy on a repeated PID preserves the query in either order")
+        let loaders = [app(25, .prohibited, nil, executable: "/bin/wine64-preloader"),
+                       app(26, .prohibited, path, executable: "/bin/wine64-preloader")]
+        suite.expect(walk(nil, adding: loaders).accessibilityPIDs == [20, 21, 25, 26]
+                     && walk(25, adding: loaders).accessibilityPIDs == [25],
+                     "compatibility-layer owners keep their AX queries even inside a host bundle")
+    }
+
     private static func newEmbeddedOwner(_ suite: TestSuite) {
         let host = Enumerator.AppSnapshot(pid: 20, bundleIdentifier: "test.editor", localizedName: "Editor",
-                                          isRegular: true, isHidden: false, bundlePath: "/Applications/Editor.app",
+                                          activationPolicy: .regular, isHidden: false, bundlePath: "/Applications/Editor.app",
                                           executablePath: nil)
         let helper: pid_t = 21
         let agent: pid_t = 22
-        Enumerator.RunningApplication.apps[helper] = .init(isRegular: false,
-            bundlePath: "/Applications/Editor.app/Contents/Helpers/Renderer.app")
-        Enumerator.RunningApplication.apps[agent] = .init(isRegular: false, bundlePath: "/Applications/Editor.app2/Agent.app")
+        let prohibited: pid_t = 23
+        let path = "/Applications/Editor.app/Contents/Helpers/Renderer.app"
+        Enumerator.RunningApplication.apps[helper] = .init(activationPolicy: .accessory, bundlePath: path)
+        Enumerator.RunningApplication.apps[prohibited] = .init(activationPolicy: .prohibited, bundlePath: path)
+        Enumerator.RunningApplication.apps[agent] = .init(activationPolicy: .accessory,
+                                                        bundlePath: "/Applications/Editor.app2/Agent.app")
         let hostPID = Enumerator.appPID(forWindowOwner: helper, runningApps: [host])
         suite.expect(hostPID == host.pid && Enumerator.appPID(forWindowOwner: agent, runningApps: [host]) == nil,
                      "a new embedded owner maps to its running host while an unrelated agent has no host")
@@ -301,5 +336,27 @@ enum SwitcherQuickCommitTests {
                      && windows.allSatisfy { $0.pid == hostPID }
                      && Set(windows.filter { $0.windowOwnerPID == helper }.compactMap(\.windowID)) == [32, 33],
                      "a host refresh includes both CG and AX-only windows of a helper missing from the workspace snapshot")
+
+        // A late owner can still have a WindowServer surface. Neither the AX batch
+        // nor title recovery on a hidden Space should contact the prohibited PID.
+        typealias Resolver = SwitcherFullscreenScopeTests.Resolver
+        defer {
+            Resolver.lookups = []
+            Resolver.lookupBudgets = []
+        }
+        for (id, owner) in [(CGWindowID(35), prohibited), (CGWindowID(37), helper)] {
+            var parked = surface(id: id, owner: owner)
+            parked[kCGWindowName as String] = ""
+            parked[kCGWindowIsOnscreen as String] = false
+            Bridge.memberships[id] = [2]
+            Enumerator.raw.append(parked)
+        }
+        Enumerator.answers[prohibited] = described([36])
+        let refreshed = Enumerator.rememberSwitcherWindows(snapshot: snapshot, filterPID: hostPID,
+                                                            forFrontAppSession: true, isCancelled: { false })
+        suite.expect(refreshed.items.contains { $0.windowID == 35 && $0.pid == hostPID && $0.windowOwnerPID == prohibited }
+                     && !refreshed.items.contains { $0.windowID == 36 }
+                     && Resolver.lookups == [helper],
+                     "a late prohibited helper keeps its CG window while only its accessory sibling gets a title lookup")
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
 
 struct RecentCaptureEntry: Codable, Equatable, Identifiable {
@@ -22,10 +23,53 @@ struct RecentCaptureEntry: Codable, Equatable, Identifiable {
     let anchorHeight: Double?
 
     var audioOnly: Bool? = nil
+    var screenshotDigest: Data?
+
+    func screenshotURL(in root: URL?) -> URL? {
+        guard kind == .screenshot, let screenshotName,
+              screenshotName == "\(id.uuidString).png" else { return nil }
+        return root?.appendingPathComponent(screenshotName)
+    }
 
     var recordingURL: URL? {
         guard let recordingPath else { return nil }
         return URL(fileURLWithPath: recordingPath)
+    }
+}
+
+/// Private capture files are immutable. A rename, replacement or in-place
+/// edit must not turn a thumbnail into a copy of a different image.
+struct RecentCaptureFileVersion: Equatable {
+    private let device: dev_t
+    private let inode: ino_t
+    private let seconds: Int
+    private let nanoseconds: Int
+
+    private init?(_ descriptor: Int32) {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_nlink == 1 else { return nil }
+        device = info.st_dev
+        inode = info.st_ino
+        seconds = info.st_ctimespec.tv_sec
+        nanoseconds = info.st_ctimespec.tv_nsec
+    }
+
+    static func at(_ url: URL) -> Self? {
+        let fd = open(url.path, O_EVTONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        return Self(fd)
+    }
+
+    func read(_ url: URL) -> Data? {
+        let fd = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        guard Self(fd) == self, let bytes = try? file.readToEnd(),
+              Self(fd) == self else { return nil }
+        return bytes
     }
 }
 

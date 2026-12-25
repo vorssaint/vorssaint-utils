@@ -4,6 +4,41 @@
 import CryptoKit
 import Foundation
 
+enum CommandBarExtras {
+    /// What the Mac itself can be told to do. Everything below sleep asks
+    /// first, in the bar, because losing unsaved work to a search field would
+    /// be unforgivable.
+    enum PowerAction: String, CaseIterable {
+        case sleep, restart, shutDown, logOut
+
+        var symbolName: String {
+            switch self {
+            case .sleep: return "moon.zzz"
+            case .restart: return "arrow.clockwise.circle"
+            case .shutDown: return "power"
+            case .logOut: return "rectangle.portrait.and.arrow.right"
+            }
+        }
+
+        /// Sleep is instant and harmless; the rest close everything, so they
+        /// are confirmed on the row before anything happens.
+        var needsConfirmation: Bool { self != .sleep }
+
+        /// Without "with state saving preference", System Events always saves
+        /// state, so windows reopen after login even when the person turned
+        /// "Reopen windows when logging back in" off (see SystemEvents.sdef).
+        /// "log out" takes no such parameter.
+        var appleScript: String? {
+            switch self {
+            case .sleep: return nil
+            case .restart: return "tell application \"System Events\" to restart with state saving preference"
+            case .shutDown: return "tell application \"System Events\" to shut down with state saving preference"
+            case .logOut: return "tell application \"System Events\" to log out"
+            }
+        }
+    }
+}
+
 enum CommandBarClipboardAccess {
     static func canUseHistory(captureEnabled: Bool, hasSavedItems: Bool) -> Bool {
         captureEnabled || hasSavedItems

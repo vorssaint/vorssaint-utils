@@ -8,11 +8,14 @@ struct WindowStageManagerStrings {
     static func localized(_ language: AppLanguage) -> WindowStageManagerStrings {
         switch language {
         case .enUS: return .init(title: "Reserve space for Stage Manager", caption: "Keep recent apps visible when maximizing or arranging windows, while Stage Manager and Show recent apps are on.")
+        case .nl: return .init(title: "Reserveer ruimte voor Stage Manager", caption: "Houd recente apps zichtbaar bij maximaliseren of ordenen van vensters zolang Stage Manager en ‘Toon recente apps’ aanstaan.")
         case .ptBR: return .init(title: "Reservar espaço para o Organizador Visual", caption: "Mantenha os apps recentes visíveis ao maximizar ou organizar janelas, quando o Organizador Visual e Mostrar apps recentes estiverem ativados.")
         case .tr: return .init(title: "Sahne Yöneticisi için yer ayır", caption: "Sahne Yöneticisi ve Son uygulamaları göster açıkken pencereleri büyütürken veya düzenlerken son uygulamaları görünür tutar.")
         case .ru: return .init(title: "Оставлять место для Постановщика", caption: "Сохраняет недавние приложения видимыми при разворачивании и размещении окон, если Постановщик и показ недавних приложений включены.")
         case .es: return .init(title: "Reservar espacio para el Organizador Visual", caption: "Mantiene las apps recientes visibles al maximizar u organizar ventanas, cuando el Organizador Visual y Mostrar apps recientes están activados.")
+        case .ca: return .init(title: "Reserva espai per a l’organitzador visual", caption: "Manté visibles les apps recents en maximitzar o organitzar finestres, mentre l’organitzador visual i “Mostra les apps recents” estan activats.")
         case .sk: return .init(title: "Vyhradiť miesto pre Stage Manager", caption: "Pri maximalizovaní alebo usporiadaní okien ponechá nedávne apky viditeľné, keď je zapnutý Stage Manager a zobrazovanie nedávnych apiek.")
+        case .cs: return .init(title: "Vyhradit místo pro Stage Manager", caption: "Při maximalizaci nebo uspořádání oken ponechá nedávné aplikace viditelné, když je zapnutý Stage Manager a zobrazování nedávných aplikací.")
         case .de: return .init(title: "Platz für Stage Manager reservieren", caption: "Hält zuletzt verwendete Apps beim Maximieren oder Anordnen von Fenstern sichtbar, wenn Stage Manager und die Anzeige letzter Apps aktiviert sind.")
         case .fr: return .init(title: "Réserver de l’espace pour Stage Manager", caption: "Garde les apps récentes visibles lors de l’agrandissement ou de l’organisation des fenêtres, si Stage Manager et l’affichage des apps récentes sont activés.")
         case .it: return .init(title: "Riserva spazio per Stage Manager", caption: "Mantiene visibili le app recenti quando ingrandisci o disponi le finestre, se Stage Manager e Mostra app recenti sono attivi.")

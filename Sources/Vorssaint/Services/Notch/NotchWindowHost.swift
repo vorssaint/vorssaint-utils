@@ -31,7 +31,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var currentGeometry: NotchGeometry
     private var appliedFrame = CGRect.zero
     private var animationGeneration = 0
-    private var isAnimating = false
+    private(set) var isAnimating = false
     private var hidesWhenSettled = false
     private var targetUsesGlass = false
     private var mouseEventsBeforeHide: Bool?
@@ -44,6 +44,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var lastMissionControlCheck: TimeInterval = -.infinity
     private var lastMissionControlProbe: TimeInterval = -.infinity
     private var overviewWasVisible = false
+    /// How long past the last file drop it accepted the island still counts
+    /// as holding it, in system uptime.
+    private var fileDropHeldUntil: TimeInterval = -.infinity
     private var restoringFromMissionControl = false
     var missionControlDidRestore: (() -> Void)?
     private let overlaySpace = NotchOverlaySpace()
@@ -94,6 +97,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             guard let self else { return nil }
             return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
+        canvas.fileDropEnded = { [weak self] in self?.fileDropDidEnd() }
         canvas.setFloatingGap(geometry.floatingGap)
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
@@ -136,11 +140,14 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if panel.ignoresMouseEvents != effective { panel.ignoresMouseEvents = effective }
     }
 
-    /// An animation reserves the old wings until it settles. Release that
-    /// actual window frame as soon as a native menu item needs its place.
-    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool) {
-        if isAnimating, !hidesWhenSettled, overlaps(panel.frame) { settle() }
+    /// An animation reserves the bounds it started from until it settles;
+    /// closing, those of the open island, across the items beside the camera.
+    /// The items take their clicks through that frame meanwhile, and `recheck`
+    /// decides again on the settled one. Settling at once to free them cut
+    /// every closing animation of a resting island short.
+    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool, recheck: @escaping () -> Void) {
         setMouseEventsIgnored(overlaps(panel.frame))
+        if isAnimating, !hidesWhenSettled { whenSettled(recheck) }
     }
 
     func setOutline(enabled: Bool, color: NSColor) {
@@ -540,6 +547,16 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         pixelAligned(currentGeometry.frame(for: size)).minX - panel.frame.minX - canvas.convert(CGPoint.zero, to: nil).x
     }
 
+    /// AppKit can round a Retina window's origin by half a point. The canvas
+    /// offsets its mask and tracking area inside that window. Check the mask
+    /// on screen as well as the bounds reserved for the panel.
+    func restsAtCamera(_ camera: CGRect) -> Bool {
+        guard !isAnimating, !hidesWhenSettled, panel.frame == appliedFrame,
+              currentGeometry.frame(for: targetSize) == camera, panel.frame.size == camera.size,
+              abs(panel.frame.midX - camera.midX) <= 0.5, let path = canvas.visiblePath else { return false }
+        return panel.convertToScreen(canvas.convert(path.boundingBoxOfPath, to: nil)) == camera
+    }
+
     /// Short pages may end above the last side button. Keep its circle and
     /// hover margin inside the window without enlarging the island's surface.
     private func quickAccessBottomInset(for size: CGSize, geometry: NotchGeometry) -> CGFloat {
@@ -705,7 +722,29 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         sampleMissionControl()
     }
 
+    /// Pushing a dragged file against the top of the screen is macOS's own way
+    /// into Mission Control, and the island's drop target sits right there:
+    /// concealed, it took the Shelf from under the file. While a file it
+    /// accepted is over it the island stays; dropped or gone, the overview
+    /// takes it.
+    private var holdsFileDrop: Bool {
+        canvas.holdsFileDrop || ProcessInfo.processInfo.systemUptime < fileDropHeldUntil
+    }
+
+    /// The hold outlasts the drop by a moment: the overview arriving, or a
+    /// frame change ordering the panel out and back in, can make AppKit
+    /// report an exit under a file that never left.
+    private func fileDropDidEnd() {
+        fileDropHeldUntil = ProcessInfo.processInfo.systemUptime + 0.5
+    }
+
     private func sampleMissionControl() {
+        guard concealedForMissionControl || !holdsFileDrop else {
+            // Asked again at the next check rather than a slow probe interval
+            // later, so the island leaves as soon as the file does.
+            lastMissionControlProbe = -.infinity
+            return
+        }
         missionControlFrameProbeCount += 1
         let probe = frameProbe ?? NotchFrameProbe(collectionBehavior: panel.collectionBehavior)
         frameProbe = probe
@@ -856,7 +895,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     func beginProbeDrop(_ pasteboard: NSPasteboard, localSource: Bool = false) -> NSDragOperation {
-        canvas.beginDrop(pasteboard, localSource: localSource)
+        // Stands in for the button of a drag the probe cannot press.
+        canvas.pressedMouseButtons = { 1 }
+        return canvas.beginDrop(pasteboard, localSource: localSource)
     }
     func finishProbeDrop(_ pasteboard: NSPasteboard) -> Bool { canvas.finishDrop(pasteboard) }
 #endif
@@ -1010,8 +1051,8 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let overlayCollectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle
     ]
-    // The resting island belongs behind status items at their level, above
-    // the menu bar background. Open surfaces and notices sit above the items.
+    // Resting surfaces that can cover a status item stay behind it. Open
+    // surfaces, notices and camera-only hover on hosted bars sit above.
     static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
@@ -1223,7 +1264,16 @@ private final class NotchCanvas: NSView {
     /// centre's height from the top, and its size.
     private var mascotBridgeSpot: (offset: CGFloat, baseline: CGFloat, size: CGFloat)?
     private var dropActions: NotchFileDropActions?
-    private var acceptingDrag = false
+    private var acceptingDrag = false {
+        didSet { if oldValue, !acceptingDrag { fileDropEnded?() } }
+    }
+    /// A file the island said yes to is over it and still in the hand: a drag
+    /// whose end went unreported leaves the flag behind, never the button.
+    var holdsFileDrop: Bool {
+        acceptingDrag && pressedMouseButtons() & 1 != 0
+    }
+    var fileDropEnded: (() -> Void)?
+    var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
     private var contentSize: CGSize
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
@@ -1381,6 +1431,14 @@ private final class NotchCanvas: NSView {
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
+        acceptingDrag = false
+        dropActions?.exit()
+    }
+
+    /// A release the island refused, or a drag cancelled over it, can end
+    /// with no exit of its own.
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        guard acceptingDrag else { return }
         acceptingDrag = false
         dropActions?.exit()
     }

@@ -417,12 +417,141 @@ enum NotchVolumeRoutingTests {
             let roundedKey = CGEvent()
             _ = press(.volumeUp, service: service, event: roundedKey)
             drain()
-            let expectedPercent = initiallyMuted ? 6.0 : 56.0
             suite.expect(Hardware.muted == false && roundedKey.posts == 0
                          && Hardware.writes.compactMap(\.volume).count == 1
-                         && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [expectedPercent],
-                         "a regular output reporting whole percentages confirms its accepted level, including unmuting")
+                         && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [56],
+                         "a regular output reporting whole percentages confirms its accepted level, including unmuting from the stored level")
         }
+        for key in [PreciseVolumeMediaKey.volumeUp, .volumeDown] {
+            service = reset()
+            Hardware.muted = true
+            AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: true)
+            let mutedKey = CGEvent()
+            _ = press(key, service: service, event: mutedKey)
+            drain()
+            let expected: Double = key == .volumeUp ? 0.5625 : 0.4375
+            suite.expect(Hardware.muted == false && mutedKey.posts == 0
+                         && AppVolumeMixer.shared.systemOutputVolume == expected
+                         && AppVolumeMixer.shared.systemOutputMuted == false
+                         && NotchService.shared.shownLevels == [expected],
+                         "\(key) on a muted output steps from the stored level and unmutes, as macOS does")
+        }
+
+        // One person's presses in order, each landing before the next. Mute
+        // is a switch beside the level: the mute key returns the level it
+        // left, and a volume key steps from that level and unmutes.
+        func keys(_ sequence: [PreciseVolumeMediaKey], flags: CGEventFlags = []) -> Bool {
+            sequence.allSatisfy { key in
+                let pressed = route(key, states: tap, flags: flags)
+                drain()
+                return pressed.consumed == [true, true] && pressed.events.allSatisfy { $0.posts == 0 }
+            }
+        }
+        service = reset()
+        suite.expect(keys([.mute, .mute])
+                     && Hardware.writes == [.init(device: 1, volume: nil, muted: true),
+                                            .init(device: 1, volume: nil, muted: false)]
+                     && Hardware.volume == 0.5 && AppVolumeMixer.shared.systemOutputMuted == false
+                     && NotchService.shared.shownLevels == [0, 0.5],
+                     "mute pressed twice returns the level it left, without a volume write")
+        for (key, level) in [(PreciseVolumeMediaKey.volumeUp, 0.5625), (.volumeDown, 0.4375)] {
+            service = reset()
+            suite.expect(keys([.mute, key]) && Hardware.muted == false && Hardware.volume == Float32(level)
+                         && NotchService.shared.shownLevels == [0, level],
+                         "mute then \(key) unmutes one step from the level mute left")
+            suite.expect(keys([.mute, .mute]) && Hardware.muted == false && Hardware.volume == Float32(level)
+                         && NotchService.shared.shownLevels.suffix(2) == [0, level],
+                         "a later mute and unmute return the level \(key) reached")
+        }
+        service = reset()
+        suite.expect(keys([.mute]) && keys([.volumeDown], flags: fineFlags)
+                     && Hardware.muted == false && Hardware.volume == 0.484375
+                     && NotchService.shared.shownLevels == [0, 0.484375],
+                     "a fine key after mute takes its quarter step from the level mute left")
+        service = reset()
+        Hardware.volume = 1
+        AppVolumeMixer.shared.selectOutput(1, volume: 1, muted: false)
+        suite.expect(keys([.mute, .volumeUp]) && Hardware.muted == false && Hardware.volume == 1
+                     && Hardware.writes.compactMap(\.volume).isEmpty
+                     && NotchService.shared.shownLevels == [0, 1],
+                     "volume up on an output muted at its full level unmutes it there")
+
+        service = reset()
+        Hardware.volume = 0.0625
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.0625, muted: false)
+        suite.expect(keys([.volumeDown]) && Hardware.volume == 0 && Hardware.muted == true,
+                     "the key that reaches zero mutes the output")
+        Hardware.writes = []
+        suite.expect(keys([.volumeDown, .mute, .mute]) && Hardware.volume == 0 && Hardware.muted == true
+                     && Hardware.writes.compactMap(\.volume).isEmpty
+                     && NotchService.shared.shownLevels.allSatisfy { $0 == 0 },
+                     "at a silent level, volume down and the mute key leave the level at zero")
+        suite.expect(keys([.volumeUp]) && Hardware.volume == 0.0625 && Hardware.muted == false
+                     && NotchService.shared.shownLevels.last == 0.0625,
+                     "volume up from a muted silent level unmutes at the first step")
+        service = reset()
+        Hardware.volume = 0.03
+        Hardware.muted = true
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.03, muted: true)
+        suite.expect(keys([.volumeDown]) && Hardware.volume == 0 && Hardware.muted == true
+                     && NotchService.shared.shownLevels == [0],
+                     "volume down from a muted level below one step reaches zero and stays muted")
+
+        // The output is the only record of the level. Nothing remembered
+        // from the mute press can go stale.
+        service = reset()
+        suite.expect(keys([.mute]) && Hardware.muted == true, "the mute key mutes an audible output")
+        Hardware.volume = 0.75
+        suite.expect(keys([.volumeUp]) && Hardware.volume == 0.8125 && Hardware.muted == false
+                     && NotchService.shared.shownLevels.last == 0.8125,
+                     "a key after mute steps from the level the output reports now, even if it moved while muted")
+        service = reset()
+        Hardware.muted = true
+        suite.expect(keys([.mute]) && Hardware.muted == false && Hardware.volume == 0.5
+                     && NotchService.shared.shownLevels == [0.5],
+                     "the mute key toggles the state the output reports, not a published one that went stale")
+
+        // Each output keeps its own level and mute. The fixture holds one
+        // device's state, set here to what the selected output would report.
+        service = reset()
+        suite.expect(keys([.mute]) && Hardware.muted == true, "the first output is muted at its level")
+        Hardware.device = 2
+        Hardware.volume = 0.25
+        Hardware.muted = false
+        AppVolumeMixer.shared.selectOutput(2, volume: 0.25, muted: false)
+        Hardware.writes = []
+        NotchService.shared.shownLevels = []
+        suite.expect(keys([.volumeUp]) && Hardware.volume == 0.3125 && Hardware.muted == false
+                     && Hardware.writes == [.init(device: 2, volume: 0.3125, muted: nil)]
+                     && NotchService.shared.shownLevels == [0.3125],
+                     "after a switch, a key steps from the new output's level and leaves its mute alone")
+        suite.expect(keys([.mute]) && Hardware.muted == true
+                     && Hardware.writes.last == .init(device: 2, volume: nil, muted: true),
+                     "the mute key mutes the output selected now")
+        Hardware.device = 1
+        Hardware.volume = 0.5
+        Hardware.muted = true
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: true)
+        Hardware.writes = []
+        suite.expect(keys([.mute]) && Hardware.muted == false && Hardware.volume == 0.5
+                     && Hardware.writes == [.init(device: 1, volume: nil, muted: false)]
+                     && NotchService.shared.shownLevels.last == 0.5,
+                     "back on the first output, the mute key returns the level it was muted at")
+
+        // Headphones with a mute switch take the path above. An output
+        // without one leaves mute to macOS and has no mute to lift.
+        service = reset()
+        Hardware.muted = nil
+        AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: nil)
+        let unswitched = route(.mute, states: tap)
+        drain()
+        suite.expect(unswitched.consumed == [false, false] && unswitched.events.allSatisfy { $0.posts == 0 }
+                     && Hardware.writes.isEmpty && NotchService.shared.shownLevels.isEmpty,
+                     "an output without a mute switch leaves the whole mute press to macOS")
+        suite.expect(keys([.volumeDown]) && Hardware.volume == 0.4375
+                     && Hardware.writes == [.init(device: 1, volume: 0.4375, muted: nil)],
+                     "its volume keys step from its level with no mute write")
+
         service = reset()
         Hardware.volume = 0.3
         Hardware.requiresQuantizedKeys = true
@@ -458,10 +587,10 @@ enum NotchVolumeRoutingTests {
         fineUnmute.flags = [.maskAlternate, .maskShift]
         _ = press(.volumeUp, service: service, event: fineUnmute)
         drain()
-        suite.expect(Hardware.volume == 0.05 && Hardware.muted == false && fineUnmute.posts == 0
+        suite.expect(Hardware.volume == 0.45 && Hardware.muted == false && fineUnmute.posts == 0
                      && Hardware.writes.compactMap(\.volume).count == 1
-                     && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [5],
-                     "one fine USB key leaves muted stored volume at the first audible step and announces it")
+                     && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [45],
+                     "one fine USB key steps muted stored volume to the next audible level and announces it")
 
         service = reset()
         Hardware.requiresQuantizedKeys = true

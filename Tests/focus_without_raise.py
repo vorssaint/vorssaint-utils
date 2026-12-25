@@ -39,6 +39,7 @@ def production_source():
     activator = SERVICES + "Switcher/WindowActivator.swift"
     resolver = SERVICES + "Switcher/AXWindowResolver.swift"
     support = SERVICES + "FocusFollowsMouse/FocusFollowsMouseSupport.swift"
+    switcher = SERVICES + "Switcher/SwitcherSupport.swift"
 
     def block(path, first, following):
         source = (ROOT / path).read_text()
@@ -67,6 +68,9 @@ def production_source():
 """
         + "\nenum FocusFollowsMouseSupport {\n"
         + declaration(support, "    static func shouldRestoreFocus") + "}\n"
+        + "enum SwitcherSupport {\n"
+        + declaration(switcher, "    static func isCompatibilityLayerApp(")
+        + declaration(switcher, "    static func usesActivationClick(") + "}\n"
         + "enum SpaceWindowBridge {\n"
         + declaration(bridge, "    private static func symbol(")
         + block(bridge, "    private typealias SetFrontFunction", "    /// Asks the window server")

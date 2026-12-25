@@ -1600,27 +1600,72 @@ enum RepositoryFeatureTests {
                + "found a bare yield in \(bareActivationYields.sorted()) "
                + "across \(repository.swiftPaths.count) scanned files")
 
+        // A synthesized paste presses the key that is ⌘V on the current
+        // keyboard. The QWERTY V key is another shortcut on some layouts.
+        var fixedPasteKeys: [String] = []
+        for path in repository.swiftPaths
+        where repository.lines(at: path).contains(where: {
+            $0.contains("virtualKey:") && $0.contains("kVK_ANSI_V")
+        }) {
+            fixedPasteKeys.append((path as NSString).lastPathComponent)
+        }
+        suite.expect(!repository.swiftPaths.isEmpty && fixedPasteKeys.isEmpty,
+               "a synthesized paste asks GlobalShortcut.pasteKeyCode for its key, "
+               + "found the fixed QWERTY V key in \(fixedPasteKeys.sorted()) "
+               + "across \(repository.swiftPaths.count) scanned files")
+
         // Dropping the last Swift reference does not deregister an event tap;
         // every literal tap creation needs a matching invalidation or removal.
+        // A tap made through the relay is handed back through it.
+        //
+        // An active tap also holds each key and click it asked for until its
+        // callback returns, so one served by the main run loop stops input in
+        // every app whenever the main thread is busy. Only a tap that just
+        // listens is served there.
         var tapOwnersWithoutInvalidate: [String] = []
+        var activeTapsOnMainRunLoop: [String] = []
         var tapOwners = 0
+        var relayedTapOwners = 0
+        var mainRunLoopTapOwners = 0
         for path in appSources {
             let code = repository.lines(at: path)
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
                 .joined(separator: "\n")
-            let taps = code.components(separatedBy: "CGEvent.tapCreate").count - 1
+            let file = String(path.dropFirst(appPrefix.count))
+            let relayed = code.components(separatedBy: "MainHandledTap.create(").count - 1
+            if relayed > 0 {
+                relayedTapOwners += 1
+                let retired = code.components(separatedBy: "MainHandledTap.retire(").count - 1
+                if retired < relayed {
+                    tapOwnersWithoutInvalidate.append("\(file) (\(relayed) relayed taps, \(retired) retired)")
+                }
+            }
+            let creations = code.components(separatedBy: "CGEvent.tapCreate(").dropFirst()
+            let taps = creations.count
             guard taps > 0 else { continue }
             tapOwners += 1
             let invalidations = code.components(separatedBy: "CFMachPortInvalidate").count - 1
                 + (code.components(separatedBy: "PointerTapRunLoop.remove(").count - 1)
             if invalidations < taps {
-                let file = String(path.dropFirst(appPrefix.count))
                 tapOwnersWithoutInvalidate.append("\(file) (\(taps) taps, \(invalidations) invalidated)")
             }
+            guard code.contains("CFRunLoopAddSource(CFRunLoopGetMain()") else { continue }
+            mainRunLoopTapOwners += 1
+            for creation in creations {
+                let arguments = creation.components(separatedBy: "callback:").first ?? ""
+                if !arguments.contains("options: .listenOnly")
+                    && !arguments.contains("options: WindowDirectionalModifierTapSupport.options") {
+                    activeTapsOnMainRunLoop.append(file)
+                }
+            }
         }
-        suite.expect(tapOwners > 0 && tapOwnersWithoutInvalidate.isEmpty,
+        suite.expect(tapOwners > 0 && relayedTapOwners > 0 && tapOwnersWithoutInvalidate.isEmpty,
                "every event tap owner invalidates its port on teardown, across "
-               + "\(tapOwners) scanned owners: \(tapOwnersWithoutInvalidate)")
+               + "\(tapOwners) scanned owners and \(relayedTapOwners) relayed ones: "
+               + "\(tapOwnersWithoutInvalidate)")
+        suite.expect(mainRunLoopTapOwners > 0 && activeTapsOnMainRunLoop.isEmpty,
+               "only taps that just listen are served by the main run loop, across "
+               + "\(mainRunLoopTapOwners) scanned owners: \(activeTapsOnMainRunLoop)")
 
         // MARK: Localization source contracts
 

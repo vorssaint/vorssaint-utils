@@ -47,24 +47,27 @@ struct FullDiskAccessNote: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
 
+    private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
+    private var hub: FeatureHubStrings { FeatureStrings.hub(l10n.language) }
+    private var scoped: Bool { Permissions.supportsScopedAccess }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .top, spacing: compact ? 7 : 8) {
                 Image(systemName: "info.circle")
                     .foregroundStyle(.secondary)
-                Text(reason ?? l10n.s.uninstallerFDANote)
+                Text(reason ?? (scoped ? guide.diskScan : l10n.s.uninstallerFDANote))
                     .font(compact ? .system(size: 10) : .caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(l10n.s.uninstallerFDAHint)
+            Text(scoped ? guide.diskInstructions(hub) : l10n.s.uninstallerFDAHint)
                 .font(compact ? .system(size: 9) : .caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: compact ? 7 : 8) {
-                Button(l10n.s.uninstallerFDAGrant) { permissions.requestFullDiskAccess() }
-                // Shown alongside because access only takes effect on relaunch.
-                Button(l10n.s.uninstallerFDARelaunch) { appDelegate()?.relaunchApp() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: compact ? 7 : 8) { actions }
+                VStack(alignment: .leading, spacing: 6) { actions }
             }
             .controlSize(.small)
             .font(compact ? .system(size: 10.5) : nil)
@@ -77,6 +80,13 @@ struct FullDiskAccessNote: View {
             RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous)
                 .fill(Color.primary.opacity(compact ? 0.045 : 0.05))
         )
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button(scoped ? hub.openSystemSettings : l10n.s.uninstallerFDAGrant) {
+            permissions.requestFullDiskAccess()
+        }
+        Button(l10n.s.uninstallerFDARelaunch) { appDelegate()?.relaunchApp() }
     }
 }
 
@@ -116,7 +126,9 @@ struct UninstallFailureNote: View {
             }
             if !permissions.fullDiskAccess,
                UninstallerSupport.failureNeedsFullDiskAccess(paths: items.map(\.url.path)) {
-                FullDiskAccessNote(compact: compact, reason: l10n.s.uninstallerFailedNeedsFDA)
+                FullDiskAccessNote(compact: compact, reason: Permissions.supportsScopedAccess
+                    ? FeatureStrings.permissionGuide(l10n.language).diskFailure
+                    : l10n.s.uninstallerFailedNeedsFDA)
             }
         }
     }

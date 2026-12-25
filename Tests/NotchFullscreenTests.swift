@@ -310,6 +310,11 @@ enum NotchFullscreenTests {
         suite.expect(covered([window(CGRect(x: 0, y: 33, width: 1512, height: 949), layer: 3)]).isEmpty,
                      "a raised window below the menu bar is not full screen")
         suite.expect(covered([window(built, alpha: 0)]).isEmpty, "an invisible overlay is not full screen")
+        suite.expect(covered([window(built, layer: Int(CGWindowLevelForKey(.draggingWindow)))]).isEmpty,
+                     "a drag overlay at the dragging window level is not an app's full screen")
+        suite.expect(covered([window(built, layer: 25)]) == [1]
+                         && covered([window(built, layer: Int(CGShieldingWindowLevel()))]) == [1],
+                     "raised fullscreen game windows remain recognized as covering the display")
         suite.expect(!Real.covers(built, .zero), "an empty display frame is never covered")
     }
 

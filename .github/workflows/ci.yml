@@ -13,10 +13,14 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  compatibility:
-    name: Swift 6.0.3 compatibility
+  macos15:
+    name: macOS 15 / ${{ matrix.task }}
     runs-on: macos-15
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [app, tests]
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.2.app/Contents/Developer
     steps:
@@ -30,12 +34,44 @@ jobs:
           test "$(xcrun --sdk macosx --show-sdk-version)" = "15.2"
 
       - name: Build
+        if: matrix.task == 'app'
         run: ./build.sh
 
       - name: Selftest
+        if: matrix.task == 'app'
         run: ./build/Vorssaint --selftest
 
       - name: Unit tests
+        if: matrix.task == 'tests'
+        run: ./build.sh --test
+
+  macos26:
+    name: macOS 26 / ${{ matrix.task }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [app, tests]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        if: matrix.task == 'app'
+        run: ./build.sh
+
+      - name: Selftest
+        if: matrix.task == 'app'
+        run: ./build/Vorssaint --selftest
+
+      - name: Package DMG
+        if: matrix.task == 'app'
+        run: ./Tools/make-dmg.sh
+
+      - name: Unit tests
+        if: matrix.task == 'tests'
         run: ./build.sh --test
 
   intel-sequoia:
@@ -59,23 +95,24 @@ jobs:
       - name: Selftest (x86_64 binary under Rosetta)
         run: file build/Vorssaint | grep -F "x86_64" && ./build/Vorssaint --selftest
 
+  # Branch protection requires these exact names. Each check requires a
+  # successful matrix result, including both the app and the test run.
+  compatibility:
+    name: Swift 6.0.3 compatibility
+    needs: macos15
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.macos15.result }}" = success
+
   build:
     name: Build & selftest
-    runs-on: macos-26
-    timeout-minutes: 30
+    needs: macos26
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Build
-        run: ./build.sh
-
-      - name: Selftest
-        run: ./build/Vorssaint --selftest
-
-      - name: Package DMG
-        run: ./Tools/make-dmg.sh
-
-      - name: Unit tests
-        run: ./build.sh --test
+      - run: test "${{ needs.macos26.result }}" = success

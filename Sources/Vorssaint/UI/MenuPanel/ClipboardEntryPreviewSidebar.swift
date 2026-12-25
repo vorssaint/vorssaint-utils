@@ -359,7 +359,7 @@ struct ClipboardEntryPreviewSidebar: View {
         guard pasteboardChangeCount == NSPasteboard.general.changeCount,
               AppFeature.screenOCR.isAvailable else { return }
         if case .text(let recognized) = outcome {
-            ScreenTextService.copyAndConfirm(recognized)
+            ScreenTextService.copyRecognizedText(recognized)
         } else {
             QuickToolHUD.show(icon: "text.viewfinder", message: l10n.s.ocrNoText)
         }
