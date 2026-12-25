@@ -269,13 +269,7 @@ struct RadialMenuItem: Codable, Identifiable, Equatable {
         case .tool: return tool?.symbolName ?? "wrench.and.screwdriver"
         case .quickToggle: return quickToggle?.symbolName ?? "togglepower"
         case .windowLayout: return windowLayoutAction?.symbolName ?? AppFeature.windowLayout.symbolName
-        case .media:
-            switch mediaKey {
-            case .previousTrack: return "backward.fill"
-            case .nextTrack: return "forward.fill"
-            case .nowPlaying: return "music.note"
-            default: return "playpause.fill"
-            }
+        case .media: return mediaKey?.symbolName ?? "playpause.fill"
         case .submenu: return "ellipsis.circle"
         }
     }
@@ -484,20 +478,53 @@ extension RadialMenuSupport {
     }
 }
 
-/// Media keys a slice can press, mapped to the aux-button codes the physical
-/// keys post (NX_KEYTYPE_PLAY / FAST / REWIND).
+/// Playback and audio actions a slice can run. Raw values are stored in profiles.
 enum RadialMenuMediaKey: String, Codable, CaseIterable, Identifiable {
     case playPause, previousTrack, nextTrack, nowPlaying
+    case volumeMixer, volumeUp, volumeDown, toggleOutputMute
 
     var id: String { rawValue }
 
-    /// Now Playing opens Vorssaint's metadata card rather than posting a key.
+    var usesMixer: Bool {
+        switch self {
+        case .volumeMixer, .volumeUp, .volumeDown, .toggleOutputMute: return true
+        case .playPause, .previousTrack, .nextTrack, .nowPlaying: return false
+        }
+    }
+
+    func title(_ text: RadialMenuFeatureStrings) -> String {
+        switch self {
+        case .playPause: return text.mediaPlayPause
+        case .previousTrack: return text.mediaPrevious
+        case .nextTrack: return text.mediaNext
+        case .nowPlaying: return text.mediaNowPlaying
+        case .volumeMixer: return text.mediaVolumeMixer
+        case .volumeUp: return text.mediaVolumeUp
+        case .volumeDown: return text.mediaVolumeDown
+        case .toggleOutputMute: return text.mediaToggleOutputMute
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .playPause: return "playpause.fill"
+        case .previousTrack: return "backward.fill"
+        case .nextTrack: return "forward.fill"
+        case .nowPlaying: return "music.note"
+        case .volumeMixer: return "slider.horizontal.3"
+        case .volumeUp: return "speaker.wave.3.fill"
+        case .volumeDown: return "speaker.wave.1.fill"
+        case .toggleOutputMute: return "speaker.slash.fill"
+        }
+    }
+
+    /// Aux-button codes for the playback actions that post physical media keys.
     var auxKeyType: Int32? {
         switch self {
         case .playPause: return 16
         case .previousTrack: return 20
         case .nextTrack: return 19
-        case .nowPlaying: return nil
+        case .nowPlaying, .volumeMixer, .volumeUp, .volumeDown, .toggleOutputMute: return nil
         }
     }
 }
@@ -1025,6 +1052,21 @@ enum RadialMenuGeometry {
         guard itemCount > 0 else { return (0, 1) }
         let theta = 2 * .pi * CGFloat(index) / CGFloat(itemCount)
         return (sin(theta), cos(theta))
+    }
+
+    static func mixerPanelFrame(near pointer: CGPoint, in visibleFrame: CGRect) -> CGRect {
+        let gap: CGFloat = 12
+        let bounds = visibleFrame.insetBy(dx: gap, dy: gap)
+        let size = CGSize(width: min(360, bounds.width), height: min(380, bounds.height))
+        let roomBelow = pointer.y - bounds.minY
+        let roomAbove = bounds.maxY - pointer.y
+        let useBelow = roomBelow >= size.height + gap || roomBelow >= roomAbove
+        let y = useBelow ? pointer.y - gap - size.height : pointer.y + gap
+        return CGRect(
+            x: min(max(pointer.x - size.width / 2, bounds.minX), bounds.maxX - size.width),
+            y: min(max(y, bounds.minY), bounds.maxY - size.height),
+            width: size.width, height: size.height
+        )
     }
 }
 

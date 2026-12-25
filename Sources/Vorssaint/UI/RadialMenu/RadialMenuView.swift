@@ -465,18 +465,15 @@ extension RadialMenuItem {
             }
             return windowLayoutAction.title(FeatureStrings.windowLayout(L10n.shared.language))
         case .media:
-            switch mediaKey {
-            case .playPause: return text.mediaPlayPause
-            case .previousTrack: return text.mediaPrevious
-            case .nextTrack: return text.mediaNext
-            case .nowPlaying:
+            guard let mediaKey else { return text.kindMedia }
+            if mediaKey == .nowPlaying {
                 switch nowPlayingState {
                 case let .some(.playing(snapshot)): return snapshot.radialLabel ?? text.mediaNowPlaying
                 case .some(.nothingPlaying): return text.mediaNothingPlaying
-                case .some(.loading), .none: return text.mediaNowPlaying
+                case .some(.loading), .none: break
                 }
-            case nil: return text.kindMedia
             }
+            return mediaKey.title(text)
         case .submenu:
             return text.kindSubmenu
         }
