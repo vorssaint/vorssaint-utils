@@ -14,6 +14,85 @@ enum NotchClipboardPageTests {
 
     static func run(_ suite: TestSuite) {
         MainActor.assumeIsolated { checks(suite) }
+        picks(suite)
+    }
+
+    /// The page's picks, with a history and an island that only record what they are asked.
+    struct Picks {
+        /// Keeps its value outside the page, as a view's state does.
+        @propertyWrapper final class Kept<Value> {
+            var wrappedValue: Value
+            init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+        }
+        final class Permissions { var accessibility = true }
+        final class Island {
+            var collapses = 0
+            func collapse() { collapses += 1 }
+        }
+        final class History {
+            var pasted: [UUID] = []
+            var copied: [UUID] = []
+            var finishCopy: ((Bool) -> Void)?
+            func pasteQuickEntries(_ entries: [ClipboardHistoryEntry]) { pasted += entries.map(\.id) }
+            func copy(_ entry: ClipboardHistoryEntry, completion: @escaping (Bool) -> Void) {
+                copied.append(entry.id)
+                finishCopy = completion
+            }
+        }
+        final class Application { var currentEvent: NSEvent? }
+        enum NSSound {
+            static var beeps = 0
+            static func beep() { beeps += 1 }
+        }
+        let NSApp = Application()
+        let permissions = Permissions()
+        let service = Island()
+        let history = History()
+        @Kept var pasteOnSelect = true
+        @Kept var copiedID: UUID?
+    }
+
+    private static func picks(_ suite: TestSuite) {
+        let entry = HistoryEntry(text: "Picked")
+
+        let copying = Picks()
+        copying.pasteOnSelect = false
+        copying.activate(entry)
+        suite.expect(copying.history.copied == [entry.id] && copying.history.pasted.isEmpty
+                     && copying.service.collapses == 0,
+                     "with paste on selection off, the island waits for the copy before it closes")
+        copying.history.finishCopy?(true)
+        suite.expect(copying.service.collapses == 1 && copying.copiedID == nil,
+                     "a pick that only copies closes the island, so the keyboard returns to the previous app")
+
+        let failing = Picks()
+        failing.pasteOnSelect = false
+        failing.activate(entry)
+        let beeps = Picks.NSSound.beeps
+        failing.history.finishCopy?(false)
+        suite.expect(failing.service.collapses == 0 && failing.copiedID == nil && Picks.NSSound.beeps == beeps + 1,
+                     "a pick that could not be copied keeps the island open")
+
+        let button = Picks()
+        button.pasteOnSelect = false
+        button.copy(entry)
+        button.history.finishCopy?(true)
+        suite.expect(button.service.collapses == 0 && button.copiedID == entry.id,
+                     "the copy button keeps the island open and shows its tick")
+
+        let pasting = Picks()
+        pasting.activate(entry)
+        suite.expect(pasting.history.pasted == [entry.id] && pasting.history.copied.isEmpty
+                     && pasting.service.collapses == 1,
+                     "a pick still closes the island and pastes by default")
+
+        let unpermitted = Picks()
+        unpermitted.permissions.accessibility = false
+        unpermitted.activate(entry)
+        unpermitted.history.finishCopy?(true)
+        suite.expect(unpermitted.history.copied == [entry.id] && unpermitted.service.collapses == 0
+                     && unpermitted.copiedID == entry.id,
+                     "without Accessibility a default pick still copies and keeps the island open")
     }
 
     @MainActor private static func checks(_ suite: TestSuite) {
