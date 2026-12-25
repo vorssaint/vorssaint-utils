@@ -83,14 +83,16 @@ enum NotchActivityTests {
         suite.expect(NotchRecordingSupport.stripWing(elapsed: 3_600, in: beside(200))
                         > NotchRecordingSupport.stripWing(elapsed: 599, in: beside(200)),
                      "an hour's reading gets the width it needs")
-        func carries(recording: Bool = true, onScreen: Bool = true, shows: Bool = true, floats: Bool = false,
-                     wing: CGFloat = 80) -> Bool {
+        func carries(recording: Bool = true, onScreen: Bool = true, shows: Bool = true, covered: Bool = false,
+                     floats: Bool = false, wing: CGFloat = 80) -> Bool {
             NotchRecordingSupport.carriesControls(recording: recording, onScreen: onScreen, showsRecording: shows,
-                                                  floats: floats, wing: wing)
+                                                  covered: covered, floats: floats, wing: wing)
         }
         suite.expect(carries() && carries(floats: true, wing: 0), "the floating controls step back for the island's")
         suite.expect(!carries(recording: false) && !carries(onScreen: false) && !carries(shows: false) && !carries(wing: 0),
                      "a hidden or crowded island, or one showing something else, gives the floating controls back")
+        suite.expect(!carries(covered: true) && !carries(covered: true, floats: true, wing: 0),
+                     "an open island, which draws no Pause or Stop, gives the floating controls back")
 
         suite.expect(NotchNotice.fitsWing("Copied to clipboard")
                      && !NotchNotice.fitsWing(String(repeating: "long words ", count: 12))
