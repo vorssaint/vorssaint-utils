@@ -111,6 +111,30 @@ enum KeyboardRemappingRisk: Equatable {
     private static let numberKeyCodes: Set<Int64> = [18, 19, 20, 21, 22, 23, 25, 26, 28, 29]
 }
 
+/// Records a modifier pressed and released by itself. Pressed with anything
+/// else it is part of a combination, so that press records nothing.
+struct KeyboardRemappingModifierPress {
+    private var pending: Int64?
+
+    /// The key to record, once its release shows it was pressed alone.
+    mutating func modifierChanged(keyCode: Int64, held: GlobalShortcutModifiers) -> Int64? {
+        guard let own = KeyboardRemappingRisk.modifierForSourceKeyCode(keyCode) else {
+            pending = nil
+            return nil
+        }
+        if held.contains(own) {
+            pending = held == own ? keyCode : nil
+            return nil
+        }
+        defer { pending = nil }
+        return pending == keyCode ? keyCode : nil
+    }
+
+    mutating func keyPressed() {
+        pending = nil
+    }
+}
+
 struct KeyboardRemappingRule: Codable, Equatable, Identifiable {
     var id = UUID()
     var enabled = true
