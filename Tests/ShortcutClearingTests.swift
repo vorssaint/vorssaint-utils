@@ -417,7 +417,7 @@ enum ShortcutClearingTests {
                              "\(role) \(name) cancels capture and restores the unchanged bindings")
             }
             suite.expect(Set(FeatureRuntime.shared.lastSynced)
-                         == Set(GlobalShortcutRole.allCases.map(\.feature)).union([.windowLayout]),
+                         == Set(GlobalShortcutRole.allCases.map(\.feature)).union([.windowLayout, .appShortcuts]),
                          "capture restores every feature in the production suspension contract")
             let denied = RecorderButton()
             denied.window?.acceptsFocus = false

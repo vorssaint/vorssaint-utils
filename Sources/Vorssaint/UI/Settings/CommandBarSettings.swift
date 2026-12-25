@@ -7,6 +7,7 @@ import SwiftUI
 struct CommandBarSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = CommandBarService.shared
+    @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var secureInput = SecureInputMonitor.shared
     @AppStorage(DefaultsKey.commandBarShortcutEnabled) private var shortcutEnabled = false
     @AppStorage(DefaultsKey.commandBarCompactMode) private var compactMode = false
@@ -234,11 +235,14 @@ struct CommandBarSettings: View {
                 Button {
                     showsAppShortcuts = true
                 } label: {
-                    Label(text.appCenterTitle, systemImage: "app.badge")
+                    Label(features.isAvailable(.appShortcuts) ? text.appCenterTitle : text.sourceApps,
+                          systemImage: AppFeature.appShortcuts.symbolName)
                 }
-                Text(text.appCenterCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if features.isAvailable(.appShortcuts) {
+                    Text(text.appCenterCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section {
@@ -486,6 +490,7 @@ struct CommandBarSettings: View {
 
     private var boundRows: [NamedRow] {
         CommandBarRowShortcuts.decode(rowShortcutsRaw)
+            .filter { service.rowShortcutIsAvailable(for: $0.key) }
             .map { NamedRow(key: $0.key, title: title(forKey: $0.key), alias: $0.value.displayString) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
