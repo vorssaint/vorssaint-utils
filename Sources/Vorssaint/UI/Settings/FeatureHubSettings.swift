@@ -34,6 +34,7 @@ struct FeatureHubSettings: View {
     @State private var highlightedFeature: AppFeature?
     @State private var expandedGroups = Set(FeatureGroup.allCases)
     @State private var islandExtensionsExpanded = true
+    @State private var showsRecommendationSurvey = false
     /// Installed switches never once turned on, read when the page appears
     /// and after every install change rather than on every redraw.
     @State private var neverUsed: [AppFeature] = []
@@ -108,6 +109,16 @@ struct FeatureHubSettings: View {
                 }
                 .onChange(of: router.requestID) { _, _ in revealPendingFeatureTarget(using: proxy) }
                 .onChange(of: features.revision) { _, _ in refreshNeverUsed() }
+        }
+        .sheet(isPresented: $showsRecommendationSurvey) {
+            FeatureRecommendationSurvey(
+                onExit: { showsRecommendationSurvey = false },
+                onApply: { recommendation in
+                    FeatureRuntime.shared.setAvailable(Array(recommendation), true)
+                    showsRecommendationSurvey = false
+                })
+                // Fits inside the smallest Settings window.
+                .frame(width: 740, height: 500)
         }
         .confirmationDialog(
             confirmingUninstallAll ? hub.uninstallAllButton : hub.neverUsedUninstall,
@@ -416,9 +427,17 @@ struct FeatureHubSettings: View {
         }
     }
 
-    /// A ready-made set, for choosing without reading the whole catalog. Nobody arrives wanting 80 decisions.
+    /// Two ways to choose without reading the whole catalog: a short survey,
+    /// or a ready-made set. Nobody arrives wanting 80 decisions.
     private var startingPointsCard: some View {
         SettingsCard {
+            if FeatureRecommendationEngine.isBroadEnough {
+                SettingsRow(symbol: "sparkles", title: catalog.surveyTitle,
+                            caption: catalog.surveyDescription) {
+                    Button(catalog.surveyButton) { showsRecommendationSurvey = true }
+                }
+                Divider().padding(.leading, settingsRowTextInset)
+            }
             SettingsRow(symbol: "shippingbox", title: hub.presetsTitle, caption: hub.presetsCaption) {
                 Menu(hub.presetApplyButton) {
                     ForEach(FeaturePreset.allCases) { preset in
