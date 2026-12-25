@@ -9,6 +9,7 @@ import SwiftUI
 struct MenuBarMetricsPreview: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     @AppStorage(DefaultsKey.menuBarCPU) private var cpu = false
+    @AppStorage(DefaultsKey.menuBarLoadAverage) private var loadAverage = false
     @AppStorage(DefaultsKey.menuBarGPU) private var gpu = false
     @AppStorage(DefaultsKey.menuBarMemory) private var memory = false
     @AppStorage(DefaultsKey.menuBarCPUTemperature) private var cpuTemperature = false
@@ -122,6 +123,7 @@ struct MenuBarMetricsPreview: View {
 
     private var activeMetrics: [MenuBarMetric] {
         let _ = cpu
+        let _ = loadAverage
         let _ = gpu
         let _ = memory
         let _ = cpuTemperature
