@@ -66,8 +66,15 @@ enum NotchPanelTests {
         let up = NSEvent.mouseEvent(with: .leftMouseUp, location: location, modifierFlags: [],
                                     timestamp: 0.1, windowNumber: panel.windowNumber, context: nil,
                                     eventNumber: 1, clickCount: 1, pressure: 0)
+        // A native button may wait for the release inside its press, as on
+        // macOS 15, so the release is already queued when the press arrives.
+        // One that does not wait leaves it queued, to be delivered here.
+        if let up { NSApplication.shared.postEvent(up, atStart: false) }
         if let down { panel.sendEvent(down) }
-        if let up { panel.sendEvent(up) }
+        if let queued = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(),
+                                                       inMode: .default, dequeue: true) {
+            panel.sendEvent(queued)
+        }
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         expect(down != nil && up != nil && counter.clicks == 1,
                "a child activity button still receives its click when the empty surface keeps taps in the island")
