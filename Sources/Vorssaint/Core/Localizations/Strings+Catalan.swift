@@ -324,6 +324,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Posa en pausa l’ocultació automàtica mentre la previsualització està oberta i la restaura quan en surts. Pot canviar la mida de les finestres. Si l’app s’interromp, torna-la a obrir per restaurar el Dock.",
         dockPreviewOrderByCreation: "Ordena les finestres per data de creació",
         dockPreviewOrderByCreationCaption: "Mostra primer les finestres més antigues en lloc de les que has fet servir més recentment.",
+        dockPreviewMaxRows: "Màxim de files o columnes",
+        dockPreviewMaxRowsCaption: "Si falta espai, distribueix les previsualitzacions fins a aquest nombre de files. Si el Dock és al lateral, s’afegeixen columnes. Tria 1 per mantenir una sola fila o columna.",
         dockClickMinimize: "Fes clic a la icona del Dock per minimitzar",
         dockClickMinimizeCaption: "Les finestres de l’app activa es minimitzen quan fas clic a la icona del Dock. Torna-hi a fer clic per recuperar-les.",
         dockClickCycleWindows: "Fes clic a la icona del Dock per alternar les finestres",

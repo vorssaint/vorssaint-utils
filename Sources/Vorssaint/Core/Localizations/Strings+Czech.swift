@@ -270,6 +270,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Pozastaví automatické skrývání, dokud je náhled otevřený, a po odchodu ho obnoví. Může změnit velikost oken. Pokud se aplikace přeruší, otevřete ji znovu a Dock se obnoví.",
         dockPreviewOrderByCreation: "Seřadit okna podle času vytvoření",
         dockPreviewOrderByCreationCaption: "Zobrazí starší okna jako první místo těch naposledy použitých.",
+        dockPreviewMaxRows: "Maximální počet řádků nebo sloupců",
+        dockPreviewMaxRowsCaption: "Při nedostatku místa se náhledy rozdělí nejvýše do tohoto počtu řádků. Je-li Dock po straně, přidávají se sloupce. Hodnota 1 zachová jediný řádek nebo sloupec.",
         dockClickMinimize: "Kliknutím na ikonu v Docku minimalizovat",
         dockClickMinimizeCaption: "Okna aktivní aplikace se minimalizují, když kliknete na její ikonu v Docku. Dalším kliknutím je vrátíte zpět.",
         dockClickCycleWindows: "Kliknutím na ikonu v Docku procházet okna",

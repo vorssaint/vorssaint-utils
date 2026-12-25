@@ -269,6 +269,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Pauzeert automatisch verbergen zolang de voorvertoning open is en herstelt dit zodra je weggaat. Vensters kunnen van grootte veranderen. Als de app wordt onderbroken, open deze dan opnieuw om het Dock te herstellen.",
         dockPreviewOrderByCreation: "Sorteer vensters op aanmaaktijd",
         dockPreviewOrderByCreationCaption: "Toon oudere vensters eerst in plaats van de meest recent gebruikte.",
+        dockPreviewMaxRows: "Maximaal aantal rijen of kolommen",
+        dockPreviewMaxRowsCaption: "Verdeel de voorvertoningen bij ruimtegebrek over maximaal dit aantal rijen. Staat het Dock aan de zijkant, dan worden er kolommen toegevoegd. Kies 1 voor één rij of kolom.",
         dockClickMinimize: "Klik op het Dock-symbool om te minimaliseren",
         dockClickMinimizeCaption: "De vensters van de actieve app minimaliseren wanneer je op het Dock-symbool klikt. Klik opnieuw om ze terug te halen.",
         dockClickCycleWindows: "Klik op het Dock-symbool om tussen vensters te wisselen",
