@@ -20,6 +20,7 @@ extension FeatureStrings {
     static func bluetoothSleep(_ language: AppLanguage) -> BluetoothSleepStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -50,6 +51,15 @@ extension BluetoothSleepStrings {
         restoreToggle: "Turn Bluetooth back on when the Mac wakes",
         restoreCaption: "Only when Vorssaint was the one that switched it off.",
         unsupported: "This Mac has no Bluetooth controller."
+    )
+    static let pl = BluetoothSleepStrings(
+        pageTitle: "Bluetooth podczas uśpienia",
+        hubDescription: "Wyłącza Bluetooth podczas uśpienia Maca, aby słuchawki w torbie się z nim nie łączyły.",
+        enable: "Wyłącz Bluetooth po uśpieniu Maca",
+        enableCaption: "Jeśli Bluetooth był wyłączony przed uśpieniem, pozostanie wyłączony po wybudzeniu.",
+        restoreToggle: "Włącz ponownie Bluetooth po wybudzeniu Maca",
+        restoreCaption: "Tylko jeśli Bluetooth został wyłączony przez Vorssaint.",
+        unsupported: "Ten Mac nie ma kontrolera Bluetooth."
     )
 
     static let nl = BluetoothSleepStrings(

@@ -313,7 +313,7 @@ struct ReleaseNotesContent: View {
                 if index > 0 {
                     Divider().padding(.vertical, 18)
                 }
-                releaseBlock(release, isLatest: index == 0)
+                releaseBlock(release.localized(for: l10n.language), isLatest: index == 0)
             }
         }
     }
@@ -425,9 +425,9 @@ struct ReleaseNotesContent: View {
 
     private func iconName(for title: String) -> String {
         switch title.lowercased() {
-        case "added": return "plus.circle.fill"
-        case "changed": return "slider.horizontal.3"
-        case "fixed": return "checkmark.circle.fill"
+        case "added", "dodano": return "plus.circle.fill"
+        case "changed", "zmiany": return "slider.horizontal.3"
+        case "fixed", "poprawki": return "checkmark.circle.fill"
         default: return "circle.fill"
         }
     }

@@ -17,6 +17,11 @@ struct NotchLowBatteryStrings {
                          threshold: "Red level", early: "Turn amber first",
                          earlyCaption: "Shows the charge in amber at or below a higher level, as an early warning.",
                          earlyThreshold: "Amber level", menuBar: "Also in the menu bar")
+        case .pl:
+            return .init(title: "Zmień na czerwony przy niskim poziomie", caption: "Przy zasilaniu z baterii pokazuje naładowanie na czerwono od tego poziomu w dół.",
+                         threshold: "Próg czerwieni", early: "Najpierw zmień na bursztynowy",
+                         earlyCaption: "Wcześniej ostrzega kolorem bursztynowym od wyższego progu w dół.",
+                         earlyThreshold: "Próg bursztynu", menuBar: "Także na pasku menu")
         case .nl:
             return .init(title: "Kleur rood bij lage lading", caption: "Toont de lading rood op of onder dit niveau bij gebruik van de batterij.",
                          threshold: "Rood niveau", early: "Kleur eerst oranje",

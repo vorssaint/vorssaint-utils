@@ -14,6 +14,9 @@ struct SettingsNavigationStrings {
         case .enUS:
             return Self(go: "Go", back: "Back", forward: "Forward",
                         showSidebar: "Show Sidebar", hideSidebar: "Hide Sidebar")
+        case .pl:
+            return Self(go: "Idź", back: "Wstecz", forward: "Dalej",
+                        showSidebar: "Pokaż pasek boczny", hideSidebar: "Ukryj pasek boczny")
         case .nl:
             return Self(go: "Ga", back: "Vorige", forward: "Volgende",
                         showSidebar: "Toon navigatiekolom", hideSidebar: "Verberg navigatiekolom")

@@ -43,6 +43,7 @@ extension FeatureStrings {
     static func permissionGuide(_ language: AppLanguage) -> PermissionGuideStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -130,6 +131,27 @@ extension PermissionGuideStrings {
         diskFailure: "You may need to allow access to the folders containing these items.",
         diskHint: "If Vorssaint is missing, add it with +. When available, choose just the folders you need.",
         trashHint: "Opens the uninstaller when you move an app to the Trash in Finder. Requires access to the Trash."
+    )
+    static let pl = PermissionGuideStrings(
+        title: "Jeszcze jeden krok",
+        stepOpen: "macOS otworzył odpowiednią listę w Ustawieniach systemowych.",
+        stepToggle: "Włącz Vorssaint na tej liście.",
+        stepReturn: "Wróć tutaj. Karta sama wykryje zmianę.",
+        waiting: "Oczekiwanie na dostęp…",
+        granted: "Przyznano dostęp!",
+        closeHelp: "Zamknij",
+        staleHint: "Vorssaint jest już włączony na tej liście? Ten wpis dotyczy starszej kopii aplikacji. Zacznij od nowa, aby go zastąpić.",
+        startOver: "Zacznij od nowa",
+        relaunch: "Uruchom ponownie, aby zastosować",
+        partial: "Częściowy dostęp",
+        privacy: "Prywatność i ochrona",
+        appControlTitle: "Sterowanie aplikacjami",
+        appControl: "Wyjątek od ochrony systemu i aplikacji",
+        chooseApps: "Wybierz aplikacje, którymi może sterować Vorssaint.",
+        diskScan: "Możesz uwzględnić chronione foldery w skanowaniu.",
+        diskFailure: "Może być konieczne przyznanie dostępu do folderów zawierających te rzeczy.",
+        diskHint: "Jeśli brakuje Vorssaint, dodaj go przyciskiem +. Gdy to możliwe, wybierz tylko potrzebne foldery.",
+        trashHint: "Otwiera deinstalator po przeniesieniu aplikacji do Kosza w Finderze. Wymaga dostępu do Kosza."
     )
 
     static let nl = PermissionGuideStrings(

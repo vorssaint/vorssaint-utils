@@ -118,9 +118,27 @@ struct MixerSection: View {
         }
     }
 
+    // A standalone popover is narrower than the settings window or the island.
+    private func devicePickerRow<Title: View, Selection: View>(
+        @ViewBuilder title: () -> Title, @ViewBuilder picker: () -> Selection
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                title().fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 6)
+                picker()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                title()
+                picker()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private var universalOutputPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            devicePickerRow {
                 Label {
                     Text(l10n.s.mixerSystemOutputTitle)
                         .font(.system(size: 11.5, weight: .medium))
@@ -130,9 +148,7 @@ struct MixerSection: View {
                         .frame(width: 16)
                 }
                 .foregroundStyle(.secondary)
-
-                Spacer(minLength: 6)
-
+            } picker: {
                 Picker(l10n.s.mixerSystemOutputTooltip, selection: universalOutputSelectionBinding) {
                     if mixer.currentOutputDeviceUID == nil {
                         Text(l10n.s.mixerOutputUnavailable)
@@ -151,7 +167,7 @@ struct MixerSection: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.small)
-                .frame(width: 164)
+                .frame(width: settingsMode || l10n.language == .pl ? 238 : 164)
                 .disabled(universalOutputDevices.isEmpty)
                 .help(l10n.s.mixerSystemOutputTooltip)
             }
@@ -197,7 +213,7 @@ struct MixerSection: View {
 
     private var systemSoundOutputPicker: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            devicePickerRow {
                 Label {
                     Text(l10n.s.mixerSoundEffectsOutputTitle)
                         .font(.system(size: 11.5, weight: .medium))
@@ -207,9 +223,7 @@ struct MixerSection: View {
                         .frame(width: 16)
                 }
                 .foregroundStyle(.secondary)
-
-                Spacer(minLength: 6)
-
+            } picker: {
                 Picker(l10n.s.mixerSoundEffectsOutputTooltip,
                        selection: systemSoundOutputSelectionBinding) {
                     if mixer.currentSystemSoundOutputDeviceUID == nil {
@@ -229,7 +243,7 @@ struct MixerSection: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.small)
-                .frame(width: 164)
+                .frame(width: settingsMode || l10n.language == .pl ? 238 : 164)
                 .disabled(systemSoundOutputDevices.isEmpty)
                 .help(l10n.s.mixerSoundEffectsOutputTooltip)
             }
@@ -289,7 +303,7 @@ struct MixerSection: View {
 
     private var microphonePicker: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            devicePickerRow {
                 Label {
                     Text(l10n.s.mixerInputTitle)
                         .font(.system(size: 11.5, weight: .medium))
@@ -299,9 +313,7 @@ struct MixerSection: View {
                         .frame(width: 16)
                 }
                 .foregroundStyle(.secondary)
-
-                Spacer(minLength: 6)
-
+            } picker: {
                 Picker(l10n.s.mixerInputTooltip, selection: inputSelectionBinding) {
                     Text(l10n.s.mixerOutputDefault)
                         .tag(MixerRoutingSupport.systemDefaultSelectionID)
@@ -319,7 +331,7 @@ struct MixerSection: View {
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .controlSize(.small)
-                .frame(width: 164)
+                .frame(width: settingsMode || l10n.language == .pl ? 238 : 164)
                 .disabled(inputManager.inputDevices.isEmpty)
                 .help(l10n.s.mixerInputTooltip)
             }

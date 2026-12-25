@@ -12,6 +12,10 @@ struct MixerScreenSharingStrings {
             allowVolumeControl: "Allow volume control",
             protectedCaption: "Volume control is off to prevent echo when sharing audio.",
             sharingWarning: "Turn off volume control before sharing audio to avoid echo.")
+        case .pl: return .init(
+            allowVolumeControl: "Pozwól regulować głośność",
+            protectedCaption: "Sterowanie głośnością wyłączono, aby zapobiec echu przy udostępnianiu dźwięku.",
+            sharingWarning: "Przed udostępnieniem dźwięku wyłącz regulację głośności, aby uniknąć echa.")
         case .nl: return .init(
             allowVolumeControl: "Sta volumeregeling toe",
             protectedCaption: "Volumeregeling staat uit om echo bij het delen van audio te voorkomen.",

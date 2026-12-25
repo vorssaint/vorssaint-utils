@@ -6,7 +6,7 @@ import Foundation
 enum LocalizationTests {
     static let languages: [(AppLanguage, Strings)] = [
         (.enUS, .enUS), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
-        (.sk, .sk), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
+        (.sk, .sk), (.pl, .pl), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
         (.zhHans, .zhHans), (.zhTW, .zhTW), (.zhHK, .zhHK), (.ca, .ca),
     ]
 
@@ -20,6 +20,18 @@ enum LocalizationTests {
     static func check(_ value: Any, against english: Any, name: String, suite: TestSuite) {
         let values = fields(value)
         let base = fields(english)
+        if name.hasSuffix("/pl") {
+            let variable = try! NSRegularExpression(pattern: #"\{\{[^}]+\}\}"#)
+            func tokens(_ text: String) -> [String] {
+                let source = text as NSString
+                return variable.matches(in: text, range: NSRange(location: 0, length: source.length))
+                    .map { source.substring(with: $0.range) }
+            }
+            for (field, original) in base where !tokens(original).isEmpty {
+                suite.expect(tokens(values[field] ?? "") == tokens(original),
+                             "\(name).\(field): preserves executable snippet variables")
+            }
+        }
         suite.expect(!values.isEmpty && Set(values.keys) == Set(base.keys),
                      "\(name): translated fields match the English schema")
         let empty = values.filter { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.keys.sorted()
@@ -43,7 +55,7 @@ enum LocalizationTests {
             let actual = values[field].flatMap(TestFormat.parse)
             suite.expect(expected != nil && actual?.arguments == expected?.arguments,
                          "\(name).\(field): format arguments retain their positions and types")
-            if name.hasSuffix("/nl") || name.hasSuffix("/cs") || name.hasSuffix("/ca") {
+            if name.hasSuffix("/nl") || name.hasSuffix("/pl") || name.hasSuffix("/cs") || name.hasSuffix("/ca") {
                 suite.expect(expected != nil && actual?.tokens == expected?.tokens,
                              "\(name).\(field): preserves exact format tokens in source order")
             }
@@ -114,7 +126,7 @@ enum LocalizationTests {
         let examples: [(String, AppLanguage)] = [
             ("ca", .ca), ("ca-ES", .ca), ("ca-AD", .ca), ("CA_fr", .ca), ("ca_IT", .ca),
             ("cad", .enUS), ("cad-US", .enUS), ("cad_US", .enUS), ("en-CA", .enUS), ("zz_CA", .enUS),
-            ("cs", .cs), ("cs-CZ", .cs), ("cs-SK", .cs), ("CS_us", .cs),
+            ("pl", .pl), ("pl-PL", .pl), ("PL_us", .pl), ("PL_pl", .pl), ("plx", .enUS), ("en-PL", .enUS), ("cs", .cs), ("cs-CZ", .cs), ("cs-SK", .cs), ("CS_us", .cs),
             ("csb-PL", .enUS), ("csb_PL", .enUS), ("cz", .enUS), ("en-CZ", .enUS),
             ("nl", .nl), ("nl-NL", .nl), ("nl-BE", .nl), ("NL_be", .nl),
             ("nla", .enUS), ("nla-NL", .enUS), ("en-NL", .enUS), ("", .enUS),
@@ -324,6 +336,7 @@ enum LocalizationTests {
             .es: ("hasta ", "ancho y alto ÷ 2, mín. \(minimum) px", "desde el editor"),
             .ca: ("fins a ", "dimensions a la meitat, mín. \(minimum) px", "des de l’editor"),
             .sk: ("najviac ", "polovičné rozmery, min. \(minimum) px", "z editora"),
+            .pl: ("do ", "połowa wymiarów, min. \(minimum) px", "z edytora"),
             .cs: ("až ", "poloviční rozměry, min. \(minimum) px", "z editoru"),
             .de: ("bis zu ", "halbe Breite und Höhe, mind. \(minimum) px", "aus dem Editor"),
             .fr: ("jusqu’à ", "dimensions ÷ 2, min. \(minimum) px", "depuis l’éditeur"),
@@ -353,6 +366,19 @@ enum LocalizationTests {
         recorderQualityChecks(suite)
         formattingChecks(suite)
         systemLanguageChecks(suite)
+        suite.expect(AppLanguage.pl.displayName == "Polski" && AppLanguage.pl.rawValue == "pl",
+                     "Polish is selectable in Settings")
+        suite.expect(AppLanguage.pl.formattingLocale(system: Locale(identifier: "pl_PL")).language.languageCode?.identifier == "pl",
+                     "Polish dates and times use Polish vocabulary")
+        let pl = Strings.localized(.pl)
+        suite.expect(pl.memoryCompressed == "Skompresowana" && pl.memorySwapUsed == "Używana pamięć wymiany",
+                     "Polish memory labels agree with pamięć")
+        suite.expect(String(format: FeatureStrings.recorder(.pl).frameRateFormat, 30) == "30 kl./s",
+                     "Polish recorder shows frames per second in Polish")
+        for (file, title) in [("Funk", "Funk"), ("Purr", "Serw"), ("Tink", "Ping")] {
+            suite.expect(AlertSoundStrings.displayName(for: file, language: .pl) == title,
+                         "Polish alert name for \(file) matches macOS")
+        }
         catalanChecks(suite)
         czechChecks(suite)
         dutchChecks(suite)
@@ -368,7 +394,10 @@ enum LocalizationTests {
         suite.expect(diskEnglish == ["Disk display", "Used percentage", "Available space", "Used space"],
                      "disk picker uses a dedicated label and complete option names")
         for (language, strings) in languages {
-            if language != .cs {
+            if language == .pl {
+                suite.expect(Strings.editMenuTitle(language) == "Edycja" && strings.menuEdit == "Edytuj",
+                             "Polish distinguishes the Edit menu from the Edit action")
+            } else if language != .cs {
                 suite.expect(Strings.editMenuTitle(language) == strings.menuEdit,
                              "The Edit menu keeps its existing label in \(language.rawValue)")
             }

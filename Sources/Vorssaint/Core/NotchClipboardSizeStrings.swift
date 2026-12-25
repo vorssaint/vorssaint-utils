@@ -97,6 +97,11 @@ extension FeatureStrings {
             compact: "Compact",
             comfortable: "Comfortable",
             hint: "Compact entries show one or two lines and open up when the pointer rests on them.")
+        case .pl: return NotchClipboardSizeStrings(
+            entrySize: "Rozmiar wpisu",
+            compact: "Kompaktowy",
+            comfortable: "Wygodny",
+            hint: "Kompaktowe wpisy zajmują jeden lub dwa wiersze i rozwijają się po wskazaniu.")
         case .nl: return NotchClipboardSizeStrings(
             entrySize: "Grootte vermeldingen",
             compact: "Compact",

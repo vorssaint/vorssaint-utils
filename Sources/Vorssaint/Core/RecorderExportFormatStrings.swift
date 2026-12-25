@@ -19,6 +19,13 @@ extension FeatureStrings {
                 gifSize: "GIF size",
                 customSize: "Custom size",
                 frameRate: "Frame rate")
+        case .pl:
+            return RecorderExportFormatStrings(
+                format: "Format eksportu",
+                video: "Wideo",
+                gifSize: "Rozmiar GIF-a",
+                customSize: "Własny rozmiar",
+                frameRate: "Klatki na sekundę")
         case .nl:
             return RecorderExportFormatStrings(
                 format: "Exportformaat",
