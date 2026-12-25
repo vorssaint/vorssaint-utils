@@ -6,6 +6,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Accent colors available for radial menu profiles.
 enum RadialMenuColor: String, Codable, CaseIterable, Identifiable {
@@ -722,7 +723,7 @@ enum RadialMenuSupport {
                 item.payload = normalized
             }
             if let customData = item.customIconData {
-                if customData.count > RadialMenuFaviconFetcher.maxStoredIconBytes || NSImage(data: customData) == nil {
+                if customData.count > RadialMenuIconData.maxStoredBytes || NSImage(data: customData) == nil {
                     item.customIconData = nil
                 }
             }
@@ -883,7 +884,7 @@ enum RadialMenuSupport {
     /// the starter profile.
     ///
     /// Walks every item on every wheel and decodes each custom icon (up to
-    /// `RadialMenuFaviconFetcher.maxStoredIconBytes` of PNG apiece), so it
+    /// `RadialMenuIconData.maxStoredBytes` of PNG apiece), so it
     /// belongs to settings and session start, never to an event-tap callback.
     /// A callback that only needs the summoner wants `claimedMouseButtons`.
     static func decodeProfiles(_ data: Data?, defaults: UserDefaults = .standard) -> [RadialMenuProfile] {
@@ -1028,11 +1029,52 @@ enum RadialMenuGeometry {
     }
 }
 
+enum RadialMenuIconData {
+    static let maxStoredBytes = 64 * 1_024
+
+    /// Capture the selected image as a small self-contained PNG, with its
+    /// orientation and proportions intact on a transparent canvas.
+    static func importImage(from url: URL) -> Data? {
+        let size = 96
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        let thumbnailOptions = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: size
+        ] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions),
+              let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+
+        let side = CGFloat(size)
+        let scale = side / CGFloat(max(thumbnail.width, thumbnail.height))
+        let width = CGFloat(thumbnail.width) * scale
+        let height = CGFloat(thumbnail.height) * scale
+        let rect = CGRect(x: (side - width) / 2, y: (side - height) / 2, width: width, height: height)
+        let radius = min(side / 8, min(width, height) / 2)
+        context.clear(CGRect(x: 0, y: 0, width: side, height: side))
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.clip()
+        context.interpolationQuality = .high
+        context.draw(thumbnail, in: rect)
+
+        let png = NSMutableData()
+        guard let image = context.makeImage(),
+              let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination), png.length <= maxStoredBytes else { return nil }
+        return png as Data
+    }
+}
+
 /// On-demand fetcher for website favicons, executed exclusively when explicitly
 /// requested by the user in the Settings editor.
 enum RadialMenuFaviconFetcher {
-    /// Max allowable icon data storage: 64KB
-    static let maxStoredIconBytes = 65536
     /// A favicon should be tiny. Stop the transfer itself at this bound so a
     /// hostile response cannot be buffered into unbounded memory first.
     static let maxDownloadBytes = 2 * 1_024 * 1_024
@@ -1109,7 +1151,7 @@ enum RadialMenuFaviconFetcher {
               let png = bitmap.representation(using: .png, properties: [:]) else {
             return nil
         }
-        return png.count <= maxStoredIconBytes ? png : nil
+        return png.count <= RadialMenuIconData.maxStoredBytes ? png : nil
     }
 
     enum FaviconError: Error {
