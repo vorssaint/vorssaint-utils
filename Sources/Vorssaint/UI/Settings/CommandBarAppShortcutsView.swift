@@ -18,22 +18,26 @@ struct CommandBarAppShortcutsView: View {
     @State private var sortOrder = [AppColumnOrder(column: .name)]
 
     private enum AppFilter { case all, pinned, shortcuts }
+    private var showsCommandBarOptions: Bool { features.isAvailable(.commandBar) }
+    private var showsShortcuts: Bool { features.isAvailable(.appShortcuts) }
     private var text: CommandBarFeatureStrings { FeatureStrings.commandBar(l10n.language) }
 
     var body: some View {
         let shortcuts = CommandBarRowShortcuts.decode(shortcutsRaw)
-        let aliases = CommandBarPreferences.decodeAliases(aliasesRaw)
+        let aliases = showsCommandBarOptions ? CommandBarPreferences.decodeAliases(aliasesRaw) : [:]
         let pins = Set(CommandBarPreferences.decodePins(pinsRaw))
         let apps = visibleApps(shortcuts: shortcuts, aliases: aliases, pins: pins)
 
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(text.appCenterTitle)
+                Text(showsShortcuts ? text.appCenterTitle : text.sourceApps)
                     .font(.title2.weight(.semibold))
-                Text(text.appCenterCaption)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if showsShortcuts {
+                    Text(showsCommandBarOptions ? text.appCenterCaption : text.appShortcutsCaption)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             HStack(spacing: 12) {
@@ -55,57 +59,15 @@ struct CommandBarAppShortcutsView: View {
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
                 Picker(text.sourceApps, selection: $filter) {
                     Text(text.categoryAll).tag(AppFilter.all)
-                    Text(text.pinnedTitle).tag(AppFilter.pinned)
-                    Text(text.appShortcutsFilter).tag(AppFilter.shortcuts)
+                    if showsCommandBarOptions { Text(text.pinnedTitle).tag(AppFilter.pinned) }
+                    if showsShortcuts { Text(text.appShortcutsFilter).tag(AppFilter.shortcuts) }
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
 
-            Table(apps, sortOrder: $sortOrder) {
-                TableColumn(text.sourceApps, sortUsing: AppColumnOrder(column: .name)) { entry in
-                    HStack(spacing: 8) {
-                        if let path = entry.revealPath {
-                            Image(nsImage: CommandBarIconCache.icon(forPath: path))
-                                .resizable()
-                                .frame(width: 24, height: 24)
-                                .accessibilityHidden(true)
-                        }
-                        Text(entry.title)
-                            .lineLimit(1)
-                            .help(entry.title)
-                    }
-                    .padding(.vertical, 4)
-                }
-                .width(min: 150, ideal: 210)
-
-                TableColumn(text.appAliasLabel, sortUsing: AppColumnOrder(column: .alias)) { entry in
-                    CommandBarAppAliasField(entry: entry, savedAlias: aliases[entry.stableKey] ?? "",
-                                            text: text) { report($0, for: entry) }
-                }
-                .width(min: 110, ideal: 150)
-
-                TableColumn(text.appShortcutLabel, sortUsing: AppColumnOrder(column: .shortcut)) { entry in
-                    shortcutField(for: entry, shortcut: shortcuts[entry.stableKey])
-                }
-                .width(180)
-
-                TableColumn(text.pinnedTitle, sortUsing: AppColumnOrder(column: .pinned)) { entry in
-                    let pinned = pins.contains(entry.stableKey)
-                    Button {
-                        service.togglePin(entry)
-                    } label: {
-                        Image(systemName: pinned ? "pin.fill" : "pin")
-                            .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(pinned ? text.actionUnpin : text.actionPin)
-                    .accessibilityLabel("\(entry.title): \(pinned ? text.actionUnpin : text.actionPin)")
-                }
-                .width(min: 60, ideal: 80)
-            }
+            appTable(apps, aliases: aliases, shortcuts: shortcuts, pins: pins)
             .tableStyle(.inset)
             .overlay {
                 if apps.isEmpty {
@@ -123,7 +85,7 @@ struct CommandBarAppShortcutsView: View {
                 }
             }
 
-            if let pendingTakeOver {
+            if showsShortcuts, let pendingTakeOver {
                 SystemShortcutTakeOverOffer(
                     shortcut: pendingTakeOver.shortcut,
                     onAccept: {
@@ -138,22 +100,106 @@ struct CommandBarAppShortcutsView: View {
             }
 
             HStack(alignment: .center, spacing: 16) {
-                Text(message ?? text.shortcutCaptureHint)
-                    .font(.caption)
-                    .foregroundStyle(message == nil ? Color.secondary : Color.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let hint = message ?? (showsShortcuts ? text.shortcutCaptureHint : nil) {
+                    Text(hint)
+                        .font(.caption)
+                        .foregroundStyle(message == nil ? Color.secondary : Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Spacer()
                 Button(l10n.s.supportIntroDoneButton) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
         }
         .padding(24)
-        .frame(width: 780, height: 560)
+        .frame(width: showsCommandBarOptions ? 780 : 560, height: 560)
         .onAppear { service.refreshApplications() }
-        .onChange(of: features.revision) { _, _ in
-            if !AppFeature.commandBar.isAvailable { dismiss() }
+        .onChange(of: [showsCommandBarOptions, showsShortcuts]) { _, _ in
+            if !showsCommandBarOptions && !showsShortcuts {
+                dismiss()
+            } else {
+                filter = .all
+                sortOrder = [AppColumnOrder(column: .name)]
+                pendingTakeOver = nil
+                message = nil
+            }
         }
         .onChange(of: l10n.language) { _, _ in message = nil }
+    }
+
+    @ViewBuilder
+    private func appTable(_ apps: [CommandBarEntry], aliases: [String: String],
+                          shortcuts: [String: GlobalShortcut], pins: Set<String>) -> some View {
+        if showsCommandBarOptions && showsShortcuts {
+            Table(apps, sortOrder: $sortOrder) {
+                nameColumn
+                aliasColumn(aliases)
+                shortcutColumn(shortcuts)
+                pinColumn(pins)
+            }
+        } else if showsCommandBarOptions {
+            Table(apps, sortOrder: $sortOrder) {
+                nameColumn
+                aliasColumn(aliases)
+                pinColumn(pins)
+            }
+        } else {
+            Table(apps, sortOrder: $sortOrder) {
+                nameColumn
+                shortcutColumn(shortcuts)
+            }
+        }
+    }
+
+    private var nameColumn: some TableColumnContent<CommandBarEntry, AppColumnOrder> {
+        TableColumn(text.sourceApps, sortUsing: AppColumnOrder(column: .name)) { (entry: CommandBarEntry) in
+            HStack(spacing: 8) {
+                if let path = entry.revealPath {
+                    Image(nsImage: CommandBarIconCache.icon(forPath: path))
+                        .resizable()
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                }
+                Text(entry.title)
+                    .lineLimit(1)
+                    .help(entry.title)
+            }
+            .padding(.vertical, 4)
+        }
+        .width(min: 150, ideal: 210)
+    }
+
+    private func aliasColumn(_ aliases: [String: String]) -> some TableColumnContent<CommandBarEntry, AppColumnOrder> {
+        TableColumn(text.appAliasLabel, sortUsing: AppColumnOrder(column: .alias)) { (entry: CommandBarEntry) in
+            CommandBarAppAliasField(entry: entry, savedAlias: aliases[entry.stableKey] ?? "",
+                                    text: text) { report($0, for: entry) }
+        }
+        .width(min: 110, ideal: 150)
+    }
+
+    private func shortcutColumn(_ shortcuts: [String: GlobalShortcut])
+        -> some TableColumnContent<CommandBarEntry, AppColumnOrder> {
+        TableColumn(text.appShortcutLabel, sortUsing: AppColumnOrder(column: .shortcut)) { (entry: CommandBarEntry) in
+            shortcutField(for: entry, shortcut: shortcuts[entry.stableKey])
+        }
+        .width(180)
+    }
+
+    private func pinColumn(_ pins: Set<String>) -> some TableColumnContent<CommandBarEntry, AppColumnOrder> {
+        TableColumn(text.pinnedTitle, sortUsing: AppColumnOrder(column: .pinned)) { (entry: CommandBarEntry) in
+            let pinned = pins.contains(entry.stableKey)
+            Button {
+                service.togglePin(entry)
+            } label: {
+                Image(systemName: pinned ? "pin.fill" : "pin")
+                    .foregroundStyle(pinned ? Color.accentColor : Color.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderless)
+            .help(pinned ? text.actionUnpin : text.actionPin)
+            .accessibilityLabel("\(entry.title): \(pinned ? text.actionUnpin : text.actionPin)")
+        }
+        .width(min: 60, ideal: 80)
     }
 
     private func visibleApps(shortcuts: [String: GlobalShortcut], aliases: [String: String],
@@ -181,7 +227,7 @@ struct CommandBarAppShortcutsView: View {
         HStack(spacing: 4) {
             ShortcutRecorderButton(
                 shortcut: shortcut ?? .commandBarDefault,
-                isEnabled: AppFeature.commandBar.isAvailable,
+                isEnabled: showsShortcuts,
                 waitingTitle: l10n.s.shortcutPressKeys,
                 emptyTitle: shortcut == nil ? text.appShortcutRecord : nil,
                 clearAction: { report(service.setRowShortcut(nil, for: entry), for: entry) },
