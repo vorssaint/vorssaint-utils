@@ -117,6 +117,9 @@ enum CommandBarEmojiContract {
             queryHabitStore.reload(UserDefaults.standard.string(forKey: DefaultsKey.commandBarQueryHabits))
         }
         func hide() { isVisible = false; query = ""; savedQuery = "" }
+        /// The alias of a kind, taken off what was typed before it is learned.
+        var alias = ""
+        func searchText(of text: String) -> String { text.hasPrefix(alias) ? String(text.dropFirst(alias.count)) : text }
     }
 
     static func run(_ suite: TestSuite) {
@@ -248,6 +251,14 @@ enum CommandBarEmojiContract {
         suite.expect(argument.queryMemory.boost(query: "original", id: thumbID) == 1
                      && argument.queryMemory.boost(query: "42", id: thumbID) == 0,
                      "argument execution keeps learning from the saved search")
+        let aliased = Service()
+        aliased.alias = "em "
+        aliased.query = "em thumb"
+        aliased.finish(row, value: nil)
+        suite.expect(aliased.queryMemory.boost(query: "thumb", id: thumbID) == 1
+                     && aliased.queryMemory.boost(query: "em thumb", id: thumbID) == 0
+                     && aliased.queryWhenRun == "thumb",
+                     "a search asked of one kind teaches and hands over its words without the alias")
         var transient = row
         defaults.set(true, forKey: AppFeature.notch.availabilityKey)
         transient.countsUsage = false

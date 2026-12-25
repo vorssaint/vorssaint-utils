@@ -141,11 +141,13 @@ final class QuickTogglesService: ObservableObject {
     }
 
     /// The variant for surfaces that already asked in their own words (the
-    /// command bar confirms inline); emptying is still permanent.
+    /// command bar confirms inline); emptying is still permanent. The bar
+    /// offers it without the quick toggles too, so it does not ask for them.
     func emptyTrashConfirmed() {
         runAppleScript(.emptyTrash,
                        target: .finder,
-                       source: QuickTogglesSupport.emptyTrashSource)
+                       source: QuickTogglesSupport.emptyTrashSource,
+                       needsFeature: false)
     }
 
     // MARK: - Quit apps (issue #855)
@@ -345,8 +347,9 @@ final class QuickTogglesService: ObservableObject {
 
     private func runAppleScript(_ action: QuickToggleAction,
                                 target: Permissions.AutomationTarget,
-                                source: String) {
-        guard available, beginRun(action) else { return }
+                                source: String,
+                                needsFeature: Bool = true) {
+        guard available || !needsFeature, beginRun(action) else { return }
         workQueue.async {
             // Denied consent never re-prompts by itself: surface the grant
             // button instead of a silent failure. Undetermined runs straight

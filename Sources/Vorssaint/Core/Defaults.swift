@@ -673,11 +673,16 @@ enum DefaultsKey {
     static let commandBarQueryHabitKey = "commandBarQueryHabitKey" // local key for stable digests
     static let commandBarDisabledSources = "commandBarDisabledSources" // kinds of result switched off
     static let commandBarAliases = "commandBarAliases"       // {row id: the name the person gave it}
+    static let commandBarSourceAliases = "commandBarSourceAliases" // {kind of result: the name that searches it alone}
     static let commandBarPins = "commandBarPins"             // row keys kept at the top, in order
     static let commandBarHidden = "commandBarHidden"         // row keys the person never wants offered
     static let commandBarLinks = "commandBarLinks"           // Data: [CommandBarLink] JSON
     static let commandBarRowShortcuts = "commandBarRowShortcuts" // {row key: shortcut}
     static let commandBarPositionOffset = "commandBarPositionOffset" // "dx,dy" from the default spot
+    static let commandBarAlignment = "commandBarAlignment"   // "left-top" and so on; "" is the default spot
+    static let commandBarWidth = "commandBarWidth"           // points; 0 is the default width
+    static let commandBarListHeight = "commandBarListHeight" // points; 0 fits the list to its rows
+    static let commandBarLook = "commandBarLook"             // automatic | standard | glass
     static let commandBarEmojiSkinTone = "commandBarEmojiSkinTone" // "" is the yellow default
     static let commandBarEmojiTileSize = "commandBarEmojiTileSize" // small | medium | large tiles in the grid
     static let commandBarEmojiShortcutEnabled = "commandBarEmojiShortcutEnabled" // the emoji grid's own global key
@@ -1954,12 +1959,17 @@ enum Defaults {
         DefaultsKey.commandBarASCIILayoutEnabled: false,
         DefaultsKey.commandBarDisabledSources: "",
         DefaultsKey.commandBarAliases: "",
+        DefaultsKey.commandBarSourceAliases: "",
         DefaultsKey.commandBarPins: "",
         DefaultsKey.commandBarHidden: "",
         DefaultsKey.commandBarFileScopes: "",
         DefaultsKey.commandBarFileIgnores: "",
         DefaultsKey.commandBarShortcut: GlobalShortcut.commandBarDefault.storageValue,
         DefaultsKey.commandBarPositionOffset: "",
+        DefaultsKey.commandBarAlignment: "",
+        DefaultsKey.commandBarWidth: 0.0,
+        DefaultsKey.commandBarListHeight: 0.0,
+        DefaultsKey.commandBarLook: CommandBarLook.automatic.rawValue,
         DefaultsKey.commandBarEmojiSkinTone: "",
         DefaultsKey.commandBarEmojiTileSize: CommandBarEmojiTileSize.medium.rawValue,
         DefaultsKey.commandBarEmojiShortcutEnabled: false,
