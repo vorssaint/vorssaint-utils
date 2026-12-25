@@ -105,18 +105,26 @@ enum MetricsFeatureTests {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.networkSpeedUnit)
         }
 
-        // The menu bar sizes the rate block from five monospaced characters
-        // after the arrow, the same in both units, so no compact rate may
-        // print longer in either one.
+        // The menu bar reserves the disk block for five compact characters and
+        // the network block for "8888 KB/s" in bytes or "88.8 Kbps" in bits,
+        // so no rate may print longer than its reserve.
         var widestRate = ""
+        var widestBytes = ""
+        var widestBits = ""
         var sweptRate = 0.1
         while sweptRate < 1e14 {
             for inBits in [false, true] {
                 let text = MetricFormat.networkRateCompact(sweptRate, inBits: inBits)
                 if text.count > widestRate.count { widestRate = text }
             }
+            let bytes = MetricFormat.networkRate(sweptRate, inBits: false)
+            if bytes.count > widestBytes.count { widestBytes = bytes }
+            let bits = MetricFormat.networkRate(sweptRate, inBits: true)
+            if bits.count > widestBits.count { widestBits = bits }
             sweptRate *= 1.01
         }
+        suite.expect(widestBytes.count == 9, "byte speeds fit the reserved network block, widest \(widestBytes)")
+        suite.expect(widestBits.count == 9, "bit speeds fit the reserved network block, widest \(widestBits)")
         suite.expect(widestRate.count == 5, "compact network rates fit the reserved menu bar block, widest \(widestRate)")
 
         let bitsCeiling = MetricFormat.networkGraphCeiling(2_000, inBits: true)
