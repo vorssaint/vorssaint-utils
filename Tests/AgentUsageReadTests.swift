@@ -85,7 +85,6 @@ enum AgentUsageReadTests {
         func saveProgress() {}
         func startTimer() {}
         func loadPrices() {}
-        func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool) {}
         func readClaudePlan() {}
         func readClaudeApp(now: Date) {}
         func watch(_ roots: [AgentLogRoot]) { watchedRoots = roots }
@@ -208,6 +207,7 @@ enum AgentUsageReadTests {
             suite.expect(!host.read(file.path, provider: provider), "a cancelled reading consumes no more entries")
         }
         startup(suite, folder: folder.appending(path: "home"), cases: cases)
+        claudeRecordlessPolling(suite, home: folder.appending(path: "recordless-home"), now: now)
         codexThreads(suite, folder: folder)
         cursorPolling(suite, folder: folder, now: now)
 
@@ -262,6 +262,57 @@ enum AgentUsageReadTests {
         watcher.filesChanged([], rescan: true)
         suite.expect(Set(watcher.cursors.keys) == [real.path] && watcher.store.records.count == 1,
                      "Copilot rescans use the same path boundary and do not duplicate live activity")
+    }
+
+    private static func claudeRecordlessPolling(_ suite: TestSuite, home: URL, now: Date) {
+        let host = Host()
+        host.home = home
+        let now = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970))
+        let promptTime = now.addingTimeInterval(-60)
+        let progress = Data((#"{"type":"progress","data":{"type":"bash_progress"}}"# + "\n").utf8)
+        let projects = home.appending(path: ".claude/projects")
+        let sessions = home.appending(path: ".claude/sessions")
+        do {
+            try FileManager.default.createDirectory(at: projects.appending(path: "demo"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+            let directory = AgentLogRoot.canonical(projects).appending(path: "demo")
+            func log(_ id: String, modified: Date) throws -> URL {
+                let file = directory.appending(path: "\(id).jsonl")
+                let prompt = #"{"type":"user","timestamp":\#(promptTime.timeIntervalSince1970),"sessionId":"\#(id)","message":{"content":"work"}}"#
+                try (Data((prompt + "\n").utf8) + progress).write(to: file)
+                try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+                return file
+            }
+            let recent = try log("recent", modified: now.addingTimeInterval(-5))
+            let quiet = try log("quiet", modified: promptTime)
+            let foreign = try log("foreign", modified: promptTime)
+            try #"{"pid":100,"sessionId":"foreign","pidDomain":"linux:fixture"}"#
+                .write(to: sessions.appending(path: "100.json"), atomically: true, encoding: .utf8)
+
+            host.start(session: 1, providers: [.claude], cancellation: Cancellation())
+            suite.expect(host.snapshot.live.contains { $0.id == recent.path && $0.lastActivity == promptTime },
+                         "startup preserves a recordless Claude turn with a fresh write but old parsed activity")
+            suite.expect(host.cursors[quiet.path]?.state.turnOpen == true && host.store.turns[quiet.path] == nil
+                            && host.store.waiting[quiet.path] == nil,
+                         "startup clears a recordless Claude turn with an old write even if its transcript is still open")
+            suite.expect(host.store.turns[foreign.path] != nil,
+                         "startup leaves a foreign process record to the general idle timeout")
+
+            let handle = try FileHandle(forWritingTo: recent)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: progress)
+            try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: recent.path)
+            _ = host.pollOpenLogs(within: 60)
+            host.closeEndedTurns(host.watchedRoots, now: now.addingTimeInterval(26))
+            suite.expect(host.store.turns[recent.path]?.started == promptTime,
+                         "a polled progress write extends the original turn's grace even without a parsed activity entry")
+            suite.expect(host.closeEndedTurns(host.watchedRoots, now: now.addingTimeInterval(31))
+                            && Set(host.store.turns.keys) == [foreign.path] && host.events.isEmpty,
+                         "after the polled write goes quiet, the recordless turn clears without a completion event")
+        } catch {
+            suite.expect(false, "could not prepare the recordless Claude polling fixture: \(error)")
+        }
     }
 
     private static func cursorPolling(_ suite: TestSuite, folder: URL, now: Date) {

@@ -16,6 +16,7 @@ enum NotchAgentTests {
         pricing(suite)
         claudeParsing(suite)
         claudeTurns(suite)
+        claudeRecordlessTurns(suite)
         offlineTurns(suite)
         codexParsing(suite)
         openCodeParsing(suite)
@@ -2715,8 +2716,9 @@ enum NotchAgentTests {
         write(".heartbeat", "1")
         let running: Set<Int32> = [100, 300]
         var registry = AgentSessionRegistry.read([folder, folder.appending(path: "missing")]) { running.contains($0) }
-        suite.expect(registry == AgentSessionRegistry(running: ["quit", "killed"], ended: [], complete: true, listed: true),
-                     "a session with a running process reads as running, even beside a killed one's record, and a container's record proves nothing")
+        suite.expect(registry == AgentSessionRegistry(running: ["quit", "killed"], ended: [], complete: true,
+                                                         listedFolders: [folder.deletingLastPathComponent().path + "/"], foreign: ["contained"]),
+                     "a session with a running process reads as running, even beside a killed one's record, and a container's record is kept apart")
         write("400.json", #"{"pid":"#)
         registry = AgentSessionRegistry.read([folder]) { $0 == 100 }
         suite.expect(registry.running == ["quit"] && registry.ended == ["killed"] && !registry.complete,
@@ -2739,7 +2741,7 @@ enum NotchAgentTests {
         suite.expect(store.live.count == 2 && !store.live.contains { $0.id == "/p/partial.jsonl" },
                      "a record that disappears ends the turn it was running")
         suite.expect(AgentSessionRegistry.read([folder.appending(path: "missing")]) { _ in true }
-                        == AgentSessionRegistry(running: [], ended: [], complete: true, listed: false),
+                        == AgentSessionRegistry(),
                      "without a sessions folder the records say nothing")
 
         // Relaunched after a session quit mid-turn: its log still reads as
@@ -2748,23 +2750,118 @@ enum NotchAgentTests {
         for name in ["gone", "alive"] {
             relaunched.apply([.turnBegan(start)], file: "/p/\(name).jsonl", provider: .claude, tracksTurns: true, modified: start)
         }
-        relaunched.closeEndedTurns(AgentSessionRegistry(running: ["alive"], ended: [], complete: true), atLaunch: true)
+        let late = start.addingTimeInterval(AgentUsageStore.recordGrace)
+        relaunched.closeEndedTurns(AgentSessionRegistry(running: ["alive"], complete: true), now: late)
         suite.expect(relaunched.live.count == 2, "at launch, a Claude Code that keeps no records leaves turns to the quiet wait")
-        relaunched.closeEndedTurns(AgentSessionRegistry(running: ["alive"], ended: [], complete: false, listed: true), atLaunch: true)
+        relaunched.closeEndedTurns(AgentSessionRegistry(running: ["alive"], complete: false, listedFolders: ["/p/"]), now: late)
         suite.expect(relaunched.live.count == 2, "at launch, an incomplete read ends nothing")
-        relaunched.closeEndedTurns(AgentSessionRegistry(running: ["alive"], ended: [], complete: true, listed: true))
-        suite.expect(relaunched.live.count == 2, "after launch, a record never seen running ends nothing")
-        let ended = relaunched.closeEndedTurns(AgentSessionRegistry(running: ["alive"], ended: [], complete: true, listed: true),
-                                               atLaunch: true)
+        let atStartup = AgentSessionRegistry(running: ["alive"], listedFolders: ["/p/"])
+        relaunched.closeEndedTurns(atStartup, now: start)
+        suite.expect(relaunched.live.count == 2, "at launch, a fresh turn without a record keeps working")
+        let ended = relaunched.closeEndedTurns(atStartup, now: late)
         suite.expect(ended && relaunched.live.map(\.id) == ["/p/alive.jsonl"],
-                     "at launch, a turn left open by a session that quit ends at once")
+                     "at launch, a quiet recordless turn is cleared and a running session stays")
+
+        // Another app calls the CLI in the background: its sessions never
+        // show a record, and their turns must not keep the timer running.
+        let background = AgentUsageStore()
+        for name in ["dayflow", "chat", "container", "cleared"] {
+            background.apply([.turnBegan(start)], file: "/p/\(name).jsonl", provider: .claude, tracksTurns: true, modified: start)
+        }
+        let records = AgentSessionRegistry(running: ["chat", "cleared"], ended: [], complete: true,
+                                           listedFolders: ["/p/"], foreign: ["container"])
+        background.closeEndedTurns(records, now: late.addingTimeInterval(-1))
+        suite.expect(background.live.count == 4, "a turn gets a short grace to write its process record")
+        background.closeEndedTurns(AgentSessionRegistry(running: ["chat", "cleared"], complete: false, listedFolders: ["/p/"]),
+                                   now: late)
+        background.closeEndedTurns(AgentSessionRegistry(running: ["chat", "cleared"]), now: late)
+        suite.expect(background.live.count == 4, "an unread or absent records folder proves nothing")
+        let elsewhere = AgentSessionRegistry(running: ["chat", "cleared"], ended: [], complete: true,
+                                             listedFolders: ["/other/"], foreign: ["container"])
+        background.closeEndedTurns(elsewhere, now: late)
+        suite.expect(background.live.count == 4, "a log in a folder whose sessions folder was not listed keeps its turn")
+        let hidden = background.closeEndedTurns(records, now: late)
+        suite.expect(hidden && Set(background.live.map(\.id)) == ["/p/chat.jsonl", "/p/cleared.jsonl", "/p/container.jsonl"],
+                     "a turn with no process record ends, a running or remote session stays")
 
         let copilot = AgentUsageStore()
         copilot.apply([.turnBegan(start)], file: "/p/session/events.jsonl", provider: .copilot,
                       tracksTurns: true, modified: start)
-        let stopped = copilot.closeEndedTurns(AgentSessionRegistry(ended: ["events"], listed: true), atLaunch: true)
+        let stopped = copilot.closeEndedTurns(AgentSessionRegistry(ended: ["events"]))
         suite.expect(!stopped && !copilot.showsClaudeTurn && copilot.live.map(\.id) == ["/p/session/events.jsonl"],
                      "Claude process records never end Copilot work, including during startup")
+    }
+
+    private static func claudeRecordlessTurns(_ suite: TestSuite) {
+        let root = FileManager.default.temporaryDirectory.appending(path: "vorss-recordless-\(UUID().uuidString)")
+        let projects = root.appending(path: "projects")
+        let sessions = root.appending(path: "sessions")
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+            func rows(_ name: String) throws -> [Substring] {
+                try String(contentsOfFile: "Tests/Fixtures/\(name).jsonl", encoding: .utf8).split(separator: "\n")
+            }
+            let dayflow = try rows("ClaudeDayflowSynthetic")
+            let headless = try rows("ClaudeHeadlessActiveSynthetic")
+            guard dayflow.count == 3, headless.count == 4,
+                  let start = AgentLogParser.timestamp("2026-09-24T12:00:00.000Z") else {
+                suite.expect(false, "the synthetic recordless transcripts contain the expected stages")
+                return
+            }
+            let background = AgentLogCursor(path: projects.appending(path: "10000000-0000-4000-8000-000000000000.jsonl").path,
+                                            provider: .claude)
+            let active = AgentLogCursor(path: projects.appending(path: "20000000-0000-4000-8000-000000000000.jsonl").path,
+                                        provider: .claude)
+            let store = AgentUsageStore()
+            let records = AgentSessionRegistry.read([sessions])
+            func write(_ lines: ArraySlice<Substring>, to cursor: AgentLogCursor, at seconds: TimeInterval) throws {
+                let date = start.addingTimeInterval(seconds)
+                let url = URL(fileURLWithPath: cursor.path)
+                let data = Data((lines.joined(separator: "\n") + "\n").utf8)
+                if cursor.offset == 0 {
+                    try data.write(to: url)
+                } else {
+                    let handle = try FileHandle(forWritingTo: url)
+                    defer { try? handle.close() }
+                    try handle.seekToEnd()
+                    try handle.write(contentsOf: data)
+                }
+                try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: cursor.path)
+                AgentLogReader.readAppended(cursor) { line in
+                    let entries = ClaudeReader().parse(line, state: &cursor.state, now: date)
+                    store.apply(entries, file: cursor.path, provider: .claude, tracksTurns: cursor.tracksTurns,
+                                modified: cursor.modified, now: date)
+                }
+            }
+            func sweep(at seconds: TimeInterval) {
+                store.closeEndedTurns(records, now: start.addingTimeInterval(seconds)) {
+                    $0 == background.path ? background.modified : active.modified
+                }
+            }
+
+            try write(dayflow[...], to: background, at: 4)
+            try write(headless[0...0], to: active, at: 0)
+            try write(headless[1...1], to: active, at: 20)
+            sweep(at: 33)
+            suite.expect(Set(store.turns.keys) == [background.path, active.path],
+                         "the 30-second quiet window runs from the last activity, not the prompt")
+            sweep(at: 34)
+            suite.expect(background.state.turnOpen && store.turns[background.path] == nil && store.waiting[background.path] == nil,
+                         "a finished synthetic Dayflow call with no end marker or process record clears after 30 seconds of silence")
+
+            try write(headless[2...2], to: active, at: 40)
+            sweep(at: 51)
+            suite.expect(store.turns[active.path]?.started == start,
+                         "a fresh tool-progress write without a usage event keeps the original recordless turn running")
+            try write(headless[3...3], to: active, at: 60)
+            sweep(at: 89)
+            suite.expect(store.turns[active.path]?.started == start && store.turns[active.path]?.lastActivity == start.addingTimeInterval(60),
+                         "a later tool result keeps the same recordless turn running without a new prompt")
+        } catch {
+            suite.expect(false, "the synthetic recordless transcripts can be replayed: \(error)")
+        }
     }
 
     private static func reading(_ suite: TestSuite) {

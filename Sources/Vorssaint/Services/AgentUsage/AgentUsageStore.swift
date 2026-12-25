@@ -455,12 +455,15 @@ final class AgentUsageStore {
     /// A Claude session quit or killed in the middle of a turn, as when its
     /// terminal closes, writes nothing that ends the turn. Its process
     /// record says so sooner than the quiet wait: the record names a process
-    /// that no longer runs, or a record seen running is gone. A session that
-    /// keeps no record waits as before. At launch, a turn the logs left open
-    /// without a record is over too, once the records could be read. True
-    /// when a turn was showing.
+    /// that no longer runs, or a record seen running is gone. Without a
+    /// record, an open transcript may still be receiving tool activity.
+    /// Treat its silence as an exit only after the grace period, including
+    /// at launch. A foreign record still counts as a record: its PID is
+    /// not observable on this Mac, so the turn follows the general idle
+    /// timeout instead. True when a turn was showing.
     @discardableResult
-    func closeEndedTurns(_ processes: AgentSessionRegistry, atLaunch: Bool = false) -> Bool {
+    func closeEndedTurns(_ processes: AgentSessionRegistry, now: Date = Date(),
+                         lastWrite: (String) -> Date? = { _ in nil }) -> Bool {
         registered.formIntersection(turns.keys)
         var closed = false
         for (file, turn) in turns where turn.provider == .claude {
@@ -468,13 +471,19 @@ final class AgentUsageStore {
             if processes.running.contains(session) {
                 registered.insert(file)
             } else if processes.ended.contains(session)
-                        || (processes.complete && (registered.contains(file) || (atLaunch && processes.listed))) {
+                        || (processes.complete && registered.contains(file))
+                        || (processes.complete && !processes.foreign.contains(session)
+                            && processes.listedFolders.contains(where: file.hasPrefix)
+                            && now.timeIntervalSince(max(turn.lastActivity, lastWrite(file) ?? .distantPast)) >= Self.recordGrace) {
                 registered.remove(file)
                 closed = forget(file: file) || closed
             }
         }
         return closed
     }
+
+    /// How long a local Claude turn with no process record may stay quiet.
+    static let recordGrace: TimeInterval = 30
 
     /// Claude Code retries for minutes without a word while the Mac is
     /// offline, then gives up; until it does, its turn would count on. Once
@@ -738,15 +747,18 @@ struct AgentSessionRegistry: Equatable {
     /// False when a record could not be read, as while it is being written,
     /// so a missing session proves nothing.
     var complete = true
-    /// A sessions folder could be listed, so this Claude Code keeps records.
-    var listed = false
+    /// The Claude folders, with a trailing slash, whose sessions folder could
+    /// be listed: a log beneath one of them has its records read.
+    var listedFolders: Set<String> = []
+    /// Session ids whose process lives where this Mac cannot see it.
+    var foreign: Set<String> = []
 
     /// `folders` are the `sessions` folders beside each Claude log root.
     static func read(_ folders: [URL], isRunning: (Int32) -> Bool = AgentSessionRegistry.isRunning) -> AgentSessionRegistry {
         var registry = AgentSessionRegistry()
         for folder in folders {
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { continue }
-            registry.listed = true
+            registry.listedFolders.insert(folder.deletingLastPathComponent().path + "/")
             for name in names where name.hasSuffix(".json") && Int32(name.dropLast(5)) != nil {
                 guard let data = try? Data(contentsOf: folder.appending(path: name)), data.count < 1 << 16,
                       let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -756,7 +768,10 @@ struct AgentSessionRegistry: Equatable {
                 }
                 // A session run in a container or virtual machine that shares
                 // this folder names a process this Mac cannot see.
-                if let domain = json["pidDomain"] as? String, domain != "darwin" { continue }
+                if let domain = json["pidDomain"] as? String, domain != "darwin" {
+                    registry.foreign.insert(session)
+                    continue
+                }
                 if isRunning(Int32(clamping: pid)) { registry.running.insert(session) } else { registry.ended.insert(session) }
             }
         }
