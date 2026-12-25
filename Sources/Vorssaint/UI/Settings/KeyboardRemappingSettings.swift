@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 
 struct KeyboardRemappingSettings: View {
@@ -224,7 +225,16 @@ struct KeyboardRemappingSettings: View {
 
     private func title(of rule: KeyboardRemappingRule) -> String {
         guard (0..<128).contains(rule.sourceKeyCode) else { return strings[.newRule] }
-        return GlobalShortcut(keyCode: rule.sourceKeyCode, modifiers: rule.sourceModifiers).displayString
+        return keyName(rule.sourceKeyCode, rule.sourceModifiers)
+    }
+
+    /// A modifier recorded on its own has no key cap among the shortcuts'.
+    private func keyName(_ keyCode: Int64, _ modifiers: GlobalShortcutModifiers) -> String {
+        guard let own = KeyboardRemappingRisk.modifierForSourceKeyCode(keyCode) else {
+            return GlobalShortcut(keyCode: keyCode, modifiers: modifiers).displayString
+        }
+        let right = [kVK_RightCommand, kVK_RightShift, kVK_RightOption, kVK_RightControl].contains(Int(keyCode))
+        return String(format: strings[right ? .rightModifier : .leftModifier], own.keyCaps.joined())
     }
 
     private func recorder(_ target: KeyboardRemappingCapture.Target,
@@ -235,7 +245,7 @@ struct KeyboardRemappingSettings: View {
                           onCapture: @escaping (Int64, GlobalShortcutModifiers) -> Void) -> some View {
         let recording = capture.target == target
         let value = (0..<128).contains(keyCode)
-            ? GlobalShortcut(keyCode: keyCode, modifiers: modifiers).displayString : placeholder
+            ? keyName(keyCode, modifiers) : placeholder
         // Escape can itself be remapped, so it is recorded like any key and
         // pressing the button again is what backs out.
         return Button {
@@ -465,6 +475,7 @@ private final class KeyboardRemappingCapture: ObservableObject {
 
     @Published private(set) var target: Target?
     private var monitor: Any?
+    private var modifierPress = KeyboardRemappingModifierPress()
     private var onCapture: ((Int64, GlobalShortcutModifiers) -> Void)?
 
     func begin(_ target: Target, onCapture: @escaping (Int64, GlobalShortcutModifiers) -> Void) {
@@ -475,13 +486,29 @@ private final class KeyboardRemappingCapture: ObservableObject {
         // that is meant for the recorder.
         ShortcutCapture.begin()
         KeyboardRemappingService.shared.setCaptureInProgress(true)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.target != nil else { return event }
-            let finish = self.onCapture
-            self.cancel()
-            finish?(Int64(event.keyCode), GlobalShortcutModifiers(eventFlags: event.modifierFlags))
+        modifierPress = KeyboardRemappingModifierPress()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self, let target = self.target else { return event }
+            let modifiers = GlobalShortcutModifiers(eventFlags: event.modifierFlags)
+            if event.type == .flagsChanged {
+                // Only a source can be a lone modifier; an output is a key press.
+                guard case .source = target,
+                      let keyCode = self.modifierPress.modifierChanged(keyCode: Int64(event.keyCode),
+                                                                       held: modifiers)
+                else { return event }
+                self.finish(keyCode, [])
+                return event
+            }
+            self.modifierPress.keyPressed()
+            self.finish(Int64(event.keyCode), modifiers)
             return nil
         }
+    }
+
+    private func finish(_ keyCode: Int64, _ modifiers: GlobalShortcutModifiers) {
+        let capture = onCapture
+        cancel()
+        capture?(keyCode, modifiers)
     }
 
     func cancel() {
