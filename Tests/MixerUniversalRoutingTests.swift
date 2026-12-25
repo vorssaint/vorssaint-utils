@@ -554,6 +554,73 @@ enum MixerUniversalRoutingContract {
         suite.expect(unchanged == [pinned], "priority only changes rows following the default")
     }
 
+    private static func finderFirstConnection(_ suite: TestSuite) {
+        let id = MixerRoutingSupport.finderBundleIdentifier
+        defer { Preferences.standard.savedLevels = [:] }
+        func finder(_ output: String, pinned: Bool = false, objects: [AudioObjectID] = [],
+                    playing: Bool = false, pid: pid_t = 77) -> MixerApp {
+            MixerApp(id: id, persistenceID: id, ownerPid: pid, name: "Finder",
+                     audioObjects: objects, isPlaying: playing,
+                     selectedOutputDeviceUID: pinned ? "airpods" : nil,
+                     effectiveOutputDeviceUID: output, outputDeviceUnavailable: pinned && output != "airpods",
+                     volume: Preferences.standard.savedLevels[id] ?? 1)
+        }
+
+        for pinned in [false, true] {
+            for unmute in [false, true] {
+                let mixer = Mixer()
+                let saved = unmute ? 0.0 : 0.3
+                let requested = unmute ? 1.0 : 0.7
+                mixer.volumes = [id: saved]
+                mixer.savedRoutes[id] = pinned ? "airpods" : nil
+                mixer.apps = [finder(pinned ? "airpods" : "speakers", pinned: pinned)]
+                let idle = finder("airpods", pinned: pinned)
+                mixer.apps = mixer.applyingCurrentVolumes(to: [idle])
+                mixer.setVolume(unmute ? 0 : requested, for: mixer.apps[0], togglingMute: unmute)
+                mixer.apps = mixer.applyingCurrentVolumes(to: [idle])
+                let edited = mixer.apps[0]
+                suite.expect(edited.volume == requested && !mixer.appNeedsEngine(edited),
+                             "Finder shows the edit without starting a tap before its first connection")
+                let fallback = finder("speakers", pinned: pinned, objects: [100])
+                let restarted = finder("airpods", pinned: pinned, objects: [100], pid: 78)
+                for other in [fallback, restarted] {
+                    let dropped = mixer.applyingCurrentVolumes(to: [other])[0]
+                    suite.expect(dropped.volume == saved && dropped.pendingVolume == nil,
+                                 "a different output or Finder process cannot inherit the pending raise")
+                }
+                let connected = finder("airpods", pinned: pinned, objects: [100])
+                mixer.apps = mixer.applyingCurrentVolumes(to: [connected])
+                let first = mixer.apps[0]
+                suite.expect(first.volume == requested && first.pendingVolume?.safeVolume == saved
+                             && mixer.appNeedsEngine(first) && !first.accepts(edited),
+                             "Finder's first audio connection keeps the edit but invalidates idle controls")
+                let playing = finder("airpods", pinned: pinned, objects: [100], playing: true)
+                mixer.apps = mixer.applyingCurrentVolumes(to: [playing])
+                suite.expect(mixer.apps[0].gain == MixerRoutingSupport.gain(forVolume: requested)
+                             && mixer.volumes[id] == saved,
+                             "Quick Look starts at the requested level without saving it before a render")
+                let replacement = finder("airpods", pinned: pinned, objects: [101])
+                suite.expect(mixer.applyingCurrentVolumes(to: [replacement])[0].volume == saved,
+                             "replacing an existing audio object cannot inherit an unconfirmed raise")
+            }
+        }
+
+        let mixer = Mixer()
+        mixer.volumes = [id: 0.3]
+        mixer.apps = [finder("speakers")]
+        mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+        _ = mixer.setUniversalOutputDeviceUID("airpods")
+        mixer.setVolume(0.8, for: mixer.apps[0])
+        mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+        mixer.apps = mixer.applyingCurrentVolumes(to: [finder("speakers", objects: [100])], now: 1)
+        mixer.setVolume(0, for: mixer.apps[0], togglingMute: true)
+        suite.expect(mixer.apps[0].gain == 0 && mixer.volumes[id] == 0,
+                     "a late connection on the old default stays muted")
+        mixer.apps = mixer.applyingCurrentVolumes(to: [finder("airpods", objects: [100])], now: 2)
+        suite.expect(mixer.apps[0].volume == 0.8 && mixer.apps[0].routedVolume == 0.8 && mixer.volumes[id] == 0,
+                     "only the requested output resumes Finder's pending level after mute and unmute")
+    }
+
     private static func muteDuringHandoff(_ suite: TestSuite) {
         for global in [false, true] {
             for button in [false, true] {
@@ -690,6 +757,7 @@ enum MixerUniversalRoutingContract {
 
     static func run(_ suite: TestSuite) {
         startingTap(suite)
+        finderFirstConnection(suite)
         muteDuringHandoff(suite)
         muteRestoredLevel(suite)
         returnedTap(suite)
