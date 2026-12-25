@@ -151,13 +151,15 @@ final class KeychainCloudAICredentialStore: CloudAICredentialStoring, @unchecked
 }
 
 /// Thread-safe, actor-independent cache over Cloud AI credentials so services
-/// can check availability synchronously from any queue.
+/// can check availability synchronously and avoid repeated Keychain IPC on every
+/// request while still clearing keys immediately on removal or refresh.
 final class CloudAICredentialCache: @unchecked Sendable {
     static let shared = CloudAICredentialCache(credentials: KeychainCloudAICredentialStore())
 
     let credentials: any CloudAICredentialStoring
     private let lock = NSLock()
     private var cachedConfigured: Set<CloudAIProvider>
+    private var cachedKeys: [CloudAIProvider: String] = [:]
 
     init(credentials: any CloudAICredentialStoring) {
         self.credentials = credentials
@@ -167,15 +169,20 @@ final class CloudAICredentialCache: @unchecked Sendable {
     @discardableResult
     func refresh() -> Set<CloudAIProvider> {
         let current = credentials.configuredProviders()
-        lock.withLock { cachedConfigured = current }
+        lock.withLock {
+            cachedConfigured = current
+            cachedKeys = cachedKeys.filter { current.contains($0.key) }
+        }
         return current
     }
 
     @discardableResult
     func saveAPIKey(_ key: String, for provider: CloudAIProvider) throws -> Set<CloudAIProvider> {
-        try credentials.setAPIKey(key, for: provider)
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        try credentials.setAPIKey(trimmed, for: provider)
         return lock.withLock {
             cachedConfigured.insert(provider)
+            cachedKeys[provider] = trimmed
             return cachedConfigured
         }
     }
@@ -185,13 +192,17 @@ final class CloudAICredentialCache: @unchecked Sendable {
         try credentials.removeAPIKey(for: provider)
         return lock.withLock {
             cachedConfigured.remove(provider)
+            cachedKeys.removeValue(forKey: provider)
             return cachedConfigured
         }
     }
 
     func removeAllAPIKeys() throws {
         try credentials.removeAllAPIKeys()
-        lock.withLock { cachedConfigured.removeAll() }
+        lock.withLock {
+            cachedConfigured.removeAll()
+            cachedKeys.removeAll()
+        }
     }
 
     var configuredProviders: Set<CloudAIProvider> {
@@ -203,7 +214,21 @@ final class CloudAICredentialCache: @unchecked Sendable {
     }
 
     func apiKey(for provider: CloudAIProvider) -> String? {
-        credentials.apiKey(for: provider)
+        if let cached = lock.withLock({ cachedKeys[provider] }) {
+            return cached
+        }
+        guard let loaded = credentials.apiKey(for: provider) else {
+            lock.withLock {
+                cachedConfigured.remove(provider)
+                cachedKeys.removeValue(forKey: provider)
+            }
+            return nil
+        }
+        lock.withLock {
+            cachedConfigured.insert(provider)
+            cachedKeys[provider] = loaded
+        }
+        return loaded
     }
 }
 

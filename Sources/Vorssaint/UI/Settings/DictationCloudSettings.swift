@@ -160,7 +160,7 @@ private struct DictationCloudModelPicker: View {
             }
         }
         .onChange(of: presets) { _, next in
-            if !modelID.isEmpty, next.contains(modelID) {
+            if modelID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || next.contains(modelID) {
                 usingCustom = false
             }
         }

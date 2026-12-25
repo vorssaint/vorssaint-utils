@@ -221,12 +221,18 @@ enum DictationCloudTests {
             suite.expect(false, "Gemini builder threw: \(error)")
         }
 
-        // OpenAI / Groq text request + error mapping
+        // OpenAI / Groq text request + reasoning model handling + error mapping
         do {
             let openAIReq = try CloudAIClient.buildTextRequest(
                 provider: .openAI, baseURL: URL(string: "https://api.openai.com/v1")!,
-                apiKey: "sk-openai", model: "gpt-4.1-mini", system: "sys", user: "usr", maxTokens: 200)
+                apiKey: "sk-openai", model: "gpt-4.1-mini", system: "sys", user: "usr",
+                maxTokens: 200, stopSequences: ["</transcript>"])
             let openAIBody = (try? JSONSerialization.jsonObject(with: openAIReq.httpBody ?? Data())) as? [String: Any]
+            let reasoningReq = try CloudAIClient.buildTextRequest(
+                provider: .openAI, baseURL: URL(string: "https://api.openai.com/v1")!,
+                apiKey: "sk-openai", model: "gpt-5-nano", system: "sys", user: "usr",
+                maxTokens: 200, stopSequences: ["</transcript>"])
+            let reasoningBody = (try? JSONSerialization.jsonObject(with: reasoningReq.httpBody ?? Data())) as? [String: Any]
             let groqReq = try CloudAIClient.buildTextRequest(
                 provider: .groq, baseURL: URL(string: "https://api.groq.com/openai/v1")!,
                 apiKey: "gsk-groq", model: "llama-3.3-70b-versatile", system: "sys", user: "usr", maxTokens: 200)
@@ -238,12 +244,20 @@ enum DictationCloudTests {
             let err429 = CloudAIClient.mapHTTPError(status: 429, data: Data("{\"error\":{\"message\":\"Slow down\"}}".utf8))
             let err500 = CloudAIClient.mapHTTPError(status: 500, data: Data())
             suite.expect(openAIBody?["max_completion_tokens"] as? Int == 200
+                         && openAIBody?["temperature"] as? Int == 0
+                         && openAIBody?["stop"] as? [String] == ["</transcript>"]
+                         && reasoningBody?["max_completion_tokens"] as? Int == 200
+                         && reasoningBody?["temperature"] == nil
+                         && reasoningBody?["stop"] == nil
+                         && CloudAIClient.isOpenAIReasoningModel("o3-mini")
+                         && CloudAIClient.isOpenAIReasoningModel("gpt-5")
+                         && !CloudAIClient.isOpenAIReasoningModel("gpt-4.1-mini")
                          && groqBody?["max_tokens"] as? Int == 200
                          && parsed == CloudAITextReply(text: "Clean text.", truncated: false)
                          && err401 == .unauthorized("Bad key")
                          && err429 == .rateLimited("Slow down")
                          && err500 == .serverError(status: 500, message: nil),
-                         "OpenAI uses max_completion_tokens, Groq uses max_tokens, and HTTP errors map to typed failures")
+                         "OpenAI uses max_completion_tokens, omits temperature/stop for reasoning models, Groq uses max_tokens, and HTTP errors map cleanly")
         } catch {
             suite.expect(false, "OpenAI/Groq builder threw: \(error)")
         }
@@ -274,9 +288,15 @@ enum DictationCloudTests {
     private final class MemoryCredentialStore: CloudAICredentialStoring, @unchecked Sendable {
         private let lock = NSLock()
         private var keys: [CloudAIProvider: String] = [:]
+        private var readCount = 0
+
+        var reads: Int { lock.withLock { readCount } }
 
         func apiKey(for provider: CloudAIProvider) -> String? {
-            lock.withLock { keys[provider] }
+            lock.withLock {
+                readCount += 1
+                return keys[provider]
+            }
         }
 
         func setAPIKey(_ key: String, for provider: CloudAIProvider) throws {
@@ -301,15 +321,26 @@ enum DictationCloudTests {
     @MainActor
     private static func cloudStore(_ suite: TestSuite) {
         let memory = MemoryCredentialStore()
+        try? memory.setAPIKey("sk-preloaded", for: .gemini)
         let store = CloudAIStore(credentials: memory)
-        suite.expect(store.configuredProviders.isEmpty && !store.hasAPIKey(for: .anthropic),
-                     "fresh cloud store starts with no configured providers")
+        suite.expect(store.configuredProviders == [.gemini]
+                     && store.hasAPIKey(for: .gemini)
+                     && memory.reads == 0
+                     && store.apiKey(for: .gemini) == "sk-preloaded"
+                     && store.apiKey(for: .gemini) == "sk-preloaded"
+                     && memory.reads == 1,
+                     "cloud store checks availability without reading secrets and caches loaded keys in memory")
         try? store.saveAPIKey("  sk-ant-123  ", for: .anthropic)
         try? store.saveAPIKey("sk-openai-456", for: .openAI)
-        suite.expect(store.configuredProviders == [.anthropic, .openAI]
+        suite.expect(store.configuredProviders == [.gemini, .anthropic, .openAI]
                      && store.hasAPIKey(for: .anthropic)
-                     && store.apiKey(for: .anthropic) == "sk-ant-123",
-                     "saving trims the API key and updates synchronous availability cache")
+                     && store.apiKey(for: .anthropic) == "sk-ant-123"
+                     && memory.reads == 1,
+                     "saving trims the API key and populates both availability and in-memory key caches")
+        try? memory.removeAPIKey(for: .gemini)
+        store.refresh()
+        suite.expect(!store.hasAPIKey(for: .gemini) && store.apiKey(for: .gemini) == nil,
+                     "refresh evicts keys removed externally from Keychain")
         try? store.removeAPIKey(for: .anthropic)
         suite.expect(store.configuredProviders == [.openAI]
                      && !store.hasAPIKey(for: .anthropic)

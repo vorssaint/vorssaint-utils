@@ -23,9 +23,10 @@ struct CloudAITextReply: Equatable, Sendable {
 }
 
 /// Stateless HTTP client for Cloud AI audio transcription and text generation.
-/// Uses ephemeral cookie-free sessions, sets `Cache-Control: no-store`, rejects
-/// HTTP redirects so API keys never leave the configured host, and enforces a
-/// streaming byte limit while receiving response chunks.
+/// Shares a single ephemeral, cookie-free URLSession (for TLS/HTTP2 reuse across
+/// consecutive requests), sets `Cache-Control: no-store`, rejects HTTP redirects
+/// so API keys never leave the configured host, and enforces a streaming byte
+/// limit while receiving response chunks.
 struct CloudAIClient: Sendable {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
@@ -46,7 +47,7 @@ struct CloudAIClient: Sendable {
     // MARK: - Streaming bounded transport
 
     /// Accumulates response chunks while enforcing `maximumBytes` before buffering
-    /// an oversized payload, and rejects every HTTP redirect.
+    /// an oversized payload.
     final class BoundedResponseAccumulator: @unchecked Sendable {
         let maximumBytes: Int
         private(set) var data = Data()
@@ -60,6 +61,9 @@ struct CloudAIClient: Sendable {
             if expected > Int64(maximumBytes) {
                 exceededLimit = true
                 return false
+            }
+            if expected > 0 {
+                data.reserveCapacity(min(Int(expected), maximumBytes))
             }
             return true
         }
@@ -75,34 +79,56 @@ struct CloudAIClient: Sendable {
         }
     }
 
-    private final class BoundedStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        private let lock = NSLock()
-        private let accumulator: BoundedResponseAccumulator
-        private var httpResponse: HTTPURLResponse?
-        private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
-        private var finished = false
-        private weak var session: URLSession?
+    private final class StreamTaskState {
+        let accumulator: BoundedResponseAccumulator
+        var httpResponse: HTTPURLResponse?
+        var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
+        var task: URLSessionDataTask?
+        var cancelled = false
 
-        init(maximumBytes: Int, continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>) {
+        init(maximumBytes: Int) {
             self.accumulator = BoundedResponseAccumulator(maximumBytes: maximumBytes)
-            self.continuation = continuation
         }
+    }
 
-        func attach(session: URLSession) {
-            lock.withLock { self.session = session }
-        }
+    private final class SharedStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [Int: StreamTaskState] = [:]
 
-        private func finish(with result: Result<(Data, HTTPURLResponse), Error>) {
-            let (cont, session) = lock.withLock { () -> (CheckedContinuation<(Data, HTTPURLResponse), Error>?, URLSession?) in
-                guard !finished else { return (nil, nil) }
-                finished = true
-                let c = continuation
-                continuation = nil
-                let s = self.session
-                self.session = nil
-                return (c, s)
+        func register(task: URLSessionDataTask, maximumBytes: Int,
+                      continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>,
+                      box: TaskCancellationBox) {
+            let state = StreamTaskState(maximumBytes: maximumBytes)
+            state.continuation = continuation
+            state.task = task
+            let id = task.taskIdentifier
+            lock.withLock { states[id] = state }
+            if box.install(cancel: { [weak self] in self?.cancel(taskIdentifier: id) }) {
+                task.resume()
+            } else {
+                cancel(taskIdentifier: id)
             }
-            session?.invalidateAndCancel()
+        }
+
+        func cancel(taskIdentifier: Int) {
+            let (task, cont) = lock.withLock { () -> (URLSessionDataTask?, CheckedContinuation<(Data, HTTPURLResponse), Error>?) in
+                guard let state = states.removeValue(forKey: taskIdentifier) else { return (nil, nil) }
+                state.cancelled = true
+                let c = state.continuation
+                state.continuation = nil
+                return (state.task, c)
+            }
+            task?.cancel()
+            cont?.resume(throwing: CloudAIError.cancelled)
+        }
+
+        private func finish(taskIdentifier: Int, with result: Result<(Data, HTTPURLResponse), Error>) {
+            let cont = lock.withLock { () -> CheckedContinuation<(Data, HTTPURLResponse), Error>? in
+                guard let state = states.removeValue(forKey: taskIdentifier) else { return nil }
+                let c = state.continuation
+                state.continuation = nil
+                return c
+            }
             cont?.resume(with: result)
         }
 
@@ -118,52 +144,91 @@ struct CloudAIClient: Sendable {
                         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
             guard let http = response as? HTTPURLResponse else {
                 completionHandler(.cancel)
-                finish(with: .failure(CloudAIError.invalidResponse))
+                finish(taskIdentifier: dataTask.taskIdentifier, with: .failure(CloudAIError.invalidResponse))
                 return
             }
             let allowed = lock.withLock { () -> Bool in
-                self.httpResponse = http
-                return accumulator.acceptExpectedLength(response.expectedContentLength)
+                guard let state = states[dataTask.taskIdentifier] else { return false }
+                state.httpResponse = http
+                return state.accumulator.acceptExpectedLength(response.expectedContentLength)
             }
             if !allowed {
                 completionHandler(.cancel)
-                finish(with: .failure(CloudAIError.responseTooLarge))
+                finish(taskIdentifier: dataTask.taskIdentifier, with: .failure(CloudAIError.responseTooLarge))
                 return
             }
             completionHandler(.allow)
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
-            let accepted = lock.withLock { accumulator.append(chunk) }
+            let accepted = lock.withLock { states[dataTask.taskIdentifier]?.accumulator.append(chunk) ?? false }
             if !accepted {
                 dataTask.cancel()
-                finish(with: .failure(CloudAIError.responseTooLarge))
+                finish(taskIdentifier: dataTask.taskIdentifier, with: .failure(CloudAIError.responseTooLarge))
             }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            let (exceeded, response, data) = lock.withLock {
-                (accumulator.exceededLimit, httpResponse, accumulator.data)
-            }
-            if exceeded {
-                finish(with: .failure(CloudAIError.responseTooLarge))
-                return
-            }
-            if let error {
-                if let urlError = error as? URLError, urlError.code == .cancelled {
-                    finish(with: .failure(CloudAIError.cancelled))
-                } else {
-                    finish(with: .failure(CloudAIError.network(error.localizedDescription)))
+            let id = task.taskIdentifier
+            let outcome: Result<(Data, HTTPURLResponse), Error>? = lock.withLock {
+                guard let state = states[id] else { return nil }
+                if state.accumulator.exceededLimit {
+                    return .failure(CloudAIError.responseTooLarge)
                 }
-                return
+                if let error {
+                    if let urlError = error as? URLError, urlError.code == .cancelled {
+                        return .failure(CloudAIError.cancelled)
+                    }
+                    return .failure(CloudAIError.network(error.localizedDescription))
+                }
+                guard let response = state.httpResponse else {
+                    return .failure(CloudAIError.invalidResponse)
+                }
+                return .success((state.accumulator.data, response))
             }
-            guard let response else {
-                finish(with: .failure(CloudAIError.invalidResponse))
-                return
+            if let outcome {
+                finish(taskIdentifier: id, with: outcome)
             }
-            finish(with: .success((data, response)))
         }
     }
+
+    private final class TaskCancellationBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var onCancel: (() -> Void)?
+
+        func install(cancel: @escaping () -> Void) -> Bool {
+            lock.withLock {
+                if cancelled { return false }
+                onCancel = cancel
+                return true
+            }
+        }
+
+        func cancel() {
+            let handler = lock.withLock { () -> (() -> Void)? in
+                cancelled = true
+                defer { onCancel = nil }
+                return onCancel
+            }
+            handler?()
+        }
+    }
+
+    private static let sharedDelegate = SharedStreamDelegate()
+    private static let sharedSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = transcriptionTimeout
+        configuration.timeoutIntervalForResource = transcriptionTimeout + 15
+        return URLSession(configuration: configuration, delegate: sharedDelegate, delegateQueue: nil)
+    }()
 
     static let liveTransport: Transport = { request in
         try await sendBounded(request, maximumBytes: maximumResponseBytes)
@@ -171,58 +236,15 @@ struct CloudAIClient: Sendable {
 
     static func sendBounded(_ request: URLRequest, maximumBytes: Int = maximumResponseBytes) async throws -> (Data, HTTPURLResponse) {
         if Task.isCancelled { throw CloudAIError.cancelled }
-        let box = TaskHandleBox()
+        let box = TaskCancellationBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let configuration = URLSessionConfiguration.ephemeral
-                configuration.urlCache = nil
-                configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-                configuration.httpCookieStorage = nil
-                configuration.httpCookieAcceptPolicy = .never
-                configuration.httpShouldSetCookies = false
-                configuration.urlCredentialStorage = nil
-                configuration.waitsForConnectivity = false
-                configuration.timeoutIntervalForRequest = request.timeoutInterval
-                configuration.timeoutIntervalForResource = request.timeoutInterval + 15
-
-                let delegate = BoundedStreamDelegate(maximumBytes: maximumBytes, continuation: continuation)
-                let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-                delegate.attach(session: session)
-                let task = session.dataTask(with: request)
-                if box.install(session: session, task: task) {
-                    task.resume()
-                } else {
-                    session.invalidateAndCancel()
-                }
+                let task = sharedSession.dataTask(with: request)
+                sharedDelegate.register(task: task, maximumBytes: maximumBytes,
+                                        continuation: continuation, box: box)
             }
         } onCancel: {
             box.cancel()
-        }
-    }
-
-    private final class TaskHandleBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var cancelled = false
-        private var session: URLSession?
-        private var task: URLSessionDataTask?
-
-        func install(session: URLSession, task: URLSessionDataTask) -> Bool {
-            lock.withLock {
-                if cancelled { return false }
-                self.session = session
-                self.task = task
-                return true
-            }
-        }
-
-        func cancel() {
-            let (session, task) = lock.withLock { () -> (URLSession?, URLSessionDataTask?) in
-                cancelled = true
-                defer { self.session = nil; self.task = nil }
-                return (self.session, self.task)
-            }
-            task?.cancel()
-            session?.invalidateAndCancel()
         }
     }
 
@@ -373,14 +395,17 @@ struct CloudAIClient: Sendable {
                     ["role": "system", "content": system],
                     ["role": "user", "content": user],
                 ],
-                "temperature": 0,
             ]
+            let isOpenAIReasoning = provider == .openAI && isOpenAIReasoningModel(model)
+            if !isOpenAIReasoning {
+                body["temperature"] = 0
+            }
             if provider == .openAI {
                 body["max_completion_tokens"] = clampedTokens
             } else {
                 body["max_tokens"] = clampedTokens
             }
-            if !stopSequences.isEmpty {
+            if !stopSequences.isEmpty, !isOpenAIReasoning {
                 body["stop"] = stopSequences
             }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -518,6 +543,16 @@ struct CloudAIClient: Sendable {
 
     // MARK: - Helpers
 
+    /// OpenAI's reasoning families (`o1`, `o3`, `o4`, `gpt-5`) reject `temperature: 0`
+    /// and `stop` sequences on `/chat/completions`.
+    static func isOpenAIReasoningModel(_ model: String) -> Bool {
+        let lower = model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let prefixes = ["o1", "o3", "o4", "gpt-5"]
+        return prefixes.contains { prefix in
+            lower == prefix || lower.hasPrefix("\(prefix)-")
+        }
+    }
+
     private static func applyCommonHeaders(to request: inout URLRequest, provider: CloudAIProvider, apiKey: String?) {
         let trimmed = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         request.setValue("Vorssaint", forHTTPHeaderField: "User-Agent")
@@ -569,6 +604,7 @@ struct CloudAIClient: Sendable {
     private static func multipartAudioBody(wav: Data, model: String, language: String?,
                                            hintTerms: [String], boundary: String) -> Data {
         var body = Data()
+        body.reserveCapacity(wav.count + 512)
         func appendField(_ name: String, value: String) {
             body.append(Data("--\(boundary)\r\n".utf8))
             body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
