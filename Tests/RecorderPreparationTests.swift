@@ -17,6 +17,10 @@ enum RecorderPreparationTests {
         func integer(forKey key: String) -> Int { key == DefaultsKey.recorderCountdown ? Self.delay : 30 }
         func bool(forKey key: String) -> Bool { false }
     }
+    final class ScreenCaptureService {
+        static let shared = ScreenCaptureService()
+        var canStartAudioCapture = true
+    }
     struct Permissions {
         static let shared = Self()
         enum Grant { case granted, undetermined, denied, unknown }
@@ -32,6 +36,10 @@ enum RecorderPreparationTests {
         func requestMicrophone(completion: @escaping (Bool) -> Void) {
             Self.microphoneReplies.append(completion)
         }
+    }
+    enum NSSound {
+        static var beeps = 0
+        static func beep() { beeps += 1 }
     }
     enum QuickToolHUD {
         static var messages = 0
@@ -71,6 +79,7 @@ enum RecorderPreparationTests {
             }
         }
         struct Take: Equatable {
+            let id = UUID()
             let videoURL: URL
         }
         static let shared = RecorderTakeStore()
@@ -97,11 +106,13 @@ enum RecorderPreparationTests {
         func cancel() { cancelled = true }
     }
     final class RecorderSession {
+        let take: RecorderTakeStore.Take
         let writer: RecorderWriter
         let isAudioOnly: Bool
         init(take: RecorderTakeStore.Take, region: RecorderSupport.Region?,
              writer: RecorderWriter, pauseClock: RecorderPauseClock,
              capturesSystemAudio: Bool, capturesMicrophone: Bool) {
+            self.take = take
             self.writer = writer
             isAudioOnly = region == nil
         }
@@ -121,6 +132,7 @@ enum RecorderPreparationTests {
         var countdownRemaining = 0
         var pendingStartGeneration = 1
         var starts = 0
+        var stops = 0
         struct Strings {
             let recordFailed = "failed"
             let microphoneUnavailableHUD = "unavailable"
@@ -131,7 +143,8 @@ enum RecorderPreparationTests {
             self.session = session
             starts += 1
         }
-        func stop() {}
+        func stop() { stops += 1 }
+        func toggle() { starts += 1 }
         func togglePause() {}
         func refreshRecoverableAudio() {}
         func reportNoSpace() {}
@@ -143,6 +156,7 @@ enum RecorderPreparationTests {
             pixelRect: CGRect(x: 0, y: 0, width: 64, height: 64), anchorRect: .zero, scale: 1)
         func reset() {
             AppFeature.available = true
+            ScreenCaptureService.shared.canStartAudioCapture = true
             Permissions.microphoneState = .granted
             Permissions.microphoneReplies = []
             Permissions.screenRequests = 0
@@ -151,6 +165,7 @@ enum RecorderPreparationTests {
             RecorderTakeStore.shared.made = []
             RecorderTakeStore.shared.deleted = []
             QuickToolHUD.messages = 0
+            NSSound.beeps = 0
             QuickToolHUD.countdownEnds = 0
             QuickToolHUD.cancel = nil
             QuickToolHUD.ticks = []
@@ -171,6 +186,36 @@ enum RecorderPreparationTests {
                          && Permissions.accessibilityRequests == 0,
                          "audio admission does not invoke screen or Accessibility permission flow")
         }
+        reset()
+        ScreenCaptureService.shared.canStartAudioCapture = false
+        let occupied = Service()
+        occupied.recordAudio(systemAudio: true, microphone: false)
+        suite.expect(!occupied.hasActiveCapture && RecorderTakeStore.shared.made.isEmpty
+                     && NSSound.beeps == 1 && QuickToolHUD.messages == 0,
+                     "a busy chooser rejects the settings audio action audibly without replacing its countdown HUD")
+        ScreenCaptureService.shared.canStartAudioCapture = true
+        occupied.recordAudio(systemAudio: true, microphone: false)
+        suite.expect(occupied.hasActiveCapture && RecorderWriter.replies.count == 1 && NSSound.beeps == 1,
+                     "the same settings action can start immediately after capture releases admission")
+
+        reset()
+        let active = Service()
+        active.recordAudio(systemAudio: true, microphone: false)
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+        active.isRecording = true
+        let previousTake = active.activeAudioTakeID!
+        active.isRecording = false
+        active.session = nil
+        active.recordAudio(systemAudio: true, microphone: false)
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+        active.isRecording = true
+        let currentTake = active.activeAudioTakeID!
+        active.stopAudioRecording(takeID: previousTake)
+        suite.expect(active.stops == 0 && currentTake != previousTake,
+                     "the retained stop request cannot stop a later audio take")
+        active.stopAudioRecording(takeID: currentTake)
+        suite.expect(active.stops == 1, "the current take accepts its own stop request")
+
         reset()
         let noSources = Service()
         noSources.recordAudio(systemAudio: false, microphone: false)
@@ -195,6 +240,20 @@ enum RecorderPreparationTests {
         Permissions.microphoneReplies.removeFirst()(true)
         suite.expect(permission.starts == 0 && RecorderTakeStore.shared.made.isEmpty,
                      "a permission granted after Cancel cannot restart audio capture")
+
+        reset()
+        let command = Service()
+        command.recordAudio(systemAudio: true, microphone: false)
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+        command.isRecording = true
+        command.runVideoCommand(takeID: nil, pendingStart: nil)
+        suite.expect(command.stops == 0 && command.starts == 1,
+                     "a delayed idle video action never stops or replaces active audio")
+        command.session = nil
+        command.isRecording = false
+        command.runVideoCommand(takeID: UUID(), pendingStart: nil)
+        suite.expect(command.stops == 0 && command.starts == 1,
+                     "a stale video Stop cannot open a new chooser")
 
         reset()
         let audioCancelled = Service()

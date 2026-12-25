@@ -1340,7 +1340,7 @@ final class ClipboardHistoryService: ObservableObject {
     func syncHotkey() {
         let wanted = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryEnabled)
             && UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryShortcutEnabled)
-        wanted ? registerHotkey() : unregisterHotkey()
+        wanted && !ShortcutCapture.isCapturing ? registerHotkey() : unregisterHotkey()
     }
 
     private func registerHotkey() {
@@ -1368,6 +1368,7 @@ final class ClipboardHistoryService: ObservableObject {
         }
         let id = EventHotKeyID(signature: 0x5655_434C, id: 3) // 'VUCL'
         var ref: EventHotKeyRef?
+        ScreenCaptureService.yieldAudioShortcut(to: shortcut, storageKey: DefaultsKey.clipboardHistoryShortcut)
         let status = RegisterEventHotKey(shortcut.carbonKeyCode,
                                          shortcut.carbonModifiers,
                                          id, GetEventDispatcherTarget(), 0, &ref)

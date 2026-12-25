@@ -1058,10 +1058,16 @@ final class NotchService: ObservableObject {
 
     /// The open capture controls, measured with their title's font.
     var captureControlsLayout: NotchCaptureControlsLayout {
-        NotchCaptureControlsLayout(
+        let l10n = L10n.shared
+        let toolTitles = captureControls?.displayedTools.map {
+            $0.settingsTitle(l10n.s, language: l10n.language)
+        } ?? []
+        return NotchCaptureControlsLayout(
             geometry: geometry,
-            titleWidth: NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(L10n.shared.language).screenCaptureTitle),
-            capturesAudio: captureControls?.selectedTool.capturesAudio == true)
+            titleWidth: NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(l10n.language).screenCaptureTitle),
+            capturesAudio: captureControls?.selectedTool.capturesAudio == true,
+            toolTitles: toolTitles,
+            showsAudioStart: captureControls?.selectedTool == .audioRecording)
     }
 
     var surfaceSize: CGSize {

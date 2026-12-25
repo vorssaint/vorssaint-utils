@@ -65,6 +65,9 @@ enum UninstallerCommandBarCleanupTests {
             if !enabled { cleared.insert(key) }
         }
     }
+    struct ScreenCaptureService {
+        static func updateConflictingShortcuts(_ update: () -> Void) { update() }
+    }
     class ServiceState {
         typealias UserDefaults = Preferences
         typealias AppFeature = Feature

@@ -170,7 +170,9 @@ def main():
           + "final class Service: Fixture {\n"
           + "".join(declaration(recorder, prefix).replace("private func", "func", 1)
                     .replace("DispatchQueue.main.asyncAfter", "ScreenshotCountdownTests.Clock.main.asyncAfter")
-                    for prefix in ["    func recordAudio(", "    private func beginRecording(", "    private func pendingStartIsAuthorized(",
+                    for prefix in ["    var isRecordingAudio:", "    var activeAudioTakeID:", "    func stopAudioRecording(",
+                                   "    var activeVideoTakeID:", "    var pendingVideoStart:", "    func runVideoCommand(",
+                                   "    private func checkAudioCaptureAvailability(", "    func recordAudio(", "    private func beginRecording(", "    private func pendingStartIsAuthorized(",
                                    "    private func invalidatePendingStart()", "    var hasActiveCapture:",
                                    "    func stopOrCancelActiveCapture()", "    func prepareForSelection()",
                                    "    var countdownIsPending:", "    func record(_ region:", "    private func prepareCountdown(",
@@ -1116,6 +1118,15 @@ def main():
                         "    static func build(")
           + "}\n")
     catalog_source = "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift"
+    recorder_service = "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift"
+    write("AudioRecorderEntries.swift", "import AppKit\nimport Combine\n"
+          + declaration(recorder_service, "final class RecorderSelectionAudioOptions:")
+          + "extension RecorderFeatureTests.AudioCatalog {\n"
+          + "static func entries(language: AppLanguage) -> [CommandBarEntry] {\n"
+          + "var entries: [CommandBarEntry] = []\n"
+          + declaration(catalog_source, "        if AppFeature.screenRecorder.isAvailable {")
+            .replace("RecorderSelectionAudioOptions()", "RecorderSelectionAudioOptions(defaults: defaults)")
+          + "return entries\n}\n}\n")
     write("CommandBarMicrophone.swift", "import Foundation\nimport Combine\n"
           + "extension CommandBarMicMuteTests.CommandBarCatalog {\n"
           + "static func build(automationDenied: Bool) -> [CommandBarEntry] {\n"
@@ -1250,7 +1261,7 @@ def main():
                     .replace("private func", "func", 1) for prefix in [
                         "    var rowShortcuts:", "    private var storedAliases:",
                         "    private var storedPins:", "    private var storedHiddenKeys:",
-                        "    private func syncRowHotkeys(", "    private var needsPreparedPanel:",
+                        "    private func syncRowHotkeys(", "    private func registerRowHotkeys(", "    private var needsPreparedPanel:",
                         "    func hasStoredApplicationState(",
                         "    func removeApplicationState("])
           + "}\n}\n")
@@ -1421,6 +1432,18 @@ def main():
           + "}\n")
     smooth = "Sources/Vorssaint/Services/SmoothScrollService.swift"
     selection = "Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift"
+    write("CaptureGuideControls.swift", "import AppKit\nimport SwiftUI\nimport Combine\n"
+          + "extension ScreenshotFeatureTests {\n"
+          + "final class L10n: ObservableObject {\nstatic let shared = L10n()\n"
+          + "@Published var language = AppLanguage.enUS\nvar s: Strings { .localized(language) }\n}\n"
+          + "enum HUDBackdrop { static func plateOpacity(dark: Bool) -> Double { 0 } }\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenCaptureService.swift",
+                        "final class ScreenCaptureSelectionOptions:")
+          + "".join(declaration(selection, prefix).replace("private struct ", "struct ", 1) for prefix in [
+                    "private struct CaptureChromeBackdrop<", "private struct UnifiedCaptureGuideContent:",
+                    "private struct CaptureKeyHint:", "private struct RecorderSelectionAudioStart:",
+                    "private struct RecorderSelectionAudioControls:"])
+          + "}\n")
     write("ScrollZoomFocus.swift", "import AppKit\nimport ApplicationServices\n"
           + "extension ScrollZoomFocusTests {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/WindowActivator.swift", "    static func focusWindow(")
@@ -2909,7 +2932,7 @@ def main():
     write("ScreenshotCountdown.swift", "import Foundation\nextension ScreenshotCountdownTests {\n"
           + "final class ScreenCaptureService: ChooserState {\nstatic let shared = ScreenCaptureService()\n"
           + "".join(countdown_method(capture_service, prefix) for prefix in [
-              "    func capture(initial preferred:", "    func performAfterDelay(",
+              "    var canStartAudioCapture:", "    func capture(initial preferred:", "    func performAfterDelay(",
               "    private func tickCountdown(", "    func cancelCountdownIfActive()"])
           + "}\nfinal class ScreenshotService: ScreenshotState {\nstatic let shared = ScreenshotService()\n"
           + countdown_method(screenshot_service, "    func captureScrolling()")
@@ -2974,7 +2997,8 @@ def main():
           + "func close() { closed = true }\nfunc attach(_ panel: NSPanel) { installKeyMonitor(for: panel) }\n"
           + declaration(preview, "    private func installKeyMonitor(for panel:")
           + "}\nfinal class Selection {\n"
-          + "final class Options { var controlsInNotch = true; var hasFocusedControl = false }\n"
+          + "final class Options { var controlsInNotch = true; var hasFocusedControl = false; var allowsAudioKeyboardStart = true; var onStartAudio: (() -> Void)? }\n"
+          + "var activeTool: ScreenCaptureTool?\nvar finished = false\n"
           + "enum Outcome { case cancelled }\nvar screenCaptureOptions: Options? = Options()\n"
           + "var keyMonitor: Any?\nvar globalKeyMonitor: Any?\nvar spaceIsDown = false\n"
           + "var acceptsWindowClick = true\nvar loupeAcceptsKeyboardActions = false\n"

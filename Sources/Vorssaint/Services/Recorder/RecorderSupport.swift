@@ -238,6 +238,25 @@ final class RecorderPauseClock {
 /// decided without a stream, a writer or a window, so it can be reasoned about
 /// and tested on its own.
 enum RecorderSupport {
+    enum AudioShortcutAction: Equatable {
+        case start, stop, ignore, needsSource
+    }
+
+    static func audioShortcutAction(isActive: Bool, isRecordingAudio: Bool,
+                                    hasSource: Bool) -> AudioShortcutAction {
+        if isRecordingAudio { return .stop }
+        if isActive { return .ignore }
+        return hasSource ? .start : .needsSource
+    }
+
+    static func shouldDiscardCancelledAudioStartup(cancelled: Bool, written: Bool, noMedia: Bool) -> Bool {
+        cancelled && !written && noMedia
+    }
+
+    static func hasAudioSource(systemAudio: Bool, microphone: Bool) -> Bool {
+        systemAudio || microphone
+    }
+
     /// Only a new quit request can interrupt a stalled video. Count awake
     /// time from the first refusal, even if the Mac sleeps after Stop.
     static func shouldCancelVideoQuit(isFinishing: Bool, isAudioOnly: Bool?,
