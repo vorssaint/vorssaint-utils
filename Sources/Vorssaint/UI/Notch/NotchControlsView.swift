@@ -278,6 +278,7 @@ struct NotchLevelRow<Level: View>: View {
 
 private struct NotchBrightnessControls: View {
     @ObservedObject private var service = BrightnessService.shared
+    @ObservedObject private var confirmation = DisplayModeConfirmation.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.brightnessShowAllDisplayModes) private var showAllDisplayModes = false
     private var displays: [BrightnessDisplay] { service.displays.filter { $0.isActive && $0.method != nil } }
@@ -336,7 +337,8 @@ private struct NotchBrightnessControls: View {
                     hertzUnit: strings.hertzUnit,
                     includeRefreshRate: includeRefreshRate
                 )
-                items.append(NotchMenuItem(title: label, checked: mode.id == selectedID) {
+                items.append(NotchMenuItem(title: label, checked: mode.id == selectedID,
+                                           enabled: !confirmation.isPending && !service.isDisplayPending(current.id)) {
                     service.setDisplayMode(mode.id, for: current.id)
                 })
             }
@@ -520,7 +522,9 @@ private struct NotchDisplayResolutionBar: View {
     let display: BrightnessDisplay
     let preview: Bool
     @ObservedObject private var service = BrightnessService.shared
+    @ObservedObject private var confirmation = DisplayModeConfirmation.shared
     @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.brightnessShowAllDisplayModes) private var showAllDisplayModes = false
     @State private var previewFraction: Double?
 
     private var strings: BrightnessFeatureStrings { FeatureStrings.brightness(l10n.language) }
@@ -531,7 +535,8 @@ private struct NotchDisplayResolutionBar: View {
 
     var body: some View {
         let steps = sliderSteps
-        if steps.count > 1 {
+        // One size at several refresh rates has no steps, only the menu.
+        if steps.count > 1 || (showAllDisplayModes && display.modes.count > 1) {
             let committedFraction = BrightnessSupport.sliderFraction(
                 for: display.selectedModeID,
                 in: steps
@@ -569,29 +574,34 @@ private struct NotchDisplayResolutionBar: View {
                     }
                     DisplayModePicker(display: display, compact: true, showsLabel: false)
                 }
-                NotchLevelSlider(
-                    value: Binding(
-                        get: { activeFraction },
-                        set: { newValue in
-                            guard !preview else { return }
-                            previewFraction = newValue
+                if steps.count > 1 {
+                    NotchLevelSlider(
+                        value: Binding(
+                            get: { activeFraction },
+                            set: { newValue in
+                                guard !preview else { return }
+                                previewFraction = newValue
+                            }
+                        ),
+                        label: "\(display.name): \(strings.resolutionLabel)",
+                        trackThickness: 8,
+                        valueLabel: modeLabel,
+                        easesChanges: true,
+                        // Scrolling moves the page: each step here is a
+                        // resolution change.
+                        scrollable: false,
+                        onEditingChanged: { editing in
+                            guard !preview, !editing, let fraction = previewFraction else { return }
+                            previewFraction = nil
+                            if let target = BrightnessSupport.sliderMode(for: fraction, in: steps) {
+                                service.setDisplayMode(target.id, for: display.id)
+                            }
                         }
-                    ),
-                    label: "\(display.name): \(strings.resolutionLabel)",
-                    trackThickness: 8,
-                    valueLabel: modeLabel,
-                    easesChanges: true,
-                    onEditingChanged: { editing in
-                        guard !preview, !editing, let fraction = previewFraction else { return }
-                        previewFraction = nil
-                        if let target = BrightnessSupport.sliderMode(for: fraction, in: steps) {
-                            service.setDisplayMode(target.id, for: display.id)
-                        }
-                    }
-                )
-                .frame(height: 22)
-                .disabled(service.isDisplayPending(display.id))
-                .onChange(of: display.selectedModeID) { _, _ in previewFraction = nil }
+                    )
+                    .frame(height: 22)
+                    .disabled(service.isDisplayPending(display.id) || confirmation.isPending)
+                    .onChange(of: display.selectedModeID) { _, _ in previewFraction = nil }
+                }
             }
         }
     }

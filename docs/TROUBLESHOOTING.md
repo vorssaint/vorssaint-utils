@@ -134,13 +134,13 @@ To wipe Vorssaint's granted permissions and let macOS ask again from scratch, pi
 
 ## Clean uninstall
 
-The bundled script takes out everything Vorssaint added, the app itself, its preferences and saved state, the login item, its privacy grants, and the optional closed lid `sudoers` rule.
+The bundled script takes out everything Vorssaint added, the app itself, its preferences and saved state, the login item, its privacy grants, the optional closed lid `sudoers` rule, and the HiDPI sizes installed through flexible scaling.
 
 ```sh
 ./Tools/uninstall.sh
 ```
 
-Run it from a clone of the repository, or download the single script from the repo. Would you rather do it by hand? Quit Vorssaint, drag it from Applications to the Trash, then clear its permissions.
+Run it from a clone of the repository, or download the single script from the repo. Would you rather do it by hand? Under Flexible scaling in Settings, remove any HiDPI sizes you installed. Quit Vorssaint, drag it from Applications to the Trash, then clear its permissions.
 
 ```sh
 tccutil reset All com.vorssaint.utils

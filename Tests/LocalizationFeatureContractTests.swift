@@ -561,27 +561,42 @@ enum LocalizationFeatureContractTests {
                "a restored backup keeps every setting the app itself ships (\(rejectedByOwnFilter.prefix(6).joined(separator: ", ")))")
         for (language, strings) in localizedStrings {
             let brightness = FeatureStrings.brightness(language)
-            suite.expect(!brightness.resolutionLabel.isEmpty
-                   && !brightness.hiDPIBadge.isEmpty
-                   && !brightness.hertzUnit.isEmpty
-                   && !brightness.showAllResolutions.isEmpty
-                   && !brightness.showAllResolutionsCaption.isEmpty
-                   && !brightness.resolutionLabel.contains("—")
-                   && !brightness.showAllResolutions.contains("—")
-                   && !brightness.showAllResolutionsCaption.contains("—"),
+            let resolutionStrings = [brightness.resolutionLabel, brightness.hiDPIBadge, brightness.hertzUnit,
+                                     brightness.showAllResolutions, brightness.showAllResolutionsCaption,
+                                     brightness.modeConfirmTitle, brightness.modeConfirmKeep,
+                                     brightness.modeConfirmRevert, brightness.modeConfirmRevertFailed]
+            suite.expect(resolutionStrings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "display resolution strings are present in \(language.rawValue)")
+            let countdown = brightness.modeConfirmCountdown(15)
+            suite.expect(countdown.contains("15") && !countdown.contains("%"),
+                   "the resolution prompt counts down in \(language.rawValue)")
+            suite.expect(brightness.modeConfirmRevertFailed.contains(brightness.modeConfirmRevert),
+                   "a failed revert names the button to press again in \(language.rawValue)")
+            let scaling = FeatureStrings.displayScaling(language)
+            let blocked = scaling.replaceBlocked("/Library/Displays/file")
+            suite.expect(blocked.contains("/Library/Displays/file") && !blocked.contains("%")
+                         && [scaling.uninstallFailed, scaling.cannotExtend]
+                             .allSatisfy { !$0.isEmpty && !$0.contains("—") },
+                   "the flexible scaling notes are complete in \(language.rawValue)")
+            suite.expect(scaling.installedNote.contains(brightness.resolutionLabel)
+                         && scaling.installedNote.contains(brightness.pageTitle),
+                   "the note after an install names the resolution menu as it is labelled in \(language.rawValue)")
+            // The pane as macOS titles it, which is not always our own title.
+            let panes: [AppLanguage: String] = [
+                .enUS: "Displays", .ptBR: "Telas", .tr: "Ekranlar", .ru: "Дисплеи", .es: "Pantallas", .sk: "Displeje",
+                .de: "Displays", .fr: "Moniteurs", .it: "Schermi", .ja: "ディスプレイ", .ko: "디스플레이",
+                .zhHans: "显示器", .zhTW: "顯示器", .zhHK: "顯示器", .uk: "Дисплеї", .nl: "Beeldschermen",
+                .ca: "Pantalles", .cs: "Monitory"]
+            suite.expect(scaling.installedNote.components(separatedBy: " › ").last?
+                            .hasPrefix(panes[language] ?? "missing") == true,
+                   "the note after an install names the System Settings pane as macOS does in \(language.rawValue)")
             let keywords = SettingsSearchSupport.brightnessKeywords(language: language)
             let energyPageItem = SettingsSearchItem(
-                id: .page(.energy),
-                destination: FeatureSettingsDestination(.energy),
-                title: strings.tabEnergy,
-                icon: "bolt.fill",
-                keywords: keywords,
-                keywordFeatures: Array(repeating: Optional(AppFeature.brightness), count: keywords.count))
+                id: .page(.energy), destination: FeatureSettingsDestination(.energy),
+                title: strings.tabEnergy, icon: "bolt.fill",
+                terms: [SettingsSearchTerms(keywords, feature: .brightness)])
             let groups = SettingsSearchSupport.groupedMatchingItems(
-                query: brightness.resolutionLabel,
-                items: [energyPageItem],
-                isAvailable: { _ in true })
+                query: brightness.resolutionLabel, items: [energyPageItem], isAvailable: { _ in true })
             let matchesEnergyDisplays = groups.contains { group in
                 group.id == .energy && group.suggestions.contains { $0.item.feature == .brightness }
             }

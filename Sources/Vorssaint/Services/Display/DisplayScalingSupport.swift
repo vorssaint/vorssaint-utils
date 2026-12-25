@@ -27,9 +27,12 @@ enum DisplayScalingOverrideState: Equatable {
 /// administrator commands that install and remove it.
 enum DisplayScalingSupport {
     static let overridesDirectory = "/Library/Displays/Contents/Resources/Overrides"
+    /// Overrides macOS ships. One in `overridesDirectory` replaces it whole.
+    static let systemOverridesDirectory = "/System/Library/Displays/Contents/Resources/Overrides"
     /// Marks a file Vorssaint wrote. WindowServer ignores keys it does not know.
     static let managedKey = "VorssaintManaged"
     static let scaleResolutionsKey = "scale-resolutions"
+    static let originalSuffix = ".vorssaint-original"
     /// The trailing words macOS uses in a 16-byte entry to mark a HiDPI mode.
     static let hiDPIFlags: [UInt32] = [0x0000_0009, 0x0020_0000]
 
@@ -43,17 +46,18 @@ enum DisplayScalingSupport {
 
     // MARK: - Paths
 
-    static func directoryPath(vendorID: UInt32) -> String {
-        "\(overridesDirectory)/DisplayVendorID-\(String(vendorID, radix: 16))"
+    /// `root` is the overrides directory; tests point it at a scratch folder.
+    static func directoryPath(vendorID: UInt32, root: String = overridesDirectory) -> String {
+        "\(root)/DisplayVendorID-\(String(vendorID, radix: 16))"
     }
 
-    static func overridePath(vendorID: UInt32, productID: UInt32) -> String {
-        "\(directoryPath(vendorID: vendorID))/DisplayProductID-\(String(productID, radix: 16))"
+    static func overridePath(vendorID: UInt32, productID: UInt32, root: String = overridesDirectory) -> String {
+        "\(directoryPath(vendorID: vendorID, root: root))/DisplayProductID-\(String(productID, radix: 16))"
     }
 
     /// Where a foreign override waits while Vorssaint's replaces it.
-    static func originalPath(vendorID: UInt32, productID: UInt32) -> String {
-        overridePath(vendorID: vendorID, productID: productID) + ".vorssaint-original"
+    static func originalPath(vendorID: UInt32, productID: UInt32, root: String = overridesDirectory) -> String {
+        overridePath(vendorID: vendorID, productID: productID, root: root) + originalSuffix
     }
 
     // MARK: - Resolutions
@@ -78,26 +82,20 @@ enum DisplayScalingSupport {
         return sizes
     }
 
-    /// How big a "looks like" size is next to the native panel, by width:
-    /// 2442 points on a 3440-pixel-wide panel is 71 %.
-    static func percentOfNative(_ size: ScaledResolution, nativeWidth: Int) -> Int {
-        guard nativeWidth > 0 else { return 0 }
-        return Int((Double(size.width) * 100 / Double(nativeWidth)).rounded())
+    /// The sizes to install. The smallest size is one setting for every
+    /// display, and on a 6K or 8K panel a high one leaves nothing that fits
+    /// the backing store, so the default takes over there.
+    static func installableResolutions(nativeWidth: Int, nativeHeight: Int,
+                                       minimumPercent: Int) -> [ScaledResolution] {
+        let sizes = flexibleResolutions(nativeWidth: nativeWidth, nativeHeight: nativeHeight,
+                                        minimumPercent: minimumPercent)
+        return sizes.isEmpty ? flexibleResolutions(nativeWidth: nativeWidth, nativeHeight: nativeHeight) : sizes
     }
 
-    /// Sizes with the panel's own shape. Others would letterbox or stretch, so
-    /// the slider leaves them to System Settings.
-    static func matchesNativeAspect(_ size: ScaledResolution, nativeWidth: Int, nativeHeight: Int) -> Bool {
-        guard size.height > 0, nativeHeight > 0 else { return false }
-        let native = Double(nativeWidth) / Double(nativeHeight)
-        return abs(Double(size.width) / Double(size.height) - native) / native < 0.01
-    }
-
-    /// The slider stop for `current`, or the nearest one when the display runs
-    /// a size the list does not hold.
-    static func sliderIndex(of current: ScaledResolution?, in sizes: [ScaledResolution]) -> Int? {
-        guard let current, !sizes.isEmpty else { return nil }
-        return sizes.indices.min { abs(sizes[$0].width - current.width) < abs(sizes[$1].width - current.width) }
+    /// A display's modes come rotated with it, while an override describes the
+    /// panel as built.
+    static func panelSize(width: Int, height: Int, rotation: Double) -> (width: Int, height: Int) {
+        Int(rotation.rounded()) % 180 == 0 ? (width, height) : (height, width)
     }
 
     static func fitsBacking(_ size: ScaledResolution) -> Bool {
@@ -128,16 +126,28 @@ enum DisplayScalingSupport {
         return entries
     }
 
-    static func overrideData(vendorID: UInt32, productID: UInt32,
-                             sizes: [ScaledResolution]) -> Data? {
+    /// The settings a new override starts from. macOS reads one file per
+    /// model and never merges them, so what the file in force says besides
+    /// sizes, such as the EDID corrections Apple ships for some monitors, has
+    /// to be carried over. Nil when that file holds a list of overrides, which
+    /// cannot be extended safely.
+    static func baseSettings(active: Data?, system: Data?) -> [String: Any]? {
+        guard let current = active ?? system,
+              let object = try? PropertyListSerialization.propertyList(from: current, format: nil)
+        else { return [:] }
+        return object as? [String: Any]
+    }
+
+    static func overrideData(vendorID: UInt32, productID: UInt32, sizes: [ScaledResolution],
+                             base: [String: Any] = [:]) -> Data? {
         let entries = scaleResolutionEntries(sizes)
         guard vendorID != 0, productID != 0, !entries.isEmpty else { return nil }
-        let plist: [String: Any] = [
+        let plist = base.merging([
             "DisplayVendorID": Int(vendorID),
             "DisplayProductID": Int(productID),
             scaleResolutionsKey: entries,
             managedKey: true,
-        ]
+        ]) { _, ours in ours }
         return try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
     }
 
@@ -147,7 +157,7 @@ enum DisplayScalingSupport {
         guard let plist else { return .none }
         guard let object = try? PropertyListSerialization.propertyList(from: plist, format: nil),
               let dictionary = object as? [String: Any] else { return .foreign(sizes: 0) }
-        let sizes = hiDPIResolutions(in: dictionary).count
+        let sizes = Set(hiDPIResolutions(in: dictionary)).count
         return dictionary[managedKey] as? Bool == true ? .vorssaint(sizes: sizes) : .foreign(sizes: sizes)
     }
 
@@ -155,9 +165,38 @@ enum DisplayScalingSupport {
         guard let entries = dictionary[scaleResolutionsKey] as? [Data] else { return [] }
         return entries.compactMap { entry -> ScaledResolution? in
             let words = decode(entry)
-            guard words.count == 4, Array(words[2...]) == hiDPIFlags else { return nil }
+            // Other tools combine this bit with other flags than ours.
+            guard words.count == 4, words[3] & hiDPIFlags[1] != 0 else { return nil }
             return ScaledResolution(width: Int(words[0] / 2), height: Int(words[1] / 2))
         }
+    }
+
+    /// The models with something to undo on uninstall: an override Vorssaint
+    /// wrote, or a replaced file still waiting with no override in its place.
+    /// Next to another app's own file, a waiting one stays where it is.
+    static func managedModels(root: String = overridesDirectory) -> [(vendorID: UInt32, productID: UInt32)] {
+        let manager = FileManager.default
+        guard let vendors = try? manager.contentsOfDirectory(atPath: root) else { return [] }
+        var found: [(vendorID: UInt32, productID: UInt32)] = []
+        for vendor in vendors.sorted() where vendor.hasPrefix("DisplayVendorID-") {
+            guard let vendorID = UInt32(vendor.dropFirst("DisplayVendorID-".count), radix: 16),
+                  let files = try? manager.contentsOfDirectory(atPath: "\(root)/\(vendor)") else { continue }
+            let products = Set(files.filter { $0.hasPrefix("DisplayProductID-") }.compactMap {
+                UInt32($0.dropFirst("DisplayProductID-".count).replacingOccurrences(of: originalSuffix, with: ""),
+                       radix: 16)
+            })
+            for productID in products.sorted() {
+                let override = overridePath(vendorID: vendorID, productID: productID, root: root)
+                switch state(ofOverride: manager.contents(atPath: override)) {
+                case .vorssaint: found.append((vendorID, productID))
+                case .none where !manager.fileExists(atPath: override)
+                        && manager.fileExists(atPath: override + originalSuffix):
+                    found.append((vendorID, productID))
+                case .none, .foreign: break
+                }
+            }
+        }
+        return found
     }
 
     static func encode(_ words: [UInt32]) -> Data {
@@ -180,34 +219,43 @@ enum DisplayScalingSupport {
 
     /// One `do shell script` body that installs the override. The property list
     /// travels inside the command as base64, so root never reads a file the
-    /// user could swap mid-write; every path is built from integers. A foreign
-    /// override is moved aside, never deleted, and only when no earlier one is
-    /// already waiting there.
-    static func installCommand(vendorID: UInt32, productID: UInt32, plist: Data) -> String? {
+    /// user could swap mid-write; every path is built from integers. The new
+    /// file is checked before anything else moves. A foreign override is then
+    /// moved aside, never deleted, and only when no earlier one is waiting
+    /// there: with both a foreign override and a waiting one, the install
+    /// stops and leaves both as they are. If the last step fails, the foreign
+    /// override goes back in place.
+    static func installCommand(vendorID: UInt32, productID: UInt32, plist: Data,
+                               root: String = overridesDirectory) -> String? {
         guard vendorID != 0, productID != 0, !plist.isEmpty else { return nil }
-        let directory = directoryPath(vendorID: vendorID)
-        let file = overridePath(vendorID: vendorID, productID: productID)
-        let original = originalPath(vendorID: vendorID, productID: productID)
+        let directory = directoryPath(vendorID: vendorID, root: root)
+        let file = overridePath(vendorID: vendorID, productID: productID, root: root)
+        let original = originalPath(vendorID: vendorID, productID: productID, root: root)
         let staged = file + ".vorssaint-new"
         return [
+            // WindowServer is not root: folders made under a strict umask
+            // would hide the file from it.
+            "umask 022",
             "/bin/mkdir -p '\(directory)'",
             "/bin/chmod 0755 '\(directory)'",
-            "{ [ ! -f '\(file)' ] || /usr/bin/grep -q \(managedKey) '\(file)' || [ -e '\(original)' ] || /bin/mv '\(file)' '\(original)'; }",
             "/usr/bin/printf %s '\(plist.base64EncodedString())' | /usr/bin/base64 -D -o '\(staged)'",
             "/usr/bin/plutil -lint -s '\(staged)'",
             "/usr/sbin/chown root:wheel '\(staged)'",
             "/bin/chmod 0644 '\(staged)'",
+            "{ [ ! -f '\(file)' ] || /usr/bin/grep -q \(managedKey) '\(file)' || { [ ! -e '\(original)' ] && /bin/mv '\(file)' '\(original)'; }; }",
             "/bin/mv -f '\(staged)' '\(file)'",
-        ].joined(separator: " && ") + " || { /bin/rm -f '\(staged)'; exit 1; }"
+        ].joined(separator: " && ")
+            + " || { /bin/rm -f '\(staged)'; [ -e '\(file)' ] || [ ! -f '\(original)' ] || /bin/mv '\(original)' '\(file)'; exit 1; }"
     }
 
     /// Removes Vorssaint's override and puts back the one it moved aside.
     /// Leaves any file Vorssaint did not write exactly where it is.
-    static func removeCommand(vendorID: UInt32, productID: UInt32) -> String? {
+    static func removeCommand(vendorID: UInt32, productID: UInt32,
+                              root: String = overridesDirectory) -> String? {
         guard vendorID != 0, productID != 0 else { return nil }
-        let directory = directoryPath(vendorID: vendorID)
-        let file = overridePath(vendorID: vendorID, productID: productID)
-        let original = originalPath(vendorID: vendorID, productID: productID)
+        let directory = directoryPath(vendorID: vendorID, root: root)
+        let file = overridePath(vendorID: vendorID, productID: productID, root: root)
+        let original = originalPath(vendorID: vendorID, productID: productID, root: root)
         return [
             "if [ -f '\(file)' ] && /usr/bin/grep -q \(managedKey) '\(file)'; then /bin/rm -f '\(file)' || exit 1; fi",
             "if [ -f '\(original)' ] && [ ! -e '\(file)' ]; then /bin/mv '\(original)' '\(file)' || exit 1; fi",

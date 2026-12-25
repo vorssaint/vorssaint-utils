@@ -8,8 +8,8 @@ import IOKit.graphics
 
 /// Flexible scaling: installs a display override that makes macOS offer every
 /// native-aspect HiDPI size of an external monitor, so the user can pick any
-/// "looks like" size in System Settings › Displays (or any mode picker) and keep
-/// text sharp. The override lives in /Library and is written through one
+/// "looks like" size with the resolution control in Displays (or in System
+/// Settings › Displays) and keep text sharp. The override lives in /Library and is written through one
 /// administrator prompt per change; nothing here runs in the background.
 final class DisplayScalingService: ObservableObject {
     struct Display: Identifiable, Equatable {
@@ -22,21 +22,11 @@ final class DisplayScalingService: ObservableObject {
         let nativeWidth: Int
         let nativeHeight: Int
         let state: DisplayScalingOverrideState
-        /// HiDPI sizes with the panel's shape, smallest first, then the native
-        /// size at 1:1: the stops of the resolution slider. macOS caps how wide
-        /// a HiDPI backing store may be, so on large panels the HiDPI stops end
-        /// well before native and native is the only sharp size past them.
-        let scaleSizes: [ScaledResolution]
-        /// What the display shows now, in points, and the pixels it renders.
-        let current: ScaledResolution?
-        let currentPixelWidth: Int
-        let currentPixelHeight: Int
-
-        var currentIsHiDPI: Bool { current.map { currentPixelWidth > $0.width } ?? false }
-        var currentIsNative: Bool {
-            current == ScaledResolution(width: nativeWidth, height: nativeHeight)
-                && currentPixelWidth == nativeWidth
-        }
+        /// The file another app's override was moved to earlier. While one
+        /// waits there, the one in force cannot be moved aside too.
+        let waitingOriginal: String?
+        /// False when the file in force is a list, which cannot take sizes.
+        let isExtendable: Bool
     }
 
     enum Outcome: Equatable {
@@ -54,6 +44,7 @@ final class DisplayScalingService: ObservableObject {
     @Published private(set) var lastOutcome: Outcome?
 
     private var screenObserver: NSObjectProtocol?
+    private var pendingRefresh: DispatchWorkItem?
 
     private init() {}
 
@@ -74,7 +65,7 @@ final class DisplayScalingService: ObservableObject {
         if screenObserver == nil {
             screenObserver = NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification,
-                object: nil, queue: .main) { [weak self] _ in self?.refresh() }
+                object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
         }
         refresh()
     }
@@ -85,13 +76,28 @@ final class DisplayScalingService: ObservableObject {
     private func stop() {
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         screenObserver = nil
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
         displays = []
         lastOutcome = nil
     }
 
     func refresh() {
         dispatchPrecondition(condition: .onQueue(.main))
-        displays = Self.externalDisplays()
+        let found = Self.externalDisplays()
+        if found != displays { displays = found }
+    }
+
+    /// HDR ramps post the notification in storms, so one fixed window from
+    /// the first event covers them, as in `BrightnessService`.
+    private func screensChanged() {
+        guard pendingRefresh == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.pendingRefresh = nil
+            self?.refresh()
+        }
+        pendingRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     /// Installs (or updates) Vorssaint's sizes for this model. A foreign
@@ -99,12 +105,13 @@ final class DisplayScalingService: ObservableObject {
     func install(_ display: Display) {
         let minimumPercent = Defaults.sanitizedDisplayScalingMinimumPercent(
             UserDefaults.standard.integer(forKey: DefaultsKey.displayScalingMinimumPercent))
-        let sizes = DisplayScalingSupport.flexibleResolutions(nativeWidth: display.nativeWidth,
-                                                              nativeHeight: display.nativeHeight,
-                                                              minimumPercent: minimumPercent)
-        guard let plist = DisplayScalingSupport.overrideData(vendorID: display.vendorID,
+        let sizes = DisplayScalingSupport.installableResolutions(nativeWidth: display.nativeWidth,
+                                                                 nativeHeight: display.nativeHeight,
+                                                                 minimumPercent: minimumPercent)
+        guard let base = Self.baseSettings(vendorID: display.vendorID, productID: display.productID),
+              let plist = DisplayScalingSupport.overrideData(vendorID: display.vendorID,
                                                             productID: display.productID,
-                                                            sizes: sizes),
+                                                            sizes: sizes, base: base),
               let command = DisplayScalingSupport.installCommand(vendorID: display.vendorID,
                                                                 productID: display.productID,
                                                                 plist: plist) else {
@@ -114,22 +121,14 @@ final class DisplayScalingService: ObservableObject {
         run(command, for: display, prompt: strings.installPrompt(display.name)) { .installed(reconnected: $0) }
     }
 
-    /// Switches the display to one of its HiDPI sizes, keeping the refresh
-    /// rate it runs at. Public CoreGraphics only: the same change System
-    /// Settings makes when a size is picked there.
-    func applyScale(_ size: ScaledResolution, to display: Display) {
-        dispatchPrecondition(condition: .onQueue(.main))
-        guard size != display.current,
-              let mode = Self.scaleModes(display.displayID, native: (display.nativeWidth, display.nativeHeight))[size]
-        else { return }
-        var config: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&config) == .success, let config else { return }
-        guard CGConfigureDisplayWithDisplayMode(config, display.displayID, mode, nil) == .success else {
-            CGCancelDisplayConfiguration(config)
-            return
+    private static func baseSettings(vendorID: UInt32, productID: UInt32) -> [String: Any]? {
+        func contents(_ root: String) -> Data? {
+            FileManager.default.contents(atPath: DisplayScalingSupport.overridePath(
+                vendorID: vendorID, productID: productID, root: root))
         }
-        CGCompleteDisplayConfiguration(config, .permanently)
-        refresh()
+        return DisplayScalingSupport.baseSettings(
+            active: contents(DisplayScalingSupport.overridesDirectory),
+            system: contents(DisplayScalingSupport.systemOverridesDirectory))
     }
 
     func remove(_ display: Display) {
@@ -155,6 +154,14 @@ final class DisplayScalingService: ObservableObject {
                 }
                 let ids = Self.onlineDisplayIDs(vendorID: display.vendorID, productID: display.productID)
                 guard !ids.isEmpty else {
+                    self.finish(success(false))
+                    return
+                }
+                // Cycling a display ends a resolution trial on it, and its
+                // modes can come back under other numbers.
+                let confirmation = DisplayModeConfirmation.shared
+                if confirmation.isPending { confirmation.revert() }
+                guard !confirmation.isPending else {
                     self.finish(success(false))
                     return
                 }
@@ -199,31 +206,10 @@ final class DisplayScalingService: ObservableObject {
 
     // MARK: - Uninstall
 
-    /// Overrides Vorssaint wrote, found by reading /Library (no password).
-    static func managedOverridePaths() -> [(vendorID: UInt32, productID: UInt32)] {
-        let root = URL(fileURLWithPath: DisplayScalingSupport.overridesDirectory)
-        let manager = FileManager.default
-        guard let vendors = try? manager.contentsOfDirectory(atPath: root.path) else { return [] }
-        var found: [(UInt32, UInt32)] = []
-        for vendorDirectory in vendors where vendorDirectory.hasPrefix("DisplayVendorID-") {
-            guard let vendorID = UInt32(vendorDirectory.dropFirst("DisplayVendorID-".count), radix: 16),
-                  let products = try? manager.contentsOfDirectory(
-                      atPath: root.appendingPathComponent(vendorDirectory).path) else { continue }
-            for product in products where product.hasPrefix("DisplayProductID-") {
-                guard let productID = UInt32(product.dropFirst("DisplayProductID-".count), radix: 16) else { continue }
-                let path = DisplayScalingSupport.overridePath(vendorID: vendorID, productID: productID)
-                if case .vorssaint = DisplayScalingSupport.state(ofOverride: manager.contents(atPath: path)) {
-                    found.append((vendorID, productID))
-                }
-            }
-        }
-        return found
-    }
-
     /// Removes every override Vorssaint wrote, restoring what each replaced,
     /// with one password prompt. Succeeds at once when there is nothing to do.
     static func removeAllForUninstall(completion: @escaping (Bool) -> Void) {
-        let commands = managedOverridePaths().compactMap {
+        let commands = DisplayScalingSupport.managedModels().compactMap {
             DisplayScalingSupport.removeCommand(vendorID: $0.vendorID, productID: $0.productID)
         }
         guard !commands.isEmpty else { completion(true); return }
@@ -251,52 +237,19 @@ final class DisplayScalingService: ObservableObject {
             let vendorID = CGDisplayVendorNumber(id), productID = CGDisplayModelNumber(id)
             guard vendorID != 0, productID != 0, vendorID != 0xFFFF_FFFF else { continue }
             let path = DisplayScalingSupport.overridePath(vendorID: vendorID, productID: productID)
-            let currentMode = CGDisplayCopyDisplayMode(id)
+            let original = DisplayScalingSupport.originalPath(vendorID: vendorID, productID: productID)
             let display = Display(
                 displayID: id,
                 name: names[id] ?? FeatureStrings.displayScaling(L10n.shared.language).unnamedDisplay,
                 vendorID: vendorID, productID: productID,
                 nativeWidth: native.width, nativeHeight: native.height,
                 state: DisplayScalingSupport.state(ofOverride: FileManager.default.contents(atPath: path)),
-                scaleSizes: scaleModes(id, native: native).keys.sorted(),
-                current: currentMode.map { ScaledResolution(width: $0.width, height: $0.height) },
-                currentPixelWidth: currentMode?.pixelWidth ?? 0,
-                currentPixelHeight: currentMode?.pixelHeight ?? 0)
+                waitingOriginal: FileManager.default.fileExists(atPath: original) ? original : nil,
+                isExtendable: baseSettings(vendorID: vendorID, productID: productID) != nil)
             guard seen.insert(display.id).inserted else { continue }
             displays.append(display)
         }
         return displays
-    }
-
-    /// Every HiDPI mode with the panel's shape, plus the native mode at 1:1,
-    /// one per size, at the refresh rate the display runs now (or its fastest
-    /// when that one is missing).
-    private static func scaleModes(_ id: CGDirectDisplayID,
-                                   native: (width: Int, height: Int)) -> [ScaledResolution: CGDisplayMode] {
-        let options = [kCGDisplayShowDuplicateLowResolutionModes as String: true] as CFDictionary
-        guard let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] else { return [:] }
-        let currentRate = CGDisplayCopyDisplayMode(id)?.refreshRate ?? 0
-        var best: [ScaledResolution: CGDisplayMode] = [:]
-        for mode in modes where mode.isUsableForDesktopGUI()
-            && (mode.pixelWidth == mode.width * 2 && mode.pixelHeight == mode.height * 2
-                || mode.width == native.width && mode.height == native.height
-                    && mode.pixelWidth == native.width && mode.pixelHeight == native.height) {
-            let size = ScaledResolution(width: mode.width, height: mode.height)
-            guard DisplayScalingSupport.matchesNativeAspect(size, nativeWidth: native.width,
-                                                            nativeHeight: native.height) else { continue }
-            guard let kept = best[size] else { best[size] = mode; continue }
-            let keptIsHiDPI = kept.pixelWidth > kept.width, modeIsHiDPI = mode.pixelWidth > mode.width
-            if keptIsHiDPI != modeIsHiDPI {
-                if modeIsHiDPI { best[size] = mode }
-                continue
-            }
-            let keptMatches = abs(kept.refreshRate - currentRate) < 0.5
-            let modeMatches = abs(mode.refreshRate - currentRate) < 0.5
-            if modeMatches && !keptMatches || modeMatches == keptMatches && mode.refreshRate > kept.refreshRate {
-                best[size] = mode
-            }
-        }
-        return best
     }
 
     /// The panel's own resolution: the mode macOS flags as native. Taking the
@@ -306,8 +259,10 @@ final class DisplayScalingService: ObservableObject {
         guard let modes = CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode] else { return nil }
         let native = modes.filter { $0.ioFlags & UInt32(kDisplayModeNativeFlag) != 0 }
             .max { $0.pixelWidth * $0.pixelHeight < $1.pixelWidth * $1.pixelHeight }
-        guard let native, native.pixelWidth >= DisplayScalingSupport.minimumNativeWidth else { return nil }
-        return (native.pixelWidth, native.pixelHeight)
+        guard let native else { return nil }
+        let panel = DisplayScalingSupport.panelSize(width: native.pixelWidth, height: native.pixelHeight,
+                                                    rotation: CGDisplayRotation(id))
+        return panel.width >= DisplayScalingSupport.minimumNativeWidth ? panel : nil
     }
 
     private static func screenNames() -> [CGDirectDisplayID: String] {

@@ -109,12 +109,6 @@ enum SelfUninstall {
                         stop(L10n.shared.s.advancedClearFailed, sleepRestored: true)
                         return
                     }
-                    // Display overrides outlive the bundle, so they go while the
-                    // app can still ask for the password to remove them.
-                    guard removeDisplayOverridesIfPresent() else {
-                        stop(L10n.shared.s.advancedUninstallFailedBody, sleepRestored: true)
-                        return
-                    }
                     // The helper must be safely removed before permissions go;
                     // a failure here keeps the app's existing grants intact.
                     let fanHelperWasRegistered = FanControlService.hasRegisteredHelperForRemoval
@@ -122,19 +116,24 @@ enum SelfUninstall {
                         stop(L10n.shared.s.advancedUninstallFailedBody, sleepRestored: true)
                         return
                     }
+                    // The app stays installed, so restore a helper that was
+                    // registered before the attempted uninstall.
+                    func stopWithoutHelper(_ body: String) {
+                        let fanReady = !fanHelperWasRegistered
+                            || FanControlService.restoreRegistrationAfterFailedRemoval()
+                        let warning = FeatureStrings.fanControl(L10n.shared.language).helperUnavailable
+                        stop(fanReady ? body : "\(body)\n\(warning)", sleepRestored: true)
+                    }
+                    // Display overrides outlive the bundle, so they go while the
+                    // app can still ask for the password to remove them.
+                    guard removeDisplayOverridesIfPresent() else {
+                        stopWithoutHelper(FeatureStrings.displayScaling(L10n.shared.language).uninstallFailed)
+                        return
+                    }
                     let finderReset = FinderNewFileService.clearExtensionPermission()
                     let tccReset = resetTCC()
                     guard finderReset && tccReset else {
-                        // The app stays installed, so restore a helper that was
-                        // registered before the attempted uninstall.
-                        let fanReady = !fanHelperWasRegistered
-                            || FanControlService.restoreRegistrationAfterFailedRemoval()
-                        if fanReady {
-                            stop(L10n.shared.s.advancedClearFailed, sleepRestored: true)
-                        } else {
-                            let warning = FeatureStrings.fanControl(L10n.shared.language).helperUnavailable
-                            stop("\(L10n.shared.s.advancedClearFailed)\n\(warning)", sleepRestored: true)
-                        }
+                        stopWithoutHelper(L10n.shared.s.advancedClearFailed)
                         return
                     }
                     // Do not clear the launch choice while a failed reset

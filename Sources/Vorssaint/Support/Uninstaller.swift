@@ -43,8 +43,8 @@ enum Uninstaller {
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
         }
         // Removing them needs the password dialog this path cannot show, so
-        // only report what stays for the caller to remove.
-        for model in DisplayScalingService.managedOverridePaths() {
+        // only report what stays. Tools/uninstall.sh removes them.
+        for model in DisplayScalingSupport.managedModels() {
             print("UNINSTALL: display override left at "
                   + DisplayScalingSupport.overridePath(vendorID: model.vendorID, productID: model.productID))
         }

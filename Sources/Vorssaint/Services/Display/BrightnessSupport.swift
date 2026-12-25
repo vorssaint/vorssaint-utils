@@ -1400,6 +1400,13 @@ enum BrightnessSupport {
         return assignment
     }
 
+    /// A display may be switched off and on to reload its override only
+    /// while another display keeps a picture: the app and its instructions
+    /// must stay visible if it does not come back.
+    static func canCycleDisplay(_ id: CGDirectDisplayID, drawable: Set<CGDirectDisplayID>) -> Bool {
+        !drawable.subtracting([id]).isEmpty
+    }
+
     // MARK: - Display resolution and refresh rate modes
 
     struct DisplayModeOption: Identifiable, Equatable {
@@ -1413,6 +1420,17 @@ enum BrightnessSupport {
         var isDesktopUsable = true
         var isInterlaced = false
         var isStretched = false
+        /// macOS marks the mode never to be shown, or not good enough for a
+        /// desktop.
+        var isHidden = false
+        /// Valid only as a mirror of another display. Chosen for a display
+        /// of its own, the panel can show part of the desktop.
+        var isMirrorOnly = false
+        /// Set when the rate varies between this and `refreshRate` instead of
+        /// staying there.
+        var minimumRefreshRate: Double?
+
+        var isVariable: Bool { minimumRefreshRate != nil }
 
         var isHiDPI: Bool {
             pixelWidth > width && pixelHeight > height
@@ -1422,33 +1440,73 @@ enum BrightnessSupport {
             guard refreshRate.isFinite, refreshRate > 0 else { return 0 }
             return Int(refreshRate.rounded())
         }
+
+        /// Hundredths of a hertz, so 59.94 Hz and 60 Hz stay two choices.
+        var refreshRateKey: Int {
+            guard refreshRate.isFinite, refreshRate > 0 else { return 0 }
+            return Int((refreshRate * 100).rounded())
+        }
+
+        /// "60" for a whole rate, "59.94" for a fractional one, "55–144" for a
+        /// variable one.
+        var refreshRateText: String {
+            let key = refreshRateKey
+            let fraction = key % 100
+            let rate = fraction == 0 ? String(key / 100)
+                : fraction % 10 == 0 ? "\(key / 100).\(fraction / 10)"
+                : "\(key / 100).\(fraction < 10 ? "0" : "")\(fraction)"
+            guard let minimumRefreshRate else { return rate }
+            return "\(Int(minimumRefreshRate.rounded()))–\(rate)"
+        }
     }
 
     private struct DisplayModeGroupKey: Hashable {
         let width: Int
         let height: Int
         let isHiDPI: Bool
-        let roundedRefreshRate: Int
+        let refreshRateKey: Int
+        let isVariable: Bool
     }
 
     /// Filters raw CoreGraphics display modes down to clean desktop choices,
     /// collapsing pixel-encoding duplicates while keeping the active mode's ID.
+    /// Modes macOS hides, mirror-only modes and HiDPI modes faster than the
+    /// link carries that many pixels are left out: picked for a display of
+    /// its own, such a mode can crop the picture. A fixed and a variable
+    /// refresh mode of the same size and rate stay two choices.
     static func availableDisplayModes(from candidates: [DisplayModeOption],
                                       currentModeID: Int32?) -> [DisplayModeOption] {
-        // shortcut: group by logical resolution, HiDPI state, and rounded Hz — collapses raw pixel-format duplicates under ~200 modes per display
+        let plain = candidates.filter { !$0.isHiDPI && $0.isDesktopUsable && !$0.isHidden && !$0.isMirrorOnly }
+        var linkRates: [ScaledResolution: Double] = [:]
+        for mode in plain {
+            let size = ScaledResolution(width: mode.pixelWidth, height: mode.pixelHeight)
+            linkRates[size] = max(linkRates[size] ?? 0, mode.refreshRate)
+        }
+        // A backing size the panel has no 1x mode for is scaled to the panel's
+        // own size, so the rates of that size decide.
+        let panel = (plain.filter(\.isNative).isEmpty ? plain : plain.filter(\.isNative))
+            .max { $0.pixelWidth * $0.pixelHeight < $1.pixelWidth * $1.pixelHeight }
+        let panelRate = panel.flatMap {
+            linkRates[ScaledResolution(width: $0.pixelWidth, height: $0.pixelHeight)]
+        } ?? 0
         var bestByGroup: [DisplayModeGroupKey: DisplayModeOption] = [:]
         for candidate in candidates {
             guard candidate.width > 0, candidate.height > 0,
                   candidate.pixelWidth >= candidate.width,
                   candidate.pixelHeight >= candidate.height else { continue }
             let isCurrent = candidate.id == currentModeID
+            let linkRate = linkRates[ScaledResolution(width: candidate.pixelWidth, height: candidate.pixelHeight)]
+                ?? panelRate
+            let fitsLink = !candidate.isHiDPI || linkRate == 0 || candidate.refreshRate <= linkRate + 0.5
             guard isCurrent
-                    || (candidate.isDesktopUsable && !candidate.isInterlaced && !candidate.isStretched)
+                    || (candidate.isDesktopUsable && !candidate.isInterlaced && !candidate.isStretched
+                        && !candidate.isHidden && !candidate.isMirrorOnly && fitsLink)
             else { continue }
             let key = DisplayModeGroupKey(width: candidate.width,
                                           height: candidate.height,
                                           isHiDPI: candidate.isHiDPI,
-                                          roundedRefreshRate: candidate.roundedRefreshRate)
+                                          refreshRateKey: candidate.refreshRateKey,
+                                          isVariable: candidate.isVariable)
             if let existing = bestByGroup[key] {
                 if prefersDisplayMode(candidate, over: existing, currentModeID: currentModeID) {
                     bestByGroup[key] = candidate
@@ -1464,9 +1522,10 @@ enum BrightnessSupport {
             if lhs.width != rhs.width { return lhs.width > rhs.width }
             if lhs.height != rhs.height { return lhs.height > rhs.height }
             if lhs.isHiDPI != rhs.isHiDPI { return lhs.isHiDPI && !rhs.isHiDPI }
-            if lhs.roundedRefreshRate != rhs.roundedRefreshRate {
-                return lhs.roundedRefreshRate > rhs.roundedRefreshRate
+            if lhs.refreshRateKey != rhs.refreshRateKey {
+                return lhs.refreshRateKey > rhs.refreshRateKey
             }
+            if lhs.isVariable != rhs.isVariable { return rhs.isVariable }
             return lhs.id < rhs.id
         }
     }
@@ -1506,35 +1565,40 @@ enum BrightnessSupport {
         if mode.isHiDPI, !hiDPILabel.isEmpty {
             label += " (\(hiDPILabel))"
         }
-        if includeRefreshRate, mode.roundedRefreshRate > 0, !hertzUnit.isEmpty {
-            label += " · \(mode.roundedRefreshRate) \(hertzUnit)"
+        if includeRefreshRate, mode.refreshRateKey > 0, !hertzUnit.isEmpty {
+            label += " · \(mode.refreshRateText) \(hertzUnit)"
         }
         return label
     }
 
-    static func displayModeScalePercent(_ mode: DisplayModeOption,
-                                        in modes: [DisplayModeOption]) -> Int? {
-        guard let maxWidth = modes.map(\.width).max(), maxWidth > 0 else { return nil }
-        return Int(((Double(mode.width) / Double(maxWidth)) * 100.0).rounded())
+    /// The width 100% stands for: the panel's own. The widest mode can be
+    /// wider, since 4K TVs also list 4096 x 2160.
+    private static func fullWidth(of modes: [DisplayModeOption]) -> Int? {
+        let width = modes.filter(\.isNative).map(\.width).max() ?? modes.map(\.width).max()
+        return width.flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// Collapses fractional ~1% scaled resolutions and secondary refresh rates
-    /// into one representative mode per 10% width-scale bucket (unless `showAll`
-    /// is enabled), while always preserving the active mode's ID.
+    static func displayModeScalePercent(_ mode: DisplayModeOption,
+                                        in modes: [DisplayModeOption]) -> Int? {
+        fullWidth(of: modes).map { Int(((Double(mode.width) / Double($0)) * 100.0).rounded()) }
+    }
+
+    /// Collapses fractional ~1% scaled resolutions, secondary refresh rates and
+    /// the other kind of refresh, fixed or variable, into one representative
+    /// mode per 10% width-scale bucket (unless `showAll` is enabled), while
+    /// always preserving the active mode's ID.
     static func curatedDisplayModes(from modes: [DisplayModeOption],
                                     currentModeID: Int32?,
                                     showAll: Bool) -> [DisplayModeOption] {
-        guard !showAll, modes.count > 1,
-              let maxWidth = modes.map(\.width).max(), maxWidth > 0 else {
-            return modes
-        }
+        guard !showAll, modes.count > 1, let maxWidth = fullWidth(of: modes) else { return modes }
         // shortcut: 10% width-ratio bucketing against maxWidth — keeps menus to <=10 steps on Apple Silicon virtual scaling
         let currentMode = modes.first { $0.id == currentModeID }
+        // In hundredths of a hertz: 59.94 Hz picked for video stays 59.94 Hz.
         let preferredRefreshRate: Int = {
-            if let current = currentMode, current.roundedRefreshRate > 0 {
-                return current.roundedRefreshRate
+            if let current = currentMode, current.refreshRateKey > 0 {
+                return current.refreshRateKey
             }
-            return modes.map(\.roundedRefreshRate).max() ?? 0
+            return modes.map(\.refreshRateKey).max() ?? 0
         }()
         let referenceAspect: Double? = {
             guard let ref = currentMode ?? modes.first(where: \.isNative) ?? modes.first,
@@ -1542,13 +1606,14 @@ enum BrightnessSupport {
             return Double(ref.width) / Double(ref.height)
         }()
         var bestByBucket: [Int: DisplayModeOption] = [:]
-        for candidate in modes {
+        for candidate in modes where candidate.width <= maxWidth || candidate.id == currentModeID {
             let ratio = (Double(candidate.width) / Double(maxWidth)) * 100.0
             let bucket = min(max(Int((ratio / 10.0).rounded()) * 10, 10), 100)
             if let existing = bestByBucket[bucket] {
                 if prefersCuratedMode(candidate, over: existing, bucket: bucket,
                                       maxWidth: maxWidth, currentModeID: currentModeID,
                                       preferredRefreshRate: preferredRefreshRate,
+                                      prefersVariable: currentMode?.isVariable ?? false,
                                       referenceAspect: referenceAspect) {
                     bestByBucket[bucket] = candidate
                 }
@@ -1556,7 +1621,18 @@ enum BrightnessSupport {
                 bestByBucket[bucket] = candidate
             }
         }
-        return bestByBucket.keys.sorted(by: >).compactMap { bestByBucket[$0] }
+        var curated = bestByBucket.keys.sorted(by: >).compactMap { bestByBucket[$0] }
+        // A display override adds HiDPI sizes just under native, and one of
+        // them can hold the top step. The native size stays in the list.
+        func rank(_ mode: DisplayModeOption) -> (Int, Int, Int, Int) {
+            (mode.width, mode.refreshRateKey == preferredRefreshRate ? 1 : 0, mode.refreshRateKey,
+             mode.isVariable == (currentMode?.isVariable ?? false) ? 1 : 0)
+        }
+        let native = modes.filter(\.isNative).max { rank($0) < rank($1) }
+        if let native, !curated.contains(where: { $0.width == native.width && $0.height == native.height }) {
+            curated.insert(native, at: curated.firstIndex { $0.width < native.width } ?? curated.endIndex)
+        }
+        return curated
     }
 
     private static func prefersCuratedMode(_ candidate: DisplayModeOption,
@@ -1565,6 +1641,7 @@ enum BrightnessSupport {
                                            maxWidth: Int,
                                            currentModeID: Int32?,
                                            preferredRefreshRate: Int,
+                                           prefersVariable: Bool,
                                            referenceAspect: Double?) -> Bool {
         let candidateIsCurrent = candidate.id == currentModeID
         let existingIsCurrent = existing.id == currentModeID
@@ -1578,15 +1655,20 @@ enum BrightnessSupport {
             return candidate.isHiDPI
         }
         if bucket == 100 {
+            if candidate.width != existing.width { return candidate.width > existing.width }
             if candidate.isHiDPI != existing.isHiDPI { return candidate.isHiDPI }
             if candidate.isNative != existing.isNative { return candidate.isNative }
         }
-        let candidateMatchesRefresh = candidate.roundedRefreshRate == preferredRefreshRate
-        let existingMatchesRefresh = existing.roundedRefreshRate == preferredRefreshRate
-        if candidateMatchesRefresh != existingMatchesRefresh { return candidateMatchesRefresh }
+        // The same nominal rate can differ by a few hundredths between sizes.
+        for matches in [{ $0.refreshRateKey == preferredRefreshRate },
+                        { $0.roundedRefreshRate == Int((Double(preferredRefreshRate) / 100).rounded()) }]
+            as [(DisplayModeOption) -> Bool] where matches(candidate) != matches(existing) {
+            return matches(candidate)
+        }
         if candidate.roundedRefreshRate != existing.roundedRefreshRate {
             return candidate.roundedRefreshRate > existing.roundedRefreshRate
         }
+        if candidate.isVariable != existing.isVariable { return candidate.isVariable == prefersVariable }
         let target = Double(bucket)
         let candidateDistance = abs((Double(candidate.width) / Double(maxWidth)) * 100.0 - target)
         let existingDistance = abs((Double(existing.width) / Double(maxWidth)) * 100.0 - target)

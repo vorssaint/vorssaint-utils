@@ -445,6 +445,7 @@ struct SoftwareDimmingButton: View {
 struct DisplayModePicker: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = BrightnessService.shared
+    @ObservedObject private var confirmation = DisplayModeConfirmation.shared
     @AppStorage(DefaultsKey.brightnessShowAllDisplayModes) private var showAllDisplayModes = false
     let display: BrightnessDisplay
     var compact = false
@@ -493,7 +494,7 @@ struct DisplayModePicker: View {
                 .labelsHidden()
                 .controlSize(compact ? .mini : .small)
                 .frame(maxWidth: compact ? 180 : 210, alignment: .trailing)
-                .disabled(service.isDisplayPending(display.id))
+                .disabled(service.isDisplayPending(display.id) || confirmation.isPending)
                 .accessibilityLabel("\(display.name): \(strings.resolutionLabel)")
             }
         }
@@ -505,6 +506,8 @@ struct DisplayModePicker: View {
 struct DisplayResolutionSlider: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = BrightnessService.shared
+    @ObservedObject private var confirmation = DisplayModeConfirmation.shared
+    @AppStorage(DefaultsKey.brightnessShowAllDisplayModes) private var showAllDisplayModes = false
     let display: BrightnessDisplay
     var compact = false
     @State private var previewModeID: Int32?
@@ -517,7 +520,8 @@ struct DisplayResolutionSlider: View {
 
     var body: some View {
         let sliderSteps = steps
-        if display.isActive, sliderSteps.count > 1 {
+        // One size at several refresh rates has no steps, only the menu.
+        if display.isActive, sliderSteps.count > 1 || (showAllDisplayModes && display.modes.count > 1) {
             let activeID = previewModeID ?? display.selectedModeID ?? sliderSteps.last?.id
             let activeMode = sliderSteps.first(where: { $0.id == activeID })
                 ?? display.modes.first(where: { $0.id == activeID })
@@ -546,26 +550,28 @@ struct DisplayResolutionSlider: View {
                     }
                     DisplayModePicker(display: display, compact: compact, showsLabel: false)
                 }
-                Slider(
-                    value: Binding(
-                        get: { currentIndex },
-                        set: { newValue in
-                            let index = min(max(Int(newValue.rounded()), 0), sliderSteps.count - 1)
-                            previewModeID = sliderSteps[index].id
+                if sliderSteps.count > 1 {
+                    Slider(
+                        value: Binding(
+                            get: { currentIndex },
+                            set: { newValue in
+                                let index = min(max(Int(newValue.rounded()), 0), sliderSteps.count - 1)
+                                previewModeID = sliderSteps[index].id
+                            }
+                        ),
+                        in: 0...Double(sliderSteps.count - 1),
+                        step: 1
+                    ) { editing in
+                        if !editing, let targetID = previewModeID {
+                            previewModeID = nil
+                            service.setDisplayMode(targetID, for: display.id)
                         }
-                    ),
-                    in: 0...Double(sliderSteps.count - 1),
-                    step: 1
-                ) { editing in
-                    if !editing, let targetID = previewModeID {
-                        previewModeID = nil
-                        service.setDisplayMode(targetID, for: display.id)
                     }
+                    .controlSize(.small)
+                    .disabled(service.isDisplayPending(display.id) || confirmation.isPending)
+                    .accessibilityLabel("\(display.name): \(strings.resolutionLabel)")
+                    .onChange(of: display.selectedModeID) { _, _ in previewModeID = nil }
                 }
-                .controlSize(.small)
-                .disabled(service.isDisplayPending(display.id))
-                .accessibilityLabel("\(display.name): \(strings.resolutionLabel)")
-                .onChange(of: display.selectedModeID) { _, _ in previewModeID = nil }
             }
         }
     }

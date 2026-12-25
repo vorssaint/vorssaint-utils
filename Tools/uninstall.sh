@@ -5,7 +5,8 @@
 # Cleanly removes Vorssaint and every piece of system state it created:
 # the fan helper daemon, the login item, TCC permissions, preferences, saved
 # state, the app's own data folder and (if present) the password-free
-# closed-lid sudoers rule. Leaves no dead entries behind.
+# closed-lid sudoers rule and the HiDPI display sizes. Leaves no dead entries
+# behind.
 # Also clears the pre-rename "Vorssaint Utils.app" if it is still around.
 set -uo pipefail
 
@@ -143,6 +144,32 @@ finder_plugin_tool() {
     /usr/bin/pluginkit "$@"
 }
 
+# The override files to undo under $1, one per monitor model: those flexible
+# scaling wrote, and those it replaced that still wait with nothing in their
+# place. Only the exact names macOS reads count, so each path is safe to quote.
+display_overrides_managed() {
+    local file
+    local -aU files
+    files=("$1"/DisplayVendorID-*/DisplayProductID-*(N.))
+    files=("${files[@]%.vorssaint-original}")
+    for file in "${files[@]}"; do
+        [[ "${file#$1/}" =~ '^DisplayVendorID-[0-9a-f]+/DisplayProductID-[0-9a-f]+$' ]] || continue
+        if [[ ! -e "$file" ]] || /usr/bin/grep -q VorssaintManaged "$file" 2>/dev/null; then
+            print -r -- "$file"
+        fi
+    done
+    return 0
+}
+
+# Shell commands that remove those files and put back what each one replaced.
+display_overrides_removal() {
+    local file separator=""
+    for file in "$@"; do
+        print -rn -- "$separator/bin/rm -f '$file' && { [ ! -f '$file.vorssaint-original' ] || /bin/mv '$file.vorssaint-original' '$file'; } && { /bin/rmdir '${file:h}' 2>/dev/null || true; }"
+        separator=" && "
+    done
+}
+
 finder_extension_ready_for_removal() {
     local identifier=$1 election
     # A failed query never proves absence, even if it printed nothing.
@@ -265,6 +292,24 @@ if (( ${#found_rules} )); then
     osascript -e "do shell script \"rm -f $found_rules\" with administrator privileges with prompt \"Vorssaint uninstaller\"" || true
 fi
 
+# The HiDPI sizes flexible scaling installed are files in /Library that keep
+# working without the app, and only its uninstall knows which file each one
+# replaced.
+overrides_root="/Library/Displays/Contents/Resources/Overrides"
+overrides=("${(@f)$(display_overrides_managed "$overrides_root")}")
+overrides=(${overrides:#})
+if (( ${#overrides} )); then
+    echo "▸ Removing HiDPI display sizes (asks for your admin password)…"
+    osascript -e "do shell script \"$(display_overrides_removal "${overrides[@]}")\" with administrator privileges with prompt \"Vorssaint uninstaller\"" || true
+    overrides=("${(@f)$(display_overrides_managed "$overrides_root")}")
+    overrides=(${overrides:#})
+fi
+# A file set aside earlier stays when another app has written its own since.
+for parked in "$overrides_root"/DisplayVendorID-*/DisplayProductID-*.vorssaint-original(N.); do
+    [[ -e "${parked%.vorssaint-original}" ]] || continue
+    echo "  Kept a display file Vorssaint once replaced: $parked"
+done
+
 # `--uninstall` restores sleep, but it runs before the app has an
 # NSApplication and so cannot raise the password dialog the in-app uninstall
 # falls back to. A restore that needed one therefore reaches here as a setting
@@ -298,13 +343,18 @@ case "$(spaces_removal_state "$spaces_owed" "$spaces_journal")" in
     unknown) spaces_unknown=1 ;;
 esac
 
-if (( detached == 0 && sleep_stuck == 0 && sleep_unknown == 0 && spaces_stuck == 0 && spaces_unloaded == 0 && spaces_unknown == 0 )); then
+if (( detached == 0 && sleep_stuck == 0 && sleep_unknown == 0 && spaces_stuck == 0 && spaces_unloaded == 0 && spaces_unknown == 0 && ${#overrides} == 0 )); then
     echo "✓ Vorssaint fully removed."
     exit 0
 fi
 if (( detached )); then
     echo "⚠ Vorssaint removed, but its fan helper is still registered with the system." >&2
     echo "  Reinstall Vorssaint, then use Settings › Advanced to uninstall from inside the app." >&2
+fi
+if (( ${#overrides} )); then
+    echo "⚠ Vorssaint removed, but its HiDPI display sizes are still installed:" >&2
+    print -u2 -rl -- "  "${^overrides}
+    echo "  Run this script again and allow the password request to remove them." >&2
 fi
 if (( sleep_stuck )); then
     echo "⚠ Vorssaint removed, but this Mac still has sleep switched off." >&2

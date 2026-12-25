@@ -49,7 +49,13 @@ enum DisplayRestorationTests {
         static var active: Set<UInt32> = [1, 2]
         static var virtual: Set<UInt32> = []
         static var mirrorSources: [UInt32: UInt32] = [:]
-        static var configuredModes: [(displayID: UInt32, modeID: Int32)] = []
+        static var configuredModes: [(displayID: UInt32, modeID: Int32, commit: DisplayModeConfirmation.Commit)] = []
+        /// The mode each display shows, empty when macOS does not say.
+        static var liveModes: [UInt32: Int32] = [:]
+        /// Trials are saved for displays that have a name to save them under.
+        static var namesDisplays = false
+        static let trialDefaults = Foundation.UserDefaults(
+            suiteName: "com.vorssaint.tests.display-restoration.\(ProcessInfo.processInfo.processIdentifier)")!
         static var modeConfigureSucceeds = true
     }
     enum DefaultsKey {
@@ -121,12 +127,6 @@ enum DisplayRestorationTests {
         Hardware.callback?()
         return Hardware.succeeds ? .success : .failure
     }
-    static func CGConfigureDisplayWithDisplayMode(_ reference: Int, _ id: UInt32, _ mode: Int32,
-                                                  _ options: CFDictionary?) -> CGError {
-        guard Hardware.modeConfigureSucceeds else { return .failure }
-        Hardware.configuredModes.append((id, mode))
-        return .success
-    }
     static func IOServiceMatching(_ name: String) -> Int { 1 }
     static func IOServiceGetMatchingService(_ port: UInt32, _ matching: Int) -> UInt32 { 2 }
     static func IOObjectRelease(_ object: UInt32) { Hardware.released.append(object) }
@@ -166,9 +166,22 @@ enum DisplayRestorationTests {
         var knownDisplayFingerprints: [UInt32: String] = [:]
         var displayControlFailure: BrightnessService.DisplayControlFailure?
         var pendingDisplayIDs = Set<UInt32>()
+        let modeConfirmation = DisplayModeConfirmation(apply: { id, mode, commit in
+            guard Hardware.modeConfigureSucceeds else { return false }
+            Hardware.configuredModes.append((id, mode, commit))
+            if Hardware.liveModes[id] != nil { Hardware.liveModes[id] = mode }
+            return true
+        }, modes: { _ in (0..<200).map { .init(id: $0, shape: "\($0)") } },
+           currentMode: { id in Hardware.liveModes[id].map { .init(id: $0, shape: "\($0)") } },
+           identity: { Hardware.namesDisplays ? "display-\($0)" : nil },
+           defaults: Hardware.trialDefaults, startsTimer: false)
         func readSelectedAudioOutput() {}
         func suspendSpeakerRoutes() {}
         func forgetWriteOnlyRechecks() {}
+        var endingSpeakerReads = false
+        var speakerReads: [UInt32: Int] = [:]
+        let workQueue = Foundation.DispatchQueue(label: "vorssaint.tests.restoration")
+        func restoreAllGamma() {}
         var displays: [BrightnessDisplay] = []
         var refreshes = 0
         var running = false
@@ -194,9 +207,6 @@ enum DisplayRestorationTests {
         }
         static func displayName(_ id: UInt32, info: NSDictionary?, screenNames: [UInt32: String]) -> String {
             "Display"
-        }
-        static func matchingDisplayMode(for id: UInt32, modeID: Int32) -> Int32? {
-            modeID > 0 ? modeID : nil
         }
         func isDisplayPending(_ id: UInt32) -> Bool {
             pendingDisplayIDs.contains(id)
@@ -241,6 +251,8 @@ enum DisplayRestorationTests {
             Hardware.virtual = []
             Hardware.mirrorSources = [:]
             Hardware.configuredModes = []
+            Hardware.liveModes = [:]
+            Hardware.namesDisplays = false
             Hardware.modeConfigureSucceeds = true
             return BrightnessService()
         }
@@ -1410,22 +1422,107 @@ enum DisplayRestorationTests {
             BrightnessSupport.DisplayModeOption(
                 id: 17, width: 800, height: 600, pixelWidth: 800, pixelHeight: 600,
                 refreshRate: 60.0, isNative: false, isDesktopUsable: false),
+            BrightnessSupport.DisplayModeOption(
+                id: 18, width: 2560, height: 1440, pixelWidth: 2560, pixelHeight: 1440,
+                refreshRate: 120.0, isNative: false),
         ]
         let filteredModes = BrightnessSupport.availableDisplayModes(from: rawModes, currentModeID: 11)
-        suite.expect(filteredModes.map(\.id) == [13, 14, 11, 10],
-                     "display modes filter non-desktop/interlaced/stretched entries, preserve the active duplicate ID, and sort by resolution, HiDPI, and refresh rate")
-        let nativeChosen = BrightnessSupport.availableDisplayModes(from: rawModes, currentModeID: 13)
-        suite.expect(nativeChosen.map(\.id) == [13, 14, 12, 10],
-                     "when neither duplicate is active, the native-flagged mode wins deduplication")
+        suite.expect(filteredModes.map(\.id) == [13, 14, 18, 12, 11, 10],
+                     "display modes filter non-desktop/interlaced/stretched entries and sort by resolution, HiDPI, and refresh rate")
+        suite.expect(filteredModes.contains { $0.id == 11 } && filteredModes.contains { $0.id == 12 },
+                     "59.94 Hz and 60 Hz at the same size and density stay two choices")
+        let duplicates = [
+            BrightnessSupport.DisplayModeOption(id: 20, width: 1920, height: 1080, pixelWidth: 3840,
+                                                pixelHeight: 2160, refreshRate: 60.0, isNative: false),
+            BrightnessSupport.DisplayModeOption(id: 21, width: 1920, height: 1080, pixelWidth: 3840,
+                                                pixelHeight: 2160, refreshRate: 60.0, isNative: true),
+        ]
+        suite.expect(BrightnessSupport.availableDisplayModes(from: duplicates, currentModeID: nil).map(\.id) == [21]
+                     && BrightnessSupport.availableDisplayModes(from: duplicates, currentModeID: 20).map(\.id) == [20],
+                     "true duplicates collapse to the native-flagged mode unless the other one is active")
         let keepCurrentStretched = BrightnessSupport.availableDisplayModes(from: rawModes, currentModeID: 16)
         suite.expect(keepCurrentStretched.contains(where: { $0.id == 16 })
                      && BrightnessSupport.resolvedSelectedModeID(currentModeID: 16, availableModes: keepCurrentStretched) == 16,
                      "the currently active display mode stays selectable even if flagged stretched")
+        let unsafe = [
+            BrightnessSupport.DisplayModeOption(id: 30, width: 2560, height: 1440, pixelWidth: 2560,
+                                                pixelHeight: 1440, refreshRate: 144.0, isNative: true),
+            BrightnessSupport.DisplayModeOption(id: 31, width: 1280, height: 720, pixelWidth: 2560,
+                                                pixelHeight: 1440, refreshRate: 144.0, isNative: false),
+            BrightnessSupport.DisplayModeOption(id: 32, width: 2560, height: 1440, pixelWidth: 5120,
+                                                pixelHeight: 2880, refreshRate: 240.0, isNative: false),
+            BrightnessSupport.DisplayModeOption(id: 33, width: 1920, height: 1080, pixelWidth: 3840,
+                                                pixelHeight: 2160, refreshRate: 144.0, isNative: false,
+                                                isMirrorOnly: true),
+            BrightnessSupport.DisplayModeOption(id: 34, width: 1600, height: 900, pixelWidth: 3200,
+                                                pixelHeight: 1800, refreshRate: 144.0, isNative: false,
+                                                isHidden: true),
+        ]
+        suite.expect(BrightnessSupport.availableDisplayModes(from: unsafe, currentModeID: 30).map(\.id) == [30, 31],
+                     "hidden, mirror-only and faster-than-the-link HiDPI modes are not offered (#1773 traced a cropped picture to one)")
+        suite.expect(BrightnessSupport.availableDisplayModes(from: unsafe, currentModeID: 33).contains { $0.id == 33 },
+                     "a display already running such a mode still lists it, so the menu shows where it is")
+        // A monitor that takes 240 Hz only at 1080p. macOS lists its HiDPI
+        // sizes at 240 Hz too, more pixels than the link carries that fast.
+        let dualRate: [BrightnessSupport.DisplayModeOption] = [
+            .init(id: 40, width: 2560, height: 1440, pixelWidth: 2560, pixelHeight: 1440, refreshRate: 144, isNative: true),
+            .init(id: 41, width: 1920, height: 1080, pixelWidth: 1920, pixelHeight: 1080, refreshRate: 240, isNative: false),
+            .init(id: 42, width: 1280, height: 720, pixelWidth: 2560, pixelHeight: 1440, refreshRate: 240, isNative: false),
+            .init(id: 43, width: 1280, height: 720, pixelWidth: 2560, pixelHeight: 1440, refreshRate: 144, isNative: false),
+            .init(id: 44, width: 960, height: 540, pixelWidth: 1920, pixelHeight: 1080, refreshRate: 240, isNative: false),
+            .init(id: 45, width: 2304, height: 1296, pixelWidth: 4608, pixelHeight: 2592, refreshRate: 240, isNative: false),
+            .init(id: 46, width: 2304, height: 1296, pixelWidth: 4608, pixelHeight: 2592, refreshRate: 144, isNative: false),
+        ]
+        suite.expect(Set(BrightnessSupport.availableDisplayModes(from: dualRate, currentModeID: 40).map(\.id))
+                        == [40, 41, 43, 44, 46],
+                     "a HiDPI size is offered at the rates the link carries that many pixels, not at the fastest rate of any size")
+        // macOS lists a fixed and a variable refresh mode of the same size, and
+        // only fixed ones at the lower rates.
+        let twins: [BrightnessSupport.DisplayModeOption] = [
+            .init(id: 50, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 144, isNative: true),
+            .init(id: 51, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 144, isNative: true, minimumRefreshRate: 55),
+            .init(id: 52, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 144, isNative: false),
+            .init(id: 53, width: 2560, height: 1440, pixelWidth: 5120, pixelHeight: 2880, refreshRate: 144, isNative: false, minimumRefreshRate: 55),
+            .init(id: 54, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isNative: true),
+        ]
+        for current: Int32 in [50, 51, 54] {
+            suite.expect(BrightnessSupport.availableDisplayModes(from: twins, currentModeID: current).map(\.id)
+                            == [50, 51, 54, 52, 53],
+                         "every rate is listed with both kinds of refresh, whatever the display uses now (\(current))")
+        }
+        suite.expect(twins.prefix(2).map {
+                         BrightnessSupport.formattedDisplayMode($0, hiDPILabel: "HiDPI", hertzUnit: "Hz")
+                     } == ["3840 × 2160 · 144 Hz", "3840 × 2160 · 55–144 Hz"],
+                     "a variable refresh mode shows its range, so the two kinds can be told apart")
+        for (current, expected) in [(51, [51, 53]), (50, [50, 52]), (53, [51, 53])] as [(Int32, [Int32])] {
+            suite.expect(BrightnessSupport.curatedDisplayModes(from: twins, currentModeID: current, showAll: false)
+                            .map(\.id) == expected
+                         && BrightnessSupport.curatedDisplayModes(from: twins.reversed(), currentModeID: current,
+                                                                  showAll: false).map(\.id) == expected,
+                         "the short list keeps variable refresh on, or off, as the display has it (\(current))")
+        }
+        // A 4K TV that also takes cinema 4K, wider than its panel.
+        let cinema: [BrightnessSupport.DisplayModeOption] = [
+            .init(id: 70, width: 4096, height: 2160, pixelWidth: 4096, pixelHeight: 2160, refreshRate: 60, isNative: false),
+            .init(id: 71, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isNative: true),
+            .init(id: 72, width: 2048, height: 1152, pixelWidth: 4096, pixelHeight: 2304, refreshRate: 60, isNative: false),
+            .init(id: 73, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isNative: false),
+        ]
+        suite.expect(BrightnessSupport.curatedDisplayModes(from: cinema, currentModeID: 71, showAll: false)
+                        .map(\.id) == [71, 73]
+                     && BrightnessSupport.displayModeScalePercent(cinema[1], in: cinema) == 100
+                     && BrightnessSupport.displayModeScalePercent(cinema[3], in: cinema) == 50,
+                     "the panel's own size is the 100% step, not a wider mode the panel has to crop or scale")
+        suite.expect(BrightnessSupport.curatedDisplayModes(from: cinema, currentModeID: 70, showAll: false)
+                        .map(\.id) == [70, 71, 73],
+                     "a wider mode that is active is listed, next to the panel's own size")
         suite.expect(BrightnessSupport.formattedDisplayMode(
                          filteredModes[0], hiDPILabel: "HiDPI", hertzUnit: "Hz") == "2560 × 1440 (HiDPI) · 120 Hz"
                      && BrightnessSupport.formattedDisplayMode(
-                         filteredModes[3], hiDPILabel: "HiDPI", hertzUnit: "Hz", includeRefreshRate: false) == "1920 × 1080",
-                     "display mode labels format logical dimensions, HiDPI scaling badge, and rounded refresh rate")
+                         rawModes[1], hiDPILabel: "HiDPI", hertzUnit: "Hz") == "1920 × 1080 (HiDPI) · 59.94 Hz"
+                     && BrightnessSupport.formattedDisplayMode(
+                         rawModes[0], hiDPILabel: "HiDPI", hertzUnit: "Hz", includeRefreshRate: false) == "1920 × 1080",
+                     "display mode labels show the HiDPI badge and the refresh rate, with its decimals when it has them")
 
         service = make()
         service.displays = [
@@ -1446,16 +1543,80 @@ enum DisplayRestorationTests {
         suite.expect(Hardware.configuredModes.count == 1
                      && Hardware.configuredModes.first?.displayID == 2
                      && Hardware.configuredModes.first?.modeID == 13
+                     && Hardware.configuredModes.first?.commit == .trial
+                     && service.modeConfirmation.pending
+                        == DisplayModeConfirmation.Change(displayID: 2, previous: .init(id: 11, shape: "11"),
+                                 mode: .init(id: 13, shape: "13"))
                      && service.displays[0].selectedModeID == 13
                      && service.displayControlFailure == nil
                      && service.refreshes == 1,
-                     "switching to a valid display mode reconfigures CoreGraphics on main and refreshes")
+                     "a new display mode goes on trial, remembering the mode to return to")
+        service.setDisplayMode(14, for: 2)
+        suite.expect(Hardware.configuredModes.count == 1 && service.displays[0].selectedModeID == 13,
+                     "a second change waits until the first is kept or reverted")
+        service.modeConfirmation.revert()
+        suite.expect(Hardware.configuredModes.last.map { $0.modeID == 11 && $0.commit == .revert } == true
+                     && !service.modeConfirmation.isPending,
+                     "reverting puts the previous mode back")
+        service.displays[0].selectedModeID = 11
         Hardware.modeConfigureSucceeds = false
         service.setDisplayMode(14, for: 2)
         suite.expect(service.displayControlFailure == .failed
-                     && service.displays[0].selectedModeID == 13
+                     && service.displays[0].selectedModeID == 11
+                     && !service.modeConfirmation.isPending
                      && service.refreshes == 1,
-                     "a failed display mode transaction reports displayControlFailure and preserves the previous selection")
+                     "a refused display mode reports a failure, keeps the previous selection and starts no trial")
+
+        // System Settings can change the mode between two scans.
+        service = make()
+        service.displays = [
+            BrightnessDisplay(id: 2, isActive: true, modes: filteredModes, selectedModeID: 11)
+        ]
+        Hardware.liveModes = [2: 12]
+        service.setDisplayMode(13, for: 2)
+        suite.expect(service.modeConfirmation.pending?.previous.id == 12,
+                     "a trial returns to the mode on screen, not to the one the last scan saw")
+        service.modeConfirmation.revert()
+        suite.expect(Hardware.configuredModes.map(\.modeID) == [13, 12],
+                     "reverting restores a mode picked in System Settings")
+
+        // A display switched off during its trial comes back when quitting
+        // switches it on, with no later screen notification to undo the trial.
+        service = make()
+        Hardware.namesDisplays = true
+        Hardware.liveModes = [2: 11]
+        service.displays = [
+            BrightnessDisplay(id: 2, isActive: true, modes: filteredModes, selectedModeID: 11)
+        ]
+        service.setDisplayMode(13, for: 2)
+        service.modeConfirmation.displaysChanged(online: [1])
+        service.restoreDisplaysBeforeTermination()
+        suite.expect(Hardware.configuredModes.map(\.modeID) == [13, 11]
+                     && Hardware.configuredModes.last?.commit == .revert,
+                     "quitting undoes the trial of a display it switches back on")
+        Hardware.trialDefaults.removePersistentDomain(
+            forName: "com.vorssaint.tests.display-restoration.\(ProcessInfo.processInfo.processIdentifier)")
+
+        func settledRefreshes(selected: Int32, live: Int32?) -> Int {
+            let service = make()
+            service.running = true
+            service.knownTopology = [1, 2]
+            service.knownActiveTopology = [1, 2]
+            service.displays = [
+                BrightnessDisplay(id: 2, isActive: true, modes: filteredModes, selectedModeID: selected)
+            ]
+            if let live { Hardware.liveModes = [2: live] }
+            service.screensChanged()
+            DispatchQueue.main.drain()
+            return service.refreshes
+        }
+        suite.expect(settledRefreshes(selected: 11, live: 12) == 1,
+                     "a mode picked in System Settings refreshes the published selection")
+        suite.expect(settledRefreshes(selected: 11, live: 11) == 0
+                     && settledRefreshes(selected: 11, live: nil) == 0,
+                     "a screen notification that changed no mode does not scan the displays again")
+
+        DisplayModeConfirmationContract.run(suite)
 
         let ultrawideModes: [BrightnessSupport.DisplayModeOption] = [
             BrightnessSupport.DisplayModeOption(
@@ -1490,6 +1651,30 @@ enum DisplayRestorationTests {
             from: ultrawideModes, currentModeID: 103, showAll: false)
         suite.expect(curated80.map(\.id) == [100, 103, 107, 108],
                      "10% curation collapses 1% ultrawide steps (2821/2786/2752/2718) and secondary refresh rates into exact 10% HiDPI representatives")
+        // With an override installed, a HiDPI size just under native exists.
+        let withOverride: [BrightnessSupport.DisplayModeOption] = [
+            .init(id: 1, width: 5120, height: 1440, pixelWidth: 5120, pixelHeight: 1440, refreshRate: 240, isNative: true),
+            .init(id: 2, width: 5069, height: 1426, pixelWidth: 10138, pixelHeight: 2852, refreshRate: 240, isNative: false),
+            .init(id: 3, width: 3840, height: 1080, pixelWidth: 7680, pixelHeight: 2160, refreshRate: 240, isNative: false),
+        ]
+        suite.expect(BrightnessSupport.curatedDisplayModes(from: withOverride, currentModeID: 3, showAll: false)
+                        .contains { $0.id == 1 },
+                     "the short list keeps the native resolution when a HiDPI size sits just below it")
+        suite.expect(BrightnessSupport.curatedDisplayModes(from: withOverride, currentModeID: 2, showAll: false)
+                        .map(\.id) == [1, 2, 3],
+                     "the native resolution stays reachable while the size just below it is active")
+        // The same video rate, picked at one size, follows to the others.
+        let videoRates: [BrightnessSupport.DisplayModeOption] = [
+            .init(id: 60, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isNative: true),
+            .init(id: 61, width: 3840, height: 2160, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 59.94, isNative: true),
+            .init(id: 62, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 60, isNative: false),
+            .init(id: 63, width: 1920, height: 1080, pixelWidth: 3840, pixelHeight: 2160, refreshRate: 59.94, isNative: false),
+        ]
+        suite.expect(BrightnessSupport.curatedDisplayModes(from: videoRates, currentModeID: 61, showAll: false)
+                        .map(\.id) == [61, 63]
+                     && BrightnessSupport.curatedDisplayModes(from: videoRates, currentModeID: 62, showAll: false)
+                        .map(\.id) == [60, 62],
+                     "a display at 59.94 Hz is offered 59.94 Hz at every size, and one at 60 Hz stays at 60 Hz")
         let curatedCustomActive = BrightnessSupport.curatedDisplayModes(
             from: ultrawideModes, currentModeID: 102, showAll: false)
         suite.expect(curatedCustomActive.map(\.id) == [100, 102, 107, 108],
@@ -1505,5 +1690,240 @@ enum DisplayRestorationTests {
                      && BrightnessSupport.sliderMode(for: 1.0, in: sliderSteps)?.id == 100
                      && abs(BrightnessSupport.sliderFraction(for: 103, in: sliderSteps) - (2.0 / 3.0)) < 0.001,
                      "display resolution slider orders curated steps from smallest to largest width and maps fractions round-trip")
+    }
+}
+
+/// The trial a resolution change goes through. The apply step is a stand-in,
+/// so no display changes while this runs.
+enum DisplayModeConfirmationContract {
+    typealias Commit = DisplayModeConfirmation.Commit
+
+    static func run(_ suite: TestSuite) {
+        var applied: [(id: CGDirectDisplayID, mode: Int32, commit: Commit)] = []
+        var succeeds = true
+        var finished = 0
+        var onScreen: [CGDirectDisplayID: Int32] = [:]
+        var duringApply: (() -> Void)?
+        // Mode number to what it shows. A reconnect can number them again.
+        let numbering: [Int32: String] = [1: "small", 2: "large", 127: "2560", 130: "2560 slow", 136: "3008"]
+        var numbers = numbering
+        func modes() -> [DisplayModeConfirmation.Mode] {
+            numbers.sorted { $0.key < $1.key }.map { .init(id: $0.key, shape: $0.value) }
+        }
+        let suiteName = "com.vorssaint.tests.display-mode-trial.\(ProcessInfo.processInfo.processIdentifier)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            suite.expect(false, "the trial tests need their own settings")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        func make(keepingRecord: Bool = false) -> DisplayModeConfirmation {
+            if !keepingRecord { defaults.removePersistentDomain(forName: suiteName) }
+            applied = []
+            succeeds = true
+            finished = 0
+            if !keepingRecord { numbers = numbering; onScreen = [:] }
+            let confirmation = DisplayModeConfirmation(apply: { id, mode, commit in
+                guard succeeds else { return false }
+                applied.append((id, mode, commit))
+                onScreen[id] = mode
+                duringApply?()
+                return true
+            }, modes: { _ in modes() },
+               currentMode: { id in modes().first { $0.id == onScreen[id] } }, identity: { "display-\($0 % 100)" },
+               defaults: defaults, startsTimer: false)
+            confirmation.onFinish = { finished += 1 }
+            return confirmation
+        }
+        func ticks(_ confirmation: DisplayModeConfirmation, _ count: Int) {
+            for _ in 0..<count { confirmation.tick() }
+        }
+
+        var confirmation = make()
+        suite.expect(confirmation.begin(displayID: 5, from: 127, to: 130)
+                        && applied.map(\.commit) == [.trial] && confirmation.remainingSeconds == 15,
+                     "a change starts a 15 second trial")
+        ticks(confirmation, 14)
+        suite.expect(confirmation.isPending && applied.count == 1 && confirmation.remainingSeconds == 1,
+                     "the trial waits for an answer while the countdown runs")
+        confirmation.tick()
+        suite.expect(!confirmation.isPending && applied.last.map { $0.mode == 127 && $0.commit == .revert } == true
+                        && finished == 1,
+                     "with no answer, the previous mode comes back when the countdown ends")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 130)
+        confirmation.keep()
+        suite.expect(!confirmation.isPending && applied.map(\.commit) == [.trial, .keep]
+                        && applied.last?.mode == 130 && finished == 1,
+                     "Keep saves the new mode and ends the trial")
+        ticks(confirmation, 20)
+        suite.expect(applied.count == 2, "a kept mode is not reverted later")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 130)
+        suite.expect(!confirmation.begin(displayID: 6, from: 1, to: 2) && applied.count == 1
+                        && confirmation.pending?.displayID == 5,
+                     "a second trial is refused, so Revert still knows the first display's mode")
+
+        confirmation = make()
+        succeeds = false
+        suite.expect(!confirmation.begin(displayID: 5, from: 127, to: 130) && !confirmation.isPending,
+                     "a mode macOS refuses starts no trial")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 130)
+        succeeds = false
+        confirmation.revert()
+        suite.expect(confirmation.isPending && confirmation.revertFailed && confirmation.remainingSeconds == 0
+                        && finished == 0,
+                     "a failed revert keeps the prompt open and says so, instead of ending as if it worked")
+        ticks(confirmation, 20)
+        suite.expect(confirmation.isPending && confirmation.revertFailed,
+                     "after a failed revert the countdown does not run again")
+        succeeds = true
+        confirmation.revert()
+        suite.expect(!confirmation.isPending && !confirmation.revertFailed && applied.last?.mode == 127,
+                     "trying again can still put the previous mode back")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 130)
+        confirmation.displaysChanged(online: [5, 6])
+        suite.expect(confirmation.isPending, "another display coming or going leaves the trial open")
+        confirmation.displaysChanged(online: [6])
+        suite.expect(!confirmation.isPending && applied.count == 1 && finished == 1,
+                     "a display that goes away ends its trial without writing to it")
+
+        // System Settings stays usable during a trial and between scans.
+        confirmation = make()
+        onScreen[5] = 2
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation.revert()
+        suite.expect(applied.map(\.mode) == [136, 2],
+                     "revert returns to the size on screen before the trial, whatever the caller believed")
+        onScreen[5] = 136
+        suite.expect(!confirmation.begin(displayID: 5, from: 127, to: 136) && applied.count == 2,
+                     "a size already on screen starts no trial")
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        onScreen[5] = 2
+        confirmation.displaysChanged(online: [5])
+        suite.expect(!confirmation.isPending && applied.count == 1 && finished == 1,
+                     "a size picked in System Settings during a trial ends it and stays")
+        confirmation = make(keepingRecord: true)
+        onScreen[5] = 136
+        confirmation.recover(online: [5])
+        suite.expect(applied.isEmpty, "a trial ended that way leaves nothing to undo at the next launch")
+
+        // Two displays can each have an unfinished trial.
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation.displaysChanged(online: [6])
+        confirmation.begin(displayID: 6, from: 1, to: 2)
+        confirmation = make(keepingRecord: true)
+        confirmation.recover(online: [5, 6])
+        suite.expect(applied.map(\.id) == [5, 6] && applied.map(\.mode) == [127, 1]
+                        && onScreen[5] == 127 && onScreen[6] == 1,
+                     "a second display's trial does not replace what is known about the first one's")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 130)
+        confirmation.revertForShutdown()
+        suite.expect(!confirmation.isPending && applied.last.map { $0.mode == 127 && $0.commit == .revert } == true,
+                     "turning display control off reverts a trial nobody kept")
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 130)
+        succeeds = false
+        confirmation.revertForShutdown()
+        suite.expect(!confirmation.isPending,
+                     "turning display control off never leaves a prompt nobody can answer")
+        confirmation = make(keepingRecord: true)
+        confirmation.recover(online: [5])
+        suite.expect(applied.map(\.mode) == [127] && applied.first?.commit == .revert,
+                     "a revert that failed while quitting is tried again at the next launch")
+
+        // Installing a display override reconnects the display, and macOS
+        // numbers its modes again: here 127 now names the smallest size.
+        let renumbered: [Int32: String] = [127: "small", 519: "2560", 878: "3008"]
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        numbers = renumbered
+        confirmation.revert()
+        suite.expect(applied.last.map { $0.mode == 519 && $0.commit == .revert } == true && !confirmation.isPending,
+                     "revert finds the previous size after macOS numbered the modes again")
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        numbers = renumbered
+        confirmation.keep()
+        suite.expect(applied.last.map { $0.mode == 878 && $0.commit == .keep } == true,
+                     "Keep saves the size on trial after macOS numbered the modes again")
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        numbers = renumbered
+        onScreen[5] = 878
+        confirmation = make(keepingRecord: true)
+        confirmation.recover(online: [5])
+        suite.expect(applied.map(\.mode) == [519],
+                     "recovery after a crash finds both sizes after macOS numbered the modes again")
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        numbers = [127: "small", 136: "3008"]
+        confirmation.revert()
+        suite.expect(confirmation.revertFailed && applied.count == 1,
+                     "a previous size that no longer exists is reported, never replaced by another one")
+
+        // CoreGraphics runs the screen callbacks inside the transaction.
+        confirmation = make()
+        duringApply = { [unowned confirmation] in confirmation.displaysChanged(online: [5]) }
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        suite.expect(confirmation.isPending && applied.map(\.commit) == [.trial] && onScreen[5] == 136,
+                     "the screen change a trial causes does not undo that trial")
+        confirmation.revert()
+        suite.expect(!confirmation.isPending && applied.map(\.commit) == [.trial, .revert] && finished == 1,
+                     "the screen change a revert causes does not end the trial twice")
+        duringApply = nil
+
+        // Ending without an answer: the session keeps the trial mode.
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation = make(keepingRecord: true)
+        confirmation.recover(online: [6])
+        suite.expect(applied.isEmpty, "a crashed trial waits while its display is not connected")
+        onScreen[105] = 130
+        confirmation.displaysChanged(online: [6, 105])
+        suite.expect(applied.isEmpty, "a returning display already back at another mode is left alone")
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation = make(keepingRecord: true)
+        onScreen[105] = 136
+        confirmation.recover(online: [6, 105])
+        suite.expect(applied.count == 1 && applied.first.map { $0.id == 105 && $0.mode == 127 && $0.commit == .revert } == true
+                        && finished == 1,
+                     "a crashed trial is undone at the next launch, on the same display under a new ID")
+        onScreen[105] = 136
+        confirmation.recover(online: [105])
+        suite.expect(applied.count == 1, "an undone trial is not undone twice")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation.displaysChanged(online: [6])
+        confirmation.displaysChanged(online: [5, 6])
+        suite.expect(applied.last.map { $0.mode == 127 && $0.commit == .revert } == true,
+                     "a display unplugged during a trial gets its previous mode when it returns")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation = make(keepingRecord: true)
+        onScreen[5] = 130
+        confirmation.recover(online: [5])
+        onScreen[5] = 136
+        confirmation.recover(online: [5])
+        suite.expect(applied.isEmpty, "a mode chosen elsewhere since the crash stays, and settles the trial")
+
+        confirmation = make()
+        confirmation.begin(displayID: 5, from: 127, to: 136)
+        confirmation.keep()
+        confirmation = make(keepingRecord: true)
+        confirmation.recover(online: [5])
+        suite.expect(applied.isEmpty, "a kept mode is not undone at the next launch")
     }
 }

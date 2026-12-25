@@ -393,6 +393,8 @@ enum SettingsDirectory {
                                         .init([bluetooth.restoreToggle], feature: .bluetoothSleep,
                                               when: state.hardware.bluetoothSleep && state.on(DefaultsKey.bluetoothSleepEnabled)),
                                         .init([FeatureStrings.displayScaling(language).enable], feature: .displayScaling),
+                                        .init([FeatureStrings.displayScaling(language).smallestSize], feature: .displayScaling,
+                                              when: state.on(DefaultsKey.displayScalingEnabled)),
                                        ]),
                 SettingsDirectoryItem(page: .monitor, title: s.tabMonitor, icon: "chart.line.uptrend.xyaxis",
                                        keywords: [s.menuBarSpacingLabel, s.menuBarHideIconToggle, barStyle.label,

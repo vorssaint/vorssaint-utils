@@ -89,6 +89,8 @@ final class BrightnessService: ObservableObject {
             AppVolumeMixer.shared.refreshMonitorOutput()
         }
     }
+    /// The resolution change on trial, if any.
+    let modeConfirmation = DisplayModeConfirmation.shared
 
     /// The displays that currently put a picture in front of a person, as the
     /// last rebuild found them. The panel decides from this snapshot instead
@@ -680,6 +682,7 @@ final class BrightnessService: ObservableObject {
     private func start() {
         guard !running else { return }
         running = true
+        modeConfirmation.onFinish = { [weak self] in self?.refresh(force: true) }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main) { [weak self] _ in
@@ -711,6 +714,9 @@ final class BrightnessService: ObservableObject {
         displayBrightnessShortcutRegistrationFailed = false
         guard running else { return }
         running = false
+        // The controls that answer a trial go away with display control.
+        modeConfirmation.revertForShutdown()
+        modeConfirmation.onFinish = nil
         systemRouteRechecks = .init()
         incompleteScans = 0
         removeFunctionKeyTap()
@@ -1129,14 +1135,18 @@ final class BrightnessService: ObservableObject {
 
     /// Switches an external display off and straight back on, the way
     /// unplugging it would, so WindowServer reads its display override again.
-    /// **Main thread only.** Unlike `toggleDisplay` this may take the only
-    /// screen, because it never leaves it off: the "on" half follows within
-    /// seconds and is retried until the display is active again. The
-    /// transaction is app-only, so macOS undoes it if the app dies in between,
-    /// and the switched-off journal brings it back on the next start too.
+    /// **Main thread only.** Refused, with `false`, unless another display
+    /// stays on to show the app and its instructions: should the display not
+    /// come back, a Mac whose only screen it is would be left with none. The
+    /// caller then asks for a reconnect instead. The transaction is app-only,
+    /// so macOS undoes it if the app dies in between, and the switched-off
+    /// journal brings it back on the next start too.
     static func cycleDisplay(_ id: CGDirectDisplayID, completion: @escaping (Bool) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard CGDisplayIsBuiltin(id) == 0, DisplayConfigurationBridge.configureEnabled != nil else {
+        let topology = currentTopology()
+        guard CGDisplayIsBuiltin(id) == 0, DisplayConfigurationBridge.configureEnabled != nil,
+              BrightnessSupport.canCycleDisplay(
+                  id, drawable: drawableDisplayIDs(online: topology.online, active: topology.active)) else {
             completion(false)
             return
         }
@@ -1162,34 +1172,20 @@ final class BrightnessService: ObservableObject {
         switchOn(attempt: 0)
     }
 
-    /// Applies one of the display's modes in its own transaction. **Main
-    /// thread only**, for the reason `configureDisplay` gives.
-    private static func configureDisplayMode(
-        _ id: CGDirectDisplayID, modeID: Int32
-    ) -> BrightnessSupport.DisplayConfigurationResult {
-        guard Thread.isMainThread else {
-            log.error("refused to change the mode of display \(id) off the main thread")
-            return .failed
-        }
-        guard let mode = matchingDisplayMode(for: id, modeID: modeID) else { return .failed }
-        var reference: CGDisplayConfigRef?
-        guard CGBeginDisplayConfiguration(&reference) == .success,
-              let configuration = reference else { return .failed }
-        guard CGConfigureDisplayWithDisplayMode(configuration, id, mode, nil) == .success else {
-            CGCancelDisplayConfiguration(configuration)
-            return .failed
-        }
-        return CGCompleteDisplayConfiguration(configuration, .forSession) == .success ? .success : .failed
-    }
-
+    /// Puts `modeID` on trial: the confirmation prompt keeps or reverts it,
+    /// and reverts by itself if nobody answers. Refused while another change
+    /// is on trial, so Revert always returns to the mode the person last saw.
     func setDisplayMode(_ modeID: Int32, for id: CGDirectDisplayID) {
-        guard !isDisplayPending(id),
+        guard !isDisplayPending(id), !modeConfirmation.isPending,
               let index = displays.firstIndex(where: { $0.id == id }),
               displays[index].isActive,
-              displays[index].selectedModeID != modeID,
+              let selectedModeID = displays[index].selectedModeID else { return }
+        // System Settings can have changed the mode since the last scan.
+        let previousModeID = modeConfirmation.currentModeID(of: id) ?? selectedModeID
+        guard previousModeID != modeID,
               displays[index].modes.contains(where: { $0.id == modeID }) else { return }
         displayControlFailure = nil
-        guard Self.configureDisplayMode(id, modeID: modeID) == .success else {
+        guard modeConfirmation.begin(displayID: id, from: previousModeID, to: modeID) else {
             displayControlFailure = .failed
             return
         }
@@ -1197,21 +1193,14 @@ final class BrightnessService: ObservableObject {
         refresh(force: true)
     }
 
-    private static func matchingDisplayMode(for id: CGDirectDisplayID,
-                                            modeID: Int32) -> CGDisplayMode? {
-        let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
-        let modes = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
-        return modes.first { $0.ioDisplayModeID == modeID }
-    }
-
     private static func displayModes(
         for id: CGDirectDisplayID
     ) -> (modes: [BrightnessSupport.DisplayModeOption], selectedModeID: Int32?) {
         let currentModeID = CGDisplayCopyDisplayMode(id)?.ioDisplayModeID
-        let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
-        let rawModes = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
-        let candidates = rawModes.map { mode in
+        let candidates = DisplayModeConfirmation.allModes(id).map { mode in
             let flags = mode.ioFlags
+            let hidden = UInt32(kDisplayModeNeverShowFlag | kDisplayModeNotGraphicsQualityFlag)
+            let shown = UInt32(kDisplayModeNativeFlag | kDisplayModeDefaultFlag)
             return BrightnessSupport.DisplayModeOption(
                 id: mode.ioDisplayModeID,
                 width: mode.width,
@@ -1222,7 +1211,13 @@ final class BrightnessService: ObservableObject {
                 isNative: (flags & UInt32(kDisplayModeNativeFlag)) != 0,
                 isDesktopUsable: mode.isUsableForDesktopGUI(),
                 isInterlaced: (flags & UInt32(kDisplayModeInterlacedFlag)) != 0,
-                isStretched: (flags & UInt32(kDisplayModeStretchedFlag)) != 0
+                isStretched: (flags & UInt32(kDisplayModeStretchedFlag)) != 0,
+                isHidden: (flags & hidden) != 0,
+                // Reported for a HiDPI size the panel cannot show on its own
+                // (issue #1773 traced a cropped picture to one).
+                isMirrorOnly: mode.pixelWidth > mode.width
+                    && (flags & UInt32(kDisplayModeValidForMirroringFlag)) != 0 && (flags & shown) == 0,
+                minimumRefreshRate: DisplayModeConfirmation.minimumRefreshRate(of: mode, on: id)
             )
         }
         let modes = BrightnessSupport.availableDisplayModes(
@@ -1423,7 +1418,12 @@ final class BrightnessService: ObservableObject {
         endingSpeakerReads = true
         stateLock.withLock { speakerReads.removeAll() }
         workQueue.sync { restoreAllGamma() }
+        // A trial never outlives the prompt that answers it.
+        modeConfirmation.revertForShutdown()
         restoreManagedDisplays()
+        // A display switched off during its trial is only back now, and the
+        // screen notification for it would arrive after the app is gone.
+        modeConfirmation.recover(online: Self.currentTopology().online)
     }
 
     /// Switches every display this process disabled back on. Main thread only,
@@ -2213,7 +2213,16 @@ final class BrightnessService: ObservableObject {
                     return previous != Self.displayFingerprint(id)
                 }
             self.stateLock.unlock()
-            if changed || reapplied {
+            // A mode picked in System Settings moves no display, so only the
+            // published selection shows it.
+            let modeChanged = self.displays.contains { display in
+                guard display.isActive, let selected = display.selectedModeID,
+                      let current = self.modeConfirmation.currentModeID(of: display.id) else { return false }
+                return current != selected
+            }
+            if modeChanged, !changed, !reapplied {
+                self.refresh(force: true)
+            } else if changed || reapplied {
                 Self.log.log("topology changed to \(topology.online.sorted().map(String.init).joined(separator: ","), privacy: .public); rebuilding")
                 let drawable = Self.drawableDisplayIDs(online: topology.online,
                                                        active: topology.active)
