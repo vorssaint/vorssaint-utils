@@ -173,20 +173,26 @@ struct MenuBarMetricsPreview: View {
                           style: style,
                           pressure: pressure)
         case let .networkBlock(down, up, style):
-            let rows = networkUploadFirst ? [("↑", up), ("↓", down)] : [("↓", down), ("↑", up)]
-            VStack(alignment: .trailing, spacing: -0.6) {
-                Text(rows[0].0 + rows[0].1)
-                    .lineLimit(1)
-                Text(rows[1].0 + rows[1].1)
-                    .lineLimit(1)
+            let rows = networkUploadFirst ? [(up, true), (down, false)] : [(down, false), (up, true)]
+            let diameter = MenuBarRenderer.networkDotDiameter(style: style)
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.1) { value, isUpload in
+                    HStack(spacing: 0) {
+                        Circle()
+                            .fill(Color(nsColor: MenuBarRenderer.networkDotColor(isUpload: isUpload)))
+                            .frame(width: diameter, height: diameter)
+                        Spacer(minLength: 0)
+                        Text(value)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .frame(height: MenuBarRenderer.networkBlockLineHeight(style: style))
+                }
             }
-            .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
-                          weight: .semibold,
-                          design: .monospaced))
+            .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style), weight: .medium)
+                .monospacedDigit())
             .foregroundStyle(.white)
-            .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
-                   height: style == .readable ? 22 : 20,
-                   alignment: .center)
+            .frame(width: MenuBarRenderer.networkBlockWidth(down: down, up: up, style: style))
         case let .diskActivityBlock(read, write, style):
             VStack(alignment: .trailing, spacing: -0.6) {
                 Text("R\(read)")
