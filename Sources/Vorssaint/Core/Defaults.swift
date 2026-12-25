@@ -935,6 +935,7 @@ enum DefaultsKey {
     static let notchQuitPrompt = "notchQuitPrompt" // hold or press-again quit prompt in the island
     static let notchCutPaste = "notchCutPaste" // what was cut or moved, in the island
     static let notchAppInstall = "notchAppInstall" // disk image install progress in the island
+    static let notchSnippetLibrary = "notchSnippetLibrary" // the quick snippet menu opens in the island
     static let notchKeepAwakeActivity = "notchKeepAwakeActivity" // a running Keep Awake session in the closed island
     static let notchScratchpad = "notchScratchpad"
     static let notchHoverExpands = "notchHoverExpands"
@@ -1626,6 +1627,7 @@ enum Defaults {
         DefaultsKey.notchQuitPrompt: false,
         DefaultsKey.notchCutPaste: false,
         DefaultsKey.notchAppInstall: false,
+        DefaultsKey.notchSnippetLibrary: false,
         DefaultsKey.notchKeepAwakeActivity: false,
         DefaultsKey.notchScratchpad: true,
         DefaultsKey.notchHoverExpands: true,

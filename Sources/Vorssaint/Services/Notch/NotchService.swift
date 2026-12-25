@@ -495,6 +495,9 @@ final class NotchService: ObservableObject {
     }
     /// The Command Bar open inside the island, in place of its pages.
     @Published private(set) var showingCommandBar = false
+    /// The snippet menu has the Command Bar's place: the same size, keys and
+    /// ways of closing, with its own list.
+    @Published private(set) var barShowsSnippets = false
     @Published private var commandBarHeight: CGFloat?
     /// The bar's height as SwiftUI measured it, until the next turn of the main loop.
     private var measuredCommandBarHeight: CGFloat?
@@ -5913,7 +5916,7 @@ extension NotchService {
 
     /// Opens the island around the Command Bar and hands over its panel,
     /// which then holds the keyboard. Nil when the island cannot open here.
-    func presentCommandBar() -> NSPanel? {
+    func presentCommandBar(snippets: Bool = false) -> NSPanel? {
         guard NotchSupport.isEnabled(), acceptsUserInteraction, !hiddenInFullscreen, captureControls == nil,
               !heldDrag, NSMouseInRect(NSEvent.mouseLocation, geometry.screen, false), let panel else { return nil }
         // The keyboard first, before the island changes shape, so keys typed
@@ -5924,7 +5927,9 @@ extension NotchService {
         hoverState.open()
         hoverWork?.cancel()
         if !expanded { removeHoverExitMonitors() }
+        let replaced: Bool? = showingCommandBar && barShowsSnippets != snippets ? barShowsSnippets : nil
         mutatePresentation(transitionContent: expanded ? .replace : .reveal) {
+            barShowsSnippets = snippets
             showingCommandBar = true
             showingAppPanel = false
             showingSections = false
@@ -5938,6 +5943,12 @@ extension NotchService {
         installEventMonitors()
         syncVisibleConsumers()
         panel.makeKey()
+        // Told only now, so the one replaced cannot close the island on it.
+        if let replaced {
+            commandBarHeight = nil
+            measuredCommandBarHeight = nil
+            if replaced { SnippetLibraryService.shared.islandDidClose() } else { CommandBarService.shared.islandDidClose() }
+        }
         return panel
     }
 
@@ -6307,7 +6318,12 @@ extension NotchService {
 
     /// The bar closed itself, and the island closes with it.
     func dismissCommandBar() {
-        guard showingCommandBar else { return }
+        guard showingCommandBar, !barShowsSnippets else { return }
+        collapse()
+    }
+
+    func dismissSnippetMenu() {
+        guard showingCommandBar, barShowsSnippets else { return }
         collapse()
     }
 
@@ -6316,7 +6332,7 @@ extension NotchService {
     fileprivate func commandBarDidClose() {
         commandBarHeight = nil
         measuredCommandBarHeight = nil
-        CommandBarService.shared.islandDidClose()
+        if barShowsSnippets { SnippetLibraryService.shared.islandDidClose() } else { CommandBarService.shared.islandDidClose() }
     }
 
     func updateCommandBarHeight(_ height: CGFloat) {

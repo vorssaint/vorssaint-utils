@@ -16,6 +16,13 @@ enum NotchCustomShortcutTests {
             popups.set(false, forKey: event.preferenceKey)
             suite.expect(!NotchSupport.routes(event, in: popups), "\(event) keeps its own panel until chosen")
         }
+        popups.set(true, forKey: AppFeature.textSnippets.availabilityKey)
+        popups.set(false, forKey: DefaultsKey.notchSnippetLibrary)
+        suite.expect(!NotchSupport.routesSnippetLibrary(in: popups), "the snippet menu keeps its own panel until chosen")
+        popups.set(true, forKey: DefaultsKey.notchSnippetLibrary)
+        suite.expect(NotchSupport.routesSnippetLibrary(in: popups), "the snippet menu opens in the island once chosen")
+        popups.set(false, forKey: AppFeature.textSnippets.availabilityKey)
+        suite.expect(!NotchSupport.routesSnippetLibrary(in: popups), "an uninstalled feature routes nothing")
         let valid = NotchCustomShortcut(name: "  Morning Focus  ", shortcutName: "  Start Focus  ", symbol: "bolt.fill")
         suite.expect(NotchCustomShortcutSupport.isValid(name: valid.name, shortcutName: valid.shortcutName, symbol: valid.symbol),
                      "a named Shortcut with a valid SF Symbol can be saved")

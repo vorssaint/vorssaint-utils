@@ -115,6 +115,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchQuitPrompt) private var quitPrompt = false
     @AppStorage(DefaultsKey.notchCutPaste) private var cutPaste = false
     @AppStorage(DefaultsKey.notchAppInstall) private var appInstall = false
+    @AppStorage(DefaultsKey.notchSnippetLibrary) private var snippetLibrary = false
     @AppStorage(DefaultsKey.notchScratchpad) private var scratchpad = true
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessControlEnabled = false
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardHistoryEnabled = false
@@ -152,7 +153,7 @@ struct NotchSettings: View {
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
          String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(recordingActivity),
          String(toolMessages), String(shortcutEnabled),
-         String(quitPrompt), String(cutPaste), String(appInstall)]
+         String(quitPrompt), String(cutPaste), String(appInstall), String(snippetLibrary)]
     }
 
     private var access: Binding<NotchQuickAccessConfiguration> {
@@ -809,6 +810,7 @@ struct NotchSettings: View {
                 destination(text.files, symbol: "tray.full", value: $shelfWindow, available: AppFeature.shelf.isAvailable)
                 destination(text.captures, symbol: "camera.viewfinder", value: $captureControls)
                 destination(FeatureStrings.scratchpad(l10n.language).pageTitle, symbol: "note.text", value: $scratchpad, available: AppFeature.scratchpad.isAvailable)
+                destination(FeatureStrings.snippets(l10n.language).libraryTitle, symbol: "text.badge.plus", value: $snippetLibrary, available: AppFeature.textSnippets.isAvailable)
             }
             SettingsCard(title: editor.privacy) {
                 switchRow("camera.viewfinder", text.showInCaptures, isOn: $showInCaptures)

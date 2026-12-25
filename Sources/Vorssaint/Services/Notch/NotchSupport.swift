@@ -2337,6 +2337,11 @@ enum NotchSupport {
             && modules(in: defaults).contains(.scratchpad)
     }
 
+    static func routesSnippetLibrary(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchSnippetLibrary)
+            && AppFeature.textSnippets.isAvailable(in: defaults)
+    }
+
     static func routesCleaningModeIndicator(in defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: DefaultsKey.cleaningModeKeepScreenVisible)
             && routes(.cleaningMode, in: defaults)
