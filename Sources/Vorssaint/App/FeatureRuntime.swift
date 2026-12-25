@@ -305,7 +305,7 @@ final class FeatureRuntime: ObservableObject {
         .quitWindowProtection: {
             let protection = QuitProtectionService.shared
             protection.showInIsland = {
-                NotchService.shared.showPrompt(.quitPrompt, symbol: "power", message: $0)
+                NotchService.shared.showQuitPrompt($0, hint: $1, holdDeadline: $2)
             }
             protection.retractFromIsland = { NotchService.shared.retractPrompt(.quitPrompt) }
             protection.syncWithPreferences()

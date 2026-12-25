@@ -158,6 +158,37 @@ struct NotchNoticeView: View {
     }
 }
 
+/// A request for one more key press, below the camera in every island style.
+/// It keeps its own size while the island closes around it.
+struct NotchPromptView: View {
+    let notice: NotchNotice
+    let geometry: NotchGeometry
+
+    var body: some View {
+        let size = notice.promptSize(in: geometry)
+        VStack(spacing: NotchPromptLayout.barGap) {
+            Text(notice.detail)
+                .font(Font(NotchPromptLayout.font as CTFont))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(height: NotchPromptLayout.lineHeight)
+            if let hold = notice.hold {
+                // The bar is the time left, not decoration, so it also moves
+                // with Reduce Motion on.
+                TimelineView(.animation) { context in
+                    NotchMeter(value: hold.fraction(at: context.date), height: NotchPromptLayout.barHeight)
+                }
+                .padding(.horizontal, NotchPromptLayout.barInset)
+            }
+        }
+        .padding(.horizontal, NotchLayout.horizontalInset)
+        .padding(.top, NotchPromptLayout.top(geometry))
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(notice.accessibilityText)
+    }
+}
+
 /// A new track scrolls once inside its allotted space without extending the notice's lifetime.
 private struct NotchTrackText: View {
     let text: String
