@@ -51,6 +51,7 @@ extension FeatureStrings {
     static func keepAwakeAutomation(_ language: AppLanguage) -> KeepAwakeAutomationStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -74,6 +75,7 @@ extension FeatureStrings {
     static func keepAwakeDisplaySleep(_ language: AppLanguage) -> KeepAwakeDisplaySleepStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -99,6 +101,10 @@ extension KeepAwakeDisplaySleepStrings {
     static let enUS = KeepAwakeDisplaySleepStrings(
         allowDisplaySleep: "Allow the display to sleep",
         allowDisplaySleepCaption: "Keeps the Mac awake while the display follows its normal sleep timer."
+    )
+    static let pl = KeepAwakeDisplaySleepStrings(
+        allowDisplaySleep: "Pozwól usypiać ekran",
+        allowDisplaySleepCaption: "Blokuje usypianie Maca, pozwalając na wygaszenie ekranu zgodnie z ustawieniami systemu."
     )
 
     static let nl = KeepAwakeDisplaySleepStrings(
@@ -209,6 +215,29 @@ extension KeepAwakeAutomationStrings {
         matchAny: "Any",
         matchAll: "All",
         automationCaptionAll: "Starts only when every selected condition is active."
+    )
+    static let pl = KeepAwakeAutomationStrings(
+        automationSection: "Automatyzacja",
+        automationCaption: "Uruchamia się po spełnieniu dowolnego wybranego warunku.",
+        automationOff: "Wył.",
+        externalDisplayToggle: "Monitor zewnętrzny",
+        externalDisplayActive: "Aktywna po podłączeniu monitora zewnętrznego",
+        powerToggle: "Zasilanie",
+        powerActive: "Aktywna po podłączeniu zasilania",
+        powerDisconnectDelay: "Opóźnienie po odłączeniu zasilania",
+        waitingForPower: "Oczekiwanie na przywrócenie zasilania…",
+        runningAppsToggle: "Aplikacje",
+        runningAppsActive: "Aktywna podczas działania wybranej aplikacji",
+        runningAppsListTitle: "Wybrane aplikacje",
+        runningAppsAddButton: "Dodaj aplikację…",
+        runningAppsRemoveButton: "Usuń",
+        runningAppsListCaption: "Blokada usypiania włącza się, gdy dowolna z tych aplikacji jest otwarta, nawet w tle.",
+        automationActive: "Aktywna ze względu na spełnienie warunku automatyzacji",
+        pauseWhenLockedToggle: "Wstrzymaj, gdy Mac jest zablokowany",
+        pauseWhenLockedCaption: "Po zablokowaniu Maca obowiązują zwykłe reguły usypiania. Po odblokowaniu sesja zostaje wznowiona na pozostały czas.",
+        matchAny: "Dowolne",
+        matchAll: "Wszystkie",
+        automationCaptionAll: "Uruchamia się tylko po spełnieniu wszystkich wybranych warunków."
     )
 
     static let nl = KeepAwakeAutomationStrings(

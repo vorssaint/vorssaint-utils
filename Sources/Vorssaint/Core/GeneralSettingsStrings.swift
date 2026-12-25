@@ -38,6 +38,7 @@ extension FeatureStrings {
     static func generalSettings(_ language: AppLanguage) -> GeneralSettingsStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -116,6 +117,34 @@ extension GeneralSettingsStrings {
         sectionUtilities: "Screenshots, cleaner, updates and other tools.",
         sectionControls: "Switches for mouse, keyboard and window features.",
         sectionToggles: "One-click actions like dark mode and muting the mic."
+    )
+    static let pl = GeneralSettingsStrings(
+        pageDescription: "Uruchamianie, wygląd i zawartość panelu Vorssaint na pasku menu.",
+        appearanceCaption: "Dotyczy wyłącznie okien i paneli Vorssaint.",
+        launchAtLoginCaption: "Otwiera się automatycznie po włączeniu Maca.",
+        liquidGlassCaption: "Przezroczyste panele z efektem szkła.",
+        liquidGlassOtherWindows: "Inne okna i panele",
+        panelIntro: "Kliknij ikonę Vorssaint na pasku menu, aby otworzyć panel. Karty pojawią się w podanej kolejności.",
+        panelReorderHint: "Przeciągaj, aby zmieniać kolejność. Wyłącz niepotrzebne rzeczy.",
+        menuBarIconTitle: "Ikona na pasku menu",
+        menuBarIconCaption: "Wybierz ikonę Vorssaint na pasku menu.",
+        menuBarIconOther: "Inny symbol",
+        menuBarIconOtherCaption: "Wpisz nazwę symbolu SF Symbols. Pozostaw puste, aby użyć ikony Vorssaint.",
+        menuBarIconUnknown: "Na tym Macu nie ma symbolu o tej nazwie.",
+        menuBarIconReset: "Użyj ikony Vorssaint",
+        iconMissingTitle: "Nie widzisz ikony?",
+        iconMissingCaption: "Na zatłoczonym pasku menu ikona może się nie zmieścić, zwłaszcza na Macach z wycięciem ekranu.",
+        sectionKeepAwake: "Blokuje usypianie Maca na wybrany czas.",
+        sectionDisplays: "Jasność monitorów.",
+        sectionMixer: "Osobny suwak głośności dla każdej aplikacji.",
+        sectionSystem: "Podgląd użycia procesora, grafiki i pamięci.",
+        sectionNetwork: "Szybkość internetu i aplikacje korzystające z sieci.",
+        sectionDisks: "Wolne miejsce i aktywność dysku.",
+        sectionPower: "Bateria, ładowanie i zużycie energii.",
+        sectionFanControl: "Obroty wentylatorów i własna krzywa prędkości.",
+        sectionUtilities: "Zrzuty ekranu, porządki, uaktualnienia i inne narzędzia.",
+        sectionControls: "Przełączniki funkcji myszy, klawiatury i okien.",
+        sectionToggles: "Jedno kliknięcie włącza tryb ciemny lub wycisza mikrofon."
     )
 
     static let nl = GeneralSettingsStrings(

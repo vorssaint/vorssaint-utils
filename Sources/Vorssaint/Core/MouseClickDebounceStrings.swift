@@ -15,6 +15,7 @@ extension FeatureStrings {
     static func mouseClickDebounce(_ language: AppLanguage) -> MouseClickDebounceStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -43,6 +44,13 @@ extension MouseClickDebounceStrings {
         moreOptions: "More options",
         windowLabel: "Filter window",
         windowCaption: "A repeated click inside this interval is treated as an accidental duplicate."
+    )
+    static let pl = MouseClickDebounceStrings(
+        title: "Filtr zbędnych kliknięć",
+        caption: "Ignoruje niezamierzone szybkie kliknięcia zużytych przycisków myszy bez opóźniania zwykłych kliknięć.",
+        moreOptions: "Więcej opcji",
+        windowLabel: "Okno czasowe filtra",
+        windowCaption: "Powtórne kliknięcie w tym przedziale jest traktowane jako przypadkowe."
     )
 
     static let nl = MouseClickDebounceStrings(

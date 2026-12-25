@@ -65,7 +65,7 @@ struct NotchControlsView: View {
     /// A narrow level keeps the sun and the way to set brightness up; a
     /// wider one has room to name it.
     private var brightnessSetup: some View {
-        let settings = Button(l10n.s.menuSettings) {
+        let settings = Button(l10n.language == .pl ? l10n.s.panelSettings : l10n.s.menuSettings) {
             service.perform {
                 SettingsRouter.shared.request(AppFeature.brightness.settingsDestination)
                 (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
@@ -81,7 +81,7 @@ struct NotchControlsView: View {
             }
             HStack(spacing: 6) {
                 sun
-                settings.lineLimit(1)
+                settings.lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
             .help(FeatureStrings.notch(l10n.language).brightness)

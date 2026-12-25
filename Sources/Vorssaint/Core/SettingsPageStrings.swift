@@ -22,6 +22,7 @@ extension FeatureStrings {
     static func settingsPages(_ language: AppLanguage) -> SettingsPageStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -68,6 +69,18 @@ extension SettingsPageStrings {
         switcherLayoutWindowsCaption: "One preview per window, minimized ones included.",
         switcherLayoutIcons: "Large icons",
         switcherLayoutSimple: "Simple list"
+    )
+    static let pl = SettingsPageStrings(
+        energyDescription: "Blokuj usypianie Maca, steruj monitorami i oszczędzaj baterię.",
+        monitorDescription: "Wybierz informacje o Macu na pasku menu i w panelu oraz ustaw ostrzeżenia.",
+        mouseDescription: "Przypisz nowe funkcje kółku, bocznym przyciskom i gładzikowi.",
+        switcherDescription: "Przełączaj aplikacje i okna po swojemu.",
+        dockTitle: "Dock",
+        dockDescription: "Przeglądaj okna aplikacji z jej ikony w Docku i wybierz działanie kliknięcia.",
+        switcherLayoutWindows: "Podglądy okien",
+        switcherLayoutWindowsCaption: "Osobny podgląd każdego okna, także zminimalizowanego.",
+        switcherLayoutIcons: "Duże ikony",
+        switcherLayoutSimple: "Prosta lista"
     )
 
     static let nl = SettingsPageStrings(

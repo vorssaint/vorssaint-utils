@@ -38,6 +38,7 @@ struct WhatsAppOrganizerStrings {
     static func localized(_ language: AppLanguage) -> WhatsAppOrganizerStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
@@ -91,6 +92,38 @@ extension WhatsAppOrganizerStrings {
         notificationTitle: "WhatsApp organization",
         notificationFormat: "%1$d files organized. %2$d duplicate downloads handled. %3$d failed.",
         privacyNote: "To identify exact duplicates, file bytes are read locally only while calculating a cryptographic digest. Contents and chats are never stored or uploaded."
+    )
+    static let pl = WhatsAppOrganizerStrings(
+        title: "Automatyczne porządkowanie",
+        experimental: "Eksperymentalne",
+        description: "Przenosi pobrane i niezmieniające się już pliki WhatsAppa do osobnego folderu i wykrywa identyczne kopie.",
+        enabled: "Porządkuj automatycznie",
+        enabledCaption: "WhatsApp może ponownie pobrać przeniesiony plik. Vorssaint nie może temu zapobiec, ale może wykryć i odrzucić identyczną kopię.",
+        destination: "Folder docelowy",
+        chooseFolder: "Wybierz…",
+        useDefault: "Użyj Pobrane rzeczy/WhatsApp",
+        invalidDestination: "Wybierz folder inny niż sam folder Pobrane rzeczy.",
+        organization: "Struktura folderów",
+        flat: "Bez podfolderów",
+        byType: "Według typu pliku",
+        byMonth: "Według roku i miesiąca",
+        delay: "Odczekaj przed przeniesieniem",
+        minutesFormat: "%d min",
+        duplicateAction: "Gdy ten sam plik zostanie pobrany ponownie",
+        trashDuplicate: "Przenieś nową kopię do Kosza",
+        keepBoth: "Zachowaj obie kopie",
+        replaceExisting: "Zastąp uporządkowaną kopię",
+        duplicateCaption: "Duplikaty są potwierdzane za pomocą lokalnej sumy kontrolnej SHA-256. Przed odrzuceniem kolejnej kopii aplikacja ponownie sprawdza uporządkowany plik.",
+        organizeNow: "Uporządkuj pasujące pliki teraz",
+        undo: "Cofnij ostatnie porządkowanie",
+        waiting: "Obserwowanie folderu Pobrane rzeczy",
+        working: "Porządkowanie plików WhatsAppa…",
+        resultFormat: "Przeniesiono: %1$d · duplikaty: %2$d · błędy: %3$d",
+        lastRunFormat: "Ostatnie porządkowanie %@: przeniesiono: %d · duplikaty: %d · błędy: %d",
+        neverRun: "Nie porządkowano jeszcze plików.",
+        notificationTitle: "Porządkowanie plików WhatsAppa",
+        notificationFormat: "Uporządkowane pliki: %1$d. Obsłużone duplikaty: %2$d. Błędy: %3$d.",
+        privacyNote: "Aby wykryć identyczne kopie, aplikacja odczytuje dane pliku lokalnie tylko podczas obliczania sumy kontrolnej. Nie przechowuje ani nie przesyła treści plików i rozmów."
     )
 
     static let nl = WhatsAppOrganizerStrings(

@@ -17,6 +17,10 @@ extension FeatureStrings {
             return RecorderExportStrings(
                 speed: "Export speed", custom: "Custom speed", duration: "Export duration",
                 previewNote: "Applies to video, GIF and shared links. The editing preview stays at 1×; the original recording is unchanged.")
+        case .pl:
+            return RecorderExportStrings(
+                speed: "Szybkość eksportu", custom: "Własna szybkość", duration: "Czas trwania po eksporcie",
+                previewNote: "Dotyczy wideo, GIF-ów i udostępnianych łączy. Podgląd edycji zachowuje szybkość 1×. Oryginał pozostaje bez zmian.")
         case .nl:
             return RecorderExportStrings(
                 speed: "Exportsnelheid", custom: "Aangepaste snelheid", duration: "Exportduur",

@@ -58,6 +58,7 @@ extension FeatureStrings {
     static func fanControl(_ language: AppLanguage) -> FanControlFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -129,6 +130,56 @@ extension FanControlFeatureStrings {
         gpuIdle: "GPU idle",
         helperUnavailable: "The protected fan controller is unavailable. Allow Vorssaint in Login Items, then try again.",
         resumeAfterRestart: "Resume after restart or sleep"
+    )
+    static let pl = FanControlFeatureStrings(
+        title: "Sterowanie wentylatorami",
+        hubDescription: "Steruj wentylatorami ręcznie lub według krzywych temperatury i obserwuj bieżące oraz docelowe obroty",
+        showInPanel: "Pokaż sterowanie wentylatorami w panelu",
+        settingsCaption: "Dodaje ręczne sterowanie obrotami i krzywe temperatury do panelu paska menu.",
+        fanNameFormat: "Wentylator %d",
+        rpmFormat: "%d obr./min",
+        allowControl: "Zezwól na sterowanie wentylatorami",
+        approvalCaption: "Aby używać chronionego kontrolera wentylatorów, zezwól na działanie Vorssaint w sekcji Rzeczy otwierane podczas logowania.",
+        openSettings: "Otwórz Ustawienia systemowe",
+        noFans: "Ten Mac nie obsługuje sterowania wentylatorami.",
+        unsupported: "Ten Mac nie obsługuje sterowania wentylatorami.",
+        alreadyControlled: "Wentylatorami steruje inny proces. Najpierw przywróć w nim sterowanie systemowe.",
+        failed: "Nie udało się potwierdzić żądanego trybu. System ponownie steruje wentylatorami.",
+        controlStopped: "System steruje wentylatorami. Aby wznowić własne sterowanie, zastosuj ustawienia wentylatorów.",
+        applyFailed: "Nie udało się zastosować ustawień. System ponownie steruje wentylatorami.",
+        controlUnconfirmed: "Nie potwierdzono sterowania",
+        awaitingSystemControl: "Kontroler wentylatorów nie potwierdził jeszcze powrotu do sterowania systemowego.",
+        safetyCaption: "Sterowanie działa do przywrócenia trybu systemowego. System automatycznie przejmuje sterowanie po rozłączeniu aplikacji, uśpieniu Maca, błędzie odczytu czujników lub wzroście obciążenia termicznego.",
+        safetyStopped: "Sterowanie wentylatorami zostało przerwane. Przywrócono sterowanie systemowe.",
+        menuBarTitle: "Prędkość wentylatora",
+        systemControl: "Systemowy",
+        manualControl: "Ręcznie",
+        customCurve: "Krzywa",
+        mode: "Tryb sterowania",
+        coolingIntensity: "Prędkość wentylatora",
+        currentRPMFormat: "Aktualnie %d obr./min",
+        targetRPMFormat: "Docelowo %d obr./min",
+        applyManual: "Zastosuj sterowanie ręczne",
+        applyCurve: "Zastosuj krzywą wentylatora",
+        returnToSystem: "Przywróć sterowanie systemowe",
+        temperatureUnavailable: "Wybrany czujnik temperatury przestał odpowiadać. Przywrócono systemowe sterowanie wentylatorami.",
+        curveUnavailable: "Wybrany czujnik temperatury jest niedostępny na tym Macu.",
+        sensor: "Czujnik temperatury",
+        temperature: "Temperatura",
+        fanSpeed: "Prędkość wentylatora",
+        addPoint: "Dodaj punkt",
+        addSensor: "Dodaj czujnik",
+        removePoint: "Usuń punkt",
+        removeSensor: "Usuń czujnik",
+        curveGraph: "Krzywa temperatury i obrotów wentylatora",
+        averageSoC: "Średnia SoC",
+        hottestSoC: "Maksymalna SoC",
+        averageCPU: "Średnia CPU",
+        hottestCPU: "Maksymalna CPU",
+        hottestGPU: "Maksymalna GPU",
+        gpuIdle: "GPU bez obciążenia",
+        helperUnavailable: "Chroniony kontroler wentylatorów jest niedostępny. Zezwól na działanie Vorssaint w sekcji Rzeczy otwierane podczas logowania i spróbuj ponownie.",
+        resumeAfterRestart: "Wznów po ponownym uruchomieniu lub wybudzeniu"
     )
 
     static let nl = FanControlFeatureStrings(
