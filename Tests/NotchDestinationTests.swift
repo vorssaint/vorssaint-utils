@@ -42,12 +42,17 @@ enum NotchDestinationContract {
         struct Reader { func rememberPasteTarget() {} }
     }
     enum QuickLauncherService { static var shared = QuickLauncherContract.Launcher() }
-    enum MenuPanelFocus {
-        static let shared = Focus()
-        final class Focus {
-            var normalRequests = 0
-            func showNormalPanel() { normalRequests += 1 }
-        }
+    enum MenuPanelFocus { static let shared = PanelFocus() }
+    class PanelFocusRecorder {
+        var normalRequests = 0
+        var sectionRequests: [PanelSectionID] = []
+        func showNormalPanel() { normalRequests += 1 }
+        func focus(_ section: PanelSectionID) { sectionRequests.append(section) }
+    }
+    enum PanelSectionID { case system, network }
+    enum PanelLayout {
+        static var hidden: Set<PanelSectionID> = []
+        static func isVisibleInPanel(_ id: PanelSectionID) -> Bool { !hidden.contains(id) }
     }
     final class Timer {
         var running = true
@@ -368,6 +373,30 @@ enum NotchDestinationContract {
             suite.expect(detail && !menuBar.expanded,
                          "\(route) opened from the menu bar over an open island closes on Escape like the menu panel")
         }
+        // A reading that opens the whole panel picks the section it opens on.
+        let focus = MenuPanelFocus.shared
+        let byReading = Service()
+        focus.sectionRequests = []
+        var normalRequests = focus.normalRequests
+        byReading.openAppPanel(toggle: true, section: .system)
+        suite.expect(byReading.showingAppPanel && focus.sectionRequests == [.system]
+                     && focus.normalRequests == normalRequests,
+                     "a reading opens the app panel on its own section")
+        byReading.openAppPanel(toggle: true, section: .system)
+        suite.expect(!byReading.expanded && focus.sectionRequests == [.system],
+                     "clicking the reading again closes the app panel")
+        PanelLayout.hidden = [.system]
+        byReading.openAppPanel(toggle: true, section: .system)
+        suite.expect(byReading.showingAppPanel && focus.sectionRequests == [.system]
+                     && focus.normalRequests == normalRequests + 1,
+                     "a section hidden from the panel leaves it where it was")
+        PanelLayout.hidden = []
+        byReading.expanded = false
+        normalRequests = focus.normalRequests
+        byReading.openAppPanel(toggle: true)
+        suite.expect(focus.sectionRequests == [.system] && focus.normalRequests == normalRequests + 1,
+                     "the icon keeps the section the panel last showed")
+
         let readings = Service()
         readings.showMetric(.disk, fromMenuBar: .diskUsage)
         readings.showMetric(.disk, fromMenuBar: .diskActivity)

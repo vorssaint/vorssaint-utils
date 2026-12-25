@@ -14,6 +14,8 @@ final class StatusItemController {
     /// The rect is the clicked reading's span in the button, or the whole
     /// button for a separate metric item, so the panel opens under it.
     var onMetricClick: ((MenuBarMetric, NSStatusBarButton, NSRect) -> Void)?
+    /// A click on a reading that opens the whole panel rather than its details.
+    var onReadingPanelClick: ((MenuBarMetric) -> Void)?
     var onClipboardPreviewClick: (() -> Void)?
 
     private(set) var statusItem: NSStatusItem!
@@ -460,11 +462,12 @@ final class StatusItemController {
             onRightClick?(statusItem.button)
             return
         }
-        // Readings take their own clicks only when asked to. Otherwise the
-        // whole combined item opens the panel, which is the only way to reach
-        // it once the glyph is hidden (issues #4777, #4825, #4838).
-        if UserDefaults.standard.bool(forKey: DefaultsKey.menuBarReadingClicks),
-           !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
+        // Readings open their details only when asked to. Otherwise the whole
+        // combined item opens the panel, which is the only way to reach it
+        // once the glyph is hidden (issues #4777, #4825, #4838), and a reading
+        // only picks the section the panel opens on.
+        let opensDetails = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarReadingClicks)
+        if !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
             let drawnPoint = screen.flatMap { localPoint(mouse, on: $0, in: button) }
@@ -474,7 +477,11 @@ final class StatusItemController {
             let eventPoint = event.window != nil && event.window === button.window
                 ? button.convert(event.locationInWindow, from: nil) : nil
             if let point = drawnPoint ?? eventPoint, let hit = combinedMetric(at: point, in: button) {
-                onMetricClick?(hit.metric, button, hit.rect)
+                if opensDetails {
+                    onMetricClick?(hit.metric, button, hit.rect)
+                } else {
+                    onReadingPanelClick?(hit.metric)
+                }
                 return
             }
         }
