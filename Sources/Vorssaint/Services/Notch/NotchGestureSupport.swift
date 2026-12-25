@@ -23,6 +23,8 @@ struct NotchGestureSupport {
     private var coasting = false
     private var lastTimestamp: TimeInterval?
     private static let verticalThreshold = 16.0
+    /// Travel after which a slanted swipe is read by its main direction.
+    private static let settledTravel = 12.0
 
     static func nativeInteraction(at view: NSView?) -> (control: Bool, scroll: Bool) {
         var control = false
@@ -68,7 +70,7 @@ struct NotchGestureSupport {
             && lastTimestamp.map({ timestamp >= $0 && timestamp - $0 <= 0.35 }) == true
         if momentum || transition {
             guard coasting, !fired, let origin, let last = lastTimestamp,
-                  timestamp >= last, timestamp - last <= 0.35, abs(y) >= abs(x) * 1.5 else {
+                  timestamp >= last, timestamp - last <= 0.35, abs(y) >= abs(x) * 0.6 else {
                 self = Self(); return nil
             }
             lastTimestamp = timestamp
@@ -103,20 +105,29 @@ struct NotchGestureSupport {
         // Like the axis, what a sideways swipe moves belongs to where it began.
         let panels = origin?.panels ?? panels
         let expanded = origin?.expanded ?? expanded
+        pendingX += x
+        pendingY += y
+        let across = abs(pendingX), down = abs(pendingY)
+        // Fingers rarely travel straight. A swipe up or down may lean well to
+        // either side; only a clearly flat one is read as sideways.
+        let settled = across * across + down * down >= Self.settledTravel * Self.settledTravel
         if axis == nil {
             // Establish intent from a little accumulated travel, not the first
             // fraction of a point as the fingers touch the trackpad.
-            pendingX += x
-            pendingY += y
-            if precise, allowHorizontal, abs(pendingX) >= 4, abs(pendingX) >= abs(pendingY) * 1.5 {
+            if precise, allowHorizontal, across >= 10 || (settled && across >= 4),
+               across >= down * (settled ? 1.7 : 2) {
                 axis = .horizontal
                 distance = pendingX
             }
-            else if allowVertical, abs(pendingY) >= 4, abs(pendingY) >= abs(pendingX) * 1.5 {
+            else if allowVertical, down >= 4, down >= across * (settled || !allowHorizontal ? 0.6 : 1.2) {
                 axis = .vertical
                 distance = pendingY
             }
             else { return nil }
+        } else if axis == .horizontal, allowVertical, down >= Self.verticalThreshold, down >= across * 0.8 {
+            // A swipe that set out sideways and turned down was meant down.
+            axis = .vertical
+            distance = pendingY
         } else {
             distance += axis == .horizontal ? x : y
         }
