@@ -134,6 +134,9 @@ struct SymbolGrid: View {
                                 Image(systemName: choice).resizable().scaledToFit()
                                     .frame(width: 22, height: 17)
                             }
+                            // The name is how an icon is told from its look-alikes.
+                            .help(choice)
+                            .accessibilityLabel(choice)
                         }
                     }
                     .padding(14)
