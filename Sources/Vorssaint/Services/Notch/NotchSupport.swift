@@ -1666,6 +1666,10 @@ enum NotchEvent: String, CaseIterable {
 }
 
 enum NotchSupport {
+    /// Replace native brightness and volume indicators before WindowServer
+    /// handles the HID key press that would display them.
+    static let systemIndicatorEventTapLocation: CGEventTapLocation = .cghidEventTap
+
     /// Whether a connected display has a camera housing, wherever the island
     /// is: it can be off, withdrawn with the lid closed or on another display.
     static var hasNotchedDisplay: Bool {
