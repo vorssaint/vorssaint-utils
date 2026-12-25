@@ -77,6 +77,13 @@ struct NotchNotice: Equatable {
         return NotchNoticeWings(leading: mark, trailing: trailing)
     }
 
+    /// Whether a side of a text notice shows all of `text`, on one line.
+    static func fitsWing(_ text: String) -> Bool {
+        guard !text.contains(where: \.isNewline) else { return false }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width) + 16 + 6 <= 240
+    }
+
     /// The wider side, for what still takes one width for both.
     var preferredWingWidth: CGFloat { preferredWings.widest }
 
@@ -640,13 +647,54 @@ final class NotchService: ObservableObject {
         NotchKeepAwakeSupport.showsActivity() && KeepAwakeManager.shared.isActive
     }
 
+    var hasRecordingActivity: Bool {
+        NotchRecordingSupport.showsActivity() && ScreenRecorderService.shared.isRecording
+    }
+
+    /// Whether Pause and Stop are in the closed island now, so the recorder's
+    /// floating controls can step back. The recorder asks again every second.
+    var carriesRecordingControls: Bool {
+        NotchRecordingSupport.carriesControls(
+            recording: hasRecordingActivity,
+            onScreen: acceptsSystemFeedback && !hiddenUntilHover && panel?.isVisible == true,
+            showsRecording: compactActivity == .recording, floats: geometry.floats,
+            wing: compactGeometry(for: .recording).compactActivityWingWidth)
+    }
+
+    /// The island and its copies on other displays, which a recording leaves
+    /// out of the picture while they hold its controls.
+    var recordingWindowNumbers: [Int] {
+        guard running, NotchRecordingSupport.showsActivity() else { return [] }
+        return ([panel?.windowNumber] + mirrors.values.map { $0.host.panel.windowNumber })
+            .compactMap { $0 }.filter { $0 > 0 }
+    }
+
+    /// The control under the pointer in a floating capsule, whose activation
+    /// button covers the strip.
+    private var recordingControlHovered: NotchRecordingControl?
+    var capsuleRecordingControl: NotchRecordingControl? {
+        geometry.floats && !expanded && compactActivity == .recording ? recordingControlHovered : nil
+    }
+
+    func hoverRecordingControl(_ control: NotchRecordingControl, entered: Bool) {
+        if entered { recordingControlHovered = control }
+        else if recordingControlHovered == control { recordingControlHovered = nil }
+    }
+
+    func performRecordingControl(_ control: NotchRecordingControl) {
+        switch control {
+        case .pause: ScreenRecorderService.shared.togglePause()
+        case .stop: ScreenRecorderService.shared.stop()
+        }
+    }
+
     var compactActivity: NotchCompactActivity? {
         // A new song waiting for its notice is not drawn yet.
         activitySelection.current(available: awaitsTrackNotice ? compactActivities.filter { $0 != .music } : compactActivities)
     }
 
     var compactActivities: [NotchCompactActivity] {
-        NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
+        NotchSupport.compactActivities(recording: hasRecordingActivity, timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
                                       agents: hasAgentActivity, calendar: hasCalendarActivity,
                                       music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
     }
@@ -760,6 +808,8 @@ final class NotchService: ObservableObject {
             geometry.compactSideRoom = min(geometry.compactSideRoom ?? 0, room)
         }
         switch activity {
+        case .recording:
+            return geometry.compactRecordingGeometry(wing: recordingStripWing(in: geometry))
         case .music: return geometry.compactMusicGeometry
         case .timer:
             return geometry.compactTimerGeometry(showsDownloads: companion == .downloads,
@@ -791,6 +841,10 @@ final class NotchService: ObservableObject {
             ]).width.rounded(.up)
         let inset = provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
         return reading + inset + NotchTimerSupport.stripCameraGap
+    }
+
+    private func recordingStripWing(in geometry: NotchGeometry) -> CGFloat {
+        NotchRecordingSupport.stripWing(elapsed: ScreenRecorderService.shared.elapsedSeconds, in: geometry)
     }
 
     private func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat {
@@ -1260,6 +1314,8 @@ final class NotchService: ObservableObject {
                 NotchKeepAwakeSupport.compactText(until: $0, now: Date(), locale: Locale(identifier: language.rawValue))
             }
             return layout.keepAwakeSurface(reading: reading, geometry: geometry)
+        case .recording:
+            return layout.recordingSurface(elapsed: ScreenRecorderService.shared.elapsedSeconds, geometry: geometry)
         }
     }
 
@@ -1358,6 +1414,7 @@ final class NotchService: ObservableObject {
         let signature = NotchEvent.allCases.map { String(NotchSupport.routes($0)) }.joined()
             + NotchSupport.idleContent().rawValue + String(NotchSupport.watchesMusicActivity())
             + String(NotchKeepAwakeSupport.showsActivity())
+            + String(NotchRecordingSupport.showsActivity())
             + modules.map(\.rawValue).joined()
             + String(AppFeature.fanControl.isAvailable)
             + String(NotchSupport.routesShelf()) + String(NotchSupport.revealsShelfDrag())
@@ -2736,6 +2793,7 @@ final class NotchService: ObservableObject {
         let shown = stripNotice
         guard shown?.clickTarget == selectedNotice.clickTarget
             || (fromEdgePress && shown == nil) else { return }
+        if selectedNotice.event == .toolMessage { dismissNotice(); return }
         if selectedNotice.event == .cleaningMode {
             CleaningModeManager.shared.deactivate()
             return
@@ -2839,6 +2897,16 @@ final class NotchService: ObservableObject {
         return show(NotchNotice(event: .microphone, title: "",
                                 detail: muted ? text.micMutedHUD : text.micUnmutedHUD,
                                 symbol: muted ? "mic.slash.fill" : "mic.fill", mascot: muted ? .hush : .perk))
+    }
+
+    /// A tool's short confirmation, beside the camera. False leaves it to the
+    /// floating panel: while the island is open or hidden, or when the words
+    /// would be cut off.
+    @discardableResult
+    func showToolMessage(symbol: String, message: String) -> Bool {
+        let notice = NotchNotice(event: .toolMessage, title: "", detail: message, symbol: symbol)
+        guard noticeCanPresent, panel?.isVisible == true, NotchNotice.fitsWing(message) else { return false }
+        return show(notice)
     }
 
     @discardableResult
@@ -3193,7 +3261,8 @@ final class NotchService: ObservableObject {
                 self.hoverWork?.cancel()
                 // Playing, pausing, or joining from a capsule control opens
                 // nothing, so hover carries on under the activation button.
-                if !(self.geometry.floats && (self.musicStripShowsControl || self.calendarStripJoinsOnActivate)) {
+                if !(self.geometry.floats && (self.musicStripShowsControl || self.calendarStripJoinsOnActivate
+                                                || self.capsuleRecordingControl != nil)) {
                     self.hoverState.close(pointerInside: true)
                 }
             }, activate: { [weak self] in
@@ -3203,6 +3272,7 @@ final class NotchService: ObservableObject {
                 else if self.geometry.floats, self.musicStripShowsControl { self.toggleMusicStripSong() }
                 // Same overlay covers Join: a rest on the icon joins in place.
                 else if self.geometry.floats, self.calendarStripJoinsOnActivate { self.joinCountdownMeeting() }
+                else if let control = self.capsuleRecordingControl { self.performRecordingControl(control) }
                 else if !self.expanded, self.compactActivity == .calendar {
                     self.openCountdownEvent()
                 } else { self.toggle() }
@@ -5164,6 +5234,15 @@ final class NotchService: ObservableObject {
         KeepAwakeManager.shared.$isActive.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.syncMascotKeepAwake() }
             .store(in: &subscriptions)
+        if NotchRecordingSupport.showsActivity() {
+            ScreenRecorderService.shared.$isRecording.removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.syncMenuSpaceMonitoring()
+                    self?.objectWillChange.send()
+                    self?.refreshPresentation()
+                }.store(in: &subscriptions)
+        }
         if NotchKeepAwakeSupport.showsActivity() {
             // A session starting or ending, or its end moving, which can
             // change the reading and the wings it needs.

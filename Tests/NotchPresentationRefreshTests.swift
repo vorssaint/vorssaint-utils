@@ -323,6 +323,9 @@ enum NotchPresentationRefreshContract {
         var musicStripShowsControl = false
         var calendarJoinHovered = false
         var calendarStripJoinsOnActivate = false
+        var capsuleRecordingControl: NotchRecordingControl?
+        var performedRecordingControls: [NotchRecordingControl] = []
+        func performRecordingControl(_ control: NotchRecordingControl) { performedRecordingControls.append(control) }
         var namedMusicWings: NotchNoticeWings?
         var musicStripNamesSong = false
         var musicStripStandIn: NotchCompactMusicSnapshot?
@@ -784,6 +787,26 @@ enum NotchPresentationRefreshContract {
         joining.refreshPresentation(animated: false)
         joining.windowHost?.willPress?()
         suite.expect(!joining.hoverState.suppressed, "pressing Join leaves hover as it was")
+
+        // Pause and Stop sit under it too, and must never open the island.
+        let recording = Service()
+        recording.expanded = false
+        recording.geometry = capsule.geometry
+        recording.compactActivityIsVisible = true
+        recording.compactActivity = .recording
+        recording.refreshPresentation(animated: false)
+        for control in [NotchRecordingControl.pause, .stop] {
+            recording.capsuleRecordingControl = control
+            recording.windowHost?.willPress?()
+            recording.windowHost?.activate?()
+        }
+        suite.expect(recording.performedRecordingControls == [.pause, .stop] && !recording.expanded
+                     && !recording.hoverState.suppressed,
+                     "a click on a capsule's Pause or Stop controls the recording in place")
+        recording.capsuleRecordingControl = nil
+        recording.windowHost?.activate?()
+        suite.expect(recording.expanded && recording.performedRecordingControls.count == 2,
+                     "a click on the recording's time opens the island")
 
         // Whatever takes the strip's place ends the part under the pointer, and
         // with the pointer off the island, the strip's name and held song.

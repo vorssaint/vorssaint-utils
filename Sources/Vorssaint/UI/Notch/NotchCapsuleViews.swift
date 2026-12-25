@@ -433,7 +433,7 @@ private struct NotchCapsuleCompanionMark: View {
                     NotchCapsuleCalendarStrip.clockMark(countdown, now: context.date)
                 }
             }
-        case .timer, .keepAwake, .watch:
+        case .recording, .timer, .keepAwake, .watch:
             EmptyView()
         }
     }
@@ -699,6 +699,35 @@ private struct NotchCapsuleCalendarAccessibility: ViewModifier {
                     .help(help)
             }
         }
+    }
+}
+
+/// A recording: its mark and time, then Pause and Stop at the other end.
+struct NotchCapsuleRecordingStrip: View {
+    @ObservedObject var service: NotchService
+    let size: CGSize
+    /// Another display's capsule, when the island shows on every display.
+    var displayGeometry: NotchGeometry? = nil
+    @ObservedObject private var recorder = ScreenRecorderService.shared
+
+    var body: some View {
+        // Stopping clears the time before the strip has left.
+        NotchStripHold(recorder.elapsedSeconds, shows: recorder.isRecording) { elapsed in
+            NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
+                HStack(spacing: 0) {
+                    HStack(spacing: CapsuleLayout.spacing) {
+                        NotchRecordingMark(paused: recorder.isPaused)
+                        NotchRecordingTime(service: service, elapsed: elapsed,
+                                           font: Font(CapsuleLayout.readingFont as CTFont))
+                    }
+                    .modifier(NotchRecordingAccessibility(elapsed: elapsed, paused: recorder.isPaused))
+                    Spacer(minLength: CapsuleLayout.groupSpacing)
+                    NotchRecordingControls(reportsCapsuleHover: displayGeometry == nil)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("notch.recording")
     }
 }
 

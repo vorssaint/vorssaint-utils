@@ -239,6 +239,7 @@ struct NotchView: View {
     @ViewBuilder private func activityStrip(_ activity: NotchCompactActivity, size: CGSize) -> some View {
         if floats {
             switch activity {
+            case .recording: NotchCapsuleRecordingStrip(service: service, size: size)
             case .timer: NotchCapsuleTimerStrip(service: service, size: size)
             case .watch: NotchCapsuleWatchStrip(service: service, size: size)
             case .downloads: NotchCapsuleDownloadStrip(service: service, size: size)
@@ -253,6 +254,7 @@ struct NotchView: View {
             // service to an island with no activity, where they are empty.
             let geometry = service.compactActivityGeometry
             switch activity {
+            case .recording: NotchRecordingStrip(service: service, displayGeometry: geometry)
             case .timer: NotchTimerStrip(service: service, displayGeometry: geometry)
             case .watch: NotchWatchStrip(service: service, displayGeometry: geometry)
             case .downloads: NotchDownloadStrip(service: service, displayGeometry: geometry)

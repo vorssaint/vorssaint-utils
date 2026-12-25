@@ -3,23 +3,25 @@
 
 import SwiftUI
 
+private extension NotchShortcutDestination {
+    func title(_ language: AppLanguage) -> String {
+        switch self {
+        case .islandButtons: return FeatureStrings.notchEditor(language).quickActions
+        case .controls: return FeatureStrings.notch(language).controls
+        case .tools: return FeatureStrings.notch(language).tools
+        case .shortcutsPage: return NotchCustomShortcutStrings.localized(language).title
+        }
+    }
+}
+
 struct NotchCustomShortcutsSettings: View {
     @AppStorage(DefaultsKey.notchCustomShortcuts) private var data = Data()
     @ObservedObject private var l10n = L10n.shared
     @State private var draft: NotchCustomShortcut?
-    @State private var editing = false
     @State private var removing: NotchCustomShortcut?
 
     private var strings: NotchCustomShortcutStrings { .localized(l10n.language) }
     private var shortcuts: [NotchCustomShortcut] { NotchCustomShortcutSupport.stored() }
-    private func destinationTitle(_ destination: NotchShortcutDestination) -> String {
-        switch destination {
-        case .islandButtons: return FeatureStrings.notchEditor(l10n.language).quickActions
-        case .controls: return FeatureStrings.notch(l10n.language).controls
-        case .tools: return FeatureStrings.notch(l10n.language).tools
-        case .shortcutsPage: return strings.title
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -28,7 +30,6 @@ struct NotchCustomShortcutsSettings: View {
                 Spacer()
                 Button {
                     draft = NotchCustomShortcut(name: "", shortcutName: "", symbol: "bolt.fill")
-                    editing = true
                 } label: {
                     Label(strings.add, systemImage: "plus")
                 }
@@ -42,36 +43,35 @@ struct NotchCustomShortcutsSettings: View {
                         Image(systemName: shortcut.symbol).frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(shortcut.name).lineLimit(1)
-                            Text(shortcut.destinations.map(destinationTitle).joined(separator: " · "))
+                            Text(shortcut.destinations.map { $0.title(l10n.language) }.joined(separator: " · "))
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength: 4)
                         Button {
                             draft = shortcut
-                            editing = true
                         } label: {
-                            Image(systemName: "pencil")
+                            Image(systemName: "pencil").frame(width: 28, height: 28).contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
+                        .accessibilityLabel("\(strings.edit): \(shortcut.name)")
                         .help(strings.edit)
                         Button(role: .destructive) { removing = shortcut } label: {
-                            Image(systemName: "trash")
+                            Image(systemName: "trash").frame(width: 28, height: 28).contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
+                        .accessibilityLabel("\(strings.delete): \(shortcut.name)")
                         .help(strings.delete)
                     }
                     .padding(.vertical, 3)
                 }
             }
         }
-        .sheet(isPresented: $editing, onDismiss: { draft = nil }) {
-            if let draft {
-                NotchCustomShortcutEditor(shortcut: draft, strings: strings) { saved in
-                    var values = shortcuts
-                    if let index = values.firstIndex(where: { $0.id == saved.id }) { values[index] = saved }
-                    else { values.append(saved) }
-                    data = NotchCustomShortcutSupport.encoded(values)
-                }
+        .sheet(item: $draft) { draft in
+            NotchCustomShortcutEditor(shortcut: draft, strings: strings) { saved in
+                var values = shortcuts
+                if let index = values.firstIndex(where: { $0.id == saved.id }) { values[index] = saved }
+                else { values.append(saved) }
+                data = NotchCustomShortcutSupport.encoded(values)
             }
         }
         .confirmationDialog(strings.delete, isPresented: Binding(
@@ -83,6 +83,8 @@ struct NotchCustomShortcutsSettings: View {
                 data = NotchCustomShortcutSupport.encoded(shortcuts.filter { $0.id != removing.id })
                 self.removing = nil
             }
+        } message: {
+            Text(removing?.name ?? "")
         }
     }
 }
@@ -92,6 +94,7 @@ private struct NotchCustomShortcutEditor: View {
     let strings: NotchCustomShortcutStrings
     let save: (NotchCustomShortcut) -> Void
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var l10n = L10n.shared
     @State private var name: String
     @State private var shortcutName: String
     @State private var symbol: String
@@ -107,22 +110,33 @@ private struct NotchCustomShortcutEditor: View {
         _destinations = State(initialValue: Set(shortcut.destinations))
     }
 
+    private var iconLabel: String { SymbolPickerStrings.localized(l10n.language).icon }
+    /// A shortcut with nowhere to appear could never be used.
     private var valid: Bool {
+        !destinations.isEmpty &&
         NotchCustomShortcutSupport.isValid(name: name, shortcutName: shortcutName, symbol: symbol)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(shortcut.name.isEmpty ? strings.add : strings.edit).font(.title2.bold())
+        VStack(alignment: .leading, spacing: 0) {
+            Text(shortcut.name.isEmpty ? strings.add : strings.edit)
+                .font(.title2.bold())
+                .padding([.horizontal, .top], 20)
             Form {
-                TextField(FeatureStrings.notchEditor(l10n.language).buttonName, text: $name)
-                    .textFieldStyle(.roundedBorder)
-                TextField(strings.shortcutName, text: $shortcutName)
-                    .textFieldStyle(.roundedBorder)
-                Text(strings.shortcutNameHint).font(.caption).foregroundStyle(.secondary)
-                Section(FeatureStrings.notchEditor(l10n.language).destinations) {
+                Section {
+                    TextField(strings.name, text: $name)
+                    LabeledContent(iconLabel) { SymbolPickerButton(symbol: $symbol, suggested: RadialMenuSupport.symbolNames) }
+                    // Last, so the hint below it reads as its own.
+                    TextField(strings.shortcutName, text: $shortcutName)
+                } footer: {
+                    Text(strings.shortcutNameHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Section(strings.showIn) {
                     ForEach(NotchShortcutDestination.allCases) { destination in
-                        Toggle(destinationTitle(destination), isOn: Binding(
+                        Toggle(destination.title(l10n.language), isOn: Binding(
                             get: { destinations.contains(destination) },
                             set: { enabled in
                                 if enabled { destinations.insert(destination) }
@@ -131,21 +145,15 @@ private struct NotchCustomShortcutEditor: View {
                         ))
                     }
                 }
-                HStack {
-                    TextField(strings.symbol, text: $symbol)
-                        .textFieldStyle(.roundedBorder)
-                    Image(systemName: symbol.trimmingCharacters(in: .whitespacesAndNewlines))
-                        .font(.system(size: 20))
-                        .frame(width: 28)
-                }
-                if !symbol.isEmpty, !valid {
-                    Text(strings.invalidSymbol).font(.caption).foregroundStyle(.red)
-                }
             }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button(FeatureStrings.clipboard(l10n.language).cancel, role: .cancel) { dismiss() }
-                Button(FeatureStrings.clipboard(l10n.language).save) {
+                Button(strings.cancel, role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button(strings.save) {
                     save(NotchCustomShortcut(id: shortcut.id, name: name,
                                              shortcutName: shortcutName, symbol: symbol,
                                              destinations: NotchShortcutDestination.allCases.filter(destinations.contains)))
@@ -154,19 +162,8 @@ private struct NotchCustomShortcutEditor: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!valid)
             }
+            .padding([.horizontal, .bottom], 20)
         }
-        .padding(22)
-        .frame(width: 420)
-    }
-
-    @ObservedObject private var l10n = L10n.shared
-
-    private func destinationTitle(_ destination: NotchShortcutDestination) -> String {
-        switch destination {
-        case .islandButtons: return FeatureStrings.notchEditor(l10n.language).quickActions
-        case .controls: return FeatureStrings.notch(l10n.language).controls
-        case .tools: return FeatureStrings.notch(l10n.language).tools
-        case .shortcutsPage: return strings.title
-        }
+        .frame(width: 440)
     }
 }

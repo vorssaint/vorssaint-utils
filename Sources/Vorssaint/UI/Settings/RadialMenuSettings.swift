@@ -1144,20 +1144,19 @@ private struct RadialSymbolPicker: View {
     let text: RadialMenuFeatureStrings
     @Binding var item: RadialMenuItem
 
-    private static let symbols = RadialMenuSupport.symbolNames.filter {
-        NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil
-    }
-
-    private let columns = [GridItem(.adaptive(minimum: 34), spacing: 6)]
+    /// A first few; the last tile has the rest.
+    private static let symbols = Array(RadialMenuSupport.symbolNames.prefix(18))
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(text.iconLabel)
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+            FlowLayoutLite(spacing: 6) {
                 iconButton(symbol: nil)
                 ForEach(Self.symbols, id: \.self) { symbol in
                     iconButton(symbol: symbol)
                 }
+                SymbolMoreTile(symbol: Self.symbols.contains(item.symbolName) ? "" : item.symbolName,
+                               suggested: RadialMenuSupport.symbolNames) { item.symbolName = $0 }
             }
         }
     }
@@ -1165,9 +1164,9 @@ private struct RadialSymbolPicker: View {
     @ViewBuilder
     private func iconButton(symbol: String?) -> some View {
         let selected = symbol == nil ? item.symbolName.isEmpty : item.symbolName == symbol
-        Button {
+        SymbolTile(selected: selected) {
             item.symbolName = symbol ?? ""
-        } label: {
+        } content: {
             Group {
                 if let symbol {
                     Image(systemName: symbol)
@@ -1187,19 +1186,7 @@ private struct RadialSymbolPicker: View {
                         .font(.system(size: 14, weight: .semibold))
                 }
             }
-            .frame(width: 34, height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor.opacity(0.75) : Color.secondary.opacity(0.13),
-                                  lineWidth: selected ? 1.2 : 1)
-            )
         }
-        .buttonStyle(.plain)
-        .help(symbol ?? text.automaticLabel)
+        .help(symbol == nil ? text.automaticLabel : "")
     }
-
 }

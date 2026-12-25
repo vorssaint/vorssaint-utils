@@ -904,12 +904,13 @@ enum NotchMusicStripLayout {
 }
 
 enum NotchCompactActivity: String, Identifiable {
-    case timer, watch, downloads, agents, calendar, music, keepAwake
+    case recording, timer, watch, downloads, agents, calendar, music, keepAwake
 
     var id: String { rawValue }
 
     func title(_ language: AppLanguage) -> String {
         switch self {
+        case .recording: return FeatureStrings.recorder(language).pageTitle
         case .timer: return FeatureStrings.notchActivities(language).timer
         case .watch: return FeatureStrings.notchWatch(language).title
         case .downloads: return FeatureStrings.notchFiles(language).downloadsTitle
@@ -920,7 +921,7 @@ enum NotchCompactActivity: String, Identifiable {
         }
     }
 
-    /// Keep Awake has no page of its own: its tile is on Controls.
+    /// Keep Awake and a recording have no page of their own: their tiles are on Controls.
     var module: NotchModule {
         switch self {
         case .timer: return .timer
@@ -929,12 +930,16 @@ enum NotchCompactActivity: String, Identifiable {
         case .agents: return .agents
         case .calendar: return .calendar
         case .music: return .music
-        case .keepAwake: return .controls
+        case .recording, .keepAwake: return .controls
         }
     }
 
     var symbol: String {
-        self == .keepAwake ? NotchControlItem.keepAwake.symbol : module.symbol
+        switch self {
+        case .recording: return NotchControlItem.recording.symbol
+        case .keepAwake: return NotchControlItem.keepAwake.symbol
+        default: return module.symbol
+        }
     }
 }
 
@@ -1244,6 +1249,13 @@ enum NotchCapsuleLayout {
         let right = reading.map { width(NotchAgentSupport.readingShape($0), font: readingFont) }
             ?? NotchKeepAwakeSupport.symbolWidth(NotchKeepAwakeSupport.openSymbol, size: readingFont.pointSize) + air
         return surface(content: cup + spacing + right, maximum: Maximum.activity, geometry: geometry)
+    }
+
+    /// A recording's mark and time, then Pause and Stop.
+    static func recordingSurface(elapsed: Int, geometry: NotchGeometry) -> CGSize {
+        let reading = width(NotchAgentSupport.readingShape(RecorderSupport.elapsedLabel(seconds: elapsed)), font: readingFont)
+        let content = NotchRecordingSupport.markSize + spacing + reading + groupSpacing + NotchRecordingSupport.controlsWidth
+        return surface(content: content, maximum: Maximum.activity, geometry: geometry)
     }
 
     /// Working agents' marks and the reading the person chose.
@@ -1701,12 +1713,13 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, cleaningMode, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource
+    case volume, brightness, battery, clipboard, capture, cleaningMode, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, toolMessage
 
     var preferenceKey: String {
         switch self {
         case .cleaningMode: return DefaultsKey.notchEnabled
         case .microphone: return DefaultsKey.notchMicrophone
+        case .toolMessage: return DefaultsKey.notchToolMessages
         case .track: return DefaultsKey.notchTrackChange
         case .timer: return DefaultsKey.notchTimerEnabled
         case .watch: return DefaultsKey.notchWatchEnabled
@@ -1727,7 +1740,7 @@ enum NotchEvent: String, CaseIterable {
     var priority: Int {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
-        case .capture, .timer, .watch: return 2
+        case .capture, .timer, .watch, .toolMessage: return 2
         case .battery, .systemNotification, .accessory, .agents: return 1
         case .clipboard, .download, .track, .cleaningMode: return 0
         }
@@ -1740,7 +1753,7 @@ enum NotchEvent: String, CaseIterable {
         case .timer, .download, .watch: return 6
         case .agents: return 5
         case .battery, .accessory: return 4
-        case .clipboard: return 2.5
+        case .clipboard, .toolMessage: return 2.5
         case .capture, .cleaningMode: return 12
         }
     }
@@ -1943,10 +1956,10 @@ enum NotchSupport {
     /// Keep Awake comes last: a session can run all day, even more than
     /// music plays, and it only says that the Mac stays awake. A watch
     /// follows the timer: the person started both and is waiting on them.
-    static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
+    static func compactActivities(recording: Bool = false, timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
                                   calendar: Bool, music: Bool, keepAwake: Bool = false) -> [NotchCompactActivity] {
         let candidates: [(Bool, NotchCompactActivity)] = [
-            (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
+            (recording, .recording), (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
             (calendar, .calendar), (music, .music), (keepAwake, .keepAwake)
         ]
         return candidates.compactMap { $0.0 ? $0.1 : nil }
@@ -2272,8 +2285,8 @@ enum NotchSupport {
         case .cleaningMode:
             return AppFeature.cleaningMode.isAvailable(in: defaults)
         case .track: return modules(in: defaults).contains(.music)
-        // A layout notice needs no feature of its own, only its own toggle.
-        case .inputSource: return true
+        // These need no feature of their own, only their own toggle.
+        case .inputSource, .toolMessage: return true
         }
     }
 
@@ -2756,6 +2769,18 @@ struct NotchGeometry: Equatable {
         // Menu changes, including full-screen transitions, must not push the
         // timer below the camera. Its expanded view remains available by click.
         compact.allowsActivityFooter = false
+        return compact
+    }
+    /// A recording's time and its buttons keep their full wings or none: a
+    /// clipped Stop button is worse than the floating controls.
+    func compactRecordingGeometry(wing: CGFloat) -> NotchGeometry {
+        var compact = self
+        compact.allowsActivityFooter = false
+        let room = compactSideRoom ?? 0
+        let fitted = wing.isFinite ? max(NotchRecordingSupport.controlsWidth, wing.rounded(.up)) : NotchRecordingSupport.controlsWidth
+        compact.compactSideRoom = room.isFinite && room >= fitted ? fitted : 0
+        compact.minimumCompactWidth = cameraWidth + fitted * 2
+        compact.minimumWing = fitted
         return compact
     }
     /// Keep Awake stays beside the camera; narrow wings omit its mark or

@@ -96,6 +96,7 @@ enum NotchMusicVisibilityTests {
         var downloadName: String?
         var hasAgentActivity = false
         var hasKeepAwakeActivity = false
+        var hasRecordingActivity = false
         var awaitsTrackNotice = false
         var timerStripWing: CGFloat = 44
         func timerStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { timerStripWing }
@@ -107,6 +108,7 @@ enum NotchMusicVisibilityTests {
         var calendarStripShowsJoin = false
         func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry,
                                showsJoin: Bool) -> CGFloat { calendarStripWing }
+        func recordingStripWing(in geometry: NotchGeometry) -> CGFloat { 80 }
         var keepAwakeStripWing: CGFloat = 44
         func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat { keepAwakeStripWing }
         var notchNeedsMonitor = false
@@ -429,6 +431,10 @@ enum NotchMusicVisibilityTests {
         suite.expect(service.surfaceSize == service.compactActivityGeometry.compactActivitySize,
                "dismissing a device notice restores the underlying activity's width")
         service.hasKeepAwakeActivity = true
+        service.hasRecordingActivity = true
+        suite.expect(service.compactActivity == .recording,
+                     "a recording comes before every other activity, so Stop is where the eye is")
+        service.hasRecordingActivity = false
         suite.expect(service.compactActivity == .downloads, "a download outranks a running Keep Awake session")
         service.hasDownloadActivity = false
         suite.expect(service.compactActivity == .keepAwake

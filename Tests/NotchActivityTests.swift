@@ -37,11 +37,71 @@ enum NotchActivityTests {
         compactMarginContracts(suite)
         compactDownloadContracts(suite)
         keepAwakeContracts(suite)
+        recordingContracts(suite)
         accessoryContracts(suite)
         pluginRegistryContracts(suite)
         NotchAccessoryConnectionTests.run(suite)
         PeripheralBatteryLifecycleTests.run(suite)
         gateContracts(suite)
+    }
+
+    /// The way to end a recording is never out of reach: the island shows both
+    /// buttons whole or leaves them to the floating controls.
+    private static func recordingContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-recording"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for key in [DefaultsKey.notchEnabled, AppFeature.notch.availabilityKey, AppFeature.screenRecorder.availabilityKey,
+                    DefaultsKey.notchRecordingActivity] { defaults.set(true, forKey: key) }
+        suite.expect(NotchRecordingSupport.showsActivity(in: defaults), "a recording shows in the enabled island")
+        for key in [DefaultsKey.notchEnabled, AppFeature.screenRecorder.availabilityKey, DefaultsKey.notchRecordingActivity] {
+            defaults.set(false, forKey: key)
+            suite.expect(!NotchRecordingSupport.showsActivity(in: defaults), "\(key) off leaves the floating controls alone")
+            defaults.set(true, forKey: key)
+        }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchRecordingActivity] as? Bool == true
+                     && NotchSupport.compactActivities(recording: true, timer: true, downloads: false, agents: false,
+                                                       calendar: false, music: true) == [.recording, .timer, .music],
+                     "a recording leads the activities")
+
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        func beside(_ room: CGFloat?) -> NotchGeometry {
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, compactSideRoom: room)
+        }
+        for elapsed in [0, 599, 600, 3_599, 3_600, 36_000] {
+            let wing = NotchRecordingSupport.stripWing(elapsed: elapsed, in: beside(200))
+            let strip = beside(200).compactRecordingGeometry(wing: wing)
+            suite.expect(strip.compactActivityWingWidth == wing && wing > NotchRecordingSupport.controlsWidth
+                         && !strip.compactActivityUsesFooter && strip.compactActivitySize.height == strip.stripHeight,
+                         "at \(elapsed) seconds both sides fit whole beside the camera")
+            for room in [nil, 0, wing - 1] as [CGFloat?] {
+                suite.expect(beside(room).compactRecordingGeometry(wing: wing).compactActivityWingWidth == 0,
+                             "crowded menus take both sides away instead of clipping Stop")
+            }
+        }
+        suite.expect(NotchRecordingSupport.stripWing(elapsed: 3_600, in: beside(200))
+                        > NotchRecordingSupport.stripWing(elapsed: 599, in: beside(200)),
+                     "an hour's reading gets the width it needs")
+        func carries(recording: Bool = true, onScreen: Bool = true, shows: Bool = true, floats: Bool = false,
+                     wing: CGFloat = 80) -> Bool {
+            NotchRecordingSupport.carriesControls(recording: recording, onScreen: onScreen, showsRecording: shows,
+                                                  floats: floats, wing: wing)
+        }
+        suite.expect(carries() && carries(floats: true, wing: 0), "the floating controls step back for the island's")
+        suite.expect(!carries(recording: false) && !carries(onScreen: false) && !carries(shows: false) && !carries(wing: 0),
+                     "a hidden or crowded island, or one showing something else, gives the floating controls back")
+
+        suite.expect(NotchNotice.fitsWing("Copied to clipboard")
+                     && !NotchNotice.fitsWing(String(repeating: "long words ", count: 12))
+                     && !NotchNotice.fitsWing("one\ntwo"),
+                     "only a message that shows whole goes to the island")
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.notchIndicators(language)
+            suite.expect(!text.toolMessages.isEmpty && !text.recordingHint.isEmpty
+                         && (language == .enUS || text.recordingHint != FeatureStrings.notchIndicators(.enUS).recordingHint),
+                         "the island's recording text is translated in \(language.rawValue)")
+        }
     }
 
     private static func hoverEmphasisContracts(_ suite: TestSuite) {

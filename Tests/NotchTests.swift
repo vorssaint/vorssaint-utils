@@ -11,6 +11,9 @@ enum NotchCustomShortcutTests {
         let valid = NotchCustomShortcut(name: "  Morning Focus  ", shortcutName: "  Start Focus  ", symbol: "bolt.fill")
         suite.expect(NotchCustomShortcutSupport.isValid(name: valid.name, shortcutName: valid.shortcutName, symbol: valid.symbol),
                      "a named Shortcut with a valid SF Symbol can be saved")
+        suite.expect(NotchCustomShortcutSupport.isValidSymbol(" bolt.fill ")
+                     && !NotchCustomShortcutSupport.isValidSymbol("") && !NotchCustomShortcutSupport.isValidSymbol("not.a.real.symbol"),
+                     "the symbol is judged on its own, so an unnamed shortcut does not blame it")
         suite.expect(!NotchCustomShortcutSupport.isValid(name: " ", shortcutName: "Start Focus", symbol: "bolt.fill")
                      && !NotchCustomShortcutSupport.isValid(name: "Focus", shortcutName: " ", symbol: "bolt.fill")
                      && !NotchCustomShortcutSupport.isValid(name: "Focus", shortcutName: "Start Focus", symbol: "not.a.real.symbol"),
@@ -89,6 +92,22 @@ enum NotchCustomShortcutTests {
         suite.expect(NotchCustomShortcutSupport.stored(in: defaults).isEmpty,
                      "oversized stored data is ignored")
 
+        let catalog = SymbolCatalog(suggested: ["bolt.fill"],
+                                    names: ["1.circle", "cup.and.saucer", "book", "book.ar", "book.fill.ar", "bolt.fill", "clock.badge.ar"],
+                                    keywords: ["cup.and.saucer": ["coffee", "hot drink"], "book": ["cup board"]])
+        suite.expect(catalog.matches(" ") == ["bolt.fill", "cup.and.saucer", "book", "book.fill.ar", "clock.badge.ar", "1.circle"],
+                     "suggestions lead the icons once, numbered ones close them, and only a copy drawn for another script is left out")
+        suite.expect(catalog.matches("Cup") == ["cup.and.saucer", "book"] && catalog.matches("coff") == ["cup.and.saucer"]
+                     && catalog.matches("drink saucer") == ["cup.and.saucer"] && catalog.matches("cup.and") == ["cup.and.saucer"]
+                     && catalog.matches("aucer").isEmpty,
+                     "icons are found by the start of any word, by name before keyword")
+        suite.expect(SymbolCatalog(suggested: ["star"], names: [], keywords: [:]).matches("") == ["star"],
+                     "without the system's list the suggestions remain")
+        let system = SymbolCatalog.system(suggested: RadialMenuSupport.symbolNames)
+        suite.expect(system.entries.count > 5_000 && system.matches("coffee").contains("cup.and.saucer.fill")
+                     && system.entries.allSatisfy { $0.name.count <= NotchCustomShortcutSupport.maximumSymbolLength },
+                     "macOS supplies its whole symbol list, and every one of them can be saved")
+
         let shellLookingName = "Focus; echo not a shell command"
         suite.expect(NotchCustomShortcutSupport.commandArguments(for: shellLookingName) == ["run", shellLookingName],
                      "the Shortcut name stays one argument and is never interpreted by a shell")
@@ -96,7 +115,8 @@ enum NotchCustomShortcutTests {
         for language in AppLanguage.allCases {
             let strings = NotchCustomShortcutStrings.localized(language)
             suite.expect(!strings.title.isEmpty && !strings.add.isEmpty && !strings.shortcutName.isEmpty
-                         && !strings.symbol.isEmpty && !strings.invalidSymbol.isEmpty,
+                         && ![strings.name, strings.showIn, strings.cancel, strings.save].contains("")
+                         && !SymbolPickerStrings.localized(language).search.isEmpty,
                          "custom shortcut controls have complete \(language.rawValue) strings")
         }
     }

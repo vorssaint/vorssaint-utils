@@ -1097,7 +1097,7 @@ enum BlackHoleGlyph {
                             tint: KeepAwakeIconTint = .orange) -> NSImage? {
         let source: NSImage?
         if let symbolName = style.systemSymbolName {
-            source = fixedSizeSymbol(named: symbolName, drop: style.menuBarDrop)
+            source = fixedSizeSymbol(named: symbolName, drop: style.menuBarDrop) ?? mark()
         } else {
             source = mark()
         }

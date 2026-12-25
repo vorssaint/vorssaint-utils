@@ -706,7 +706,9 @@ final class ScreenRecorderService: ObservableObject {
                        tooltip: strings.indicatorTooltip,
                        pauseTooltip: strings.pauseButton,
                        resumeTooltip: strings.resumeButton,
-                       stopTooltip: strings.stopButton)
+                       stopTooltip: strings.stopButton,
+                       // The first second decides whether the island has room.
+                       concealed: !NotchService.shared.recordingWindowNumbers.isEmpty)
         indicator.update(elapsed: RecorderSupport.elapsedLabel(seconds: 0))
         self.indicator = indicator
 
@@ -725,6 +727,7 @@ final class ScreenRecorderService: ObservableObject {
                 .map(Int.init))
             chrome.formUnion(indicator.excludedWindowNumbers)
             if let number = QuickToolHUD.currentWindowNumber { chrome.insert(number) }
+            chrome.formUnion(NotchService.shared.recordingWindowNumbers)
             let failure = await session.start(frameRate: frameRate,
                                               capturesSystemAudio: capturesSystemAudio,
                                               excludedWindowNumbers: Array(chrome))
@@ -789,6 +792,7 @@ final class ScreenRecorderService: ObservableObject {
         guard isRecording, let session else { return }
         elapsedSeconds = Int(session.elapsed(at: CACurrentMediaTime()))
         indicator?.update(elapsed: RecorderSupport.elapsedLabel(seconds: elapsedSeconds))
+        indicator?.setConcealed(NotchService.shared.carriesRecordingControls)
         checkDiskSpace()
     }
 

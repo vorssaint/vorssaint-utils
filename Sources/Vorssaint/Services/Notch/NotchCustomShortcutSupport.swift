@@ -56,7 +56,8 @@ enum NotchCustomShortcutSupport {
     static let maximumCount = 6
     static let maximumNameLength = 40
     static let maximumShortcutNameLength = 128
-    static let maximumSymbolLength = 64
+    /// The longest SF Symbol name has 100 characters.
+    static let maximumSymbolLength = 128
 
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Vorssaint",
                                        category: "NotchShortcuts")
@@ -64,10 +65,14 @@ enum NotchCustomShortcutSupport {
     static func isValid(name: String, shortcutName: String, symbol: String) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortcutName = shortcutName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
         return !name.isEmpty && name.count <= maximumNameLength
             && !shortcutName.isEmpty && shortcutName.count <= maximumShortcutNameLength
-            && !symbol.isEmpty && symbol.count <= maximumSymbolLength
+            && isValidSymbol(symbol)
+    }
+
+    static func isValidSymbol(_ symbol: String) -> Bool {
+        let symbol = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !symbol.isEmpty && symbol.count <= maximumSymbolLength
             && !symbol.contains(where: \.isWhitespace)
             && NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
     }

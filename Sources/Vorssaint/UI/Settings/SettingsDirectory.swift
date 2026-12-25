@@ -270,7 +270,11 @@ enum SettingsDirectory {
         let hoverDelay = hover || (hideFullscreen && state.on(DefaultsKey.notchHoverInFullscreen))
         let batteryRest = state.hardware.battery && state.batteryRest
         let tintedBattery = batteryRest && state.on(DefaultsKey.notchLowBatteryTint)
-        let islandTerms: [SettingsSearchTerms] = [
+        let indicatorTerms: [SettingsSearchTerms] = [
+            .init([FeatureStrings.notchIndicators(language).toolMessages], notch: .activity),
+            .init([FeatureStrings.recorder(language).pageTitle], feature: .screenRecorder, notch: .activity)
+        ]
+        let islandTerms: [SettingsSearchTerms] = indicatorTerms + [
             .init([notchEditor.layout, notch.size, notch.translucentBackground, notch.showOutline], notch: .layout),
             .init([notch.restingGlass], notch: .layout),
             .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
