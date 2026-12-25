@@ -15,12 +15,31 @@ final class HotkeyManager: ObservableObject {
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
+    private let sleepNowHotkey = QuickToolHotkey(id: 64) // 62 is Quit apps except front
 
-    private init() {}
+    private init() {
+        sleepNowHotkey.onPress = { Self.afterModifiersReleased { KeepAwakeManager.shared.sleepNow() } }
+    }
+
+    /// Fires on key down: a key let go once the sleep has started is HID
+    /// activity and wakes the Mac a moment later, so wait for the release.
+    private static func afterModifiersReleased(attempt: Int = 0, _ action: @escaping () -> Void) {
+        let held = CGEventSource.flagsState(.combinedSessionState)
+            .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
+        guard held.isEmpty || attempt >= 60 else { // 3 s cap
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { afterModifiersReleased(attempt: attempt + 1, action) }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: action)
+    }
 
     func syncWithPreferences() {
         setEnabled(AppFeature.keepAwake.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.hotkeyEnabled))
+        sleepNowHotkey.sync(enabled: AppFeature.keepAwake.isAvailable
+                                && UserDefaults.standard.bool(forKey: DefaultsKey.sleepNowShortcutEnabled),
+                            shortcut: GlobalShortcutRole.sleepNow.savedShortcut,
+                            storageKey: DefaultsKey.sleepNowShortcut)
     }
 
     func setEnabled(_ enabled: Bool) {

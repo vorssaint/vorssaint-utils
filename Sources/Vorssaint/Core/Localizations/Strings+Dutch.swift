@@ -160,6 +160,8 @@ extension Strings {
         clamshellExplanation: "‘Blijf actief met gesloten beeldscherm’ schakelt de sluimerstand volledig uit zolang ‘Wakker houden’ actief is. Dit wordt automatisch hersteld zodra de sessie eindigt of de app stopt. Gebruik dit bij voorkeur met netvoeding.",
         dimScreenOnLidCloseTitle: "Dim het beeldscherm naar nul",
         dimScreenOnLidCloseCaption: "Dimt het beeldscherm bij sluiten en herstelt de helderheid bij openen.",
+        sleepNowTitle: "Sluimer nu",
+        sleepNowCaption: "Zet de Mac direct in de sluimerstand en hervat de huidige sessie na het ontwaken.",
 
         scrollSection: "Scrollen",
         invertMouseScroll: "Keer muisscrolrichting om",
