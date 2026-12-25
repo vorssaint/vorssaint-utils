@@ -454,6 +454,7 @@ struct MouseSettings: View {
                         ScrollInverter.shared.syncWithPreferences()
                         if enabled { permissions.requestAccessibility() }
                     }
+                    .modifier(FeaturePrimaryToggleModifier(feature: .scrollSpeed))
             }
             if scrollSpeedEnabled {
                 VStack(alignment: .leading, spacing: 10) {

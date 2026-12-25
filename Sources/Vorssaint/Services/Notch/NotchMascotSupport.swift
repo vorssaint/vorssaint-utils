@@ -1257,9 +1257,11 @@ enum NotchMascotSupport {
     }
 
     /// The legacy Companion setting remains a separate way to route the
-    /// Command Bar through the island for people who already use it.
+    /// Command Bar through the island for people who already use it. The
+    /// Command Bar's own island switch overrides it: off means off.
     static func commandBarStyle(in defaults: UserDefaults = .standard) -> NotchCommandBarStyle? {
         guard isEnabled(in: defaults), AppFeature.commandBar.isAvailable(in: defaults),
+              defaults.object(forKey: DefaultsKey.notchCommandBarFromIsland) as? Bool ?? true,
               defaults.bool(forKey: DefaultsKey.notchCommandBar) else { return nil }
         return NotchCommandBarStyle(
             rawValue: defaults.string(forKey: DefaultsKey.notchCommandBarStyle) ?? "") ?? .droplet

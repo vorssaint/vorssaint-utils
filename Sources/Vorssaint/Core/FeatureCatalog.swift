@@ -318,6 +318,12 @@ extension AppFeature {
         }
     }
 
+    /// Whether the page header's switch can stand in for the page's own. With
+    /// more than one, a single switch cannot say which is on, so the page keeps
+    /// them all and the header has none. Key remapping keeps its own too, since
+    /// that switch asks before turning on rules that could lock out the keyboard.
+    var headerOwnsSwitch: Bool { primaryEnabledKeys.count == 1 && self != .keyRemapping }
+
     var hasHeroAction: Bool {
         switch self {
         case .quickLauncher, .quitApps, .cameraPreview, .scratchpad, .commandBar,
@@ -334,7 +340,7 @@ extension AppFeature {
         case .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse,
              .smoothScroll, .linearScroll, .mouseNavigation, .mouseButtonShortcuts,
              .middleClick, .keyboardDebounce, .keyRemapping, .superKey,
-             .mouseClickDebounce, .radialMenu:
+             .mouseClickDebounce, .radialMenu, .scrollSpeed:
             return true
         default:
             return false
