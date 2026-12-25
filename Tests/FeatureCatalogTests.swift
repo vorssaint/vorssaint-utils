@@ -36,6 +36,8 @@ enum FeatureCatalogTests {
         }
         suite.expect(AppFeature.urlCleaner.headerOwnsSwitch && AppFeature.windowLayout.headerOwnsSwitch,
                      "a feature with one switch moves it to the page header")
+        suite.expect(!AppFeature.keyRemapping.headerOwnsSwitch,
+                     "key remapping keeps the switch that warns about risky rules")
         func expectFormat(_ format: String, _ expected: [String], _ label: String,
                           file: StaticString = #filePath, line: UInt = #line) {
             let actual = TestFormat.parse(format)?.conversions ?? ["invalid format"]
