@@ -219,6 +219,8 @@ final class NotchLockScreenService {
             // the padlock is first seen opening once that is done.
             if !reduceMotion {
                 DispatchQueue.main.asyncAfter(deadline: .now() + NotchLockScreenSupport.padlockTransitionDuration) {
+                    // Locked again in the meantime, the new scene keeps its wings.
+                    guard self.space == nil else { return }
                     self.model.islandCollapseProgress = 1
                 }
             }

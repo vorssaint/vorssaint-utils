@@ -157,7 +157,7 @@ struct NotchLayoutEditor: View {
         if layout == .custom { return previewGeometry.customHeight }
         let items = NotchSupport.controls()
         return previewGeometry.expandedSize(module: .controls,
-            shortcutCount: items.filter { !$0.isLevel && $0 != .music }.count + NotchCustomShortcutSupport.stored().count,
+            shortcutCount: items.filter { !$0.isLevel && $0 != .music }.count + NotchCustomShortcutSupport.controlsCount(),
             sliderCount: items.filter(\.isLevel).count,
             controlsHaveMusic: items.contains(.music)).height
     }
@@ -267,7 +267,8 @@ struct NotchLayoutEditor: View {
         let items = NotchSupport.controls()
         let levels = items.filter(\.isLevel)
         let shortcuts = items.filter { !$0.isLevel && $0 != .music }.map(NotchControlTile.control)
-            + NotchCustomShortcutSupport.stored().map(NotchControlTile.customShortcut)
+            + NotchCustomShortcutSupport.stored()
+                .filter { $0.destinations.contains(.controls) }.map(NotchControlTile.customShortcut)
         let contentWidth = max(0, actualWidth - NotchLayout.horizontalInset * 2)
         let contentHeight = max(0, actualHeight - previewGeometry.headerTopInset - previewGeometry.headerChromeHeight)
         let band = NotchBand(geometry: previewGeometry, contentWidth: contentWidth)
