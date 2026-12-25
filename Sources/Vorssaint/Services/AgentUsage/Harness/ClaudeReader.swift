@@ -11,17 +11,18 @@ struct ClaudeReader: AgentHarnessReader {
 
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         if AgentLogParser.contains(line, #""type":"assistant""#) { return claudeAssistant(line, state: &state, now: now) }
-        guard AgentLogParser.contains(line, #""type":"user""#) else { return [] }
-        // A local command prints its output without asking the model anything.
-        // An output that arrives while a turn is open closes it again. Only
-        // the person's own text counts: a tool result can quote the same words.
-        if AgentLogParser.contains(line, "[Request interrupted by user") || AgentLogParser.contains(line, "<local-command-std"),
-           let json = AgentLogParser.object(line), json["type"] as? String == "user", endsTurn(json) {
+        let isUser = AgentLogParser.contains(line, #""type":"user""#)
+        // A local command can print its output in a user or system record.
+        // Only output from the parent session can close its open turn.
+        if isUser || AgentLogParser.contains(line, #""type":"system""#),
+           AgentLogParser.contains(line, "<local-command-std") || (isUser && AgentLogParser.contains(line, "[Request interrupted by user")),
+           let json = AgentLogParser.object(line), endsTurn(json) {
             guard json["isSidechain"] as? Bool != true else { return [] }
             let open = state.turnOpen
             state.turnOpen = false
             return open ? [.turnEnded(nil, completed: false, duration: nil)] : []
         }
+        guard isUser else { return [] }
         // A tool that ends the turn, like the structured output a scripted
         // session returns, gets no reply after its result: the session is done.
         if AgentLogParser.contains(line, #""toolEndsTurn":true"#), let json = AgentLogParser.object(line), json["type"] as? String == "user",
@@ -134,11 +135,21 @@ struct ClaudeReader: AgentHarnessReader {
         return entries
     }
 
-    /// The interruption or local command output the person's message holds,
-    /// never text inside a tool result.
+    /// A direct interruption or local command output, never a tool result quoting it.
     private func endsTurn(_ json: [String: Any]) -> Bool {
-        messageTexts(json).contains { $0.hasPrefix("[Request interrupted by user") }
-            || messageTexts(json, singleBlock: true).contains(where: isLocalOutput)
+        switch json["type"] as? String {
+        case "user":
+            return messageTexts(json).contains { $0.hasPrefix("[Request interrupted by user") }
+                || messageTexts(json, singleBlock: true).contains(where: isLocalOutput)
+        case "system":
+            // A headless slash command, like a skill that forks, writes its
+            // command line and this system record together when it finishes.
+            guard json["subtype"] as? String == "local_command",
+                  let output = json["content"] as? String else { return false }
+            return isLocalOutput(output)
+        default:
+            return false
+        }
     }
 
     private enum LocalCommand { case clear, model }
