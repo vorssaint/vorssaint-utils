@@ -55,6 +55,7 @@ enum ClipboardFeatureTests {
         final class NSWorkspace {
             static let shared = NSWorkspace()
             var accessibilityDisplayShouldReduceMotion = false
+            var accessibilityDisplayShouldReduceTransparency = false
         }
         lazy var openingPanel = Panel(contentRect: .zero,
             styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
@@ -66,6 +67,7 @@ enum ClipboardFeatureTests {
         func ensurePanel() -> NSPanel { openingPanel }
         func rememberPasteTarget() {}
         func clearQuickBatchSelection() {}
+        func closeQuickActions() {}
         var quickTypeFilter = ClipboardTypeFilter.all
         func resetQuickSelection() {}
         func installKeyMonitor(for panel: NSPanel) {}

@@ -48,6 +48,16 @@ struct ClipboardEntryPreviewSidebar: View {
             }
         }
         .onDisappear { cancelEditing() }
+        // The actions panel asks for the editor, possibly before this view
+        // exists; the publisher repeats the request to a late subscriber.
+        .onReceive(ClipboardHistoryService.shared.$quickEditRequest) { request in
+            guard let entry, request == entry.id, entry.kind == .text else { return }
+            // After the publisher has stored the value, so clearing it sticks.
+            DispatchQueue.main.async {
+                ClipboardHistoryService.shared.quickEditRequest = nil
+                beginEditing(entry)
+            }
+        }
         .task(id: entry) {
             guard let entry, entry.kind == .text else { return }
             let text = entry.text
@@ -271,6 +281,7 @@ struct ClipboardEntryPreviewSidebar: View {
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
                 .padding(.bottom, 4)
             if let source {
                 row(detail.source) {
@@ -294,7 +305,7 @@ struct ClipboardEntryPreviewSidebar: View {
                 Text(entry.copiedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale)))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 6)
         .padding(.vertical, 8)
     }
 
@@ -305,7 +316,8 @@ struct ClipboardEntryPreviewSidebar: View {
             value()
         }
         .font(.system(size: 10.5).monospacedDigit())
-        .frame(height: 18)
+        .padding(.horizontal, 6)
+        .frame(height: 19)
         .accessibilityElement(children: .combine)
     }
 
@@ -328,34 +340,38 @@ struct ClipboardEntryPreviewSidebar: View {
                 Button(text.cancel) {
                     cancelEditing()
                 }
+                .modifier(ClipboardButtonStyle())
                 Button(text.save) {
                     saveEditing(entry)
                 }
-                .buttonStyle(.borderedProminent)
+                .modifier(ClipboardButtonStyle(prominent: true))
                 .disabled(!ClipboardHistoryEditing.canSave(original: entry.text, draft: draft))
             } else {
                 if entry.kind == .text {
                     Button(text.edit) {
                         beginEditing(entry)
                     }
+                    .modifier(ClipboardButtonStyle())
                 } else if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     Button(text.edit) {
                         ClipboardHistoryService.shared.editImage(entry)
                     }
+                    .modifier(ClipboardButtonStyle())
                 }
                 if AppFeature.screenOCR.isAvailable, let url = imageURL(entry) {
                     Button(FeatureStrings.screenshot(l10n.language).copyTextButton) {
                         copyText(in: url, of: entry)
                     }
+                    .modifier(ClipboardButtonStyle())
                     .disabled(recognizingEntryID == entry.id)
                 }
                 Button(text.copy) {
                     ClipboardHistoryService.shared.copyOnlyQuickEntry(entry)
                 }
-                .buttonStyle(.borderedProminent)
+                .modifier(ClipboardButtonStyle(prominent: true))
             }
         }
-        .controlSize(.mini)
+        .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
     }

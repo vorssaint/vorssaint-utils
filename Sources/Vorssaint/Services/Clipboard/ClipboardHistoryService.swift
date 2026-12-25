@@ -126,6 +126,15 @@ final class ClipboardHistoryService: ObservableObject {
     private var hotKeyHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
     private var pasteTargetApp: NSRunningApplication?
+    /// The app a paste from the window would go to.
+    var quickPasteTarget: (name: String?, icon: NSImage?)? {
+        pasteTargetApp.map { ($0.localizedName, $0.icon) }
+    }
+    @Published private(set) var quickActionsPresented = false
+    @Published private(set) var quickActionIndex = 0
+    /// The entry the preview should open its editor for.
+    @Published var quickEditRequest: UUID?
+    @Published var quickActionQuery = "" { didSet { quickActionIndex = 0 } }
     private var plainPasteTargetPID: pid_t?
     private weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
     private weak var pendingCommandBarPaste: ClipboardHistoryPasteRequest?
@@ -487,6 +496,13 @@ final class ClipboardHistoryService: ObservableObject {
     /// removed.
     func clearRecent(_ confirmed: [UUID: Date]) {
         entries.removeAll { !$0.isPinned && confirmed[$0.id] == $0.copiedAt }
+        pruneQuickBatchSelection()
+        save()
+    }
+
+    /// Deletes everything the confirmation counted, pinned entries included.
+    func clearAll(_ confirmed: [UUID: Date]) {
+        entries.removeAll { confirmed[$0.id] == $0.copiedAt }
         pruneQuickBatchSelection()
         save()
     }
@@ -1482,6 +1498,7 @@ final class ClipboardHistoryService: ObservableObject {
         refreshQuickLayout()
         quickQuery = ""
         quickTypeFilter = .all
+        closeQuickActions()
         clearQuickBatchSelection()
         resetQuickSelection()
         position(panel)
@@ -1554,7 +1571,40 @@ final class ClipboardHistoryService: ObservableObject {
         })
     }
 
+    func showQuickActions() {
+        quickActionQuery = ""
+        quickActionIndex = 0
+        quickActionsPresented = true
+    }
+
+    func closeQuickActions() {
+        if quickActionsPresented { quickActionsPresented = false }
+    }
+
+    func moveQuickAction(_ step: Int) {
+        let actions = visibleQuickActions
+        var index = quickActionIndex
+        // Greyed lines are stepped over.
+        for _ in actions.indices {
+            index = (index + step + actions.count) % actions.count
+            if actions[index].isEnabled { break }
+        }
+        quickActionIndex = index
+    }
+
+    func selectQuickAction(_ index: Int) {
+        if quickActionIndex != index { quickActionIndex = index }
+    }
+
+    func runQuickAction(at index: Int) {
+        let actions = visibleQuickActions
+        guard actions.indices.contains(index), actions[index].isEnabled else { return }
+        closeQuickActions()
+        actions[index].run()
+    }
+
     func hideHistoryWindow(forPlainPaste: Bool = false) {
+        closeQuickActions()
         if !forPlainPaste { invalidatePlainPaste() }
         cancelSearch(on: .quick)
         // What was copied in the panel is read now, as the panel's, so a copy
@@ -1869,8 +1919,16 @@ final class ClipboardHistoryService: ObservableObject {
                            display: true,
                            animate: false)
         case .list:
-            panel.isOpaque = true
-            panel.backgroundColor = .windowBackgroundColor
+            // Glass needs the window behind it clear, or it has nothing to show.
+            let glass = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryLiquidGlass)
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            if #available(macOS 26.0, *), glass {
+                panel.isOpaque = false
+                panel.backgroundColor = .clear
+            } else {
+                panel.isOpaque = true
+                panel.backgroundColor = .windowBackgroundColor
+            }
             panel.styleMask.insert(.resizable)
             let defaults = UserDefaults.standard
             if defaults.object(forKey: DefaultsKey.clipboardHistoryWindowX) != nil,
@@ -1936,6 +1994,15 @@ final class ClipboardHistoryService: ObservableObject {
                 return event
             }
             let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            // The open panel of actions has the keyboard to itself.
+            if self.quickActionsPresented {
+                return self.handleQuickActionKey(event, modifiers: modifiers) ? nil : event
+            }
+            // Before the rest, so a recorded combination wins over a built-in one.
+            if self.opensQuickActions(event) {
+                self.showQuickActions()
+                return nil
+            }
             if event.keyCode == UInt16(kVK_Escape) {
                 switch ClipboardHistoryEscape.action(batchCount: self.quickBatchCount) {
                 case .clearBatchSelection: self.clearQuickBatchSelection()
@@ -1943,6 +2010,8 @@ final class ClipboardHistoryService: ObservableObject {
                 }
                 return nil
             }
+            // The actions' own combinations work without opening their panel.
+            if self.runQuickActionShortcut(event, modifiers: modifiers) { return nil }
             // Finder-style Quick Look without stealing ordinary spaces typed
             // into search: the list claims Space only after arrow navigation.
             if event.keyCode == UInt16(kVK_Space),

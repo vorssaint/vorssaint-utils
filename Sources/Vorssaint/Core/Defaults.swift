@@ -613,6 +613,8 @@ enum DefaultsKey {
     static let clipboardHistoryPasteOnSelect = "clipboardHistoryPasteOnSelect" // off: picking an entry only copies it
     static let clipboardHistoryOpenAtRecent = "clipboardHistoryOpenAtRecent" // the window opens on the newest unpinned entry
     static let clipboardHistoryLayout = "clipboardHistoryLayout" // cards | list, how the history window shows entries
+    static let clipboardHistoryLiquidGlass = "clipboardHistoryLiquidGlass" // the history window drawn in glass
+    static let clipboardHistoryActionsShortcut = "clipboardHistoryActionsShortcut" // opens the actions menu in the history window
     static let clipboardHistoryWindowWidth = "clipboardHistoryWindowWidth" // the list window's chosen size
     static let clipboardHistoryWindowHeight = "clipboardHistoryWindowHeight"
     static let clipboardHistoryWindowX = "clipboardHistoryWindowX"
@@ -1902,6 +1904,8 @@ enum Defaults {
         DefaultsKey.clipboardHistoryShowSourceAppIcons: false,
         DefaultsKey.clipboardHistoryPasteOnSelect: true,
         DefaultsKey.clipboardHistoryOpenAtRecent: false,
+        DefaultsKey.clipboardHistoryLiquidGlass: false,
+        DefaultsKey.clipboardHistoryActionsShortcut: GlobalShortcut.clipboardActionsDefault.storageValue,
         DefaultsKey.clipboardHistoryLayout: ClipboardHistoryLayout.list.rawValue,
         DefaultsKey.clipboardHistoryWindowWidth: 0.0,
         DefaultsKey.clipboardHistoryWindowHeight: 0.0,

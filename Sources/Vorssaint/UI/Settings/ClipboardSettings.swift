@@ -41,6 +41,36 @@ struct ClipboardSettings: View {
     }
 
     @AppStorage(DefaultsKey.clipboardHistoryOpenAtRecent) private var opensAtRecent = false
+    @AppStorage(DefaultsKey.clipboardHistoryLiquidGlass) private var drawsInGlass = false
+    @AppStorage(DefaultsKey.clipboardHistoryActionsShortcut)
+    private var actionsShortcut = GlobalShortcut.clipboardActionsDefault.storageValue
+    @State private var actionsShortcutError: String?
+
+    private var actionsShortcutRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(detailText.actionsShortcut)
+                Spacer()
+                ShortcutRecorderButton(
+                    shortcut: GlobalShortcut(storageValue: actionsShortcut) ?? .clipboardActionsDefault,
+                    isEnabled: true,
+                    waitingTitle: l10n.s.shortcutPressKeys,
+                    notCapturedAction: { actionsShortcutError = l10n.s.shortcutNotCaptured },
+                    recordingChanged: { if $0 { actionsShortcutError = nil } },
+                    invalidAction: { actionsShortcutError = l10n.s.shortcutInvalid },
+                    captureAction: { actionsShortcut = $0.storageValue }
+                )
+                .frame(width: 108)
+                Button(l10n.s.shortcutReset) {
+                    actionsShortcut = GlobalShortcut.clipboardActionsDefault.storageValue
+                }
+                .disabled(actionsShortcut == GlobalShortcut.clipboardActionsDefault.storageValue)
+            }
+            Text(actionsShortcutError ?? detailText.actionsShortcutCaption)
+                .font(.caption)
+                .foregroundStyle(actionsShortcutError == nil ? Color.secondary : Color.red)
+        }
+    }
 
     private var detailText: ClipboardDetailStrings {
         FeatureStrings.clipboardDetail(l10n.language)
@@ -230,7 +260,11 @@ struct ClipboardSettings: View {
                 Text(text.historyLayoutCards).tag(ClipboardHistoryLayout.cards)
             }
             .pickerStyle(.segmented)
+            if #available(macOS 26.0, *) {
+                Toggle("Liquid Glass", isOn: $drawsInGlass)
+            }
             Toggle(text.showSourceAppIconsInList, isOn: $showSourceAppIcons)
+            actionsShortcutRow
             Button {
                 ClipboardHistoryService.shared.showHistoryWindow()
             } label: {

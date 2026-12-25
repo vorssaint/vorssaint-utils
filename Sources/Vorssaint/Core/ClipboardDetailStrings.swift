@@ -25,6 +25,17 @@ struct ClipboardDetailStrings {
     let openingSelection: String
     let selectTop: String
     let selectRecent: String
+    let paste: String
+    let actionsShortcut: String
+    let actionsShortcutCaption: String
+    let deleteAll: String
+    let deleteAllConfirmFormat: String
+    let deleteAllMessage: String
+    let pasteToFormat: String
+    let pastePlainToFormat: String
+    let copyKeepingWindow: String
+    let share: String
+    let searchActions: String
 
     func title(_ filter: ClipboardTypeFilter) -> String {
         switch filter {
@@ -95,7 +106,18 @@ extension ClipboardDetailStrings {
         email: "Email",
         openingSelection: "Selected when opened",
         selectTop: "Top of the list",
-        selectRecent: "Newest unpinned entry")
+        selectRecent: "Newest unpinned entry",
+        paste: "Paste",
+        actionsShortcut: "Actions menu",
+        actionsShortcutCaption: "Opens the actions for the chosen entry in the history window.",
+        deleteAll: "Delete all history",
+        deleteAllConfirmFormat: "Delete all %d entries?",
+        deleteAllMessage: "Pinned entries are deleted too. This cannot be undone.",
+        pasteToFormat: "Paste to %@",
+        pastePlainToFormat: "Paste as plain text to %@",
+        copyKeepingWindow: "Copy and keep window open",
+        share: "Share…",
+        searchActions: "Search for actions…")
 
     static let nl = ClipboardDetailStrings(
         information: "Informatie",
@@ -117,7 +139,18 @@ extension ClipboardDetailStrings {
         email: "E-mailadres",
         openingSelection: "Geselecteerd bij openen",
         selectTop: "Bovenaan de lijst",
-        selectRecent: "Nieuwste niet-vastgezette item")
+        selectRecent: "Nieuwste niet-vastgezette item",
+        paste: "Plakken",
+        actionsShortcut: "Actiemenu",
+        actionsShortcutCaption: "Opent de acties voor het gekozen item in het geschiedenisvenster.",
+        deleteAll: "Hele geschiedenis wissen",
+        deleteAllConfirmFormat: "Alle %d items verwijderen?",
+        deleteAllMessage: "Vastgezette items worden ook verwijderd. Dit kan niet ongedaan worden gemaakt.",
+        pasteToFormat: "Plakken in %@",
+        pastePlainToFormat: "Als platte tekst plakken in %@",
+        copyKeepingWindow: "Kopiëren en venster openhouden",
+        share: "Deel…",
+        searchActions: "Zoek acties…")
 
     static let ptBR = ClipboardDetailStrings(
         information: "Informações",
@@ -139,7 +172,18 @@ extension ClipboardDetailStrings {
         email: "E-mail",
         openingSelection: "Selecionado ao abrir",
         selectTop: "Topo da lista",
-        selectRecent: "Item não fixado mais recente")
+        selectRecent: "Item não fixado mais recente",
+        paste: "Colar",
+        actionsShortcut: "Menu de ações",
+        actionsShortcutCaption: "Abre as ações do item escolhido na janela do histórico.",
+        deleteAll: "Apagar todo o histórico",
+        deleteAllConfirmFormat: "Apagar todos os %d itens?",
+        deleteAllMessage: "Os itens fixados também são apagados. Não é possível desfazer.",
+        pasteToFormat: "Colar em %@",
+        pastePlainToFormat: "Colar como texto simples em %@",
+        copyKeepingWindow: "Copiar e manter a janela aberta",
+        share: "Compartilhar…",
+        searchActions: "Buscar ações…")
 
     static let tr = ClipboardDetailStrings(
         information: "Bilgi",
@@ -161,7 +205,18 @@ extension ClipboardDetailStrings {
         email: "E-posta",
         openingSelection: "Açılışta seçili",
         selectTop: "Listenin başı",
-        selectRecent: "En yeni sabitlenmemiş öğe")
+        selectRecent: "En yeni sabitlenmemiş öğe",
+        paste: "Yapıştır",
+        actionsShortcut: "Eylem menüsü",
+        actionsShortcutCaption: "Geçmiş penceresinde seçili öğenin eylemlerini açar.",
+        deleteAll: "Tüm geçmişi sil",
+        deleteAllConfirmFormat: "%d öğenin tümü silinsin mi?",
+        deleteAllMessage: "Sabitlenen öğeler de silinir. Bu işlem geri alınamaz.",
+        pasteToFormat: "%@ uygulamasına yapıştır",
+        pastePlainToFormat: "%@ uygulamasına düz metin olarak yapıştır",
+        copyKeepingWindow: "Kopyala ve pencereyi açık tut",
+        share: "Paylaş…",
+        searchActions: "Eylem ara…")
 
     static let ru = ClipboardDetailStrings(
         information: "Информация",
@@ -183,7 +238,18 @@ extension ClipboardDetailStrings {
         email: "Адрес почты",
         openingSelection: "Что выбрано при открытии",
         selectTop: "Верх списка",
-        selectRecent: "Свежая незакреплённая запись")
+        selectRecent: "Свежая незакреплённая запись",
+        paste: "Вставить",
+        actionsShortcut: "Меню действий",
+        actionsShortcutCaption: "Открывает действия для выбранного элемента в окне истории.",
+        deleteAll: "Удалить всю историю",
+        deleteAllConfirmFormat: "Удалить все элементы (%d)?",
+        deleteAllMessage: "Закреплённые тоже будут удалены. Отменить это нельзя.",
+        pasteToFormat: "Вставить в %@",
+        pastePlainToFormat: "Вставить в %@ без форматирования",
+        copyKeepingWindow: "Скопировать, не закрывая окно",
+        share: "Поделиться…",
+        searchActions: "Поиск действий…")
 
     static let es = ClipboardDetailStrings(
         information: "Información",
@@ -205,7 +271,18 @@ extension ClipboardDetailStrings {
         email: "Correo",
         openingSelection: "Seleccionado al abrir",
         selectTop: "Inicio de la lista",
-        selectRecent: "Elemento no fijado más reciente")
+        selectRecent: "Elemento no fijado más reciente",
+        paste: "Pegar",
+        actionsShortcut: "Menú de acciones",
+        actionsShortcutCaption: "Abre las acciones del elemento elegido en la ventana del historial.",
+        deleteAll: "Borrar todo el historial",
+        deleteAllConfirmFormat: "¿Borrar los %d elementos?",
+        deleteAllMessage: "Los elementos fijados también se borran. No se puede deshacer.",
+        pasteToFormat: "Pegar en %@",
+        pastePlainToFormat: "Pegar como texto sin formato en %@",
+        copyKeepingWindow: "Copiar y dejar la ventana abierta",
+        share: "Compartir…",
+        searchActions: "Buscar acciones…")
 
     static let ca = ClipboardDetailStrings(
         information: "Informació",
@@ -227,7 +304,18 @@ extension ClipboardDetailStrings {
         email: "Correu",
         openingSelection: "Seleccionat en obrir",
         selectTop: "Inici de la llista",
-        selectRecent: "Element no fixat més recent")
+        selectRecent: "Element no fixat més recent",
+        paste: "Enganxa",
+        actionsShortcut: "Menú d’accions",
+        actionsShortcutCaption: "Obre les accions de l’element triat a la finestra de l’historial.",
+        deleteAll: "Suprimeix tot l’historial",
+        deleteAllConfirmFormat: "Voleu suprimir els %d elements?",
+        deleteAllMessage: "Els elements fixats també se suprimeixen. No es pot desfer.",
+        pasteToFormat: "Enganxa a %@",
+        pastePlainToFormat: "Enganxa com a text sense format a %@",
+        copyKeepingWindow: "Copia i mantén la finestra oberta",
+        share: "Comparteix…",
+        searchActions: "Cerca accions…")
 
     static let sk = ClipboardDetailStrings(
         information: "Informácie",
@@ -249,7 +337,18 @@ extension ClipboardDetailStrings {
         email: "E-mail",
         openingSelection: "Vybrané po otvorení",
         selectTop: "Začiatok zoznamu",
-        selectRecent: "Najnovšia nepripnutá položka")
+        selectRecent: "Najnovšia nepripnutá položka",
+        paste: "Vložiť",
+        actionsShortcut: "Ponuka akcií",
+        actionsShortcutCaption: "Otvorí akcie pre vybranú položku v okne histórie.",
+        deleteAll: "Vymazať celú históriu",
+        deleteAllConfirmFormat: "Vymazať všetky položky (%d)?",
+        deleteAllMessage: "Vymažú sa aj pripnuté položky. Túto akciu nemožno vrátiť.",
+        pasteToFormat: "Vložiť do %@",
+        pastePlainToFormat: "Vložiť ako čistý text do %@",
+        copyKeepingWindow: "Kopírovať a ponechať okno otvorené",
+        share: "Zdieľať…",
+        searchActions: "Hľadať akcie…")
 
     static let cs = ClipboardDetailStrings(
         information: "Informace",
@@ -271,7 +370,18 @@ extension ClipboardDetailStrings {
         email: "E-mail",
         openingSelection: "Vybráno po otevření",
         selectTop: "Začátek seznamu",
-        selectRecent: "Nejnovější nepřipnutá položka")
+        selectRecent: "Nejnovější nepřipnutá položka",
+        paste: "Vložit",
+        actionsShortcut: "Nabídka akcí",
+        actionsShortcutCaption: "Otevře akce pro vybranou položku v okně historie.",
+        deleteAll: "Smazat celou historii",
+        deleteAllConfirmFormat: "Smazat všechny položky (%d)?",
+        deleteAllMessage: "Smažou se i připnuté položky. Tuto akci nelze vrátit.",
+        pasteToFormat: "Vložit do %@",
+        pastePlainToFormat: "Vložit jako prostý text do %@",
+        copyKeepingWindow: "Zkopírovat a nechat okno otevřené",
+        share: "Sdílet…",
+        searchActions: "Hledat akce…")
 
     static let de = ClipboardDetailStrings(
         information: "Informationen",
@@ -293,7 +403,18 @@ extension ClipboardDetailStrings {
         email: "E-Mail-Adresse",
         openingSelection: "Beim Öffnen ausgewählt",
         selectTop: "Anfang der Liste",
-        selectRecent: "Neuester nicht angehefteter Eintrag")
+        selectRecent: "Neuester nicht angehefteter Eintrag",
+        paste: "Einsetzen",
+        actionsShortcut: "Aktionsmenü",
+        actionsShortcutCaption: "Öffnet im Verlaufsfenster die Aktionen für den ausgewählten Eintrag.",
+        deleteAll: "Gesamten Verlauf löschen",
+        deleteAllConfirmFormat: "Alle %d Einträge löschen?",
+        deleteAllMessage: "Angeheftete Einträge werden auch gelöscht. Dies lässt sich nicht rückgängig machen.",
+        pasteToFormat: "In %@ einsetzen",
+        pastePlainToFormat: "Als reinen Text in %@ einsetzen",
+        copyKeepingWindow: "Kopieren und Fenster offen lassen",
+        share: "Teilen …",
+        searchActions: "Aktionen suchen …")
 
     static let fr = ClipboardDetailStrings(
         information: "Informations",
@@ -315,7 +436,18 @@ extension ClipboardDetailStrings {
         email: "Adresse e-mail",
         openingSelection: "Sélection à l’ouverture",
         selectTop: "Haut de la liste",
-        selectRecent: "Élément non épinglé le plus récent")
+        selectRecent: "Élément non épinglé le plus récent",
+        paste: "Coller",
+        actionsShortcut: "Menu d’actions",
+        actionsShortcutCaption: "Ouvre les actions de l’élément choisi dans la fenêtre de l’historique.",
+        deleteAll: "Effacer tout l’historique",
+        deleteAllConfirmFormat: "Effacer les %d éléments\u{00A0}?",
+        deleteAllMessage: "Les éléments épinglés sont aussi effacés. Cette action est irréversible.",
+        pasteToFormat: "Coller dans %@",
+        pastePlainToFormat: "Coller en texte brut dans %@",
+        copyKeepingWindow: "Copier et garder la fenêtre ouverte",
+        share: "Partager…",
+        searchActions: "Rechercher des actions…")
 
     static let it = ClipboardDetailStrings(
         information: "Informazioni",
@@ -337,7 +469,18 @@ extension ClipboardDetailStrings {
         email: "Email",
         openingSelection: "Selezionato all’apertura",
         selectTop: "Inizio dell’elenco",
-        selectRecent: "Elemento non fissato più recente")
+        selectRecent: "Elemento non fissato più recente",
+        paste: "Incolla",
+        actionsShortcut: "Menu azioni",
+        actionsShortcutCaption: "Apre le azioni per l’elemento scelto nella finestra della cronologia.",
+        deleteAll: "Cancella tutta la cronologia",
+        deleteAllConfirmFormat: "Cancellare tutti i %d elementi?",
+        deleteAllMessage: "Vengono cancellati anche gli elementi fissati. L’azione è irreversibile.",
+        pasteToFormat: "Incolla in %@",
+        pastePlainToFormat: "Incolla come testo semplice in %@",
+        copyKeepingWindow: "Copia e tieni aperta la finestra",
+        share: "Condividi…",
+        searchActions: "Cerca azioni…")
 
     static let ja = ClipboardDetailStrings(
         information: "情報",
@@ -359,7 +502,18 @@ extension ClipboardDetailStrings {
         email: "メールアドレス",
         openingSelection: "開いたときの選択",
         selectTop: "リストの先頭",
-        selectRecent: "ピン留めしていない最新の項目")
+        selectRecent: "ピン留めしていない最新の項目",
+        paste: "ペースト",
+        actionsShortcut: "操作メニュー",
+        actionsShortcutCaption: "履歴ウインドウで選択中の項目の操作を開きます。",
+        deleteAll: "すべての履歴を削除",
+        deleteAllConfirmFormat: "%d件すべてを削除しますか？",
+        deleteAllMessage: "固定した項目も削除されます。この操作は取り消せません。",
+        pasteToFormat: "%@にペースト",
+        pastePlainToFormat: "%@にプレーンテキストでペースト",
+        copyKeepingWindow: "コピーしてウインドウを開いたままにする",
+        share: "共有…",
+        searchActions: "操作を検索…")
 
     static let ko = ClipboardDetailStrings(
         information: "정보",
@@ -381,7 +535,18 @@ extension ClipboardDetailStrings {
         email: "이메일 주소",
         openingSelection: "열 때 선택되는 항목",
         selectTop: "목록 맨 위",
-        selectRecent: "고정하지 않은 최신 항목")
+        selectRecent: "고정하지 않은 최신 항목",
+        paste: "붙여넣기",
+        actionsShortcut: "동작 메뉴",
+        actionsShortcutCaption: "기록 창에서 선택한 항목의 동작을 엽니다.",
+        deleteAll: "전체 기록 삭제",
+        deleteAllConfirmFormat: "항목 %d개를 모두 삭제할까요?",
+        deleteAllMessage: "고정한 항목도 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+        pasteToFormat: "%@에 붙여넣기",
+        pastePlainToFormat: "%@에 일반 텍스트로 붙여넣기",
+        copyKeepingWindow: "복사하고 창 열어 두기",
+        share: "공유…",
+        searchActions: "동작 검색…")
 
     static let zhHans = ClipboardDetailStrings(
         information: "信息",
@@ -403,7 +568,18 @@ extension ClipboardDetailStrings {
         email: "邮箱地址",
         openingSelection: "打开时选中",
         selectTop: "列表顶部",
-        selectRecent: "最新的未固定条目")
+        selectRecent: "最新的未固定条目",
+        paste: "粘贴",
+        actionsShortcut: "操作菜单",
+        actionsShortcutCaption: "在历史记录窗口中打开所选项目的操作。",
+        deleteAll: "删除全部历史记录",
+        deleteAllConfirmFormat: "删除全部 %d 个项目？",
+        deleteAllMessage: "固定的项目也会删除。此操作无法撤销。",
+        pasteToFormat: "粘贴到 %@",
+        pastePlainToFormat: "以纯文本粘贴到 %@",
+        copyKeepingWindow: "拷贝并保持窗口打开",
+        share: "共享…",
+        searchActions: "搜索操作…")
 
     static let zhTW = ClipboardDetailStrings(
         information: "資訊",
@@ -425,7 +601,18 @@ extension ClipboardDetailStrings {
         email: "電子郵件地址",
         openingSelection: "開啟時選取",
         selectTop: "列表頂端",
-        selectRecent: "最新的未釘選項目")
+        selectRecent: "最新的未釘選項目",
+        paste: "貼上",
+        actionsShortcut: "動作選單",
+        actionsShortcutCaption: "在歷史紀錄視窗中開啟所選項目的動作。",
+        deleteAll: "刪除所有歷史紀錄",
+        deleteAllConfirmFormat: "要刪除全部 %d 個項目嗎？",
+        deleteAllMessage: "固定的項目也會刪除。此動作無法復原。",
+        pasteToFormat: "貼到 %@",
+        pastePlainToFormat: "以純文字貼到 %@",
+        copyKeepingWindow: "拷貝並保持視窗開啟",
+        share: "分享…",
+        searchActions: "搜尋動作…")
 
     static let zhHK = ClipboardDetailStrings(
         information: "資訊",
@@ -447,7 +634,18 @@ extension ClipboardDetailStrings {
         email: "電郵地址",
         openingSelection: "開啟時選取",
         selectTop: "列表頂部",
-        selectRecent: "最新的未釘選項目")
+        selectRecent: "最新的未釘選項目",
+        paste: "貼上",
+        actionsShortcut: "動作選單",
+        actionsShortcutCaption: "在記錄視窗中開啟所選項目的動作。",
+        deleteAll: "刪除所有記錄",
+        deleteAllConfirmFormat: "要刪除全部 %d 個項目嗎？",
+        deleteAllMessage: "固定的項目亦會刪除。此動作無法還原。",
+        pasteToFormat: "貼到 %@",
+        pastePlainToFormat: "以純文字貼到 %@",
+        copyKeepingWindow: "拷貝並保持視窗開啟",
+        share: "分享…",
+        searchActions: "搜尋動作…")
 
     static let uk = ClipboardDetailStrings(
         information: "Інформація",
@@ -469,5 +667,16 @@ extension ClipboardDetailStrings {
         email: "Адреса пошти",
         openingSelection: "Що вибрано при відкритті",
         selectTop: "Верх списку",
-        selectRecent: "Найновіший незакріплений запис")
+        selectRecent: "Найновіший незакріплений запис",
+        paste: "Вставити",
+        actionsShortcut: "Меню дій",
+        actionsShortcutCaption: "Відкриває дії для вибраного елемента у вікні історії.",
+        deleteAll: "Видалити всю історію",
+        deleteAllConfirmFormat: "Видалити всі елементи (%d)?",
+        deleteAllMessage: "Закріплені теж буде видалено. Скасувати це не можна.",
+        pasteToFormat: "Вставити в %@",
+        pastePlainToFormat: "Вставити в %@ без форматування",
+        copyKeepingWindow: "Скопіювати, не закриваючи вікно",
+        share: "Поділитися…",
+        searchActions: "Пошук дій…")
 }
