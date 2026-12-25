@@ -1034,6 +1034,7 @@ def main():
           + "".join(declaration(clipboard, prefix) for prefix in [
               "    func activateQuickCard(", "    private func selectQuickEntry(",
               "    func copyQuickEntry(_ entry:", "    func copyQuickEntries(",
+              "    func pasteQuickEntries(", "    private func reuseQuickEntries(",
               "    func canPastePlainText(", "    func pasteQuickEntryAsPlainText(",
               "    private func invalidatePlainPaste("]).replace("private func invalidatePlainPaste", "func invalidatePlainPaste")
           + declaration(clipboard, "    private var plainPasteSessionIsActive:")
@@ -2531,6 +2532,12 @@ def main():
               "    private func openText(", "    private func searchHighlight(", "    private func follow(",
               "    private func thumbnail<"])
           + "}\n}\n")
+    # What picking an entry and the copy button do, with the history and the island recording it.
+    write("NotchClipboardPicks.swift", "import AppKit\nextension NotchClipboardPageTests.Picks {\n"
+          # The one-line picksPaste runs on to the end of activate(_:).
+          + "".join(declaration(clipboard_view, prefix).replace("    private ", "    ") for prefix in [
+              "    private var picksPaste:", "    private func paste(", "    private func copy("])
+          + "}\n")
     media_workspace = "Sources/Vorssaint/UI/Media/MediaWorkspaceView.swift"
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
     write("MediaWorkspaceLayout.swift", "import AppKit\nimport SwiftUI\nimport UniformTypeIdentifiers\n"

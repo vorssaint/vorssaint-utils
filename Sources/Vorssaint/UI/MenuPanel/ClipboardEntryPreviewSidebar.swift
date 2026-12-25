@@ -32,6 +32,10 @@ struct ClipboardEntryPreviewSidebar: View {
                 } else {
                     contentScrollView(entry)
                 }
+                if editingEntryID != entry.id {
+                    Divider()
+                    information(entry)
+                }
                 Divider()
                 sidebarFooter(entry)
             } else {
@@ -44,6 +48,16 @@ struct ClipboardEntryPreviewSidebar: View {
             }
         }
         .onDisappear { cancelEditing() }
+        // The actions panel asks for the editor, possibly before this view
+        // exists; the publisher repeats the request to a late subscriber.
+        .onReceive(ClipboardHistoryService.shared.$quickEditRequest) { request in
+            guard let entry, request == entry.id, entry.kind == .text else { return }
+            // After the publisher has stored the value, so clearing it sticks.
+            DispatchQueue.main.async {
+                ClipboardHistoryService.shared.quickEditRequest = nil
+                beginEditing(entry)
+            }
+        }
         .task(id: entry) {
             guard let entry, entry.kind == .text else { return }
             let text = entry.text
@@ -258,6 +272,55 @@ struct ClipboardEntryPreviewSidebar: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
+    private func information(_ entry: ClipboardHistoryEntry) -> some View {
+        let detail = FeatureStrings.clipboardDetail(l10n.language)
+        let locale = l10n.language.formattingLocale()
+        let source = entry.sourceBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+        return VStack(spacing: 0) {
+            Text(detail.information)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.bottom, 4)
+            if let source {
+                row(detail.source) {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: source.path))
+                        .resizable().frame(width: 13, height: 13)
+                    Text(FileManager.default.displayName(atPath: source.path)).lineLimit(1)
+                }
+            }
+            row(detail.type) { Text(detail.kind(entry.filterType)) }
+            switch entry.kind {
+            case .text:
+                row(detail.characters) { Text(entry.characterCount.formatted(.number.locale(locale))) }
+                row(detail.words) { Text(entry.wordCount.formatted(.number.locale(locale))) }
+            case .image:
+                row(detail.dimensions) { Text(entry.imageDimensionsLabel) }
+            case .files:
+                row(detail.files) { Text(entry.filePaths.count.formatted(.number.locale(locale))) }
+            }
+            row(detail.timesCopied) { Text(entry.timesCopied.formatted(.number.locale(locale))) }
+            row(detail.lastCopied) {
+                Text(entry.copiedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(locale)))
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+    }
+
+    private func row<Value: View>(_ title: String, @ViewBuilder value: () -> Value) -> some View {
+        HStack(spacing: 5) {
+            Text(title).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            value()
+        }
+        .font(.system(size: 10.5).monospacedDigit())
+        .padding(.horizontal, 6)
+        .frame(height: 19)
+        .accessibilityElement(children: .combine)
+    }
+
     private var emptyState: some View {
         Image(systemName: "doc.on.clipboard")
             .font(.system(size: 22, weight: .light))
@@ -272,42 +335,43 @@ struct ClipboardEntryPreviewSidebar: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(Color.accentColor)
             }
-            Text(entry.copiedAt, style: .time)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.tertiary)
             Spacer()
             if editingEntryID == entry.id {
                 Button(text.cancel) {
                     cancelEditing()
                 }
+                .modifier(ClipboardButtonStyle())
                 Button(text.save) {
                     saveEditing(entry)
                 }
-                .buttonStyle(.borderedProminent)
+                .modifier(ClipboardButtonStyle(prominent: true))
                 .disabled(!ClipboardHistoryEditing.canSave(original: entry.text, draft: draft))
             } else {
                 if entry.kind == .text {
                     Button(text.edit) {
                         beginEditing(entry)
                     }
+                    .modifier(ClipboardButtonStyle())
                 } else if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     Button(text.edit) {
                         ClipboardHistoryService.shared.editImage(entry)
                     }
+                    .modifier(ClipboardButtonStyle())
                 }
                 if AppFeature.screenOCR.isAvailable, let url = imageURL(entry) {
                     Button(FeatureStrings.screenshot(l10n.language).copyTextButton) {
                         copyText(in: url, of: entry)
                     }
+                    .modifier(ClipboardButtonStyle())
                     .disabled(recognizingEntryID == entry.id)
                 }
                 Button(text.copy) {
                     ClipboardHistoryService.shared.copyOnlyQuickEntry(entry)
                 }
-                .buttonStyle(.borderedProminent)
+                .modifier(ClipboardButtonStyle(prominent: true))
             }
         }
-        .controlSize(.mini)
+        .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
     }

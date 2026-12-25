@@ -1848,7 +1848,9 @@ enum CommandBarCatalog {
             subtitle: bar.kindClipboard,
             keywords: matchingQuery,
             icon: icon,
-            trouble: Permissions.shared.accessibility ? nil : .needsPermission,
+            trouble: Permissions.shared.accessibility
+                || !UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryPasteOnSelect)
+                ? nil : .needsPermission,
             countsUsage: false,
             // The pick validates its own presentation and captures the target
             // and clipboard count before dismissing the bar.

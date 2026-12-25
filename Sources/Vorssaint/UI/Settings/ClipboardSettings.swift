@@ -18,6 +18,7 @@ struct ClipboardSettings: View {
     @AppStorage(DefaultsKey.clipboardHistoryIncludeImagesFiles) private var includeImagesFiles = true
     @AppStorage(DefaultsKey.clipboardHistoryShortcutEnabled) private var shortcutEnabled = true
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
+    @AppStorage(DefaultsKey.clipboardHistoryPasteOnSelect) private var pasteOnSelect = true
     @AppStorage(DefaultsKey.clipboardHistoryLayout) private var historyLayout = ClipboardHistoryLayout.list
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreview) private var menuBarPreview = false
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreviewLength)
@@ -37,6 +38,117 @@ struct ClipboardSettings: View {
 
     private var retentionText: ClipboardRetentionStrings {
         FeatureStrings.clipboardRetention(l10n.language)
+    }
+
+    @AppStorage(DefaultsKey.clipboardHistoryOpenAtRecent) private var opensAtRecent = false
+    @AppStorage(DefaultsKey.clipboardHistoryLiquidGlass) private var drawsInGlass = false
+    @AppStorage(DefaultsKey.clipboardHistoryActionsShortcut)
+    private var actionsShortcut = GlobalShortcut.clipboardActionsDefault.storageValue
+    @AppStorage(DefaultsKey.clipboardHistoryActionsOrder) private var actionsOrder = ""
+    @AppStorage(DefaultsKey.clipboardHistoryActionsHidden) private var actionsHidden = ""
+    @State private var actionsShortcutError: String?
+
+    /// What the actions menu shows, in its order.
+    private var actionsMenuSection: some View {
+        let menu = ClipboardActionMenu(order: actionsOrder, hidden: actionsHidden, pastes: pasteOnSelect)
+        return Section(detailText.actionsShortcut) {
+            actionsShortcutRow
+            ForEach(menu.order, id: \.self) { actionRow($0, in: menu) }
+            HStack {
+                Text(detailText.actionsListCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(l10n.s.shortcutReset) { (actionsOrder, actionsHidden) = ("", "") }
+                    .disabled(actionsOrder.isEmpty && actionsHidden.isEmpty)
+            }
+        }
+    }
+
+    private func actionRow(_ action: ClipboardMenuAction, in menu: ClipboardActionMenu) -> some View {
+        let title = title(action)
+        return HStack(spacing: 10) {
+            Toggle(isOn: Binding(get: { menu.shows(action) }, set: { _ in
+                var next = menu
+                next.toggle(action)
+                actionsHidden = next.hiddenText
+            })) {
+                Label { Text(title) } icon: { Image(systemName: action.symbol).frame(width: 20) }
+                    .foregroundStyle(menu.shows(action) ? .primary : .secondary)
+            }
+            .toggleStyle(.checkbox)
+            .disabled(!menu.canHide(action))
+            Spacer()
+            moveButton(action, by: -1, in: menu, symbol: "chevron.up", help: text.moveUp, title: title)
+            moveButton(action, by: 1, in: menu, symbol: "chevron.down", help: text.moveDown, title: title)
+        }
+    }
+
+    private func moveButton(_ action: ClipboardMenuAction, by step: Int, in menu: ClipboardActionMenu,
+                            symbol: String, help: String, title: String) -> some View {
+        Button {
+            var next = menu
+            next.move(action, by: step)
+            withAnimation(.easeOut(duration: 0.18)) { actionsOrder = next.orderText }
+        } label: {
+            Image(systemName: symbol).frame(width: 18, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(!menu.canMove(action, by: step))
+        .help(help)
+        .accessibilityLabel("\(help): \(title)")
+    }
+
+    private func title(_ action: ClipboardMenuAction) -> String {
+        switch action {
+        case .paste: return detailText.paste
+        case .copy: return text.copy
+        case .plain: return l10n.s.pastePlainName
+        case .keep: return detailText.copyKeepingWindow
+        case .share: return detailText.share
+        case .edit: return text.edit
+        case .note: return text.addNote
+        case .pin: return text.pin
+        case .moveUp: return text.moveUp
+        case .moveDown: return text.moveDown
+        case .delete: return text.delete
+        case .clear: return text.clearRecent
+        case .deleteAll: return detailText.deleteAll
+        }
+    }
+
+    private var actionsShortcutRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(detailText.actionsShortcut)
+                Spacer()
+                ShortcutRecorderButton(
+                    shortcut: GlobalShortcut(storageValue: actionsShortcut) ?? .clipboardActionsDefault,
+                    isEnabled: true,
+                    waitingTitle: l10n.s.shortcutPressKeys,
+                    notCapturedAction: { actionsShortcutError = l10n.s.shortcutNotCaptured },
+                    recordingChanged: { if $0 { actionsShortcutError = nil } },
+                    invalidAction: { actionsShortcutError = l10n.s.shortcutInvalid },
+                    captureAction: { actionsShortcut = $0.storageValue }
+                )
+                .frame(width: 108)
+                Button(l10n.s.shortcutReset) {
+                    actionsShortcut = GlobalShortcut.clipboardActionsDefault.storageValue
+                }
+                .disabled(actionsShortcut == GlobalShortcut.clipboardActionsDefault.storageValue)
+            }
+            Text(actionsShortcutError ?? detailText.actionsShortcutCaption)
+                .font(.caption)
+                .foregroundStyle(actionsShortcutError == nil ? Color.secondary : Color.red)
+        }
+    }
+
+    private var detailText: ClipboardDetailStrings {
+        FeatureStrings.clipboardDetail(l10n.language)
+    }
+
+    private var pasteOnSelectText: ClipboardPasteOnSelectStrings {
+        FeatureStrings.clipboardPasteOnSelect(l10n.language)
     }
 
     var body: some View {
@@ -62,6 +174,7 @@ struct ClipboardSettings: View {
                 .settingsFormSectionAnchor(.clipboardHistory)
 
                 clipboardShortcutSection
+                actionsMenuSection
                 clipboardMenuBarPreviewSection
 
                 Section {
@@ -200,9 +313,18 @@ struct ClipboardSettings: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            Text(text.shortcutCaption)
+            Text(pasteOnSelect ? text.shortcutCaption : pasteOnSelectText.copyingShortcutCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            // Not disabled with capture off: saved items are still picked.
+            Toggle(pasteOnSelectText.title, isOn: $pasteOnSelect)
+            Text(pasteOnSelectText.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Picker(detailText.openingSelection, selection: $opensAtRecent) {
+                Text(detailText.selectTop).tag(false)
+                Text(detailText.selectRecent).tag(true)
+            }
             // Not disabled with capture off: the window still opens on the
             // saved items, like the button below.
             Picker(text.historyLayout, selection: $historyLayout) {
@@ -210,6 +332,9 @@ struct ClipboardSettings: View {
                 Text(text.historyLayoutCards).tag(ClipboardHistoryLayout.cards)
             }
             .pickerStyle(.segmented)
+            if #available(macOS 26.0, *) {
+                Toggle("Liquid Glass", isOn: $drawsInGlass)
+            }
             Toggle(text.showSourceAppIconsInList, isOn: $showSourceAppIcons)
             Button {
                 ClipboardHistoryService.shared.showHistoryWindow()
