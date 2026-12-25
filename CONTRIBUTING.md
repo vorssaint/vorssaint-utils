@@ -9,7 +9,9 @@ You need macOS 14 or newer, an Intel (`x86_64`) or Apple Silicon (`arm64`) Mac
 and the Xcode Command Line Tools. The project builds with `build.sh`, without an
 Xcode project or external package
 dependencies. `Package.swift` supports editor indexing; it does not assemble or
-sign the app bundle.
+sign the app bundle. See the [Intel and Sequoia compatibility
+guide](docs/INTEL-COMPATIBILITY.md) for architecture selection, macOS 15 SDK
+guards, Intel sensor families and universal release builds.
 
 ```sh
 git clone https://github.com/vorssaint/vorssaint-utils.git
