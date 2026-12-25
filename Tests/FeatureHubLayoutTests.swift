@@ -25,29 +25,34 @@ enum FeatureHubLayoutTests {
         @State var tab = Tab.features
         @State var searchQuery = ""
         @State var confirmingPreset: FeaturePreset?
+        @State var confirmingUninstallAll = false
+        @State var confirmingNeverUsedUninstall = false
         var neverUsed: [AppFeature] { features.offersNeverUsed ? [.notch] : [] }
         let recentlyUninstalled: [AppFeature] = []
         let hub = FeatureStrings.hub(.enUS)
+        let catalog = FeatureStrings.featureCatalog(.enUS)
+        var categoryFilter = "all"
+        var statusFilter = "all"
+        func featureIsEnabled(_ feature: AppFeature) -> Bool { false }
+        func clearFilters() {}
         var body: some View { content }
         func presetName(_ preset: FeaturePreset) -> String { "Preset" }
-        var summaryCard: some View { Text("Installed features").frame(height: 90) }
+        func presetDescription(_ preset: FeaturePreset) -> String { "Description" }
+        func uninstallNeverUsed() {}
+        var catalogControls: some View { EmptyView() }
+        var installedMenu: some View { Text("Installed features") }
         @ViewBuilder var neverUsedCard: some View {
             if features.offersNeverUsed { Text("Never used").frame(height: 120) }
         }
         var dynamicIslandCard: some View {
             Text("Dynamic Island").frame(height: 900).id(FeatureGroup.dynamicIsland)
         }
-        var presetsCard: some View { Text("Presets").frame(height: 180) }
-        func featureRows(_ members: [AppFeature]) -> some View {
-            ForEach(members, id: \.self) { feature in
-                FeatureRow(feature: feature).frame(height: 44)
-            }
-        }
+        var startingPointsCard: some View { Text("Starting points").frame(height: 120) }
         func groupCard(_ group: FeatureGroup) -> some View {
             SettingsCard {
                 Text(group.rawValue)
-                ForEach(AppFeature.features(in: group), id: \.self) { feature in
-                    if [.clipboardHistory, .mixer, .screenRecorder, .fanControl].contains(feature) {
+                ForEach(AppFeature.features(in: group).filter(matchingFeatures.contains), id: \.self) { feature in
+                    if isSearching || [.clipboardHistory, .mixer, .screenRecorder, .fanControl].contains(feature) {
                         FeatureRow(feature: feature).frame(height: 44)
                     } else {
                         Text(feature.rawValue).frame(height: 44)
