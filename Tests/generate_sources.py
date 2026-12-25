@@ -423,7 +423,7 @@ def main():
     editor = "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift"
     write("ScreenshotImageFileOutput.swift", "import AppKit\nextension ScreenshotImageFileTests.Service {\n"
           + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift", prefix)
-                    for prefix in ["    static func dragItemProvider(", "    static func temporaryExportFile(",
+                    for prefix in ["    static func dragItemProvider(", "    static func temporaryExportFile(image:",
                                    "    static func saveDestination(",
                                    "    private static func fileName("])
           + "}\n")
@@ -459,7 +459,7 @@ def main():
                   "    private static func thumbnail(", "    private func prepend(",
                   "    private func publish()", "    private func cappedIDs(", "    func clear()",
                   "    func remove(", "    func reload()", "    private func pruneMissingEntries()",
-                  "    private func entryExists("])
+                  "    private func existingFileURL("])
           + "}\n}\n")
     write("ScreenshotCanvasModel.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests {\nfinal class Host: Fixture {\n"
