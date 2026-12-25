@@ -736,8 +736,8 @@ private struct RadialItemRow: View {
 
     @ViewBuilder
     private var badge: some View {
-        if item.usesFileIcon {
-            Image(nsImage: RadialMenuIconStore.fileIcon(for: item.payload))
+        if let image = RadialMenuIconStore.actionIcon(for: item) {
+            Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 26, height: 26)
@@ -804,8 +804,10 @@ private struct RadialItemEditor: View {
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.dismiss) private var dismiss
     @State private var shortcutMessage: ShortcutMessage?
-    @State private var isFetchingFavicon = false
+    @State private var faviconRequest: UUID?
     @State private var faviconStatus: FaviconFetchStatus?
+    @State private var isImportingIcon = false
+    @State private var iconImportFailed = false
 
     enum FaviconFetchStatus {
         case success
@@ -880,7 +882,25 @@ private struct RadialItemEditor: View {
 
                 TextField(text.nameLabel, text: $item.name, prompt: Text(text.automaticLabel))
 
-                RadialSymbolPicker(text: text, item: $item)
+                RadialIconPicker(text: text, item: item,
+                                 browse: { presentFilePicker(allowedContentTypes: [.image], completion: importIcon) },
+                                 remove: {
+                                     resetIconStatus()
+                                     item.customIconData = nil
+                                 },
+                                 select: { symbol in
+                                     resetIconStatus()
+                                     item.symbolName = symbol
+                                 })
+                    .disabled(isImportingIcon)
+
+                if isImportingIcon {
+                    ProgressView().controlSize(.small)
+                } else if iconImportFailed {
+                    Text(text.importIconError)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
             .formStyle(.columns)
 
@@ -933,7 +953,7 @@ private struct RadialItemEditor: View {
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(saveDisabled)
+                .disabled(saveDisabled || isImportingIcon)
             }
         }
         .padding(18)
@@ -947,8 +967,7 @@ private struct RadialItemEditor: View {
             guard kind != item.kind else { return }
             item.kind = kind
             shortcutMessage = nil
-            faviconStatus = nil
-            if kind != .url { item.customIconData = nil }
+            resetIconStatus()
             switch kind {
             case .tool: item.payload = availableTools.first?.rawValue ?? ""
             case .quickToggle: item.payload = availableQuickToggles.first?.rawValue ?? ""
@@ -975,6 +994,7 @@ private struct RadialItemEditor: View {
             VStack(alignment: .leading, spacing: 6) {
                 TextField(text.kindURL, text: $item.payload, prompt: Text(text.urlPlaceholder))
                     .onChange(of: item.payload) { _, _ in
+                        faviconRequest = nil
                         faviconStatus = nil
                     }
 
@@ -982,7 +1002,7 @@ private struct RadialItemEditor: View {
                     Button {
                         fetchWebsiteFavicon()
                     } label: {
-                        if isFetchingFavicon {
+                        if faviconRequest != nil {
                             HStack(spacing: 4) {
                                 ProgressView()
                                     .controlSize(.small)
@@ -992,7 +1012,8 @@ private struct RadialItemEditor: View {
                             Text(text.fetchFaviconButton)
                         }
                     }
-                    .disabled(isFetchingFavicon || item.payload.trimmingCharacters(in: .whitespaces).isEmpty || urlIsInvalid)
+                    .disabled(faviconRequest != nil || isImportingIcon
+                              || item.payload.trimmingCharacters(in: .whitespaces).isEmpty || urlIsInvalid)
 
                     if let faviconStatus {
                         switch faviconStatus {
@@ -1088,14 +1109,19 @@ private struct RadialItemEditor: View {
     }
 
     private func choose(applications: Bool) {
+        presentFilePicker(allowedContentTypes: applications ? [.applicationBundle] : [],
+                          directory: applications ? URL(fileURLWithPath: "/Applications") : nil,
+                          allowsDirectories: !applications, completion: applyChosen)
+    }
+
+    private func presentFilePicker(allowedContentTypes: [UTType], directory: URL? = nil,
+                                   allowsDirectories: Bool = false, completion: @escaping (URL) -> Void) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = true
-        panel.canChooseDirectories = !applications
-        if applications {
-            panel.allowedContentTypes = [.applicationBundle]
-            panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        }
+        panel.canChooseDirectories = allowsDirectories
+        panel.allowedContentTypes = allowedContentTypes
+        panel.directoryURL = directory
         NSApp.activate(ignoringOtherApps: true)
         // Run from this sheet as an app-wide modal, the panel was placed
         // where macOS last kept it, which can be off every screen: then each
@@ -1103,12 +1129,12 @@ private struct RadialItemEditor: View {
         // to the editor's own window it always opens over it.
         guard let window = NSApp.keyWindow, window.isVisible else {
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            applyChosen(url)
+            completion(url)
             return
         }
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
-            applyChosen(url)
+            completion(url)
         }
     }
 
@@ -1117,18 +1143,44 @@ private struct RadialItemEditor: View {
         item.payload = url.path
     }
 
+    private func resetIconStatus() {
+        faviconRequest = nil
+        faviconStatus = nil
+        iconImportFailed = false
+    }
+
+    private func importIcon(_ url: URL) {
+        resetIconStatus()
+        isImportingIcon = true
+        Task { @MainActor in
+            let data = await Task.detached(priority: .userInitiated) {
+                RadialMenuIconData.importImage(from: url)
+            }.value
+            isImportingIcon = false
+            if let data {
+                item.customIconData = data
+                item.symbolName = ""
+            } else {
+                iconImportFailed = true
+            }
+        }
+    }
+
     private func fetchWebsiteFavicon() {
         guard !item.payload.isEmpty, !urlIsInvalid else { return }
-        isFetchingFavicon = true
-        faviconStatus = nil
+        resetIconStatus()
+        let request = UUID()
+        let payload = item.payload
+        faviconRequest = request
 
-        RadialMenuFaviconFetcher.fetchFavicon(for: item.payload) { result in
-            isFetchingFavicon = false
+        RadialMenuFaviconFetcher.fetchFavicon(for: payload) { result in
+            guard faviconRequest == request else { return }
+            faviconRequest = nil
+            guard item.kind == .url, item.payload == payload else { return }
             switch result {
             case .success(let data):
                 item.customIconData = data
                 item.symbolName = ""
-                RadialMenuIconStore.invalidate(item: item)
                 faviconStatus = .success
             case .failure:
                 faviconStatus = .error
@@ -1139,11 +1191,12 @@ private struct RadialItemEditor: View {
 
 // MARK: - Icon picker
 
-/// "Automatic" plus a small curated grid; automatic means the real app or
-/// file icon when the target has one, or the action's own symbol.
-private struct RadialSymbolPicker: View {
+private struct RadialIconPicker: View {
     let text: RadialMenuFeatureStrings
-    @Binding var item: RadialMenuItem
+    let item: RadialMenuItem
+    let browse: () -> Void
+    let remove: () -> Void
+    let select: (String) -> Void
 
     private static let symbols = RadialMenuSupport.symbolNames.filter {
         NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil
@@ -1153,7 +1206,15 @@ private struct RadialSymbolPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(text.iconLabel)
+            HStack {
+                Text(text.iconLabel)
+                Spacer()
+                Button(text.browseIconButton, action: browse)
+                if item.customIconData != nil {
+                    Button(text.removeIconButton, action: remove)
+                }
+            }
+            .controlSize(.small)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
                 iconButton(symbol: nil)
                 ForEach(Self.symbols, id: \.self) { symbol in
@@ -1166,20 +1227,21 @@ private struct RadialSymbolPicker: View {
     @ViewBuilder
     private func iconButton(symbol: String?) -> some View {
         let selected = symbol == nil ? item.symbolName.isEmpty : item.symbolName == symbol
+        let label = symbol ?? (item.customIconData == nil ? text.automaticLabel : text.customIconLabel)
         Button {
-            item.symbolName = symbol ?? ""
+            select(symbol ?? "")
         } label: {
             Group {
                 if let symbol {
                     Image(systemName: symbol)
                         .font(.system(size: 14, weight: .semibold))
-                } else if item.kind == .app || item.kind == .file, !item.payload.isEmpty {
-                    Image(nsImage: RadialMenuIconStore.fileIcon(for: item.payload))
+                } else if let customImage = RadialMenuIconStore.customIcon(for: item) {
+                    Image(nsImage: customImage)
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 20, height: 20)
-                } else if let customImage = RadialMenuIconStore.customIcon(for: item) {
-                    Image(nsImage: customImage)
+                } else if item.kind == .app || item.kind == .file, !item.payload.isEmpty {
+                    Image(nsImage: RadialMenuIconStore.fileIcon(for: item.payload))
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 20, height: 20)
@@ -1200,7 +1262,8 @@ private struct RadialSymbolPicker: View {
             )
         }
         .buttonStyle(.plain)
-        .help(symbol ?? text.automaticLabel)
+        .accessibilityLabel(Text(label))
+        .help(label)
     }
 
 }

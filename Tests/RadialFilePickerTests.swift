@@ -137,6 +137,24 @@ enum RadialFilePickerTests {
                          "reopening the radial picker replaces the current path and invalidates its icon")
         }
 
+        reset()
+        var selectedIcon: URL?
+        let iconURL = URL(fileURLWithPath: "/Users/example/icon.png")
+        editor.presentFilePicker(allowedContentTypes: [.image]) { selectedIcon = $0 }
+        guard let iconPanel = Panel.current else {
+            suite.expect(false, "radial icon selection creates a panel")
+            return
+        }
+        suite.expect(iconPanel.parent === NSApp.keyWindow && !iconPanel.ranModal
+                     && iconPanel.canChooseFiles && !iconPanel.canChooseDirectories
+                     && !iconPanel.allowsMultipleSelection && iconPanel.allowedContentTypes == [.image],
+                     "radial icon picker attaches to the editor and accepts a single image file")
+        iconPanel.finish(.cancel, url: iconURL)
+        suite.expect(selectedIcon == nil, "cancelling the icon picker does not import a file")
+        editor.presentFilePicker(allowedContentTypes: [.image]) { selectedIcon = $0 }
+        Panel.current?.finish(.OK, url: iconURL)
+        suite.expect(selectedIcon == iconURL, "confirming the icon picker passes the selected image to the editor")
+
         for missingWindow in [true, false] {
             for response in [NSApplication.ModalResponse.OK, .cancel, .abort] {
                 reset()

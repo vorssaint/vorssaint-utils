@@ -331,7 +331,12 @@ private struct RadialChipView: View {
 
     @ViewBuilder
     private var icon: some View {
-        if item.mediaKey == .nowPlaying {
+        if let image = RadialMenuIconStore.actionIcon(for: item) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 34, height: 34)
+        } else if item.mediaKey == .nowPlaying {
             if case let .playing(snapshot) = nowPlayingState,
                let icon = RadialNowPlayingApplication.icon(for: snapshot) {
                 Image(nsImage: icon)
@@ -343,16 +348,6 @@ private struct RadialChipView: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(highlighted ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             }
-        } else if item.symbolName.isEmpty, let customImage = RadialMenuIconStore.customIcon(for: item) {
-            Image(nsImage: customImage)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 34, height: 34)
-        } else if item.usesFileIcon {
-            Image(nsImage: RadialMenuIconStore.fileIcon(for: item.payload))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 34, height: 34)
         } else {
             Image(systemName: item.effectiveSymbolName)
                 .font(.system(size: 20, weight: .semibold))
@@ -400,7 +395,13 @@ struct RadialWedgeShape: Shape {
 enum RadialMenuIconStore {
     private static var icons: [String: NSImage] = [:]
     private static var names: [String: String] = [:]
-    private static var customIcons: [UUID: NSImage] = [:]
+    private static var customIcons: [UUID: (data: Data, image: NSImage)] = [:]
+
+    static func actionIcon(for item: RadialMenuItem) -> NSImage? {
+        guard item.symbolName.isEmpty else { return nil }
+        if let customImage = customIcon(for: item) { return customImage }
+        return item.usesFileIcon ? fileIcon(for: item.payload) : nil
+    }
 
     static func fileIcon(for payload: String) -> NSImage {
         if let cached = icons[payload] { return cached }
@@ -413,10 +414,11 @@ enum RadialMenuIconStore {
 
     static func customIcon(for item: RadialMenuItem) -> NSImage? {
         guard let data = item.customIconData else { return nil }
-        if let cached = customIcons[item.id] { return cached }
+        // A draft and the saved action share an ID, but may use different images.
+        if let cached = customIcons[item.id], cached.data == data { return cached.image }
         guard let image = NSImage(data: data) else { return nil }
         image.size = NSSize(width: 34, height: 34)
-        customIcons[item.id] = image
+        customIcons[item.id] = (data, image)
         return image
     }
 
@@ -433,11 +435,6 @@ enum RadialMenuIconStore {
         names.removeValue(forKey: payload)
     }
 
-    static func invalidate(item: RadialMenuItem) {
-        icons.removeValue(forKey: item.payload)
-        names.removeValue(forKey: item.payload)
-        customIcons.removeValue(forKey: item.id)
-    }
 }
 
 /// Name resolution shared by the wheel and the Settings editor: a custom name
