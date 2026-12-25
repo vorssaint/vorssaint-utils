@@ -1168,8 +1168,47 @@ enum KeepAwakeIconTint: String, CaseIterable, Identifiable {
     }
 }
 
-enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
+enum KeepAwakeActiveIcon: RawRepresentable, Equatable, Identifiable {
     case vorssaint, coffee, eye, moon, light
+    /// Any other system symbol, by name.
+    case symbol(String)
+
+    /// The suggested ones.
+    static let allCases: [KeepAwakeActiveIcon] = [.vorssaint, .coffee, .eye, .moon, .light]
+
+    private static let symbolPrefix = "symbol:"
+
+    /// A version without the picker reads a `symbol:` value as the default.
+    init?(rawValue: String) {
+        if rawValue.hasPrefix(Self.symbolPrefix) {
+            let name = rawValue.dropFirst(Self.symbolPrefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            self.init(symbolName: name)
+        } else if let icon = Self.allCases.first(where: { $0.rawValue == rawValue }) {
+            self = icon
+        } else { return nil }
+    }
+
+    /// A suggested icon stays itself when it is found through the picker.
+    init(symbolName: String) {
+        self = Self.allCases.first { $0.systemSymbolName == symbolName } ?? .symbol(symbolName)
+    }
+
+    var rawValue: String {
+        switch self {
+        case .vorssaint: return "vorssaint"
+        case .coffee: return "coffee"
+        case .eye: return "eye"
+        case .moon: return "moon"
+        case .light: return "light"
+        case .symbol(let name): return Self.symbolPrefix + name
+        }
+    }
+
+    var customSymbolName: String? {
+        if case .symbol(let name) = self { return name }
+        return nil
+    }
 
     var id: String { rawValue }
 
@@ -1186,6 +1225,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         case .eye: return "eye.fill"
         case .moon: return "moon.fill"
         case .light: return "lightbulb.fill"
+        case .symbol(let name): return name
         }
     }
 
@@ -1196,7 +1236,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         switch self {
         case .coffee: return 1
         case .light: return 0.5
-        case .vorssaint, .eye, .moon: return 0
+        case .vorssaint, .eye, .moon, .symbol: return 0
         }
     }
 
@@ -1207,6 +1247,7 @@ enum KeepAwakeActiveIcon: String, CaseIterable, Identifiable {
         case .eye: return strings.keepAwakeActiveIconEye
         case .moon: return strings.keepAwakeActiveIconMoon
         case .light: return strings.keepAwakeActiveIconLight
+        case .symbol(let name): return name
         }
     }
 }
@@ -2641,15 +2682,6 @@ enum Defaults {
     /// bar drawing, since a backup can carry a name from a newer macOS.
     static func sanitizedMenuBarIconSymbol(_ rawValue: String?) -> String {
         rawValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    }
-
-    /// What the menu bar icon field saves as it is typed: a name this Mac has
-    /// a symbol for, nothing for the Vorssaint icon, and otherwise the name
-    /// the field opened with, so a typo never leaves a valid half behind.
-    static func menuBarIconSymbolToSave(typed: String?, opening: String,
-                                        exists: (String) -> Bool) -> String {
-        let name = sanitizedMenuBarIconSymbol(typed)
-        return name.isEmpty || exists(name) ? name : opening
     }
 
     /// The symbols the menu bar icon gallery offers after the Vorssaint icon:
