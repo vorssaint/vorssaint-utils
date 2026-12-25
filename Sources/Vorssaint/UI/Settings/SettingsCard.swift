@@ -20,7 +20,7 @@ struct FeaturePrimaryToggleModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if focusedFeature != feature || feature.primaryEnabledKeys.isEmpty {
+        if focusedFeature != feature || !feature.headerOwnsSwitch {
             content
         }
     }
