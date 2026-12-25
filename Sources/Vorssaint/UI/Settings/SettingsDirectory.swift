@@ -317,6 +317,7 @@ enum SettingsDirectory {
                   when: tintedBattery && state.on(DefaultsKey.notchLowBatteryEarly)),
             .init([notchEditor.behavior, notchEditor.opening, s.quickToolShortcutToggle,
                    FeatureStrings.notchGestures(language).title, notch.hapticFeedback, notchEditor.reopening,
+                   notchEditor.alwaysReopenLastPage, notchEditor.rememberLastPageFor,
                    notchEditor.openActivity, notch.display, notch.hideInFullscreen, notchEditor.destinations,
                    notch.panel, notch.tools, notch.files, notch.captures, notchEditor.privacy, notch.showInCaptures,
                    notchEditor.hideMenuBarIcon], notch: .behavior),

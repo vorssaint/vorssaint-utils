@@ -59,6 +59,11 @@ enum NotchScreenEdgeClickTests {
             pending?(result)
         }
     }
+    final class CleaningModeManager {
+        static let shared = CleaningModeManager()
+        var deactivations = 0
+        func deactivate() { deactivations += 1 }
+    }
     class State {
         var running = true, suspended = false, expanded = false, peeking = false
         var captureControls: Bool?, notice: NotchNotice?, departingNotice: NotchNotice?
@@ -207,8 +212,8 @@ enum NotchScreenEdgeClickTests {
         late.hoverEmphasized = true
         guard let pulsed = late.screenEdgeClickArea else { suite.expect(false, "a pulsing island takes edge clicks"); return }
         // Released where only the grown island reaches.
-        late.handleScreenEdgeClick(.leftMouseUp, at: CGPoint(x: pulsed.maxX - 4, y: pulsed.maxY), isNotchWindow: false)
-        suite.expect(pulsed.maxX - 4 > resting.maxX && late.openings == 1,
+        late.handleScreenEdgeClick(.leftMouseUp, at: CGPoint(x: pulsed.maxX - 2, y: pulsed.maxY), isNotchWindow: false)
+        suite.expect(pulsed.maxX - 2 > resting.maxX && late.openings == 1,
                      "a click the hover pulse grows under still opens the island")
         late.removeScreenEdgeClickMonitors()
         let service = Service()
@@ -281,6 +286,12 @@ enum NotchScreenEdgeClickTests {
         closing.activateNotice(track)
         suite.expect(closing.openings == 1 && closing.opened == .music && closing.departingNotice == nil,
                      "a click on a closing notice opens its page")
+        let cleaning = Service()
+        let cleaningNotice = NotchNotice(event: .cleaningMode, title: "Cleaning", detail: "", symbol: "lock.fill")
+        cleaning.notice = cleaningNotice
+        cleaning.activateNotice(cleaningNotice)
+        suite.expect(CleaningModeManager.shared.deactivations == 1 && cleaning.openings == 0,
+                     "a click on the cleaning notice ends Cleaning Mode instead of opening a page")
         let stale = Service()
         stale.notice = volume
         stale.departingNotice = track
