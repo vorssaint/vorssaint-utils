@@ -62,6 +62,8 @@ final class KeyboardRemappingService: ObservableObject {
         )
         let nextEnabled = AppFeature.keyRemapping.isAvailable
             && defaults.bool(forKey: DefaultsKey.keyboardRemappingEnabled)
+            // Nothing may start the tap again while the keyboard is locked.
+            && !CleaningModeManager.shared.isActive
             && nextRules.contains { $0.enabled && $0.isValid }
         eventLock.withLock {
             enabled = nextEnabled
