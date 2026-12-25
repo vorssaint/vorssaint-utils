@@ -271,6 +271,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Pausa la ocultación automática mientras la vista previa está abierta y la restaura al salir. Puede redimensionar ventanas. Si la app se interrumpe, vuelve a abrirla para restaurar el Dock.",
         dockPreviewOrderByCreation: "Ordenar ventanas por creación",
         dockPreviewOrderByCreationCaption: "Muestra primero las ventanas más antiguas en lugar de las usadas más recientemente.",
+        dockPreviewMaxRows: "Máximo de filas/columnas",
+        dockPreviewMaxRowsCaption: "Si falta espacio, distribuye las tarjetas hasta este número de filas. En un Dock lateral, añade columnas. 1 desactiva el ajuste.",
         dockClickMinimize: "Clic en el Dock para minimizar",
         dockClickMinimizeCaption: "Las ventanas de la app activa se minimizan al hacer clic en su icono del Dock. Vuelve a hacer clic para recuperarlas.",
         dockClickCycleWindows: "Clic en el Dock para alternar ventanas",

@@ -271,6 +271,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Pausiert das automatische Ausblenden bei geöffneter Vorschau und stellt es beim Verlassen wieder her. Fenstergrößen können sich ändern. Wird die App unterbrochen, öffne sie erneut, um das Dock wiederherzustellen.",
         dockPreviewOrderByCreation: "Fenster nach Erstellungszeit sortieren",
         dockPreviewOrderByCreationCaption: "Ältere Fenster zuerst anzeigen statt der zuletzt genutzten.",
+        dockPreviewMaxRows: "Maximale Zeilen/Spalten",
+        dockPreviewMaxRowsCaption: "Bei Platzmangel bis zu dieser Zeilenzahl umbrechen. Bei seitlichem Dock werden Spalten ergänzt. 1 deaktiviert den Umbruch.",
         dockClickMinimize: "Klick aufs Dock-Symbol minimiert",
         dockClickMinimizeCaption: "Die Fenster der aktiven App werden beim Klick auf ihr Dock-Symbol im Dock abgelegt. Ein weiterer Klick holt sie zurück.",
         dockClickCycleWindows: "Klick aufs Dock-Symbol wechselt Fenster",
