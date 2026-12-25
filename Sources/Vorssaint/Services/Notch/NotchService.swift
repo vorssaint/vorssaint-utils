@@ -657,7 +657,9 @@ final class NotchService: ObservableObject {
         NotchRecordingSupport.carriesControls(
             recording: hasRecordingActivity,
             onScreen: acceptsSystemFeedback && !hiddenUntilHover && panel?.isVisible == true,
-            showsRecording: compactActivity == .recording, floats: geometry.floats,
+            showsRecording: compactActivity == .recording,
+            covered: expanded || captureControls != nil || notice?.event.persistsUntilReplaced == true,
+            floats: geometry.floats,
             wing: compactGeometry(for: .recording).compactActivityWingWidth)
     }
 
