@@ -236,6 +236,8 @@ enum DefaultsKey {
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
     static let extraBrightnessLevel = "extraBrightnessLevel"   // Int percent 0-100
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
+    static let brightnessShowAllDisplayModes = "brightnessShowAllDisplayModes" // show every resolution instead of 10% steps
+    static let displayModeTrial = "displayModeTrial" // resolution change nobody has kept yet, so a crash can be undone
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
     static let brightnessOSDEnabled = "brightnessOSDEnabled" // brightness adjustment overlay
     static let ddcVolumeStep = "ddcVolumeStep" // Double percent of the monitor's range per key press
@@ -293,6 +295,9 @@ enum DefaultsKey {
     // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
+    static let displayScalingEnabled = "displayScalingEnabled"
+    // Smallest flexible size, as a percent of the panel's native width.
+    static let displayScalingMinimumPercent = "displayScalingMinimumPercent"
     static let musicBlockEnabled = "musicBlockEnabled"
     static let musicBlockReplacementPath = "musicBlockReplacementPath"  // app bundle path ("" = none)
     static let musicBlockPlayReplacement = "musicBlockPlayReplacement" // play after Play/Pause opens the replacement
@@ -1462,6 +1467,7 @@ enum Defaults {
         DefaultsKey.extraBrightnessLevel: 100,
         DefaultsKey.brightnessControlEnabled: false,
         DefaultsKey.brightnessDisplayNames: [String: String](),
+        DefaultsKey.brightnessShowAllDisplayModes: false,
         DefaultsKey.brightnessKeysEnabled: false,
         DefaultsKey.brightnessOSDEnabled: false,
         DefaultsKey.displayVolumeEnabled: false,
@@ -1479,6 +1485,8 @@ enum Defaults {
         DefaultsKey.bluetoothSleepEnabled: false,
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
+        DefaultsKey.displayScalingEnabled: false,
+        DefaultsKey.displayScalingMinimumPercent: DisplayScalingSupport.defaultMinimumPercent,
         DefaultsKey.musicBlockEnabled: false,
         DefaultsKey.musicBlockReplacementPath: "",
         DefaultsKey.musicBlockPlayReplacement: true,
@@ -2606,6 +2614,12 @@ enum Defaults {
 
     static func sanitizedDefaultDuration(_ minutes: Int) -> Int {
         allowedDurations.contains(minutes) ? minutes : 0
+    }
+
+    static let allowedDisplayScalingMinimumPercents = [30, 40, 50, 60, 70]
+
+    static func sanitizedDisplayScalingMinimumPercent(_ percent: Int) -> Int {
+        allowedDisplayScalingMinimumPercents.contains(percent) ? percent : DisplayScalingSupport.defaultMinimumPercent
     }
 
     static func sanitizedBatteryLimit(_ percent: Int) -> Int {

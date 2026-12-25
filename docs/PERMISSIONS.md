@@ -17,6 +17,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Notifications | Yes | Keep awake, battery, Monitor and update alerts |
 | Full Disk Access | Yes | A deeper uninstaller scan and the optional cleanup offer for apps moved to the Trash |
 | Administrator (one time) | Yes | Password free closed lid toggling |
+| Administrator (each change) | Yes | Installing, updating or removing HiDPI display sizes |
 | Automation | Yes | Finder actions and supported music playback controls |
 | App Management | Yes | App installs, updates and removal |
 
@@ -147,6 +148,8 @@ Download monitoring watches only the folder you choose in the system picker. Fol
 **If you say no.** Closed lid mode still works. macOS just asks for your administrator password each time you turn it on or off.
 
 **Optional.** Yes, and it is a one time choice. The rule is limited to `pmset disablesleep` and nothing else, and it goes away on its own when you uninstall Vorssaint or reset things from Settings under Advanced.
+
+**Flexible scaling.** Installing HiDPI sizes for an external display writes one display override file to `/Library/Displays/Contents/Resources/Overrides`, which only an administrator can change, so macOS asks for your password each time you install, update or remove sizes. Nothing stays elevated afterward. The file applies to every display of that model. An override another app placed there is moved aside rather than deleted, and comes back when you remove Vorssaint's sizes. Other settings in the file in force, including those macOS ships for some monitors, are carried over. Uninstalling from Settings under Advanced or with `Tools/uninstall.sh` removes its overrides too. Homebrew and dragging the app to the Trash leave them, so remove the sizes first.
 
 ## Automation
 

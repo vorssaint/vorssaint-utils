@@ -128,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if BrightnessService.hasDisplaysToRestore {
             BrightnessService.shared.restoreDisplaysLeftOff()
         }
+        // A resolution picked in Vorssaint stays on trial until this prompt
+        // keeps it; it costs nothing until a trial starts.
+        DisplayModeConfirmationPanels.shared.install()
 
         // An accessory (LSUIElement) app gets no default main menu, so the standard
         // keyboard shortcuts (Cmd+H/M/W/Q and the Edit shortcuts Cmd+C/V/X/A) have

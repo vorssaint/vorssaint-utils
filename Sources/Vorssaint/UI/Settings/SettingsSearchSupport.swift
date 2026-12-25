@@ -168,6 +168,11 @@ enum SettingsSearchSupport {
             feature: .brightness)
     }
 
+    static func brightnessKeywords(language: AppLanguage) -> [String] {
+        let brightness = FeatureStrings.brightness(language)
+        return [brightness.pageTitle, brightness.enable, brightness.resolutionLabel]
+    }
+
     /// A dedicated page row wins over a generated feature row only when their
     /// IDs, full destinations, and the page's one-to-one feature mapping all
     /// agree. The winning page keeps its stable identity and presentation while
