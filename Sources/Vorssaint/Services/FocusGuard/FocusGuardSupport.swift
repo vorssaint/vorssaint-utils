@@ -46,6 +46,8 @@ struct FocusGuardState {
     private(set) var home: pid_t?
     private var intents: [(time: TimeInterval, kind: Intent)] = []
     private var sentBack: [(time: TimeInterval, processID: pid_t)] = []
+    /// Launch times of apps that have already come forward once.
+    private var arrived: [pid_t: TimeInterval] = [:]
     private var quietUntil: TimeInterval = 0
 
     init(home: pid_t?) { self.home = home }
@@ -60,23 +62,26 @@ struct FocusGuardState {
     /// Waking or unlocking brings apps forward by itself.
     mutating func allowEverything(until time: TimeInterval) { quietUntil = max(quietUntil, time) }
 
+    var lastIntent: (time: TimeInterval, kind: Intent)? { intents.last }
+
     func hasActed(after time: TimeInterval) -> Bool { intents.contains { $0.time > time } }
 
     mutating func decide(_ app: Activation, at now: TimeInterval, homeIsUsable: Bool) -> Decision {
-        guard let home, app.processID != home else {
-            self.home = app.processID
-            return .accept
-        }
+        guard let home, app.processID != home else { return accept(app, at: now) }
         sentBack.removeAll { $0.time < now - Self.sendBackPeriod }
         let attempts = sentBack.filter { $0.processID == app.processID }.count
         guard app.isGuarded, homeIsUsable, now >= quietUntil,
               attempts < Self.maxSendBacks, !wasAskedFor(app, at: now)
-        else {
-            self.home = app.processID
-            return .accept
-        }
+        else { return accept(app, at: now) }
         sentBack.append((now, app.processID))
         return .sendBack(to: home)
+    }
+
+    private mutating func accept(_ app: Activation, at now: TimeInterval) -> Decision {
+        home = app.processID
+        arrived = arrived.filter { now - $0.value < Self.launchWindow }
+        arrived[app.processID] = app.launchedAt
+        return .accept
     }
 
     private func wasAskedFor(_ app: Activation, at now: TimeInterval) -> Bool {
@@ -84,7 +89,9 @@ struct FocusGuardState {
             intents.contains { $0.time <= time && $0.time >= time - Self.responseWindow && kinds.contains($0.kind) }
         }
         if acted(before: now, [.switching]) { return true }
-        if let launchedAt = app.launchedAt, now - launchedAt < Self.launchWindow {
+        // Process ids are reused, so the launch has to match too.
+        let hasArrived = arrived[app.processID].map { abs($0 - (app.launchedAt ?? 0)) < 1 } ?? false
+        if !hasArrived, let launchedAt = app.launchedAt, now - launchedAt < Self.launchWindow {
             if acted(before: launchedAt, [.switching, .working]) { return true }
             if now - launchedAt < Self.settlingWindow { return false }
         }

@@ -3,6 +3,9 @@
 
 import AppKit
 import Combine
+#if VORSSAINT_DEVELOPMENT
+import os
+#endif
 
 /// Returns the user to the app they were using when another one comes to the
 /// front without being asked. It reacts after the switch, because macOS offers
@@ -25,6 +28,9 @@ final class FocusGuardService: ObservableObject {
     private var state = FocusGuardState(home: nil)
     private var eventTap: EventTap?
     private var observers: [NSObjectProtocol] = []
+    #if VORSSAINT_DEVELOPMENT
+    private static let log = Logger(subsystem: "com.vorssaint.focus-guard", category: "decisions")
+    #endif
     private static let wakeGrace: TimeInterval = 3
     private static let confirmationDelay: TimeInterval = 0.5
 
@@ -176,7 +182,12 @@ final class FocusGuardService: ObservableObject {
             // Hiding or quitting an app always brings another one forward.
             homeIsUsable: home.map { !$0.isTerminated && !$0.isHidden } ?? false)
         #if VORSSAINT_DEVELOPMENT
-        NSLog("[FocusGuard] %@ came forward: %@", app.bundleIdentifier ?? "?", String(describing: decision))
+        let last = state.lastIntent.map { "\($0.kind) \(String(format: "%.2f", now - $0.time))s ago" } ?? "none"
+        Self.log.notice("""
+            \(app.bundleIdentifier ?? "?", privacy: .public) came forward over \
+            \(home?.bundleIdentifier ?? "?", privacy: .public): \(String(describing: decision), privacy: .public), \
+            guarded \(guarded), last action \(last, privacy: .public)
+            """)
         #endif
         guard case .sendBack = decision, let home else { return }
         noteStopped(app)

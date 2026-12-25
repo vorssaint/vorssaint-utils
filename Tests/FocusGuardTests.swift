@@ -37,6 +37,15 @@ enum FocusGuardTests {
         suite.expect(decide(guarded: false) == .accept, "allowed apps and system dialogs come forward")
         suite.expect(decide(homeIsUsable: false) == .accept, "quitting or hiding an app may bring up the next one")
 
+        var returning = FocusGuardState(home: editor)
+        returning.record(.switching, at: 69)
+        let launched = FocusGuardState.Activation(processID: docker, launchedAt: 70, isGuarded: true)
+        let arrival = returning.decide(launched, at: 71, homeIsUsable: true)
+        returning.record(.switching, at: 75)
+        _ = returning.decide(.init(processID: editor, launchedAt: 0, isGuarded: true), at: 75, homeIsUsable: true)
+        suite.expect(arrival == .accept && returning.decide(launched, at: 90, homeIsUsable: true) == sentBack,
+                     "a launch excuses the app's first appearance, not its later ones")
+
         var waking = FocusGuardState(home: editor)
         waking.allowEverything(until: 101)
         suite.expect(waking.decide(.init(processID: docker, launchedAt: 0, isGuarded: true), at: 100,
