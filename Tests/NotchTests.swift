@@ -3925,24 +3925,22 @@ enum NotchTests {
         session.onConsole = true
         suite.expect(session.canPresent, "presentation resumes after every privacy condition clears")
 
-        suite.expect(NotchArtworkTint.from(red: 0.3, green: 0.3, blue: 0.3) == nil
-               && NotchArtworkTint.from(red: 0.5, green: 0.5, blue: 0.55) == nil
-               && NotchArtworkTint.from(red: 0, green: 0, blue: 0) == nil,
-               "grey and black covers leave the notch without a coloured halo")
-        suite.expect(NotchArtworkTint.from(red: .nan, green: 0.5, blue: 0.2) == nil
-               && NotchArtworkTint.from(red: 2, green: 0.5, blue: 0.2) == nil
-               && NotchArtworkTint.from(red: -1, green: 0.5, blue: 0.2) == nil,
-               "impossible pixels cannot produce a halo")
-        if let warm = NotchArtworkTint.from(red: 0.8, green: 0.3, blue: 0.25),
-           let dim = NotchArtworkTint.from(red: 0.16, green: 0.06, blue: 0.05) {
-            suite.expect(abs(warm.red - 0.92) < 0.001 && warm.blue < 0.2 && warm.green < warm.red,
-                   "the cover's own hue survives, stretched onto a readable brightness")
-            suite.expect(abs(dim.red - warm.red) < 0.001 && abs(dim.green - warm.green) < 0.001
-                   && abs(dim.blue - warm.blue) < 0.001,
-                   "a dark cover glows as strongly as a bright one of the same hue")
-        } else {
-            suite.expect(false, "a colourful cover always yields a halo")
+        func cover(_ parts: [(count: Int, rgb: [UInt8])]) -> [UInt8] {
+            parts.flatMap { part in (0..<part.count).flatMap { _ in part.rgb + [255] } }
         }
+        suite.expect(NotchArtworkTint.dominant(rgba: cover([(100, [37, 37, 41])])) == nil
+               && NotchArtworkTint.dominant(rgba: cover([(60, [128, 128, 140]), (40, [0, 0, 0])])) == nil
+               && NotchArtworkTint.dominant(rgba: cover([(99, [20, 20, 20]), (1, [220, 30, 30])])) == nil
+               && NotchArtworkTint.dominant(rgba: []) == nil,
+               "black and white covers, and a speck of colour on one, leave the island white")
+        let mixed = NotchArtworkTint.dominant(rgba: cover([(60, [30, 60, 200]), (40, [200, 40, 30])]))
+        suite.expect(mixed.map { $0.blue > 0.9 && $0.red < 0.35 && $0.green < $0.blue } == true,
+               "the colour covering most of a cover wins, never a mix of two")
+        let pastel = NotchArtworkTint.dominant(rgba: cover([(50, [200, 150, 130]), (50, [10, 10, 10])]))
+        let dim = NotchArtworkTint.dominant(rgba: cover([(100, [60, 15, 12])]))
+        suite.expect(pastel.map { $0.red > 0.9 && $0.blue > 0.45 && $0.green > $0.blue } == true
+               && dim.map { $0.red > 0.9 && $0.green < 0.3 } == true,
+               "a soft colour stays soft, and a dark cover glows as brightly as a light one")
 
         let now = Date(timeIntervalSince1970: 100)
         let reply = Data("{\"pid\":12,\"isPlaying\":false,\"kMRMediaRemoteNowPlayingInfoTitle\":\"A track\",\"kMRMediaRemoteNowPlayingInfoDuration\":180,\"kMRMediaRemoteNowPlayingInfoElapsedTime\":20}".utf8)
