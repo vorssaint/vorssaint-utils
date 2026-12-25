@@ -361,6 +361,8 @@ struct SettingsView: View {
                                     ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
                                 .frame(width: 18)
                             Text(item.title)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .tag(item.id)
                         .id(item.id)
@@ -379,6 +381,8 @@ struct SettingsView: View {
                             .font(.system(size: 9, weight: .semibold))
                             .frame(width: 12)
                         Text(section.title)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .contentShape(Rectangle())
                 }
@@ -406,6 +410,8 @@ struct SettingsView: View {
             requestSearchItem(suggestion)
         } label: {
             Label(group.pageItem.title, systemImage: group.pageItem.icon)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
                 .fontWeight(.semibold)
                 .searchResultRowStyle(isSelected: isSelected)
         }
@@ -801,9 +807,10 @@ struct AboutSettings: View {
 
 struct ReleaseNotesSettings: View {
     @ObservedObject private var l10n = L10n.shared
-    private let notes = ReleaseNotes.current
+    private let original = ReleaseNotes.current
 
     var body: some View {
+        let notes = original.localized(for: l10n.language)
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(l10n.s.obWhatsNewTitle)
@@ -834,10 +841,10 @@ struct ReleaseNotesSettings: View {
     }
 
     private var versionLine: String {
-        if let date = notes.date {
-            return "v\(notes.version) · \(date)"
+        if let date = original.date {
+            return "v\(original.version) · \(date)"
         }
-        return "v\(notes.version)"
+        return "v\(original.version)"
     }
 
     private var fallbackNote: some View {
@@ -924,9 +931,9 @@ struct ReleaseNotesSettings: View {
 
     private func iconName(for title: String) -> String {
         switch title.lowercased() {
-        case "added": return "plus.circle.fill"
-        case "changed": return "slider.horizontal.3"
-        case "fixed": return "checkmark.circle.fill"
+        case "added", "dodano": return "plus.circle.fill"
+        case "changed", "zmiany": return "slider.horizontal.3"
+        case "fixed", "poprawki": return "checkmark.circle.fill"
         default: return "circle.fill"
         }
     }

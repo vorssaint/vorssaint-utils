@@ -43,7 +43,7 @@ enum LocalizationFeatureContractTests {
                "microphone notices report the feature state without certifying silence")
         // Quotation marks are part of looking native and each language has its
         // own. Checked against what the system itself ships on this Mac: French,
-        // Russian and Ukrainian use the angled pair. German, Slovak and Czech
+        // Russian and Ukrainian use the angled pair. German, Slovak, Czech and Polish
         // open low and close high. The other languages here use the curly
         // pair. Spanish, Italian, Portuguese and Turkish had picked up the
         // angled pair, which reads as a translation from somewhere else.
@@ -64,8 +64,8 @@ enum LocalizationFeatureContractTests {
             suite.expect(anglesUsed == (language == .fr || language == .ru || language == .uk),
                    "only French, Russian and Ukrainian quote with angled marks (\(language.rawValue))")
             let lowOpenUsed = values.contains { $0.contains("„") }
-            suite.expect(lowOpenUsed == (language == .de || language == .sk || language == .cs),
-                   "only German, Slovak and Czech open a quote with the low mark (\(language.rawValue))")
+            suite.expect(lowOpenUsed == (language == .de || language == .sk || language == .cs || language == .pl),
+                   "only German, Slovak, Czech and Polish open a quote with the low mark (\(language.rawValue))")
         }
         for (language, strings) in localizedStrings {
             let prefix = "localization \(language.rawValue)"

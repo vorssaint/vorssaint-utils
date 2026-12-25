@@ -66,6 +66,8 @@ enum AlertSoundStrings {
         switch language {
         case .enUS:
             return english
+        case .pl:
+            return polish
         case .nl:
             return dutch
 
@@ -110,6 +112,13 @@ enum AlertSoundStrings {
     }
 
     // MARK: - English
+
+    private static let polish: [String: String] = [
+        "Basso": "Mezzo", "Blow": "Bryza", "Bottle": "Kamyk", "Frog": "Skok",
+        "Funk": "Funk", "Glass": "Kryształ", "Hero": "Bohaterka", "Morse": "Pong",
+        "Ping": "Sonar", "Pop": "Bańka", "Purr": "Serw", "Sosumi": "Sonumi",
+        "Submarine": "Zanurzenie", "Tink": "Ping",
+    ]
 
     private static let english: [String: String] = [
         "Basso": "Mezzo",

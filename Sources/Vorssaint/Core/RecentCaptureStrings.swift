@@ -18,6 +18,7 @@ extension FeatureStrings {
     static func recentCaptures(_ language: AppLanguage) -> RecentCaptureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -49,6 +50,16 @@ extension RecentCaptureStrings {
         open: "Open",
         remove: "Remove from history",
         clear: "Clear history"
+    )
+    static let pl = RecentCaptureStrings(
+        title: "Ostatnie zrzuty i nagrania",
+        empty: "Zrób zrzut ekranu lub zachowaj nagranie, aby się tu pojawiło.",
+        screenshot: "Zrzut ekranu",
+        recording: "Nagranie",
+        restore: "Przywróć",
+        open: "Otwórz",
+        remove: "Usuń z historii",
+        clear: "Wyczyść historię"
     )
 
     static let nl = RecentCaptureStrings(

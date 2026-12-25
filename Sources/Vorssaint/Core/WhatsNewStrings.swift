@@ -41,6 +41,20 @@ extension FeatureStrings {
                 skipPreviewCheckbox: "Don’t show what’s new before updating",
                 showPreviewToggle: "Show what’s new before updating",
                 showPreviewCaption: "What changed in your features still appears after each update.")
+        case .pl:
+            return WhatsNewStrings(
+                updatedFromFormat: "Uaktualniono z wersji %@",
+                newFeatures: "Nowe funkcje",
+                yourFeatures: "Twoje funkcje",
+                notInstalled: "Nie zainstalowano",
+                kindNew: "Nowości",
+                kindChanged: "Zmiany",
+                kindFixed: "Poprawki",
+                updated: "Uaktualniono",
+                chooseFeatureHint: "Wybierz funkcję, aby zobaczyć zmiany.",
+                skipPreviewCheckbox: "Nie pokazuj nowości przed uaktualnieniem",
+                showPreviewToggle: "Pokaż nowości przed uaktualnieniem",
+                showPreviewCaption: "Zmiany w używanych funkcjach nadal pojawiają się po każdym uaktualnieniu.")
         case .nl:
             return WhatsNewStrings(
                 updatedFromFormat: "Bijgewerkt vanaf %@",

@@ -43,6 +43,7 @@ extension FeatureStrings {
     static func killProcess(_ language: AppLanguage) -> KillProcessFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -96,6 +97,38 @@ extension KillProcessFeatureStrings {
         killFailedTitle: "Couldn’t Kill Process",
         killFailedMessage: "The process may have already exited or require additional privileges.",
         adminPromptFormat: "Vorssaint needs administrator access to end “%@”."
+    )
+    static let pl = KillProcessFeatureStrings(
+        pageTitle: "Zakończ proces",
+        browseSubtitle: "Przeglądaj i kończ procesy",
+        hubDescription: "Wyszukuj procesy, wymuszaj ich zakończenie, uruchamiaj ponownie lub kończ całe drzewa procesów",
+        searchPlaceholder: "Filtruj według nazwy",
+        columnProcess: "Proces",
+        columnCPU: "CPU",
+        columnMemory: "Pamięć",
+        columnPID: "PID",
+        groupToggle: "Grupuj powiązane procesy",
+        groupCaption: "Grupuje procesy pomocnicze pod odpowiadającą im aplikacją.",
+        commandBarToggle: "Pokaż na pasku poleceń",
+        commandBarCaption: "Dodaje aktywne procesy do paska poleceń, aby można było je znaleźć i zakończyć bez otwierania ustawień.",
+        refreshTooltip: "Odśwież",
+        pidLabelFormat: "PID %d",
+        processCountFormat: "Procesy: %d",
+        killButton: "Zakończ",
+        forceKillButton: "Wymuś zakończenie",
+        killAllFormat: "Zakończ wszystkie procesy „%@”",
+        killTreeButton: "Zakończ drzewo procesów",
+        restartButton: "Uruchom ponownie",
+        copyPID: "Kopiuj PID",
+        copyPath: "Kopiuj ścieżkę",
+        emptyStateTitle: "Nie znaleziono procesów",
+        confirmKillFormat: "Zakończyć %@?",
+        confirmForceKillFormat: "Wymusić zakończenie %@?",
+        confirmKillAllFormat: "Zakończyć wszystkie procesy „%@”?",
+        confirmKillTreeFormat: "Zakończyć %@ i wszystkie procesy potomne?",
+        killFailedTitle: "Nie udało się zakończyć procesu",
+        killFailedMessage: "Proces mógł już zakończyć działanie lub wymagać dodatkowych uprawnień.",
+        adminPromptFormat: "Aby zakończyć „%@”, Vorssaint potrzebuje uprawnień administratora."
     )
 
     static let nl = KillProcessFeatureStrings(

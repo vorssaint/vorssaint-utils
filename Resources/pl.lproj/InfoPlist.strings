@@ -1,0 +1,24 @@
+/* macOS Automation permission prompt. */
+"NSAppleEventsUsageDescription" = "Vorssaint używa automatyzacji do przenoszenia plików, umieszczania rzeczy w Koszu, wykonywania wybranych poleceń i sterowania odtwarzaniem w aplikacjach multimedialnych.";
+
+/* macOS Screen & System Audio Recording permission prompt. */
+"NSAudioCaptureUsageDescription" = "Vorssaint korzysta z dźwięku aplikacji w mikserze głośności i wizualizacji muzyki na Dynamic Island. Ty decydujesz, czy uwzględnić dźwięk Maca w nagraniu audio lub nagraniu ekranu, odtwarzać go przez AirPlay lub udostępnić nagranie.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint używa Bluetooth wyłącznie do odczytu poziomu naładowania baterii podłączonych akcesoriów. Dane pozostają na Macu.";
+
+/* macOS Microphone permission prompt. */
+"NSMicrophoneUsageDescription" = "Vorssaint używa mikrofonu tylko wtedy, gdy włączysz go podczas nagrywania dźwięku lub ekranu. Ty decydujesz, czy udostępnić nagranie. Utworzenie łącza tymczasowego powoduje przesłanie wideo wraz z pozostawionym dźwiękiem.";
+
+/* macOS Camera permission prompt. */
+"NSCameraUsageDescription" = "Vorssaint pokazuje obraz z kamery tylko w otwartym przez Ciebie oknie podglądu przed rozmową. Obraz nie jest nagrywany ani wysyłany poza Maca.";
+
+/* macOS Downloads folder permission prompt. */
+"NSDownloadsFolderUsageDescription" = "Vorssaint sprawdza lokalne metadane w folderze Pobrane rzeczy, aby przeglądać, porządkować lub przenosić do Kosza tylko wybrane pliki o potwierdzonym pochodzeniu z WhatsAppa. Funkcja porządkowania szuka tu również starych zrzutów ekranu, jeśli je tu zapisujesz.";
+
+/* macOS user-selected organizer destination prompts. */
+"NSDesktopFolderUsageDescription" = "Vorssaint porządkuje potwierdzone pliki pobrane z WhatsAppa w wybranym przez Ciebie folderze docelowym. Funkcja porządkowania szuka tu również starych zrzutów ekranu, jeśli je tu zapisujesz.";
+"NSDocumentsFolderUsageDescription" = "Vorssaint porządkuje potwierdzone pliki pobrane z WhatsAppa w wybranym przez Ciebie folderze docelowym. Funkcja porządkowania szuka tu również starych zrzutów ekranu, jeśli je tu zapisujesz.";
+"NSNetworkVolumesUsageDescription" = "Vorssaint porządkuje potwierdzone pliki pobrane z WhatsAppa w wybranym przez Ciebie folderze docelowym. Funkcja porządkowania szuka tu również starych zrzutów ekranu, jeśli je tu zapisujesz.";
+"NSRemovableVolumesUsageDescription" = "Vorssaint porządkuje potwierdzone pliki pobrane z WhatsAppa w wybranym przez Ciebie folderze docelowym. Funkcja porządkowania szuka tu również starych zrzutów ekranu, jeśli je tu zapisujesz.";
+"NSCalendarsFullAccessUsageDescription" = "Wyświetla nadchodzące spotkania w obszarze wycięcia ekranu. Wydarzenia kalendarza pozostają na tym Macu.";

@@ -24,6 +24,13 @@ extension FeatureStrings {
             sounds: "Lock and unlock sounds",
             soundsHint: "Play the macOS padlock sound when your Mac locks and unlocks.",
             working: "Working")
+        case .pl: return NotchLockScreenStrings(
+            title: "Ekran blokady",
+            show: "Pokaż na ekranie blokady",
+            showHint: "Muzyka i aktywności Dynamic Island, takie jak minutnik, agenci AI, pobieranie i najbliższe wydarzenie, są widoczne nad polem hasła. Może je przeczytać każdy, kto widzi ekran.",
+            sounds: "Dźwięki blokowania i odblokowywania",
+            soundsHint: "Odtwarzaj systemowy dźwięk kłódki podczas blokowania i odblokowywania Maca.",
+            working: "W toku")
         case .nl: return NotchLockScreenStrings(
             title: "Toegangsscherm",
             show: "Toon op het toegangsscherm",

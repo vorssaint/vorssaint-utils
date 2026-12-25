@@ -39,6 +39,7 @@ extension FeatureStrings {
     static func feedback(_ language: AppLanguage) -> FeedbackStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -91,6 +92,37 @@ extension FeedbackStrings {
         commandFeature: "Suggest a feature",
         commandSubtitle: "Send feedback",
         diagnosticsChannelLabel: "Update channel"
+    )
+    static let pl = FeedbackStrings(
+        sectionTitle: "Opinia",
+        sectionCaption: "Wyślij zgłoszenie błędu lub pomysł na funkcję bezpośrednio do opiekuna projektu Vorssaint.",
+        openButton: "Wyślij opinię",
+        windowTitle: "Wyślij opinię",
+        bugTitle: "Błąd",
+        featureTitle: "Pomysł na funkcję",
+        messageLabel: "Co chcesz przekazać?",
+        bugPlaceholder: "Opisz, co się stało i jakiego efektu oczekujesz.",
+        featurePlaceholder: "Opisz swój pomysł i jego zastosowanie.",
+        charactersFormat: "%d z 2000 znaków",
+        includeDiagnostics: "Dołącz szczegóły techniczne",
+        includeDiagnosticsCaption: "Dołącza tylko informacje techniczne widoczne poniżej, bez dzienników.",
+        whatSentTitle: "Co zostanie wysłane",
+        whatSentBasic: "Wybrana kategoria i powyższy tekst.",
+        whatSentDiagnostics: "Informacje techniczne wymienione poniżej.",
+        privacyNote: "Wiadomość nie zawiera imienia, nazwiska, konta, adresu e-mail, identyfikatora urządzenia, dzienników, zrzutów ekranu, plików ani zawartości schowka. Publiczny adres IP jest przetwarzany tymczasowo w celu zapobiegania nadużyciom i nie jest dołączany do opinii.",
+        retentionNote: "Po dostarczeniu tekst pozostaje w prywatnych kanałach pomocy do czasu usunięcia przez właściciela usługi. Niedostarczona kopia jest trwale usuwana po 7 dniach.",
+        sendButton: "Wyślij opinię",
+        sending: "Wysyłanie…",
+        sentTitle: "Wysłano opinię",
+        sentCaption: "Dziękuję. Dane kontaktowe nie zostały przesłane, więc nie otrzymasz bezpośredniej odpowiedzi.",
+        unavailableError: "Nie udało się połączyć. Sprawdź połączenie internetowe i spróbuj ponownie.",
+        rateLimitError: "Z tej sieci wysłano zbyt wiele zgłoszeń. Spróbuj później.",
+        genericError: "Nie udało się teraz wysłać opinii.",
+        done: "Gotowe",
+        commandBug: "Zgłoś błąd",
+        commandFeature: "Zaproponuj funkcję",
+        commandSubtitle: "Wyślij opinię",
+        diagnosticsChannelLabel: "Kanał uaktualnień"
     )
 
     static let nl = FeedbackStrings(

@@ -49,6 +49,25 @@ extension FeatureStrings {
             signIn: "Sign in with ChatGPT in this Codex folder.",
             update: "Update Codex to check limits.",
             failed: "Could not check limits. Try again.")
+        case .pl: return CodexAccountStrings(
+            title: "Konta Codex",
+            explanation: "Każdy dodany folder CODEX_HOME ma osobną kartę limitów. Gdy strona Agenci AI jest otwarta, Codex sprawdza limity mniej więcej co pięć minut, korzystając z logowania w danym folderze. Nie wysyła zapytań do modelu.",
+            accountName: "Nazwa konta",
+            remove: "Usuń kartę tego konta",
+            find: "Znajdź konta lokalne",
+            add: "Dodaj folder…",
+            check: "Sprawdź limity",
+            fallback: "Jeśli nie dodano kont, limity Codex pochodzą z lokalnych sesji.",
+            resetsNote: "Karta odnowień nadal dotyczy domyślnego konta Codex.",
+            chooseFolder: "Wybierz folder Codex",
+            invalidFolder: "Wybierz osobny folder CODEX_HOME z plikiem config.toml lub auth.json. Folder musi należeć do Ciebie i być chroniony przed zapisem przez innych. Plik auth.json musi być prywatny i nie może być dowiązaniem. Codex może tam odświeżać logowanie i pamięć podręczną.",
+            folderProblem: "Wybierz ponownie folder tego konta w ustawieniach.",
+            defaultName: "Domyślne",
+            defaultAccount: "Konto domyślne",
+            refreshHint: "Odśwież, aby sprawdzić limity tego konta.",
+            signIn: "Zaloguj się przez ChatGPT w tym folderze Codex.",
+            update: "Uaktualnij Codex, aby sprawdzić limity.",
+            failed: "Nie udało się sprawdzić limitów. Spróbuj ponownie.")
         case .nl: return CodexAccountStrings(
             title: "Codex-accounts",
             explanation: "Elke CODEX_HOME-map die je toevoegt, krijgt een eigen limietenkaart. Zolang de pagina ‘AI-agenten’ geopend is, controleert Codex elke map ongeveer om de vijf minuten met de eigen inloggegevens. Er wordt geen prompt verstuurd.",

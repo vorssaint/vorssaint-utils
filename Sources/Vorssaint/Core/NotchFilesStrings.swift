@@ -42,6 +42,23 @@ extension FeatureStrings {
             optimizeMedia: "Optimize media",
             optimizeDropHint: "Drag images or one video onto the island, then drop on Optimize media to choose how to save a copy.",
             resumeMedia: "Return to media")
+        case .pl: return NotchFilesStrings(
+            archive: "Utwórz ZIP",
+            archiveHint: "Każda zaznaczona rzecz zostanie zapisana jako osobny plik ZIP. Oryginały pozostaną bez zmian.",
+            saved: "Zachowano",
+            downloadsTitle: "Pobrane rzeczy",
+            downloadsDescription: "Obserwuj na Dynamic Island pliki pojawiające się w wybranym folderze.",
+            downloadsHint: "Wybierz folder, w którym przeglądarka zapisuje pobrane pliki. Obserwowany będzie tylko ten folder.",
+            chooseFolder: "Wybierz folder…",
+            folderUnavailable: "Folder jest niedostępny. Wybierz go ponownie, aby przywrócić dostęp.",
+            waiting: "Brak plików w tym folderze",
+            inProgress: "Pobieranie",
+            totalUnknown: "Łączny rozmiar niedostępny",
+            completed: "Pobieranie ukończone",
+            clearFolder: "Zapomnij folder",
+            optimizeMedia: "Optymalizuj multimedia",
+            optimizeDropHint: "Przeciągnij obrazy lub jeden film na Dynamic Island i upuść na opcji Optymalizuj multimedia, aby wybrać sposób zapisania kopii.",
+            resumeMedia: "Wróć do multimediów")
         case .nl: return NotchFilesStrings(
             archive: "Maak ZIP",
             archiveHint: "Elk geselecteerd onderdeel wordt als apart ZIP-bestand bewaard. Originelen blijven ongewijzigd.",

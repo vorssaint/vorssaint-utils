@@ -20,6 +20,7 @@ extension FeatureStrings {
     static func cameraPreview(_ language: AppLanguage) -> CameraPreviewFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -52,6 +53,17 @@ extension CameraPreviewFeatureStrings {
         noCameraMessage: "No camera detected",
         permName: "Camera",
         permExplain: "Shows your camera only in the preview window, so you can check how you look before a call. Nothing is recorded or leaves your Mac."
+    )
+    static let pl = CameraPreviewFeatureStrings(
+        pageTitle: "Podgląd kamery",
+        hubDescription: "Otwiera pływające okno z lustrzanym podglądem kamery",
+        panelCaption: "Sprawdź swój wygląd przed rozmową",
+        openButton: "Otwórz podgląd",
+        cameraMenuLabel: "Kamera",
+        deniedMessage: "Dostęp Vorssaint do kamery wyłączono w Ustawieniach systemowych.",
+        noCameraMessage: "Nie wykryto kamery",
+        permName: "Kamera",
+        permExplain: "Obraz z kamery widać tylko w oknie podglądu. Możesz sprawdzić swój wygląd przed rozmową. Obraz nie jest nagrywany ani wysyłany poza Maca."
     )
 
     static let nl = CameraPreviewFeatureStrings(

@@ -11,6 +11,8 @@ enum CountAgreement {
     /// Russian and Ukrainian: the number's last digits decide. 21 takes the
     /// first form and 22 the middle one, while 11 through 14 fall back to the last.
     case byLastDigits
+    /// Polish uses the singular only for 1, but the few form also for 22, 23, 24, etc.
+    case polish
     /// Slovak and Czech use the whole number. Only 1 takes the first form
     /// and only 2 through 4 take the middle one. Both 21 and 22 take the last.
     case byWholeNumber
@@ -26,6 +28,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case ru = "ru"
     case es = "es"
     case sk = "sk"
+    case pl = "pl"
     case cs = "cs"
     case de = "de"
     case fr = "fr"
@@ -45,6 +48,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var countAgreement: CountAgreement {
         switch self {
         case .ru, .uk: return .byLastDigits
+        case .pl: return .polish
         case .sk, .cs: return .byWholeNumber
         default: return .oneAndMany
         }
@@ -54,6 +58,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .enUS: return "English (US)"
+        case .pl: return "Polski"
         case .nl: return "Nederlands"
         case .ptBR: return "Português (Brasil)"
         case .tr: return "Türkçe"
@@ -127,9 +132,13 @@ final class L10n: ObservableObject {
 }
 
 extension Strings {
-    /// Czech uses a noun for the menu and keeps the verb on edit controls.
+    /// Czech and Polish use a noun for the menu and a verb on edit controls.
     static func editMenuTitle(_ language: AppLanguage) -> String {
-        language == .cs ? "Úpravy" : localized(language).menuEdit
+        switch language {
+        case .cs: return "Úpravy"
+        case .pl: return "Edycja"
+        default: return localized(language).menuEdit
+        }
     }
 
     /// The catalog for a language other than the current one, as the
@@ -137,6 +146,7 @@ extension Strings {
     static func localized(_ language: AppLanguage) -> Strings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr

@@ -396,6 +396,7 @@ enum FeatureCatalogTests {
             .es: ("teclas multimedia", "auriculares inalámbricos"),
             .ca: ("tecles multimèdia", "auriculars sense fil"),
             .sk: ("multimediálnymi klávesmi", "Bezdrôtové slúchadlá"),
+            .pl: ("klawiszami multimedialnymi", "Słuchawki bezprzewodowe"),
             .cs: ("multimediální klávesy", "Bezdrátová sluchátka"),
             .de: ("Medientasten", "Kabellose Kopfhörer"),
             .fr: ("touches multimédias", "casque sans fil"),
@@ -2150,6 +2151,7 @@ enum FeatureCatalogTests {
                 case .ru: return .ru
                 case .es: return .es
                 case .sk: return .sk
+                case .pl: return .pl
                 case .cs: return .cs
                 case .de: return .de
                 case .fr: return .fr
