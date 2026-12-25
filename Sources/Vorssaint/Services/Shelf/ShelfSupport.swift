@@ -1352,6 +1352,14 @@ enum ShelfEdgeDragSupport {
     static let retreatDistance: CGFloat = 330
     static let dwell: TimeInterval = 0.2
 
+    // Dock stacks can use a session pasteboard without changing .drag.
+    // A live drag window only permits a reveal. Accept the file exclusively
+    // through the destination's NSDraggingInfo, never a retained pasteboard.
+    static func hasDockStackDrag(in windows: [NotchAppFullscreen.WindowInfo],
+                                 isDock: (pid_t) -> Bool) -> Bool {
+        windows.contains { $0.layer == NotchAppFullscreen.draggingLayer && isDock($0.ownerPID) }
+    }
+
     static func panelFrame(size: CGSize, visible: CGRect, mouseY: CGFloat, edge: ShelfEdge) -> CGRect {
         let width = min(size.width, visible.width)
         let height = min(size.height, visible.height)

@@ -251,6 +251,7 @@ final class ShelfService: ObservableObject {
     /// as a content drag (issue #240).
     private var dragGesture = ShelfDragGesture.idle
     private var dragBeganInDock = false
+    private var dockStackCandidate = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
     private var internalDragHoldsPackageContent = false
@@ -548,6 +549,7 @@ final class ShelfService: ObservableObject {
     }
 
     private func stopDragMonitor() {
+        dockStackCandidate = false
         NotchService.shared.fileDragChanged(false)
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
         mouseMonitor = nil
@@ -628,6 +630,10 @@ final class ShelfService: ObservableObject {
         dragGesture = .tracking
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragBeganInDock = eventBelongsToDock(event)
+        // Require the original press above the Dock. An orphaned drag event
+        // or a tile picked up on the bar must not qualify as a stack item.
+        dockStackCandidate = dragBeganInDock && event.type == .leftMouseDown
+            && NSScreen.pointerVisibleFrame.contains(NSEvent.mouseLocation)
         dragSourceBundleIdentifier = sourceBundleIdentifier(for: event)
     }
 
@@ -635,6 +641,7 @@ final class ShelfService: ObservableObject {
     /// on the drag pasteboard, so a later gesture with an unseen start cannot
     /// mistake it for fresh content.
     private func closeDragGesture() {
+        dockStackCandidate = false
         edgeDwellStart = nil
         edgeDwellMatch = nil
         if !isInternalDragActive { NotchService.shared.fileDragChanged(false) }
@@ -845,8 +852,8 @@ final class ShelfService: ObservableObject {
 
     /// Keep the revealed card open while the user aims for a tile.
     private func handleDragForEdge(at now: TimeInterval) {
-        guard edgeFeatureOn, automaticOpenAllowed, !isInternalDragActive, isContentDragActive()
-        else { return }
+        guard edgeFeatureOn, automaticOpenAllowed, !isInternalDragActive,
+              dockStackCandidate || isContentDragActive() else { return }
         let mouse = NSEvent.mouseLocation
         if let edgePeekMatch {
             if let panel, panel.frame.insetBy(dx: -20, dy: -20).contains(mouse) { return }
@@ -876,6 +883,14 @@ final class ShelfService: ObservableObject {
         }
         guard let edgeDwellStart, ShelfEdgeDragSupport.hasDwelled(since: edgeDwellStart, now: now)
         else { return }
+        // Consult window metadata only after a full edge dwell, never on
+        // every mouse movement. Do not trust stale global pasteboard data.
+        if dockStackCandidate, !isContentDragActive(),
+           !ShelfEdgeDragSupport.hasDockStackDrag(in: NotchAppFullscreen.onScreenWindows() ?? [],
+                                                   isDock: isDockProcess) {
+            self.edgeDwellStart = now
+            return
+        }
         summonEdgePeek(matched, mouse: mouse)
     }
 

@@ -492,6 +492,15 @@ enum ShelfFeatureTests {
                == CGSize(width: 424, height: 240),
                "a sideways strip laid out before it has a size still covers its tiles, and fills the visible area once it has one")
 
+        let dockWindow = NotchAppFullscreen.WindowInfo(number: 1, ownerPID: 41, layer: 20, alpha: 1, bounds: .zero)
+        let otherDrag = NotchAppFullscreen.WindowInfo(number: 2, ownerPID: 42,
+            layer: NotchAppFullscreen.draggingLayer, alpha: 1, bounds: .zero)
+        let stackDrag = NotchAppFullscreen.WindowInfo(number: 3, ownerPID: 41,
+            layer: NotchAppFullscreen.draggingLayer, alpha: 1, bounds: .zero)
+        suite.expect(!ShelfEdgeDragSupport.hasDockStackDrag(in: [dockWindow, otherDrag], isDock: { $0 == 41 }),
+                     "an unrelated drag alongside an idle Dock cannot open a stack peek")
+        suite.expect(ShelfEdgeDragSupport.hasDockStackDrag(in: [dockWindow, stackDrag], isDock: { $0 == 41 }),
+                     "a Dock session can reveal the shelf even without publishing on the global drag pasteboard")
         let singleScreen = [ShelfEdgeScreen(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
                                             visibleFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080))]
         suite.expect(ShelfEdgeDragSupport.match(at: CGPoint(x: 10, y: 500), screens: singleScreen,
