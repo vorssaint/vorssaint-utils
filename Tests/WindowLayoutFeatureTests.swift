@@ -20,6 +20,9 @@ enum WindowLayoutFeatureTests {
         WindowEdgeSnapRestoreTests.run(suite)
         WindowGestureApplyRuntimeTests.run(suite)
         WindowGestureTargetRuntimeTests.run(suite)
+        WindowStickyEdgeTests.run { suite.expect($0, $1) }
+        WindowStickyEchoTests.run { suite.expect($0, $1) }
+        WindowStickySmoothingTests.run { suite.expect($0, $1) }
         let leftButton: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let rightButton: [CGEventType] = [.rightMouseDown, .rightMouseDragged, .rightMouseUp]
         let pointerCases: [(demand: WindowLayoutPointerDemand, events: [CGEventType])] = [

@@ -490,6 +490,7 @@ enum SettingsDirectory {
                                                          WindowEdgeSnapRestoreStrings.localized(language).title,
                                                          FeatureStrings.windowLayout(language).gestureEnable,
                                                          FeatureStrings.windowLayout(language).gestureResize,
+                                                         WindowStickySnapStrings.localized(language).title,
                                                          FeatureStrings.windowLayoutIgnoredApps(language).listTitle]),
                                         (.windowMaximizer,
                                          [s.windowMaximizeName,
