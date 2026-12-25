@@ -6,6 +6,19 @@ import Carbon.HIToolbox
 
 enum KeyboardRemappingTests {
     static func run(_ suite: TestSuite) {
+        var press = KeyboardRemappingModifierPress()
+        suite.expect(press.modifierChanged(keyCode: 55, held: .command) == nil
+                     && press.modifierChanged(keyCode: 55, held: []) == 55,
+                     "a modifier pressed and released alone is recorded")
+        _ = press.modifierChanged(keyCode: 55, held: .command)
+        press.keyPressed()
+        suite.expect(press.modifierChanged(keyCode: 55, held: []) == nil,
+                     "a modifier used with a key is not recorded as a key of its own")
+        _ = press.modifierChanged(keyCode: 56, held: .shift)
+        _ = press.modifierChanged(keyCode: 55, held: [.shift, .command])
+        suite.expect(press.modifierChanged(keyCode: 55, held: .shift) == nil
+                     && press.modifierChanged(keyCode: 56, held: []) == nil,
+                     "two modifiers held together record neither")
         suite.expect(KeyboardRemappingTapStatus.afterTapCreation(succeeded: false) == .failed,
                      "failed event-tap creation produces an actionable failure status")
         suite.expect(KeyboardRemappingTapStatus.afterTapCreation(succeeded: true) == .active,
