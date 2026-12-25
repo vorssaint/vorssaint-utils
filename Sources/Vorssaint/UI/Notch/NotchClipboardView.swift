@@ -570,7 +570,7 @@ struct NotchClipboardView: View {
     private var picksPaste: Bool { pasteOnSelect && permissions.accessibility }
 
     private func activate(_ entry: ClipboardHistoryEntry) {
-        if picksPaste { paste(entry) } else { copy(entry) }
+        if picksPaste { paste(entry) } else { copy(entry, closing: !pasteOnSelect) }
     }
 
     private func paste(_ entry: ClipboardHistoryEntry) {
@@ -578,16 +578,20 @@ struct NotchClipboardView: View {
         history.pasteQuickEntries([entry])
     }
 
-    private func copy(_ entry: ClipboardHistoryEntry) {
+    /// A pick that only copies closes the island once the copy is ready, so
+    /// ⌘V reaches the previous app. The copy button keeps the page open.
+    private func copy(_ entry: ClipboardHistoryEntry, closing: Bool = false) {
         // A copied recent entry moves to the top, so the second click of a
         // double click would copy whichever entry took its place.
         if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
            event.clickCount > 1 { return }
         history.copy(entry) { copied in
-            if copied {
-                copiedID = entry.id
-            } else {
+            if !copied {
                 NSSound.beep()
+            } else if closing {
+                service.collapse()
+            } else {
+                copiedID = entry.id
             }
         }
     }
