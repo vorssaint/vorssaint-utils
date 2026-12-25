@@ -19,6 +19,7 @@ extension KeepAwakeLidSleepContract {
         static let dimmedDisplaySavedBrightness = "dimmedDisplaySavedBrightness"
         static let defaultDuration = "defaultDuration"
         static let batteryLimit = "batteryLimit"
+        static let clamshellBatteryLimit = "clamshellBatteryLimit"
         static let keepAwakeSwitchUsesUntil = "switchUsesUntil"
         static let keepAwakeUntilTime = "untilTime"
         static let keepAwakeSessionEnd = "sessionEnd"
@@ -442,6 +443,82 @@ enum KeepAwakeClamshellTests {
             expect(!C.Sudoers.disabled && C.calls == expectedCalls,
                    "with an unreadable display list the battery cutoff follows the lid policy \(String(describing: policy))")
         }
+
+        func undockedWithLidClosed() -> C.Service {
+            let service = active()          // active() resets prefs, so set them after it
+            prefs.set(10, forKey: Key.clamshellBatteryLimit)
+            C.SystemInfo.battery = (isOnBattery: true, percent: 80)   // read by the extracted limit code
+            C.connectedToPower = false; C.externalDisplay = true; C.policy = false   // read by the stub
+            service.lidClosedOnBatterySince = Date(timeIntervalSinceNow: -601)
+            return service
+        }
+        let limited = undockedWithLidClosed()
+        limited.checkClamshellBatteryLimit(); C.drain()
+        expect(!limited.isActive && !C.Sudoers.disabled && C.calls == 1,
+               "the closed-lid battery limit sleeps the Mac although the lid policy went stale at the unplug")
+        limited.activate(minutes: 0); C.drain(); limited.deactivate(reason: .manual); C.drain()
+        expect(C.calls == 1, "a later session does not inherit the limit's sleep request")
+
+        let automatic = undockedWithLidClosed()
+        automatic.recoveryCompleted = true; automatic.sessionTrigger = .automation
+        automatic.matchingConditions = []   // the assignment sets the power sample
+        automatic.evaluateAutomation(); C.drain()
+        expect(!automatic.isActive && C.calls == 1,
+               "a power update that finds the limit over ends the session the way the limit does")
+
+        for trigger in [C.SessionTrigger.automation, .manual] {
+            let kept = undockedWithLidClosed()
+            kept.lidClosedOnBatterySince = nil
+            kept.recoveryCompleted = true; kept.sessionTrigger = trigger
+            C.SystemInfo.battery = (isOnBattery: false, percent: 80); kept.evaluateAutomation()
+            expect(kept.sessionSawPower, "the \(trigger) session has seen power, so the Power rule follows it")
+            C.SystemInfo.battery = (isOnBattery: true, percent: 80); kept.evaluateAutomation(); C.drain()
+            expect(kept.isActive && kept.clamshellActive && !kept.waitingForPower && C.calls == 0,
+                   "the closed-lid limit keeps an open-ended \(trigger) session the Power rule would end at the unplug")
+            kept.lidClosedOnBatterySince = Date(timeIntervalSinceNow: -601)
+            kept.evaluateAutomation(); C.drain()
+            expect(!kept.isActive && C.calls == 1, "and the \(trigger) session sleeps the Mac once the limit is over")
+        }
+
+        let display = undockedWithLidClosed()
+        display.lidClosedOnBatterySince = nil
+        display.recoveryCompleted = true; display.sessionTrigger = .automation
+        display.enabledConditions = [.power, .externalDisplay]
+        display.matchingConditions = [.externalDisplay]; display.evaluateAutomation()
+        expect(display.isActive, "a display alone keeps an Any session going on battery")
+        display.matchingConditions = []; display.evaluateAutomation(); C.drain()
+        expect(!display.isActive,
+               "the limit does not keep a session that never had power once its display disconnects")
+
+        let reopened = undockedWithLidClosed()
+        reopened.syncWithPreferences()
+        C.BrightnessService.lid = false; C.DimmingObserver.callback?(); C.drain()
+        C.BrightnessService.lid = true; C.DimmingObserver.callback?(); C.drain()
+        reopened.checkClamshellBatteryLimit(); C.drain()
+        expect(C.DimmingObserver.registrations == 1 && reopened.isActive && C.calls == 0
+               && (reopened.lidClosedOnBatterySince.map { Date().timeIntervalSince($0) < 60 } ?? false),
+               "opening and closing the lid between two battery checks restarts the limit")
+        C.LidDisplayDimmer.reading = 0.7; reopened.dimScreenOnLidClose = true
+        expect(C.LidDisplayDimmer.written == [0] && C.DimmingObserver.registrations == 1,
+               "dimming switched on while the limit already watches a closed lid still dims at once")
+
+        let reconnected = undockedWithLidClosed()
+        reconnected.setPowerMonitoringEnabled(true)
+        C.SystemInfo.battery = (isOnBattery: false, percent: 80)
+        reconnected.powerSourceRunLoopSource?.notify()
+        C.SystemInfo.battery = (isOnBattery: true, percent: 80)
+        reconnected.checkClamshellBatteryLimit(); C.drain()
+        expect(reconnected.isActive && C.calls == 0,
+               "power that comes and goes between two battery checks restarts the limit")
+        reconnected.setPowerMonitoringEnabled(false)
+
+        let manual = undockedWithLidClosed()
+        manual.deactivate(reason: .manual); C.drain()
+        expect(C.calls == 0, "every other end still follows the published lid policy")
+
+        let replugged = undockedWithLidClosed()
+        replugged.checkClamshellBatteryLimit(); C.connectedToPower = true; C.drain()
+        expect(C.calls == 0, "power that returns before the restore finishes cancels the limit's sleep")
 
         for display in [true, false, nil] as [Bool?] {
             let timed = active()
