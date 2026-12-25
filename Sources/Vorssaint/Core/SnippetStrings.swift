@@ -355,7 +355,7 @@ extension SnippetFeatureStrings {
         dateTimeStyleLong: "Długi",
         dateTimeStyleFull: "Pełny",
         dateTimeStyleISO8601: "ISO 8601",
-        dateTimeStyleCustom: "Własne",
+        dateTimeStyleCustom: "Własny",
         dateTimeStyleLocaleNote: "Nazwany styl zachowuje format używany obecnie w regionie ustawionym na Macu.",
         dateTimeTimezoneLabel: "Strefa czasowa",
         dateTimeTimezoneDeviceDefault: "Domyślna urządzenia",

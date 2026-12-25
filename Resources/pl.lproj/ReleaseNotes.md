@@ -80,7 +80,7 @@ Możesz wybrać aplikacje z podglądem okien w Docku, wklejać tekst bez formato
 - Przy wklejaniu obrazu jako pliku w Finderze Vorssaint pomija opóźnione ⌘V, jeśli zmienisz aplikację, skopiujesz coś innego lub sprawdzanie zajmie ponad sekundę.
 - Wielowierszowe fragmenty tekstu, pasek poleceń i historia schowka poprawnie wklejają tekst w układach z innym położeniem klawisza V, w tym Dvoraka i tureckim F. Podziękowania dla @mbastakis.
 - Wielowierszowe fragmenty rozwijają się poprawnie, gdy ⌘V służy do wklejania bez formatowania. Podziękowania dla @gmakstutis i @Xander-AJ.
-- Historia schowka otwiera się nad pływającymi oknami. Podziękowania dla @mesqueeb for reporting i fixing this.
+- Historia schowka otwiera się nad pływającymi oknami. Podziękowania dla @mesqueeb za zgłoszenie i naprawienie tego błędu.
 - Historia schowka, pasek poleceń i fragmenty tekstu ponownie sprawdzają aplikację docelową przed opóźnionym wklejeniem. Dwie pierwsze funkcje sprawdzają też układ klawiatury. Skopiowanie innej treści anuluje oczekujące wklejenie z paska poleceń.
 - Polecenia ponownego uruchomienia i wyłączenia Maca na pasku poleceń respektują ustawienie macOS dotyczące otwierania okien po ponownym zalogowaniu. Podziękowania dla @pauloo27.
 - Pasek poleceń znajduje teraz narzędzia systemowe, takie jak Dostęp do pęku kluczy. Podziękowania dla @iva-zhu i @khaled-0.

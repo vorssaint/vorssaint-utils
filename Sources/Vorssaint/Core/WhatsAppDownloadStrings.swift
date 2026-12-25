@@ -132,7 +132,7 @@ extension WhatsAppDownloadStrings {
         other: "Inne",
         retention: "Przechowuj przez",
         retentionCaption: "Po edycji pliku okres oczekiwania biegnie od początku.",
-        daysFormat: "%d dni",
+        daysFormat: "Liczba dni: %d",
         manualIntro: "Skanuj w dowolnym momencie. Wstępne zaznaczenie uwzględnia wybrane typy i wiek plików. Możesz sprawdzić każdy potwierdzony plik.",
         noFiles: "W folderze Pobrane rzeczy nie znaleziono potwierdzonych plików z WhatsAppa.",
         resultsFormat: "Potwierdzone pliki: %1$d · %2$@",

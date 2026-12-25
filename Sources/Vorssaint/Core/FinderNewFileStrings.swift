@@ -63,7 +63,7 @@ struct FinderNewFileStrings {
         ),
         "pl": .init(
             title: "Nowy plik",
-            description: "Twórz w Finderze dokumenty z szablonów, także na iCloud Drive.",
+            description: "Twórz w Finderze dokumenty z szablonów, także w iCloud Drive.",
             toolbarHint: "Przycisk Nowy plik znajdziesz na pasku narzędzi Findera lub pod » w wąskim oknie.",
             restoreToolbar: "Przywróć przycisk na pasku narzędzi",
             restoreInstructions: "W Finderze wybierz Widok > Dostosuj pasek narzędzi. Przeciągnij Nowy plik na pasek i kliknij Gotowe.",

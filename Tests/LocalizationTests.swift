@@ -379,6 +379,31 @@ enum LocalizationTests {
             suite.expect(AlertSoundStrings.displayName(for: file, language: .pl) == title,
                          "Polish alert name for \(file) matches macOS")
         }
+        suite.expect(pl.previewSizeNormal == "Normalny"
+                     && pl.cutPasteShowHUD == "Pokaż pływający panel"
+                     && pl.mediaStartTime == "Początek"
+                     && pl.mediaCompressionMedium == "Średnia"
+                     && pl.mediaMegabytesSuffix == " MB"
+                     && pl.menuBarSpacingStandard == "Standardowe"
+                     && pl.menuBarSpacingCompact == "Kompaktowe"
+                     && pl.menuBarLabelStyleCompact == "Kompaktowe"
+                     && pl.menuBarLabelStyleClassic == "Klasyczne",
+                     "Polish base catalog uses accurate terms and agrees with its labels")
+        let plShot = FeatureStrings.screenshot(.pl)
+        let plRec = FeatureStrings.recorder(.pl)
+        let plSnippet = FeatureStrings.snippets(.pl)
+        suite.expect(plShot.arrowStyleOpen == "Otwarta"
+                     && plShot.backdropSolidLabel == "Jednolite"
+                     && plShot.watermarkColorBlack == "Czarny"
+                     && plShot.watermarkColorWhite == "Biały"
+                     && plShot.watermarkPositionCenter == "Pośrodku"
+                     && plRec.pointerSmoothingLight == "Lekkie"
+                     && plRec.pointerSmoothingSmooth == "Płynne"
+                     && plRec.pointerSmoothingCinematic == "Filmowe"
+                     && plSnippet.dateTimeStyleCustom == "Własny",
+                     "Polish feature catalogs avoid homonym and gender mismatches")
+        suite.expect(String(format: WhatsAppDownloadStrings.localized(.pl).daysFormat, 1) == "Liczba dni: 1",
+                     "Polish WhatsApp retention label stays grammatical for 1 day")
         catalanChecks(suite)
         czechChecks(suite)
         dutchChecks(suite)
