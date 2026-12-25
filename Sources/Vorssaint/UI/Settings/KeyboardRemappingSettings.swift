@@ -11,15 +11,22 @@ struct KeyboardRemappingSettings: View {
     @AppStorage(DefaultsKey.keyboardRemappingEnabled) private var enabled = false
     @AppStorage(DefaultsKey.keyboardRemappingRules) private var rulesRaw = "[]"
     @State private var rules: [KeyboardRemappingRule] = []
+    @State private var saveRefused = false
     @StateObject private var capture = KeyboardRemappingCapture()
-    @State private var showingAppPicker = false
-    @State private var appPickerRuleID: UUID?
-    @State private var choosingActionApp = false
+    @State private var appPicker: AppPickerRequest?
     @State private var pendingEnable: PendingEnable?
 
     private enum PendingEnable: Equatable {
         case system
         case rule(UUID)
+    }
+
+    /// Which rule the app picker is open for, and which of its two apps.
+    private struct AppPickerRequest: Identifiable {
+        enum Purpose { case restriction, action }
+        let ruleID: UUID
+        let purpose: Purpose
+        var id: String { "\(ruleID)-\(purpose)" }
     }
 
     private var strings: KeyboardRemappingStrings {
@@ -30,65 +37,51 @@ struct KeyboardRemappingSettings: View {
         rules.contains { $0.enabled && $0.isValid && $0.sourceRisk != nil }
     }
 
+    private var hasActiveRules: Bool {
+        rules.contains { $0.enabled && $0.isValid }
+    }
+
     var body: some View {
         Form {
             Section {
                 Toggle(strings[.enabled], isOn: systemEnabledBinding)
                     .toggleStyle(.switch)
                     .onChange(of: enabled) { _, value in
+                        if !value { capture.cancel() }
                         remapping.syncWithPreferences()
-                        guard value, rules.contains(where: { $0.enabled && $0.isValid }),
-                              !permissions.accessibility else { return }
-                        permissions.requestAccessibility()
-                        permissions.openAccessibilitySettings()
+                        if value { requestAccessibilityIfNeeded() }
                     }
-                if enabled {
-                    switch remapping.tapStatus {
-                    case .inactive:
-                        EmptyView()
-                    case .starting:
-                        Label(strings[.starting], systemImage: "keyboard")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    case .active:
-                        Label(strings[.active], systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                    case .failed:
-                        Label(strings[.failed], systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
+                if enabled { tapStatus }
             }
 
-            Section {
-                if rules.isEmpty {
-                    ContentUnavailableView(strings[.emptyTitle],
-                                           systemImage: "keyboard",
-                                           description: Text(strings[.emptyDescription]))
-                        .frame(maxWidth: .infinity, minHeight: 300)
-                        .multilineTextAlignment(.center)
-                }
-                ForEach($rules) { $rule in
-                    ruleEditor(rule: $rule)
-                }
-                Button {
-                    rules.append(KeyboardRemappingRule())
-                } label: {
-                    Label(strings[.addRule], systemImage: "plus")
-                }
-                .disabled(!enabled || rules.count >= KeyboardRemappingConfig.maximumRules)
-            } header: {
-                Text(strings[.rulesTitle])
-            } footer: {
-                Text(strings[.rulesFooter])
-            }
-            .disabled(!enabled)
-
-            if enabled, rules.contains(where: { $0.enabled && $0.isValid }), !permissions.accessibility {
+            if enabled, hasActiveRules, !permissions.accessibility {
                 Section(strings[.permissionRequired]) {
                     PermissionRow(kind: .accessibility)
+                }
+            }
+
+            if rules.isEmpty {
+                Section {
+                    ContentUnavailableView {
+                        Label(strings[.emptyTitle], systemImage: "keyboard")
+                    } description: {
+                        Text(strings[.emptyDescription])
+                    } actions: {
+                        addButton
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 220)
+                }
+            } else {
+                ForEach(rules) { rule in
+                    ruleSection(rule)
+                }
+                Section {
+                    addButton
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if saveRefused { warning(strings[.storageLimit]) }
+                        Text(strings[.rulesFooter])
+                    }
                 }
             }
         }
@@ -97,21 +90,17 @@ struct KeyboardRemappingSettings: View {
             rules = KeyboardRemappingConfig.decode(rulesRaw)
             remapping.syncWithPreferences()
         }
-        .onChange(of: rules) { _, value in
-            rulesRaw = KeyboardRemappingConfig.encode(value)
-            remapping.syncWithPreferences()
-            guard enabled, value.contains(where: { $0.enabled && $0.isValid }),
-                  !permissions.accessibility else { return }
-            permissions.requestAccessibility()
-            permissions.openAccessibilitySettings()
-        }
+        .onChange(of: rules) { _, value in save(value) }
         .onChange(of: rulesRaw) { _, value in
-            rules = KeyboardRemappingConfig.decode(value)
+            // Settings can be restored from a backup while this page is open.
+            let stored = KeyboardRemappingConfig.decode(value)
+            if stored != rules { rules = stored }
             remapping.syncWithPreferences()
         }
-        .onDisappear {
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             capture.cancel()
         }
+        .onDisappear { capture.cancel() }
         .confirmationDialog(
             strings[.riskDialogTitle],
             isPresented: Binding(
@@ -120,54 +109,323 @@ struct KeyboardRemappingSettings: View {
             ),
             titleVisibility: .visible
         ) {
-            Button(strings[.enableAnyway], role: .destructive) {
-                confirmPendingEnable()
-            }
-            Button(strings[.cancel], role: .cancel) {
-                pendingEnable = nil
-            }
+            Button(strings[.enableAnyway]) { confirmPendingEnable() }
+            Button(strings[.cancel], role: .cancel) { pendingEnable = nil }
         } message: {
             Text(pendingEnableMessage)
         }
-        .sheet(isPresented: $showingAppPicker) {
+        .sheet(item: $appPicker) { request in
             AppPickerView(canBrowseApplications: true, onCancel: {
-                showingAppPicker = false
-                appPickerRuleID = nil
-                choosingActionApp = false
+                appPicker = nil
             }, onSelect: { url in
-                guard let bundleID = Bundle(url: url)?.bundleIdentifier else {
-                    showingAppPicker = false
-                    appPickerRuleID = nil
-                    choosingActionApp = false
-                    return
-                }
-                setPickedApp(bundleID)
+                pick(Bundle(url: url)?.bundleIdentifier, for: request)
             }, onSelectApp: { app in
-                guard let bundleID = app.bundleID else {
-                    showingAppPicker = false
-                    appPickerRuleID = nil
-                    choosingActionApp = false
-                    return
-                }
-                setPickedApp(bundleID)
+                pick(app.bundleID, for: request)
             }, loadApps: {
                 InstalledApps.installedBundleApplications(excluding: [])
             })
         }
     }
 
+    // MARK: - Shared pieces
+
+    @ViewBuilder
+    private var tapStatus: some View {
+        switch remapping.tapStatus {
+        case .inactive:
+            EmptyView()
+        case .starting:
+            status(strings[.starting], symbol: "keyboard", tint: .secondary)
+        case .active:
+            status(strings[.active], symbol: "checkmark.circle.fill", tint: .green)
+        case .failed:
+            status(strings[.failed], symbol: "exclamationmark.triangle.fill", tint: .orange)
+        }
+    }
+
+    /// Only the symbol carries the color: green or orange caption text is too
+    /// faint to read on a light window.
+    private func status(_ text: String, symbol: String, tint: Color) -> some View {
+        Label {
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(tint)
+        }
+        .font(.callout)
+    }
+
+    private func warning(_ text: String) -> some View {
+        status(text, symbol: "exclamationmark.triangle.fill", tint: .orange)
+    }
+
+    private var addButton: some View {
+        Button {
+            rules.append(.draft())
+        } label: {
+            Label(strings[.addRule], systemImage: "plus")
+        }
+        .disabled(!enabled || rules.count >= KeyboardRemappingConfig.maximumRules)
+    }
+
+    // MARK: - One rule
+
+    private func ruleSection(_ rule: KeyboardRemappingRule) -> some View {
+        Section {
+            ruleHeader(rule)
+
+            LabeledContent(strings[.sourceKey]) {
+                recorder(.source(rule.id), keyCode: rule.sourceKeyCode, modifiers: rule.sourceModifiers,
+                         placeholder: strings[.recordKey], name: strings[.recordSource]) { keyCode, modifiers in
+                    recordSource(keyCode, modifiers, for: rule.id)
+                }
+            }
+            if let risk = rule.sourceRisk { warning(strings.warning(for: risk)) }
+            if KeyboardRemappingConfig.isShadowed(rule, in: rules) { warning(strings[.duplicateWarning]) }
+
+            Picker(strings[.actionPicker], selection: binding(rule, \.resolvedActionKind) {
+                $0.actionKind = $1
+            }) {
+                Text(strings[.sendKeys]).tag(KeyboardRemappingActionKind.keySequence)
+                Text(strings[.typeText]).tag(KeyboardRemappingActionKind.typeText)
+                Text(strings[.openLink]).tag(KeyboardRemappingActionKind.openLink)
+                Text(strings[.openApp]).tag(KeyboardRemappingActionKind.openApp)
+                Text(strings[.disableShortcut]).tag(KeyboardRemappingActionKind.disabled)
+            }
+            .pickerStyle(.menu)
+            actionEditor(rule)
+
+            appRestriction(rule)
+            if !rule.hasValidBundleIdentifier { warning(strings[.invalidBundle]) }
+        }
+        .disabled(!enabled)
+    }
+
+    private func ruleHeader(_ rule: KeyboardRemappingRule) -> some View {
+        HStack(spacing: 12) {
+            Text(title(of: rule))
+                .font(.headline)
+            Spacer(minLength: 12)
+            Toggle(strings[.enableRule], isOn: ruleEnabledBinding(for: rule.id))
+                .labelsHidden()
+                .toggleStyle(.switch)
+            Button(role: .destructive) {
+                remove(rule.id)
+            } label: {
+                Image(systemName: "trash")
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(strings[.removeRule])
+            .accessibilityLabel("\(strings[.removeRule]): \(title(of: rule))")
+        }
+    }
+
+    private func title(of rule: KeyboardRemappingRule) -> String {
+        guard (0..<128).contains(rule.sourceKeyCode) else { return strings[.newRule] }
+        return GlobalShortcut(keyCode: rule.sourceKeyCode, modifiers: rule.sourceModifiers).displayString
+    }
+
+    private func recorder(_ target: KeyboardRemappingCapture.Target,
+                          keyCode: Int64,
+                          modifiers: GlobalShortcutModifiers,
+                          placeholder: String,
+                          name: String,
+                          onCapture: @escaping (Int64, GlobalShortcutModifiers) -> Void) -> some View {
+        let recording = capture.target == target
+        let value = (0..<128).contains(keyCode)
+            ? GlobalShortcut(keyCode: keyCode, modifiers: modifiers).displayString : placeholder
+        // Escape can itself be remapped, so it is recorded like any key and
+        // pressing the button again is what backs out.
+        return Button {
+            if recording { capture.cancel() } else { capture.begin(target, onCapture: onCapture) }
+        } label: {
+            Text(recording ? strings[.captureButton] : value)
+                .frame(minWidth: 96)
+        }
+        .help(recording ? strings[.cancel] : name)
+        .accessibilityLabel(name)
+        .accessibilityValue(recording ? strings[.capturePrompt] : value)
+    }
+
+    @ViewBuilder
+    private func actionEditor(_ rule: KeyboardRemappingRule) -> some View {
+        switch rule.resolvedActionKind {
+        case .keySequence:
+            ForEach(Array(rule.output.enumerated()), id: \.element.id) { index, chord in
+                // Not LabeledContent: it lines the number up with the top of
+                // the taller remove button instead of the key beside it.
+                HStack(spacing: 8) {
+                    Text("\(index + 1)")
+                        .monospacedDigit()
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 12)
+                    recorder(.output(chord.id), keyCode: chord.keyCode, modifiers: chord.modifiers,
+                             placeholder: strings[.recordKey],
+                             name: "\(strings[.recordKey]) \(index + 1)") { keyCode, modifiers in
+                        update(rule.id) { rule in
+                            guard let index = rule.output.firstIndex(where: { $0.id == chord.id }) else { return }
+                            rule.output[index].keyCode = keyCode
+                            rule.output[index].modifierMask = modifiers.rawValue
+                        }
+                    }
+                    Button {
+                        if capture.target == .output(chord.id) { capture.cancel() }
+                        update(rule.id) { $0.output.removeAll { $0.id == chord.id } }
+                    } label: {
+                        Image(systemName: "minus.circle")
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .help(strings[.removeOutputKey])
+                    .accessibilityLabel("\(strings[.removeOutputKey]) \(index + 1)")
+                }
+            }
+            Button {
+                update(rule.id) { $0.output.append(KeyboardRemappingChord()) }
+            } label: {
+                Label(strings[.addKey], systemImage: "plus")
+            }
+            .disabled(rule.output.count >= KeyboardRemappingConfig.maximumOutputChords)
+        case .typeText:
+            TextField(strings[.textField], text: binding(rule, \.text) { $0.text = $1 }, axis: .vertical)
+                .lineLimit(1...4)
+        case .openLink:
+            TextField(strings[.openLink], text: binding(rule, \.link) { $0.link = $1 },
+                      prompt: Text(verbatim: "https://example.com"))
+        case .openApp:
+            appRow(bundleID: rule.appBundleIdentifier, emptyTitle: strings[.chooseAnApp],
+                   emptySymbol: "app.dashed", request: AppPickerRequest(ruleID: rule.id, purpose: .action))
+        case .disabled:
+            Text(strings[.disabledDescription])
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func appRestriction(_ rule: KeyboardRemappingRule) -> some View {
+        appRow(bundleID: rule.bundleIdentifier, emptyTitle: strings[.allApps],
+               emptySymbol: "square.grid.2x2",
+               request: AppPickerRequest(ruleID: rule.id, purpose: .restriction)) {
+            update(rule.id) { $0.bundleIdentifier = "" }
+        }
+    }
+
+    private func appRow(bundleID: String, emptyTitle: String, emptySymbol: String,
+                        request: AppPickerRequest, clear: (() -> Void)? = nil) -> some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                if !bundleID.isEmpty, let clear {
+                    Button(strings[.applyAllApps], action: clear)
+                }
+                Button(strings[.chooseApp]) { appPicker = request }
+            }
+        } label: {
+            Label {
+                Text(bundleID.isEmpty ? emptyTitle : InstalledApps.name(for: bundleID))
+            } icon: {
+                if bundleID.isEmpty {
+                    Image(systemName: emptySymbol).foregroundStyle(.secondary)
+                } else {
+                    Image(nsImage: InstalledApps.icon(for: bundleID))
+                        .resizable()
+                        .frame(width: 18, height: 18)
+                }
+            }
+        }
+    }
+
+    // MARK: - Changes
+
+    /// Rules are always found again by id: a capture or a sheet can finish
+    /// after its rule moved or was removed.
+    private func update(_ id: UUID, _ change: (inout KeyboardRemappingRule) -> Void) {
+        guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
+        change(&rules[index])
+    }
+
+    private func binding<Value>(_ rule: KeyboardRemappingRule,
+                                _ value: KeyPath<KeyboardRemappingRule, Value>,
+                                set: @escaping (inout KeyboardRemappingRule, Value) -> Void) -> Binding<Value> {
+        Binding(
+            get: { (rules.first { $0.id == rule.id } ?? rule)[keyPath: value] },
+            set: { new in update(rule.id) { set(&$0, new) } }
+        )
+    }
+
+    private func save(_ value: [KeyboardRemappingRule]) {
+        let stored = KeyboardRemappingConfig.decode(rulesRaw)
+        guard value != stored else { return }
+        guard let encoded = KeyboardRemappingConfig.encode(value) else {
+            // Put the page back to what is stored rather than show an edit
+            // that would be gone the next time it opens.
+            saveRefused = true
+            rules = stored
+            return
+        }
+        saveRefused = false
+        rulesRaw = encoded
+        remapping.syncWithPreferences()
+        // Only the first working rule asks; typing into one must not ask again.
+        if !stored.contains(where: { $0.enabled && $0.isValid }) { requestAccessibilityIfNeeded() }
+    }
+
+    private func requestAccessibilityIfNeeded() {
+        guard enabled, hasActiveRules, !permissions.accessibility else { return }
+        permissions.requestAccessibility()
+    }
+
+    private func remove(_ id: UUID) {
+        capture.cancel()
+        rules.removeAll { $0.id == id }
+    }
+
+    private func recordSource(_ keyCode: Int64, _ modifiers: GlobalShortcutModifiers, for id: UUID) {
+        let needsConfirmation = rules.first { $0.id == id }?.enabled == true
+            && KeyboardRemappingRisk.forSourceKeyCode(keyCode) != nil
+        update(id) {
+            $0.sourceKeyCode = keyCode
+            $0.sourceModifierMask = modifiers.rawValue
+            if needsConfirmation { $0.enabled = false }
+        }
+        if needsConfirmation { pendingEnable = .rule(id) }
+    }
+
+    private func pick(_ bundleID: String?, for request: AppPickerRequest) {
+        appPicker = nil
+        guard let bundleID else { return }
+        update(request.ruleID) {
+            switch request.purpose {
+            case .restriction: $0.bundleIdentifier = bundleID
+            case .action: $0.appBundleIdentifier = bundleID
+            }
+        }
+    }
+
+    // MARK: - Turning on
+
     private var systemEnabledBinding: Binding<Bool> {
         Binding(
             get: { enabled },
             set: { value in
-                guard value, !enabled else {
-                    enabled = value
-                    return
-                }
-                if hasEnabledRiskyRules {
+                if value, !enabled, hasEnabledRiskyRules {
                     pendingEnable = .system
                 } else {
-                    enabled = true
+                    enabled = value
+                }
+            }
+        )
+    }
+
+    private func ruleEnabledBinding(for id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { rules.first { $0.id == id }?.enabled ?? false },
+            set: { value in
+                if value, rules.first(where: { $0.id == id })?.sourceRisk != nil {
+                    pendingEnable = .rule(id)
+                } else {
+                    update(id) { $0.enabled = value }
                 }
             }
         )
@@ -188,347 +446,51 @@ struct KeyboardRemappingSettings: View {
     }
 
     private func confirmPendingEnable() {
-        guard let pendingEnable else { return }
         switch pendingEnable {
-        case .system:
-            enabled = true
-        case .rule(let id):
-            if let index = rules.firstIndex(where: { $0.id == id }) {
-                rules[index].enabled = true
-            }
+        case .system: enabled = true
+        case .rule(let id): update(id) { $0.enabled = true }
+        case nil: break
         }
-        self.pendingEnable = nil
-    }
-
-    private func ruleEnabledBinding(for id: UUID) -> Binding<Bool> {
-        Binding(
-            get: { rules.first(where: { $0.id == id })?.enabled ?? false },
-            set: { value in
-                guard let index = rules.firstIndex(where: { $0.id == id }) else { return }
-                if value, rules[index].sourceRisk != nil {
-                    pendingEnable = .rule(id)
-                } else {
-                    rules[index].enabled = value
-                }
-            }
-        )
-    }
-
-    private func ruleEditor(rule: Binding<KeyboardRemappingRule>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "keyboard")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 30, height: 30)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(rule.wrappedValue.sourceKeyCode < 0
-                         ? strings[.newRule]
-                         : capture.buttonTitle(for: rule.wrappedValue.sourceKeyCode,
-                                               modifiers: rule.wrappedValue.sourceModifiers,
-                                               placeholder: strings[.sourceKey],
-                                               strings: strings))
-                        .font(.headline)
-                    Text(rule.wrappedValue.bundleIdentifier.isEmpty ? strings[.allApps] : InstalledApps.name(for: rule.wrappedValue.bundleIdentifier))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Toggle(strings[.enableRule],
-                       isOn: ruleEnabledBinding(for: rule.wrappedValue.id))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .accessibilityLabel(strings[.enableRule])
-                Button(role: .destructive) {
-                    rules.removeAll { $0.id == rule.wrappedValue.id }
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
-                .help(strings[.removeRule])
-                .accessibilityLabel(strings[.removeRule])
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(strings[.whenPressed])
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Button(capture.buttonTitle(for: rule.wrappedValue.sourceKeyCode,
-                                               modifiers: rule.wrappedValue.sourceModifiers,
-                                               placeholder: strings[.recordSource],
-                                               strings: strings)) {
-                        capture.begin { keyCode, modifiers in
-                            let wasEnabled = rule.wrappedValue.enabled
-                            let risk = KeyboardRemappingRisk.forSourceKeyCode(keyCode)
-                            if wasEnabled, risk != nil {
-                                rule.wrappedValue.enabled = false
-                            }
-                            rule.wrappedValue.sourceKeyCode = keyCode
-                            rule.wrappedValue.sourceModifierMask = modifiers.rawValue
-                            if wasEnabled, risk != nil {
-                                pendingEnable = .rule(rule.wrappedValue.id)
-                            }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                    .frame(width: 155, alignment: .leading)
-                    if let risk = rule.wrappedValue.sourceRisk {
-                        Label(strings.warning(for: risk), systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text(strings[.send])
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    Picker(strings[.actionPicker], selection: Binding(
-                        get: { rule.wrappedValue.resolvedActionKind },
-                        set: { rule.wrappedValue.actionKind = $0 }
-                    )) {
-                        Text(strings[.sendKeys]).tag(KeyboardRemappingActionKind.keySequence)
-                        Text(strings[.typeText]).tag(KeyboardRemappingActionKind.typeText)
-                        Text(strings[.openLink]).tag(KeyboardRemappingActionKind.openLink)
-                        Text(strings[.openApp]).tag(KeyboardRemappingActionKind.openApp)
-                        Text(strings[.disableShortcut]).tag(KeyboardRemappingActionKind.disabled)
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    }
-                    actionEditor(rule: rule)
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-
-            HStack(spacing: 8) {
-                if rule.wrappedValue.bundleIdentifier.isEmpty {
-                    Image(systemName: "app")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 20)
-                    Text(strings[.allApps])
-                        .foregroundStyle(.secondary)
-                } else {
-                    Image(nsImage: InstalledApps.icon(for: rule.wrappedValue.bundleIdentifier))
-                        .resizable()
-                        .frame(width: 20, height: 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(InstalledApps.name(for: rule.wrappedValue.bundleIdentifier))
-                            .lineLimit(1)
-                        Text(rule.wrappedValue.bundleIdentifier)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 4)
-                Button(strings[.chooseApp]) {
-                    appPickerRuleID = rule.wrappedValue.id
-                    showingAppPicker = true
-                }
-                .controlSize(.small)
-                if !rule.wrappedValue.bundleIdentifier.isEmpty {
-                    Button {
-                        rule.wrappedValue.bundleIdentifier = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(strings[.applyAllApps])
-                    .accessibilityLabel(strings[.applyAllApps])
-                }
-            }
-
-            if capture.isCapturing {
-                HStack(spacing: 8) {
-                    Label(strings[.capturePrompt], systemImage: "keyboard")
-                    Spacer()
-                    Button(strings[.cancel]) { capture.cancel() }
-                        .buttonStyle(.borderless)
-                }
-                .font(.caption)
-                .padding(8)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-            }
-        }
-        .padding(12)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.quaternary, lineWidth: 1)
-        }
-        .overlay(alignment: .bottomLeading) {
-            if !rule.wrappedValue.hasValidBundleIdentifier {
-                Text(strings[.invalidBundle])
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(.top, 8)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func actionEditor(rule: Binding<KeyboardRemappingRule>) -> some View {
-        switch rule.wrappedValue.resolvedActionKind {
-        case .keySequence:
-            if rule.wrappedValue.output.isEmpty {
-                Button {
-                    rule.wrappedValue.output.append(KeyboardRemappingChord())
-                } label: {
-                    Label(strings[.addKey], systemImage: "plus")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            } else {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(rule.wrappedValue.output.indices), id: \.self) { index in
-                            let chord = rule.output[index]
-                            HStack(spacing: 4) {
-                                Button(capture.buttonTitle(for: chord.wrappedValue.keyCode,
-                                                           modifiers: chord.wrappedValue.modifiers,
-                                                           placeholder: strings[.recordKey],
-                                                           strings: strings)) {
-                                    capture.begin { keyCode, modifiers in
-                                        chord.wrappedValue.keyCode = keyCode
-                                        chord.wrappedValue.modifierMask = modifiers.rawValue
-                                    }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.regular)
-                                .frame(minWidth: 108)
-                                if rule.wrappedValue.output.count > 1 {
-                                    Button {
-                                        rule.wrappedValue.output.removeAll { $0.id == chord.wrappedValue.id }
-                                    } label: {
-                                        Image(systemName: "minus.circle")
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help(strings[.removeOutputKey])
-                                    .accessibilityLabel("\(strings[.removeOutputKey]) \(index + 1)")
-                                }
-                            }
-                        }
-                        Button {
-                            rule.wrappedValue.output.append(KeyboardRemappingChord())
-                        } label: {
-                            Label(strings[.addKey], systemImage: "plus")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(rule.wrappedValue.output.count >= KeyboardRemappingConfig.maximumOutputChords)
-                    }
-                }
-                .scrollIndicators(.visible)
-            }
-        case .typeText:
-            TextField(strings[.textField], text: rule.text, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...3)
-                .frame(maxWidth: 300)
-        case .openLink:
-            TextField("https://example.com", text: rule.link)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 300)
-        case .openApp:
-            HStack(spacing: 8) {
-                if rule.wrappedValue.appBundleIdentifier.isEmpty {
-                    Text(strings[.chooseAnApp])
-                        .foregroundStyle(.secondary)
-                } else {
-                    Image(nsImage: InstalledApps.icon(for: rule.wrappedValue.appBundleIdentifier))
-                        .resizable()
-                        .frame(width: 18, height: 18)
-                    Text(InstalledApps.name(for: rule.wrappedValue.appBundleIdentifier))
-                        .lineLimit(1)
-                }
-                Button(strings[.chooseEllipsis]) {
-                    appPickerRuleID = rule.wrappedValue.id
-                    choosingActionApp = true
-                    showingAppPicker = true
-                }
-                .controlSize(.small)
-            }
-        case .disabled:
-            Label(strings[.disabledDescription], systemImage: "slash.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func setAppRestriction(_ bundleID: String) {
-        if let appPickerRuleID,
-           let index = rules.firstIndex(where: { $0.id == appPickerRuleID }) {
-            rules[index].bundleIdentifier = bundleID
-        }
-        showingAppPicker = false
-        appPickerRuleID = nil
-        choosingActionApp = false
-    }
-
-    private func setPickedApp(_ bundleID: String) {
-        if choosingActionApp,
-           let appPickerRuleID,
-           let index = rules.firstIndex(where: { $0.id == appPickerRuleID }) {
-            rules[index].appBundleIdentifier = bundleID
-        } else {
-            setAppRestriction(bundleID)
-            return
-        }
-        showingAppPicker = false
-        appPickerRuleID = nil
-        choosingActionApp = false
+        pendingEnable = nil
     }
 }
 
 @MainActor
 private final class KeyboardRemappingCapture: ObservableObject {
-    @Published private(set) var isCapturing = false
+    /// The one key being recorded, so only its own button says so.
+    enum Target: Equatable {
+        case source(UUID)
+        case output(UUID)
+    }
+
+    @Published private(set) var target: Target?
     private var monitor: Any?
     private var onCapture: ((Int64, GlobalShortcutModifiers) -> Void)?
 
-    func begin(onCapture: @escaping (Int64, GlobalShortcutModifiers) -> Void) {
+    func begin(_ target: Target, onCapture: @escaping (Int64, GlobalShortcutModifiers) -> Void) {
         cancel()
         self.onCapture = onCapture
-        isCapturing = true
+        self.target = target
+        // The app's own global shortcuts would otherwise act on the press
+        // that is meant for the recorder.
+        ShortcutCapture.begin()
         KeyboardRemappingService.shared.setCaptureInProgress(true)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isCapturing else { return event }
-            self.onCapture?(Int64(event.keyCode), GlobalShortcutModifiers(eventFlags: event.modifierFlags))
+            guard let self, self.target != nil else { return event }
+            let finish = self.onCapture
             self.cancel()
+            finish?(Int64(event.keyCode), GlobalShortcutModifiers(eventFlags: event.modifierFlags))
             return nil
         }
     }
 
     func cancel() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
+        guard target != nil else { return }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
         onCapture = nil
-        isCapturing = false
+        target = nil
         KeyboardRemappingService.shared.setCaptureInProgress(false)
-    }
-
-    func buttonTitle(for keyCode: Int64,
-                     modifiers: GlobalShortcutModifiers,
-                     placeholder: String,
-                     strings: KeyboardRemappingStrings) -> String {
-        if isCapturing { return strings[.captureButton] }
-        guard (0..<128).contains(keyCode) else { return placeholder }
-        return GlobalShortcut(keyCode: keyCode, modifiers: modifiers).displayString
+        ShortcutCapture.end()
     }
 }

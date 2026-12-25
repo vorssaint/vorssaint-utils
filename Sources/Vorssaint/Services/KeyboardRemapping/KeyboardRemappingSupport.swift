@@ -105,7 +105,7 @@ enum KeyboardRemappingRisk: Equatable {
     private static let letterKeyCodes: Set<Int64> = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11,
         12, 13, 14, 15, 16, 17,
-        31, 32, 33, 34, 35, 37, 38, 39, 40, 45, 46,
+        31, 32, 34, 35, 37, 38, 40, 45, 46,
     ]
 
     private static let numberKeyCodes: Set<Int64> = [18, 19, 20, 21, 22, 23, 25, 26, 28, 29]
@@ -137,6 +137,13 @@ struct KeyboardRemappingRule: Codable, Equatable, Identifiable {
         self.text = text
         self.link = link
         self.appBundleIdentifier = appBundleIdentifier
+    }
+
+    /// The row the Add button makes. Its action is named, so it does nothing
+    /// until an output is chosen; without one an empty output means "disable
+    /// this key", and recording Return would switch Return off on the spot.
+    static func draft() -> KeyboardRemappingRule {
+        KeyboardRemappingRule(actionKind: .keySequence)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -234,23 +241,29 @@ enum KeyboardRemappingConfig {
               let rules = try? JSONDecoder().decode([KeyboardRemappingRule].self, from: data)
         else { return [] }
 
-        var seen = Set<String>()
-        return rules.prefix(maximumRules).filter { rule in
-            guard rule.canPersist else { return false }
-            guard rule.isValid else { return true }
-            let bundle = rule.bundleIdentifier.lowercased()
-            let identity = "\(bundle):\(rule.sourceKeyCode):\(rule.sourceModifierMask)"
-            return seen.insert(identity).inserted
-        }
+        return rules.prefix(maximumRules).filter(\.canPersist)
     }
 
-    static func encode(_ rules: [KeyboardRemappingRule]) -> String {
-        let persistableRules = Array(rules.filter(\.canPersist).prefix(maximumRules))
-        guard let data = try? JSONEncoder().encode(persistableRules),
-              data.count <= maximumEncodedBytes,
-              let string = String(data: data, encoding: .utf8)
-        else { return "[]" }
-        return string
+    /// Nil when the rules cannot be stored whole. The caller keeps what was
+    /// saved before: storing a shortened list would delete someone's rules.
+    static func encode(_ rules: [KeyboardRemappingRule]) -> String? {
+        guard rules.count <= maximumRules, rules.allSatisfy(\.canPersist),
+              let data = try? JSONEncoder().encode(rules),
+              data.count <= maximumEncodedBytes
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Whether an earlier enabled rule answers the same key in the same app,
+    /// which leaves `rule` without effect.
+    static func isShadowed(_ rule: KeyboardRemappingRule, in rules: [KeyboardRemappingRule]) -> Bool {
+        guard rule.isValid, let index = rules.firstIndex(where: { $0.id == rule.id }) else { return false }
+        return rules[..<index].contains {
+            $0.enabled && $0.isValid
+                && $0.sourceKeyCode == rule.sourceKeyCode
+                && $0.sourceModifierMask == rule.sourceModifierMask
+                && $0.bundleIdentifier.lowercased() == rule.bundleIdentifier.lowercased()
+        }
     }
 
     static func matchingRule(keyCode: Int64,
@@ -258,22 +271,17 @@ enum KeyboardRemappingConfig {
                              bundleIdentifier: String?,
                              rules: [KeyboardRemappingRule]) -> KeyboardRemappingRule? {
         let activeBundle = bundleIdentifier?.lowercased()
-        return rules
-            .filter { $0.enabled && $0.sourceKeyCode == keyCode && $0.isValid }
-            .filter {
-                $0.bundleIdentifier.isEmpty
-                    || $0.bundleIdentifier.lowercased() == activeBundle
-            }
-            .sorted {
-                let firstScore = ($0.bundleIdentifier.isEmpty ? 0 : 2)
-                    + ($0.sourceModifiers.isEmpty ? 0 : 1)
-                let secondScore = ($1.bundleIdentifier.isEmpty ? 0 : 2)
-                    + ($1.sourceModifiers.isEmpty ? 0 : 1)
-                return firstScore > secondScore
-            }
-            .first {
-                $0.sourceModifiers.isEmpty || $0.sourceModifiers == modifiers
-            }
+        var best: (rule: KeyboardRemappingRule, score: Int)?
+        for rule in rules where rule.enabled && rule.sourceKeyCode == keyCode && rule.isValid {
+            guard rule.bundleIdentifier.isEmpty || rule.bundleIdentifier.lowercased() == activeBundle,
+                  rule.sourceModifiers.isEmpty || rule.sourceModifiers == modifiers
+            else { continue }
+            let score = (rule.bundleIdentifier.isEmpty ? 0 : 2) + (rule.sourceModifiers.isEmpty ? 0 : 1)
+            // Only a strictly better match replaces one found earlier, so of
+            // two equal rules the first listed runs, as the settings page says.
+            if best.map({ score > $0.score }) ?? true { best = (rule, score) }
+        }
+        return best?.rule
     }
 
     static func outputModifiers(for chord: KeyboardRemappingChord,

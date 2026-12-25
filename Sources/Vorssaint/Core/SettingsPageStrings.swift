@@ -287,7 +287,7 @@ extension SettingsPageStrings {
         energyDescription: "讓 Mac 保持喚醒、調整顯示器並節省電量。",
         monitorDescription: "選單列和面板顯示 Mac 的哪些資訊，以及何時提醒你。",
         mouseDescription: "讓滾輪、側鍵和觸控板承擔新的任務。",
-        keyRemappingDescription: "重新對應、停用或串接按鍵，亦可為唔同 App 設定規則。",
+        keyRemappingDescription: "重新對應、停用或串接按鍵，亦可為不同 App 設定規則。",
         switcherDescription: "用你的方式切換 App 和視窗。",
         dockTitle: "Dock",
         dockDescription: "從 Dock 圖示查看 App 的視窗，並選擇點按圖示時的動作。",

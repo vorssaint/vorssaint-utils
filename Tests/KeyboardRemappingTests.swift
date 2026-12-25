@@ -120,7 +120,9 @@ enum KeyboardRemappingTests {
                      && KeyboardRemappingRisk.forSourceKeyCode(Int64(kVK_ANSI_A)) == .letter
                      && KeyboardRemappingRisk.forSourceKeyCode(Int64(kVK_ANSI_0)) == .number
                      && KeyboardRemappingRisk.forSourceKeyCode(Int64(kVK_ANSI_1)) == .number
-                     && KeyboardRemappingRisk.forSourceKeyCode(53) == nil,
+                     && KeyboardRemappingRisk.forSourceKeyCode(53) == nil
+                     && KeyboardRemappingRisk.forSourceKeyCode(Int64(kVK_ANSI_Quote)) == nil
+                     && KeyboardRemappingRisk.forSourceKeyCode(Int64(kVK_ANSI_LeftBracket)) == nil,
                      "letter and number keys warn while ordinary non-text keys remain unflagged")
         suite.expect(KeyboardRemappingRule(sourceKeyCode: 12).sourceRisk == .letter
                      && KeyboardRemappingRule(sourceKeyCode: 55).sourceRisk == .modifier,
@@ -141,10 +143,43 @@ enum KeyboardRemappingTests {
                      "link actions accept only web URLs and app actions require bundle identifiers")
         let draft = KeyboardRemappingRule()
         suite.expect(!draft.isValid && draft.canPersist
-                && KeyboardRemappingConfig.decode(KeyboardRemappingConfig.encode([draft])) == [draft],
+                && KeyboardRemappingConfig.decode(KeyboardRemappingConfig.encode([draft]) ?? "") == [draft],
                      "incomplete editor rows persist without becoming active mappings")
 
-        let encoded = KeyboardRemappingConfig.encode([globalRule, commandRule, appRule])
+        var recordedDraft = KeyboardRemappingRule.draft()
+        recordedDraft.sourceKeyCode = Int64(kVK_Return)
+        suite.expect(!recordedDraft.isValid && KeyboardRemappingConfig.matchingRule(
+            keyCode: Int64(kVK_Return), modifiers: [], bundleIdentifier: nil, rules: [recordedDraft]) == nil,
+                     "recording a source key alone does not switch that key off")
+
+        var twin = globalRule
+        twin.id = UUID()
+        twin.output = [KeyboardRemappingChord(keyCode: 9)]
+        suite.expect(KeyboardRemappingConfig.decode(KeyboardRemappingConfig.encode([globalRule, twin]) ?? "")
+                        == [globalRule, twin],
+                     "a second rule for the same key is kept, not deleted")
+        suite.expect(KeyboardRemappingConfig.isShadowed(twin, in: [globalRule, twin])
+                     && !KeyboardRemappingConfig.isShadowed(globalRule, in: [globalRule, twin])
+                     && KeyboardRemappingConfig.matchingRule(keyCode: 0, modifiers: [], bundleIdentifier: nil,
+                                                             rules: [globalRule, twin]) == globalRule,
+                     "of two rules for one key the first runs and the second is marked as having no effect")
+        var switchedOff = globalRule
+        switchedOff.enabled = false
+        suite.expect(!KeyboardRemappingConfig.isShadowed(twin, in: [switchedOff, twin])
+                     && !KeyboardRemappingConfig.isShadowed(appRule, in: [globalRule, appRule]),
+                     "a disabled rule or one for another app leaves a later rule working")
+
+        let longText = String(repeating: "a", count: KeyboardRemappingConfig.maximumTextBytes)
+        let tooMuch = (0..<20).map {
+            KeyboardRemappingRule(sourceKeyCode: Int64($0), actionKind: .typeText, text: longText)
+        }
+        suite.expect(KeyboardRemappingConfig.encode(tooMuch) == nil,
+                     "rules too large to store are refused instead of being saved as an empty list")
+        suite.expect(KeyboardRemappingConfig.encode([globalRule, KeyboardRemappingRule(
+            sourceKeyCode: 1, actionKind: .typeText, text: longText + "a")]) == nil,
+                     "a rule that cannot be stored is reported, not dropped from the list")
+
+        let encoded = KeyboardRemappingConfig.encode([globalRule, commandRule, appRule]) ?? ""
         suite.expect(KeyboardRemappingConfig.decode(encoded) == [globalRule, commandRule, appRule],
                      "valid rules survive JSON persistence")
         let legacy = #"{"sourceKeyCode":53,"output":[]}"#
@@ -152,7 +187,7 @@ enum KeyboardRemappingTests {
         suite.expect(decodedLegacy.count == 1 && decodedLegacy[0].resolvedActionKind == .disabled,
                      "pre-action rules still decode as disabled shortcuts when their output is empty")
         suite.expect(KeyboardRemappingConfig.decode(KeyboardRemappingConfig.encode([textRule, linkRule,
-                                                                                     appRuleWithAction]))
+                                                                                     appRuleWithAction]) ?? "")
                         == [textRule, linkRule, appRuleWithAction],
                      "new action types survive JSON persistence")
         suite.expect(KeyboardRemappingConfig.decode("{invalid").isEmpty,
