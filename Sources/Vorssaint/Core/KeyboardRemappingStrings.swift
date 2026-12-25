@@ -12,6 +12,7 @@ enum KeyboardRemappingString: CaseIterable, Hashable {
     case chooseApp, applyAllApps, capturePrompt, invalidBundle, addKey, recordKey
     case textField, chooseAnApp, chooseEllipsis, disabledDescription, captureButton
     case modifierWarning, letterWarning, numberWarning, removeOutputKey
+    case leftModifier, rightModifier
 }
 
 struct KeyboardRemappingStrings {
@@ -47,7 +48,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "No remapping rules",
             .emptyDescription: "Add a rule to change or disable a key for all apps or one selected app.",
             .addRule: "Add rule", .rulesTitle: "Rules",
-            .rulesFooter: "Choose what happens when the source key is pressed. An optional bundle identifier limits a rule to that app.",
+            .rulesFooter: "Choose what happens when the source key is pressed. A rule can also be limited to one app.",
             .permissionRequired: "Permission required", .riskDialogTitle: "Enable a commonly used key mapping?",
             .enableAnyway: "Enable mapping anyway", .cancel: "Cancel",
             .systemRiskWarning: "One or more enabled rules remap a modifier, letter, or number key. These keys are important for typing and common macOS shortcuts.",
@@ -68,6 +69,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Letter keys are used for everyday typing. Remapping one may make text entry and shortcuts harder to use.",
             .numberWarning: "Number keys are used for everyday typing and shortcuts. Remapping one may make text entry harder to use.",
             .removeOutputKey: "Remove output key",
+            .leftModifier: "Left %@", .rightModifier: "Right %@",
         ],
         .ptBR: [
             .pageTitle: "Remapear teclas", .enabled: "Ativar remapeamento global de teclas",
@@ -76,7 +78,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Nenhuma regra de remapeamento",
             .emptyDescription: "Adicione uma regra para alterar ou desativar uma tecla em todos os apps ou em um app específico.",
             .addRule: "Adicionar regra", .rulesTitle: "Regras",
-            .rulesFooter: "Escolha o que acontece ao pressionar a tecla de origem. Um identificador de pacote opcional limita a regra a esse app.",
+            .rulesFooter: "Escolha o que acontece ao pressionar a tecla de origem. Uma regra também pode ser limitada a um app.",
             .permissionRequired: "Permissão necessária", .riskDialogTitle: "Ativar um mapeamento de tecla comum?",
             .enableAnyway: "Ativar mesmo assim", .cancel: "Cancelar",
             .systemRiskWarning: "Uma ou mais regras ativadas remapeiam uma tecla modificadora, letra ou número. Essas teclas são importantes para digitação e atalhos comuns do macOS.",
@@ -97,6 +99,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Letras são usadas para digitar todos os dias. Remapeá-las pode dificultar a digitação e o uso de atalhos.",
             .numberWarning: "Números são usados para digitar e em atalhos. Remapeá-los pode dificultar a digitação.",
             .removeOutputKey: "Remover tecla de saída",
+            .leftModifier: "%@ esquerdo", .rightModifier: "%@ direito",
         ],
         .tr: [
             .pageTitle: "Tuşları yeniden eşle", .enabled: "Sistem genelinde tuş yeniden eşlemesini etkinleştir",
@@ -105,7 +108,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Eşleme kuralı yok",
             .emptyDescription: "Tuşu tüm uygulamalarda veya seçtiğiniz bir uygulamada değiştirmek ya da devre dışı bırakmak için kural ekleyin.",
             .addRule: "Kural ekle", .rulesTitle: "Kurallar",
-            .rulesFooter: "Kaynak tuşa basıldığında ne olacağını seçin. İsteğe bağlı paket kimliği kuralı bu uygulamayla sınırlar.",
+            .rulesFooter: "Kaynak tuşa basıldığında ne olacağını seçin. Bir kural tek bir uygulamayla da sınırlandırılabilir.",
             .permissionRequired: "İzin gerekiyor", .riskDialogTitle: "Sık kullanılan bir tuş eşlemesi etkinleştirilsin mi?",
             .enableAnyway: "Yine de etkinleştir", .cancel: "İptal",
             .systemRiskWarning: "Etkin kurallardan biri değiştirici, harf veya sayı tuşunu yeniden eşliyor. Bu tuşlar yazma ve yaygın macOS kestirmeleri için önemlidir.",
@@ -126,6 +129,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Harf tuşları günlük yazımda kullanılır. Bunları eşlemek yazmayı ve kestirmeleri zorlaştırabilir.",
             .numberWarning: "Sayı tuşları yazımda ve kestirmelerde kullanılır. Bunları eşlemek yazmayı zorlaştırabilir.",
             .removeOutputKey: "Çıkış tuşunu kaldır",
+            .leftModifier: "Sol %@", .rightModifier: "Sağ %@",
         ],
         .ru: [
             .pageTitle: "Переназначение клавиш", .enabled: "Включить переназначение клавиш во всей системе",
@@ -134,7 +138,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Нет правил переназначения",
             .emptyDescription: "Добавьте правило, чтобы изменить или отключить клавишу во всех приложениях или в выбранном приложении.",
             .addRule: "Добавить правило", .rulesTitle: "Правила",
-            .rulesFooter: "Выберите действие при нажатии исходной клавиши. Идентификатор приложения ограничит правило этим приложением.",
+            .rulesFooter: "Выберите действие при нажатии исходной клавиши. Правило также можно ограничить одним приложением.",
             .permissionRequired: "Требуется разрешение", .riskDialogTitle: "Включить часто используемое переназначение клавиши?",
             .enableAnyway: "Всё равно включить", .cancel: "Отмена",
             .systemRiskWarning: "Одно или несколько правил переназначают модификатор, букву или цифру. Эти клавиши важны для ввода текста и обычных сочетаний macOS.",
@@ -155,6 +159,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Буквы используются при повседневном вводе. Их переназначение может затруднить ввод текста и использование сочетаний.",
             .numberWarning: "Цифры используются для ввода и в сочетаниях клавиш. Их переназначение может затруднить ввод текста.",
             .removeOutputKey: "Удалить выходную клавишу",
+            .leftModifier: "Левый %@", .rightModifier: "Правый %@",
         ],
         .es: [
             .pageTitle: "Reasignar teclas", .enabled: "Activar la reasignación de teclas en todo el sistema",
@@ -163,7 +168,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "No hay reglas de reasignación",
             .emptyDescription: "Añade una regla para cambiar o desactivar una tecla en todas las apps o en una app concreta.",
             .addRule: "Añadir regla", .rulesTitle: "Reglas",
-            .rulesFooter: "Elige qué ocurre al pulsar la tecla de origen. Un identificador opcional limita la regla a esa app.",
+            .rulesFooter: "Elige qué ocurre al pulsar la tecla de origen. Una regla también se puede limitar a una app.",
             .permissionRequired: "Se necesita permiso", .riskDialogTitle: "¿Activar una reasignación de tecla común?",
             .enableAnyway: "Activar de todos modos", .cancel: "Cancelar",
             .systemRiskWarning: "Una o más reglas activadas reasignan una tecla modificadora, letra o número. Son importantes para escribir y usar atajos habituales de macOS.",
@@ -184,6 +189,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Las letras se usan para escribir a diario. Reasignarlas puede dificultar la escritura y el uso de atajos.",
             .numberWarning: "Los números se usan al escribir y en atajos. Reasignarlos puede dificultar la escritura.",
             .removeOutputKey: "Eliminar tecla de salida",
+            .leftModifier: "%@ izquierdo", .rightModifier: "%@ derecho",
         ],
         .sk: [
             .pageTitle: "Premapovanie klávesov", .enabled: "Zapnúť systémové premapovanie klávesov",
@@ -192,7 +198,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Žiadne pravidlá premapovania",
             .emptyDescription: "Pridajte pravidlo na zmenu alebo vypnutie klávesu vo všetkých alebo vybranej aplikácii.",
             .addRule: "Pridať pravidlo", .rulesTitle: "Pravidlá",
-            .rulesFooter: "Vyberte, čo sa stane po stlačení zdrojového klávesu. Voliteľný identifikátor obmedzí pravidlo na danú aplikáciu.",
+            .rulesFooter: "Vyberte, čo sa stane po stlačení zdrojového klávesu. Pravidlo sa dá obmedziť aj na jednu aplikáciu.",
             .permissionRequired: "Vyžaduje sa povolenie", .riskDialogTitle: "Zapnúť často používané mapovanie klávesu?",
             .enableAnyway: "Napriek tomu zapnúť", .cancel: "Zrušiť",
             .systemRiskWarning: "Jedno alebo viac pravidiel mapuje modifikačný, písmenový alebo číselný kláves. Sú dôležité na písanie a bežné skratky macOS.",
@@ -213,6 +219,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Písmená sa používajú pri každodennom písaní. Premapovanie môže sťažiť písanie a používanie skratiek.",
             .numberWarning: "Čísla sa používajú pri písaní a v skratkách. Premapovanie môže sťažiť písanie.",
             .removeOutputKey: "Odstrániť výstupný kláves",
+            .leftModifier: "Ľavý %@", .rightModifier: "Pravý %@",
         ],
         .de: [
             .pageTitle: "Tasten neu belegen", .enabled: "Systemweite Tastenbelegung aktivieren",
@@ -221,7 +228,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Keine Belegungsregeln",
             .emptyDescription: "Füge eine Regel hinzu, um eine Taste in allen oder einer ausgewählten App zu ändern oder zu deaktivieren.",
             .addRule: "Regel hinzufügen", .rulesTitle: "Regeln",
-            .rulesFooter: "Lege fest, was beim Drücken der Quelltaste passiert. Eine optionale Bundle-ID beschränkt die Regel auf diese App.",
+            .rulesFooter: "Lege fest, was beim Drücken der Quelltaste passiert. Eine Regel lässt sich auch auf eine App beschränken.",
             .permissionRequired: "Berechtigung erforderlich", .riskDialogTitle: "Eine häufig verwendete Taste neu belegen?",
             .enableAnyway: "Trotzdem aktivieren", .cancel: "Abbrechen",
             .systemRiskWarning: "Mindestens eine aktive Regel belegt eine Modifier-, Buchstaben- oder Zahlentaste neu. Diese Tasten sind für Texteingabe und gängige macOS-Kurzbefehle wichtig.",
@@ -242,6 +249,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Buchstabentasten werden täglich zum Schreiben verwendet. Ihre Neubelegung kann Texteingabe und Kurzbefehle erschweren.",
             .numberWarning: "Zahlentasten werden beim Schreiben und in Kurzbefehlen verwendet. Ihre Neubelegung kann die Texteingabe erschweren.",
             .removeOutputKey: "Ausgabetaste entfernen",
+            .leftModifier: "Linke %@", .rightModifier: "Rechte %@",
         ],
         .fr: [
             .pageTitle: "Remapper les touches", .enabled: "Activer le remappage global des touches",
@@ -250,7 +258,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Aucune règle de remappage",
             .emptyDescription: "Ajoutez une règle pour modifier ou désactiver une touche dans toutes les apps ou une app choisie.",
             .addRule: "Ajouter une règle", .rulesTitle: "Règles",
-            .rulesFooter: "Choisissez l’action au déclenchement de la touche source. Un identifiant de bundle facultatif limite la règle à cette app.",
+            .rulesFooter: "Choisissez l’action au déclenchement de la touche source. Une règle peut aussi être limitée à une app.",
             .permissionRequired: "Autorisation requise", .riskDialogTitle: "Activer le remappage d’une touche courante ?",
             .enableAnyway: "Activer quand même", .cancel: "Annuler",
             .systemRiskWarning: "Au moins une règle active remappe une touche modificatrice, une lettre ou un chiffre. Ces touches sont importantes pour la saisie et les raccourcis macOS courants.",
@@ -271,6 +279,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Les lettres servent tous les jours à saisir du texte. Les remapper peut compliquer la saisie et les raccourcis.",
             .numberWarning: "Les chiffres servent à la saisie et aux raccourcis. Les remapper peut compliquer la saisie.",
             .removeOutputKey: "Supprimer la touche de sortie",
+            .leftModifier: "%@ gauche", .rightModifier: "%@ droite",
         ],
         .it: [
             .pageTitle: "Rimappa tasti", .enabled: "Attiva la rimappatura dei tasti a livello di sistema",
@@ -279,7 +288,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Nessuna regola di rimappatura",
             .emptyDescription: "Aggiungi una regola per modificare o disattivare un tasto in tutte le app o in un’app specifica.",
             .addRule: "Aggiungi regola", .rulesTitle: "Regole",
-            .rulesFooter: "Scegli cosa accade quando premi il tasto sorgente. Un identificatore facoltativo limita la regola all’app.",
+            .rulesFooter: "Scegli cosa accade quando premi il tasto sorgente. Una regola può anche essere limitata a una sola app.",
             .permissionRequired: "Permesso richiesto", .riskDialogTitle: "Attivare la rimappatura di un tasto comune?",
             .enableAnyway: "Attiva comunque", .cancel: "Annulla",
             .systemRiskWarning: "Una o più regole attive rimappano un modificatore, una lettera o un numero. Questi tasti sono importanti per la digitazione e le scorciatoie macOS comuni.",
@@ -300,6 +309,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Le lettere servono ogni giorno per digitare. Rimapparle può rendere più difficile scrivere e usare le scorciatoie.",
             .numberWarning: "I numeri si usano per digitare e nelle scorciatoie. Rimapparli può rendere più difficile scrivere.",
             .removeOutputKey: "Rimuovi tasto di uscita",
+            .leftModifier: "%@ sinistro", .rightModifier: "%@ destro",
         ],
         .ja: [
             .pageTitle: "キーの再割り当て", .enabled: "システム全体のキー再割り当てを有効にする",
@@ -308,7 +318,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "ルールがありません",
             .emptyDescription: "すべてのアプリまたは選択したアプリでキーを変更・無効化するルールを追加します。",
             .addRule: "ルールを追加", .rulesTitle: "ルール",
-            .rulesFooter: "入力キーを押したときの動作を選択します。バンドル ID を指定すると対象アプリを限定できます。",
+            .rulesFooter: "入力キーを押したときの動作を選択します。ルールを1つのアプリに限定することもできます。",
             .permissionRequired: "許可が必要です", .riskDialogTitle: "よく使うキーの割り当てを有効にしますか？",
             .enableAnyway: "このまま有効にする", .cancel: "キャンセル",
             .systemRiskWarning: "有効なルールで修飾キー、文字キー、数字キーのいずれかが再割り当てされています。これらのキーは入力や一般的な macOS ショートカットに重要です。",
@@ -329,6 +339,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "文字キーは日常的な入力に使われます。再割り当てすると文字入力やショートカットが使いにくくなることがあります。",
             .numberWarning: "数字キーは入力やショートカットに使われます。再割り当てすると文字入力が使いにくくなることがあります。",
             .removeOutputKey: "出力キーを削除",
+            .leftModifier: "左 %@", .rightModifier: "右 %@",
         ],
         .ko: [
             .pageTitle: "키 다시 지정", .enabled: "시스템 전체 키 다시 지정을 켭니다",
@@ -337,7 +348,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "키 지정 규칙 없음",
             .emptyDescription: "모든 앱 또는 선택한 앱에서 키를 변경하거나 끄는 규칙을 추가하세요.",
             .addRule: "규칙 추가", .rulesTitle: "규칙",
-            .rulesFooter: "원본 키를 눌렀을 때의 동작을 선택하세요. 번들 ID를 지정하면 해당 앱에만 적용됩니다.",
+            .rulesFooter: "원본 키를 눌렀을 때의 동작을 선택하세요. 규칙을 앱 하나로 제한할 수도 있습니다.",
             .permissionRequired: "권한 필요", .riskDialogTitle: "자주 사용하는 키 지정을 켤까요?",
             .enableAnyway: "그래도 켜기", .cancel: "취소",
             .systemRiskWarning: "활성 규칙 하나 이상이 보조 키, 문자 키 또는 숫자 키를 다시 지정합니다. 이 키는 입력과 일반적인 macOS 단축키에 중요합니다.",
@@ -358,6 +369,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "문자 키는 일상적인 입력에 사용됩니다. 다시 지정하면 입력과 단축키 사용이 어려워질 수 있습니다.",
             .numberWarning: "숫자 키는 입력과 단축키에 사용됩니다. 다시 지정하면 입력이 어려워질 수 있습니다.",
             .removeOutputKey: "출력 키 제거",
+            .leftModifier: "왼쪽 %@", .rightModifier: "오른쪽 %@",
         ],
         .uk: [
             .pageTitle: "Перепризначення клавіш", .enabled: "Увімкнути системне перепризначення клавіш",
@@ -366,7 +378,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Немає правил перепризначення",
             .emptyDescription: "Додайте правило, щоб змінити або вимкнути клавішу в усіх програмах або в одній вибраній.",
             .addRule: "Додати правило", .rulesTitle: "Правила",
-            .rulesFooter: "Виберіть дію після натискання вихідної клавіші. Ідентифікатор програми обмежить правило цією програмою.",
+            .rulesFooter: "Виберіть дію після натискання вихідної клавіші. Правило також можна обмежити однією програмою.",
             .permissionRequired: "Потрібен дозвіл", .riskDialogTitle: "Увімкнути перепризначення поширеної клавіші?",
             .enableAnyway: "Увімкнути попри це", .cancel: "Скасувати",
             .systemRiskWarning: "Одне або кілька правил перепризначають модифікатор, літеру чи цифру. Ці клавіші важливі для введення тексту й поширених сполучень macOS.",
@@ -387,6 +399,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Літери використовуються для щоденного введення. Їх перепризначення може ускладнити введення тексту та роботу зі сполученнями.",
             .numberWarning: "Цифри використовуються для введення та в сполученнях. Їх перепризначення може ускладнити введення тексту.",
             .removeOutputKey: "Вилучити вихідну клавішу",
+            .leftModifier: "Лівий %@", .rightModifier: "Правий %@",
         ],
         .zhHans: [
             .pageTitle: "按键重映射", .enabled: "启用系统级按键重映射",
@@ -395,7 +408,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "没有重映射规则",
             .emptyDescription: "添加规则以在所有 App 或指定 App 中更改或禁用按键。",
             .addRule: "添加规则", .rulesTitle: "规则",
-            .rulesFooter: "选择按下源按键时的操作。可选的 bundle ID 可将规则限制在该 App 中。",
+            .rulesFooter: "选择按下源按键时的操作。规则也可以仅限于某个应用。",
             .permissionRequired: "需要权限", .riskDialogTitle: "要启用常用按键映射吗？",
             .enableAnyway: "仍要启用", .cancel: "取消",
             .systemRiskWarning: "一个或多个已启用规则映射了修饰键、字母键或数字键。这些按键对输入和常用 macOS 快捷键很重要。",
@@ -416,6 +429,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "字母键用于日常输入。重新映射可能会让文本输入和快捷键更难使用。",
             .numberWarning: "数字键用于日常输入和快捷键。重新映射可能会让文本输入更难使用。",
             .removeOutputKey: "移除输出按键",
+            .leftModifier: "左 %@", .rightModifier: "右 %@",
         ],
         .zhTW: [
             .pageTitle: "按鍵重新對應", .enabled: "啟用系統層級按鍵重新對應",
@@ -424,7 +438,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "沒有重新對應規則",
             .emptyDescription: "新增規則，以在所有 App 或指定 App 中變更或停用按鍵。",
             .addRule: "新增規則", .rulesTitle: "規則",
-            .rulesFooter: "選擇按下來源按鍵時的動作。可選的 bundle ID 可將規則限制在該 App。",
+            .rulesFooter: "選擇按下來源按鍵時的動作。規則也可以僅限於某個 App。",
             .permissionRequired: "需要權限", .riskDialogTitle: "要啟用常用按鍵對應嗎？",
             .enableAnyway: "仍要啟用", .cancel: "取消",
             .systemRiskWarning: "一或多個已啟用規則對應了修飾鍵、字母鍵或數字鍵。這些按鍵對輸入和常用 macOS 快捷鍵很重要。",
@@ -445,6 +459,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "字母鍵用於日常輸入。重新對應可能讓文字輸入和快捷鍵更難使用。",
             .numberWarning: "數字鍵用於日常輸入和快捷鍵。重新對應可能讓文字輸入更難使用。",
             .removeOutputKey: "移除輸出按鍵",
+            .leftModifier: "左 %@", .rightModifier: "右 %@",
         ],
         .zhHK: [
             .pageTitle: "按鍵重新對應", .enabled: "啟用系統層級按鍵重新對應",
@@ -453,7 +468,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "沒有重新對應規則",
             .emptyDescription: "新增規則，以在所有 App 或指定 App 中變更或停用按鍵。",
             .addRule: "新增規則", .rulesTitle: "規則",
-            .rulesFooter: "選擇按下來源按鍵時的動作。可選的 bundle ID 可將規則限制在該 App。",
+            .rulesFooter: "選擇按下來源按鍵時的動作。規則亦可以只限於某個 App。",
             .permissionRequired: "需要權限", .riskDialogTitle: "要啟用常用按鍵對應嗎？",
             .enableAnyway: "仍要啟用", .cancel: "取消",
             .systemRiskWarning: "一或多個已啟用規則對應了修飾鍵、字母鍵或數字鍵。這些按鍵對輸入和常用 macOS 快捷鍵很重要。",
@@ -474,6 +489,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "字母鍵用於日常輸入。重新對應可能令文字輸入和快捷鍵更難使用。",
             .numberWarning: "數字鍵用於日常輸入和快捷鍵。重新對應可能令文字輸入更難使用。",
             .removeOutputKey: "移除輸出按鍵",
+            .leftModifier: "左 %@", .rightModifier: "右 %@",
         ],
         .nl: [
             .pageTitle: "Toetsen opnieuw toewijzen", .enabled: "Toetsen in het hele systeem opnieuw toewijzen",
@@ -482,7 +498,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Geen toewijzingsregels",
             .emptyDescription: "Voeg een regel toe om een toets in alle apps of in één gekozen app te wijzigen of uit te schakelen.",
             .addRule: "Regel toevoegen", .rulesTitle: "Regels",
-            .rulesFooter: "Kies wat er gebeurt als de brontoets wordt ingedrukt. Met een optionele bundel-ID geldt de regel alleen voor die app.",
+            .rulesFooter: "Kies wat er gebeurt als de brontoets wordt ingedrukt. Een regel kan ook tot één app worden beperkt.",
             .permissionRequired: "Toestemming vereist", .riskDialogTitle: "Een veelgebruikte toets opnieuw toewijzen?",
             .enableAnyway: "Toch inschakelen", .cancel: "Annuleer",
             .systemRiskWarning: "Een of meer ingeschakelde regels wijzen een speciale toets, letter of cijfer opnieuw toe. Deze toetsen zijn belangrijk voor typen en gangbare macOS-toetscombinaties.",
@@ -503,6 +519,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Lettertoetsen worden dagelijks gebruikt om te typen. Opnieuw toewijzen kan typen en toetscombinaties bemoeilijken.",
             .numberWarning: "Cijfertoetsen worden gebruikt om te typen en in toetscombinaties. Opnieuw toewijzen kan typen bemoeilijken.",
             .removeOutputKey: "Uitvoertoets verwijderen",
+            .leftModifier: "Linker-%@", .rightModifier: "Rechter-%@",
         ],
         .ca: [
             .pageTitle: "Reassigna les tecles", .enabled: "Activa la reassignació de tecles a tot el sistema",
@@ -511,7 +528,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "No hi ha regles de reassignació",
             .emptyDescription: "Afegeix una regla per canviar o desactivar una tecla a totes les apps o en una app concreta.",
             .addRule: "Afegeix una regla", .rulesTitle: "Regles",
-            .rulesFooter: "Tria què passa quan es prem la tecla d’origen. Un identificador de paquet opcional limita la regla a aquella app.",
+            .rulesFooter: "Tria què passa quan es prem la tecla d’origen. Una regla també es pot limitar a una app.",
             .permissionRequired: "Cal permís", .riskDialogTitle: "Vols reassignar una tecla d’ús habitual?",
             .enableAnyway: "Activa-la igualment", .cancel: "Cancel·la",
             .systemRiskWarning: "Una o més regles activades reassignen una tecla modificadora, una lletra o un número. Són importants per escriure i per a les dreceres habituals del macOS.",
@@ -532,6 +549,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Les lletres s’utilitzen cada dia per escriure. Reassignar-les pot dificultar l’escriptura i l’ús de dreceres.",
             .numberWarning: "Els números s’utilitzen per escriure i en dreceres. Reassignar-los pot dificultar l’escriptura.",
             .removeOutputKey: "Elimina la tecla de sortida",
+            .leftModifier: "%@ esquerre", .rightModifier: "%@ dret",
         ],
         .cs: [
             .pageTitle: "Přemapování kláves", .enabled: "Zapnout přemapování kláves v celém systému",
@@ -540,7 +558,7 @@ struct KeyboardRemappingStrings {
             .emptyTitle: "Žádná pravidla přemapování",
             .emptyDescription: "Přidejte pravidlo, které změní nebo vypne klávesu ve všech aplikacích nebo v jedné vybrané.",
             .addRule: "Přidat pravidlo", .rulesTitle: "Pravidla",
-            .rulesFooter: "Vyberte, co se stane po stisknutí zdrojové klávesy. Volitelný identifikátor balíčku omezí pravidlo na danou aplikaci.",
+            .rulesFooter: "Vyberte, co se stane po stisknutí zdrojové klávesy. Pravidlo lze také omezit na jednu aplikaci.",
             .permissionRequired: "Vyžaduje se oprávnění", .riskDialogTitle: "Přemapovat často používanou klávesu?",
             .enableAnyway: "Přesto zapnout", .cancel: "Zrušit",
             .systemRiskWarning: "Jedno nebo více zapnutých pravidel mapuje modifikační klávesu, písmeno nebo číslici. Tyto klávesy jsou důležité pro psaní a běžné zkratky macOS.",
@@ -561,6 +579,7 @@ struct KeyboardRemappingStrings {
             .letterWarning: "Písmena se používají při každodenním psaní. Přemapování může ztížit psaní a používání zkratek.",
             .numberWarning: "Číslice se používají při psaní a ve zkratkách. Přemapování může ztížit psaní.",
             .removeOutputKey: "Odstranit výstupní klávesu",
+            .leftModifier: "Levý %@", .rightModifier: "Pravý %@",
         ],
     ]
 }
