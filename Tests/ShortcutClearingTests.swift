@@ -187,6 +187,7 @@ enum ShortcutClearingTests {
     static func run(_ suite: TestSuite) {
         let defaults = UserDefaults.standard
         defaults.removePersistentDomain(forName: UserDefaults.suiteName)
+        let registration = defaults.volatileDomain(forName: Foundation.UserDefaults.registrationDomain)
         defaults.register(defaults: Defaults.registeredDefaults)
         defaults.register(defaults: AppFeature.availabilityDefaults)
         for role in [GlobalShortcutRole.keepAwake, .snippetLibrary] {
@@ -215,6 +216,7 @@ enum ShortcutClearingTests {
             FeatureRuntime.shared.onSync = { _ in }
             ShortcutRecordingTap.end()
             defaults.removePersistentDomain(forName: UserDefaults.suiteName)
+            defaults.setVolatileDomain(registration, forName: Foundation.UserDefaults.registrationDomain)
         }
 
         for role in [GlobalShortcutRole.keepAwake, .snippetLibrary] {
@@ -432,6 +434,37 @@ enum ShortcutClearingTests {
             for key in role.requiredEnableKeys { defaults.set(true, forKey: key) }
             row.reset()
         }
+        let emojiKey = DefaultsKey.commandBarEmojiShortcut
+        let original = GlobalShortcut.commandBarEmojiDefault
+        let changed = GlobalShortcut(keyCode: Int64(kVK_ANSI_3), modifiers: [.command, .shift])
+        SymbolicHotKeys.shortcuts = [50: original, 28: changed]
+        SymbolicHotKeys.enabled = [50: true, 28: true]
+        defaults.set(original.storageValue, forKey: emojiKey)
+        SystemShortcutTakeover.setTakeOver(emojiKey, true, shortcut: original)
+        let gridHotkey = QuickToolHotkey(id: 11)
+        gridHotkey.sync(enabled: true, shortcut: original, storageKey: emojiKey)
+        suite.expect(SystemShortcutTakeover.isTakenOver(emojiKey, for: original) && SymbolicHotKeys.enabled[50] == false,
+                     "the emoji shortcut claims the exact combination that was accepted")
+        gridHotkey.unregister()
+        Backup.apply(settings: [emojiKey: changed.storageValue], replacingMissing: false, in: defaults)
+        suite.expect(assigned(.commandBarEmoji) == changed
+                     && !SystemShortcutTakeover.isTakenOver(emojiKey, for: changed)
+                     && SymbolicHotKeys.enabled[50] == true,
+                     "a declarative change cannot transfer an agreement to another system shortcut")
+        // Even if a registration was possible before macOS began using this
+        // combination, reconciling its claim must not suppress the new system key.
+        gridHotkey.sync(enabled: true, shortcut: changed, storageKey: emojiKey)
+        SystemShortcutTakeover.reconcile()
+        suite.expect(SymbolicHotKeys.enabled[28] == true,
+                     "a live claim without matching consent leaves the system key alone")
+        SystemShortcutTakeover.setTakeOver(emojiKey, true, shortcut: changed)
+        suite.expect(SymbolicHotKeys.enabled[28] == false && !SystemShortcutTakeover.isTakenOver(emojiKey, for: original),
+                     "accepting the replacement applies only the new agreement")
+        SystemShortcutTakeover.setTakeOver(emojiKey, false)
+        gridHotkey.unregister()
+        suite.expect(SymbolicHotKeys.enabled[28] == true && !SystemShortcutTakeover.isTakenOver(emojiKey, for: changed),
+                     "clearing emoji takeover restores the key and removes the approval")
+
         let unsupported = Row(.shelf)
         let previous = unsupported.rawValue
         unsupported.clear()
