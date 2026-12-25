@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum PreferencesFeatureTests {
     static func run(_ suite: TestSuite) {
+        symbolCatalog(suite)
         // MARK: Registered defaults
 
         let registeredDefaults = Defaults.registeredDefaults
@@ -419,5 +420,26 @@ enum PreferencesFeatureTests {
         suite.expect(SudoersSupport.clamshellRule(uid: uid_t.max)
                .range(of: #"^#[0-9]+ [A-Za-z0-9()=:,./ ]+$"#, options: .regularExpression) != nil,
                "the closed-lid sudoers rule never contains shell or sudoers metacharacters")
+    }
+
+    private static func symbolCatalog(_ suite: TestSuite) {
+        let catalog = SymbolCatalog(suggested: ["bolt.fill"],
+                                    names: ["1.circle", "cup.and.saucer", "book", "book.ar", "book.fill.ar", "bolt.fill", "clock.badge.ar"],
+                                    keywords: ["cup.and.saucer": ["coffee", "hot drink"], "book": ["cup board"]])
+        suite.expect(catalog.matches(" ") == ["bolt.fill", "cup.and.saucer", "book", "book.fill.ar", "clock.badge.ar", "1.circle"],
+                     "suggestions lead the icons once, numbered ones close them, and only a copy drawn for another script is left out")
+        suite.expect(catalog.matches("Cup") == ["cup.and.saucer", "book"] && catalog.matches("coff") == ["cup.and.saucer"]
+                     && catalog.matches("drink saucer") == ["cup.and.saucer"] && catalog.matches("cup.and") == ["cup.and.saucer"]
+                     && catalog.matches("aucer").isEmpty,
+                     "icons are found by the start of any word, by name before keyword")
+        suite.expect(SymbolCatalog(suggested: ["star"], names: [], keywords: [:]).matches("") == ["star"],
+                     "without the system's list the suggestions remain")
+        let system = SymbolCatalog.system(suggested: RadialMenuSupport.symbolNames)
+        suite.expect(system.entries.count > 5_000 && system.matches("coffee").contains("cup.and.saucer.fill"),
+                     "macOS supplies its whole symbol list")
+        for language in AppLanguage.allCases {
+            suite.expect(!SymbolPickerStrings.localized(language).search.isEmpty,
+                         "the symbol picker has \(language.rawValue) strings")
+        }
     }
 }
