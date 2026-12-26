@@ -89,7 +89,9 @@ final class AgentUsageService: ObservableObject {
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
-    private var anyPageVisible: Bool { pageVisible || PanelModuleDemand.shared.shows(.agents) }
+    private var anyPageVisible: Bool {
+        pageVisible || PanelModuleDemand.shared.shows(.agents)
+    }
 
     // Confined to `queue`.
     private var readerSession = -1

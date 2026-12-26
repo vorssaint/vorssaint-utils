@@ -3612,6 +3612,10 @@ def main():
 
     write("AgentClaudeServerService.swift", "import Foundation\n"
           + "extension AgentClaudeServerTests {\nfinal class Host: Fixture {\n"
+          # The fixture has no menu panel. Its pageVisible flag models the island.
+          + declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift",
+                        "    private var anyPageVisible:")
+            .replace("PanelModuleDemand.shared.shows(.agents)", "false")
           + "".join(declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift", prefix)
                     .replace("private func", "func", 1)
                     for prefix in ["    private func readClaudePlan(", "    private func readClaudeApp(", "    private func checkLimits(",
