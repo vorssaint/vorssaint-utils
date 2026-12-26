@@ -111,6 +111,15 @@ enum ClaudeAccountProfileTests {
         suite.expect(discover() == [account, work] && account.read(home: home).identity?.account == "work team",
                      "only visible logins one level below a group are discovered, preserving the configuration path")
 
+        let underscored = try login(".claude_work")
+        suite.expect(discover() == [account, work, underscored] && underscored.name(defaultName: "Default") == "work",
+                     "a login folder named with an underscore is discovered and named like a hyphenated one")
+        try folder(home.appending(path: ".claude_empty"))
+        try login(".claudework")
+        suite.expect(discover() == [account, work, underscored],
+                     "a folder without a login, or that only shares the prefix, is not offered")
+        for name in [".claude_work", ".claude_empty", ".claudework"] { try manager.removeItem(at: home.appending(path: name)) }
+
         let linkedHome = home.appending(path: "linked-home", directoryHint: .isDirectory)
         try manager.createSymbolicLink(at: linkedHome, withDestinationURL: home)
         let expected = linkedHome.appending(path: ".claude-accounts/work team", directoryHint: .isDirectory)
