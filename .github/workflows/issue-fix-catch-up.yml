@@ -1,0 +1,136 @@
+name: Issue fix catch-up
+
+# Run once, by hand, then delete this file.
+#
+# GitHub blocked issue-fix-status.yml on merged pull requests from 2 December
+# 2026, so the issues they reference never got a status label. This adds the
+# label each one would carry by now:
+#
+#   the fix is in the newest stable release   ->  `please confirm close`
+#   the fix is merged but not released yet    ->  `fixed (pending release)`
+#
+# It only labels, and says nothing to anyone. issue-fix-status.yml already takes
+# over from a label put on by hand: the daily job asks the first group, and the
+# next stable release asks the second.
+#
+# Without `apply` it changes nothing and lists what it would do. An issue whose
+# state is not plain is listed for a human and never labelled.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Add the labels. Leave off to only list them.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+# The daily job's group, so the two never read and write labels at once.
+concurrency:
+  group: issue-fix-status-daily
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  PENDING_LABEL: fixed (pending release)
+  CONFIRM_LABEL: please confirm close
+  # The last merge the bot saw was before this.
+  SINCE: '2026-12-02T21:12:00Z'
+
+jobs:
+  catch-up:
+    name: Label the issues the block left out
+    if: github.repository == 'vorssaint/vorssaint-utils'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # No checkout, and descriptions are only searched, as in issue-fix-status.yml.
+      - name: Label the missed issues
+        env:
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+
+          release=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 \
+                      --json tagName,publishedAt --jq '.[0]')
+          tag=$(jq -r '.tagName' <<<"$release")
+          published=$(jq -r '.publishedAt' <<<"$release")
+          if [ -z "$tag" ] || [ "$tag" = null ]; then
+            echo "::error::No stable release found"
+            exit 1
+          fi
+
+          gh pr list --state merged --base main --search "merged:>=$SINCE" --limit 1000 \
+            --json number,mergedAt,mergeCommit,body > merged.json
+          if [ "$(jq length merged.json)" -ge 1000 ]; then
+            echo "::error::More merged pull requests than one search returns"
+            exit 1
+          fi
+          gh issue list --state open --limit 10000 --json number,labels > open.json
+
+          # One line per open issue that no status label covers, with the newest
+          # pull request that references it. The pattern is the merge job's.
+          jq -r --slurpfile open open.json --arg pending "$PENDING_LABEL" --arg confirm "$CONFIRM_LABEL" '
+            ($open[0] | map({key: (.number | tostring), value: [.labels[].name]}) | from_entries) as $labels
+            | [ .[] | . as $pr
+                | (.body // "")
+                | [scan("(?i)(?:refs?|references?|related to|fixes|fixed|closes?|resolves?)\\s*:?\\s*#([0-9]+)")[0]]
+                | unique[]
+                | {issue: ., pr: $pr.number, at: $pr.mergedAt, sha: $pr.mergeCommit.oid} ]
+            | group_by(.issue)[] | max_by(.at)
+            | ($labels[.issue] // empty) as $l
+            | select(any($l[]; . == $pending or . == $confirm or . == "summary") | not)
+            | "\(.issue) \(.pr) \(.at) \(.sha) \(any($l[]; . == "half"))"
+          ' merged.json | sort -n > missed.txt
+
+          mode=$([ "$APPLY" = true ] && echo "Labels added" || echo "Preview only, nothing was changed")
+          {
+            echo "### $mode"
+            echo
+            echo "Newest stable release: $tag"
+            echo
+            echo "| Issue | Pull request | Result |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while read -r number pr at sha half; do
+            label= why=
+
+            # `behind` or `identical`: the release already contains the commit.
+            state=$(gh api "repos/$GH_REPO/compare/$tag...$sha" --jq '.status')
+            comments=$(gh api --paginate "repos/$GH_REPO/issues/$number/comments" \
+                         --jq '[.[] | {created_at, type: .user.type, body}]' | jq -s 'add // []')
+            handled=$(gh api --paginate "repos/$GH_REPO/issues/$number/events" \
+                        --jq '[.[] | select(.event == "labeled") | {name: .label.name, created_at}]' \
+                      | jq -s --arg at "$at" --arg pending "$PENDING_LABEL" --arg confirm "$CONFIRM_LABEL" \
+                          'add // [] | any(.[]; (.name == $pending or .name == $confirm) and .created_at > $at)')
+
+            if [ "$handled" = true ]; then
+              why="a status label was added after the merge and taken off again"
+            elif [ "$half" = true ]; then
+              why="only part of it was fixed"
+            elif [ "$state" != behind ] && [ "$state" != identical ]; then
+              label=$PENDING_LABEL
+            elif jq -e 'any(.[]; .body | test("vorssaint-fix-status confirm="))' <<<"$comments" >/dev/null; then
+              # The daily job would count its two weeks from that old question.
+              why="its reporter was already asked about an earlier release"
+            elif jq -e --arg t "$published" 'any(.[]; .type != "Bot" and .created_at > $t)' <<<"$comments" >/dev/null; then
+              why="someone has commented since $tag"
+            else
+              label=$CONFIRM_LABEL
+            fi
+
+            if [ -n "$label" ] && [ "$APPLY" = true ]; then
+              gh api "repos/$GH_REPO/issues/$number/labels" -f "labels[]=$label" --silent
+              sleep 1   # GitHub asks for a pause between writes
+            fi
+            result=${label:+\`$label\`}
+            result=${result:-Left for a human: $why}
+            echo "#$number (#$pr): $result"
+            echo "| #$number | #$pr | $result |" >> "$GITHUB_STEP_SUMMARY"
+          done < missed.txt
