@@ -1,0 +1,25 @@
+name: Issue fix hint
+
+# Says only that a pull request was opened, reopened or edited. The comment
+# itself is written by `reference-hint` in issue-fix-status.yml, which starts
+# when this finishes and runs from `main` with the access a fork is not given.
+#
+# Nothing is handed over, not even the number. A fork can change this file in
+# its own pull request, so whatever it passed on could not be trusted. GitHub
+# reports which fork and branch the run came from, and that finds the pull
+# request.
+
+on:
+  pull_request:
+    types: [opened, reopened, edited]
+
+permissions: {}
+
+jobs:
+  notify:
+    name: Pass the event on
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "issue-fix-status.yml takes it from here"
