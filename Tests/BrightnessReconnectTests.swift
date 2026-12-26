@@ -34,7 +34,14 @@ enum BrightnessReconnectTests {
     enum DisplayConfigurationBridge { static let configureEnabled: Bool? = true }
     enum UserDefaults {
         static let standard = UserDefaults.self
+        static var savedDisplayOrder: [String] = []
         static func bool(forKey key: String) -> Bool { true }
+        static func stringArray(forKey key: String) -> [String]? { savedDisplayOrder }
+        static func set(_ value: Any, forKey key: String) {
+            if key == DefaultsKey.brightnessDisplayOrder {
+                savedDisplayOrder = value as? [String] ?? []
+            }
+        }
     }
     struct NotchService {
         static let shared = Self()
@@ -205,7 +212,7 @@ enum BrightnessReconnectTests {
             service.workQueue.drain()
             DispatchQueue.main.drain()
         }
-        defer { online = [:]; system = [:]; asleep = []; NotchService.levels = [] }
+        defer { online = [:]; system = [:]; asleep = []; NotchService.levels = []; UserDefaults.savedDisplayOrder = [] }
 
         let inactiveDock = Service()
         inactive = [2]
@@ -238,6 +245,26 @@ enum BrightnessReconnectTests {
         suite.expect(poweredOff.displays.map(\.id) == [3, 2]
                      && poweredOff.displays.first?.isActive == false,
                      "a display switched off while still online keeps its row position")
+
+        let manualOrder = Service()
+        scan(manualOrder, [2: a, 3: b])
+        if let display = manualOrder.displays.first(where: { $0.id == 3 }) {
+            manualOrder.moveDisplay(display, by: -1)
+        }
+        suite.expect(manualOrder.displays.map(\.id) == [3, 2]
+                     && UserDefaults.savedDisplayOrder == ["fp:\(b)", "fp:\(a)"],
+                     "moving a display persists its physical order locally")
+        let restarted = Service()
+        scan(restarted, [2: a, 3: b])
+        suite.expect(restarted.displays.map(\.id) == [3, 2],
+                     "a fresh service restores the saved display order")
+        scan(restarted, [3: a, 2: b])
+        suite.expect(restarted.displays.map(\.id) == [2, 3],
+                     "the saved order follows the physical monitors after display numbers change")
+        let reconnected = Service()
+        scan(reconnected, [2: a, 3: b, 4: "1001:2002:5005"])
+        suite.expect(reconnected.displays.map(\.id) == [3, 2, 4],
+                     "a newly connected display goes after the saved rows")
 
         let dock = Service()
         scan(dock, [2: a, 3: b])

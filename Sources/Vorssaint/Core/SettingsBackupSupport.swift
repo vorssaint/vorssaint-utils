@@ -131,6 +131,9 @@ enum SettingsBackupSupport {
     static let machineStateKeys: Set<String> = [
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,
+        // Display order stores identities of this Mac's connected monitors,
+        // like the custom display names already recorded with them.
+        DefaultsKey.brightnessDisplayOrder,
         // Agent profiles are folders on this Mac whose sign-in the cards use,
         // never settings to bring to another one.
         DefaultsKey.notchAgentsCodexProfiles,

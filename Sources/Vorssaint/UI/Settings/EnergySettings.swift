@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The Energy page: Keep Awake with its live status and options, the
 /// displays' brightness and power, extra brightness on XDR panels, and
@@ -39,6 +40,7 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.keepAwakeMouseJiggleEnabled) private var keepAwakeMouseJiggle = false
     @AppStorage(DefaultsKey.keepAwakeMouseJiggleInterval) private var keepAwakeMouseJiggleInterval = 5
     @State private var brightnessOptionsExpanded = false
+    @State private var draggingDisplayID: CGDirectDisplayID?
 
     var body: some View {
         ScrollView {
@@ -325,6 +327,12 @@ struct EnergySettings: View {
                                     .padding(.leading, 38)
                             }
                         }
+                        .opacity(draggingDisplayID == display.id ? 0.45 : 1)
+                        .onDrop(of: [UTType.text],
+                                delegate: SettingsDisplayOrderDropDelegate(
+                                    target: display,
+                                    displays: brightness.displays,
+                                    draggingDisplayID: $draggingDisplayID))
                     }
                 }
                 if let failure = brightness.displayControlFailure {
@@ -420,6 +428,10 @@ struct EnergySettings: View {
 
     private func displayRow(_ display: BrightnessDisplay) -> some View {
         HStack(spacing: 12) {
+            DisplayReorderHandle(display: display, displays: brightness.displays,
+                                 draggingDisplayID: $draggingDisplayID,
+                                 hint: FeatureStrings.brightness(l10n.language).displayOrderHint,
+                                 compact: false)
             Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(display.isActive ? Color.accentColor : Color.secondary)
@@ -534,6 +546,29 @@ struct EnergySettings: View {
 
     private var displaySleepStrings: KeepAwakeDisplaySleepStrings {
         FeatureStrings.keepAwakeDisplaySleep(l10n.language)
+    }
+}
+
+private struct SettingsDisplayOrderDropDelegate: DropDelegate {
+    let target: BrightnessDisplay
+    let displays: [BrightnessDisplay]
+    @Binding var draggingDisplayID: CGDirectDisplayID?
+
+    func dropEntered(info: DropInfo) {
+        guard let draggingDisplayID,
+              draggingDisplayID != target.id,
+              let moving = displays.first(where: { $0.id == draggingDisplayID }) else { return }
+        BrightnessService.shared.moveDisplay(moving, to: target)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: draggingDisplayID == nil ? .forbidden : .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard draggingDisplayID != nil else { return false }
+        draggingDisplayID = nil
+        return true
     }
 }
 

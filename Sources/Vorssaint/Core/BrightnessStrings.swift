@@ -57,6 +57,9 @@ struct BrightnessFeatureStrings {
     let speakersMinimumCaption: String
     let speakersMaximum: String
     let speakersMaximumCaption: String
+    let displayOrderHint: String
+    let moveDisplayUp: String
+    let moveDisplayDown: String
 
     func mutedVolumeDescription(percent: Int) -> String {
         "\(mutedState), \(percent)%"
@@ -139,7 +142,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimum volume",
         speakersMinimumCaption: "The volume down key stops here. The mute key works only on monitors with a mute control.",
         speakersMaximum: "Maximum volume",
-        speakersMaximumCaption: "Volume up stops here."
+        speakersMaximumCaption: "Volume up stops here.",
+        displayOrderHint: "Drag the handle to reorder displays. New displays are added at the end.",
+        moveDisplayUp: "Move display up",
+        moveDisplayDown: "Move display down",
     )
 
     static let nl = BrightnessFeatureStrings(
@@ -192,7 +198,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimumvolume",
         speakersMinimumCaption: "De toets voor volume omlaag stopt bij deze waarde. De toets voor geluid uit werkt alleen op beeldschermen die een dempfunctie hebben.",
         speakersMaximum: "Maximumvolume",
-        speakersMaximumCaption: "Het volume kan niet verder worden verhoogd dan deze waarde."
+        speakersMaximumCaption: "Het volume kan niet verder worden verhoogd dan deze waarde.",
+        displayOrderHint: "Sleep om beeldschermen opnieuw te ordenen. Nieuwe beeldschermen worden aan het einde toegevoegd.",
+        moveDisplayUp: "Beeldscherm omhoog verplaatsen",
+        moveDisplayDown: "Beeldscherm omlaag verplaatsen",
     )
 
     static let ptBR = BrightnessFeatureStrings(
@@ -245,7 +254,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume mínimo",
         speakersMinimumCaption: "A tecla de volume reduz o som até este nível. A tecla de silenciar só funciona se o monitor oferecer essa função.",
         speakersMaximum: "Volume máximo",
-        speakersMaximumCaption: "Aumentar o volume para aqui."
+        speakersMaximumCaption: "Aumentar o volume para aqui.",
+        displayOrderHint: "Arraste a alça para reordenar as telas. Novas telas são adicionadas ao final.",
+        moveDisplayUp: "Mover tela para cima",
+        moveDisplayDown: "Mover tela para baixo",
     )
 
     static let tr = BrightnessFeatureStrings(
@@ -298,7 +310,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "En düşük ses",
         speakersMinimumCaption: "Sesi kısma tuşu bu sınırda durur. Sessize alma tuşu yalnızca sessize almayı destekleyen monitörlerde çalışır.",
         speakersMaximum: "En yüksek ses",
-        speakersMaximumCaption: "Sesi artırma burada durur."
+        speakersMaximumCaption: "Sesi artırma burada durur.",
+        displayOrderHint: "Ekranları yeniden sıralamak için tutamacı sürükleyin. Yeni ekranlar sona eklenir.",
+        moveDisplayUp: "Ekranı yukarı taşı",
+        moveDisplayDown: "Ekranı aşağı taşı",
     )
 
     static let ru = BrightnessFeatureStrings(
@@ -351,7 +366,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Минимальная громкость",
         speakersMinimumCaption: "Клавиша уменьшения громкости останавливается на этом уровне. Клавиша отключения звука работает только на мониторах, которые поддерживают эту функцию.",
         speakersMaximum: "Максимальная громкость",
-        speakersMaximumCaption: "Увеличение громкости останавливается здесь."
+        speakersMaximumCaption: "Увеличение громкости останавливается здесь.",
+        displayOrderHint: "Перетаскивайте маркер, чтобы изменить порядок экранов. Новые экраны добавляются в конец.",
+        moveDisplayUp: "Переместить экран вверх",
+        moveDisplayDown: "Переместить экран вниз",
     )
 
     static let es = BrightnessFeatureStrings(
@@ -404,7 +422,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volumen mínimo",
         speakersMinimumCaption: "La tecla para bajar el volumen se detiene en este nivel. La tecla de silencio solo funciona en monitores que permiten silenciar el sonido.",
         speakersMaximum: "Volumen máximo",
-        speakersMaximumCaption: "Subir el volumen se detiene aquí."
+        speakersMaximumCaption: "Subir el volumen se detiene aquí.",
+        displayOrderHint: "Arrastre el asa para reordenar las pantallas. Las pantallas nuevas se añaden al final.",
+        moveDisplayUp: "Mover pantalla hacia arriba",
+        moveDisplayDown: "Mover pantalla hacia abajo",
     )
 
     static let ca = BrightnessFeatureStrings(
@@ -457,7 +478,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volum mínim",
         speakersMinimumCaption: "La tecla per abaixar el volum s’atura aquí. La tecla de silenciar només funciona en monitors amb control de silenci.",
         speakersMaximum: "Volum màxim",
-        speakersMaximumCaption: "El volum no puja per sobre d’aquí."
+        speakersMaximumCaption: "El volum no puja per sobre d’aquí.",
+        displayOrderHint: "Arrossegueu el mànec per reordenar les pantalles. Les pantalles noves s’afegeixen al final.",
+        moveDisplayUp: "Mou la pantalla cap amunt",
+        moveDisplayDown: "Mou la pantalla cap avall",
     )
 
     static let sk = BrightnessFeatureStrings(
@@ -510,7 +534,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimálna hlasitosť",
         speakersMinimumCaption: "Tlačidlom zníženia hlasitosti sa dostanete najnižšie na túto úroveň. Tlačidlo stlmenia funguje len na monitoroch, ktoré podporujú stlmenie zvuku.",
         speakersMaximum: "Maximálna hlasitosť",
-        speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu."
+        speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu.",
+        displayOrderHint: "Preťahaním úchytky zmeníte poradie displejov. Nové displeje sa pridajú na koniec.",
+        moveDisplayUp: "Presunúť displej nahor",
+        moveDisplayDown: "Presunúť displej nadol",
     )
 
     static let cs = BrightnessFeatureStrings(
@@ -563,7 +590,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimální hlasitost",
         speakersMinimumCaption: "Tlačítkem snížení hlasitosti se dostanete nejníže na tuto úroveň. Tlačítko ztlumení funguje jen na monitorech, které ztlumení zvuku podporují.",
         speakersMaximum: "Maximální hlasitost",
-        speakersMaximumCaption: "Zvyšování hlasitosti se zastaví zde."
+        speakersMaximumCaption: "Zvyšování hlasitosti se zastaví zde.",
+        displayOrderHint: "Přetažením úchytu změníte pořadí displejů. Nové displeje se přidají na konec.",
+        moveDisplayUp: "Přesunout displej nahoru",
+        moveDisplayDown: "Přesunout displej dolů",
     )
 
     static let de = BrightnessFeatureStrings(
@@ -616,7 +646,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Mindestlautstärke",
         speakersMinimumCaption: "Mit der Leisertaste lässt sich die Lautstärke bis zu diesem Wert senken. Die Stummtaste funktioniert nur bei Monitoren mit Stummschaltung.",
         speakersMaximum: "Höchstlautstärke",
-        speakersMaximumCaption: "Lauter stoppt hier."
+        speakersMaximumCaption: "Lauter stoppt hier.",
+        displayOrderHint: "Ziehen Sie den Griff, um Anzeigen neu anzuordnen. Neue Anzeigen werden am Ende hinzugefügt.",
+        moveDisplayUp: "Anzeige nach oben bewegen",
+        moveDisplayDown: "Anzeige nach unten bewegen",
     )
 
     static let fr = BrightnessFeatureStrings(
@@ -669,7 +702,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume minimal",
         speakersMinimumCaption: "La touche de baisse du volume s’arrête à ce niveau. La touche de sourdine fonctionne uniquement sur les moniteurs qui permettent de couper le son.",
         speakersMaximum: "Volume maximal",
-        speakersMaximumCaption: "La hausse du volume s’arrête ici."
+        speakersMaximumCaption: "La hausse du volume s’arrête ici.",
+        displayOrderHint: "Faites glisser la poignée pour réordonner les écrans. Les nouveaux écrans sont ajoutés à la fin.",
+        moveDisplayUp: "Déplacer l’écran vers le haut",
+        moveDisplayDown: "Déplacer l’écran vers le bas",
     )
 
     static let it = BrightnessFeatureStrings(
@@ -722,7 +758,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume minimo",
         speakersMinimumCaption: "Il tasto per abbassare il volume si ferma a questo livello. Il tasto muto funziona solo sui monitor che supportano il silenziamento.",
         speakersMaximum: "Volume massimo",
-        speakersMaximumCaption: "Alzare il volume si ferma qui."
+        speakersMaximumCaption: "Alzare il volume si ferma qui.",
+        displayOrderHint: "Trascina la maniglia per riordinare i display. I nuovi display vengono aggiunti alla fine.",
+        moveDisplayUp: "Sposta display in su",
+        moveDisplayDown: "Sposta display in giù",
     )
 
     static let ja = BrightnessFeatureStrings(
@@ -775,7 +814,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最小音量",
         speakersMinimumCaption: "音量を下げるキーで設定できる下限です。消音キーは消音機能のあるモニタでのみ使えます。",
         speakersMaximum: "最大音量",
-        speakersMaximumCaption: "音量を上げるとここで止まります。"
+        speakersMaximumCaption: "音量を上げるとここで止まります。",
+        displayOrderHint: "ハンドルをドラッグしてディスプレイの順序を変更できます。新しいディスプレイは最後に追加されます。",
+        moveDisplayUp: "ディスプレイを上に移動",
+        moveDisplayDown: "ディスプレイを下に移動",
     )
 
     static let ko = BrightnessFeatureStrings(
@@ -828,7 +870,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "최소 음량",
         speakersMinimumCaption: "음량 낮추기 키로 줄일 수 있는 최솟값입니다. 음소거 키는 음소거를 지원하는 모니터에서만 작동합니다.",
         speakersMaximum: "최대 음량",
-        speakersMaximumCaption: "음량을 높이면 여기서 멈춥니다."
+        speakersMaximumCaption: "음량을 높이면 여기서 멈춥니다.",
+        displayOrderHint: "손잡이를 드래그해 디스플레이 순서를 바꿀 수 있습니다. 새 디스플레이는 끝에 추가됩니다.",
+        moveDisplayUp: "디스플레이를 위로 이동",
+        moveDisplayDown: "디스플레이를 아래로 이동",
     )
 
     static let zhHans = BrightnessFeatureStrings(
@@ -881,7 +926,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "音量减小键最多可将音量降至此值。静音键仅适用于支持静音的显示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "提高音量时在此停止。"
+        speakersMaximumCaption: "提高音量时在此停止。",
+        displayOrderHint: "拖拽手柄可调整显示器顺序。新显示器默认放到最后。",
+        moveDisplayUp: "将显示器上移",
+        moveDisplayDown: "将显示器下移",
     )
 
     static let zhTW = BrightnessFeatureStrings(
@@ -934,7 +982,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "降低音量鍵最多可將音量降至此值。靜音鍵僅適用於支援靜音的顯示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "提高音量時會停在這裡。"
+        speakersMaximumCaption: "提高音量時會停在這裡。",
+        displayOrderHint: "拖曳手柄可調整顯示器順序。新顯示器預設放到最後。",
+        moveDisplayUp: "將顯示器上移",
+        moveDisplayDown: "將顯示器下移",
     )
 
     static let zhHK = BrightnessFeatureStrings(
@@ -987,7 +1038,10 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "調低音量鍵最多可將音量降至此值。靜音鍵只適用於支援靜音的顯示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "調高音量時會停在這裡。"
+        speakersMaximumCaption: "調高音量時會停在這裡。",
+        displayOrderHint: "拖曳手柄可調整顯示器順序。新顯示器預設放到最後。",
+        moveDisplayUp: "將顯示器上移",
+        moveDisplayDown: "將顯示器下移",
     )
     static let uk = BrightnessFeatureStrings(
         pageTitle: "Дисплеї",
@@ -1039,6 +1093,9 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Мінімальна гучність",
         speakersMinimumCaption: "Клавіша зменшення гучності знижує її до цього рівня. Клавіша вимкнення звуку працює лише на моніторах, які підтримують цю функцію.",
         speakersMaximum: "Максимальна гучність",
-        speakersMaximumCaption: "Збільшення гучності зупиняється тут."
+        speakersMaximumCaption: "Збільшення гучності зупиняється тут.",
+        displayOrderHint: "Перетягуйте маркер, щоб змінити порядок дисплеїв. Нові дисплеї додаються в кінці.",
+        moveDisplayUp: "Перемістити дисплей угору",
+        moveDisplayDown: "Перемістити дисплей униз",
     )
 }

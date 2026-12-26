@@ -590,10 +590,14 @@ def main():
               "    private struct Route", "    private struct PendingWrite", "    private struct ExternalService",
               "    private struct GammaTable", "    private enum DDCProbe", "    private struct AudioRoute"])
           + "final class Service: Fixture {\n"
-          + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
+          + "".join((declaration(brightness, prefix, overloads=2) if prefix == "    func moveDisplay("
+                      else declaration(brightness, prefix)).replace("private ", "", 1) for prefix in [
               "    private static func restorationDisplayFingerprint(",
               "    private static func orderedDisplayRows(",
+              "    private static func displayOrderKey(",
+              "    private static func savedDisplayOrderKeys(",
               "    private func recordDiscoveredTopology(", "    private func retryIncompleteScan(",
+              "    func moveDisplay(", "    private func persistDisplayOrder(",
               "    private func rebuild(",
               "    private func displaysWillSleep(", "    private func step(", "    private func commitStep(",
               "    func setBrightness(_ value: Double,", "    private func drainPendingLevels(",

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Panel section with one brightness slider per adjustable display. Values
 /// refresh whenever the section appears, so changes made with the keyboard,
@@ -13,6 +14,7 @@ struct BrightnessSection: View {
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
     @AppStorage(DefaultsKey.brightnessKeysEnabled) private var brightnessKeysEnabled = false
     @State private var optionsExpanded = false
+    @State private var draggingDisplayID: CGDirectDisplayID?
     var collapsible = true
 
     private var strings: BrightnessFeatureStrings { FeatureStrings.brightness(l10n.language) }
@@ -117,6 +119,9 @@ struct BrightnessSection: View {
     private func row(_ display: BrightnessDisplay) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
+                DisplayReorderHandle(display: display, displays: service.displays,
+                                     draggingDisplayID: $draggingDisplayID,
+                                     hint: strings.displayOrderHint)
                 Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -148,6 +153,12 @@ struct BrightnessSection: View {
                     .disabled(!display.isActive)
             }
         }
+        .opacity(draggingDisplayID == display.id ? 0.45 : 1)
+        .onDrop(of: [UTType.text],
+                delegate: DisplayOrderDropDelegate(
+                    target: display,
+                    displays: service.displays,
+                    draggingDisplayID: $draggingDisplayID))
     }
 
     /// Sits with the display sliders because it is the same control. The
@@ -430,6 +441,71 @@ struct SoftwareDimmingButton: View {
         .buttonStyle(.plain)
         .disabled(service.isDisplayPending(display.id))
         .accessibilityLabel("\(display.label): \(title)")
+    }
+}
+
+/// Drag handle for the saved display order. Dragging only this grip keeps
+/// sliders and text fields usable. VoiceOver receives move actions on the
+/// containing display row.
+struct DisplayReorderHandle: View {
+    let display: BrightnessDisplay
+    let displays: [BrightnessDisplay]
+    @Binding var draggingDisplayID: CGDirectDisplayID?
+    let hint: String
+    var compact = true
+
+    private var strings: BrightnessFeatureStrings { FeatureStrings.brightness(L10n.shared.language) }
+
+    var body: some View {
+        let moving = displays.first(where: { $0.id == display.id }) ?? display
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: compact ? 10.5 : 12, weight: .semibold))
+            .foregroundStyle(.tertiary)
+            .frame(width: compact ? 14 : 22, height: 22)
+            .contentShape(Rectangle())
+            .help(hint)
+            .onDrag {
+                draggingDisplayID = display.id
+                return NSItemProvider(object: String(display.id) as NSString)
+            } preview: {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(.regularMaterial,
+                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            }
+            .accessibilityLabel(display.label)
+            .accessibilityHint(hint)
+            .accessibilityAction(named: Text(strings.moveDisplayUp)) {
+                BrightnessService.shared.moveDisplay(moving, by: -1)
+            }
+            .accessibilityAction(named: Text(strings.moveDisplayDown)) {
+                BrightnessService.shared.moveDisplay(moving, by: 1)
+            }
+    }
+}
+
+private struct DisplayOrderDropDelegate: DropDelegate {
+    let target: BrightnessDisplay
+    let displays: [BrightnessDisplay]
+    @Binding var draggingDisplayID: CGDirectDisplayID?
+
+    func dropEntered(info: DropInfo) {
+        guard let draggingDisplayID,
+              draggingDisplayID != target.id,
+              let moving = displays.first(where: { $0.id == draggingDisplayID }) else { return }
+        BrightnessService.shared.moveDisplay(moving, to: target)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: draggingDisplayID == nil ? .forbidden : .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard draggingDisplayID != nil else { return false }
+        draggingDisplayID = nil
+        return true
     }
 }
 

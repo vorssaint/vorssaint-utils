@@ -2894,6 +2894,37 @@ enum FeatureCatalogTests {
                                                          primary: { $0.number },
                                                          secondary: { $0.monitor }) == rebuiltRows,
                      "without a previous list the discovered order stands")
+        suite.expect(BrightnessSupport.displayOrderKey(isBuiltIn: true, displayID: 1,
+                                                       fingerprint: "1001:2002:3003") == "builtin"
+                     && BrightnessSupport.displayOrderKey(isBuiltIn: false, displayID: 2,
+                                                          fingerprint: "1001:2002:3003") == "fp:1001:2002:3003"
+                     && BrightnessSupport.displayOrderKey(isBuiltIn: false, displayID: 2,
+                                                          fingerprint: "0:0:0") == "id:2"
+                     && BrightnessSupport.displayOrderKey(isBuiltIn: false, displayID: 3,
+                                                          fingerprint: nil) == "id:3",
+                     "saved display order uses the built-in panel, physical monitors, then a display-number fallback")
+        let savedRows = BrightnessSupport.savedRowOrder(
+            rebuiltRows,
+            savedKeys: ["9", "3", "", "9", "2"],
+            key: { $0.number })
+        suite.expect(savedRows == [OrderedRow(number: "9", monitor: "c"),
+                                   OrderedRow(number: "3", monitor: "b"),
+                                   OrderedRow(number: "2", monitor: "a")],
+                     "a saved display order survives renumbering and deduplicates stale keys")
+        let savedWithNew = BrightnessSupport.savedRowOrder(
+            rebuiltRows + [OrderedRow(number: "10", monitor: "d")],
+            savedKeys: ["3", "2"],
+            key: { $0.number })
+        suite.expect(savedWithNew == [OrderedRow(number: "3", monitor: "b"),
+                                      OrderedRow(number: "2", monitor: "a"),
+                                      OrderedRow(number: "9", monitor: "c"),
+                                      OrderedRow(number: "10", monitor: "d")],
+                     "new displays follow all saved display rows in discovery order")
+        suite.expect(SettingsBackupSupport.machineStateKeys.contains(
+            DefaultsKey.brightnessDisplayOrder)
+                && !SettingsBackupSupport.exportKeys().contains(
+                    DefaultsKey.brightnessDisplayOrder),
+               "the saved display order stays on this Mac")
 
         let ddcPath = BrightnessSupport.ddcPathKey(
             displayFingerprint: "1507:9218:245",

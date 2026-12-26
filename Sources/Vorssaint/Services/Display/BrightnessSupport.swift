@@ -362,6 +362,48 @@ enum BrightnessSupport {
         return slots.compactMap { $0 } + added
     }
 
+    /// Removes empty and repeated entries while keeping first occurrence order.
+    static func uniqueOrderKeys(_ keys: [String]) -> [String] {
+        var seen = Set<String>()
+        return keys.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// Builds the persisted identity for a display. Built-in display keeps a
+    /// fixed slot; discovered external monitors use the same fingerprint
+    /// validity rule as restoration. Missing identities fall back to the
+    /// current display number.
+    static func displayOrderKey(isBuiltIn: Bool, displayID: CGDirectDisplayID,
+                                fingerprint: String?) -> String {
+        if isBuiltIn { return "builtin" }
+        if let fingerprint, !fingerprint.isEmpty,
+           fingerprint != "0:0:0",
+           !fingerprint.contains(String(UInt32.max)),
+           !fingerprint.hasPrefix("\(0x756E6B6E):") {
+            return "fp:\(fingerprint)"
+        }
+        return "id:\(displayID)"
+    }
+
+    /// Applies a saved order to rebuilt rows. Matching rows occupy their
+    /// saved slots, unseen saved keys remain empty, and new rows keep
+    /// discovery order after all saved slots.
+    static func savedRowOrder<Row>(_ rows: [Row], savedKeys: [String],
+                                   key: (Row) -> String) -> [Row] {
+        let keys = uniqueOrderKeys(savedKeys)
+        guard !keys.isEmpty else { return rows }
+        var slots = [Row?](repeating: nil, count: keys.count)
+        var added: [Row] = []
+        for row in rows {
+            let rowKey = key(row)
+            if let index = keys.firstIndex(of: rowKey), slots[index] == nil {
+                slots[index] = row
+            } else {
+                added.append(row)
+            }
+        }
+        return slots.compactMap { $0 } + added
+    }
+
     /// Identifies one physical monitor on one connection path. A monitor may
     /// answer DDC directly but become write-only behind a particular hub, so
     /// neither the display fingerprint nor the port is sufficient alone.

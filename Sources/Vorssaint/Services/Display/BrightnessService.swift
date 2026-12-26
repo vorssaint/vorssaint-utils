@@ -49,6 +49,8 @@ struct BrightnessDisplay: Identifiable, Equatable {
     /// Captured when an inactive monitor is discovered or before disabling
     /// one. A reused display number must not transfer a power-on request.
     var restorationFingerprint: String? = nil
+    /// Stable local identity used by the manually saved row order.
+    var orderKey: String?
     /// The monitor's speakers, once its channel has been asked about them.
     var audio: Audio? = nil
 }
@@ -370,13 +372,29 @@ final class BrightnessService: ObservableObject {
     /// instead of moving to the end of the list.
     private static func orderedDisplayRows(_ rows: [BrightnessDisplay],
                                            following previous: [BrightnessDisplay],
-                                           knownFingerprints: [CGDirectDisplayID: String]) -> [BrightnessDisplay] {
-        BrightnessSupport.preservedRowOrder(
+                                           knownFingerprints: [CGDirectDisplayID: String],
+                                           savedOrderKeys: [String] = []) -> [BrightnessDisplay] {
+        let preserved = BrightnessSupport.preservedRowOrder(
             rows, following: previous,
             primary: { "id:\($0.id)" },
             secondary: { row in
                 (row.restorationFingerprint ?? knownFingerprints[row.id]).map { "fp:\($0)" }
             })
+        return BrightnessSupport.savedRowOrder(preserved, savedKeys: savedOrderKeys) {
+            $0.orderKey ?? displayOrderKey(for: $0, knownFingerprints: knownFingerprints)
+        }
+    }
+
+    private static func displayOrderKey(for display: BrightnessDisplay,
+                                        knownFingerprints: [CGDirectDisplayID: String]) -> String {
+        BrightnessSupport.displayOrderKey(
+            isBuiltIn: display.isBuiltIn,
+            displayID: display.id,
+            fingerprint: display.restorationFingerprint ?? knownFingerprints[display.id])
+    }
+
+    private static func savedDisplayOrderKeys() -> [String] {
+        UserDefaults.standard.stringArray(forKey: DefaultsKey.brightnessDisplayOrder) ?? []
     }
 
     /// Nil when CoreGraphics names no monitor: zeroes for a connection with
@@ -801,6 +819,36 @@ final class BrightnessService: ObservableObject {
         names[key] = name.isEmpty ? nil : name
         UserDefaults.standard.set(names, forKey: DefaultsKey.brightnessDisplayNames)
         displays[index].customName = names[key]
+    }
+
+    /// Moves one display and persists the complete visible order locally.
+    /// Fingerprints are refreshed from the latest discovery before writing,
+    /// so a display reconnected under a new number keeps its manual slot.
+    func moveDisplay(_ display: BrightnessDisplay, to target: BrightnessDisplay) {
+        guard display.id != target.id,
+              let moving = displays.firstIndex(where: { $0.id == display.id }),
+              let destination = displays.firstIndex(where: { $0.id == target.id }) else { return }
+        let moved = displays.remove(at: moving)
+        displays.insert(moved, at: destination)
+        persistDisplayOrder()
+    }
+
+    func moveDisplay(_ display: BrightnessDisplay, by offset: Int) {
+        guard offset != 0,
+              let index = displays.firstIndex(where: { $0.id == display.id }) else { return }
+        let destination = index + offset
+        guard displays.indices.contains(destination) else { return }
+        displays.swapAt(index, destination)
+        persistDisplayOrder()
+    }
+
+    private func persistDisplayOrder() {
+        let keys = displays.map { display in
+            display.orderKey ?? Self.displayOrderKey(for: display,
+                                                     knownFingerprints: knownDisplayFingerprints)
+        }
+        UserDefaults.standard.set(BrightnessSupport.uniqueOrderKeys(keys),
+                                  forKey: DefaultsKey.brightnessDisplayOrder)
     }
 
     /// Re-reads every display. Called when the panel section or the Settings
@@ -2568,6 +2616,7 @@ final class BrightnessService: ObservableObject {
             fingerprints, offline: offline.compactMapValues(\.restorationFingerprint))
 
         if canPublishDiscovery {
+            let savedOrderKeys = Self.savedDisplayOrderKeys()
             let discovered = Self.orderedDisplayRows(built.map { display -> BrightnessDisplay in
                 guard display.isActive, continuing.contains(display.id),
                       let previous = previousByID[display.id], previous.isActive else {
@@ -2583,7 +2632,8 @@ final class BrightnessService: ObservableObject {
                                          canChooseDimming: previous.canChooseDimming,
                                          brightnessTarget: previous.brightnessTarget,
                                          audio: previous.audio)
-            }, following: previousDisplays, knownFingerprints: knownForOrder)
+            }, following: previousDisplays, knownFingerprints: knownForOrder,
+               savedOrderKeys: savedOrderKeys)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
                 self.publishDisplayNames(discovered, keys: nameKeys)
@@ -2908,7 +2958,8 @@ final class BrightnessService: ObservableObject {
                                      mirrorSources: topology.mirrorSources,
                                      fingerprints: fingerprints)
             resolved = Self.orderedDisplayRows(resolved, following: previousDisplays,
-                                               knownFingerprints: knownDisplayFingerprints)
+                                               knownFingerprints: knownDisplayFingerprints,
+                                               savedOrderKeys: Self.savedDisplayOrderKeys())
             rebuildingTopology = nil
         }
         stateLock.unlock()
