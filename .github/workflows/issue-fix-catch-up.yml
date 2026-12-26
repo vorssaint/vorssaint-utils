@@ -16,14 +16,14 @@ name: Issue fix catch-up
 #
 # The comments link to a discussion that explains the delay to reporters.
 #
-# Without `apply` it changes nothing and lists what it would do. An issue whose
+# `apply` is on by default. Untick it to change nothing and list what it would do. An issue whose
 # state is not plain is listed for a human and left alone.
 
 on:
   workflow_dispatch:
     inputs:
       apply:
-        description: Label and comment. Leave off to only list the issues.
+        description: Label and comment. Untick to only list the issues.
         type: boolean
         default: true
 
