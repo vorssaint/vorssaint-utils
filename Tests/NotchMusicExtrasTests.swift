@@ -596,6 +596,8 @@ enum NotchMusicExtrasTests {
         musicVolumePreference(suite)
         NotchBrowserArtworkLifecycleTests.run(suite)
         NotchMusicArtworkReplyTests.run(suite)
+        NotchMusicExtraContract.run(suite)
+        musicExtraMemoryContracts(suite)
         artistIdentity(suite)
         preferredPlayer(suite)
         preferredPlayerLoading(suite)
@@ -901,5 +903,142 @@ enum NotchMusicExtrasTests {
             suite.expect(strings.count == 45 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "music extras have complete user-facing strings in \(language.rawValue)")
         }
+    }
+
+    private static func musicExtraMemoryContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-music-extra-memory"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
+        for feature in AppFeature.allCases { defaults.set(true, forKey: feature.availabilityKey) }
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+
+        var memory = NotchMusicExtraMemory()
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        suite.expect(memory.selected == nil && memory.active(at: start, in: defaults) == nil,
+                     "the extra pane starts closed with nothing remembered")
+
+        memory.select(.lyrics, now: start, in: defaults)
+        suite.expect(memory.selected == .lyrics
+                     && memory.expiresAt == start.addingTimeInterval(NotchMusicExtraMemory.timeout)
+                     && memory.active(at: start.addingTimeInterval(179), in: defaults) == .lyrics,
+                     "clicking lyrics remembers it until the three-minute deadline")
+        suite.expect(memory.active(hasPlayback: false, at: start.addingTimeInterval(30), in: defaults) == nil
+                     && memory.active(hasPlayback: true, at: start.addingTimeInterval(30), in: defaults) == .lyrics,
+                     "without active playback the pane stays tucked away yet returns when music resumes in time")
+        suite.expect(memory.active(at: start.addingTimeInterval(NotchMusicExtraMemory.timeout), in: defaults) == nil,
+                     "three minutes after the click the remembered pane expires")
+
+        let switchTime = start.addingTimeInterval(120)
+        memory.select(.queue, now: switchTime, in: defaults)
+        suite.expect(memory.selected == .queue
+                     && memory.active(at: start.addingTimeInterval(200), in: defaults) == .queue
+                     && memory.active(at: switchTime.addingTimeInterval(NotchMusicExtraMemory.timeout), in: defaults) == nil,
+                     "switching to up next restarts the three-minute timeout from that click")
+
+        memory.select(nil, now: switchTime.addingTimeInterval(5), in: defaults)
+        suite.expect(memory.selected == nil && memory.expiresAt == nil
+                     && memory.active(at: switchTime.addingTimeInterval(6), in: defaults) == nil,
+                     "closing the pane manually clears the remembered state immediately")
+
+        memory.select(.lyrics, now: start, in: defaults)
+        defaults.set(false, forKey: DefaultsKey.notchLyricsEnabled)
+        memory.reconcile(at: start.addingTimeInterval(10), in: defaults)
+        defaults.set(true, forKey: DefaultsKey.notchLyricsEnabled)
+        suite.expect(memory.selected == nil && memory.expiresAt == nil,
+                     "disabling lyrics clears any remembered selection so re-enabling starts fresh")
+    }
+}
+
+enum NotchMusicExtraContract {
+    enum MetricDetailKind { case fan }
+
+    class State {
+        var expanded = true
+        var showingCommandBar = false
+        var showingSections = false
+        var showingAppPanel = false
+        var selectedMetric: MetricDetailKind?
+        var modules: [NotchModule] = NotchModule.allCases
+        var selected: NotchModule = .music
+        var hasPlayback = true
+        var musicDetailVisible = false
+        var musicExtra: NotchMusicExtra?
+        var musicExtraMemory = NotchMusicExtraMemory()
+        var musicExtraWork: DispatchWorkItem?
+        var presentationMutations = 0
+        func mutatePresentation(_ change: () -> Void) {
+            presentationMutations += 1
+            change()
+        }
+    }
+
+    static func run(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-music-extra-service"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
+        for feature in AppFeature.allCases { defaults.set(true, forKey: feature.availabilityKey) }
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+
+        let service = Service()
+        defer { service.clearMusicExtra() }
+
+        // Clicking lyrics opens the detail height immediately and preserves selection across collapse/page hops.
+        service.setMusicExtra(.lyrics, in: defaults)
+        suite.expect(service.musicExtra == .lyrics && service.musicDetailVisible && service.musicExtraWork != nil,
+                     "clicking lyrics on the open music page expands the pane and schedules timeout")
+
+        service.expanded = false
+        if !service.isShowingMusicPage { service.setMusicDetailsVisible(false) }
+        suite.expect(!service.musicDetailVisible && service.activeMusicExtra(in: defaults) == .lyrics,
+                     "collapsing the island hides height without forgetting the open lyrics")
+
+        service.expanded = true
+        service.selected = .calendar
+        suite.expect(!service.isShowingMusicPage && service.activeMusicExtra(in: defaults) == .lyrics,
+                     "switching to another page keeps the lyrics selection while the timer is active")
+
+        service.selected = .music
+        suite.expect(service.isShowingMusicPage && service.activeMusicExtra(in: defaults) == .lyrics,
+                     "returning to music within three minutes restores the remembered pane")
+
+        // A second selection cancels the prior work item and restarts the three-minute deadline.
+        let almostExpired = Date().addingTimeInterval(-(NotchMusicExtraMemory.timeout - 0.04))
+        service.setMusicExtra(.lyrics, now: almostExpired, in: defaults)
+        let expiringWork = service.musicExtraWork
+        service.setMusicExtra(.queue, now: Date(), in: defaults)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        suite.expect(expiringWork?.isCancelled == true && service.musicExtra == .queue
+                     && service.activeMusicExtra(in: defaults) == .queue && service.musicDetailVisible,
+                     "switching between lyrics and up next cancels the earlier timer and keeps the new selection")
+
+        // Real main-queue DispatchWorkItem expiration auto-hides the open pane.
+        let nearDeadline = Date().addingTimeInterval(-(NotchMusicExtraMemory.timeout - 0.05))
+        service.setMusicExtra(.lyrics, now: nearDeadline, in: defaults)
+        let deadline = Date().addingTimeInterval(1.0)
+        while service.musicExtra != nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        suite.expect(service.musicExtra == nil && !service.musicDetailVisible
+                     && service.musicExtraWork == nil && service.activeMusicExtra(in: defaults) == nil,
+                     "once the three-minute timer fires, the music extra pane closes automatically")
+
+        // Manual dismissal stops any pending timer cleanly without waiting for expiry.
+        service.setMusicExtra(.queue, in: defaults)
+        let pending = service.musicExtraWork
+        service.setMusicExtra(nil, in: defaults)
+        suite.expect(pending?.isCancelled == true && service.musicExtra == nil
+                     && !service.musicDetailVisible && service.musicExtraWork == nil,
+                     "manual close cancels the pending timeout immediately")
+
+        // Disabling the active feature drops remembered state via reconcileMusicExtra.
+        service.setMusicExtra(.queue, in: defaults)
+        defaults.set(false, forKey: DefaultsKey.notchQueueEnabled)
+        service.reconcileMusicExtra(in: defaults)
+        suite.expect(service.musicExtra == nil && !service.musicDetailVisible && service.musicExtraWork == nil,
+                     "disabling up next clears remembered state during preference sync")
     }
 }

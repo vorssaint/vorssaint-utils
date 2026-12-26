@@ -222,3 +222,57 @@ struct NotchTrackChange {
         return text
     }
 }
+
+/// Detail pane (Lyrics or Up next) expanded beneath Now Playing.
+enum NotchMusicExtra: Equatable {
+    case lyrics
+    case queue
+
+    func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        switch self {
+        case .lyrics: return NotchLyricsSupport.isEnabled(in: defaults)
+        case .queue: return NotchQueueSupport.isEnabled(in: defaults)
+        }
+    }
+}
+
+/// Remembers a clicked Lyrics or Up next pane across island collapses and
+/// page changes until closed manually or three minutes after the click.
+struct NotchMusicExtraMemory: Equatable {
+    static let timeout: TimeInterval = 180
+
+    private(set) var selected: NotchMusicExtra?
+    private(set) var expiresAt: Date?
+
+    mutating func select(_ next: NotchMusicExtra?, now: Date = Date(),
+                         in defaults: UserDefaults = .standard) {
+        guard let next, next.isEnabled(in: defaults) else {
+            selected = nil
+            expiresAt = nil
+            return
+        }
+        selected = next
+        expiresAt = now.addingTimeInterval(Self.timeout)
+    }
+
+    mutating func expire(at now: Date = Date()) {
+        guard let expiresAt, now >= expiresAt else { return }
+        selected = nil
+        self.expiresAt = nil
+    }
+
+    mutating func reconcile(at now: Date = Date(), in defaults: UserDefaults = .standard) {
+        expire(at: now)
+        if let selected, !selected.isEnabled(in: defaults) {
+            self.selected = nil
+            expiresAt = nil
+        }
+    }
+
+    func active(hasPlayback: Bool = true, at now: Date = Date(),
+                in defaults: UserDefaults = .standard) -> NotchMusicExtra? {
+        guard hasPlayback, let selected, selected.isEnabled(in: defaults) else { return nil }
+        if let expiresAt, now >= expiresAt { return nil }
+        return selected
+    }
+}
