@@ -22,6 +22,8 @@ struct NotchEditorItem: View {
             } label: {
                 VStack(spacing: 8) {
                     Image(systemName: symbol).font(.system(size: 20, weight: .medium))
+                        // Symbols differ in height; the cards in a row must not.
+                        .frame(height: 26)
                         .foregroundStyle(included && available ? Color.accentColor : .secondary)
                     Text(title).font(.system(size: 11, weight: .medium)).lineLimit(2)
                         .multilineTextAlignment(.center).frame(height: 28)

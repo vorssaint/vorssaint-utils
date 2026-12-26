@@ -22,3 +22,4 @@
 "NSNetworkVolumesUsageDescription" = "Vorssaint uspořádává potvrzené stažené soubory z WhatsAppu do cílové složky, kterou výslovně vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
 "NSRemovableVolumesUsageDescription" = "Vorssaint uspořádává potvrzené stažené soubory z WhatsAppu do cílové složky, kterou výslovně vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
 "NSCalendarsFullAccessUsageDescription" = "Zobrazuje nadcházející schůzky ve výřezu obrazovky. Události kalendáře zůstávají na tomto Macu.";
+"NSFocusStatusUsageDescription" = "Umožní Dynamic Island zobrazit, jestli je zapnutý režim soustředění.";
