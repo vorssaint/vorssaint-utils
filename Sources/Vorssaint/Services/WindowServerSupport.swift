@@ -8,6 +8,7 @@ import Foundation
 
 enum TrafficLightButton {
     case close
+    case minimize
     case zoom
 }
 
@@ -199,6 +200,8 @@ enum WindowServerSupport {
         switch button {
         case .close:
             return dx >= -6 && dx <= 52
+        case .minimize:
+            return dx >= 16 && dx <= 82
         case .zoom:
             return dx >= 42 && dx <= 104
         }
