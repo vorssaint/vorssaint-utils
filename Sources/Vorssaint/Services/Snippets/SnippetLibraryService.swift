@@ -24,6 +24,8 @@ final class SnippetLibraryService: ObservableObject {
 
     private let hotkey = QuickToolHotkey(id: 19)
     private var panel: NSPanel?
+    /// The island's panel while it hosts the library in place of `panel`.
+    private weak var islandPanel: NSPanel?
     private var keyMonitor: Any?
     private var localClickMonitor: Any?
     private var outsideClickMonitor: Any?
@@ -61,7 +63,7 @@ final class SnippetLibraryService: ObservableObject {
     }
 
     var isVisible: Bool {
-        panel?.isVisible == true
+        islandPanel != nil || panel?.isVisible == true
     }
 
     // MARK: - Content
@@ -96,12 +98,18 @@ final class SnippetLibraryService: ObservableObject {
     }
 
     func show() {
+        if isVisible { hide() }
         reloadSnippets()
-        let panel = ensurePanel()
         TextSnippetService.shared.setLibraryVisible(true)
         presentationID = UUID()
         query = ""
         selectedID = rows.first?.id
+        if NotchSupport.routesSnippetLibrary(), let host = NotchService.shared.presentCommandBar(snippets: true) {
+            islandPanel = host
+            installKeyMonitor(for: host)
+            return
+        }
+        let panel = ensurePanel()
         position(panel)
         installMonitors(for: panel)
         panel.alphaValue = 0
@@ -117,6 +125,17 @@ final class SnippetLibraryService: ObservableObject {
         removeMonitors()
         panel?.orderOut(nil)
         TextSnippetService.shared.setLibraryVisible(false)
+        if islandPanel != nil {
+            islandPanel = nil
+            NotchService.shared.dismissSnippetMenu()
+        }
+    }
+
+    /// The island closed around the library, or gave its place to another.
+    func islandDidClose() {
+        guard islandPanel != nil else { return }
+        islandPanel = nil
+        hide()
     }
 
     // MARK: - Selection
@@ -279,7 +298,9 @@ final class SnippetLibraryService: ObservableObject {
 
     // MARK: - Monitors
 
-    private func installMonitors(for panel: NSPanel) {
+    /// The keys alone: the island closes itself on a click away or another
+    /// app coming forward, where the floating panel watches for both.
+    private func installKeyMonitor(for panel: NSPanel) {
         removeMonitors()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard let self, let panel, event.window === panel else { return event }
@@ -317,6 +338,10 @@ final class SnippetLibraryService: ObservableObject {
                 return event
             }
         }
+    }
+
+    private func installMonitors(for panel: NSPanel) {
+        installKeyMonitor(for: panel)
         let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible else { return event }

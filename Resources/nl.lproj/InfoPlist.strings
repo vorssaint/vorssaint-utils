@@ -22,3 +22,4 @@
 "NSNetworkVolumesUsageDescription" = "Vorssaint ordent bevestigde WhatsApp-downloads in een doelmap die je uitdrukkelijk kiest. De opruimfunctie zoekt hier ook naar vergeten schermafbeeldingen als je die hier bewaart.";
 "NSRemovableVolumesUsageDescription" = "Vorssaint ordent bevestigde WhatsApp-downloads in een doelmap die je uitdrukkelijk kiest. De opruimfunctie zoekt hier ook naar vergeten schermafbeeldingen als je die hier bewaart.";
 "NSCalendarsFullAccessUsageDescription" = "Toon je komende afspraken in de inkeping. Agenda-afspraken blijven op deze Mac.";
+"NSFocusStatusUsageDescription" = "Hiermee kan Dynamic Island laten zien of er een focus actief is.";
