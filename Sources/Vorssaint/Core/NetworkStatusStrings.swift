@@ -33,11 +33,14 @@ extension FeatureStrings {
     static func networkStatus(_ language: AppLanguage) -> NetworkStatusFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -71,6 +74,27 @@ extension NetworkStatusFeatureStrings {
         showPublicIP: "Show public IP",
         publicIPCaption: "Asks Cloudflare which address your connection uses when the panel opens and when the network changes.",
         turnOn: "Turn on"
+    )
+
+    static let nl = NetworkStatusFeatureStrings(
+        title: "Verbindingsstatus",
+        history: "Verbindingsgeschiedenis",
+        status: "Status",
+        interface: "Interface",
+        physicalAddress: "Fysiek adres",
+        internet: "Internetverbinding",
+        publicIP: "Openbaar IP-adres",
+        jitter: "Jitter",
+        up: "Actief",
+        down: "Inactief",
+        check: "Controleer internetverbinding",
+        checkCaption: "Stuurt bij elk interval een klein verzoek naar de controlehost om verbinding, latentie en jitter bij te houden. Laat de host leeg om Cloudflare te gebruiken.",
+        interval: "Controle-interval",
+        host: "Controlehost",
+        hostInvalid: "Geen geldige hostnaam of geldig adres. De controle is gepauzeerd totdat je dit corrigeert.",
+        showPublicIP: "Toon openbaar IP-adres",
+        publicIPCaption: "Vraagt Cloudflare welk adres je verbinding gebruikt wanneer het paneel opent en wanneer het netwerk verandert.",
+        turnOn: "Schakel in"
     )
 
     static let ptBR = NetworkStatusFeatureStrings(
@@ -157,6 +181,27 @@ extension NetworkStatusFeatureStrings {
         turnOn: "Activar"
     )
 
+    static let ca = NetworkStatusFeatureStrings(
+        title: "Estat de la connexió",
+        history: "Historial de connectivitat",
+        status: "Estat",
+        interface: "Interfície",
+        physicalAddress: "Adreça física",
+        internet: "Connexió a internet",
+        publicIP: "IP pública",
+        jitter: "Jitter",
+        up: "Activa",
+        down: "Inactiva",
+        check: "Comprova la connexió a internet",
+        checkCaption: "Envia una petita sol·licitud a l’amfitrió de comprovació a cada interval per registrar la connectivitat, la latència i el jitter. Deixa l’amfitrió buit per fer servir Cloudflare.",
+        interval: "Interval de comprovació",
+        host: "Amfitrió de comprovació",
+        hostInvalid: "No és un nom d’amfitrió ni una adreça vàlids. La comprovació queda en pausa fins que ho corregeixis.",
+        showPublicIP: "Mostra la IP pública",
+        publicIPCaption: "Pregunta a Cloudflare quina adreça fa servir la teva connexió en obrir el tauler i quan canvia la xarxa.",
+        turnOn: "Activa"
+    )
+
     static let sk = NetworkStatusFeatureStrings(
         title: "Stav pripojenia",
         history: "História pripojenia",
@@ -176,6 +221,27 @@ extension NetworkStatusFeatureStrings {
         showPublicIP: "Zobraziť verejnú IP",
         publicIPCaption: "Pri otvorení panela a pri zmene siete sa opýta Cloudflare, akú adresu používa vaše pripojenie.",
         turnOn: "Zapnúť"
+    )
+
+    static let cs = NetworkStatusFeatureStrings(
+        title: "Stav připojení",
+        history: "Historie připojení",
+        status: "Stav",
+        interface: "Rozhraní",
+        physicalAddress: "Fyzická adresa",
+        internet: "Připojení k internetu",
+        publicIP: "Veřejná IP",
+        jitter: "Jitter",
+        up: "Aktivní",
+        down: "Neaktivní",
+        check: "Kontrolovat připojení k internetu",
+        checkCaption: "V každém intervalu odešle malý požadavek na hostitele kontroly, aby bylo možné sledovat připojení, latenci a jitter. Chcete-li použít Cloudflare, nechte hostitele prázdného.",
+        interval: "Interval kontroly",
+        host: "Hostitel kontroly",
+        hostInvalid: "Neplatný název hostitele nebo adresa. Kontrola je pozastavena, dokud údaj neopravíte.",
+        showPublicIP: "Zobrazit veřejnou IP",
+        publicIPCaption: "Při otevření panelu a při změně sítě se zeptá Cloudflare, jakou adresu vaše připojení používá.",
+        turnOn: "Zapnout"
     )
 
     static let de = NetworkStatusFeatureStrings(
