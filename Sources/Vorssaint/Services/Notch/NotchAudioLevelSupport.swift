@@ -17,7 +17,7 @@ enum NotchAudioLevelSupport {
     static let updatesPerSecond = 60.0
     /// How long the analysis, the smoothing and the display take to show a
     /// sound once the tap has delivered it.
-    static let displayLead = 0.055
+    static let displayLead = 0.085
 
     /// How far behind the newest sample the bars read, in seconds. A wireless
     /// output plays its sound well after the player made it, about a sixth of
@@ -145,7 +145,7 @@ enum NotchAudioLevelSupport {
     /// rather than holding every bar at the top.
     struct Smoother {
         static let attack = 0.45
-        static let decay = 0.08
+        static let decay = 0.11
         /// How fast a band's usual level and usual movement follow the music,
         /// per update: under a second to settle on a new passage.
         static let follow = 0.025
@@ -156,7 +156,7 @@ enum NotchAudioLevelSupport {
         /// half decibels, so a steady tone is not blown up into motion.
         static let minimumSpread = 0.04
         static let restingHeight = 0.35
-        static let swing = 0.6
+        static let swing = 0.5
         /// A band more than about twelve decibels under the loudest band
         /// fades out, gone at twenty-four. A band with nothing in it stays low
         /// rather than dancing to its own faint noise.
