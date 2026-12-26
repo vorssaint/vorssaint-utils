@@ -367,7 +367,7 @@ final class FeatureRuntime: ObservableObject {
         },
         .notchTimer: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { NotchTimerService.shared.stop() }
+            NotchService.shared.panelDemandChanged(.timer)
         },
         .notchAccessories: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
@@ -385,11 +385,11 @@ final class FeatureRuntime: ObservableObject {
         },
         .notchDownloads: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { NotchDownloadService.shared.stop() }
+            NotchService.shared.panelDemandChanged(.downloads)
         },
         .notchCalendar: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { NotchCalendarService.shared.stop() }
+            NotchService.shared.panelDemandChanged(.calendar)
         },
         .notchAgents: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }

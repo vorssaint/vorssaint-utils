@@ -17,7 +17,8 @@ struct IslandFeatureSettings: View {
     init(module: NotchModule) {
         self.module = module
         // A page without a switch of its own is always on; its key is never written.
-        _enabled = AppStorage(wrappedValue: true, module.enableKey ?? "islandFeatureAlwaysOn")
+        _enabled = AppStorage(wrappedValue: module.enableKey.flatMap { Defaults.registeredDefaults[$0] as? Bool } ?? true,
+                              module.enableKey ?? "islandFeatureAlwaysOn")
         _inPanel = AppStorage(wrappedValue: Defaults.registeredDefaults[module.panelEntryKey] as? Bool ?? true,
                               module.panelEntryKey)
     }
@@ -133,7 +134,10 @@ struct IslandFeatureOptions: View {
             }
             .onChange(of: lyricsEnabled) { _, _ in syncMusic() }
             .onChange(of: queueEnabled) { _, _ in syncMusic() }
-            .onChange(of: includeOtherPlayers) { _, _ in NotchService.shared.syncWithPreferences() }
+            .onChange(of: includeOtherPlayers) { _, _ in
+                NotchService.shared.syncWithPreferences()
+                NotchService.shared.panelDemandChanged(.music)
+            }
         default:
             EmptyView()
         }

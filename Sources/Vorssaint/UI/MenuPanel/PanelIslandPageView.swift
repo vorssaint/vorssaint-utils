@@ -97,7 +97,7 @@ struct PanelIslandPageView: View {
         PanelModuleDemand.shared.setVisible(isVisible, module, id: readerID)
         guard isVisible else { return }
         switch module {
-        case .agents: AgentUsageService.shared.pageDidAppear()
+        case .agents: AgentUsageService.shared.pageDidAppear(preview: true)
         default: break
         }
     }

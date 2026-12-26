@@ -593,6 +593,19 @@ enum NotchMusicExtrasTests {
     }
 
     static func run(_ suite: TestSuite) {
+        let firstPlayer = UUID(), secondPlayer = UUID()
+        var players = VisiblePageRequests<MusicExtra>()
+        players.set(.lyrics, for: firstPlayer)
+        players.set(nil, for: secondPlayer)
+        suite.expect(players.values == [.lyrics], "an idle player leaves the other player's lyrics open")
+        players.set(.queue, for: secondPlayer)
+        suite.expect(players.values == [.lyrics, .queue], "different players can use both readers at once")
+        players.set(.queue, for: firstPlayer)
+        players.set(nil, for: secondPlayer)
+        suite.expect(players.values == [.queue], "closing a player keeps a shared queue alive")
+        players.set(nil, for: firstPlayer)
+        suite.expect(players.values.isEmpty, "the final player releases the queue")
+
         musicVolumePreference(suite)
         NotchBrowserArtworkLifecycleTests.run(suite)
         NotchMusicArtworkReplyTests.run(suite)

@@ -25,6 +25,11 @@ enum NotchCalendarRestartTests {
         func read(interval: DateInterval, excluded: Set<String>) -> [NotchCalendarEvent] {
             guard hasFullAccess else { return [] }
             let now = Date()
+            if !interval.contains(now) {
+                return [NotchCalendarEvent(id: String(interval.start.timeIntervalSince1970), title: "Away",
+                                           calendar: "Work", start: interval.start, end: interval.end,
+                                           allDay: true, location: "")]
+            }
             return [NotchCalendarEvent(id: "meeting", title: "Meeting", calendar: "Work",
                                        start: now.addingTimeInterval(300), end: now.addingTimeInterval(3600),
                                        allDay: false, location: "")]
@@ -73,5 +78,30 @@ enum NotchCalendarRestartTests {
                      "restarting checks current authorization off the main thread despite a cached denial")
         suite.expect(service.events.map(\.id) == ["meeting"] && service.countdown?.event.id == "meeting",
                      "a grant made while stopped restores the agenda and countdown without another notification")
+
+        let island = UUID(), panel = UUID()
+        let now = Date()
+        let past = now.addingTimeInterval(-100 * 86_400)
+        let future = now.addingTimeInterval(100 * 86_400)
+        service.showMonth(past, for: island)
+        service.showMonth(future, for: panel)
+        finishRefresh()
+        let panelID = service.agenda(for: future)?.first?.id
+        suite.expect(panelID != nil && service.agenda(for: past)?.first?.id != nil
+                     && service.agenda(for: past)?.first?.id != panelID && service.countdown?.event.id == "meeting",
+                     "two nonadjacent calendar grids keep separate results alongside the current countdown")
+        service.showMonth(now, for: island)
+        finishRefresh()
+        suite.expect(service.agenda(for: now)?.first?.id == "meeting" && service.agenda(for: future)?.first?.id == panelID,
+                     "moving one calendar preserves the other calendar's events")
+        service.showMonth(future, for: island)
+        service.showMonth(nil, for: island)
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while service.agenda(for: now) != nil && Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005))
+        }
+        suite.expect(service.agenda(for: now) == nil && service.agenda(for: future)?.first?.id == panelID,
+                     "closing one of two calendars on the same month keeps the other request")
+        service.showMonth(nil, for: panel)
     }
 }
