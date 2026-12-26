@@ -1,16 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
 
 /// What a sideways trackpad swipe asks of the App Switcher.
 enum SwitcherSwipeEvent: Equatable {
     case began(fingers: Int, reversed: Bool)
     /// Selection steps, positive to the right.
     case moved(Int)
+    /// Row steps, positive downward.
+    case movedRows(Int)
     case ended
     /// The trackpad went away or reading stopped, so nobody chose a window.
     case cancelled
+}
+
+/// The tick under the fingers when a swipe changes the selection. macOS plays it
+/// only on a trackpad that has haptics, and only while they are turned on.
+enum SwitcherSwipeHaptics {
+    static func tick() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
 }
 
 /// Turns one trackpad's contact frames into a switcher swipe. Pure: it reads
@@ -29,6 +39,9 @@ struct SwitcherSwipeTracker {
     static let stepTravel: Float = 0.045
     /// The first step asks for more, so a quick flick moves by one window.
     static let firstStepTravel: Float = 0.075
+    /// Travel up or down for each row. The pad is less tall than it is wide, so
+    /// the same finger distance counts for more here than it does sideways.
+    static let rowTravel: Float = 0.07
     /// Fingers never leave together. This is how long some may stay behind
     /// before the swipe counts as lifted.
     static let liftGrace: TimeInterval = 0.08
@@ -107,23 +120,33 @@ struct SwitcherSwipeTracker {
                 anchor = nil
                 return nil
             }
-            guard var from = anchor else {
+            guard let from = anchor else {
                 anchor = center
                 return nil
             }
-            var steps = 0
-            while true {
-                let travel = center.x - from.x
-                let needed = hasStepped ? Self.stepTravel : Self.firstStepTravel
-                guard abs(travel) >= needed else { break }
-                let direction = travel < 0 ? -1 : 1
-                steps += direction
-                from.x += Float(direction) * needed
-                hasStepped = true
-            }
-            anchor = from
-            return steps == 0 ? nil : .moved(steps)
+            return step(from: from, to: center)
         }
+    }
+
+    /// One frame moves along one axis, the one further past its own step.
+    /// Stepping forgets the drift across it, so a long sideways move never
+    /// adds up to a row.
+    private mutating func step(from: (x: Float, y: Float), to center: (x: Float, y: Float)) -> SwitcherSwipeEvent? {
+        let needed = hasStepped ? Self.stepTravel : Self.firstStepTravel
+        let columns = (center.x - from.x) / needed
+        let rows = (center.y - from.y) / Self.rowTravel
+        guard max(abs(columns), abs(rows)) >= 1 else { return nil }
+        hasStepped = true
+        if abs(rows) > abs(columns) {
+            let steps = Int(rows)
+            anchor = (center.x, from.y + Float(steps) * Self.rowTravel)
+            // The pad counts upward, the rows count downward.
+            return .movedRows(-steps)
+        }
+        let direction: Float = columns < 0 ? -1 : 1
+        let more = Int((abs(center.x - from.x) - needed) / Self.stepTravel)
+        anchor = (from.x + direction * (needed + Float(more) * Self.stepTravel), center.y)
+        return .moved(Int(direction) * (1 + more))
     }
 }
 

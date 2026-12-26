@@ -97,6 +97,22 @@ enum SwitcherSwipeTests {
         var fast = opened()
         suite.expect(fast.frame(3, 0.25 + first + 2 * step + 0.002) == .moved(3), "a fast move keeps every step it crossed")
 
+        let row = SwitcherSwipeTracker.rowTravel
+        var down = opened()
+        suite.expect(down.frame(3, 0.25, 0.5 - row + 0.01) == nil, "a small move down keeps the row")
+        suite.expect(down.frame(3, 0.25, 0.5 - row - 0.001) == .movedRows(1), "moving down goes to the next row")
+        suite.expect(down.frame(3, 0.25, 0.501) == .movedRows(-1), "moving up goes back")
+        suite.expect(down.frame(3, 0.25 + step + 0.001, 0.501) == .moved(1), "sideways moves continue inside the row")
+        var deep = opened()
+        suite.expect(deep.frame(3, 0.25, 0.5 - 2 * row - 0.002) == .movedRows(2), "a long move down crosses two rows")
+        var slanted = opened()
+        var slantedEvents: [SwitcherSwipeEvent] = []
+        for index in 1...12 {
+            if let event = slanted.frame(3, 0.25 + Float(index) * 0.05, 0.5 - Float(index) * 0.03) { slantedEvents.append(event) }
+        }
+        suite.expect(slantedEvents.count >= 10 && slantedEvents.allSatisfy { if case .moved = $0 { true } else { false } },
+                     "a long sideways move that drifts down never changes the row")
+
         var drift = opened()
         _ = drift.frame(2, 0.6)
         suite.expect(drift.frame(3, 0.7) == nil && drift.frame(3, 0.71) == nil,

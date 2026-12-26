@@ -489,7 +489,7 @@ final class MiddleClickService: ObservableObject {
         switch event {
         case .began: swipeDevice = device
         case .ended, .cancelled: swipeDevice = nil
-        case .moved, nil: break
+        case .moved, .movedRows, nil: break
         }
         return event
     }

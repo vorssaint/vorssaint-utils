@@ -1640,6 +1640,7 @@ final class AppSwitcher: ObservableObject {
         switch event {
         case .began(let fingers, let reversed): beginSwipe(fingers: fingers, reversed: reversed)
         case .moved(let steps): moveSwipe(by: steps)
+        case .movedRows(let steps): moveSwipeRows(by: steps)
         case .ended: endSwipe(commit: true)
         case .cancelled: endSwipe(commit: false)
         }
@@ -1667,6 +1668,7 @@ final class AppSwitcher: ObservableObject {
         }) else { return }
         swipeGeneration = generation
         beginPendingSession(generation: generation)
+        if sessionActive || isPendingStart(generation) { SwitcherSwipeHaptics.tick() }
     }
 
     private func moveSwipe(by steps: Int) {
@@ -1679,12 +1681,29 @@ final class AppSwitcher: ObservableObject {
             }
             return
         }
+        stepSwipe(times: steps) {
+            // Past the last window comes the first one again, as with the shortcut.
+            advanceSelection(by: steps < 0 ? -1 : 1)
+        }
+    }
+
+    /// Up and down do what the arrow keys do in every layout. The rows are not
+    /// known before the switcher opens.
+    private func moveSwipeRows(by steps: Int) {
+        guard steps != 0, swipeOwnsSession, sessionActive else { return }
+        stepSwipe(times: steps) {
+            moveSelection(by: steps < 0 ? -grid.columns : grid.columns)
+        }
+    }
+
+    /// Ticks once when the selection really moved, so an edge stays silent.
+    private func stepSwipe(times: Int, _ step: () -> Void) {
         // Moving the row must not select the card under a stationary pointer.
         hoverAnchor = NSEvent.mouseLocation
         hoveredWindowIndex = nil
-        for _ in 0..<min(abs(steps), 64) {
-            advanceSelection(by: steps < 0 ? -1 : 1, wrapping: false)
-        }
+        let previous = selectedIndex
+        for _ in 0..<min(abs(times), 64) { step() }
+        if selectedIndex != previous { SwitcherSwipeHaptics.tick() }
     }
 
     private func endSwipe(commit: Bool) {

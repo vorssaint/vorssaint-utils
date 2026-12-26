@@ -25,7 +25,12 @@ enum SwitcherHoverSelectionTests {
     typealias CFMachPort = Tap
     typealias SwitcherSwipeSystemUse = SwipeSystemUse
     typealias MiddleClickService = ContactReader
+    typealias SwitcherSwipeHaptics = Haptics
 
+    enum Haptics {
+        static var ticks = 0
+        static func tick() { ticks += 1 }
+    }
     enum SwipeSystemUse {
         static var taken: Set<Int> = []
         static func current(fingers: Int) -> Int? { taken.contains(fingers) ? fingers : nil }
@@ -2456,8 +2461,12 @@ enum SwitcherHoverSelectionTests {
         suite.expect(service.selectedIndex == 3, "moving on steps the selection once for each window")
         service.handleTrackpadSwipe(.moved(-1))
         suite.expect(service.selectedIndex == 2, "moving back steps the selection back")
-        service.handleTrackpadSwipe(.moved(50))
-        suite.expect(service.selectedIndex == ids.count - 1, "a long swipe stops at the last window instead of wrapping")
+        service.handleTrackpadSwipe(.moved(ids.count - 3))
+        suite.expect(service.selectedIndex == ids.count - 1, "a long swipe reaches the last window")
+        service.handleTrackpadSwipe(.moved(1))
+        suite.expect(service.selectedIndex == 0, "moving past the last window comes back to the first")
+        service.handleTrackpadSwipe(.moved(-1))
+        suite.expect(service.selectedIndex == ids.count - 1, "moving back from the first window goes to the last")
         for flags in [CGEventFlags.maskShift, .maskCommand, []] {
             _ = service.handle(type: .flagsChanged, event: event(.flagsChanged, flags: flags))
         }
@@ -2473,6 +2482,35 @@ enum SwitcherHoverSelectionTests {
         service.handleTrackpadSwipe(.ended)
         suite.expect(Activator.activated.count == 1 && !service.sessionActive,
                      "events after the swipe ended do nothing")
+
+        // Six windows in two rows of three.
+        let rows = fresh()
+        Haptics.ticks = 0
+        rows.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        suite.expect(rows.selectedIndex == 1 && Haptics.ticks == 1, "opening the switcher ticks once")
+        rows.handleTrackpadSwipe(.movedRows(1))
+        suite.expect(rows.selectedIndex == 4 && Haptics.ticks == 2, "moving down selects the window in the row below, with a tick")
+        rows.handleTrackpadSwipe(.movedRows(1))
+        suite.expect(rows.selectedIndex == 4 && Haptics.ticks == 2, "the last row stays put and stays silent")
+        rows.handleTrackpadSwipe(.moved(1))
+        rows.handleTrackpadSwipe(.movedRows(-1))
+        suite.expect(rows.selectedIndex == 2 && Haptics.ticks == 4, "columns and rows combine, and moving up goes back a row")
+        rows.handleTrackpadSwipe(.moved(1))
+        suite.expect(rows.selectedIndex == 3, "past the end of a row comes the start of the next one")
+        rows.handleTrackpadSwipe(.moved(3))
+        suite.expect(rows.selectedIndex == 0 && Haptics.ticks == 6, "past the last row comes the first window, and one move ticks once")
+        _ = rows.handle(type: .keyDown, event: event(.keyDown, key: KeyCode.rightArrow))
+        suite.expect(rows.selectedIndex == 1 && Haptics.ticks == 6, "the keyboard never ticks")
+        rows.handleTrackpadSwipe(.ended)
+        rows.handleTrackpadSwipe(.movedRows(1))
+        suite.expect(Activator.activated == [ids[1]] && Haptics.ticks == 6, "nothing ticks after the fingers lift")
+        Activator.activated = []
+
+        let waiting = fresh(listReady: false)
+        waiting.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        waiting.handleTrackpadSwipe(.movedRows(1))
+        suite.expect(waiting.routePendingSessionStart?.additionalNavigation == 0, "rows wait until the layout is known")
+        waiting.handleTrackpadSwipe(.cancelled)
 
         let left = fresh()
         left.handleTrackpadSwipe(.began(fingers: 4, reversed: true))
@@ -2530,9 +2568,10 @@ enum SwitcherHoverSelectionTests {
 
         SwipeSystemUse.taken = [3]
         let taken = fresh()
+        Haptics.ticks = 0
         taken.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
-        suite.expect(!taken.sessionActive && taken.routePendingStarts.isEmpty,
-                     "the switcher stays closed while macOS uses the same fingers")
+        suite.expect(!taken.sessionActive && taken.routePendingStarts.isEmpty && Haptics.ticks == 0,
+                     "the switcher stays closed and silent while macOS uses the same fingers")
         taken.handleTrackpadSwipe(.began(fingers: 4, reversed: false))
         suite.expect(taken.sessionActive, "a finger count macOS leaves alone still opens it")
         SwipeSystemUse.taken = []

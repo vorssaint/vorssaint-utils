@@ -2676,6 +2676,7 @@ def main():
                                    "    private static var allWindowsShortcut:",
                                    "    func handleTrackpadSwipe(", "    private var swipeOwnsSession:",
                                    "    private func beginSwipe(", "    private func moveSwipe(",
+                                   "    private func moveSwipeRows(", "    private func stepSwipe(",
                                    "    private func endSwipe(",
                                    "    private func dismissForClickOutsidePanel(", "    private var iconRowItemCount:",
                                    "    private func iconRowIndex(", "    private func selectionIndex(forIconRowIndex",
