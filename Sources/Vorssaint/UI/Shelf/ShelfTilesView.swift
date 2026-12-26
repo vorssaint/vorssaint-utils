@@ -1004,7 +1004,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let operation = draggingUpdated(sender)
-        if operation != [], ShelfService.shared.edgePeekReveal == nil {
+        if operation != [], !ShelfService.shared.isEdgePeeking {
             ShelfService.shared.noteInteraction()
         }
         return operation

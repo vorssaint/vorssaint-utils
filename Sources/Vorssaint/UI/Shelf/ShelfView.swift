@@ -32,17 +32,15 @@ struct ShelfView: View {
     private static let tileAreaHeight = 2 * (ShelfTilesView.tileSize.height + ShelfTilesView.inset) + ShelfTilesView.spacing
     private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
 
-    // Animate the whole native card from the edge. Keeping the window at
-    // its final size avoids moving the drop destination during a drag.
-    private var reveal: ShelfService.EdgePeekReveal? {
-        docked ? shelf.dockedReveal : shelf.edgePeekReveal
+    private var reveal: ShelfService.PanelReveal? {
+        docked ? shelf.dockedReveal : shelf.panelReveal
     }
 
     var body: some View {
         let expanded = reveal?.isExpanded ?? true
         let opening = reveal?.isExpanded == true
         let spring = expanded ? Animation.spring(response: 0.40, dampingFraction: 0.9)
-                              : Animation.spring(response: 0.30, dampingFraction: 1)
+                              : Animation.spring(response: ShelfService.PanelReveal.closingDuration, dampingFraction: 1)
         let fade = expanded ? Animation.easeOut(duration: 0.22).delay(0.045)
                             : Animation.easeIn(duration: 0.11)
         VStack(alignment: .leading, spacing: 8) {
@@ -273,23 +271,23 @@ struct ShelfView: View {
     }
 
     private var emptyState: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-            .foregroundStyle(.secondary.opacity(0.4))
-            .frame(height: Self.tileAreaHeight)
-            .overlay(
-                VStack(spacing: 8) {
-                    Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 21))
-                        .foregroundStyle(.secondary)
-                    Text(l10n.s.shelfEmpty)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                }
-            )
-            .overlay(WindowMoveHandle(acceptsDrops: true))
+        VStack(spacing: 10) {
+            Image(systemName: "tray.and.arrow.down")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(isDropTargeted ? Color.accentColor : .secondary)
+                .frame(width: 48, height: 48)
+                .background((isDropTargeted ? Color.accentColor : .primary).opacity(0.07), in: Circle())
+                .accessibilityHidden(true)
+            Text(l10n.s.shelfEmpty)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.tileAreaHeight)
+        .contentShape(Rectangle())
+        .overlay(WindowMoveHandle(acceptsDrops: true))
     }
 
     private func shareAction() {
