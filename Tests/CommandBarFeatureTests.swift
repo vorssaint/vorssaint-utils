@@ -204,7 +204,43 @@ enum CommandBarFeatureTests {
         }
     }
 
+    private static func checkActionSearch(_ suite: TestSuite) {
+        let bar = UninstallerFlowTests.Service()
+        bar.selectedEntry = ("app.example", false)
+        var executed: [String] = []
+        let titles = ["Force Quit Example", "Restart Example", "Quit Example"]
+        bar.availableActions = titles.map { title in
+            .init(id: title, title: title, symbolName: "app") { executed.append(title) }
+        }
+        bar.query = "Example"
+        bar.queryBeforeCompletion = "exa"
+        bar.completedQuery = bar.query
+        let refreshes = bar.resultRefreshes
+        bar.openActions()
+        suite.expect(bar.query.isEmpty && bar.actionRows.map(\.title) == titles,
+                     "opening actions clears the field and keeps the original order")
+        bar.moveActionSelection(2)
+        bar.query = " ReS "
+        bar.runSelectedAction()
+        suite.expect(bar.actionIndex == 0 && executed == ["Restart Example"],
+                     "typing selects the first match for Return")
+        bar.query = "quit"
+        suite.expect(bar.actionRows.map(\.title) == ["Quit Example", "Force Quit Example"],
+                     "a prefix ranks above a later word in the action title")
+        bar.moveActionSelection(-1)
+        suite.expect(bar.actionIndex == 1, "arrows wrap within filtered actions")
+        bar.query = "zzzzz"
+        bar.moveActionSelection(1)
+        bar.runSelectedAction()
+        suite.expect(bar.actionRows.isEmpty && executed.count == 1 && bar.resultRefreshes == refreshes,
+                     "no match leaves Return idle and filtering never refreshes the underlying search")
+        bar.stepBack()
+        suite.expect(bar.mode == .search && bar.query == "Example" && bar.queryBeforeCompletion == "exa",
+                     "Escape restores the completed search and its original spelling")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkActionSearch(suite)
         checkPowerActions(suite)
         checkConfirmationKeys(suite)
         CommandBarMicMuteTests.run(suite)
