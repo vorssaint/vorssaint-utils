@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import QuickLookUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -15,8 +16,14 @@ struct NotchFilesView: View {
     @ObservedObject private var media = NotchFileToolsService.shared.media
     @State private var actionInputs: [URL] = []
     @State private var supportedTools: [MediaTool] = []
+    @Environment(\.notchBand) private var band
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expandedActions = false
     @State private var showingActions = false
     @State private var outputPanel: NSSavePanel?
+    @StateObject private var filePreview = ShelfFilePreview()
+    @AppStorage(DefaultsKey.notchFilesDragToReorder) private var dragToReorder = false
+    @AppStorage(DefaultsKey.notchFilesInlineImagePreview) private var quickLookEnabled = false
     @Environment(\.notchSettingsPreview) private var preview
     private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
 
@@ -62,14 +69,10 @@ struct NotchFilesView: View {
                     .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(.white.opacity(0.18), style: StrokeStyle(lineWidth: 0.75, dash: [4, 5])) }
             } else {
-                ShelfTilesView(items: shelf.visibleItems,
-                               contentRevision: shelf.contentRevision,
-                               selection: shelf.selection,
-                               expandedBatches: shelf.expandedBatches,
-                               pinnedIDs: shelf.pinnedIDs,
-                               revealID: shelf.revealTargetID,
-                               revealSerial: shelf.addSerial,
-                               sideways: true)
+                ShelfTilesView(shelf: shelf, sideways: true, dragToReorder: dragToReorder,
+                               filePreviewCallback: quickLookEnabled && !preview ? { id, url in
+                                   filePreview.show(id: id, url: url, shelf: shelf, presenter: service.presentationWindow)
+                               } : nil)
                     .frame(maxHeight: .infinity)
             }
             if showsArchiveStatus {
@@ -87,18 +90,32 @@ struct NotchFilesView: View {
         .notchBand(leading: {
             if showsArchiveStatus, archives.isRunning {
                 archiveProgress
+            } else if showsTiles, expandedActions, needsSplitActions {
+                expandedTools
             } else if showsTiles {
                 shelfHint
             }
         }, trailing: {
-            if showsTiles { shelfActions }
+            if showsTiles {
+                shelfActions
+            } else if shelf.items.isEmpty, shelf.canUndoFilesEdit, !choosesDropDestination, presentedMediaSession == nil {
+                undoButton
+            }
         })
         .onChange(of: archives.mediaSession?.id) {
             service.refreshPresentation()
         }
         .onChange(of: archives.mediaPresented) { service.refreshPresentation() }
-        .onChange(of: showingActions || outputPanel != nil) { _, active in service.keepFileInteractionOpen(active) }
+        .onChange(of: showingActions || outputPanel != nil || filePreview.itemID != nil) { _, active in
+            if !preview { service.keepFileInteractionOpen(active) }
+        }
+        .onChange(of: shelf.contentRevision) {
+            if let id = filePreview.itemID, !shelf.visibleItems.contains(where: { $0.id == id }) { filePreview.dismiss() }
+        }
+        .onChange(of: quickLookEnabled) { if !quickLookEnabled { filePreview.dismiss() } }
         .onDisappear {
+            expandedActions = false
+            filePreview.dismiss()
             outputPanel?.cancel(nil)
             outputPanel = nil
             // Only the island's own page holds the island open.
@@ -140,11 +157,26 @@ struct NotchFilesView: View {
         .opacity(available ? 1 : 0.5)
     }
 
+    // A physical camera can split the row. Keep both groups clear of it.
+    private var needsSplitActions: Bool {
+        band.besideCamera && band.side < 265
+    }
+
+    private var undoButton: some View {
+        NotchIconButton(symbol: "arrow.uturn.backward", title: l10n.s.menuUndo + " (⌘Z)") {
+            shelf.undoFilesEdit()
+        }
+        .disabled(!shelf.canUndoFilesEdit || archives.isRunning)
+    }
+
     // A sheet dims the window's transparent margins. A native menu keeps the
     // explicit confirmation beside its trigger and uses the existing menu tracking.
     private var clearMenu: some View {
         Menu {
-            Button(l10n.s.shelfClearAll, role: .destructive) { shelf.clear() }
+            Button(l10n.s.shelfClearAll, role: .destructive) {
+                service.presentationWindow?.makeKey()
+                shelf.removeFromFiles()
+            }
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
         } label: {
             Image(systemName: "trash")
@@ -156,9 +188,29 @@ struct NotchFilesView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .frame(width: 28, height: 28)
         .disabled(archives.isRunning)
         .help(l10n.s.shelfClearAll)
         .accessibilityLabel(l10n.s.shelfClearAll)
+    }
+
+    private var expandedTools: some View {
+        let allSelected = shelf.allVisibleItemsSelected
+        return HStack(spacing: 1) {
+            undoButton
+            NotchIconButton(symbol: "arrow.up.arrow.down", title: text.dragToReorder, selected: dragToReorder) {
+                dragToReorder.toggle()
+            }
+            NotchIconButton(symbol: allSelected ? "minus.circle" : "checkmark.circle",
+                            title: allSelected ? FeatureStrings.clipboard(l10n.language).clearSelection : l10n.s.menuSelectAll) {
+                shelf.toggleVisibleSelection()
+            }
+            NotchIconButton(symbol: quickLookEnabled ? "eye.fill" : "eye",
+                            title: text.previewFiles + " · Quick Look", selected: quickLookEnabled) {
+                quickLookEnabled.toggle()
+            }
+        }
+        .transition(reduceMotion ? .opacity : .offset(x: 18).combined(with: .opacity))
     }
 
     private var fileActions: some View {
@@ -184,18 +236,25 @@ struct NotchFilesView: View {
 
     /// Two lines of quiet guidance, or how many tiles are selected.
     @ViewBuilder private var shelfHint: some View {
-        if shelf.selection.isEmpty {
+        let count = String(format: l10n.s.shelfSelectedFormat, shelf.selection.count)
+        if dragToReorder {
+            Label(shelf.selection.isEmpty ? text.dragToReorder : count,
+                  systemImage: "arrow.up.arrow.down")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentColor).lineLimit(1)
+                .help(text.dragToReorder)
+        } else if shelf.selection.isEmpty {
             Text(l10n.s.shelfHint)
                 .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
                 .help(l10n.s.shelfHint)
         } else {
-            Text(String(format: l10n.s.shelfSelectedFormat, shelf.selection.count))
+            Text(count)
                 .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 
     private var shelfActions: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 1) {
+            if expandedActions && !needsSplitActions { expandedTools }
             if AppFeature.mediaTools.isAvailable {
                 NotchIconButton(symbol: "wand.and.stars", title: l10n.s.mediaName) {
                     // Resolution touches the disk; ask the shelf for it off
@@ -210,6 +269,12 @@ struct NotchFilesView: View {
                 }
                 .disabled(!shelf.hasFilesForActions || !archives.canAcceptMediaDrop)
                 .popover(isPresented: $showingActions) { fileActions.padding(14).frame(width: 270) }
+            }
+            NotchIconButton(symbol: expandedActions ? "chevron.right" : "ellipsis",
+                            title: expandedActions ? l10n.s.shelfCollapse : text.moreActions) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+                    expandedActions.toggle()
+                }
             }
             NotchIconButton(symbol: "square.and.arrow.up", title: l10n.s.shelfActionShare) {
                 guard let origin = shareAnchor.origin else { return }
@@ -226,11 +291,16 @@ struct NotchFilesView: View {
                 clearMenu
             } else {
                 NotchIconButton(symbol: "trash.fill", title: l10n.s.shelfRemoveSelected) {
-                    shelf.removeItems(Array(shelf.selection))
+                    service.presentationWindow?.makeKey()
+                    shelf.removeFromFiles(Array(shelf.selection))
                 }
                 .disabled(archives.isRunning)
             }
         }
+        // Reserve the expanded width so the island's optional pin cannot
+        // push Share and the disclosure control sideways mid-transition.
+        .frame(minWidth: needsSplitActions ? 115 : 231, alignment: .trailing)
+        .fixedSize()
     }
 
     /// The count alone where the whole status would be cut beside the camera.
@@ -327,5 +397,73 @@ struct NotchFilesView: View {
         // Activation alone can leave the nonactivating island holding focus.
         panel.makeKeyAndOrderFront(nil)
     }
+}
 
+/// Each Shelf presentation owns its Quick Look session. Keep the current
+/// Space and foreground app when previewing from a nonactivating panel.
+@MainActor
+final class ShelfFilePreview: NSObject, ObservableObject, @preconcurrency QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    @Published private(set) var itemID: UUID?
+    private var urls: [URL] = []
+    private weak var panel: QLPreviewPanel?
+    private var resolution: ShelfFileResolution.Cancellation?
+
+    func show(id: UUID, url: URL, shelf: ShelfService, presenter: NSPanel?) {
+        guard let panel = QLPreviewPanel.shared() else { return }
+        resolution?.cancel()
+        itemID = id
+        urls = [url]
+        self.panel = panel
+        panel.styleMask.insert(.nonactivatingPanel)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.dataSource = self
+        panel.delegate = self
+        panel.reloadData()
+        panel.currentPreviewItemIndex = 0
+        panel.makeKeyAndOrderFront(nil)
+        if let presenter { panel.level = NSWindow.Level(rawValue: presenter.level.rawValue + 1) }
+
+        // Present the verified double-click immediately. Resolve the other
+        // selected files off the main thread for arrow-key navigation.
+        let selected = shelf.selection.union([id])
+        guard selected.count > 1 else { return }
+        let files = shelf.visibleItems.filter { selected.contains($0.id) && $0.supportsQuickLook }.compactMap(\.fileCandidate)
+        guard files.count > 1 else { return }
+        resolution = ShelfFileResolution.resolve(files.filter { $0.id != id }, on: .global(qos: .userInitiated)) { [weak self] result in
+            guard !result.cancelled else { return }
+            let entries = files.compactMap { file -> (UUID, URL)? in
+                if file.id == id { return (id, url) }
+                return file.openingURL(in: result)?.filePathURL.map { (file.id, $0) }
+            }
+            DispatchQueue.main.async {
+                guard let self, self.itemID == id, let panel = self.panel, panel.isVisible,
+                      panel.dataSource === self, let index = entries.firstIndex(where: { $0.0 == id }) else { return }
+                self.urls = entries.map(\.1)
+                panel.reloadData()
+                panel.currentPreviewItemIndex = index
+            }
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) { dismiss() }
+
+    func dismiss() {
+        resolution?.cancel()
+        resolution = nil
+        if let panel, panel.dataSource === self {
+            panel.dataSource = nil
+            panel.orderOut(nil)
+        }
+        if panel?.delegate === self { panel?.delegate = nil }
+        panel = nil
+        urls = []
+        itemID = nil
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { urls.count }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        guard urls.indices.contains(index) else { return nil }
+        return urls[index] as NSURL
+    }
 }

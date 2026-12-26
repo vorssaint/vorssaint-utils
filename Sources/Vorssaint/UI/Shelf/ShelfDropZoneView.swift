@@ -13,14 +13,13 @@ struct DockedShelfView: View {
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
-        // No open/close animation on purpose: the panel resize and the SwiftUI
-        // content swap cannot be kept in step, and half-synced frames lag.
+        // Resize once. ShelfView animates the card inside its final window.
         Group {
             if shelf.dockedExpanded {
                 ShelfView(dismissSystemImage: "chevron.up",
                           dismissHelp: l10n.s.shelfCollapse,
                           onDismiss: { shelf.collapseDocked() },
-                          brandWatermark: true)
+                          docked: true)
             } else if shelf.dockedPlacement == .topCenter {
                 ShelfTopCenterBadge()
             } else {
@@ -40,19 +39,20 @@ private struct ShelfPill: View {
     private var targeted: Bool { shelf.dropTargeted }
     @State private var hovered = false
 
-
     var body: some View {
         HStack(spacing: 7) {
-            leadingGlyph
+            leadingGlyph.offset(x: shelf.pillTucked ? -6 : 0)
             if shelf.itemCount > 0 {
                 Text("\(shelf.itemCount)")
                     .font(.system(size: 12.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
+                    .opacity(shelf.pillTucked ? 0 : 1)
             }
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.secondary)
+                .offset(x: shelf.pillTucked ? 4 : 0)
                 .opacity(hovered || targeted ? 1 : 0.55)
         }
         .padding(.horizontal, shelf.itemCount > 0 ? 12 : 11)
@@ -74,7 +74,7 @@ private struct ShelfPill: View {
         .animation(.easeOut(duration: 0.13), value: targeted)
         .animation(.easeOut(duration: 0.15), value: shelf.dockedJustCaught)
         .padding(8)
-
+        .overlay(DockedPillDragOverlay(shelf: shelf, hovered: $hovered))
     }
 
     /// The Vorssaint mark, quiet, so the pill is unmistakably the app's; it
@@ -112,11 +112,13 @@ private struct ShelfTopCenterBadge: View {
                     .foregroundStyle(.green)
             } else {
                 BrandMark(width: 18, tint: foreground)
+                    .offset(x: shelf.pillTucked ? -8 : 0)
             }
             Text(l10n.s.shelfTitle)
                 .font(.system(.callout, weight: .medium))
                 .lineLimit(1)
                 .frame(maxWidth: 150, alignment: .leading)
+                .opacity(shelf.pillTucked ? 0 : 1)
             if shelf.itemCount > 0 {
                 Text("\(shelf.itemCount)")
                     .font(.system(.subheadline, weight: .semibold))
@@ -124,9 +126,11 @@ private struct ShelfTopCenterBadge: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(foreground.opacity(0.08), in: Capsule())
+                    .opacity(shelf.pillTucked ? 0 : 1)
             }
             Image(systemName: "chevron.down")
                 .font(.system(size: 9, weight: .bold))
+                .offset(x: shelf.pillTucked ? 4 : 0)
                 .opacity(hovered || targeted ? 1 : 0.7)
         }
         .foregroundStyle(foreground)
@@ -150,5 +154,72 @@ private struct ShelfTopCenterBadge: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { shelf.expandDocked() }
         .padding(8)
+        .overlay(DockedPillDragOverlay(shelf: shelf, hovered: $hovered))
+    }
+}
+
+/// A transparent drag surface for the collapsed shelf. It tracks AppKit mouse
+/// events directly so moving the pill never starts a file drag, while a plain
+/// click still expands the same pill or badge. Its view follows the window as
+/// the service clamps each proposed global-point position.
+private struct DockedPillDragOverlay: NSViewRepresentable {
+    let shelf: ShelfService
+    @Binding var hovered: Bool
+
+    func makeNSView(context: Context) -> DockedPillTrackingView {
+        let view = DockedPillTrackingView()
+        view.addTrackingArea(NSTrackingArea(rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: view))
+        return view
+    }
+
+    func updateNSView(_ view: DockedPillTrackingView, context: Context) {
+        view.shelf = shelf
+        view.hovered = $hovered
+    }
+}
+
+private final class DockedPillTrackingView: NSView {
+    weak var shelf: ShelfService?
+    var hovered: Binding<Bool>?
+    private var start: (pointer: CGPoint, frame: CGRect)?
+    private var hasDragged = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovered?.wrappedValue = true
+        shelf?.hoverPill(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered?.wrappedValue = false
+        shelf?.hoverPill(false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        start = (NSEvent.mouseLocation, window.frame)
+        hasDragged = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start, window != nil else { return }
+        let pointer = NSEvent.mouseLocation
+        let dx = pointer.x - start.pointer.x
+        let dy = pointer.y - start.pointer.y
+        guard hasDragged || hypot(dx, dy) >= 4 else { return }
+        hasDragged = true
+        shelf?.moveDockedPill(centerX: start.frame.midX + dx, top: start.frame.maxY + dy)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard start != nil else { return }
+        start = nil
+        if hasDragged {
+            shelf?.finishDockedPillDrag()
+        } else {
+            shelf?.expandDocked()
+        }
     }
 }

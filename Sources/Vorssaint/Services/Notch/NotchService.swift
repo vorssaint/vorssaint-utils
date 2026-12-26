@@ -4577,6 +4577,13 @@ final class NotchService: ObservableObject {
         else { NotchTimerService.shared.suspend() }
     }
 
+    private func handleShelfUndo() -> Bool {
+        guard expanded, !choosingFileDropDestination, !NotchFileToolsService.shared.mediaPresented,
+              !NotchFileToolsService.shared.isRunning, ShelfService.shared.canUndoFilesEdit else { return false }
+        ShelfService.shared.undoFilesEdit()
+        return true
+    }
+
     private func installEventMonitors() {
         guard eventMonitors.isEmpty else { return }
         clickedSinceOpening = false
@@ -4599,6 +4606,11 @@ final class NotchService: ObservableObject {
             if event.type == .keyDown, event.window === self.panel, self.showingCommandBar { return event }
             if event.type == .keyDown, event.window === self.panel, self.captureControls == nil {
                 let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+                if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "z",
+                   self.selected == .files, !self.showingSections, !self.showingAppPanel,
+                   !(self.panel?.firstResponder is NSTextView), self.handleShelfUndo() {
+                    return nil
+                }
                 if modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "k" {
                     self.toggleSections()
                     return nil

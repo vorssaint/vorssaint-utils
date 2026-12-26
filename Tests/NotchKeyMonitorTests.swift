@@ -99,6 +99,10 @@ enum NotchKeyMonitorTests {
         func stepBack() { NotchKeyMonitorTests.actions.append("stepBack") }
         func toggleSections() { NotchKeyMonitorTests.actions.append("sections") }
         func select(_ module: NotchModule) { selected = module }
+        func handleShelfUndo() -> Bool {
+            NotchKeyMonitorTests.actions.append("undo")
+            return true
+        }
         func handleSectionKey(_ event: NSEvent) -> Bool { false }
         func handleScratchpadKey(_ event: NSEvent) -> Bool { false }
         func handleClipboardPasteKey(_ event: NSEvent) -> Bool { false }
@@ -112,6 +116,16 @@ enum NotchKeyMonitorTests {
         }
         let service = Service()
         service.installEventMonitors()
+        let undo = NSEvent(window: service.panel, keyCode: 6, modifierFlags: .command, charactersIgnoringModifiers: "z")
+        service.selected = .files
+        suite.expect(NSEvent.handler?(undo) == nil && actions == ["undo"], "Command-Z reaches the Files page")
+        service.panel?.firstResponder = NSTextView(isFieldEditor: true)
+        suite.expect(NSEvent.handler?(undo) != nil && actions == ["undo"], "text editing keeps its own undo")
+        service.panel?.firstResponder = nil
+        service.selected = .controls
+        suite.expect(NSEvent.handler?(undo) != nil && actions == ["undo"], "other pages do not undo Shelf edits")
+        actions = []
+        service.showsKeyboardFocus = false
         let click = NSEvent(type: .leftMouseDown, window: service.panel, keyCode: 0)
         _ = NSEvent.handler?(click)
         _ = NSEvent.handler?(NSEvent(window: Panel(), keyCode: 48))

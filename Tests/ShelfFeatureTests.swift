@@ -93,6 +93,24 @@ enum ShelfFeatureTests {
         suite.expect(!ShelfSelectionSupport.isClearSelectionShortcut(
             keyCode: 36, hasSelectionModifiers: false),
                "shelf does not clear selection for an unrelated key")
+        for ext in ["png", "pdf", "docx", "txt", "m4a", "wav", "mov", "mp4"] {
+            suite.expect(ShelfInteractionSupport.canPreviewFile(URL(fileURLWithPath: "/tmp/example.\(ext)")),
+                         "Quick Look includes \(ext) files")
+        }
+        suite.expect(!ShelfInteractionSupport.canPreviewFile(URL(fileURLWithPath: "/tmp/example.zip")),
+                     "archives keep the existing open action")
+        let upperSlot = CGRect(x: 4, y: 4, width: 78, height: 88)
+        let lowerSlot = upperSlot.offsetBy(dx: 0, dy: 98)
+        suite.expect(!ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 109), from: upperSlot, to: lowerSlot)
+                     && !ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 84), from: lowerSlot, to: upperSlot),
+                     "brushing the adjacent row does not open a gap")
+        suite.expect(ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 134), from: upperSlot, to: lowerSlot)
+                     && ShelfReorderSupport.reachedTarget(CGPoint(x: 43, y: 36), from: lowerSlot, to: upperSlot),
+                     "the centers of both thumbnails accept vertical reordering")
+        let ids = (0..<4).map { _ in UUID() }
+        suite.expect(ShelfReorderSupport.placement(in: ids, moving: [ids[1]], target: ids[2]) == .after
+                     && ShelfReorderSupport.placement(in: ids, moving: [ids[2]], target: ids[1]) == .before,
+                     "bottom-left and top-right tiles cross a column boundary in both directions")
 
         suite.expect(ShelfInteractionSupport.allowsAutomaticOpen(
             sourceBundleIdentifier: "com.example.Editor",
@@ -474,6 +492,15 @@ enum ShelfFeatureTests {
                == CGSize(width: 424, height: 240),
                "a sideways strip laid out before it has a size still covers its tiles, and fills the visible area once it has one")
 
+        let dockWindow = NotchAppFullscreen.WindowInfo(number: 1, ownerPID: 41, layer: 20, alpha: 1, bounds: .zero)
+        let otherDrag = NotchAppFullscreen.WindowInfo(number: 2, ownerPID: 42,
+            layer: NotchAppFullscreen.draggingLayer, alpha: 1, bounds: .zero)
+        let stackDrag = NotchAppFullscreen.WindowInfo(number: 3, ownerPID: 41,
+            layer: NotchAppFullscreen.draggingLayer, alpha: 1, bounds: .zero)
+        suite.expect(!ShelfEdgeDragSupport.hasDockStackDrag(in: [dockWindow, otherDrag], isDock: { $0 == 41 }),
+                     "an unrelated drag alongside an idle Dock cannot open a stack peek")
+        suite.expect(ShelfEdgeDragSupport.hasDockStackDrag(in: [dockWindow, stackDrag], isDock: { $0 == 41 }),
+                     "a Dock session can reveal the shelf even without publishing on the global drag pasteboard")
         let singleScreen = [ShelfEdgeScreen(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
                                             visibleFrame: CGRect(x: 0, y: 0, width: 1920, height: 1080))]
         suite.expect(ShelfEdgeDragSupport.match(at: CGPoint(x: 10, y: 500), screens: singleScreen,
@@ -535,20 +562,26 @@ enum ShelfFeatureTests {
         suite.expect(!ShelfEdgeDragSupport.hasDwelled(since: 100.0, now: 100.05, required: 0.15),
                "a dwell shorter than the required duration does not count yet")
 
-        suite.expect(ShelfEdgeDragSupport.triggerDistance == 200 && ShelfEdgeDragSupport.retreatDistance == 330
-               && ShelfEdgeDragSupport.dwell == 0.15,
-               "the shipped trigger distance, retreat distance, and dwell are pinned, so a future retune has to update this test")
-        suite.expect(ShelfEdgeDragSupport.match(at: CGPoint(x: 1918, y: 500), screens: sideBySide,
-                                          distance: ShelfEdgeDragSupport.triggerDistance) == nil,
-               "the seam stays safe at the shipped trigger distance, not just the smaller distance the earlier cases use")
-        let shippedLeftMatch = ShelfEdgeMatch(edge: .left, screen: CGRect(x: 0, y: 0, width: 1920, height: 1080))
-        // x: 100 sits safely inside the peeking panel's own on-screen strip
-        // (ShelfView.panelWidth / 3, rounded: 304 / 3 ≈ 101), which the
-        // retreat check relies on covering instead of a separate panel-frame
-        // check.
-        suite.expect(ShelfEdgeDragSupport.stillNear(shippedLeftMatch, point: CGPoint(x: 100, y: 500),
-                                              distance: ShelfEdgeDragSupport.retreatDistance),
-               "the shipped retreat distance comfortably covers the peeking panel's own on-screen strip")
+        let band = ShelfEdgeDragSupport.triggerDistance
+        suite.expect(ShelfEdgeDragSupport.match(at: CGPoint(x: 1820, y: 500), screens: singleScreen, distance: band) == nil
+                     && ShelfEdgeDragSupport.match(at: CGPoint(x: 1912, y: 500), screens: singleScreen, distance: band)?.edge == .right,
+                     "dragging a desktop file outside the narrow edge band must not open the shelf")
+        suite.expect(ShelfEdgeDragSupport.match(at: CGPoint(x: 1918, y: 500), screens: sideBySide, distance: band) == nil
+                     && ShelfEdgeDragSupport.match(at: CGPoint(x: 74, y: 500), screens: leftDockScreen, distance: band)?.edge == .left,
+                     "the trigger skips display seams and starts on the usable side of a vertical Dock")
+        suite.expect(!ShelfEdgeDragSupport.hasDwelled(since: 0, now: 0.16)
+                     && ShelfEdgeDragSupport.hasDwelled(since: 0, now: 0.21),
+                     "only a sustained drag opens the edge shelf")
+        let usable = CGRect(x: -1420, y: 63, width: 1420, height: 812)
+        for side in [ShelfEdge.left, .right] {
+            for y: CGFloat in [63, 530, 875] {
+                let card = ShelfEdgeDragSupport.panelFrame(size: CGSize(width: 304, height: 298),
+                                                            visible: usable, mouseY: y, edge: side)
+                suite.expect(usable.contains(card) && (side == .left ? card.minX == usable.minX : card.maxX == usable.maxX)
+                             && card.minY <= y && card.maxY >= y,
+                             "the entire edge shelf appears on the correct display under the pointer")
+            }
+        }
 
         // MARK: Shelf tile click (#4433)
 
@@ -634,6 +667,23 @@ enum ShelfFeatureTests {
                      "the Dynamic Island keeps the top center, so the shelf stays under the icon")
 
         let dockVisible = CGRect(x: 0, y: 0, width: 1512, height: 950)
+        let pillScreen = ShelfEdgeScreen(frame: dockVisible, visibleFrame: dockVisible)
+        let sidePill = CGRect(x: 1420, y: 445, width: 80, height: 46)
+        let tucked = ShelfDockDragSupport.restingPill(sidePill, on: pillScreen, neighbors: [], revealed: false)
+        let exposed = ShelfDockDragSupport.restingPill(sidePill, on: pillScreen, neighbors: [], revealed: true)
+        suite.expect(tucked.minX == dockVisible.maxX - 34 && exposed.maxX == dockVisible.maxX
+                     && tucked.minY == exposed.minY && exposed.size == sidePill.size,
+                     "the right edge pill slides from a compact grip to fully accessible without resizing")
+        let movedLeft = CGRect(x: 10, y: 420, width: 80, height: 45)
+        suite.expect(ShelfDockDragSupport.restingPill(movedLeft, on: pillScreen, neighbors: [], revealed: false).maxX == 34,
+                     "the left edge exposes the same grip")
+        let middle = movedLeft.offsetBy(dx: 345, dy: 0)
+        suite.expect(ShelfDockDragSupport.restingPill(middle, on: pillScreen, neighbors: [], revealed: false) == middle
+                     && ShelfDockDragSupport.restingPill(sidePill, on: pillScreen,
+                          neighbors: [dockVisible.offsetBy(dx: 1512, dy: 0)], revealed: false) == sidePill,
+                     "a free pill and a pill at a display seam stay fully visible")
+        suite.expect(ShelfDockDragSupport.restingPill(movedLeft, on: leftDockScreen[0], neighbors: [], revealed: false) == movedLeft,
+                     "a side Dock never swallows the pill")
         let badgeSize = CGSize(width: 180, height: 40)
         let dockAnchor = CGRect(x: 1200, y: 954, width: 28, height: 28)
         let underIcon = ShelfDockPlacement.menuBar.frame(size: badgeSize, visible: dockVisible, safeTop: 950, anchor: dockAnchor)

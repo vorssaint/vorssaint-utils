@@ -59,6 +59,11 @@ final class ShelfService: ObservableObject {
             return .init(id: id, url: url, bookmark: bookmark)
         }
 
+        var supportsQuickLook: Bool {
+            guard let file = fileCandidate else { return false }
+            return isImage || ShelfInteractionSupport.canPreviewFile(file.url)
+        }
+
         /// Unlike `==`, which is id-only for selection and lookup purposes,
         /// this compares what actually determines a tile's appearance.
         /// Needed because replaceItem swaps in a same-id item with a
@@ -122,12 +127,12 @@ final class ShelfService: ObservableObject {
 
     @Published private(set) var items: [Item] = [] {
         didSet {
+            if filesUndo != nil, !sameFiles(as: oldValue) { filesUndo = nil }
             contentRevision &+= 1
             scheduleRefit()
             schedulePersist()
-            // Emptying the shelf (removing or dragging out the last item) always
-            // dismisses the docked shelf; only an explicit open holds an empty
-            // one, and that never runs through here.
+            // An explicit open lasts until the next edit. Removing the final
+            // item can still leave the card open for Undo.
             if items.isEmpty { dockedForcedOpen = false }
             scheduleDockedSync()
         }
@@ -184,6 +189,16 @@ final class ShelfService: ObservableObject {
     /// pill or grows back to the full card in place, never a second window and
     /// never a new menu bar icon.
     private var dockedPanel: NSPanel?
+    static let willHidePanel = Notification.Name("ShelfService.willHidePanel")
+    var standalonePanel: NSPanel? { isVisible ? panel : dockedPanel }
+    @Published private(set) var dockedReveal: PanelReveal?
+    private var dockedTransition: DispatchWorkItem?
+    private var returningToPill = false
+    private var pillReturn: DispatchWorkItem?
+    private var pillExitMonitor: Any?
+    @Published private(set) var pillTucked = false
+    private var pillHovered = false
+    private var movingPill = false
     /// Collapsed means the small pill; expanded means the full card. A drag in
     /// flight forces it open so there is a real target to drop onto.
     @Published private(set) var dockedCollapsed = true {
@@ -211,10 +226,7 @@ final class ShelfService: ObservableObject {
     /// shows even with nothing in it yet. Items keep it up on their own.
     private var dockedForcedOpen = false
     private let autoHideDelay: TimeInterval = 5
-    private let autoHideFadeDuration: TimeInterval = 0.22
     private var autoHideTimer: Timer?
-    private var autoHideFadeTimer: Timer?
-    private var autoHideFadeStart: Date?
     private var pointerInsidePanel = false
     @Published private(set) var dropTargeted = false
     @Published private(set) var hotkeyRegistrationFailed = false
@@ -237,6 +249,7 @@ final class ShelfService: ObservableObject {
     /// as a content drag (issue #240).
     private var dragGesture = ShelfDragGesture.idle
     private var dragBeganInDock = false
+    private var dockStackCandidate = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
     private var internalDragHoldsPackageContent = false
@@ -256,7 +269,26 @@ final class ShelfService: ObservableObject {
     /// opening (which uses the ordinary idle-timer auto-hide instead).
     private var edgePeekMatch: ShelfEdgeMatch?
     private var edgePeekEndWork: DispatchWorkItem?
+    private enum Retreat { case edge, idle, explicit }
+    private var retreat: Retreat?
+    private var panelTransition: DispatchWorkItem?
+    var isEdgePeeking: Bool { edgePeekMatch != nil || retreat == .edge }
+    @Published private(set) var panelReveal: PanelReveal?
     private var promiseTransfers: [UUID: (target: UUID?, transfer: ShelfFilePromiseTransfer, additions: [Item])] = [:]
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    struct PanelReveal: Equatable {
+        static let closingDuration: TimeInterval = 0.30
+
+        static func anchor(_ point: CGPoint, in frame: CGRect) -> UnitPoint {
+            UnitPoint(x: min(1, max(0, (point.x - frame.minX) / max(1, frame.width))),
+                      y: min(1, max(0, (frame.maxY - point.y) / max(1, frame.height))))
+        }
+
+        let origin: UnitPoint
+        var isExpanded: Bool
+    }
 
     private let tempDir: URL = {
         let id = Bundle.main.bundleIdentifier ?? "com.vorssaint.utils"
@@ -357,7 +389,7 @@ final class ShelfService: ObservableObject {
 
     func syncWithPreferences() {
         reloadAutomaticExclusions()
-        if NotchSupport.routesShelf() { hide(); hideDocked(); retractEdgePeek() }
+        if NotchSupport.routesShelf() { hideImmediately(); hideDocked() }
         if AppFeature.shelf.isAvailable, UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled) {
             syncHotkey()
             syncDragMonitor()
@@ -366,7 +398,7 @@ final class ShelfService: ObservableObject {
             cancelPendingPromiseDeliveries()
             unregisterHotkey()
             stopDragMonitor()
-            hide()
+            hideImmediately()
             hideDocked()
         }
         syncDockedShelf()
@@ -526,6 +558,7 @@ final class ShelfService: ObservableObject {
     }
 
     private func stopDragMonitor() {
+        dockStackCandidate = false
         NotchService.shared.fileDragChanged(false)
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
         mouseMonitor = nil
@@ -537,6 +570,7 @@ final class ShelfService: ObservableObject {
         dockedEndWork?.cancel()
         dockedEndWork = nil
         dockDwellStart = nil
+        resetDockedReveal()
         dockedDragActive = false
         dockedProximate = false
         edgeDwellMatch = nil
@@ -606,6 +640,10 @@ final class ShelfService: ObservableObject {
         dragGesture = .tracking
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragBeganInDock = eventBelongsToDock(event)
+        // Require the original press above the Dock. An orphaned drag event
+        // or a tile picked up on the bar must not qualify as a stack item.
+        dockStackCandidate = dragBeganInDock && event.type == .leftMouseDown
+            && NSScreen.pointerVisibleFrame.contains(NSEvent.mouseLocation)
         dragSourceBundleIdentifier = sourceBundleIdentifier(for: event)
     }
 
@@ -613,6 +651,9 @@ final class ShelfService: ObservableObject {
     /// on the drag pasteboard, so a later gesture with an unseen start cannot
     /// mistake it for fresh content.
     private func closeDragGesture() {
+        dockStackCandidate = false
+        edgeDwellStart = nil
+        edgeDwellMatch = nil
         if !isInternalDragActive { NotchService.shared.fileDragChanged(false) }
         dragGesture = .idle
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
@@ -684,7 +725,7 @@ final class ShelfService: ObservableObject {
     /// Whether to show the full card rather than the pill. During a drag it is
     /// governed by pointer proximity; otherwise by the user's own collapse.
     var dockedExpanded: Bool {
-        dockedDragActive ? dockedProximate : !dockedCollapsed
+        returningToPill || (dockedDragActive ? dockedProximate : !dockedCollapsed)
     }
     var dockedVisible: Bool { dockedPanel?.isVisible == true }
 
@@ -727,24 +768,21 @@ final class ShelfService: ObservableObject {
     private func updateDockedProximity(at now: TimeInterval) -> Bool {
         var changed = false
         let mouse = NSEvent.mouseLocation
-        let anchor = Self.statusItemFrameProvider?()
-        let screen = anchor.flatMap { rect in
-            NSScreen.screens.first { $0.frame.intersects(rect) }
-        }?.frame ?? NSScreen.main?.frame
-
-        // A badge at the top center is its own target; joining it to a far
-        // menu bar icon would make most of the menu bar open the card.
+        // Joining a moved pill to the status item would create a giant
+        // rectangular trigger across the desktop.
+        let attached = dockedPlacement == .menuBar && storedPill == nil
         let near = ShelfDockDragSupport.isPointNearDock(
             point: mouse,
             isProximate: dockedProximate,
             panelFrame: dockedPanel?.frame,
-            anchorFrame: dockedPlacement == .menuBar ? anchor : nil,
-            screenFrame: screen)
+            anchorFrame: attached ? Self.statusItemFrameProvider?() : nil,
+            screenFrame: dockedPanel?.screen?.frame)
 
         if dockedProximate {
             if !near {
                 dockedProximate = false
                 dockDwellStart = nil
+                retreatToPill(afterDrag: true)
                 changed = true
             }
         } else {
@@ -753,7 +791,9 @@ final class ShelfService: ObservableObject {
                     dockDwellStart = now
                 }
                 if let start = dockDwellStart, ShelfDockDragSupport.hasDwelled(since: start, now: now) {
+                    let pill = dockedVisible ? dockedPanel?.frame : nil
                     dockedProximate = true
+                    beginDockedReveal(from: pill)
                     changed = true
                 }
             } else {
@@ -776,6 +816,7 @@ final class ShelfService: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.dockedEndWork = nil
+            if self.dockedProximate && !self.dockedJustCaught { self.retreatToPill(afterDrag: true) }
             self.dockedDragActive = false
             self.dockedProximate = false
             // A drop keeps the tick pill; a miss just collapses.
@@ -793,8 +834,10 @@ final class ShelfService: ObservableObject {
     /// a dock or edge dwell after the pointer comes to rest.
     private func startDockedWatchdog() {
         guard dockedWatchdog == nil else { return }
+        // A stationary pointer at the edge needs another sample near the dwell deadline.
+        let interval = edgeFeatureOn ? 0.05 : ShelfDockDragSupport.dwell
         dockedWatchdog = Timer.scheduledTimer(
-            withTimeInterval: min(ShelfDockDragSupport.dwell, ShelfEdgeDragSupport.dwell),
+            withTimeInterval: interval,
             repeats: true
         ) { [weak self] _ in
             guard let self else { return }
@@ -815,31 +858,28 @@ final class ShelfService: ObservableObject {
             }
             self.handleDragForEdge(at: now)
         }
-        dockedWatchdog?.tolerance = 0.05
+        dockedWatchdog?.tolerance = interval / 5
     }
 
-    /// A qualifying drag held near a screen's left or right edge for a short
-    /// dwell peeks the classic panel in from that side, offset mostly off
-    /// screen. Once peeking, this same function checks retreat on every drag
-    /// event or watchdog tick instead of considering a new trigger, since by then
-    /// `isVisible` is already true and would otherwise block the check.
+    /// Keep the revealed card open while the user aims for a tile.
     private func handleDragForEdge(at now: TimeInterval) {
-        guard edgeFeatureOn, automaticOpenAllowed, !isInternalDragActive, isContentDragActive()
-        else { return }
+        guard edgeFeatureOn, automaticOpenAllowed, !isInternalDragActive,
+              dockStackCandidate || isContentDragActive() else { return }
         let mouse = NSEvent.mouseLocation
         if let edgePeekMatch {
-            // The panel's own on-screen strip sits well within retreatDistance
-            // of the edge by construction (its width is a fraction of the
-            // panel's full width, which is itself far smaller than
-            // retreatDistance), so `stillNear` alone already covers hovering
-            // over the visible panel; no separate frame check is needed.
+            if let panel, panel.frame.insetBy(dx: -20, dy: -20).contains(mouse) { return }
             guard !ShelfEdgeDragSupport.stillNear(edgePeekMatch, point: mouse,
                                                   distance: ShelfEdgeDragSupport.retreatDistance)
             else { return }
             retractEdgePeek()
             return
         }
-        guard !isVisible else { return }
+        // The capsule owns a drop aimed directly at it, even at the edge.
+        guard !isVisible, !dockedProximate, dockDwellStart == nil else {
+            edgeDwellMatch = nil
+            edgeDwellStart = nil
+            return
+        }
         let screens = NSScreen.screens.map { ShelfEdgeScreen(frame: $0.frame, visibleFrame: $0.visibleFrame) }
         guard let matched = ShelfEdgeDragSupport.match(at: mouse, screens: screens,
                                                        distance: ShelfEdgeDragSupport.triggerDistance)
@@ -854,18 +894,17 @@ final class ShelfService: ObservableObject {
         }
         guard let edgeDwellStart, ShelfEdgeDragSupport.hasDwelled(since: edgeDwellStart, now: now)
         else { return }
+        // Consult window metadata only after a full edge dwell, never on
+        // every mouse movement. Do not trust stale global pasteboard data.
+        if dockStackCandidate, !isContentDragActive(),
+           !ShelfEdgeDragSupport.hasDockStackDrag(in: NotchAppFullscreen.onScreenWindows() ?? [],
+                                                   isDock: isDockProcess) {
+            self.edgeDwellStart = now
+            return
+        }
         summonEdgePeek(matched, mouse: mouse)
     }
 
-    /// Opens the classic panel peeking in from a screen edge, mostly off
-    /// screen. Unlike `summon()`, this does not schedule the idle-timer
-    /// auto-hide: the drag itself, not idleness, decides when it goes away,
-    /// until a drop lands and `noteInteraction()` hands it back to the
-    /// ordinary auto-hide behavior. `shouldHoldOpen` also treats a live
-    /// `edgePeekMatch` as its own reason to hold open, so even a stray
-    /// idle-timer reschedule during the peek (a drop-target or hover
-    /// callback firing mid-drag, say) can't fade the panel out from under a
-    /// still-live drag.
     private func summonEdgePeek(_ match: ShelfEdgeMatch, mouse: CGPoint) {
         guard AppFeature.shelf.isAvailable,
               UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled) else { return }
@@ -873,61 +912,43 @@ final class ShelfService: ObservableObject {
         edgeDwellMatch = nil
         edgeDwellStart = nil
         let panel = ensurePanel()
-        cancelAutoHide()
-        positionEdgePeek(panel, match: match, mouse: mouse)
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
-        updatePointerInsidePanel()
-        scheduleDockedSync()
-    }
-
-    /// Places the panel against the triggered edge's usable space (past a
-    /// side-mounted Dock, if one sits there), vertically centered on the
-    /// cursor, offset so only its inner third sits on screen and the rest
-    /// extends past the boundary. Unlike `position(_:)`, this deliberately
-    /// does not clamp fully on screen: going partly off it is the point.
-    /// Both the horizontal offset and the vertical clamp measure from the
-    /// visible frame, matching `revealEdgePeek`, so the peek and its later
-    /// reveal never disagree about where the usable edge actually is.
-    private func positionEdgePeek(_ panel: NSPanel, match: ShelfEdgeMatch, mouse: CGPoint) {
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
         let visible = visibleFrame(for: match.screen)
-        let onScreenWidth = (size.width / 3).rounded()
-        let x: CGFloat
-        switch match.edge {
-        case .left: x = visible.minX - size.width + onScreenWidth
-        case .right: x = visible.maxX - onScreenWidth
-        }
-        var y = mouse.y - size.height / 2
-        y = min(max(visible.minY + 8, y), visible.maxY - size.height - 8)
-        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
+        panel.setFrame(ShelfEdgeDragSupport.panelFrame(size: size, visible: visible,
+                                                        mouseY: mouse.y, edge: match.edge),
+                       display: true)
+        let x = match.edge == .left ? panel.frame.minX : panel.frame.maxX
+        present(panel, from: CGPoint(x: x, y: mouse.y))
     }
 
-    /// Slides a peek that just caught a drop the rest of the way onto
-    /// screen, flush against the usable area of the edge it peeked in from
-    /// (clear of the Dock, if one sits there), keeping its current vertical
-    /// position. Animated on purpose: unlike the panel's other frame
-    /// changes, this slide is the whole point of the "drop it and it opens
-    /// up" behavior, not an incidental resize. Called once, right as
-    /// `noteInteraction()` graduates the peek to an ordinary panel.
-    private func revealEdgePeek(_ panel: NSPanel, match: ShelfEdgeMatch) {
-        let size = panel.frame.size
-        let visible = visibleFrame(for: match.screen)
-        let x: CGFloat
-        switch match.edge {
-        case .left: x = visible.minX + 8
-        case .right: x = visible.maxX - size.width - 8
+    /// Size the window first so the drop destination stays put during the reveal.
+    private func present(_ panel: NSPanel, from point: CGPoint) {
+        cancelPanelWork()
+        cancelAutoHide()
+        let animated = !reduceMotion && !panel.isVisible
+        let origin = PanelReveal.anchor(point, in: panel.frame)
+        panelReveal = PanelReveal(origin: origin, isExpanded: !animated)
+        panel.animationBehavior = .none
+        panel.alphaValue = animated ? 0 : 1
+        panel.orderFrontRegardless()
+        updatePointerInsidePanel()
+        scheduleDockedSync()
+        if edgePeekMatch == nil { scheduleAutoHideIfIdle() }
+        guard animated else { return }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.displayIfNeeded()
+        let work = DispatchWorkItem { [weak self, weak panel] in
+            guard let self, let panel, panel.isVisible else { return }
+            self.panelTransition = nil
+            self.panelReveal?.isExpanded = true
+            panel.alphaValue = 1
         }
-        let y = min(max(visible.minY + 8, panel.frame.minY), visible.maxY - size.height - 8)
-        panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true, animate: true)
+        panelTransition = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60, execute: work)
     }
 
-    /// The visible frame (excluding the menu bar and Dock) of the screen a
-    /// `ShelfEdgeDragSupport` match resolved, so the edge-peek positioning
-    /// stays clear of both instead of comparing against the full physical
-    /// frame the way the trigger geometry itself needs to.
     private func visibleFrame(for screenFrame: CGRect) -> CGRect {
         NSScreen.screens.first { $0.frame == screenFrame }?.visibleFrame ?? screenFrame
     }
@@ -947,21 +968,39 @@ final class ShelfService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
-    /// Ends an edge peek: hides the panel and drops the tracked match. A
-    /// no-op once a drop has already landed, since `noteInteraction()`
-    /// clears `edgePeekMatch` the moment that happens, so a freshly caught
-    /// item is never yanked away. Routes through `resetAutoHide()`, the same
-    /// as `hide()` does, so `dropTargeted`/`pointerInsidePanel`/
-    /// `interactionDepth` can't be left stale from mid-drag callbacks and
-    /// silently hold every future opening of the classic panel open forever.
     private func retractEdgePeek() {
+        if edgePeekMatch != nil { dismissPanel(.edge) }
+    }
+
+    private func dismissPanel(_ reason: Retreat) {
+        guard let panel, panel.isVisible, !reduceMotion, panelReveal?.isExpanded == true else {
+            hideImmediately()
+            return
+        }
+        cancelPanelWork()
+        cancelAutoHide()
+        edgePeekMatch = nil
+        retreat = reason
+        ShelfTooltipPopover.shared.hide()
+        panelReveal?.isExpanded = false
+        let finish = DispatchWorkItem { [weak self] in self?.hideImmediately() }
+        panelTransition = finish
+        DispatchQueue.main.asyncAfter(deadline: .now() + PanelReveal.closingDuration, execute: finish)
+    }
+
+    private func cancelPanelWork() {
         edgePeekEndWork?.cancel()
         edgePeekEndWork = nil
-        guard edgePeekMatch != nil else { return }
-        resetAutoHide()
-        panel?.orderOut(nil)
-        ShelfTooltipPopover.shared.hide()
-        scheduleDockedSync()
+        panelTransition?.cancel()
+        panelTransition = nil
+        retreat = nil
+    }
+
+    private func resetDockedReveal() {
+        returningToPill = false
+        dockedTransition?.cancel()
+        dockedTransition = nil
+        if dockedReveal != nil { dockedReveal = nil }
     }
 
     /// Called by the docked view when a drop lands on it: settle back to the
@@ -969,6 +1008,7 @@ final class ShelfService: ObservableObject {
     /// staying in the way.
     func dockDidAccept() {
         dockDwellStart = nil
+        if dockedExpanded { retreatToPill(afterDrag: true) }
         dockedJustCaught = true
         dockedCollapsed = true
         dockedForcedOpen = false
@@ -987,19 +1027,86 @@ final class ShelfService: ObservableObject {
         guard dockedFeatureOn else { summon(); return }
         // One shelf at a time: an explicit docked open takes over from a
         // classic panel left on screen.
-        if isVisible { hide() }
-        // Items keep the shelf up on their own; only forcing an empty one open
-        // (from a menu) needs the flag.
+        if isVisible { hideImmediately() }
+        guard !dockedVisible || !dockedExpanded || returningToPill else { return }
         if itemCount == 0 { dockedForcedOpen = true }
+        cancelPillReturn()
+        pillHovered = false
+        let pill = dockedVisible ? dockedPanel?.frame : nil
         dockedCollapsed = false
-        scheduleDockedSync()
+        beginDockedReveal(from: pill)
+    }
+
+    /// Keep the same window and drop surface while the card grows from the pill.
+    private func beginDockedReveal(from pill: CGRect?) {
+        let reversing = returningToPill && dockedVisible
+        let previous = dockedReveal
+        resetDockedReveal()
+        if reversing, var previous {
+            previous.isExpanded = true
+            dockedReveal = previous
+            return
+        }
+        guard !reduceMotion else { scheduleDockedSync(); return }
+        let panel = ensureDockedPanel()
+        panel.alphaValue = 0
+        dockedReveal = PanelReveal(origin: .top, isExpanded: false)
+        let layout = DispatchWorkItem { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            self.syncDockedShelf()
+            guard self.dockedExpanded, panel.isVisible else { return }
+            if let pill {
+                let point = CGPoint(x: pill.midX, y: pill.midY)
+                self.dockedReveal = PanelReveal(origin: PanelReveal.anchor(point, in: panel.frame), isExpanded: false)
+            }
+            panel.contentView?.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            let reveal = DispatchWorkItem { [weak self, weak panel] in
+                guard let self, let panel, self.dockedExpanded else { return }
+                self.dockedTransition = nil
+                self.dockedReveal?.isExpanded = true
+                panel.alphaValue = 1
+            }
+            self.dockedTransition = reveal
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60, execute: reveal)
+        }
+        dockedTransition = layout
+        DispatchQueue.main.async(execute: layout)
     }
 
     func collapseDocked() {
+        retreatToPill(afterDrag: false)
+    }
+
+    private func retreatToPill(afterDrag: Bool) {
+        guard !returningToPill else { return }
         ShelfTooltipPopover.shared.hide()
-        dockedCollapsed = true
-        if itemCount == 0 { dockedForcedOpen = false }
-        scheduleDockedSync()
+        dockedTransition?.cancel()
+        let finish = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.resetDockedReveal()
+            if !afterDrag {
+                // Keep the whole pill visible until the pointer actually moves away.
+                self.cancelPillReturn()
+                self.pillHovered = true
+                self.dockedCollapsed = true
+                if self.itemCount == 0 { self.dockedForcedOpen = false }
+            }
+            // Hide the host until the smaller pill has been anchored.
+            self.dockedPanel?.alphaValue = 0
+            self.scheduleDockedSync()
+            if !afterDrag {
+                DispatchQueue.main.async { [weak self] in self?.trackPillAfterCollapse() }
+            }
+        }
+        if dockedVisible, dockedReveal?.isExpanded == true, !reduceMotion {
+            returningToPill = true
+            dockedTransition = finish
+            dockedReveal?.isExpanded = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + PanelReveal.closingDuration, execute: finish)
+        } else {
+            finish.perform()
+        }
     }
 
     func toggleDocked() {
@@ -1010,14 +1117,12 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    /// Shows the docked shelf exactly when the option is on and there is a
-    /// reason to (items to keep, a drag to catch, or an explicit open), keeps
-    /// it anchored under the menu bar icon, and hides it the moment the shelf
-    /// empties. While the classic panel is on screen (shake or shortcut) the
-    /// docked one steps aside: one shelf at a time.
+    /// Keep Undo reachable when the last tile is removed. The docked shelf
+    /// steps aside whenever the floating panel is visible.
     func syncDockedShelf() {
         let wanted = dockedFeatureOn && !isVisible
-            && (itemCount > 0 || dockedDragActive || dockedForcedOpen)
+            && (itemCount > 0 || dockedDragActive || dockedForcedOpen || returningToPill
+                || (dockedExpanded && dockedVisible && canUndoFilesEdit))
         guard wanted else { hideDocked(); return }
         let placement = ShelfDockPlacement.current()
         if dockedPlacement != placement {
@@ -1035,30 +1140,148 @@ final class ShelfService: ObservableObject {
     }
 
     private func hideDocked() {
+        resetDockedReveal()
+        cancelPillReturn()
+        pillHovered = false
+        movingPill = false
         dockedForcedOpen = false
         guard let dockedPanel, dockedPanel.isVisible else { return }
         ShelfTooltipPopover.shared.hide()
         dockedPanel.orderOut(nil)
     }
 
-    /// Anchors the docked panel under the menu bar icon (or at the top center
-    /// of that screen), its top edge just below the bar. The top edge stays put
-    /// as it grows and shrinks, so it reads as hanging from the bar. No frame
-    /// animation: the panel resize and the SwiftUI content swap cannot be kept
-    /// in step, and half-synced frames read as lag.
-    private func positionDocked(_ panel: NSPanel) {
+    private func cancelPillReturn() {
+        pillReturn?.cancel()
+        pillReturn = nil
+        if let pillExitMonitor { NSEvent.removeMonitor(pillExitMonitor) }
+        pillExitMonitor = nil
+    }
+
+    private func trackPillAfterCollapse() {
+        // On the left, the collapse button may be outside the resulting
+        // pill. In that case no mouseExited arrives. Wait for actual motion.
+        guard let panel = dockedPanel, panel.isVisible, !dockedExpanded, pillHovered,
+              let screen = panel.screen,
+              panel.frame.minX <= screen.frame.minX || panel.frame.maxX >= screen.frame.maxX,
+              !panel.frame.contains(NSEvent.mouseLocation) else { return }
+        let start = NSEvent.mouseLocation
+        pillExitMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+            guard let self, let panel = self.dockedPanel else { return }
+            let mouse = NSEvent.mouseLocation
+            guard hypot(mouse.x - start.x, mouse.y - start.y) > 3 else { return }
+            self.hoverPill(panel.frame.contains(mouse))
+        }
+    }
+
+    func hoverPill(_ inside: Bool) {
+        guard !movingPill, !dockedExpanded, dockedVisible else { return }
+        cancelPillReturn()
+        if inside {
+            guard !pillHovered else { return }
+            pillHovered = true
+            if let panel = dockedPanel { positionDocked(panel, slide: true) }
+        } else {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, let panel = self.dockedPanel, panel.isVisible,
+                      !self.movingPill, !self.dockedExpanded,
+                      !panel.frame.contains(NSEvent.mouseLocation) else { return }
+                self.pillHovered = false
+                self.positionDocked(panel, slide: true)
+            }
+            pillReturn = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42, execute: work)
+        }
+    }
+
+    // Use the same edge alignment while tracking the mouse and after
+    // release. The expanded card's safety inset must not push the pill in.
+    private func pillFrame(_ frame: CGRect, on screen: NSScreen, revealed: Bool) -> CGRect {
+        ShelfDockDragSupport.restingPill(frame,
+            on: ShelfEdgeScreen(frame: screen.frame, visibleFrame: screen.visibleFrame),
+            neighbors: NSScreen.screens.filter { $0.displayID != screen.displayID }.map(\.frame),
+            revealed: revealed)
+    }
+
+    func moveDockedPill(centerX: CGFloat, top: CGFloat) {
+        movingPill = true
+        if pillTucked { pillTucked = false }
+        cancelPillReturn()
+        guard let panel = dockedPanel, let screen = NSScreen.withMouse else { return }
+        let bounds = dockedFrame(centerX: centerX, top: top, size: panel.frame.size, screen: screen)
+        let frame = pillFrame(bounds, on: screen, revealed: true)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+    }
+
+    func finishDockedPillDrag() {
+        movingPill = false
+        defer {
+            pillHovered = true
+            scheduleDockedSync()
+            if dockedPanel?.frame.contains(NSEvent.mouseLocation) != true { hoverPill(false) }
+        }
+        guard let panel = dockedPanel, let screen = panel.screen, screen.displayID != 0 else { return }
+        let visible = screen.visibleFrame
+        guard visible.width > 0, visible.height > 0 else { return }
+        var positions = UserDefaults.standard.dictionary(forKey: DefaultsKey.shelfPillPosition) ?? [:]
+        positions[dockedPlacement.rawValue] = [
+            "displayID": Double(screen.displayID),
+            "centerX": Double((panel.frame.midX - visible.minX) / visible.width),
+            "topY": Double((panel.frame.maxY - visible.minY) / visible.height)
+        ]
+        UserDefaults.standard.set(positions, forKey: DefaultsKey.shelfPillPosition)
+    }
+
+    private var storedPill: (screen: NSScreen, x: CGFloat, top: CGFloat)? {
+        guard let positions = UserDefaults.standard.dictionary(forKey: DefaultsKey.shelfPillPosition),
+              let entry = positions[dockedPlacement.rawValue] as? [String: Double],
+              let id = entry["displayID"], let x = entry["centerX"], let top = entry["topY"],
+              x.isFinite, top.isFinite,
+              let screen = NSScreen.screens.first(where: { Double($0.displayID) == id }) else { return nil }
+        let visible = screen.visibleFrame
+        return (screen, visible.minX + x * visible.width, visible.minY + top * visible.height)
+    }
+
+    private func dockedFrame(centerX: CGFloat, top: CGFloat, size: CGSize, screen: NSScreen) -> CGRect {
+        let visible = screen.visibleFrame
+        let topLimit = min(visible.maxY - 4, screen.frame.maxY - screen.safeAreaInsets.top)
+        let x = max(visible.minX + 8, min(centerX - size.width / 2, visible.maxX - size.width - 8))
+        let y = max(visible.minY + 8, min(top, topLimit) - size.height)
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+
+    private func positionDocked(_ panel: NSPanel, slide: Bool = false) {
+        guard !movingPill else { return }
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
-        let anchor = Self.statusItemFrameProvider?()
-        let screen = anchor.flatMap { rect in
-            NSScreen.screens.first { $0.frame.intersects(rect) }
-        } ?? NSScreen.withMouse
-        let visible = screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
-        let safeTop = screen.map { $0.frame.maxY - $0.safeAreaInsets.top } ?? visible.maxY
-        panel.setFrame(dockedPlacement.frame(size: size, visible: visible, safeTop: safeTop, anchor: anchor),
-                       display: true)
-        panel.alphaValue = 1
+        if let saved = storedPill {
+            var frame = dockedFrame(centerX: saved.x, top: saved.top, size: size, screen: saved.screen)
+            if !dockedExpanded {
+                frame = pillFrame(frame, on: saved.screen, revealed: pillHovered || dockedJustCaught)
+            }
+            let tucked = !dockedExpanded && (frame.minX < saved.screen.frame.minX || frame.maxX > saved.screen.frame.maxX)
+            if pillTucked != tucked { pillTucked = tucked }
+            if slide && frame != panel.frame && !reduceMotion {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = pillHovered ? 0.17 : 0.23
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    panel.animator().setFrame(frame, display: true)
+                }
+                return
+            }
+            panel.setFrame(frame, display: true)
+        } else {
+            if pillTucked { pillTucked = false }
+            let anchor = Self.statusItemFrameProvider?()
+            let screen = anchor.flatMap { rect in
+                NSScreen.screens.first { $0.frame.intersects(rect) }
+            } ?? NSScreen.withMouse
+            let visible = screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
+            let safeTop = screen.map { $0.frame.maxY - $0.safeAreaInsets.top } ?? visible.maxY
+            panel.setFrame(dockedPlacement.frame(size: size, visible: visible, safeTop: safeTop, anchor: anchor),
+                           display: true)
+        }
+        if !dockedExpanded || dockedReveal?.isExpanded != false { panel.alphaValue = 1 }
         panel.orderFrontRegardless()
     }
 
@@ -1069,6 +1292,7 @@ final class ShelfService: ObservableObject {
         func retireFileActions() { shelfPresentationID = UUID() }
 
         override func orderOut(_ sender: Any?) {
+            NotificationCenter.default.post(name: ShelfService.willHidePanel, object: self)
             retireFileActions()
             super.orderOut(sender)
         }
@@ -1104,6 +1328,11 @@ final class ShelfService: ObservableObject {
                 ShelfService.shared.clearSelection()
                 return true
             }
+            if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "z",
+               !(firstResponder is NSTextView), ShelfService.shared.canUndoFilesEdit {
+                ShelfService.shared.undoFilesEdit()
+                return true
+            }
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "a" {
                 ShelfService.shared.selectAllVisibleItems()
                 return true
@@ -1130,11 +1359,65 @@ final class ShelfService: ObservableObject {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.animationBehavior = .none
         dockedPanel = panel
         return panel
     }
 
     // MARK: - Items
+
+    // Keep one local undo step. Other content edits invalidate the snapshot,
+    // so undo cannot overwrite a new drop, a merge or a drag out.
+    private struct FilesUndo {
+        let id = UUID()
+        let items: [Item]
+        let pins: Set<UUID>
+        let expanded: Set<UUID>
+        let selected: Set<UUID>
+        let anchor: UUID?
+    }
+
+    @Published private var filesUndo: FilesUndo? {
+        didSet {
+            if items.isEmpty { scheduleDockedSync(); scheduleRefit() }
+        }
+    }
+    var canUndoFilesEdit: Bool {
+        filesUndo != nil && !isInternalDragActive
+    }
+
+    func removeFromFiles(_ ids: [UUID]? = nil) {
+        guard !items.isEmpty, !isInternalDragActive else { return }
+        withFilesUndo {
+            if let ids { removeItems(ids) } else { clear() }
+        }
+    }
+
+    private func sameFiles(as previous: [Item]) -> Bool {
+        items.elementsEqual(previous) { $0.hasSameContent(as: $1, ignoringThumbnails: true) }
+    }
+
+    private func withFilesUndo(_ edit: () -> Void) {
+        let snapshot = FilesUndo(items: items, pins: pinnedIDs, expanded: expandedBatches,
+                                 selected: selection, anchor: selectionAnchor)
+        edit()
+        guard !sameFiles(as: snapshot.items) else { return }
+        filesUndo = snapshot
+        DispatchQueue.main.asyncAfter(deadline: .now() + 300) { [weak self, id = snapshot.id] in
+            if self?.filesUndo?.id == id { self?.filesUndo = nil }
+        }
+    }
+
+    func undoFilesEdit() {
+        guard canUndoFilesEdit, let snapshot = filesUndo else { return }
+        filesUndo = nil
+        items = snapshot.items
+        pinnedIDs = snapshot.pins
+        expandedBatches = snapshot.expanded
+        selection = snapshot.selected
+        selectionAnchor = snapshot.anchor
+        noteInteraction()
+    }
 
     func removeItem(_ id: UUID) {
         var removed: [Item] = []
@@ -1187,6 +1470,7 @@ final class ShelfService: ObservableObject {
 
     func toggleItemPin(_ id: UUID) {
         guard item(withID: id) != nil else { return }
+        filesUndo = nil
         if pinnedIDs.contains(id) { pinnedIDs.remove(id) } else { pinnedIDs.insert(id) }
         noteInteraction()
     }
@@ -1216,6 +1500,14 @@ final class ShelfService: ObservableObject {
         selection.formUnion(range)
         selectionAnchor = id
         noteInteraction()
+    }
+
+    var allVisibleItemsSelected: Bool {
+        !selection.isEmpty && visibleItems.allSatisfy { selection.contains($0.id) }
+    }
+
+    func toggleVisibleSelection() {
+        if allVisibleItemsSelected { clearSelection() } else { selectAllVisibleItems() }
     }
 
     /// Selects every tile currently presented by the Shelf, including items
@@ -1663,6 +1955,89 @@ final class ShelfService: ObservableObject {
         }
     }
 
+    /// Reorder and ungroup both move leaves into a top-level slot. Split at
+    /// the original insertion point before lifting to avoid index adjustments.
+    private func moving(_ ids: Set<UUID>, to offset: Int) -> [Item]? {
+        var lifted: [Item] = []
+        func remainder(_ item: Item) -> Item? {
+            guard case let .batch(children) = item.payload else {
+                guard ids.contains(item.id) else { return item }
+                lifted.append(item)
+                return nil
+            }
+            let count = lifted.count
+            let kept = children.compactMap(remainder)
+            if lifted.count == count { return item }
+            if kept.count <= 1 { return kept.first }
+            return batchItem(id: item.id, children: kept)
+        }
+        let before = items.prefix(offset).compactMap(remainder)
+        let after = items.dropFirst(offset).compactMap(remainder)
+        guard !ids.isEmpty, lifted.count == ids.count else { return nil }
+        return before + lifted + after
+    }
+
+    private func applySplit(_ order: [Item]) {
+        let protected = protectedIDs
+        withFilesUndo {
+            items = order
+            cleanSelectionState()
+            // Transfer protection only where a pinned ancestor disappeared.
+            let inherited = protected.subtracting(protectedIDs).intersection(allIDs(in: order))
+            if !inherited.isEmpty { pinnedIDs.formUnion(inherited) }
+        }
+        ShelfTooltipPopover.shared.hide()
+        noteInteraction()
+    }
+
+    func ungroup(_ id: UUID) {
+        guard !isInternalDragActive, let pile = item(withID: id), pile.isBatch,
+              let root = items.firstIndex(where: { $0.id == id || allIDs(in: $0.batchItems).contains(id) }),
+              let order = moving(leafIDs(in: pile.batchItems), to: root + 1) else { return }
+        applySplit(order)
+    }
+
+    // Children and top-level tiles cannot be rearranged as a single block.
+    var canExtractDrag: Bool {
+        guard !activeInternalDragIDs.isEmpty, !expandedBatches.isEmpty else { return false }
+        let roots = Set(items.map(\.id))
+        let moving = Set(activeInternalDragIDs)
+        return moving.isDisjoint(with: roots) && moving.isSubset(of: Set(visibleItems.map(\.id)))
+    }
+
+    func tileDropPlacement(for targetID: UUID, dragToReorder: Bool) -> ShelfTileDropPlacement? {
+        guard dragToReorder, !activeInternalDragIDs.isEmpty else { return .merge }
+        guard items.contains(where: { $0.id == targetID }) else { return nil }
+        let candidates = canExtractDrag ? visibleItems : items
+        return ShelfReorderSupport.placement(in: candidates.map(\.id), moving: Set(activeInternalDragIDs), target: targetID)
+    }
+
+    private func reorderedItems(relativeTo targetID: UUID, placement: ShelfTileDropPlacement) -> [Item]? {
+        guard placement != .merge, let index = items.firstIndex(where: { $0.id == targetID }),
+              tileDropPlacement(for: targetID, dragToReorder: true) != nil else { return nil }
+        return moving(Set(activeInternalDragIDs), to: index + (placement == .after ? 1 : 0))
+    }
+
+    /// A nil slot is occupied by the drag image. Preview the same operation
+    /// as release without persisting intermediate orders or rebuilding tiles.
+    func previewSlots(relativeTo targetID: UUID, placement: ShelfTileDropPlacement) -> [UUID?]? {
+        guard let order = reorderedItems(relativeTo: targetID, placement: placement) else { return nil }
+        let moving = Set(activeInternalDragIDs)
+        return visibleItems(in: order).map { moving.contains($0.id) ? nil : $0.id }
+    }
+
+    func reorderInternalDrag(relativeTo targetID: UUID, placement: ShelfTileDropPlacement) -> Bool {
+        guard let reordered = reorderedItems(relativeTo: targetID, placement: placement) else { return false }
+        if canExtractDrag {
+            applySplit(reordered)
+        } else {
+            items = reordered
+            noteInteraction()
+        }
+        internalDragWasMerged = true // Internal drops never trigger drag-out removal.
+        return true
+    }
+
     /// Retaining a file in the Shelf after use must offer copy-only outside
     /// the app; otherwise a destination may move it and leave a stale saved
     /// URL. Internal drops remain moves so stacking still works naturally.
@@ -2106,6 +2481,15 @@ final class ShelfService: ObservableObject {
     }
 
     private func batchItem(id: UUID = UUID(), children: [Item]) -> Item {
+        // A merge promotes its target to a pile. Keep the pile's identity
+        // for pins and pending drops, but give its original file a distinct
+        // identity. This also repairs piles saved with the same ID twice.
+        var children = children
+        if let first = children.first, first.id == id {
+            children[0] = Item(payload: first.payload, title: first.title, icon: first.icon,
+                               isImage: first.isImage, hasContentThumbnail: first.hasContentThumbnail,
+                               bookmark: first.bookmark)
+        }
         let total = children.reduce(0) { $0 + $1.leafCount }
         let title = children.first.map { "\($0.title) +\(max(0, total - 1))" } ?? ""
         let face = Self.batchFace(of: children)
@@ -2310,10 +2694,14 @@ final class ShelfService: ObservableObject {
     private func retireOwnedPayloads(in removed: [Item]) {
         let urls = removed.flatMap { ownedPayloadURLs(in: $0) }
         guard !urls.isEmpty else { return }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(10 * 60)) {
-            let fm = FileManager.default
-            for url in urls where self.isShelfOwnedFile(url) {
-                try? fm.removeItem(at: url)
+        // An undo may have returned the payload to a live tile.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(10 * 60)) {
+            let referenced = self.items + (self.filesUndo?.items ?? [])
+            let kept = Set(referenced.flatMap { self.ownedPayloadURLs(in: $0) })
+            DispatchQueue.global(qos: .utility).async {
+                for url in urls where !kept.contains(url) && self.isShelfOwnedFile(url) {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
     }
@@ -2691,7 +3079,7 @@ final class ShelfService: ObservableObject {
 
     func toggle() {
         if NotchService.shared.openShelf(toggle: true) { return }
-        isVisible ? hide() : summon()
+        isVisible && retreat == nil ? hide() : summon()
     }
 
     /// With the option on and Finder in front, the shortcut brings the
@@ -2768,19 +3156,30 @@ final class ShelfService: ObservableObject {
               UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled) else { return }
         if NotchService.shared.openShelf() { return }
         let panel = ensurePanel()
-        cancelAutoHide()
+        edgePeekMatch = nil
+        edgeDwellMatch = nil
+        edgeDwellStart = nil
         position(panel)
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
-        updatePointerInsidePanel()
-        scheduleAutoHideIfIdle()
-        scheduleDockedSync()
+        present(panel, from: NSEvent.mouseLocation)
     }
 
     func hide() {
-        resetAutoHide()
+        dismissPanel(.explicit)
+    }
+
+    private func hideImmediately() {
+        cancelPanelWork()
+        cancelAutoHide()
         isPinned = false
+        pointerInsidePanel = false
+        dropTargeted = false
+        interactionDepth = 0
+        edgePeekMatch = nil
+        edgeDwellMatch = nil
+        edgeDwellStart = nil
         panel?.orderOut(nil)
+        panelReveal = nil
+        panel?.alphaValue = 1
         ShelfTooltipPopover.shared.hide()
         scheduleDockedSync()
     }
@@ -2796,19 +3195,12 @@ final class ShelfService: ObservableObject {
 
     func noteInteraction() {
         guard panel?.isVisible == true else { return }
-        cancelAutoHideFade()
-        edgePeekEndWork?.cancel()
-        edgePeekEndWork = nil
-        // Anything landing during an edge peek (a drop, a paste, any other
-        // addition that reaches here) graduates it to an ordinary panel,
-        // clearing `edgePeekMatch` (which `shouldHoldOpen` also checks)
-        // before the idle timer below is armed, so the timer evaluates the
-        // post-graduation state, not the peek's own hold. It also slides
-        // the rest of the way onto screen, so a caught item does not sit
-        // two-thirds off screen for the whole auto-hide delay.
-        if let match = edgePeekMatch, let panel {
+        // A drop takes ownership even during the drag-end grace period.
+        if isEdgePeeking || retreat == .idle {
+            cancelPanelWork()
             edgePeekMatch = nil
-            revealEdgePeek(panel, match: match)
+            panelReveal?.isExpanded = true
+            panel?.alphaValue = 1
         }
         scheduleAutoHideIfIdle()
     }
@@ -2842,31 +3234,13 @@ final class ShelfService: ObservableObject {
         scheduleAutoHideIfIdle()
     }
 
-    private func resetAutoHide() {
-        cancelAutoHide()
-        pointerInsidePanel = false
-        dropTargeted = false
-        interactionDepth = 0
-        // A peek can be dismissed by paths other than its own retreat rule
-        // (an explicit hide, a settings toggle turning the feature off mid
-        // peek); clearing its state here too keeps the panel from being
-        // stranded in its off-screen peek position with no way back.
-        edgePeekEndWork?.cancel()
-        edgePeekEndWork = nil
-        edgePeekMatch = nil
-    }
-
     private func cancelAutoHide() {
         autoHideTimer?.invalidate()
         autoHideTimer = nil
-        cancelAutoHideFade()
-    }
-
-    private func cancelAutoHideFade() {
-        autoHideFadeTimer?.invalidate()
-        autoHideFadeTimer = nil
-        autoHideFadeStart = nil
-        panel?.alphaValue = 1
+        if retreat == .idle {
+            cancelPanelWork()
+            panelReveal?.isExpanded = true
+        }
     }
 
     private var shouldHoldOpen: Bool {
@@ -2877,7 +3251,7 @@ final class ShelfService: ObservableObject {
     private func scheduleAutoHideIfIdle() {
         autoHideTimer?.invalidate()
         autoHideTimer = nil
-        guard panel?.isVisible == true, !shouldHoldOpen else { return }
+        guard panel?.isVisible == true, retreat == nil, !shouldHoldOpen else { return }
 
         autoHideTimer = Timer.scheduledTimer(withTimeInterval: autoHideDelay, repeats: false) { [weak self] _ in
             self?.autoHideIfIdle()
@@ -2894,7 +3268,7 @@ final class ShelfService: ObservableObject {
             scheduleAutoHideIfIdle()
             return
         }
-        fadeOutAndHide()
+        dismissPanel(.idle)
     }
 
     private func updatePointerInsidePanel() {
@@ -2903,48 +3277,6 @@ final class ShelfService: ObservableObject {
             return
         }
         pointerInsidePanel = panel.frame.contains(NSEvent.mouseLocation)
-    }
-
-    private func fadeOutAndHide() {
-        guard let panel, panel.isVisible else { return }
-        autoHideFadeTimer?.invalidate()
-        autoHideFadeStart = Date()
-        panel.alphaValue = 1
-
-        autoHideFadeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-            guard let self, let panel = self.panel, panel.isVisible else {
-                timer.invalidate()
-                return
-            }
-            self.updatePointerInsidePanel()
-            guard !self.shouldHoldOpen else {
-                timer.invalidate()
-                self.autoHideFadeTimer = nil
-                self.autoHideFadeStart = nil
-                panel.alphaValue = 1
-                self.scheduleAutoHideIfIdle()
-                return
-            }
-            let elapsed = Date().timeIntervalSince(self.autoHideFadeStart ?? Date())
-            let progress = min(1, elapsed / self.autoHideFadeDuration)
-            panel.alphaValue = 1 - CGFloat(progress)
-            guard progress >= 1 else { return }
-            timer.invalidate()
-            self.autoHideFadeTimer = nil
-            self.autoHideFadeStart = nil
-            panel.orderOut(nil)
-            ShelfTooltipPopover.shared.hide()
-            panel.alphaValue = 1
-            self.pointerInsidePanel = false
-            self.dropTargeted = false
-            self.interactionDepth = 0
-            self.edgePeekEndWork?.cancel()
-            self.edgePeekEndWork = nil
-            self.edgePeekMatch = nil
-            // The classic panel leaving is the docked shelf's cue to return.
-            self.scheduleDockedSync()
-        }
-        autoHideFadeTimer?.tolerance = 0.02
     }
 
     /// Re-fits the panel to its content (anchored at the top-left) after items
@@ -2962,13 +3294,16 @@ final class ShelfService: ObservableObject {
     }
 
     private func refitIfVisible() {
-        guard let panel, panel.isVisible else { return }
+        guard let panel, panel.isVisible, retreat == nil else { return }
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
-        let top = panel.frame.maxY
-        panel.setFrame(NSRect(x: panel.frame.minX, y: top - size.height, width: size.width, height: size.height),
-                       display: true, animate: false)
+        // A drop adds the footer to a formerly empty panel. Keep it on screen
+        // even when the initial drag was at the very bottom of the display.
+        let visible = panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
+        let x = max(visible.minX, min(panel.frame.minX, visible.maxX - size.width))
+        let y = max(visible.minY, min(panel.frame.maxY, visible.maxY) - size.height)
+        panel.setFrame(NSRect(origin: CGPoint(x: x, y: y), size: size), display: true)
     }
 
     private func position(_ panel: NSPanel) {
