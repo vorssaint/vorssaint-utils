@@ -160,6 +160,7 @@ struct MetricsTests {
             ("agents", { NotchAgentTests.run(suite) }),
             ("features", {
                 FeatureCatalogTests.run(suite)
+                FeatureRecommendationsTests.run(suite)
                 PermissionScopeTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)
                 StartupGatingTests.run(suite)
@@ -201,6 +202,7 @@ struct MetricsTests {
                 KeyboardFeatureTests.run(suite)
                 AssistiveKeyboardTests.run(suite)
                 ScreenshotToolShortcutTests.run(suite)
+                KeyboardRemappingTests.run(suite)
             }),
             ("storage", {
                 RecentCaptureStoreTests.run(suite)

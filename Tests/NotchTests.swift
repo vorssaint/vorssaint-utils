@@ -6,7 +6,122 @@ import CoreGraphics
 import AppKit
 import SwiftUI
 
+enum NotchCustomShortcutTests {
+    static func run(_ suite: TestSuite) {
+        let valid = NotchCustomShortcut(name: "  Morning Focus  ", shortcutName: "  Start Focus  ", symbol: "bolt.fill")
+        suite.expect(NotchCustomShortcutSupport.isValid(name: valid.name, shortcutName: valid.shortcutName, symbol: valid.symbol),
+                     "a named Shortcut with a valid SF Symbol can be saved")
+        suite.expect(!NotchCustomShortcutSupport.isValid(name: " ", shortcutName: "Start Focus", symbol: "bolt.fill")
+                     && !NotchCustomShortcutSupport.isValid(name: "Focus", shortcutName: " ", symbol: "bolt.fill")
+                     && !NotchCustomShortcutSupport.isValid(name: "Focus", shortcutName: "Start Focus", symbol: "not.a.real.symbol"),
+                     "empty names and unknown SF Symbols are rejected")
+        suite.expect(!NotchCustomShortcutSupport.isValid(
+            name: String(repeating: "a", count: NotchCustomShortcutSupport.maximumNameLength + 1),
+            shortcutName: "Start Focus", symbol: "bolt.fill"),
+            "shortcut labels are bounded")
+
+        let duplicate = NotchCustomShortcut(id: valid.id, name: "Duplicate", shortcutName: "Duplicate", symbol: "bolt.fill")
+        let invalid = NotchCustomShortcut(name: "Invalid", shortcutName: "Invalid", symbol: "not.a.real.symbol")
+        let clean = NotchCustomShortcutSupport.sanitized([valid, duplicate, invalid])
+        suite.expect(clean.count == 1 && clean[0].id == valid.id
+                     && clean[0].name == "Morning Focus" && clean[0].shortcutName == "Start Focus",
+                     "stored shortcuts are trimmed and invalid or duplicate entries are discarded")
+
+        let many = (0..<(NotchCustomShortcutSupport.maximumCount + 2)).map { index in
+            NotchCustomShortcut(name: "Shortcut \(index)", shortcutName: "Shortcut \(index)", symbol: "bolt.fill")
+        }
+        suite.expect(NotchCustomShortcutSupport.sanitized(many).count == NotchCustomShortcutSupport.maximumCount,
+                     "the stored list is capped")
+
+        let suiteName = "com.vorssaint.tests.notch-shortcut-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(NotchCustomShortcutSupport.encoded([valid]), forKey: DefaultsKey.notchCustomShortcuts)
+        suite.expect(NotchCustomShortcutSupport.stored(in: defaults) == clean,
+                     "custom shortcuts round-trip through their preferences")
+        let sizingDomain = "com.vorssaint.tests.notch-shortcut-sizing-\(UUID().uuidString)"
+        let sizingDefaults = UserDefaults(suiteName: sizingDomain)!
+        defer { sizingDefaults.removePersistentDomain(forName: sizingDomain) }
+        let controlsHeight: (Int) -> CGFloat = { count in
+            NotchLayout.controls(hasCards: false, shortcutCount: count, width: 304, height: 260).height
+        }
+        sizingDefaults.set(NotchCustomShortcutSupport.encoded([
+            NotchCustomShortcut(name: "Tools", shortcutName: "Tools", symbol: "bolt.fill",
+                                destinations: [.tools]),
+            NotchCustomShortcut(name: "Shortcuts", shortcutName: "Shortcuts", symbol: "bolt.fill",
+                                destinations: [.shortcutsPage]),
+            NotchCustomShortcut(name: "Island", shortcutName: "Island", symbol: "bolt.fill",
+                                destinations: [.islandButtons]),
+        ]), forKey: DefaultsKey.notchCustomShortcuts)
+        let withoutControlsShortcuts = NotchCustomShortcutSupport.controlsCount(in: sizingDefaults)
+        suite.expect(withoutControlsShortcuts == 0 && controlsHeight(withoutControlsShortcuts) == 0,
+                     "shortcuts assigned to Tools, Shortcuts, or island buttons reserve no Controls rail height")
+        sizingDefaults.set(NotchCustomShortcutSupport.encoded([
+            NotchCustomShortcut(name: "Tools", shortcutName: "Tools", symbol: "bolt.fill",
+                                destinations: [.tools]),
+            NotchCustomShortcut(name: "Controls", shortcutName: "Controls", symbol: "bolt.fill",
+                                destinations: [.controls]),
+        ]), forKey: DefaultsKey.notchCustomShortcuts)
+        let withControlsShortcuts = NotchCustomShortcutSupport.controlsCount(in: sizingDefaults)
+        suite.expect(withControlsShortcuts == 1 && controlsHeight(withControlsShortcuts) > 0,
+                     "a shortcut assigned to Controls contributes its rail row to page sizing")
+        for path in ["Sources/Vorssaint/Services/Notch/NotchService.swift",
+                     "Sources/Vorssaint/UI/Notch/NotchView.swift"] {
+            let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            suite.expect(source.contains("NotchCustomShortcutSupport.controlsCount()")
+                         && !source.contains("NotchCustomShortcutSupport.stored().count"),
+                         "the Controls page size in \(path) counts only its assigned shortcuts")
+        }
+        let legacyData = Data("""
+        [{"id":"\(valid.id.uuidString)","name":"Morning Focus","shortcutName":"Start Focus","symbol":"bolt.fill"}]
+        """.utf8)
+        defaults.set(legacyData, forKey: DefaultsKey.notchCustomShortcuts)
+        let migrated = NotchCustomShortcutSupport.stored(in: defaults).first
+        suite.expect(Set(migrated?.destinations ?? []) == Set([.controls, .islandButtons]),
+                     "shortcuts saved before destination choices keep their Controls and quick-button placements")
+        defaults.set(NotchCustomShortcutSupport.encoded([
+            NotchCustomShortcut(id: valid.id, name: valid.name, shortcutName: valid.shortcutName,
+                                symbol: valid.symbol, destinations: [.controls, .tools])
+        ]), forKey: DefaultsKey.notchCustomShortcuts)
+        suite.expect(!NotchQuickAction.shortcut(valid.id).isAvailable(in: defaults),
+                     "a shortcut can be removed from island quick buttons without affecting its other destinations")
+        defaults.set(Data(repeating: 0, count: 32_769), forKey: DefaultsKey.notchCustomShortcuts)
+        suite.expect(NotchCustomShortcutSupport.stored(in: defaults).isEmpty,
+                     "oversized stored data is ignored")
+
+        let shellLookingName = "Focus; echo not a shell command"
+        suite.expect(NotchCustomShortcutSupport.commandArguments(for: shellLookingName) == ["run", shellLookingName],
+                     "the Shortcut name stays one argument and is never interpreted by a shell")
+
+        for language in AppLanguage.allCases {
+            let strings = NotchCustomShortcutStrings.localized(language)
+            suite.expect(!strings.title.isEmpty && !strings.add.isEmpty && !strings.shortcutName.isEmpty
+                         && !strings.symbol.isEmpty && !strings.invalidSymbol.isEmpty,
+                         "custom shortcut controls have complete \(language.rawValue) strings")
+        }
+    }
+}
+
 enum NotchTests {
+    private static func cameraCenterContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: -1470, y: 100, width: 1470, height: 956)
+        let cameraCenter = screen.midX + 0.5
+        let geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180,
+                                     physicalCameraX: cameraCenter - 90, compactSideRoom: 200)
+        let activity = geometry.compactTimerGeometry(showsDownloads: false, wing: 72)
+        let frame = geometry.frame(for: activity.compactActivitySize)
+        let expectedSideRoom = min(cameraCenter - geometry.cameraWidth / 2 - screen.minX - 8,
+                                   screen.maxX - 8 - (cameraCenter + geometry.cameraWidth / 2))
+        let sideRoom = NotchMenuBarLayout.sideRoom(screen: screen, cameraWidth: geometry.cameraWidth,
+                                                   barHeight: geometry.menuBarHeight, occupied: [],
+                                                   cameraCenterX: cameraCenter)
+        suite.expect(frame.midX == cameraCenter
+                     && frame.minX + activity.compactActivityWingWidth == cameraCenter - geometry.cameraWidth / 2,
+                     "compact activity wings stay symmetric around the measured camera centre")
+        suite.expect(sideRoom == expectedSideRoom,
+                     "menu-bar clearance uses the measured camera centre instead of the display midpoint")
+    }
+
     private static func railContracts(_ suite: TestSuite) {
         let domain = "com.vorssaint.tests.notch-fan-only"
         let defaults = UserDefaults(suiteName: domain)!
@@ -375,6 +490,12 @@ enum NotchTests {
         }
         for geometry in geometries {
             let previousHeight = geometry.safeContentTop + 28 + 12 + NotchLayout.shortcutHeight + 16
+            let compactWidth = NotchCaptureControlsLayout.compactSurfaceWidth(cameraWidth: geometry.cameraWidth)
+            suite.expect(compactWidth == geometry.cameraWidth
+                         + NotchCaptureControlsLayout.compactControlWidth * 2
+                         + NotchLayout.horizontalInset * 2
+                         && compactWidth <= geometry.expandedWidth,
+                         "collapsed capture icons keep the island's horizontal inset on a \(Int(geometry.cameraWidth))-point camera")
             for (language, title) in titles {
                 let layout = NotchCaptureControlsLayout(geometry: geometry, titleWidth: title, capturesAudio: false)
                 suite.expect(layout.size.width == geometry.expandedWidth
@@ -1522,8 +1643,8 @@ enum NotchTests {
                      "covering the menu bar's gap does not hand the island to a slot parked behind the camera")
         let wingSlot = edgeSlot.offsetBy(dx: 12, dy: 0)
         suite.expect(yields(notched(outline: true, sideRoom: 64), showsContent: true, to: wingSlot)
-                     && yields(notched(outline: true, sideRoom: 30), hovered: true, to: edgeSlot.offsetBy(dx: 6, dy: 0))
-                     && !yields(notched(outline: true, sideRoom: 30), to: edgeSlot.offsetBy(dx: 6, dy: 0)),
+                     && yields(notched(outline: true, sideRoom: 30), hovered: true, to: edgeSlot.offsetBy(dx: 2, dy: 0))
+                     && !yields(notched(outline: true, sideRoom: 30), to: edgeSlot.offsetBy(dx: 2, dy: 0)),
                      "an item under a wing or under the hovering island's growth still takes its own clicks")
         let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
         suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
@@ -1779,6 +1900,44 @@ enum NotchTests {
                "a backup from another Mac leaves this Mac's fit alone")
         suite.expect(SettingsBackupSupport.keysToClear(whenImporting: [DefaultsKey.notchSize: "custom"]).isDisjoint(with: keys),
                "restoring a backup keeps the fit already set here")
+    }
+
+    private static func pageHeightContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-page-heights"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+
+        let appPanel = NotchPageHeight.key(module: .tools, appPanel: true)
+        let tools = NotchPageHeight.key(module: .tools)
+        let scratchpad = NotchPageHeight.key(module: .scratchpad)
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchPageHeights] as? [String: Double] == [:]
+                     && NotchPageHeight.height(for: appPanel, fallback: 480, in: defaults) == 480,
+                     "a page without a saved height uses the custom island maximum")
+
+        NotchPageHeight.set(620, for: appPanel, in: defaults)
+        NotchPageHeight.set(320, for: scratchpad, in: defaults)
+        suite.expect(NotchPageHeight.height(for: appPanel, fallback: 480, in: defaults) == 620
+                     && NotchPageHeight.height(for: scratchpad, fallback: 480, in: defaults) == 320
+                     && NotchPageHeight.height(for: tools, fallback: 480, in: defaults) == 480,
+                     "the app panel, scratchpad and tools page keep independent maximum heights")
+
+        NotchPageHeight.set(900, for: scratchpad, in: defaults)
+        suite.expect(NotchPageHeight.height(for: scratchpad, fallback: 480, in: defaults)
+                         == NotchPageHeight.range.upperBound,
+                     "a dragged maximum stays within the supported height range")
+
+        var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1470, height: 956),
+                                     safeAreaTop: 32, cameraWidth: 180, layout: .custom,
+                                     customHeight: 480)
+        geometry.customHeight = NotchPageHeight.height(for: appPanel, fallback: geometry.customHeight, in: defaults)
+        suite.expect(geometry.expandedSize(module: .tools, panel: true).height == 620,
+                     "the app panel can grow beyond the shared maximum when resized")
+        geometry.customHeight = NotchPageHeight.height(for: scratchpad, fallback: 480, in: defaults)
+        suite.expect(geometry.expandedSize(module: .scratchpad).height == NotchPageHeight.range.upperBound,
+                     "a scratchpad resize is independently applied to its page")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchPageHeights),
+                     "per-page heights travel with Dynamic Island settings backups")
     }
 
     /// The outline is drawn inside the island's edge, so an island that only
@@ -2067,8 +2226,10 @@ enum NotchTests {
                                    encoding: .utf8)) ?? ""
         suite.expect(service.contains("hotkey.onPress = { [weak self] in self?.toggleFromShortcut() }"),
                "the island shortcut answers like a click on the island")
-        suite.expect(service.contains("guard NotchSupport.isEnabled() else { stop(); return }")
-                && service.contains("        syncShortcut()\n        if !NotchTimerSupport.isEnabled()"),
+        suite.expect(service.contains("guard NotchSupport.isEnabled() else {")
+                && service.contains("            stop()\n            return")
+                && service.contains("        syncShortcut()")
+                && service.contains("if !NotchTimerSupport.isEnabled()"),
                "every preference sync of a running island registers or releases its shortcut")
         suite.expect(service.contains("preferenceSyncWork?.cancel(); preferenceSyncWork = nil\n        hotkey.unregister()"),
                "stopping the island releases its shortcut")
@@ -2154,6 +2315,7 @@ enum NotchTests {
         restingGlassContracts(suite)
 
         NotchMissionControlPollingTests.run(suite)
+        cameraCenterContracts(suite)
         activitySelectionContracts(suite)
         railContracts(suite)
         musicVolumeLayoutContracts(suite)
@@ -2175,6 +2337,7 @@ enum NotchTests {
         menuBarHeightContracts(suite)
         physicalStripContracts(suite)
         cameraFitContracts(suite)
+        pageHeightContracts(suite)
         outlineRoomContracts(suite)
         musicLabelContracts(suite)
         NotchPanelTests.run { suite.expect($0, $1) }
@@ -2356,7 +2519,8 @@ enum NotchTests {
                      "a saved island choice stays configured even if the master switch was never used")
 
         suite.expect(!NotchSupport.isEnabled(in: defaults), "notch is opt-in")
-        suite.expect(NotchSupport.controls(in: defaults) == [.volume, .brightness, .music, .mixer, .keepAwake, .timer, .calendar],
+        suite.expect(NotchSupport.controls(in: defaults) == [.volume, .brightness, .music, .mixer, .keepAwake, .timer, .calendar,
+                                                              .commandBar, .companion],
                "home defaults prioritize playback and everyday system controls")
         defaults.set(false, forKey: DefaultsKey.notchTimerEnabled)
         defaults.set(false, forKey: DefaultsKey.notchCalendarEnabled)
@@ -2505,6 +2669,21 @@ enum NotchTests {
         suite.expect(!NotchSupport.routes(.track, in: defaults), "a hidden music section announces no new song")
         defaults.set("", forKey: DefaultsKey.notchHiddenModules)
         suite.expect(NotchSupport.routes(.microphone, in: defaults), "the microphone switch reports in the island by default")
+        defaults.set(true, forKey: AppFeature.cleaningMode.availabilityKey)
+        suite.expect(NotchSupport.routes(.cleaningMode, in: defaults)
+                     && !NotchSupport.routesCleaningModeIndicator(in: defaults),
+                     "Cleaning Mode stays off the island unless keep-screen-visible is chosen")
+        defaults.set(true, forKey: DefaultsKey.cleaningModeKeepScreenVisible)
+        suite.expect(NotchSupport.routesCleaningModeIndicator(in: defaults)
+                     && NotchEvent.cleaningMode.persistsUntilReplaced,
+                     "keep-visible Cleaning Mode holds its unlock indicator in the enabled island")
+        defaults.set(false, forKey: DefaultsKey.cleaningModeKeepScreenVisible)
+        defaults.set(false, forKey: AppFeature.cleaningMode.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.cleaningModeKeepScreenVisible)
+        suite.expect(!NotchSupport.routesCleaningModeIndicator(in: defaults),
+                     "an unavailable Cleaning Mode cannot route an indicator to the island")
+        defaults.set(false, forKey: DefaultsKey.cleaningModeKeepScreenVisible)
+        defaults.removeObject(forKey: AppFeature.cleaningMode.availabilityKey)
         defaults.set(false, forKey: DefaultsKey.notchMicrophone)
         suite.expect(!NotchSupport.routes(.microphone, in: defaults),
                      "turning microphone notices off keeps the switch's own confirmation")
@@ -2647,6 +2826,14 @@ enum NotchTests {
         suite.expect(NotchSupport.visibleIdleContent(isPlaying: false, in: defaults) == .battery
                && NotchSupport.showsMusicActivity(isPlaying: true, in: defaults),
                "battery at rest preserves automatic music while playing")
+        defaults.set(NotchIdleContent.focus.rawValue, forKey: DefaultsKey.notchIdleContent)
+        suite.expect(NotchSupport.canRest(with: .focus, in: defaults)
+               && NotchSupport.visibleIdleContent(isPlaying: false, focusActive: false, in: defaults) == .none
+               && NotchSupport.visibleIdleContent(isPlaying: false, focusActive: true, in: defaults) == .focus,
+               "Focus rests in the island only while Focus is active")
+        suite.expect(NotchIdleContent.focus.title(.enUS) == "Focus",
+               "the Focus resting choice uses the app's localized label")
+        defaults.set(NotchIdleContent.battery.rawValue, forKey: DefaultsKey.notchIdleContent)
         defaults.set(false, forKey: DefaultsKey.notchShowPlayingMusic)
         suite.expect(NotchSupport.visibleIdleContent(isPlaying: true, in: defaults) == .battery
                && !NotchSupport.showsMusicActivity(isPlaying: true, in: defaults),
@@ -2668,6 +2855,10 @@ enum NotchTests {
         defaults.set(true, forKey: AppFeature.mixer.availabilityKey)
         suite.expect(NotchControlItem.allCases.filter { $0.setupRequirement == .none } == [.panel],
                      "every unavailable island control with a setup path has a navigation target")
+        suite.expect(NotchSupport.controls(in: defaults).contains(.companion)
+                     && !NotchControlItem.defaultHidden.split(separator: ",")
+                        .contains(Substring(NotchControlItem.commandBar.rawValue)),
+                     "the island exposes the Companion entry and Command Bar by default")
         suite.expect(NotchControlItem.allCases.filter(\.isLevel) == [.volume, .brightness, .keyboardLight]
                      && !NotchQuickAction.optionalActions.contains(.control(.keyboardLight)),
                      "levels draw as sliders in the card row and are not offered as shortcuts")
@@ -2705,7 +2896,8 @@ enum NotchTests {
         defaults.set(savedBrightness, forKey: AppFeature.brightness.availabilityKey)
         suite.expect(NotchControlItem.brightness.setupRequirement == .feature(.brightness)
                      && NotchControlItem.recording.setupRequirement == .feature(.screenRecorder)
-                     && NotchControlItem.scratchpad.setupRequirement == .feature(.scratchpad),
+                     && NotchControlItem.scratchpad.setupRequirement == .feature(.scratchpad)
+                     && NotchControlItem.companion.setupRequirement == .feature(.notchMascot),
                      "feature-gated controls lead to the matching feature in the hub")
         suite.expect(NotchControlItem.music.setupRequirement == .page(.music, feature: nil)
                      && NotchControlItem.mixer.setupRequirement == .page(.mixer, feature: .mixer)
@@ -4028,6 +4220,8 @@ enum NotchTests {
         suite.expect(entitlements?["com.apple.security.personal-information.calendars"] as? Bool == true
                && !(info?["NSCalendarsFullAccessUsageDescription"] as? String ?? "").isEmpty,
                "the signed hardened app declares both the calendar capability and its permission explanation")
+        suite.expect(!(info?["NSFocusStatusUsageDescription"] as? String ?? "").isEmpty,
+                     "the Focus authorization prompt has its required usage explanation")
         let languages = info?["CFBundleLocalizations"] as? [String] ?? []
         suite.expect(languages.count == AppLanguage.allCases.count, "calendar prompts cover every supported app language")
         for language in languages where language != "en" {
