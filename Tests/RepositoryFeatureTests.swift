@@ -845,6 +845,9 @@ enum RepositoryFeatureTests {
         suite.expect(HomebrewCommandBuilder.update(brewPath: brewPath).arguments
                == ["update"],
                "Homebrew update command refreshes Homebrew metadata")
+        suite.expect(HomebrewCommandBuilder.cleanupCache(brewPath: brewPath).arguments
+               == ["cleanup", "--prune=all"],
+               "Homebrew cleanup cache command prunes cached downloads and old versions")
         suite.expect(HomebrewCommandBuilder.install(brewPath: brewPath, package: cask).arguments
                == ["install", "--cask", "sample-tool"],
                "cask install command uses --cask")
@@ -893,6 +896,9 @@ enum RepositoryFeatureTests {
                "Homebrew package update status uses an update icon")
         suite.expect(HomebrewOperation.Action.updateHomebrew.runningSystemImage == "arrow.triangle.2.circlepath",
                "Homebrew metadata refresh status uses a refresh icon")
+        suite.expect(HomebrewOperation.Action.cleanupCache.runningSystemImage == "trash"
+                && !HomebrewOperation.Action.cleanupCache.clearsSelectionOnSuccess,
+               "Homebrew cache cleanup uses a trash icon and preserves the selected package")
         suite.expect(HomebrewOperation.Action.uninstall.clearsSelectionOnSuccess,
                "Homebrew uninstall clears details for the package that left the installed list")
         suite.expect(!HomebrewOperation.Action.install.clearsSelectionOnSuccess
@@ -1126,6 +1132,9 @@ enum RepositoryFeatureTests {
         suite.expect(HomebrewProgressParser.phase(in: "Already up-to-date.",
                                             action: .updateHomebrew) == .refreshing,
                "Homebrew progress parser detects metadata refresh")
+        suite.expect(HomebrewProgressParser.phase(in: "Removing: /Users/example/Library/Caches/Homebrew/foo...",
+                                            action: .cleanupCache) == .finalizing,
+               "Homebrew progress parser keeps cache cleanup in finalizing phase")
         suite.expect(HomebrewProgressParser.activity(in: "\u{001B}[32m==> Moving App 'Sample.app'\u{001B}[0m")
                == "Moving App 'Sample.app'",
                "Homebrew progress parser cleans activity lines")
