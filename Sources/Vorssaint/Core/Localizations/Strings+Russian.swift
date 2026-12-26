@@ -559,6 +559,9 @@ extension Strings {
         mediaErrorUnsupported: "Формат не поддерживается macOS.",
 
         shelfName: "Полка",
+        showDesktopName: "Показать рабочий стол / Восстановить",
+        showDesktopScopeCurrentDisplay: "Только текущий экран",
+        showDesktopScopeAllDisplays: "Все экраны",
         shelfEnable: "Временная область для перетаскивания файлов",
         shelfEnableCaption: "Плавающее место, куда можно собрать файлы, изображения и текст, а потом перетащить их куда угодно.",
         shelfHowTitle: "Как использовать",

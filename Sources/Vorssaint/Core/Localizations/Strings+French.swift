@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "Format non pris en charge par macOS.",
 
         shelfName: "Étagère",
+        showDesktopName: "Bureau / Restaurer",
+        showDesktopScopeCurrentDisplay: "Écran actuel uniquement",
+        showDesktopScopeAllDisplays: "Tous les écrans",
         shelfEnable: "Espace temporaire pour glisser des fichiers",
         shelfEnableCaption: "Un espace flottant pour rassembler fichiers, images et texte, puis les glisser ailleurs plus tard.",
         shelfHowTitle: "Comment l’utiliser",

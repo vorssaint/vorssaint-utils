@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "Format wird von macOS nicht unterstützt.",
 
         shelfName: "Ablage",
+        showDesktopName: "Desktop anzeigen / Wiederherstellen",
+        showDesktopScopeCurrentDisplay: "Nur aktueller Bildschirm",
+        showDesktopScopeAllDisplays: "Alle Bildschirme",
         shelfEnable: "Temporäre Ablage zum Ziehen von Dateien",
         shelfEnableCaption: "Ein schwebender Ort, um Dateien, Bilder und Text zu sammeln und später überallhin zu ziehen.",
         shelfHowTitle: "So geht’s",

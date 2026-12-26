@@ -124,6 +124,8 @@ struct GlobalShortcut: Equatable, Hashable {
                                                  modifiers: [.control, .option, .command])
     static let shelfDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_D),
                                              modifiers: [.control, .option, .command])
+    static let showDesktopDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_D),
+                                                    modifiers: [.option, .command])
     static let switcherDefault = GlobalShortcut(keyCode: Int64(kVK_Tab),
                                                 modifiers: [.command])
     static let switcherWindowDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_Grave),
@@ -738,6 +740,7 @@ enum ShortcutRecordingCaption {
 enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keepAwake
     case shelf
+    case showDesktop
     case switcher
     case switcherWindow
     case switcherAllWindows
@@ -779,6 +782,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         switch self {
         case .keepAwake: return DefaultsKey.keepAwakeShortcut
         case .shelf: return DefaultsKey.shelfShortcut
+        case .showDesktop: return DefaultsKey.showDesktopShortcut
         case .switcher: return DefaultsKey.switcherShortcut
         case .switcherWindow: return DefaultsKey.switcherWindowShortcut
         case .switcherAllWindows: return DefaultsKey.switcherAllWindowsShortcut
@@ -820,6 +824,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         switch self {
         case .keepAwake: return .keepAwakeDefault
         case .shelf: return .shelfDefault
+        case .showDesktop: return .showDesktopDefault
         case .switcher: return .switcherDefault
         case .switcherWindow: return .switcherWindowDefault
         case .switcherAllWindows: return .switcherAllWindowsDefault
@@ -898,6 +903,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         switch self {
         case .keepAwake: return strings.keepAwakeTitle
         case .shelf: return strings.shelfName
+        case .showDesktop: return strings.showDesktopName
         case .switcher: return strings.switcherShortcutHintApps
         case .switcherWindow: return strings.switcherShortcutHintWindows
         case .switcherAllWindows: return FeatureStrings.switcherShortcuts(L10n.shared.language).allWindows
@@ -975,6 +981,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         switch self {
         case .keepAwake: return [DefaultsKey.hotkeyEnabled]
         case .shelf: return [DefaultsKey.shelfEnabled, DefaultsKey.shelfShortcutEnabled]
+        case .showDesktop: return [DefaultsKey.showDesktopEnabled]
         case .switcher, .switcherWindow: return [DefaultsKey.switcherEnabled]
         case .switcherAllWindows:
             return [DefaultsKey.switcherEnabled, DefaultsKey.switcherAllWindowsShortcutEnabled]
@@ -1020,6 +1027,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         switch self {
         case .keepAwake: return .keepAwake
         case .shelf: return .shelf
+        case .showDesktop: return .showDesktop
         case .switcher, .switcherWindow, .switcherAllWindows: return .switcher
         case .clipboard: return .clipboardHistory
         case .soundOutputSwitcher: return .soundOutputSwitcher

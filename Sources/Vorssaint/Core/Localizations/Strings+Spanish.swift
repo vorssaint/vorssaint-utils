@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "Formato no compatible con macOS.",
 
         shelfName: "Estante",
+        showDesktopName: "Mostrar escritorio / Restaurar",
+        showDesktopScopeCurrentDisplay: "Solo pantalla actual",
+        showDesktopScopeAllDisplays: "Todas las pantallas",
         shelfEnable: "Área temporal para arrastrar archivos",
         shelfEnableCaption: "Un espacio flotante para reunir archivos, imágenes y texto, y luego arrastrarlos a cualquier sitio.",
         shelfHowTitle: "Cómo se usa",
