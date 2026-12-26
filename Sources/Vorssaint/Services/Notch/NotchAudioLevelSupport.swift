@@ -13,8 +13,21 @@ enum NotchAudioLevelSupport {
     static let bandEdgesHz: [Double] = [50, 120, 250, 500, 1000, 2000, 4500, 12_000]
     /// Levels below this many decibels under full scale read as silence.
     static let floorDecibels = 60.0
-    /// Updates per second. Enough for motion, few enough to stay cheap.
-    static let updatesPerSecond = 30.0
+    /// Updates per second, one for each frame of an ordinary display.
+    static let updatesPerSecond = 60.0
+    /// How long the analysis, the smoothing and the display take to show a
+    /// sound once the tap has delivered it.
+    static let displayLead = 0.055
+
+    /// How far behind the newest sample the bars read, in seconds. A wireless
+    /// output plays its sound well after the player made it, about a sixth of
+    /// a second on AirPods. The tap hears it at once, so the bars wait for the
+    /// moment the sound is heard, less the time they need to be drawn. A
+    /// built-in speaker plays almost at once and leaves nothing to wait for.
+    static func holdBack(outputLatency: TimeInterval) -> TimeInterval {
+        guard outputLatency.isFinite else { return 0 }
+        return max(0, outputLatency - displayLead)
+    }
     /// How long a playing tap may stay silent before the bars go back to
     /// their synthetic motion for the rest of this play. Without the system
     /// audio recording permission a tap is created but only ever delivers
@@ -131,11 +144,11 @@ enum NotchAudioLevelSupport {
     /// Heavily mastered music, which stays near its loudest, still moves
     /// rather than holding every bar at the top.
     struct Smoother {
-        static let attack = 0.55
-        static let decay = 0.18
+        static let attack = 0.45
+        static let decay = 0.08
         /// How fast a band's usual level and usual movement follow the music,
-        /// per update: about a second to settle on a new passage.
-        static let follow = 0.05
+        /// per update: under a second to settle on a new passage.
+        static let follow = 0.025
         /// How many times its usual movement a band must move to reach the
         /// top or the bottom of the bar from its resting height.
         static let reach = 2.0
@@ -143,7 +156,7 @@ enum NotchAudioLevelSupport {
         /// half decibels, so a steady tone is not blown up into motion.
         static let minimumSpread = 0.04
         static let restingHeight = 0.35
-        static let swing = 0.9
+        static let swing = 0.6
         /// A band more than about twelve decibels under the loudest band
         /// fades out, gone at twenty-four. A band with nothing in it stays low
         /// rather than dancing to its own faint noise.

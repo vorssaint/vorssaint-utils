@@ -37,6 +37,10 @@ enum NotchAudioLevelTests {
         let pinkLevels = NotchAudioLevelSupport.bandLevels(magnitudes: pink, bands: bands)
         expect((pinkLevels.max() ?? 0) - (pinkLevels.min() ?? 0) < 0.1 && pinkLevels.allSatisfy { $0 > 0 },
                "music's natural slope lights the treble bars as much as the bass")
+        expect(NotchAudioLevelSupport.holdBack(outputLatency: 0.002) == 0
+               && abs(NotchAudioLevelSupport.holdBack(outputLatency: 0.16) + NotchAudioLevelSupport.displayLead - 0.16) < 0.0001
+               && NotchAudioLevelSupport.holdBack(outputLatency: .nan) == 0,
+               "the bars wait for wireless headphones and never for a speaker that plays at once")
         var mixed = NotchAudioLevelSupport.Smoother()
         var heard: [[Double]] = []
         for frame in 0..<120 {
@@ -53,11 +57,12 @@ enum NotchAudioLevelTests {
         // only wavers a little. The bars should still move rather than wall up.
         var mastered = NotchAudioLevelSupport.Smoother()
         var loud: [[Double]] = []
-        for frame in 0..<120 {
-            let level = (frame / 4).isMultiple(of: 2) ? 0.72 : 0.68
+        for frame in 0..<240 {
+            // A change every eighth of a second, about a fast song's pace.
+            let level = (frame / 8).isMultiple(of: 2) ? 0.72 : 0.68
             loud.append(mastered.next(Array(repeating: level, count: 7)))
         }
-        let held = loud.dropFirst(60).map { $0[3] }
+        let held = loud.dropFirst(120).map { $0[3] }
         expect(held.reduce(0, +) / Double(held.count) < 0.7 && (held.max() ?? 0) - (held.min() ?? 0) > 0.2,
                "loud, dense music moves the bars instead of holding them near the top")
         expect(NotchAudioLevelSupport.barIndex(0, of: 3, bands: 7) == 1 && NotchAudioLevelSupport.barIndex(1, of: 3, bands: 7) == 3
@@ -152,6 +157,22 @@ enum NotchAudioRingContract {
         expect(ring.hasHeard(gain: 1), "later silence does not revoke the ring's proof of sound")
         expect(!NotchAudioRing(capacity: 2).hasHeard(gain: 4),
                "a new ring still has to prove its own sound")
+        let held = NotchAudioRing(capacity: 6)
+        var output = [Float](repeating: 0, count: 2)
+        for value in 1...8 {
+            var mono: [Float] = [Float(value)]
+            mono.withUnsafeMutableBufferPointer { buffer in
+                held.write(AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(MemoryLayout<Float>.size),
+                                       mData: buffer.baseAddress))
+            }
+            if value == 4 {
+                expect(!held.latest(into: &output, heldBack: 3), "a wait longer than what has arrived shows nothing yet")
+            }
+        }
+        expect(held.latest(into: &output) && output == [7, 8], "without a wait the newest samples are read")
+        expect(held.latest(into: &output, heldBack: 4) && output == [3, 4],
+               "a late output is matched by reading that much further back")
+        expect(!held.latest(into: &output, heldBack: 5), "a wait the ring cannot hold is refused")
     }
 }
 

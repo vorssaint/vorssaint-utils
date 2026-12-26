@@ -186,7 +186,7 @@ final class NotchEqualizerView: NSView {
         CATransaction.setDisableActions(true)
         for (index, bar) in bars.enumerated() {
             var resting: CGFloat = moving ? swings[index].low : barWidth
-            // The reader already smooths its levels and sends thirty a
+            // The reader already smooths its levels and sends sixty a
             // second, so a live bar is set straight onto the layer.
             if let live {
                 let level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
