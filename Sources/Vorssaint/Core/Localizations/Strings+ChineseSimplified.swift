@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "macOS 不支持此格式。",
 
         shelfName: "暂存架",
+        showDesktopName: "显示桌面 / 恢复",
+        showDesktopScopeCurrentDisplay: "仅当前显示器",
+        showDesktopScopeAllDisplays: "所有显示器",
         shelfEnable: "用于拖放文件的临时区域",
         shelfEnableCaption: "一个浮动空间，用来收集文件、图像和文本，稍后再拖到任何 App 中。",
         shelfHowTitle: "使用方法",

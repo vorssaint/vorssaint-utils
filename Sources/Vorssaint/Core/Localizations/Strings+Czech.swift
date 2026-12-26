@@ -557,6 +557,9 @@ extension Strings {
         mediaErrorUnsupported: "Formát, který macOS nepodporuje.",
 
         shelfName: "Police",
+        showDesktopName: "Zobrazit plochu / Obnovit",
+        showDesktopScopeCurrentDisplay: "Aktuální displej",
+        showDesktopScopeAllDisplays: "Všechny displeje",
         shelfEnable: "Dočasné místo pro přetahování souborů",
         shelfEnableCaption: "Plovoucí místo, kam shromáždíte soubory, obrázky a text a později je přetáhnete kamkoli.",
         shelfHowTitle: "Jak se to používá",

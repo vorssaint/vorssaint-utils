@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "Biçim macOS tarafından desteklenmiyor.",
 
         shelfName: "Raf",
+        showDesktopName: "Masaüstünü Göster / Geri Yükle",
+        showDesktopScopeCurrentDisplay: "Yalnızca mevcut ekran",
+        showDesktopScopeAllDisplays: "Tüm ekranlar",
         shelfEnable: "Dosya sürüklemek için geçici alan",
         shelfEnableCaption: "Dosyaları, görselleri ve metinleri toplamak, sonra istediğin yere sürüklemek için yüzen bir alan.",
         shelfHowTitle: "Nasıl kullanılır",

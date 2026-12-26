@@ -232,6 +232,9 @@ enum DefaultsKey {
     static let shelfRemoveAfterDrop = "shelfRemoveAfterDrop"
     static let shelfClearOnClose = "shelfClearOnClose"
     static let shelfShortcutAddsFinderSelection = "shelfShortcutAddsFinderSelection"
+    static let showDesktopEnabled = "showDesktopEnabled"
+    static let showDesktopShortcut = "showDesktopShortcut"
+    static let showDesktopScopeAllDisplays = "showDesktopScopeAllDisplays"
     static let shelfAutomaticExclusions = "shelfAutomaticExclusions" // [bundle id] blocks automatic opening only
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
     static let extraBrightnessLevel = "extraBrightnessLevel"   // Int percent 0-100
@@ -1441,6 +1444,9 @@ enum Defaults {
         // When the shelf is on, the shake gesture is on too (still toggleable).
         DefaultsKey.shelfShortcutEnabled: true,
         DefaultsKey.shelfShortcut: "control+option+command:2",
+        DefaultsKey.showDesktopEnabled: false,
+        DefaultsKey.showDesktopShortcut: "option+command:2",
+        DefaultsKey.showDesktopScopeAllDisplays: false,
         DefaultsKey.shelfShakeToOpen: true,
         // Pressing Shift during a drag is new Shelf behavior, so it stays opt-in.
         DefaultsKey.shelfShiftToOpen: false,
