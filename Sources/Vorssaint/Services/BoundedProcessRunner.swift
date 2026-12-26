@@ -89,14 +89,19 @@ enum BoundedProcessRunner {
                     timeout: TimeInterval,
                     maxOutputBytes: Int,
                     environment: [String: String]? = nil,
-                    cancellation: BoundedProcessCancellation? = nil) -> Result {
+                    cancellation: BoundedProcessCancellation? = nil,
+                    input: FileHandle? = nil,
+                    discardsErrors: Bool = false,
+                    discardsOutput: Bool = false) -> Result {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = arguments
         process.environment = environment
         let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
+        // With no pipe, a job the command leaves behind can go on printing.
+        process.standardOutput = discardsOutput ? FileHandle.nullDevice : pipe
+        process.standardError = discardsErrors ? FileHandle.nullDevice : pipe
+        if let input { process.standardInput = input }
 
         defer { cancellation?.release(process) }
         return collect(from: pipe, timeout: timeout, maxOutputBytes: maxOutputBytes) { finished in

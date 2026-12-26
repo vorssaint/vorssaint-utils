@@ -44,6 +44,14 @@ enum SelectedTextReader {
         return Selection(text: text, fromTextMarkers: true)
     }
 
+    /// Identifies the focused control without reading its contents or role.
+    static func focusedElement(processID: pid_t) -> AXUIElement? {
+        guard processID != ProcessInfo.processInfo.processIdentifier else { return nil }
+        let app = AXUIElementCreateApplication(processID)
+        AXUIElementSetMessagingTimeout(app, 0.05)
+        return copyElement(app, kAXFocusedUIElementAttribute)
+    }
+
     /// Where a focused text is selected, with that text's length, both in the
     /// UTF-16 units Accessibility counts in.
     struct FocusedTextSelection {

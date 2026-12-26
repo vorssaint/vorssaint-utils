@@ -56,6 +56,7 @@ final class SnippetLibraryService: ObservableObject {
     }
 
     func suspend() {
+        presentationID = UUID()
         hotkey.unregister()
         hide()
     }
@@ -169,6 +170,32 @@ final class SnippetLibraryService: ObservableObject {
             }
             return
         }
+        if let script = snippet.script {
+            guard SnippetScriptApproval.allows(snippet) else {
+                NSSound.beep()
+                QuickToolHUD.show(icon: "lock",
+                                  message: FeatureStrings.snippets(L10n.shared.language).scriptNeedsReview)
+                return
+            }
+            // The Command Bar also calls insert, even with the library
+            // shortcut turned off. Capture the target before the animation.
+            guard let app = NSWorkspace.shared.frontmostApplication else { return }
+            let input = InputWatch()
+            let window = MainActor.assumeIsolated { NSApp.keyWindow.map(ObjectIdentifier.init) }
+            let presentation = presentationID
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                TextSnippetService.run(script, for: snippet, destination: {
+                    let current = NSWorkspace.shared.frontmostApplication
+                    let key = MainActor.assumeIsolated { NSApp.keyWindow.map(ObjectIdentifier.init) }
+                    let valid = current == app && key == window && !input.moved
+                        && self.presentationID == presentation && !IsSecureEventInputEnabled()
+                        && SessionActivity.shared.isActive && AXIsProcessTrusted()
+                        && AppFeature.textSnippets.isAvailable
+                    return (valid, window == nil ? current?.processIdentifier : nil)
+                })
+            }
+            return
+        }
         let clipboard = TextSnippetSupport.needsClipboard(snippet.replacement)
             ? NSPasteboard.general.string(forType: .string)
             : nil
@@ -215,6 +242,21 @@ final class SnippetLibraryService: ObservableObject {
                                              trailingKeyCode: nil,
                                              trailingFlags: [])
         }
+    }
+
+    /// Notices a key or a click in another app while a script is running, when
+    /// the answer no longer belongs where the caret was. Watches only for as
+    /// long as the run holds on to it.
+    private final class InputWatch {
+        private(set) var moved = false
+        private var monitor: Any?
+
+        init() {
+            monitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.moved = true }
+        }
+
+        deinit { monitor.map(NSEvent.removeMonitor) }
     }
 
     // MARK: - Panel

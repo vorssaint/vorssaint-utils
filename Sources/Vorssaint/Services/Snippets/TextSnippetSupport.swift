@@ -15,6 +15,29 @@ struct TextSnippet: Codable, Identifiable, Equatable {
         case afterDelimiter
     }
 
+    /// An executable file the snippet runs, given the expanded replacement on
+    /// standard input.
+    struct Script: Codable, Equatable {
+        enum Output: String, Codable, CaseIterable {
+            /// What it prints is inserted.
+            case text
+            /// The trigger goes and nothing is inserted; the effect is the point.
+            case action
+            /// It prints the path of a file, and that file is inserted.
+            case file
+
+            /// Decode a future mode without reusing an existing approval.
+            case unsupported
+
+            init(from decoder: Decoder) throws {
+                self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unsupported
+            }
+        }
+
+        var path = ""
+        var output = Output.text
+    }
+
     var id = UUID()
     var name = ""
     var trigger = ""
@@ -27,13 +50,22 @@ struct TextSnippet: Codable, Identifiable, Equatable {
     /// migrate or orphan.
     var folder = ""
     var showsInLibrary = true
+    var script: Script?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, trigger, replacement, expansion, enabled, ignoresCase, folder, showsInLibrary
+        case id, name, trigger, replacement, expansion, enabled, ignoresCase, folder, showsInLibrary, script
     }
 }
 
 extension TextSnippet {
+    /// The one line a list shows for the snippet: its text, or the script's
+    /// file name when the script needs no text.
+    var preview: String {
+        let text = replacement.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        guard text.isEmpty, let script else { return text }
+        return (script.path as NSString).lastPathComponent
+    }
+
     /// Snippets stored before an option existed have no key for it; each one
     /// falls back to the behavior of its day (exact matching, no folder,
     /// visible in the library).
@@ -48,6 +80,7 @@ extension TextSnippet {
         ignoresCase = try container.decodeIfPresent(Bool.self, forKey: .ignoresCase) ?? false
         folder = try container.decodeIfPresent(String.self, forKey: .folder) ?? ""
         showsInLibrary = try container.decodeIfPresent(Bool.self, forKey: .showsInLibrary) ?? true
+        script = try container.decodeIfPresent(Script.self, forKey: .script)
     }
 }
 

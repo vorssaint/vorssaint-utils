@@ -72,6 +72,17 @@ struct SnippetFeatureStrings {
     let soundCaption: String
     let soundPickerLabel: String
     let soundUnavailable: String
+    let scriptPickerLabel: String
+    let scriptOutputNone: String
+    let scriptOutputText: String
+    let scriptOutputAction: String
+    let scriptOutputFile: String
+    let scriptPathLabel: String
+    let scriptTextCaption: String
+    let scriptActionCaption: String
+    let scriptFileCaption: String
+    let scriptTrustCaption: String
+    let scriptNeedsReview: String
 }
 
 extension FeatureStrings {
@@ -165,7 +176,18 @@ extension SnippetFeatureStrings {
         soundToggle: "입력한 트리거가 확장될 때 소리 재생",
         soundCaption: "입력한 트리거가 확장될 때마다 짧은 시스템 소리가 재생됩니다.",
         soundPickerLabel: "소리",
-        soundUnavailable: "사용할 수 없는 소리"
+        soundUnavailable: "사용할 수 없는 소리",
+        scriptPickerLabel: "스크립트",
+        scriptOutputNone: "없음",
+        scriptOutputText: "출력 내용 삽입",
+        scriptOutputAction: "실행만 하고 삽입 안 함",
+        scriptOutputFile: "출력한 경로의 파일 삽입",
+        scriptPathLabel: "실행 파일",
+        scriptTextCaption: "위 텍스트가 스크립트의 표준 입력으로 전달되고, 출력 내용이 트리거를 대체합니다.",
+        scriptActionCaption: "트리거를 지운 다음 스크립트를 실행합니다. 위 텍스트는 표준 입력으로 전달되며 출력 내용은 삽입되지 않습니다.",
+        scriptFileCaption: "스크립트가 파일 하나의 전체 경로를 출력하면 그 파일이 트리거를 대체합니다. $VORSSAINT_SNIPPET_DIR 폴더에 만든 파일은 하루 뒤 삭제됩니다. 다른 파일은 그대로 둡니다.",
+        scriptTrustCaption: "신뢰하는 파일만 선택하세요. 스니펫을 사용할 때마다 사용자 계정의 권한으로 실행됩니다.",
+        scriptNeedsReview: "이 스크립트는 이 Mac에서 저장되지 않았습니다. 실행을 허용하려면 스니펫을 열어 확인한 뒤 저장하세요."
     )
     static let uk = SnippetFeatureStrings(
         pageTitle: "Текстові сніпети",
@@ -232,7 +254,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Відтворювати звук, коли тригер розгортається",
         soundCaption: "Щоразу, коли введений тригер розгортається, лунає короткий системний звук.",
         soundPickerLabel: "Звук",
-        soundUnavailable: "Звук недоступний"
+        soundUnavailable: "Звук недоступний",
+        scriptPickerLabel: "Скрипт",
+        scriptOutputNone: "Немає",
+        scriptOutputText: "Вставити вивід",
+        scriptOutputAction: "Запустити, нічого не вставляючи",
+        scriptOutputFile: "Вставити вказаний файл",
+        scriptPathLabel: "Виконуваний файл",
+        scriptTextCaption: "Текст вище передається на стандартний ввід скрипту. Його вивід замінює тригер.",
+        scriptActionCaption: "Тригер видаляється, потім запускається скрипт. Текст вище передається на стандартний ввід, а вивід нікуди не вставляється.",
+        scriptFileCaption: "Скрипт виводить повний шлях до одного файлу, і цей файл замінює тригер. Файл, створений у папці $VORSSAINT_SNIPPET_DIR, видаляється через добу. Інші файли залишаються недоторканими.",
+        scriptTrustCaption: "Вибирайте лише файл, якому довіряєте. Він запускається з правами вашого облікового запису щоразу, коли ви використовуєте сніпет.",
+        scriptNeedsReview: "Цей скрипт не було збережено на цьому Mac. Відкрийте сніпет, перевірте його та збережіть, щоб дозволити запуск."
     )
 }
 
@@ -302,7 +335,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Play a sound when a typed trigger expands",
         soundCaption: "A short system sound plays each time a typed trigger expands.",
         soundPickerLabel: "Sound",
-        soundUnavailable: "Sound unavailable"
+        soundUnavailable: "Sound unavailable",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "None",
+        scriptOutputText: "Insert what it prints",
+        scriptOutputAction: "Run it, insert nothing",
+        scriptOutputFile: "Insert the file it names",
+        scriptPathLabel: "Executable file",
+        scriptTextCaption: "The text above goes to the script’s standard input. What it prints takes the trigger’s place.",
+        scriptActionCaption: "The trigger is removed, then the script runs. The text above goes to its standard input, and nothing it prints is inserted.",
+        scriptFileCaption: "The script prints the full path of one file, and that file takes the trigger’s place. A file it creates in the folder $VORSSAINT_SNIPPET_DIR is deleted after a day. Any other file is left alone.",
+        scriptTrustCaption: "Choose only a file you trust. It runs with your account’s access each time you use the snippet.",
+        scriptNeedsReview: "This script was not saved on this Mac. Open the snippet, check it and save it to let it run."
     )
 
     static let nl = SnippetFeatureStrings(
@@ -370,7 +414,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Speel een geluid af bij vervangen van een getypte afkorting",
         soundCaption: "Bij elke vervanging van een getypte afkorting klinkt een kort systeemgeluid.",
         soundPickerLabel: "Geluid",
-        soundUnavailable: "Geluid niet beschikbaar"
+        soundUnavailable: "Geluid niet beschikbaar",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "Geen",
+        scriptOutputText: "Voeg uitvoer in",
+        scriptOutputAction: "Voer uit, voeg niets in",
+        scriptOutputFile: "Voeg genoemd bestand in",
+        scriptPathLabel: "Uitvoerbaar bestand",
+        scriptTextCaption: "De tekst hierboven gaat naar de standaardinvoer van het script. De uitvoer komt op de plaats van de afkorting.",
+        scriptActionCaption: "De afkorting wordt verwijderd en daarna wordt het script uitgevoerd. De tekst hierboven gaat naar de standaardinvoer. De uitvoer wordt niet ingevoegd.",
+        scriptFileCaption: "Het script geeft het volledige pad van één bestand en dat bestand komt op de plaats van de afkorting. Een bestand dat het script in de map $VORSSAINT_SNIPPET_DIR maakt, wordt na een dag verwijderd. Andere bestanden blijven ongewijzigd.",
+        scriptTrustCaption: "Kies alleen een bestand dat je vertrouwt. Het wordt bij elk gebruik van het tekstfragment uitgevoerd met de toegang van je account.",
+        scriptNeedsReview: "Dit script is niet op deze Mac bewaard. Open het tekstfragment, controleer het en bewaar het om het script toe te staan."
     )
 
     static let ptBR = SnippetFeatureStrings(
@@ -438,7 +493,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Tocar um som quando um gatilho digitado expandir",
         soundCaption: "Um som curto do sistema toca sempre que um gatilho digitado se expande.",
         soundPickerLabel: "Som",
-        soundUnavailable: "Som indisponível"
+        soundUnavailable: "Som indisponível",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "Nenhum",
+        scriptOutputText: "Inserir o que ele imprime",
+        scriptOutputAction: "Executar sem inserir nada",
+        scriptOutputFile: "Inserir o arquivo indicado",
+        scriptPathLabel: "Arquivo executável",
+        scriptTextCaption: "O texto acima vai para a entrada padrão do script. O que ele imprimir ocupa o lugar do gatilho.",
+        scriptActionCaption: "O gatilho é removido e o script é executado. O texto acima vai para a entrada padrão, e nada do que ele imprimir é inserido.",
+        scriptFileCaption: "O script imprime o caminho completo de um arquivo, e esse arquivo ocupa o lugar do gatilho. Um arquivo criado na pasta $VORSSAINT_SNIPPET_DIR é apagado após um dia. Qualquer outro arquivo fica intacto.",
+        scriptTrustCaption: "Escolha apenas um arquivo em que você confia. Ele roda com o acesso da sua conta sempre que você usa o snippet.",
+        scriptNeedsReview: "Este script não foi salvo neste Mac. Abra o snippet, confira e salve para permitir a execução."
     )
 
     static let tr = SnippetFeatureStrings(
@@ -506,7 +572,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Yazılan bir tetikleyici genişlediğinde ses çal",
         soundCaption: "Yazılan bir tetikleyici genişlediğinde kısa bir sistem sesi çalar.",
         soundPickerLabel: "Ses",
-        soundUnavailable: "Ses kullanılamıyor"
+        soundUnavailable: "Ses kullanılamıyor",
+        scriptPickerLabel: "Betik",
+        scriptOutputNone: "Yok",
+        scriptOutputText: "Yazdırdığını ekle",
+        scriptOutputAction: "Çalıştır, bir şey ekleme",
+        scriptOutputFile: "Belirttiği dosyayı ekle",
+        scriptPathLabel: "Çalıştırılabilir dosya",
+        scriptTextCaption: "Yukarıdaki metin betiğin standart girdisine gider. Yazdırdığı metin tetikleyicinin yerini alır.",
+        scriptActionCaption: "Tetikleyici silinir, ardından betik çalışır. Yukarıdaki metin standart girdisine gider ve yazdırdığı hiçbir şey eklenmez.",
+        scriptFileCaption: "Betik tek bir dosyanın tam yolunu yazdırır ve o dosya tetikleyicinin yerini alır. $VORSSAINT_SNIPPET_DIR klasöründe oluşturduğu dosya bir gün sonra silinir. Diğer dosyalara dokunulmaz.",
+        scriptTrustCaption: "Yalnızca güvendiğiniz bir dosyayı seçin. Parçacığı her kullandığınızda hesabınızın erişimiyle çalışır.",
+        scriptNeedsReview: "Bu betik bu Mac’te kaydedilmedi. Çalışmasına izin vermek için parçacığı açın, kontrol edin ve kaydedin."
     )
 
     static let ru = SnippetFeatureStrings(
@@ -574,7 +651,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Воспроизводить звук при развёртывании введённого триггера",
         soundCaption: "Короткий системный звук воспроизводится каждый раз, когда введённый триггер разворачивается.",
         soundPickerLabel: "Звук",
-        soundUnavailable: "Звук недоступен"
+        soundUnavailable: "Звук недоступен",
+        scriptPickerLabel: "Скрипт",
+        scriptOutputNone: "Нет",
+        scriptOutputText: "Вставить вывод",
+        scriptOutputAction: "Запустить, ничего не вставляя",
+        scriptOutputFile: "Вставить указанный файл",
+        scriptPathLabel: "Исполняемый файл",
+        scriptTextCaption: "Текст выше передаётся в стандартный ввод скрипта. Вывод скрипта заменяет триггер.",
+        scriptActionCaption: "Триггер удаляется, затем запускается скрипт. Текст выше передаётся в стандартный ввод, а вывод никуда не вставляется.",
+        scriptFileCaption: "Скрипт выводит полный путь к одному файлу, и этот файл заменяет триггер. Файл, созданный в папке $VORSSAINT_SNIPPET_DIR, удаляется через сутки. Остальные файлы не затрагиваются.",
+        scriptTrustCaption: "Выбирайте только файл, которому доверяете. Он запускается с правами вашей учётной записи при каждом использовании сниппета.",
+        scriptNeedsReview: "Этот скрипт не был сохранён на этом Mac. Откройте сниппет, проверьте его и сохраните, чтобы разрешить запуск."
     )
 
     static let es = SnippetFeatureStrings(
@@ -642,7 +730,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Reproducir un sonido al expandir un disparador escrito",
         soundCaption: "Se reproduce un sonido corto del sistema cada vez que un disparador escrito se expande.",
         soundPickerLabel: "Sonido",
-        soundUnavailable: "Sonido no disponible"
+        soundUnavailable: "Sonido no disponible",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "Ninguno",
+        scriptOutputText: "Insertar lo que imprime",
+        scriptOutputAction: "Ejecutar sin insertar nada",
+        scriptOutputFile: "Insertar el archivo que indica",
+        scriptPathLabel: "Archivo ejecutable",
+        scriptTextCaption: "El texto de arriba va a la entrada estándar del script. Lo que imprime ocupa el lugar del disparador.",
+        scriptActionCaption: "Se elimina el disparador y se ejecuta el script. El texto de arriba va a su entrada estándar y no se inserta nada de lo que imprime.",
+        scriptFileCaption: "El script imprime la ruta completa de un archivo, y ese archivo ocupa el lugar del disparador. Un archivo creado en la carpeta $VORSSAINT_SNIPPET_DIR se elimina al cabo de un día. Los demás archivos no se tocan.",
+        scriptTrustCaption: "Elige solo un archivo en el que confíes. Se ejecuta con el acceso de tu cuenta cada vez que usas el fragmento.",
+        scriptNeedsReview: "Este script no se guardó en este Mac. Abre el fragmento, revísalo y guárdalo para permitir que se ejecute."
     )
 
     static let ca = SnippetFeatureStrings(
@@ -710,7 +809,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Reprodueix un so quan s’expandeix un activador escrit",
         soundCaption: "Es reprodueix un so curt del sistema cada vegada que s’expandeix un activador escrit.",
         soundPickerLabel: "So",
-        soundUnavailable: "So no disponible"
+        soundUnavailable: "So no disponible",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "Cap",
+        scriptOutputText: "Insereix el que imprimeix",
+        scriptOutputAction: "Executa sense inserir res",
+        scriptOutputFile: "Insereix l’arxiu que indica",
+        scriptPathLabel: "Arxiu executable",
+        scriptTextCaption: "El text de dalt va a l’entrada estàndard de l’script. El que imprimeix ocupa el lloc de l’activador.",
+        scriptActionCaption: "S’elimina l’activador i s’executa l’script. El text de dalt va a l’entrada estàndard i no s’insereix res del que imprimeix.",
+        scriptFileCaption: "L’script imprimeix el camí complet d’un arxiu, i aquest arxiu ocupa el lloc de l’activador. Un arxiu creat a la carpeta $VORSSAINT_SNIPPET_DIR s’elimina al cap d’un dia. Els altres arxius no es toquen.",
+        scriptTrustCaption: "Tria només un arxiu en què confiïs. S’executa amb l’accés del teu compte cada vegada que fas servir el fragment.",
+        scriptNeedsReview: "Aquest script no s’ha desat en aquest Mac. Obre el fragment, revisa’l i desa’l per permetre que s’executi."
     )
 
     static let sk = SnippetFeatureStrings(
@@ -778,7 +888,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Prehrať zvuk pri rozbalení napísaného spúšťača",
         soundCaption: "Krátky systémový zvuk zaznie vždy, keď sa napísaný spúšťač rozbalí.",
         soundPickerLabel: "Zvuk",
-        soundUnavailable: "Zvuk nie je k dispozícii"
+        soundUnavailable: "Zvuk nie je k dispozícii",
+        scriptPickerLabel: "Skript",
+        scriptOutputNone: "Žiadny",
+        scriptOutputText: "Vložiť jeho výstup",
+        scriptOutputAction: "Spustiť a nič nevložiť",
+        scriptOutputFile: "Vložiť súbor, ktorý uvedie",
+        scriptPathLabel: "Spustiteľný súbor",
+        scriptTextCaption: "Text vyššie sa odošle na štandardný vstup skriptu. Jeho výstup nahradí spúšťač.",
+        scriptActionCaption: "Spúšťač sa odstráni a potom sa spustí skript. Text vyššie sa odošle na jeho štandardný vstup a nič z výstupu sa nevloží.",
+        scriptFileCaption: "Skript vypíše úplnú cestu k jednému súboru a tento súbor nahradí spúšťač. Súbor vytvorený v priečinku $VORSSAINT_SNIPPET_DIR sa po dni vymaže. Ostatné súbory zostanú nedotknuté.",
+        scriptTrustCaption: "Vyberte iba súbor, ktorému dôverujete. Spustí sa s prístupom vášho účtu pri každom použití fragmentu.",
+        scriptNeedsReview: "Tento skript nebol uložený na tomto Macu. Otvorte fragment, skontrolujte ho a uložte, aby sa mohol spustiť."
     )
 
     static let cs = SnippetFeatureStrings(
@@ -846,7 +967,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Přehrát zvuk při rozbalení napsaného spouštěče",
         soundCaption: "Krátký systémový zvuk zazní pokaždé, když se napsaný spouštěč rozbalí.",
         soundPickerLabel: "Zvuk",
-        soundUnavailable: "Zvuk není k dispozici"
+        soundUnavailable: "Zvuk není k dispozici",
+        scriptPickerLabel: "Skript",
+        scriptOutputNone: "Žádný",
+        scriptOutputText: "Vložit jeho výstup",
+        scriptOutputAction: "Spustit a nic nevložit",
+        scriptOutputFile: "Vložit soubor, který uvede",
+        scriptPathLabel: "Spustitelný soubor",
+        scriptTextCaption: "Text výše se odešle na standardní vstup skriptu. Jeho výstup nahradí spouštěč.",
+        scriptActionCaption: "Spouštěč se odstraní a potom se spustí skript. Text výše se odešle na jeho standardní vstup a nic z výstupu se nevloží.",
+        scriptFileCaption: "Skript vypíše úplnou cestu k jednomu souboru a tento soubor nahradí spouštěč. Soubor vytvořený ve složce $VORSSAINT_SNIPPET_DIR se po dni smaže. Ostatní soubory zůstanou nedotčené.",
+        scriptTrustCaption: "Vyberte pouze soubor, kterému důvěřujete. Spustí se s přístupem vašeho účtu při každém použití fragmentu.",
+        scriptNeedsReview: "Tento skript nebyl uložen na tomto Macu. Otevřete fragment, zkontrolujte ho a uložte, aby se mohl spustit."
     )
 
     static let de = SnippetFeatureStrings(
@@ -914,7 +1046,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Ton abspielen, wenn ein getipptes Kürzel ausgeschrieben wird",
         soundCaption: "Ein kurzer Systemton wird jedes Mal abgespielt, wenn ein getipptes Kürzel ausgeschrieben wird.",
         soundPickerLabel: "Ton",
-        soundUnavailable: "Ton nicht verfügbar"
+        soundUnavailable: "Ton nicht verfügbar",
+        scriptPickerLabel: "Skript",
+        scriptOutputNone: "Keines",
+        scriptOutputText: "Ausgabe einfügen",
+        scriptOutputAction: "Ausführen, nichts einfügen",
+        scriptOutputFile: "Genannte Datei einfügen",
+        scriptPathLabel: "Ausführbare Datei",
+        scriptTextCaption: "Der Text oben geht an die Standardeingabe des Skripts. Die Ausgabe ersetzt das Kürzel.",
+        scriptActionCaption: "Das Kürzel wird entfernt, dann läuft das Skript. Der Text oben geht an die Standardeingabe, die Ausgabe wird nicht eingefügt.",
+        scriptFileCaption: "Das Skript gibt den vollständigen Pfad einer Datei aus, und diese Datei ersetzt das Kürzel. Eine Datei, die es im Ordner $VORSSAINT_SNIPPET_DIR anlegt, wird nach einem Tag gelöscht. Andere Dateien bleiben unberührt.",
+        scriptTrustCaption: "Wählen Sie nur eine Datei, der Sie vertrauen. Sie läuft bei jeder Verwendung des Bausteins mit den Zugriffsrechten Ihres Accounts.",
+        scriptNeedsReview: "Dieses Skript wurde nicht auf diesem Mac gesichert. Öffnen, prüfen und sichern Sie den Baustein, um die Ausführung zu erlauben."
     )
 
     static let fr = SnippetFeatureStrings(
@@ -982,7 +1125,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Jouer un son au développement d’un déclencheur tapé",
         soundCaption: "Un court son système est joué chaque fois qu’un déclencheur tapé se développe.",
         soundPickerLabel: "Son",
-        soundUnavailable: "Son indisponible"
+        soundUnavailable: "Son indisponible",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "Aucun",
+        scriptOutputText: "Insérer ce qu’il affiche",
+        scriptOutputAction: "Exécuter sans rien insérer",
+        scriptOutputFile: "Insérer le fichier indiqué",
+        scriptPathLabel: "Fichier exécutable",
+        scriptTextCaption: "Le texte ci-dessus est envoyé à l’entrée standard du script. Ce qu’il affiche remplace le déclencheur.",
+        scriptActionCaption: "Le déclencheur est supprimé, puis le script s’exécute. Le texte ci-dessus est envoyé à son entrée standard et rien de ce qu’il affiche n’est inséré.",
+        scriptFileCaption: "Le script affiche le chemin complet d’un fichier, et ce fichier remplace le déclencheur. Un fichier créé dans le dossier $VORSSAINT_SNIPPET_DIR est supprimé au bout d’un jour. Les autres fichiers restent intacts.",
+        scriptTrustCaption: "Choisissez uniquement un fichier de confiance. Il s’exécute avec les accès de votre compte à chaque utilisation de l’extrait.",
+        scriptNeedsReview: "Ce script n’a pas été enregistré sur ce Mac. Ouvrez l’extrait, vérifiez-le et enregistrez-le pour autoriser son exécution."
     )
 
     static let it = SnippetFeatureStrings(
@@ -1050,7 +1204,18 @@ extension SnippetFeatureStrings {
         soundToggle: "Riproduci un suono quando un trigger digitato si espande",
         soundCaption: "Un breve suono di sistema viene riprodotto ogni volta che un trigger digitato si espande.",
         soundPickerLabel: "Suono",
-        soundUnavailable: "Suono non disponibile"
+        soundUnavailable: "Suono non disponibile",
+        scriptPickerLabel: "Script",
+        scriptOutputNone: "Nessuno",
+        scriptOutputText: "Inserisci ciò che stampa",
+        scriptOutputAction: "Esegui senza inserire nulla",
+        scriptOutputFile: "Inserisci il file indicato",
+        scriptPathLabel: "File eseguibile",
+        scriptTextCaption: "Il testo sopra viene inviato allo standard input dello script. Ciò che stampa prende il posto del trigger.",
+        scriptActionCaption: "Il trigger viene rimosso, poi lo script viene eseguito. Il testo sopra viene inviato al suo standard input e nulla di ciò che stampa viene inserito.",
+        scriptFileCaption: "Lo script stampa il percorso completo di un file, e quel file prende il posto del trigger. Un file creato nella cartella $VORSSAINT_SNIPPET_DIR viene eliminato dopo un giorno. Gli altri file non vengono toccati.",
+        scriptTrustCaption: "Scegli solo un file di cui ti fidi. Viene eseguito con l’accesso del tuo account ogni volta che usi il frammento.",
+        scriptNeedsReview: "Questo script non è stato salvato su questo Mac. Apri il frammento, controllalo e salvalo per consentirne l’esecuzione."
     )
 
     static let ja = SnippetFeatureStrings(
@@ -1118,7 +1283,18 @@ extension SnippetFeatureStrings {
         soundToggle: "入力したトリガーが展開されたときに音を再生",
         soundCaption: "入力したトリガーが展開されるたびに、短いシステム音が再生されます。",
         soundPickerLabel: "サウンド",
-        soundUnavailable: "利用できないサウンド"
+        soundUnavailable: "利用できないサウンド",
+        scriptPickerLabel: "スクリプト",
+        scriptOutputNone: "なし",
+        scriptOutputText: "出力を挿入",
+        scriptOutputAction: "実行のみ（挿入なし）",
+        scriptOutputFile: "出力されたパスのファイルを挿入",
+        scriptPathLabel: "実行可能ファイル",
+        scriptTextCaption: "上のテキストがスクリプトの標準入力に渡され、出力がトリガーと置き換わります。",
+        scriptActionCaption: "トリガーを削除してからスクリプトを実行します。上のテキストは標準入力に渡され、出力は挿入されません。",
+        scriptFileCaption: "スクリプトが1つのファイルのフルパスを出力すると、そのファイルがトリガーと置き換わります。$VORSSAINT_SNIPPET_DIR フォルダに作成されたファイルは1日後に削除されます。それ以外のファイルはそのまま残ります。",
+        scriptTrustCaption: "信頼できるファイルだけを選んでください。スニペットを使うたびに、お使いのアカウントの権限で実行されます。",
+        scriptNeedsReview: "このスクリプトはこのMacで保存されたものではありません。実行を許可するには、スニペットを開いて確認し、保存してください。"
     )
 
     static let zhHans = SnippetFeatureStrings(
@@ -1186,7 +1362,18 @@ extension SnippetFeatureStrings {
         soundToggle: "输入的触发词展开时播放声音",
         soundCaption: "每次输入的触发词展开时都会播放一个简短的系统声音。",
         soundPickerLabel: "声音",
-        soundUnavailable: "声音不可用"
+        soundUnavailable: "声音不可用",
+        scriptPickerLabel: "脚本",
+        scriptOutputNone: "无",
+        scriptOutputText: "插入输出内容",
+        scriptOutputAction: "仅运行，不插入",
+        scriptOutputFile: "插入其指定的文件",
+        scriptPathLabel: "可执行文件",
+        scriptTextCaption: "上方文本会传入脚本的标准输入，脚本输出的内容会替换触发词。",
+        scriptActionCaption: "先删除触发词，再运行脚本。上方文本会传入标准输入，输出内容不会被插入。",
+        scriptFileCaption: "脚本输出一个文件的完整路径，该文件会替换触发词。在 $VORSSAINT_SNIPPET_DIR 文件夹中创建的文件会在一天后删除，其他文件保持不变。",
+        scriptTrustCaption: "请只选择你信任的文件。每次使用该片段时，它都会以你的账户权限运行。",
+        scriptNeedsReview: "此脚本不是在这台 Mac 上保存的。请打开片段，检查并保存后才能运行。"
     )
 
     static let zhTW = SnippetFeatureStrings(
@@ -1254,7 +1441,18 @@ extension SnippetFeatureStrings {
         soundToggle: "輸入的觸發詞展開時播放聲音",
         soundCaption: "每次輸入的觸發詞展開時都會播放一個簡短的系統聲音。",
         soundPickerLabel: "聲音",
-        soundUnavailable: "聲音無法使用"
+        soundUnavailable: "聲音無法使用",
+        scriptPickerLabel: "腳本",
+        scriptOutputNone: "無",
+        scriptOutputText: "插入輸出內容",
+        scriptOutputAction: "僅執行，不插入",
+        scriptOutputFile: "插入其指定的檔案",
+        scriptPathLabel: "可執行檔案",
+        scriptTextCaption: "上方文字會傳入腳本的標準輸入，腳本輸出的內容會取代觸發詞。",
+        scriptActionCaption: "先刪除觸發詞，再執行腳本。上方文字會傳入標準輸入，輸出內容不會被插入。",
+        scriptFileCaption: "腳本輸出一個檔案的完整路徑，該檔案會取代觸發詞。在 $VORSSAINT_SNIPPET_DIR 檔案夾中建立的檔案會在一天後刪除，其他檔案維持不變。",
+        scriptTrustCaption: "請只選擇你信任的檔案。每次使用該片段時，它都會以你的帳號權限執行。",
+        scriptNeedsReview: "此腳本不是在這台 Mac 上儲存的。請打開片段，檢查並儲存後才能執行。"
     )
 
     static let zhHK = SnippetFeatureStrings(
@@ -1322,6 +1520,17 @@ extension SnippetFeatureStrings {
         soundToggle: "輸入嘅觸發詞展開時播放聲音",
         soundCaption: "每次輸入嘅觸發詞展開時都會播放一個簡短嘅系統聲音。",
         soundPickerLabel: "聲音",
-        soundUnavailable: "聲音無法使用"
+        soundUnavailable: "聲音無法使用",
+        scriptPickerLabel: "腳本",
+        scriptOutputNone: "無",
+        scriptOutputText: "插入輸出內容",
+        scriptOutputAction: "僅執行，不插入",
+        scriptOutputFile: "插入其指定的檔案",
+        scriptPathLabel: "可執行檔案",
+        scriptTextCaption: "上方文字會傳入腳本的標準輸入，腳本輸出的內容會取代觸發詞。",
+        scriptActionCaption: "先刪除觸發詞，再執行腳本。上方文字會傳入標準輸入，輸出內容不會被插入。",
+        scriptFileCaption: "腳本輸出一個檔案的完整路徑，該檔案會取代觸發詞。在 $VORSSAINT_SNIPPET_DIR 檔案夾中建立的檔案會在一天後刪除，其他檔案維持不變。",
+        scriptTrustCaption: "請只選擇你信任的檔案。每次使用該片段時，它都會以你的帳戶權限執行。",
+        scriptNeedsReview: "此腳本不是在這台 Mac 上儲存的。請打開片段，檢查並儲存後才能執行。"
     )
 }

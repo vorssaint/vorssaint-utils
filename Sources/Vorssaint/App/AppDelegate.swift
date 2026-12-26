@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
         }
+        SnippetScriptRunner.sweepAtLaunch()
 
         // Shape a clean install before any feature can create a listener,
         // timer or shortcut. The onboarding can replace this set after the

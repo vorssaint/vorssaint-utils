@@ -28,6 +28,10 @@ final class TextSnippetService {
     private var activationObserver: NSObjectProtocol?
     private let inputLock = NSLock()
     private var buffer = ""
+    /// Moves on with every key, click and app switch that is not ours. A
+    /// script's answer belongs to the caret it was asked for at, so it is
+    /// inserted only while this still has the value the trigger left.
+    private var scriptWait = SnippetScriptWait()
     private var libraryVisible = false
     private var commandBarVisible = false
     /// Registered once when the preferences change, so no expansion pays
@@ -120,8 +124,11 @@ final class TextSnippetService {
 
     /// Reloads the stored snippets; called by the settings page after edits.
     private func reloadSnippets() {
+        // A script nobody saved on this Mac must not run off a trigger, and
+        // its trigger must not insert the text meant for the script either.
         let all = TextSnippetSupport.decode(
             UserDefaults.standard.data(forKey: DefaultsKey.textSnippets))
+            .filter { SnippetScriptApproval.allows($0) }
         inputLock.withLock {
             immediateSnippets = all.filter { $0.enabled && $0.expansion == .immediate }
             delimiterSnippets = all.filter { $0.enabled && $0.expansion == .afterDelimiter }
@@ -188,11 +195,11 @@ final class TextSnippetService {
                 place: .headInsertEventTap,
                 options: .defaultTap,
                 eventsOfInterest: mask,
-                callback: { _, type, event, userInfo in
+                callback: { proxy, type, event, userInfo in
                     guard let userInfo else { return Unmanaged.passUnretained(event) }
                     let service = Unmanaged<TextSnippetService>.fromOpaque(userInfo)
                         .takeUnretainedValue()
-                    return service.handle(type: type, event: event)
+                    return service.handle(type: type, event: event, proxy: proxy)
                 },
                 userInfo: Unmanaged.passUnretained(self).toOpaque()
             ) else {
@@ -259,12 +266,32 @@ final class TextSnippetService {
     }
 
     private func resetBuffer() {
-        inputLock.withLock { buffer = "" }
+        inputLock.withLock {
+            buffer = ""
+            _ = scriptWait.moveOn()
+        }
+    }
+
+    /// A key or a click ends the wait. Restore a withheld space first.
+    private func endScriptWait(_ proxy: CGEventTapProxy) {
+        guard let key = inputLock.withLock({ scriptWait.moveOn() }),
+              !IsSecureEventInputEnabled() else { return }
+        Self.post(key) { $0.tapPostEvent(proxy) }
+    }
+
+    private static func post(_ key: SnippetScriptWait.Key, through post: (CGEvent) -> Void) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        source?.userData = syntheticMarker
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key.code, keyDown: down) else { return }
+            event.flags = key.flags
+            post(event)
+        }
     }
 
     // MARK: - Tap
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func handle(type: CGEventType, event: CGEvent, proxy: CGEventTapProxy) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // stop() switches the tap off itself, and that is reported here
             // like a disable by the system. A stop under way has nothing to
@@ -283,7 +310,10 @@ final class TextSnippetService {
         // so the click types a character and leaves the caret alone. Window
         // enumeration is skipped when the keyboard is not running.
         if type == .leftMouseDown || type == .rightMouseDown {
-            if !AssistiveKeyboard.ownsPoint(event.location) { resetBuffer() }
+            if !AssistiveKeyboard.ownsPoint(event.location) {
+                endScriptWait(proxy)
+                resetBuffer()
+            }
             return Unmanaged.passUnretained(event)
         }
         guard type == .keyDown else { return Unmanaged.passUnretained(event) }
@@ -291,6 +321,7 @@ final class TextSnippetService {
         guard event.getIntegerValueField(.eventSourceUserData) != Self.syntheticMarker else {
             return Unmanaged.passUnretained(event)
         }
+        endScriptWait(proxy)
         // Password fields: the system enables secure input; typing there must
         // stay exactly as typed, and the buffer must not remember any of it.
         guard !IsSecureEventInputEnabled() else {
@@ -342,6 +373,14 @@ final class TextSnippetService {
                 buffer = ""
                 return match
             }
+            if let matched, let script = matched.snippet.script, script.output != .action {
+                // Held back until the answer is in: a space would let the
+                // field correct the trigger, and Tab and Return would leave
+                // the field or send it.
+                expand(matched.snippet, with: script, typedTrigger: matched.typedTrigger,
+                       holding: .init(code: CGKeyCode(keyCode), flags: event.flags, text: typed))
+                return nil
+            }
             if let matched {
                 return expand(matched.snippet,
                               deleteCount: matched.deleteCount,
@@ -365,6 +404,11 @@ final class TextSnippetService {
             if match != nil { buffer = "" }
             return match
         }
+        if let matched, let script = matched.snippet.script, script.output != .action {
+            expand(matched.snippet, with: script,
+                   typedTrigger: matched.typedTrigger + typed, holding: nil)
+            return Unmanaged.passUnretained(event)
+        }
         if let matched {
             // Suppress the final trigger event once the replacement path has
             // accepted it. A busy transient paste fails open to normal typing.
@@ -384,6 +428,137 @@ final class TextSnippetService {
 
     // MARK: - Expansion
 
+    /// Where the keys go right now, and whether they still go there later.
+    /// Nil when there is nowhere to insert. Main thread only.
+    private func currentDestination() -> (() -> (valid: Bool, pid: pid_t?))? {
+        func keyWindow() -> ObjectIdentifier? {
+            MainActor.assumeIsolated { NSApp.keyWindow.map(ObjectIdentifier.init) }
+        }
+        let window = keyWindow()
+        let app = window == nil ? NSWorkspace.shared.frontmostApplication : nil
+        guard window != nil || (app?.processIdentifier ?? 0) > 0,
+              let started = tapLifecycleLock.withLock({ tap }) else { return nil }
+        return {
+            guard self.tapLifecycleLock.withLock({ self.tap === started && !self.shouldStopTapThread }),
+                  SessionActivity.shared.isActive, !IsSecureEventInputEnabled(),
+                  keyWindow() == window else { return (false, nil) }
+            if window != nil { return (true, nil) }
+            let current = NSWorkspace.shared.frontmostApplication
+            return (current == app, current?.processIdentifier)
+        }
+    }
+
+    /// Runs the script of a snippet that inserts something. The trigger stays
+    /// in the field until the answer is there: a script that fails, or an
+    /// answer that comes after the person moved on, takes nothing away.
+    private func expand(_ snippet: TextSnippet, with script: TextSnippet.Script, typedTrigger: String,
+                        holding key: SnippetScriptWait.Key?) {
+        let wait = inputLock.withLock { scriptWait.begin(holding: key) }
+        DispatchQueue.main.async { [self] in
+            guard let destination = currentDestination() else {
+                _ = inputLock.withLock { scriptWait.giveUp(wait) }
+                return
+            }
+            Self.run(script, for: snippet,
+                     deleteCount: typedTrigger.count, typedTrigger: typedTrigger,
+                     trailing: script.output == .text ? key : nil,
+                     destination: {
+                         guard self.inputLock.withLock({ self.scriptWait.isCurrent(wait) }) else { return (false, nil) }
+                         return destination()
+                     },
+                     claim: { self.inputLock.withLock { self.scriptWait.claim(wait) } },
+                     didExpand: expansionSoundCue(),
+                     didGiveUp: { valid in
+                         guard let key = self.inputLock.withLock({ self.scriptWait.giveUp(wait) }), valid else { return }
+                         Self.post(key) { $0.post(tap: .cghidEventTap) }
+                     })
+        }
+    }
+
+    /// Runs a snippet's script and inserts what it answers. Also the snippet
+    /// library's path (deleteCount 0). `destination` says whether the answer
+    /// may still go in. Main thread only.
+    static func run(_ script: TextSnippet.Script, for snippet: TextSnippet,
+                    deleteCount: Int = 0, typedTrigger: String = "",
+                    trailing: SnippetScriptWait.Key? = nil,
+                    destination: @escaping () -> (valid: Bool, pid: pid_t?),
+                    claim: @escaping () -> Bool = { true },
+                    didExpand: (() -> Void)? = nil,
+                    didGiveUp: ((_ restoreSpace: Bool) -> Void)? = nil) {
+        let target = destination()
+        guard target.valid, SnippetScriptApproval.allows(snippet) else { didGiveUp?(false); return }
+        // Focus can change without a key or click, even within the same app.
+        let field = target.pid.flatMap { SelectedTextReader.focusedElement(processID: $0) }
+        func stillFocused() -> (valid: Bool, pid: pid_t?) {
+            let current = destination()
+            guard current.valid, let pid = current.pid, let field else { return current }
+            guard let now = SelectedTextReader.focusedElement(processID: pid), CFEqual(field, now)
+            else { return (false, nil) }
+            return current
+        }
+        withExpandedText(of: snippet) { input in
+            guard stillFocused().valid else { didGiveUp?(false); return }
+            SnippetScriptRunner.run(script, input: input) { outcome, keepsFile in
+                func giveUp() {
+                    keepsFile(false)
+                    didGiveUp?(stillFocused().valid)
+                }
+                func insert(_ text: String, _ file: SnippetScriptFile?, attempt: Int = 0) {
+                    guard destination().valid, attempt < 100 else { giveUp(); return }
+                    // A held modifier would turn the insertion into shortcuts.
+                    guard !TransientPaste.modifiersHeld else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
+                            insert(text, file, attempt: attempt + 1)
+                        }
+                        return
+                    }
+                    let accepted = postExpansion(deleteCount: deleteCount, typedTrigger: typedTrigger,
+                                                 text: text, file: file,
+                                                 trailingKeyCode: trailing?.code,
+                                                 trailingFlags: trailing?.flags ?? [],
+                                                 trailingText: trailing?.text ?? "",
+                                                 destination: stillFocused,
+                                                 claim: claim,
+                                                 didExpand: {
+                                                     keepsFile(true)
+                                                     didExpand?()
+                                                 },
+                                                 didNotExpand: giveUp)
+                    if !accepted { giveUp() }
+                }
+                switch outcome {
+                case .ran: break
+                case .text(let text): insert(text, nil)
+                case .file(let file): insert("", file)
+                case .failed:
+                    didGiveUp?(stillFocused().valid)
+                    reportFailure()
+                }
+            }
+        }
+    }
+
+    /// The snippet's text with its variables filled in, as the script gets it.
+    /// The clipboard is read on its own lane: nothing here waits for a key.
+    private static func withExpandedText(of snippet: TextSnippet, _ body: @escaping (String) -> Void) {
+        let date = Date()
+        guard TextSnippetSupport.needsClipboard(snippet.replacement) else {
+            body(TextSnippetSupport.expand(snippet.replacement, date: date, clipboard: nil))
+            return
+        }
+        GeneralPasteboardAccess.shared.async({
+            NSPasteboard.general.string(forType: .string)
+        }) { clipboard in
+            body(TextSnippetSupport.expand(snippet.replacement, date: date, clipboard: clipboard))
+        }
+    }
+
+    private static func reportFailure() {
+        NSSound.beep()
+        QuickToolHUD.show(icon: "exclamationmark.triangle",
+                          message: FeatureStrings.commandBar(L10n.shared.language).scriptRunFailed)
+    }
+
     @discardableResult
     private func expand(_ snippet: TextSnippet,
                         deleteCount: Int,
@@ -398,20 +573,21 @@ final class TextSnippetService {
             guard pending() else { return false }
             // Remember the destination before resolving a variable or waiting
             // for promised data. A nonactivating panel owns its own keys.
-            func keyWindow() -> ObjectIdentifier? {
-                MainActor.assumeIsolated { NSApp.keyWindow.map(ObjectIdentifier.init) }
-            }
-            let window = keyWindow()
-            let app = window == nil ? NSWorkspace.shared.frontmostApplication : nil
-            guard window != nil || (app?.processIdentifier ?? 0) > 0,
-                  let started = tapLifecycleLock.withLock({ tap }), pending() else { return false }
-            func destination() -> (valid: Bool, pid: pid_t?) {
-                guard self.tapLifecycleLock.withLock({ self.tap === started && !self.shouldStopTapThread }),
-                      SessionActivity.shared.isActive, !IsSecureEventInputEnabled(),
-                      keyWindow() == window else { return (false, nil) }
-                if window != nil { return (true, nil) }
-                let current = NSWorkspace.shared.frontmostApplication
-                return (current == app, current?.processIdentifier)
+            guard let destination = currentDestination(), pending() else { return false }
+
+            // Only the trigger goes, with the key that completed it. The
+            // script starts once the backspaces have had time to land, so one
+            // that pastes by itself finds the field ready.
+            if let script = snippet.script {
+                return Self.postExpansion(deleteCount: deleteCount, typedTrigger: typedTrigger, text: "",
+                                          trailingKeyCode: nil, trailingFlags: [],
+                                          destination: destination, pending: pending, commit: commit,
+                                          didExpand: {
+                                              didExpand?()
+                                              DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                                                  Self.run(script, for: snippet, destination: destination)
+                                              }
+                                          })
             }
 
             // Variable expansion is decided while the triggering event still
@@ -480,11 +656,15 @@ final class TextSnippetService {
 
     /// Also the snippet library's insertion path (deleteCount 0): one typing
     /// routine, one synthetic marker, one set of quirks. `typedTrigger` is
-    /// the text the `deleteCount` backspaces clear.
+    /// the text the `deleteCount` backspaces clear. A `file` is pasted in
+    /// place of the text. `claim` has the last word before the trigger goes,
+    /// on both insertion paths. `didNotExpand` handles a paste cancelled
+    /// after admission.
     @discardableResult
     static func postExpansion(deleteCount: Int,
                               typedTrigger: String,
                               text: String,
+                              file: SnippetScriptFile? = nil,
                               trailingKeyCode: CGKeyCode?,
                               trailingFlags: CGEventFlags,
                               trailingText: String = "",
@@ -493,7 +673,9 @@ final class TextSnippetService {
                               destination: (() -> (valid: Bool, pid: pid_t?))? = nil,
                               pending: () -> Bool = { true },
                               commit: () -> Bool = { true },
-                              didExpand: (() -> Void)? = nil) -> Bool {
+                              claim: @escaping () -> Bool = { true },
+                              didExpand: (() -> Void)? = nil,
+                              didNotExpand: (() -> Void)? = nil) -> Bool {
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = syntheticMarker
 
@@ -547,14 +729,14 @@ final class TextSnippetService {
             ) { selection?.text(in: $0) }
             // The selection and its preceding text can both take us past
             // the deadline. Decide once, immediately before the first post.
-            guard commit() else { return false }
+            guard claim(), commit() else { return false }
             post(firstDelete.down)
             post(firstDelete.up)
             for _ in 1..<count { postKey(delete) }
             return true
         }
 
-        if TextSnippetSupport.requiresPaste(text) {
+        if file != nil || TextSnippetSupport.requiresPaste(text) {
             let payload = TextSnippetSupport.pastePayload(text: text, trailingText: trailingText)
             func fallbackLabel() -> String? {
                 guard trailingKeyCode == nil, let failureKeyCode else { return nil }
@@ -567,30 +749,37 @@ final class TextSnippetService {
             // Plain-text paste on Command-V would take this paste for a press
             // of its own shortcut, with the trigger already erased.
             var releasedPlainPaste = false
-            return TransientPaste.shared.paste(
-                payload,
-                admit: commit,
-                prepareShortcut: {
-                    if let firstDelete {
-                        firstDelete.down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-                        firstDelete.up.timestamp = firstDelete.down.timestamp
-                    }
-                    return postDeletes()
-                },
-                willPostShortcut: {
-                    releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
-                },
-                didPostShortcut: {
-                    if releasedPlainPaste { PastePlainService.shared.syncWithPreferences() }
-                    didExpand?()
-                },
-                didFail: {
-                    guard let failureKeyCode else { return }
-                    postKey(failureKeyCode, flags: failureFlags) {
-                        fallbackLabel() == label && destination?().valid != false
-                    }
+            func prepare() -> Bool {
+                if let firstDelete {
+                    firstDelete.down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                    firstDelete.up.timestamp = firstDelete.down.timestamp
                 }
-            )
+                if postDeletes() { return true }
+                didNotExpand?()
+                return false
+            }
+            func willPost() {
+                releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
+            }
+            func didPost() {
+                if releasedPlainPaste { PastePlainService.shared.syncWithPreferences() }
+                didExpand?()
+            }
+            func didFail() {
+                didNotExpand?()
+                guard let failureKeyCode else { return }
+                postKey(failureKeyCode, flags: failureFlags) {
+                    fallbackLabel() == label && destination?().valid != false
+                }
+            }
+            if let file {
+                return TransientPaste.shared.paste(file, admit: commit, prepareShortcut: prepare,
+                                                   willPostShortcut: willPost, didPostShortcut: didPost,
+                                                   didFail: didFail)
+            }
+            return TransientPaste.shared.paste(payload, admit: commit, prepareShortcut: prepare,
+                                               willPostShortcut: willPost, didPostShortcut: didPost,
+                                               didFail: didFail)
         }
 
         if deleteCount > 0 {

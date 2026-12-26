@@ -5,8 +5,8 @@ import AppKit
 import Carbon.HIToolbox
 import CoreGraphics
 
-/// Temporarily places plain text on the general pasteboard, pastes it, then
-/// restores the previous content if the user did not copy something else.
+/// Temporarily places plain text or a file on the general pasteboard, pastes
+/// it, then restores the previous content if the user did not copy something else.
 /// All pasteboard reads share the app's serial lane because promised data can
 /// block while its owning process renders it.
 final class TransientPaste {
@@ -204,6 +204,26 @@ final class TransientPaste {
         return true
     }
 
+    /// The file offered both as a file and, for a picture, as its original
+    /// bytes, so each app takes the form it supports.
+    @discardableResult
+    func paste(_ file: SnippetScriptFile,
+               admit: () -> Bool = { true },
+               prepareShortcut: (() -> Bool)? = nil,
+               willPostShortcut: (() -> Void)? = nil,
+               didPostShortcut: (() -> Void)? = nil,
+               didFail: (() -> Void)? = nil) -> Bool {
+        paste(writing: { pasteboard in
+            let entry = NSPasteboardItem()
+            guard entry.setString(file.url.absoluteString, forType: .fileURL) else { return false }
+            if let image = file.imageData {
+                entry.setData(image.data, forType: NSPasteboard.PasteboardType(image.type))
+            }
+            return pasteboard.writeObjects([entry])
+        }, admit: admit, prepareShortcut: prepareShortcut, willPostShortcut: willPostShortcut,
+              didPostShortcut: didPostShortcut, didFail: didFail)
+    }
+
     @discardableResult
     func paste(_ text: String,
                admit: () -> Bool = { true },
@@ -211,6 +231,17 @@ final class TransientPaste {
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
+        paste(writing: { $0.setString(text, forType: .string) }, admit: admit,
+              prepareShortcut: prepareShortcut, willPostShortcut: willPostShortcut,
+              didPostShortcut: didPostShortcut, didFail: didFail)
+    }
+
+    private func paste(writing write: @escaping (NSPasteboard) -> Bool,
+                       admit: () -> Bool = { true },
+                       prepareShortcut: (() -> Bool)?,
+                       willPostShortcut: (() -> Void)?,
+                       didPostShortcut: (() -> Void)?,
+                       didFail: (() -> Void)?) -> Bool {
         guard Thread.isMainThread else { return false }
         guard !isPerforming else { return false }
         isPerforming = true
@@ -247,7 +278,7 @@ final class TransientPaste {
             }
 
             pasteboard.clearContents()
-            guard pasteboard.setString(text, forType: .string) else {
+            guard write(pasteboard) else {
                 if !snapshot.isEmpty { pasteboard.writeObjects(snapshot) }
                 DispatchQueue.main.async {
                     self.isPerforming = false

@@ -99,6 +99,12 @@ enum TextSnippetExpansionTests {
             didPostShortcut?()
             return true
         }
+        func paste(_ file: SnippetScriptFile, admit: () -> Bool = { true }, prepareShortcut: (() -> Bool)? = nil,
+                   willPostShortcut: (() -> Void)? = nil, didPostShortcut: (() -> Void)? = nil,
+                   didFail: (() -> Void)? = nil) -> Bool {
+            paste("file \(file.url.lastPathComponent)", admit: admit, prepareShortcut: prepareShortcut,
+                  willPostShortcut: willPostShortcut, didPostShortcut: didPostShortcut, didFail: didFail)
+        }
     }
 
     /// Stands in for plain-text paste, whose own shortcut can be Command-V.
@@ -286,6 +292,24 @@ enum TextSnippetExpansionTests {
                               trailingKeyCode: nil, trailingFlags: [])
             suite.expect(log == ["modifiers up", "ask"] + deletes(2) + ["paste \(text)"],
                          "an immediate trigger pastes \(text.debugDescription) whole, with nothing typed")
+        }
+
+        // A script's file goes out like a pasted text: the trigger is erased
+        // only with the paste, and a paste called off says so once, so the
+        // file can be dropped.
+        let file = SnippetScriptFile(url: URL(fileURLWithPath: "/x/card.png"), imageData: nil)
+        for scenario in ["pasted", "moved on", "failed"] {
+            reset()
+            var sameApp = true
+            TransientPaste.shared.fail = scenario == "failed"
+            TransientPaste.shared.whileWaiting = { if scenario == "moved on" { sameApp = false } }
+            let accepted = postExpansion(deleteCount: 3, typedTrigger: ";;x", text: "", file: file,
+                                         trailingKeyCode: nil, trailingFlags: [],
+                                         destination: { (sameApp, 42) },
+                                         didExpand: { log.append("kept") }, didNotExpand: { log.append("dropped") })
+            let outcome = scenario == "pasted" ? ["ask"] + deletes(3) + ["paste file card.png", "kept"] : ["dropped"]
+            suite.expect(accepted && log == ["modifiers up"] + outcome,
+                         "a script's file is \(scenario) with the trigger, found \(log)")
         }
 
         // Plain-text paste can have Command-V as its own shortcut. It lets a
