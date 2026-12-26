@@ -50,19 +50,18 @@ extension NotchArtworkTint {
     var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
 }
 
-/// The bars with the live levels attached. Only this small view observes the
-/// audio service, so its thirty updates a second never re-render the island.
+/// The bars with the live levels attached. The bars' own native view follows
+/// the audio service, so its sixty updates a second never reach SwiftUI.
 struct NotchLiveEqualizerBars: View {
     var isPlaying = true
     var bars = 4
     var barWidth: CGFloat = 2.5
     var height: CGFloat = 14
     var tint: Color = .white
-    @ObservedObject private var audio = NotchAudioLevelService.shared
 
     var body: some View {
         NotchEqualizerBars(isPlaying: isPlaying, bars: bars, barWidth: barWidth, height: height, tint: tint,
-                           live: audio.levels)
+                           live: NotchAudioLevelService.shared.$levels)
     }
 }
 

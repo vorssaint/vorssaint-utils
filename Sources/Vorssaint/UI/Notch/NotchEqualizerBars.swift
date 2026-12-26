@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// Decorative motion is stepped on the bars' own layers at a limited rate,
@@ -12,9 +13,9 @@ struct NotchEqualizerBars: View {
     var barWidth: CGFloat = 2.5
     var height: CGFloat = 14
     var tint: Color = .white
-    /// Band levels from 0 to 1 read from the player's audio. When present the
-    /// bars follow them instead of the stepped synthetic motion.
-    var live: [Double]? = nil
+    /// Band levels from 0 to 1 read from the player's audio. While it has any
+    /// the bars follow them instead of the stepped synthetic motion.
+    var live: Published<[Double]?>.Publisher? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -40,7 +41,7 @@ private struct NotchEqualizerBridge: NSViewRepresentable {
     let barWidth: CGFloat
     let height: CGFloat
     let tint: NSColor
-    let levels: [Double]?
+    let levels: Published<[Double]?>.Publisher?
 
     func makeNSView(context: Context) -> NotchEqualizerView { NotchEqualizerView() }
 
@@ -58,6 +59,9 @@ final class NotchEqualizerView: NSView {
     private var height: CGFloat = 0
     private var animates = false
     private var levels: [Double]?
+    private var levelSubscription: AnyCancellable?
+    /// The bars stand at a live reading, so the next one only moves them.
+    private var showsLevels = false
     private var visibilityObservers: [NSObjectProtocol] = []
     /// Each bar's swing: its lowest and highest height, how long it takes
     /// to rise, and how far into its swing it starts.
@@ -92,10 +96,9 @@ final class NotchEqualizerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func configure(animates: Bool, bars count: Int, barWidth: CGFloat, height: CGFloat,
-                   tint: NSColor, levels: [Double]? = nil) {
+                   tint: NSColor, levels source: Published<[Double]?>.Publisher? = nil) {
         let count = max(1, count)
         self.animates = animates
-        self.levels = levels
         self.barWidth = barWidth
         self.height = height
         CATransaction.begin()
@@ -110,11 +113,38 @@ final class NotchEqualizerView: NSView {
         }
         for bar in bars { bar.backgroundColor = tint.cgColor }
         CATransaction.commit()
+        if let source {
+            // The service publishes one stream for good, so one subscription
+            // lasts for as long as the bars follow it.
+            if levelSubscription == nil {
+                levelSubscription = source.sink { [weak self] in self?.receive($0) }
+            }
+        } else {
+            levelSubscription = nil
+            levels = nil
+        }
         updateBars()
+    }
+
+    /// Sixty times a second while music plays: moves the bars and nothing else.
+    /// Whatever else changed goes through the full update.
+    private func receive(_ next: [Double]?) {
+        levels = next
+        guard showsLevels, pinnedHeights == nil, canMove, let next, !next.isEmpty else { return updateBars() }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, bar) in bars.enumerated() { bar.bounds.size.height = liveHeight(index, of: next) }
+        CATransaction.commit()
+    }
+
+    private func liveHeight(_ index: Int, of live: [Double]) -> CGFloat {
+        let level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
+        return max(barWidth, height * CGFloat(0.1 + 0.9 * min(1, max(0, level))))
     }
 
     func stop() {
         animates = false
+        levelSubscription = nil
         levels = nil
         updateBars()
         visibilityObservers.forEach(NotificationCenter.default.removeObserver)
@@ -158,14 +188,20 @@ final class NotchEqualizerView: NSView {
 
     var isMoving: Bool { clock.isRunning }
 
-    private func updateBars() {
+    private var canMove: Bool {
+        guard animates else { return false }
         let exposed = !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
         // Offscreen only to change displays: keep the pose. Dropping to dots
         // and rising again is the blink while music plays.
         let held = (window as? NotchWaveHold)?.holdsWave == true
-        let moving = animates && (exposed || held)
+        return exposed || held
+    }
+
+    private func updateBars() {
+        let moving = canMove
         let live = moving ? levels.flatMap { $0.isEmpty ? nil : $0 } : nil
+        showsLevels = live != nil
         let center = Double(bars.count - 1) / 2
         swings = bars.indices.map { index in
             let distance = abs(Double(index) - center) / max(1, center)
@@ -189,8 +225,7 @@ final class NotchEqualizerView: NSView {
             // The reader already smooths its levels and sends sixty a
             // second, so a live bar is set straight onto the layer.
             if let live {
-                let level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
-                resting = max(barWidth, height * CGFloat(0.1 + 0.9 * min(1, max(0, level))))
+                resting = liveHeight(index, of: live)
             } else if swinging {
                 resting = swingHeight(index, at: now)
             }
