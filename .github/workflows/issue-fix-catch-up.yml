@@ -16,8 +16,8 @@ name: Issue fix catch-up
 #
 # The comments link to a discussion that explains the delay to reporters.
 #
-# `apply` is on by default. Untick it to change nothing and list what it would do. An issue whose
-# state is not plain is listed for a human and left alone.
+# `apply` is on by default. Untick it to change nothing and list what it would
+# do. An issue whose state is not plain is listed for a human and left alone.
 
 on:
   workflow_dispatch:
