@@ -27,6 +27,15 @@ final class NotchLyricsService: ObservableObject {
 
     private init() {}
 
+    /// Lyrics serve the island's Music page and the same page in the menu panel.
+    private var lyricsEnabled: Bool {
+        NotchLyricsSupport.isEnabled(panelVisible: PanelModuleDemand.shared.shows(.music))
+    }
+
+    private var onlineEnabled: Bool {
+        NotchLyricsSupport.onlineEnabled(panelVisible: PanelModuleDemand.shared.shows(.music))
+    }
+
     /// Spotify can subtract the crossfade from the duration just after a song
     /// starts. Keep the timing sample without retaining the cover art.
     private struct SpotifyStart {
@@ -66,10 +75,10 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func update(playback: NotchPlayback?, visible: Bool) {
-        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        guard lyricsEnabled else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
         let wanted = visible && next != nil
-        let online = NotchLyricsSupport.onlineEnabled()
+        let online = onlineEnabled
         let changedTrack = next != nil && next != track && !isShortened(next, playback: playback)
         guard changedTrack || wanted != self.visible || online != self.online else { return }
         cancel()
@@ -85,7 +94,7 @@ final class NotchLyricsService: ObservableObject {
     /// Called for actual adapter metadata, including an explicit empty snapshot.
     /// A hidden view supplies no such evidence and must not discard an import.
     func playbackChanged(_ playback: NotchPlayback?) {
-        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        guard lyricsEnabled else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
         if isShortened(next, playback: playback) { return }
         let sample = playback.flatMap(SpotifyStart.init)
@@ -112,7 +121,7 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func retry() {
-        guard visible, NotchLyricsSupport.onlineEnabled(), let track else { return }
+        guard visible, onlineEnabled, let track else { return }
         cancel()
         settledAttempt = nil
         let key = NotchLyricsSupport.artistCacheKey(for: track)
@@ -128,7 +137,7 @@ final class NotchLyricsService: ObservableObject {
     func hide() {
         cancel()
         visible = false
-        if !NotchLyricsSupport.isEnabled() {
+        if !lyricsEnabled {
             spotifyStart = nil
             memory.clear()
             settledAttempt = nil
@@ -184,7 +193,7 @@ final class NotchLyricsService: ObservableObject {
     }
 
     private func acceptsResult(for track: NotchMusicIdentity, generation requested: UUID) -> Bool {
-        visible && generation == requested && self.track == track && NotchLyricsSupport.onlineEnabled()
+        visible && generation == requested && self.track == track && onlineEnabled
     }
 
     private func finish(_ lyrics: NotchLyrics?, for track: NotchMusicIdentity, failed: Bool) {
@@ -335,7 +344,7 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func importLyrics() {
-        guard visible, NotchLyricsSupport.isEnabled(), let track, importPanel == nil,
+        guard visible, lyricsEnabled, let track, importPanel == nil,
               let parent = NotchService.shared.presentationWindow,
               canReturnToLyrics(parent, track: track) else { return }
         let panel = NSOpenPanel()
@@ -383,7 +392,7 @@ final class NotchLyricsService: ObservableObject {
                 let imported = lines
                 DispatchQueue.main.async {
                     guard self.generation == importedGeneration, self.track == track, self.visible,
-                          NotchLyricsSupport.isEnabled() else { return }
+                          self.lyricsEnabled else { return }
                     guard self.memory.replace(imported.isEmpty ? nil : NotchLyrics(lines: imported, plain: "", instrumental: false),
                                               for: track) else { return }
                     self.state = imported.isEmpty ? .failed : .ready
@@ -399,7 +408,7 @@ final class NotchLyricsService: ObservableObject {
 
     private func canReturnToLyrics(_ window: NSWindow, track expected: NotchMusicIdentity) -> Bool {
         let notch = NotchService.shared
-        return visible && track == expected && NotchLyricsSupport.isEnabled()
+        return visible && track == expected && lyricsEnabled
             && notch.acceptsUserInteraction && notch.presentationWindow === window && window.isVisible
             && notch.expanded && notch.selected == .music && !notch.showingAppPanel
             && notch.selectedMetric == nil && notch.captureControls == nil

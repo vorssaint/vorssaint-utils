@@ -19,6 +19,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var limitDisplay = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var limitFocus = NotchAgentLimitFocus.mostUsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsLiveActivity) private var liveActivity = true
+    @AppStorage(DefaultsKey.notchAgentsMenuBarActivity) private var menuBarActivity = false
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
@@ -94,7 +95,8 @@ struct NotchAgentsSettingsControls: View {
             Divider()
             Text(text.liveTitle).font(.subheadline.weight(.medium))
             switchRow("waveform.path.ecg", text.liveActivity, isOn: $liveActivity)
-            if liveActivity {
+            switchRow("menubar.rectangle", l10n.s.monitorMenuBarSection, isOn: $menuBarActivity)
+            if liveActivity || menuBarActivity {
                 SettingsMenuRow(symbol: "camera.metering.center.weighted", title: text.readout, selection: $readout) {
                     ForEach(NotchAgentReadout.allCases) { option in
                         Text(text.readout(option)).tag(option.rawValue)
@@ -172,6 +174,10 @@ struct NotchAgentsSettingsControls: View {
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
                        String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
+        }
+        .onChange(of: menuBarActivity) { _, _ in
+            AgentUsageService.shared.panelDemandChanged()
+            AgentMenuBarReading.shared.syncWithPreferences()
         }
     }
 

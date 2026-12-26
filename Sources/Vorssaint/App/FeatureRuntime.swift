@@ -374,13 +374,14 @@ final class FeatureRuntime: ObservableObject {
             else { NotchAccessoryService.shared.stop() }
         },
         .notchLyrics: {
-            if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
+            if !NotchLyricsSupport.isEnabled(panelVisible: PanelModuleDemand.shared.shows(.music)) { NotchLyricsService.shared.stop() }
         },
         .notchQueue: { NotchMusicService.shared.syncQueuePreference() },
         .notchLiveEqualizer: { NotchAudioLevelService.shared.syncWithPreferences() },
         .notchNotifications: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { NotchNotificationService.shared.stop() }
+            // The menu panel's inbox runs with or without the island.
+            NotchNotificationService.shared.syncWithPreferences()
         },
         .notchDownloads: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
@@ -392,7 +393,9 @@ final class FeatureRuntime: ObservableObject {
         },
         .notchAgents: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { AgentUsageService.shared.stop() }
+            // The menu bar's running agent reads with or without the island.
+            AgentUsageService.shared.panelDemandChanged()
+            AgentMenuBarReading.shared.syncWithPreferences()
         },
         .notchWatch: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }

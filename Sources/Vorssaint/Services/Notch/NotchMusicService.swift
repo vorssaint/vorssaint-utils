@@ -55,6 +55,7 @@ final class NotchMusicService: ObservableObject {
     private var gapReading: Reading?
     private var gapWork: DispatchWorkItem?
     private var queueVisible = false
+    private var extras = VisiblePageRequests<MusicExtra>()
     private var queueRequest: UUID?
     private var queueReply: [String: Any]?
     private var process: Process?
@@ -449,8 +450,38 @@ final class NotchMusicService: ObservableObject {
         NotchLyricsService.shared.playbackChanged(nil)
     }
 
+    /// The queue serves the island's Music page and the same page in the menu panel.
+    private var queueEnabled: Bool {
+        NotchQueueSupport.isEnabled(panelVisible: PanelModuleDemand.shared.shows(.music))
+    }
+
+    private var players = Set<UUID>()
+
+    func playerAppeared(_ id: UUID) { players.insert(id) }
+
+    func playerDisappeared(_ id: UUID) {
+        requestExtra(nil, for: id)
+        players.remove(id)
+        if players.isEmpty { NotchShuffleService.shared.stop() }
+    }
+
+    func requestExtra(_ extra: MusicExtra?, for player: UUID) {
+        guard players.contains(player) else { return }
+        let previous = extras.values
+        extras.set(extra, for: player)
+        let wanted = extras.values
+        if wanted.contains(.lyrics) {
+            NotchLyricsService.shared.update(playback: playback, visible: true)
+        } else if previous.contains(.lyrics) {
+            NotchLyricsService.shared.hide()
+        }
+        if wanted.contains(.queue) != queueVisible {
+            setQueueVisible(wanted.contains(.queue))
+        }
+    }
+
     func setQueueVisible(_ visible: Bool) {
-        queueVisible = visible && NotchQueueSupport.isEnabled() && playback != nil
+        queueVisible = visible && queueEnabled && playback != nil
         guard queueVisible else {
             commandWriter.setQueueRequest(nil)
             if queueRequest != nil { send(.queueStop) }
@@ -467,13 +498,13 @@ final class NotchMusicService: ObservableObject {
     }
 
     func syncQueuePreference() {
-        guard !NotchQueueSupport.isEnabled() else { return }
+        guard !queueEnabled else { return }
         setQueueVisible(false)
         queueCovers = .init()
     }
 
     func refreshQueue() {
-        guard queueVisible, NotchQueueSupport.isEnabled(), playback != nil else { return }
+        guard queueVisible, queueEnabled, playback != nil else { return }
         let request = UUID()
         queueRequest = request
         commandWriter.setQueueRequest(request)
@@ -495,7 +526,7 @@ final class NotchMusicService: ObservableObject {
     }
 
     func playQueued(_ item: NotchQueueItem) {
-        guard queueVisible, NotchQueueSupport.isEnabled(), let request = queueRequest, let upcoming,
+        guard queueVisible, queueEnabled, let request = queueRequest, let upcoming,
               let playback, upcoming.currentIdentifier == playback.itemIdentifier,
               upcoming.pid == playback.track.appPID, upcoming.canPlay,
               upcoming.items.contains(where: { $0.id == item.id && $0.offset == item.offset }),
@@ -508,7 +539,7 @@ final class NotchMusicService: ObservableObject {
     }
 
     private func receiveQueue(_ reply: [String: Any]) {
-        guard let request = queueRequest, NotchQueueSupport.isEnabled() else { return }
+        guard let request = queueRequest, queueEnabled else { return }
         if reply["queueAction"] as? String == request.uuidString {
             queueActionPending = false
             queueActionFailed = reply["queueActionOK"] as? Bool != true
@@ -520,7 +551,7 @@ final class NotchMusicService: ObservableObject {
     }
 
     private func updateQueue() {
-        guard let request = queueRequest, let playback, let queueReply, NotchQueueSupport.isEnabled() else {
+        guard let request = queueRequest, let playback, let queueReply, queueEnabled else {
             upcoming = nil
             return
         }
@@ -551,7 +582,7 @@ final class NotchMusicService: ObservableObject {
     @discardableResult
     func send(_ command: Command, context: NotchPlaybackContext?) -> Bool {
         switch command {
-        case .queue, .queuePlay: guard queueVisible, NotchQueueSupport.isEnabled() else { return false }
+        case .queue, .queuePlay: guard queueVisible, queueEnabled else { return false }
         default: break
         }
         switch command {
