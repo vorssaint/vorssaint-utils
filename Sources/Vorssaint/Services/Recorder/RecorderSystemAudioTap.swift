@@ -4,6 +4,7 @@
 import Accelerate
 import AVFoundation
 import CoreAudio
+import CoreAudioTapCompat
 import Darwin
 
 /// A flag the audio thread raises and another thread reads later.
@@ -14,6 +15,22 @@ final class RecorderAudioFlag {
 
     func raise() {
         OSAtomicCompareAndSwap32Barrier(0, 1, &bits)
+    }
+}
+
+/// A host time one thread stores and others read, 0 for none.
+final class RecorderAudioHostTime {
+    private var bits: Int64 = 0
+
+    var value: UInt64 {
+        get { UInt64(bitPattern: OSAtomicAdd64Barrier(0, &bits)) }
+        set {
+            let replacement = Int64(bitPattern: newValue)
+            while true {
+                let current = OSAtomicAdd64Barrier(0, &bits)
+                if OSAtomicCompareAndSwap64Barrier(current, replacement, &bits) { return }
+            }
+        }
     }
 }
 
@@ -64,10 +81,10 @@ enum RecorderAudioProbe {
 /// The tap's stereo mixdown loses level on outputs with more than two
 /// channels, which `followProcesses` gives back.
 ///
-/// Every mutable field is touched only on `queue`, except `heard` and
-/// `levelCompensation`, which are atomic, and `onSample`, which the caller
-/// sets once before `start`. That confinement is what makes the reference
-/// safe to hand across threads.
+/// Every mutable field is touched only on `queue`, except `heard`,
+/// `pipelineStarted`, `ran` and `levelCompensation`, which are atomic, and
+/// `onSample`, which the caller sets once before `start`. That confinement
+/// is what makes the reference safe to hand across threads.
 final class RecorderSystemAudioTap: @unchecked Sendable {
     /// Called on the audio system's own thread, with the sound retimed onto
     /// the recording's clock. Set before `start`.
@@ -78,11 +95,30 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
     /// instead of falling silent. Set before `start`.
     var onReaderLost: (() -> Void)?
 
+    /// A caller that cannot safely resume after a device change stops its
+    /// recording instead of accepting a shortened audio track. Set before start.
+    var onDeviceChange: (() -> Void)?
+    private var deviceChangeReported = false
+
     /// Whether any sample was more than silence. Read after `stop`.
     var heardSound: Bool { heard.value }
 
+    /// Whether the tap hears one app rather than the whole Mac.
+    var hearsOneApp: Bool { pid != nil }
+
+    /// The host time the current pipeline started, or 0 while there is none:
+    /// before `start`, while an app's tap waits for its app or is made again,
+    /// after a rebuild that failed and after `stop`.
+    var pipelineStart: UInt64 { pipelineStarted.value }
+
+    /// Whether any pipeline started, so the tap could hear at all. Read after
+    /// `stop`.
+    var ranPipeline: Bool { ran.value }
+
     private let queue: DispatchQueue
     private let heard = RecorderAudioFlag()
+    private let pipelineStarted = RecorderAudioHostTime()
+    private let ran = RecorderAudioFlag()
     private let ownProcess: AudioObjectID
     /// The one app to hear, or nothing for the whole Mac.
     private let pid: pid_t?
@@ -154,23 +190,21 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
     /// the caller just listed them, or every process but this one.
     @available(macOS 14.4, *)
     private func buildTap(around gathered: [AudioObjectID]? = nil) -> Bool {
-        let description: CATapDescription
+        let objects: [AudioObjectID]
         if let pid {
-            let objects = gathered ?? Self.processObjects(for: pid, excluding: ownProcess)
+            objects = gathered ?? Self.processObjects(for: pid, excluding: ownProcess)
             guard !objects.isEmpty else { return false }
             tapped = objects
-            description = CATapDescription(stereoMixdownOfProcesses: objects)
         } else {
-            description = CATapDescription(stereoGlobalTapButExcludeProcesses: [ownProcess])
+            objects = [ownProcess]
         }
-        description.name = "Vorssaint Recorder"
-        description.isPrivate = true
         var tapID = AudioObjectID(0)
-        guard AudioHardwareCreateProcessTap(description, &tapID) == noErr, tapID != 0 else {
-            return false
-        }
+        guard let uuid = createPrivateAudioTap(pid == nil ? .stereoGlobalExcluding : .stereoMixdown,
+                                               processes: objects as [NSNumber], deviceUID: nil,
+                                               name: "Vorssaint Recorder", muteBehavior: .unmuted, id: &tapID)
+        else { return false }
         self.tapID = tapID
-        tapUID = description.uuid.uuidString
+        tapUID = uuid.uuidString
         var format = AudioStreamBasicDescription()
         tapChannels = Self.read(tapID, kAudioTapPropertyFormat, &format) && format.mChannelsPerFrame > 0
             ? Int(format.mChannelsPerFrame)
@@ -325,6 +359,8 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
         self.ioProc = ioProc
         hostDeviceUID = hostUID
         self.sampleRate = sampleRate
+        pipelineStarted.value = mach_absolute_time()
+        ran.raise()
         watchSampleRate(of: aggregateID)
     }
 
@@ -336,6 +372,7 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
         self.ioProc = nil
         self.rateListenerClient = nil
         hostDeviceUID = nil
+        pipelineStarted.value = 0
         guard aggregateID != 0 else { return }
         if let ioProc {
             AudioDeviceStop(aggregateID, ioProc)
@@ -353,6 +390,12 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
         let hostChanged = Self.hostDeviceUID() != hostDeviceUID
         let rateChanged = Self.nominalSampleRate(of: aggregateID) != sampleRate
         guard hostChanged || rateChanged else { return }
+        if let onDeviceChange {
+            guard !deviceChangeReported else { return }
+            deviceChangeReported = true
+            onDeviceChange()
+            return
+        }
         teardownPipeline()
         buildPipeline()
         // Nothing came back, and with no aggregate left this tap can no longer
@@ -635,7 +678,7 @@ final class RecorderSystemAudioTap: @unchecked Sendable {
         for object in AppVolumeMixer.audioProcessObjects() where object != own {
             var owner: pid_t = -1
             guard read(object, kAudioProcessPropertyPID, &owner), owner > 0,
-                  owner == pid || ResponsibleProcess.regularAppOwner(of: owner)?.processIdentifier == pid
+                  owner == pid || ResponsibleProcess.regularAppOwnerPid(of: owner) == pid
             else { continue }
             objects.append(object)
         }

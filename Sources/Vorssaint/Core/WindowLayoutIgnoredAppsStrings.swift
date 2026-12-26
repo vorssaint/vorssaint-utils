@@ -15,11 +15,14 @@ extension FeatureStrings {
     static func windowLayoutIgnoredApps(_ language: AppLanguage) -> WindowLayoutIgnoredAppsStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -35,11 +38,16 @@ extension FeatureStrings {
 
 extension WindowLayoutIgnoredAppsStrings {
     static let enUS = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignore apps", listTitle: "Pause in these apps", addButton: "Add an app…", removeButton: "Remove", caption: "Window Layout does not use mouse or keyboard input while one of these apps is focused.")
+
+    static let nl = WindowLayoutIgnoredAppsStrings(sectionTitle: "Negeer apps", listTitle: "Pauzeer in deze apps", addButton: "Voeg een app toe…", removeButton: "Verwijder", caption: "Vensterindeling gebruikt geen muis- of toetsenbordinvoer zolang een van deze apps focus heeft.")
     static let ptBR = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorar apps", listTitle: "Pausar nestes apps", addButton: "Adicionar app…", removeButton: "Remover", caption: "O Layout de janelas não usa entrada do mouse ou teclado enquanto um destes apps está em foco.")
     static let tr = WindowLayoutIgnoredAppsStrings(sectionTitle: "Yoksayılacak uygulamalar", listTitle: "Bu uygulamalarda duraklat", addButton: "Uygulama ekle…", removeButton: "Kaldır", caption: "Bu uygulamalardan biri odaktayken Pencere yerleşimi fare veya klavye girdisini kullanmaz.")
     static let ru = WindowLayoutIgnoredAppsStrings(sectionTitle: "Игнорируемые приложения", listTitle: "Приостанавливать в этих приложениях", addButton: "Добавить приложение…", removeButton: "Удалить", caption: "Раскладка окон не использует мышь или клавиатуру, пока одно из этих приложений в фокусе.")
     static let es = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorar apps", listTitle: "Pausar en estas apps", addButton: "Añadir app…", removeButton: "Quitar", caption: "Diseño de ventanas no usa el ratón ni el teclado mientras una de estas apps tiene el foco.")
+    static let ca = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps ignorades", listTitle: "Pausa en aquestes apps", addButton: "Afegeix una app…", removeButton: "Elimina", caption: "La funció “Organitza finestres” no utilitza l’entrada del ratolí ni del teclat mentre una d’aquestes apps està activa.")
     static let sk = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorované aplikácie", listTitle: "Pozastaviť v týchto aplikáciách", addButton: "Pridať aplikáciu…", removeButton: "Odstrániť", caption: "Rozloženie okien nepoužíva vstup z myši ani klávesnice, kým je jedna z týchto aplikácií v popredí.")
+
+    static let cs = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorované aplikace", listTitle: "Pozastavit v těchto aplikacích", addButton: "Přidat aplikaci…", removeButton: "Odstranit", caption: "Rozložení oken nepoužívá vstup z myši ani klávesnice, dokud je jedna z těchto aplikací v popředí.")
     static let de = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps ignorieren", listTitle: "In diesen Apps pausieren", addButton: "App hinzufügen…", removeButton: "Entfernen", caption: "Fensterlayout verwendet keine Maus- oder Tastatureingaben, solange eine dieser Apps fokussiert ist.")
     static let fr = WindowLayoutIgnoredAppsStrings(sectionTitle: "Apps à ignorer", listTitle: "Mettre en pause dans ces apps", addButton: "Ajouter une app…", removeButton: "Retirer", caption: "Disposition des fenêtres n’utilise ni la souris ni le clavier tant que l’une de ces apps est active.")
     static let it = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignora app", listTitle: "Sospendi in queste app", addButton: "Aggiungi app…", removeButton: "Rimuovi", caption: "Layout finestre non usa mouse o tastiera finché una di queste app è attiva.")

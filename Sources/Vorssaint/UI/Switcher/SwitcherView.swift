@@ -9,10 +9,42 @@ private enum SwitcherIconStyle {
     static let tile = Color.primary.opacity(0.045)
     static let tileSelected = Color.accentColor.opacity(0.15)
     static let stroke = Color.primary.opacity(0.12)
+    /// The search chip is the one control that floats over whatever is behind
+    /// the panel, so its edge cannot borrow the panel hairline: at 12% it
+    /// dissolved into a white document and the chip read as clipped (#3508).
+    static let searchChipStroke = Color.primary.opacity(0.26)
     static let text = Color.primary
     static let secondaryText = Color.secondary
     static let tertiaryText = Color.secondary.opacity(0.72)
     static let thumbnailBackground = Color.primary.opacity(0.055)
+}
+
+/// A panel of the icon row. Those panels float on the desktop on their own
+/// instead of sitting inside one backdrop like the window grid, so each one
+/// draws its own: Liquid Glass when the app's setting asks for it, the solid
+/// surface otherwise.
+private struct SwitcherIconRowSurface: View {
+    let cornerRadius: CGFloat
+    let fill: Color
+    var stroke: Color = SwitcherIconStyle.stroke
+    var contrast: HUDBackdrop.Contrast = .standard
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+
+    var body: some View {
+        if HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
+            // The backdrop draws its own edge.
+            HUDBackdrop(cornerRadius: cornerRadius, contrast: contrast)
+        } else {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(fill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(stroke, lineWidth: 1)
+                )
+        }
+    }
 }
 
 private struct SwitcherHiddenAppBadge: ViewModifier {
@@ -74,6 +106,7 @@ struct SwitcherView: View {
             }
         }
         .padding(SwitcherGrid.padding)
+        .padding(.top, switcher.searchTopInset)
         .background(HUDBackdrop(cornerRadius: 24))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(alignment: .topTrailing) {
@@ -113,9 +146,13 @@ struct SwitcherView: View {
 
     private var iconRowPanel: some View {
         iconRowSwitcher
+            .padding(.top, switcher.searchTopInset)
+            // The header is reserved above the panel, so it has to stay at the
+            // top edge: a centred frame let content that measured taller than
+            // its computed layout ride up over the chip (#3508).
             .frame(width: iconRowPanelSize.width,
-                   height: iconRowPanelSize.height,
-                   alignment: .center)
+                   height: iconRowPanelSize.height + switcher.searchTopInset,
+                   alignment: .top)
             .overlay(alignment: .topTrailing) {
                 searchChip
             }
@@ -124,30 +161,68 @@ struct SwitcherView: View {
     @ViewBuilder
     private var searchChip: some View {
         if !switcher.searchQuery.isEmpty || switcher.isSearchPinned {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 10, weight: .bold))
-                Text(switcher.searchQuery.isEmpty ? l10n.s.switcherSearchPin : switcher.searchQuery)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: 180)
-                Text("\(switcher.windows.count)/\(switcher.totalWindowCount)")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
-            .background(
-                Capsule(style: .continuous)
-                    // The label is `.primary`, so the chip under it has to turn
-                    // over with the theme too: a fixed dark capsule left black
-                    // text on a dark fill in the light appearance.
-                    .fill(Color.primary.opacity(0.12))
-            )
-            .padding(12)
+            let placement = searchChipPlacement
+            searchChipLabel
+                // The label never grows past the surface it lines up with, so
+                // a long query cannot hang off the side the chip moved to.
+                .frame(maxWidth: placement.maxWidth, alignment: .trailing)
+                .padding(.top, SwitcherSearchLayout.edgeInset)
+                .padding(.trailing, placement.trailingInset)
         }
+    }
+
+    private var searchChipLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .bold))
+                .fixedSize()
+            Text(switcher.searchQuery.isEmpty ? l10n.s.switcherSearchPin : switcher.searchQuery)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(minWidth: 0, maxWidth: 180)
+            Text("\(switcher.windows.count)/\(switcher.totalWindowCount)")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .fixedSize()
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 9)
+        .frame(height: SwitcherSearchLayout.chipHeight)
+        .background(
+            SwitcherIconRowSurface(cornerRadius: SwitcherSearchLayout.chipHeight / 2,
+                                   fill: SwitcherIconStyle.surfaceRaised,
+                                   contrast: .high)
+                // The shadow belongs to the pill, not to the label: it is
+                // what lifts an opaque chip off a white document.
+                .shadow(color: Color.black.opacity(0.20), radius: 6, x: 0, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: SwitcherSearchLayout.chipHeight / 2, style: .continuous)
+                .strokeBorder(SwitcherIconStyle.searchChipStroke, lineWidth: 1)
+        )
+    }
+
+    /// Where the chip stops. The grid draws a backdrop around the header, so
+    /// its chip keeps the edge inset. The icon-row panel is transparent: its
+    /// visible edge is the surface above the row, and the preview surface
+    /// follows the selected app, so a single card beside a long row sits near
+    /// the leading side and a chip anchored to the trailing corner floated
+    /// away from it (#3508).
+    private var searchChipPlacement: (trailingInset: CGFloat, maxWidth: CGFloat) {
+        guard SwitcherSupport.usesIconRowLayout(iconRowMode: iconRowMode,
+                                                simpleMode: simpleMode),
+              !switcher.windows.isEmpty else {
+            return (SwitcherSearchLayout.edgeInset, .infinity)
+        }
+        // Without a preview card there is nothing for the chip to follow: the
+        // simple panels keep the panel's padding.
+        guard !simpleMode else { return (SwitcherIconRowLayout.padding, .infinity) }
+        let cardWidth = switcher.iconRowLayout.previewSurfaceWidth
+        return (SwitcherSearchLayout.iconRowTrailingInset(
+                    panelWidth: iconRowPanelSize.width,
+                    placement: selectedPreviewPlacement,
+                    previewSurfaceWidth: cardWidth),
+                cardWidth)
     }
 
     private var cardGrid: some View {
@@ -237,7 +312,10 @@ struct SwitcherView: View {
         let windowShortcut = GlobalShortcut(storageValue: switcherWindowShortcutStorage) ?? .switcherWindowDefault
         let hints = SwitcherSupport.shortcutHints(for: shortcut, windowShortcut: windowShortcut)
         return HStack(spacing: 12) {
-            if usesWindowRow {
+            if switcher.sessionScope == .allWindows {
+                shortcutHint(label: FeatureStrings.switcherShortcuts(l10n.language).allWindows,
+                             value: (switcher.sessionShortcut ?? GlobalShortcutRole.switcherAllWindows.savedShortcut).displayString)
+            } else if usesWindowRow {
                 shortcutHint(label: l10n.s.switcherShortcutHintWindows, value: hints.apps)
             } else {
                 shortcutHint(label: l10n.s.switcherShortcutHintApps, value: hints.apps)
@@ -251,12 +329,8 @@ struct SwitcherView: View {
         .frame(width: min(SwitcherIconRowLayout.hintBarWidth, iconRowContentWidth),
                height: SwitcherIconRowLayout.hintHeight)
         .background(
-            Capsule(style: .continuous)
-                .fill(SwitcherIconStyle.surfaceRaised)
-        )
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(SwitcherIconStyle.stroke, lineWidth: 1)
+            SwitcherIconRowSurface(cornerRadius: SwitcherIconRowLayout.hintHeight / 2,
+                                   fill: SwitcherIconStyle.surfaceRaised)
         )
     }
 
@@ -359,12 +433,9 @@ struct SwitcherView: View {
                 .frame(width: switcher.iconRowLayout.previewSurfaceWidth,
                        height: SwitcherIconRowLayout.previewHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(SwitcherIconStyle.surfaceRaised)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(minimalPreviews ? Color.clear : SwitcherIconStyle.stroke, lineWidth: 1)
+                    SwitcherIconRowSurface(cornerRadius: 18,
+                                           fill: SwitcherIconStyle.surfaceRaised,
+                                           stroke: minimalPreviews ? Color.clear : SwitcherIconStyle.stroke)
                 )
                 .shadow(color: Color.black.opacity(0.24), radius: 10, x: 0, y: 5)
                 .offset(x: placement.leading)
@@ -452,12 +523,7 @@ struct SwitcherView: View {
                    height: SwitcherIconRowLayout.simpleTitleHeight,
                    alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(SwitcherIconStyle.surfaceRaised)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(SwitcherIconStyle.stroke, lineWidth: 1)
+                SwitcherIconRowSurface(cornerRadius: 15, fill: SwitcherIconStyle.surfaceRaised)
             )
             .shadow(color: Color.black.opacity(0.18), radius: 8, x: 0, y: 4)
         }
@@ -467,12 +533,7 @@ struct SwitcherView: View {
         iconRow
             .padding(.horizontal, SwitcherIconRowLayout.rowHorizontalPadding)
             .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(SwitcherIconStyle.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(SwitcherIconStyle.stroke, lineWidth: 1)
+                SwitcherIconRowSurface(cornerRadius: 22, fill: SwitcherIconStyle.surface)
             )
             .shadow(color: Color.black.opacity(0.22), radius: 10, x: 0, y: 5)
             .frame(width: switcher.iconRowLayout.appRowSurfaceWidth,

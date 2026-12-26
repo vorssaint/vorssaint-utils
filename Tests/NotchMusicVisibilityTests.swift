@@ -103,7 +103,9 @@ enum NotchMusicVisibilityTests {
         var watchStripWing: CGFloat = 60
         func watchStripWing(in geometry: NotchGeometry) -> CGFloat { watchStripWing }
         var calendarStripWing: CGFloat = 120
-        func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { calendarStripWing }
+        var calendarStripShowsJoin = false
+        func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry,
+                               showsJoin: Bool) -> CGFloat { calendarStripWing }
         var keepAwakeStripWing: CGFloat = 44
         func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat { keepAwakeStripWing }
         var notchNeedsMonitor = false
@@ -313,6 +315,20 @@ enum NotchMusicVisibilityTests {
             service.syncVisibleConsumers()
             suite.expect(!reader.running && service.hiddenUntilHover,
                    "hidden mode stops the resting music reader even with cached playing metadata")
+            // Set to show activity, it shows the song's strip, and paused it
+            // keeps reading so the next song can bring it into view.
+            defaults.set(true, forKey: DefaultsKey.notchHiddenShowsActivity)
+            service.syncVisibleConsumers()
+            suite.expect(reader.running && service.compactActivity == .music && !service.hiddenUntilHover,
+                   "a hidden island set to show activity reads the song and shows its strip")
+            reader.playback = .init(isPlaying: false)
+            service.syncVisibleConsumers()
+            suite.expect(reader.running && service.compactActivity == nil && service.hiddenUntilHover,
+                   "paused and out of sight, a hidden island set to show activity keeps reading for the next song")
+            defaults.set(false, forKey: DefaultsKey.notchHiddenShowsActivity)
+            service.syncVisibleConsumers()
+            suite.expect(!reader.running, "turning that choice off stops the hidden island's music reader again")
+            reader.playback = .init(isPlaying: true)
             service.selected = .music
             service.expanded = true
             service.syncVisibleConsumers()
@@ -413,6 +429,14 @@ enum NotchMusicVisibilityTests {
         suite.expect(service.compactGeometry(for: .calendar, companion: .music).compactActivityWingWidth == 66
                      && service.compactGeometry(for: .calendar).compactActivityWingWidth == 72,
                      "an event beside music takes the wings its pair needs, and alone keeps room for its title")
+
+        service.geometry.compactSideRoom = 160
+        service.calendarStripWing = 180
+        suite.expect(service.compactGeometry(for: .calendar).compactActivityWingWidth == 120,
+                     "a long title keeps the original wing limit without a Join button")
+        service.calendarStripShowsJoin = true
+        suite.expect(service.compactGeometry(for: .calendar).compactActivityWingWidth == 140,
+                     "the Join button can use the extra wing width")
 
         // The music strip naming its song reaches further on its cover's side
         // only, and the camera keeps the gap between its sides.

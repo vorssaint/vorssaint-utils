@@ -87,7 +87,8 @@ struct SuperKeySettings: View {
                 MouseExceptionsList(scope: .superKey)
             }
 
-            if enabled, !permissions.accessibility {
+            if enabled, !permissions.accessibility
+                || (permissions.accessibilityIsPartial && superKey.mappingFailure == .keyboardTapRefused) {
                 Section(l10n.s.permissionRequired) {
                     PermissionRow(kind: .accessibility)
                 }

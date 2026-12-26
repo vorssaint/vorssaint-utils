@@ -56,6 +56,8 @@ struct NotchCalendarView: View {
                 // The month's name and the way through it head the page from
                 // the island's top row, the same in all three layouts.
                 .notchBand { monthTitle } trailing: { navigation }
+            } else if permissions.calendarAccess == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 permissionCard
             }
@@ -264,7 +266,8 @@ struct NotchCalendarView: View {
                             NotchCalendarEventRow(event: event, day: group.day, now: now,
                                                   isNext: event.id == next?.id, text: text,
                                                   countdown: countdownChoice(event, now: now),
-                                                  choose: { calendar.setCountdown($0, for: event) }) {
+                                                  choose: { calendar.setCountdown($0, for: event) },
+                                                  join: event.meetingURL == nil ? nil : { joinMeeting(event) }) {
                                 openCalendar(showing: event)
                             }
                             .id(event.id)
@@ -345,6 +348,11 @@ struct NotchCalendarView: View {
             NSWorkspace.shared.openApplication(at: application, configuration: configuration)
         }
     }
+
+    private func joinMeeting(_ event: NotchCalendarEvent) {
+        guard let url = event.meetingURL else { return }
+        NSWorkspace.shared.open(url)
+    }
 }
 
 private struct NotchCalendarDayLabel: View {
@@ -376,6 +384,8 @@ private struct NotchCalendarEventRow: View {
     /// Whether the event counts down on its own; nil when it cannot.
     let countdown: Bool?
     let choose: (Bool) -> Void
+    /// Opens a Teams, Zoom or Google Meet link from the event's menu.
+    var join: (() -> Void)? = nil
     let open: () -> Void
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -387,33 +397,8 @@ private struct NotchCalendarEventRow: View {
             .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
             .help(text.openCalendar)
             .accessibilityHint(text.openCalendar)
-            .modifier(NotchCountdownChoice(chosen: countdown, text: text, choose: choose))
-            .overlay(alignment: .topTrailing) {
-                if let meeting { joinButton(meeting) }
-            }
-    }
-
-    /// A call that has not ended can be joined straight from the island.
-    private var meeting: URL? { ended ? nil : event.meetingURL }
-
-    private func joinButton(_ url: URL) -> some View {
-        Button {
-            let zoomInstalled = InstalledApps.url(for: NotchCalendarSupport.zoom) != nil
-            NSWorkspace.shared.open(NotchCalendarSupport.joinURL(url, zoomInstalled: zoomInstalled))
-        } label: {
-            Label(text.join, systemImage: "video.fill")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .padding(.horizontal, 9)
-                .frame(height: 22)
-                .background((ongoing || isNext ? Color.green : .white).opacity(ongoing || isNext ? 0.45 : 0.14),
-                            in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 11))
-        .help(url.host ?? text.join)
-        .padding(8)
+            .modifier(NotchCalendarEventMenu(chosen: countdown, text: text, choose: choose, join: join,
+                                             openInCalendar: open))
     }
 
     private var card: some View {
@@ -428,8 +413,6 @@ private struct NotchCalendarEventRow: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(ended ? 0.65 : 1))
                 .fixedSize(horizontal: false, vertical: true)
-                // Leaves room for the Join button.
-                .padding(.trailing, meeting == nil ? 0 : 64)
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Group {
                     if event.allDay {
@@ -448,6 +431,10 @@ private struct NotchCalendarEventRow: View {
                 if countdown == true {
                     Image(systemName: "timer")
                         .accessibilityLabel(text.countdown)
+                }
+                if join != nil {
+                    Image(systemName: "video")
+                        .accessibilityLabel(text.joinMeeting)
                 }
             }
             .font(.system(size: 11)).monospacedDigit()
@@ -478,19 +465,61 @@ private struct NotchCalendarEventRow: View {
     }
 }
 
-/// A timed event yet to start offers its own countdown from its menu, and
-/// to VoiceOver as an action, while the countdown for every event is off.
-private struct NotchCountdownChoice: ViewModifier {
+/// Join first when a meeting link exists, then Open Calendar, then Add/Remove
+/// Countdown when that choice is available, then the island's own Explore /
+/// Keep Open / Settings. Join is additive, never a replacement for those.
+private struct NotchCalendarEventMenu: ViewModifier {
+    let chosen: Bool?
+    let text: NotchCalendarStrings
+    let choose: (Bool) -> Void
+    let join: (() -> Void)?
+    let openInCalendar: () -> Void
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if join == nil, chosen == nil {
+            content
+        } else {
+            content
+                .contextMenu {
+                    if let join {
+                        Button(text.joinMeeting, action: join)
+                    }
+                    Button(text.openCalendar, action: openInCalendar)
+                    if let chosen {
+                        Button(chosen ? text.removeCountdown : text.addCountdown) { choose(!chosen) }
+                    }
+                    Divider()
+                    NotchIslandContextMenu()
+                }
+                .modifier(NotchJoinAccessibilityAction(join: join, title: text.joinMeeting))
+                .modifier(NotchCountdownAccessibilityAction(chosen: chosen, text: text, choose: choose))
+        }
+    }
+}
+
+private struct NotchJoinAccessibilityAction: ViewModifier {
+    let join: (() -> Void)?
+    let title: String
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let join {
+            content.accessibilityAction(named: Text(title), join)
+        } else {
+            content
+        }
+    }
+}
+
+private struct NotchCountdownAccessibilityAction: ViewModifier {
     let chosen: Bool?
     let text: NotchCalendarStrings
     let choose: (Bool) -> Void
 
     @ViewBuilder func body(content: Content) -> some View {
         if let chosen {
-            let title = chosen ? text.removeCountdown : text.addCountdown
-            content
-                .contextMenu { Button(title) { choose(!chosen) } }
-                .accessibilityAction(named: Text(title)) { choose(!chosen) }
+            content.accessibilityAction(named: Text(chosen ? text.removeCountdown : text.addCountdown)) {
+                choose(!chosen)
+            }
         } else {
             content
         }

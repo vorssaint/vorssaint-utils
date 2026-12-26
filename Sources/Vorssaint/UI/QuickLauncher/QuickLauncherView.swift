@@ -4,6 +4,7 @@
 import SwiftUI
 
 struct QuickLauncherView: View {
+    @State private var mediaHost = MediaWorkspaceHost()
     var notchSize: CGSize? = nil
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var l10n = L10n.shared
@@ -107,7 +108,7 @@ struct QuickLauncherView: View {
                 case .homebrew:
                     PanelHomebrewView { launcher.closeUtility() }
                 case .media:
-                    PanelMediaView { launcher.closeUtility() }
+                    PanelMediaView(host: mediaHost) { launcher.closeUtility() }
                 case .urlCleaner:
                     PanelURLCleanerView { launcher.closeUtility() }
                 case .uninstaller:
@@ -213,12 +214,14 @@ struct QuickLauncherView: View {
                                             perRow: NotchLayout.railCapacity(width: notchSize.width, itemWidth: NotchLayout.toolWidth,
                                                                              spacing: NotchLayout.toolSpacing),
                                             rowHeight: NotchLayout.toolHeight, spacing: NotchLayout.toolSpacing, height: notchSize.height)
+            let titleInset = NotchLayout.toolTitleInset(count: launcher.visibleItems.count, rows: rows, width: notchSize.width)
             NotchRail(items: launcher.visibleItems, rows: rows, itemWidth: NotchLayout.toolWidth, width: notchSize.width,
-                      spacing: NotchLayout.toolSpacing, rowSpacing: NotchLayout.toolSpacing,
+                      spacing: NotchLayout.toolSpacing, leastSpacing: NotchLayout.toolLeastSpacing,
+                      rowSpacing: NotchLayout.toolSpacing,
                       scrollTarget: launcher.keyboardIndex.flatMap { index in
                           launcher.visibleItems.indices.contains(index) ? launcher.visibleItems[index].id : nil
                       }) { item in
-                cell(item).frame(height: NotchLayout.toolHeight)
+                cell(item, titleInset: titleInset).frame(height: NotchLayout.toolHeight)
             }
         } else {
             LazyVGrid(columns: columns, spacing: notchSize == nil ? 10 : 6) {
@@ -234,11 +237,14 @@ struct QuickLauncherView: View {
         }
     }
 
+    /// `titleInset` keeps the title clear of its neighbours' where the
+    /// island's rail closes its gaps.
     @ViewBuilder
-    private func cell(_ item: QuickLauncherItem) -> some View {
+    private func cell(_ item: QuickLauncherItem, titleInset: CGFloat = 0) -> some View {
         let index = launcher.visibleItems.firstIndex(of: item)
         let isSelected = !launcher.isEditing && index != nil && index == launcher.selectedIndex
         let isHovered = hoveredItem == item
+        let micWarning = item == .micMute ? (micMute.warning?.message ?? "") : ""
 
         Button {
             if launcher.isEditing {
@@ -291,7 +297,7 @@ struct QuickLauncherView: View {
                     } else {
                         if isActive(item) {
                             Circle()
-                                .fill(Color.green)
+                                .fill(micWarning.isEmpty ? Color.green : Color.orange)
                                 .frame(width: 8, height: 8)
                                 .offset(x: 3, y: -3)
                         }
@@ -314,6 +320,7 @@ struct QuickLauncherView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2, reservesSpace: true)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, titleInset)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, notchSize == nil ? 9 : 4)
@@ -333,6 +340,8 @@ struct QuickLauncherView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title(for: item))
+        .accessibilityValue(micWarning)
+        .help(micWarning)
         .onHover { hovering in
             hoveredItem = hovering ? item : (hoveredItem == item ? nil : hoveredItem)
             if hovering, !launcher.isEditing {
@@ -516,7 +525,7 @@ struct QuickLauncherView: View {
         switch item {
         case .keepAwake: return keepAwake.isActive ? "bolt.fill" : "bolt"
         case .toggles: return "togglepower"
-        case .micMute: return micMute.isMuted ? "mic.slash.fill" : "mic"
+        case .micMute: return micMute.controlSymbol
         case .screenOCR: return "text.viewfinder"
         case .colorPicker: return "eyedropper"
         case .clipboard: return "doc.on.clipboard"

@@ -13,6 +13,7 @@ final class NotchLyricsService: ObservableObject {
     var lyrics: NotchLyrics? { memory.lyrics }
     var offset: Double { memory.offset }
     private var track: NotchMusicIdentity? { memory.track }
+    private var spotifyStart: SpotifyStart?
     private var session: URLSession?
     private var generation = UUID()
     private var visible = false
@@ -26,15 +27,53 @@ final class NotchLyricsService: ObservableObject {
 
     private init() {}
 
+    /// Spotify can subtract the crossfade from the duration just after a song
+    /// starts. Keep the timing sample without retaining the cover art.
+    private struct SpotifyStart {
+        static let maximumFade: TimeInterval = 12
+        let context: NotchPlaybackContext
+        let duration: TimeInterval
+        let elapsed: TimeInterval
+        let sampledAt: Date
+        var shortened: NotchMusicIdentity?
+
+        init?(_ playback: NotchPlayback) {
+            guard playback.track.appBundleIdentifier == "com.spotify.client",
+                  let context = playback.commandContext, context.pid > 0, context.pid == playback.track.appPID,
+                  let item = playback.itemIdentifier, NotchPlaybackCommand.validIdentifier(item),
+                  !item.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  playback.isPlaying, playback.rate == 1, playback.hasPosition,
+                  (0...Self.maximumFade).contains(playback.elapsed), playback.elapsed < playback.duration,
+                  playback.duration.rounded() > 0 else { return nil }
+            self.context = context
+            duration = playback.duration
+            elapsed = playback.elapsed
+            sampledAt = playback.sampledAt
+        }
+
+        func continues(with next: Self) -> Bool {
+            let age = next.sampledAt.timeIntervalSince(sampledAt)
+            // Allow a second of reporting jitter between the two clocks.
+            return next.context == context && age > 0 && age <= Self.maximumFade && next.elapsed > elapsed
+                && abs(next.elapsed - elapsed - age) <= 1
+        }
+    }
+
+    /// The view can repeat a confirmed reading after a pause or reopening.
+    private func isShortened(_ next: NotchMusicIdentity?, playback: NotchPlayback?) -> Bool {
+        guard let start = spotifyStart, let shortened = start.shortened else { return false }
+        return start.context == playback?.commandContext && shortened == next
+    }
+
     func update(playback: NotchPlayback?, visible: Bool) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
         let wanted = visible && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
-        let changedTrack = next != nil && next != track
+        let changedTrack = next != nil && next != track && !isShortened(next, playback: playback)
         guard changedTrack || wanted != self.visible || online != self.online else { return }
         cancel()
-        if changedTrack { memory.select(next); settledAttempt = nil }
+        if changedTrack { spotifyStart = nil; memory.select(next); settledAttempt = nil }
         self.visible = wanted
         self.online = online
         guard wanted, let track else { state = lyrics == nil ? .idle : .ready; return }
@@ -48,9 +87,23 @@ final class NotchLyricsService: ObservableObject {
     func playbackChanged(_ playback: NotchPlayback?) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
-        guard next != track else { return }
+        if isShortened(next, playback: playback) { return }
+        let sample = playback.flatMap(SpotifyStart.init)
+        // Only a continuous series of adapter samples can establish a fade.
+        // Keep one exact alternative length, never a chain of reductions.
+        if let start = spotifyStart, start.shortened == nil, let sample, start.continues(with: sample) {
+            if next == track { spotifyStart = sample; return }
+            if let next, let track, next.itemIdentifier == track.itemIdentifier,
+               next.title == track.title, next.artist == track.artist, next.album == track.album,
+               next.duration < track.duration, start.duration - sample.duration <= SpotifyStart.maximumFade {
+                spotifyStart?.shortened = next
+                return
+            }
+        }
+        guard next != track else { spotifyStart = nil; return }
         let wasVisible = visible
         cancel()
+        spotifyStart = sample
         memory.select(next)
         settledAttempt = nil
         visible = false
@@ -76,6 +129,7 @@ final class NotchLyricsService: ObservableObject {
         cancel()
         visible = false
         if !NotchLyricsSupport.isEnabled() {
+            spotifyStart = nil
             memory.clear()
             settledAttempt = nil
             artistCache.removeAll()
@@ -87,6 +141,7 @@ final class NotchLyricsService: ObservableObject {
         cancel()
         visible = false
         online = false
+        spotifyStart = nil
         memory.clear()
         settledAttempt = nil
         artistCache.removeAll()

@@ -13,9 +13,34 @@ import VMStatisticsCompat
 
 enum WindowLayoutFeatureTests {
     static func run(_ suite: TestSuite) {
+        WindowStageManagerTests.run(suite)
+        WindowStageManagerMaximizerTests.run(suite)
         WindowDirectionalModifierRuntimeTests.run(suite)
         WindowEdgeSnapRuntimeTests.run(suite)
+        WindowEdgeSnapRestoreTests.run(suite)
         WindowGestureApplyRuntimeTests.run(suite)
+        WindowGestureTargetRuntimeTests.run(suite)
+        let leftButton: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+        let rightButton: [CGEventType] = [.rightMouseDown, .rightMouseDragged, .rightMouseUp]
+        let pointerCases: [(demand: WindowLayoutPointerDemand, events: [CGEventType])] = [
+            ([], []),
+            (.gesture, leftButton + rightButton),
+            (.edgeSnap, leftButton + [.flagsChanged]),
+            ([.gesture, .edgeSnap], leftButton + rightButton + [.flagsChanged]),
+        ]
+        let inputTypes = leftButton + rightButton
+            + [.flagsChanged, .mouseMoved, .keyDown, .scrollWheel, .otherMouseDown]
+        for (demand, events) in pointerCases {
+            let expectedMask = events.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+            suite.expect(demand.eventMask == expectedMask,
+                "pointer demand \(demand.rawValue) subscribes only to the events its features use")
+            suite.expect(inputTypes.allSatisfy { demand.observes($0) == events.contains($0) },
+                "pointer demand \(demand.rawValue) handles exactly the subscribed input types")
+            for disabled in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
+                suite.expect(demand.observes(disabled) == !demand.isEmpty,
+                    "pointer demand \(demand.rawValue) receives disable notice \(disabled.rawValue) only while active")
+            }
+        }
         let modifierTrigger = WindowDirectionalTrigger(storageValue: "modifiers:control+command")
         suite.expect(modifierTrigger?.displayString == "⌃⌘"
                 && modifierTrigger?.storageValue == "modifiers:control+command",
@@ -350,15 +375,17 @@ enum WindowLayoutFeatureTests {
 
         // MARK: Window layout restore history (issue #414)
 
-        let historyWindow = WindowLayoutWindowKey(processID: 41,
-                                                  processLaunchTime: 100,
-                                                  windowID: 414)
-        let otherHistoryWindow = WindowLayoutWindowKey(processID: 42,
-                                                       processLaunchTime: 100,
-                                                       windowID: 414)
-        let reusedHistoryWindow = WindowLayoutWindowKey(processID: 41,
-                                                        processLaunchTime: 101,
-                                                        windowID: 414)
+        let process = NSObject()
+        let firstElement = NSObject()
+        func windowKey(pid: pid_t = 41, start: TimeInterval?, id: CGWindowID,
+                       app: NSObject? = nil, element: NSObject? = nil) -> WindowLayoutWindowKey {
+            WindowLayoutWindowKey(processID: pid, processLaunchTime: start, windowID: id,
+                                  application: app ?? process, element: element ?? firstElement)
+        }
+
+        let historyWindow = windowKey(start: 100, id: 414)
+        let otherHistoryWindow = windowKey(pid: 42, start: 100, id: 414, app: NSObject())
+        let reusedHistoryWindow = windowKey(start: 101, id: 414, app: NSObject())
         let historyFrames: [WindowLayoutFrame] = (0...WindowLayoutHistory.perWindowLimit).map { index in
             let origin = CGPoint(x: index * 10, y: index * 20)
             let size = CGSize(width: 800 + index, height: 500 + index)
@@ -386,7 +413,9 @@ enum WindowLayoutFeatureTests {
                "restore skips a saved frame that already matches the current placement")
         layoutHistory.record(historyFrames[10], for: historyWindow)
         layoutHistory.record(historyFrames[11], for: reusedHistoryWindow)
-        layoutHistory.removeStaleWindows(keeping: [reusedHistoryWindow])
+        var survivingWindows = WindowLayoutActiveWindows()
+        survivingWindows.insert(reusedHistoryWindow)
+        layoutHistory.removeStaleWindows(keeping: survivingWindows)
         suite.expect(layoutHistory.popPrevious(for: historyWindow, current: historyFrames[12]) == nil
                && layoutHistory.popPrevious(for: reusedHistoryWindow,
                                             current: historyFrames[12]) == historyFrames[11],
@@ -405,6 +434,56 @@ enum WindowLayoutFeatureTests {
         suite.expect(boundedFrames.count == WindowLayoutHistory.perWindowLimit
                && boundedFrames.last == historyFrames[1],
                "window layout history keeps only the most recent bounded set of placements")
+
+        // A start-time lookup that fails must not pass for a closed window:
+        // placing one window after another used to prune the first window's
+        // restore frame while it was still open.
+        let firstWindow = windowKey(start: 100, id: 501)
+        let secondWindow = windowKey(start: 100, id: 502, element: NSObject())
+        let firstFrame = WindowLayoutFrame(origin: CGPoint(x: 40, y: 60),
+                                           size: CGSize(width: 900, height: 600))
+        let secondFrame = WindowLayoutFrame(origin: CGPoint(x: 460, y: 60),
+                                            size: CGSize(width: 900, height: 600))
+        var switchedHistory = WindowLayoutHistory()
+        switchedHistory.record(firstFrame, for: firstWindow)
+        switchedHistory.record(secondFrame, for: secondWindow)
+        var unreadableProcess = WindowLayoutActiveWindows()
+        unreadableProcess.insert(processID: 41, windowID: 501, processLaunchTime: nil)
+        unreadableProcess.insert(processID: 41, windowID: 502, processLaunchTime: nil)
+        switchedHistory.removeStaleWindows(keeping: unreadableProcess)
+        suite.expect(switchedHistory.popPrevious(for: windowKey(start: nil, id: 501), current: secondFrame) == firstFrame,
+               "pruning keeps an open window's history when its process start time cannot be read")
+        let unidentifiedWindow = windowKey(start: nil, id: 503)
+        var readableProcess = WindowLayoutActiveWindows()
+        readableProcess.insert(processID: 41, windowID: 503, processLaunchTime: 100)
+        var unidentifiedHistory = WindowLayoutHistory()
+        unidentifiedHistory.record(firstFrame, for: unidentifiedWindow)
+        unidentifiedHistory.removeStaleWindows(keeping: readableProcess)
+        suite.expect(unidentifiedHistory.popPrevious(for: windowKey(start: 100, id: 503), current: secondFrame) == firstFrame,
+               "pruning keeps a window recorded while its process start time was unreadable")
+        for replacement in [windowKey(start: 101, id: 501, app: NSObject()),
+                            windowKey(start: nil, id: 501, element: NSObject())] {
+            var history = WindowLayoutHistory()
+            history.record(firstFrame, for: firstWindow)
+            var between = WindowLayoutActiveWindows()
+            between.insert(windowKey(start: nil, id: 501))
+            history.removeStaleWindows(keeping: between)
+            suite.expect(history.popPrevious(for: replacement, current: secondFrame) == nil,
+                         "a replacement process or AX window cannot inherit history through an unreadable start")
+            var after = WindowLayoutActiveWindows()
+            after.insert(replacement)
+            history.removeStaleWindows(keeping: after)
+            suite.expect(history.isEmpty, "the previous owner's state is pruned when its window number is reused")
+        }
+        var withoutFirstWindow = WindowLayoutActiveWindows()
+        withoutFirstWindow.insert(processID: 41, windowID: 502, processLaunchTime: 100)
+        var closedHistory = WindowLayoutHistory()
+        closedHistory.record(firstFrame, for: firstWindow)
+        closedHistory.record(secondFrame, for: secondWindow)
+        closedHistory.removeStaleWindows(keeping: withoutFirstWindow)
+        suite.expect(closedHistory.popPrevious(for: firstWindow, current: secondFrame) == nil
+               && closedHistory.popPrevious(for: secondWindow, current: firstFrame) == secondFrame,
+               "pruning still drops a window the window server no longer lists")
 
         // MARK: Window layout geometry
 
@@ -713,6 +792,24 @@ enum WindowLayoutFeatureTests {
                    $0 == "EnableTilingByEdgeDrag" ? true : false
                },
                "one enabled system edge gesture is enough to prevent competing previews")
+        suite.expect(!WindowEdgeSnapSupport.systemTilingEnabled {
+                   $0 == "EnableTilingOptionAccelerator" ? nil : false
+               },
+               "an option-key switch macOS never wrote stops being a conflict once both drags are off")
+        suite.expect(!WindowEdgeSnapSupport.systemTilingEnabled {
+                   $0 == "EnableTilingOptionAccelerator"
+               },
+               "the option-key accelerator on its own, without a drag across an edge, is not a conflict")
+        suite.expect(WindowEdgeSnapSupport.systemTilingEnabled {
+                   $0 == "EnableTilingOptionAccelerator" ? nil : $0 == "EnableTopTilingByEdgeDrag"
+               },
+               "an enabled top tiling drag is a conflict even with an unwritten accelerator")
+        suite.expect(WindowEdgeSnapSupport.systemTilingEnabled(
+                   valueFor: { $0 == "EnableTilingOptionAccelerator" ? nil : false }, optionHeld: true)
+                && !WindowEdgeSnapSupport.systemTilingEnabled(valueFor: { _ in false }, optionHeld: true)
+                && !WindowEdgeSnapSupport.systemTilingEnabled(valueFor: { _ in true }, displaysSpan: true,
+                                                              optionHeld: true),
+               "Option defaults to system tiling only when enabled on separate Spaces")
         suite.expect(!WindowEdgeSnapSupport.systemTilingEnabled(
                    valueFor: { _ in nil }, displaysSpan: true)
                 && !WindowEdgeSnapSupport.systemTilingEnabled(
@@ -1553,10 +1650,9 @@ enum WindowLayoutFeatureTests {
         suite.expect(sideRepeatPlacement.contains("WindowLayoutGeometry.sideCycleResumes(")
                 && sideRepeatPlacement.contains("WindowLayoutGeometry.sideCyclePress("),
                "window layout service continues the side cycle only after the same side key")
-        suite.expect(sideRepeatSetFrame.components(separatedBy: "if let cyclePress").count == 2
-                && sideRepeatSetFrame.components(separatedBy: "if let cyclePress")[0].contains("self.frame(of: window) ?? frame") == false
-                && sideRepeatConclude.contains("if let cyclePress = context.cyclePress"),
-               "window layout service reads back the settled frame and schedules its refresh only while the cycle is on")
+        suite.expect(sideRepeatSetFrame.contains("cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)")
+                && sideRepeatConclude.contains("context.cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)"),
+               "window layout reads back settled frames only for the side cycle or opt-in drag restoration")
         let leftHalfRect = WindowLayoutGeometry.rect(for: .leftHalf, current: currentWindow, visibleFrame: visibleFrame)
         suite.expect(WindowLayoutGeometry.accepts(actualRect: leftHalfRect.offsetBy(dx: 200, dy: 0),
                                             targetRect: leftHalfRect,

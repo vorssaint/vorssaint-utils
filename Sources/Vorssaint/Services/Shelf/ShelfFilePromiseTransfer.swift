@@ -48,10 +48,28 @@ final class ShelfFilePromiseTransfer {
     /// Must run within the drag destination callback. In particular, fileTypes
     /// is not a file count: legacy sources may list a type only once for a batch.
     @discardableResult
-    func receive(_ receivers: [NSFilePromiseReceiver]) -> Bool {
+    func receive(_ receivers: [NSFilePromiseReceiver], promisedItems: [NSPasteboardItem] = [],
+                 imageName: String = "Image", inlineBudget: DispatchTimeInterval = .milliseconds(40)) -> Bool {
         var expected = 0
         var names: [[String]] = []
+        let deadline = DispatchTime.now() + inlineBudget
+        var remainingBytes = 32 * 1024 * 1024
         for (index, receiver) in receivers.enumerated() {
+            // Keep the same receiver index and cancellation path as a native
+            // result. Without a one-to-one match we cannot skip any promise.
+            if promisedItems.count == receivers.count,
+               let image = Self.inlineImage(promisedItems[index], receiver: receiver, fallback: imageName,
+                                            limit: remainingBytes, deadline: deadline) {
+                names.append([image.name])
+                expected += 1
+                remainingBytes -= image.data.count
+                queue.addOperation { [self] in
+                    let url = isActive ? ShelfPersistenceSupport.writeGeneratedFile(
+                        image.data, named: image.name, in: storeDirectory) : nil
+                    record(url, receiver: index, failed: url == nil)
+                }
+                continue
+            }
             receiver.receivePromisedFiles(atDestination: incomingDirectory,
                                           options: [:], operationQueue: queue) { [self] url, error in
                 var copy: URL?
@@ -73,6 +91,41 @@ final class ShelfFilePromiseTransfer {
         lock.unlock()
         finishIfReady()
         return expected <= maximumFiles
+    }
+
+    // AppKit needs the fallback request before the drop callback returns.
+    // Bound the wait across the whole drop. Leave room for a new drop
+    // while a previous provider stalls, without queuing work behind it.
+    private static let available = DispatchSemaphore(value: 2)
+
+    private static func inlineImage(_ item: NSPasteboardItem, receiver: NSFilePromiseReceiver,
+                                    fallback: String, limit: Int, deadline: DispatchTime) -> (data: Data, name: String)? {
+        guard limit > 0, DispatchTime.now() < deadline,
+              item.types.contains(.init("org.chromium.chromium-initiated-drag")),
+              let type = ShelfPasteboardSupport.chromiumInlineImageType(
+                itemTypes: item.types.map(\.rawValue), promisedTypes: receiver.fileTypes),
+              available.wait(timeout: .now()) == .success else { return nil }
+        var result: (Data, String)?
+        let read = DispatchWorkItem {
+            defer { available.signal() }
+            guard DispatchTime.now() < deadline,
+                  let declared = item.data(forType: .init("com.apple.pasteboard.promised-file-content-type")),
+                  declared.count <= 1024,
+                  declared.elementsEqual(type.utf8) || (declared.starts(with: "bplist00".utf8)
+                    && (try? PropertyListSerialization.propertyList(from: declared, format: nil)) as? String == type),
+                  DispatchTime.now() < deadline,
+                  let data = item.data(forType: .init(type)), data.count <= limit,
+                  DispatchTime.now() < deadline,
+                  ShelfPasteboardSupport.matchesInlineImage(data, type: type),
+                  DispatchTime.now() < deadline else { return }
+            let source = item.string(forType: .URL).flatMap { $0.utf8.count <= 8192 ? URL(string: $0) : nil }
+            if let name = ShelfPasteboardSupport.inlineImageFileName(sourceURL: source, type: type, fallbackBase: fallback) {
+                result = (data, name)
+            }
+        }
+        DispatchQueue.global(qos: .userInitiated).async(execute: read)
+        guard read.wait(timeout: deadline) == .success else { return nil }
+        return result
     }
 
     func cancel() {
@@ -153,11 +206,12 @@ final class ShelfFilePromiseTransfer {
     }
 
     private func copyReceivedFile(_ url: URL) throws -> URL {
+        guard ShelfFileResolution.isLocalFile(url) else { throw CocoaError(.fileReadInvalidFileName) }
         let manager = FileManager.default
         let source = url.standardizedFileURL
         let incoming = incomingDirectory.resolvingSymlinksInPath().standardizedFileURL.path
         let resolved = source.resolvingSymlinksInPath().path
-        guard source.isFileURL, resolved.hasPrefix(incoming + "/"),
+        guard resolved.hasPrefix(incoming + "/"),
               source.lastPathComponent != ".", source.lastPathComponent != "..",
               !source.lastPathComponent.isEmpty,
               try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {

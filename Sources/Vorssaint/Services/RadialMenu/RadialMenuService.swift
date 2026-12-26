@@ -192,7 +192,7 @@ final class RadialMenuService: ObservableObject {
         guard mouseTap == nil else { return }
         let mask = (CGEventMask(1) << CGEventType.otherMouseDown.rawValue)
             | (CGEventMask(1) << CGEventType.otherMouseUp.rawValue)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -207,7 +207,7 @@ final class RadialMenuService: ObservableObject {
         mouseTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         mouseTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         if !isWatchingMouseButton { isWatchingMouseButton = true }
     }
@@ -215,11 +215,8 @@ final class RadialMenuService: ObservableObject {
     private func tearDownMouseTap() {
         if let mouseTap {
             CGEvent.tapEnable(tap: mouseTap, enable: false)
-            CFMachPortInvalidate(mouseTap)
         }
-        if let mouseTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), mouseTapSource, .commonModes)
-        }
+        MainHandledTap.retire(mouseTap, source: mouseTapSource)
         mouseTap = nil
         mouseTapSource = nil
         if isWatchingMouseButton { isWatchingMouseButton = false }
@@ -272,8 +269,8 @@ final class RadialMenuService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        // The source lives on the main run loop, so this already runs on
-        // main; acting synchronously keeps a quick click ordered (the down
+        // The handler of this tap already runs on the main thread, so
+        // acting synchronously keeps a quick click ordered (the down
         // opens the wheel before its own up arrives). The claimed button is
         // the wheel's alone: both halves of every click are consumed, so the
         // app under the pointer never sees half a gesture (the Settings
@@ -479,7 +476,8 @@ final class RadialMenuService: ObservableObject {
         items.compactMap { item in
             var item = item
             if let tool = item.tool, !tool.isRunnable() { return nil }
-            if item.kind == .quickToggle, !AppFeature.quickToggles.isAvailable { return nil }
+            if item.kind == .quickToggle,
+               !(item.quickToggle?.feature ?? .quickToggles).isAvailable { return nil }
             if item.kind == .windowLayout, !AppFeature.windowLayout.isAvailable { return nil }
             if item.kind == .submenu {
                 item.children = availableItems(item.children)
@@ -796,12 +794,13 @@ final class RadialMenuService: ObservableObject {
     }
 
     private func run(_ action: RadialMenuQuickToggle) {
-        guard AppFeature.quickToggles.isAvailable else { return }
+        guard action.feature.isAvailable else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             let toggles = QuickTogglesService.shared
             switch action {
             case .darkMode: toggles.toggleDarkMode()
             case .emptyTrash: toggles.emptyTrash()
+            case .quitAllApps: toggles.showQuitApps()
             case .ejectDisks: toggles.ejectAllDisks()
             case .hiddenFiles: toggles.toggleHiddenFiles()
             case .desktopIcons: toggles.toggleDesktopIcons()

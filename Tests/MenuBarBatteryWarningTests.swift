@@ -61,6 +61,7 @@ enum MenuBarBatteryWarningTests {
         defaults.set(true, forKey: DefaultsKey.menuBarCombineTemperatures)
         segmentContracts(suite, defaults: defaults)
         imageContracts(suite, defaults: defaults)
+        titleContracts(suite, defaults: defaults)
     }
 
     private static func snapshot(_ percent: Int? = 10, temperature: Double? = 35, plugged: Bool = false) -> SystemSnapshot {
@@ -158,6 +159,58 @@ enum MenuBarBatteryWarningTests {
                      && memory.map { matchingPixels($0, color: .systemYellow) > 0 && matchingPixels($0, color: .systemRed) == 0 } == true,
                      "other metric blocks retain the default warning and their existing pressure color")
         Renderer.overrideSegments = nil
+    }
+
+    private static func titleContracts(_ suite: TestSuite, defaults: UserDefaults) {
+        func title(_ percent: Int = 10, prefix: String = "") -> NSMutableAttributedString {
+            let result = NSMutableAttributedString(string: prefix)
+            result.append(Renderer.attributed(for: snapshot(percent), metrics: [.battery]))
+            return result
+        }
+
+        let current = title()
+        suite.expect(MenuBarSpacingSupport.metricTitleMatches(title(), current: current),
+                     "a fresh attachment for the same battery image needs no title write")
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(title(11), current: current),
+                     "a new reading changes the title even with the same attachment character")
+        defaults.set(false, forKey: DefaultsKey.notchLowBatteryTint)
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(title(), current: current),
+                     "changing just the warning color updates the title")
+        defaults.set(true, forKey: DefaultsKey.notchLowBatteryTint)
+
+        let combined = title(prefix: "2 min  ")
+        combined.append(title(25))
+        let next = title(prefix: "2 min  ")
+        next.append(title(25))
+        suite.expect(MenuBarSpacingSupport.metricTitleMatches(next, current: combined),
+                     "a countdown and multiple repeated blocks keep the combined title")
+        let swapped = title(25, prefix: "2 min  ")
+        swapped.append(title())
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(swapped, current: combined),
+                     "the same images in a different order update the title")
+        next.replaceCharacters(in: NSRange(location: 0, length: 1), with: "1")
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(next, current: combined),
+                     "a countdown change survives unchanged images")
+
+        let styled = title()
+        styled.addAttribute(.baselineOffset, value: -0.4, range: NSRange(location: 0, length: 1))
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(styled, current: current),
+                     "changing an attachment run's attributes updates the title")
+        let shifted = title()
+        guard let attachment = shifted.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment else {
+            suite.expect(false, "the battery title contains an attachment")
+            return
+        }
+        attachment.bounds.origin.y += 1
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(shifted, current: current),
+                     "a changed image offset updates the title")
+        attachment.bounds.origin.y -= 1
+        attachment.lineLayoutPadding = 2
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(shifted, current: current),
+                     "a change in the image's layout padding updates the title")
+        Renderer.blockImageCache.removeAllObjects()
+        suite.expect(!MenuBarSpacingSupport.metricTitleMatches(title(), current: current),
+                     "a regenerated image after cache eviction must replace the old image")
     }
 
     /// Force the actual NSImage drawing closure into a bitmap and inspect its

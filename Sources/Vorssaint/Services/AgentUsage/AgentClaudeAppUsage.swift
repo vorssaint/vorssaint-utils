@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
 
 /// The Claude app checks the plan's limits itself and keeps a month of them on
@@ -21,9 +22,38 @@ enum AgentClaudeAppUsage {
         home.appending(path: "Library/Application Support/Claude/plan-usage-history.json", directoryHint: .notDirectory)
     }
 
-    /// When the app last saved its limits, straight from the file.
+    /// Settings can read the default account before the service has started.
     static func lastCheck(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Date? {
-        (try? Data(contentsOf: historyURL(home: home))).flatMap(samples)?.last?.date
+        history(home: home, profile: ClaudeAccountProfile().read(home: home))?.samples.last?.date
+    }
+
+    struct History {
+        fileprivate let version: ClaudeAccountProfile.FileVersion
+        let samples: [Sample]
+    }
+
+    /// Keep the allowance and its displayed date scoped to the same login.
+    static func history(home: URL, profile: ClaudeAccountProfile.Reading, reusing cached: History? = nil) -> History? {
+        guard !profile.rejected else { return nil }
+        let path = historyURL(home: home).path
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= maximumSize else { return nil }
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= maximumSize else { return nil }
+        let version = ClaudeAccountProfile.FileVersion(info)
+        if let cached, cached.version == version { return cached }
+        // Retry I/O failures. A malformed file only needs decoding once.
+        guard let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: maximumSize + 1),
+              data.count == info.st_size, data.count <= maximumSize else { return nil }
+        let samples = Self.samples(from: data) ?? []
+        // A partial login cannot identify a tagged organization. Older
+        // Desktop files without organization tags still work.
+        if let identity = profile.identity, identity.organization == nil, samples.contains(where: { $0.organization != nil }) {
+            return History(version: version, samples: [])
+        }
+        return History(version: version, samples: readings(samples, organization: profile.identity?.organization))
     }
 
     struct Sample: Equatable {

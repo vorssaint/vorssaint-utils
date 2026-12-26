@@ -437,6 +437,8 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
         textView = view
     }
 
+    var previewDocument: (text: String, editor: NSTextView?) { (text, textView) }
+
     /// Document actions keep focus in their host. Only an explicit show may
     /// bring the floating pad forward while the island or another app is key.
     private func focusText(requiresKeyWindow: Bool = true) {
@@ -458,6 +460,17 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
     /// typing and Esc work without activating the app.
     private final class KeyableScratchpadPanel: OverlayPanel {
         override var canBecomeKey: Bool { true }
+
+        override func sendEvent(_ event: NSEvent) {
+            DragSelectionWheel.sendEvent(event, in: self) { super.sendEvent(event) }
+        }
+
+        override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?,
+                                inMode mode: RunLoop.Mode, dequeue deqFlag: Bool) -> NSEvent? {
+            DragSelectionWheel.nextEvent(matching: mask, dequeue: deqFlag, in: self, next: {
+                super.nextEvent(matching: $0, until: expiration, inMode: mode, dequeue: deqFlag)
+            }, scroll: { ($0.window ?? self).sendEvent($0) })
+        }
     }
 
     private func ensurePanel() -> NSPanel {

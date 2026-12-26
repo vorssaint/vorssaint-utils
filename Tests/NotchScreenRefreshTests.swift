@@ -93,8 +93,37 @@ enum NotchScreenRefreshContract {
         var rect = CGRect.zero
         var isConcealedForMissionControl = false
         var settledCalls = 0
+        var isVisible = false
+        var relocationPending = false
+        var hidesOnArrival = false
+        var orderOuts = 0, orderFronts = 0, hides = 0
+        var didOrderOut: (() -> Void)?
+        var didOrderFront: (() -> Void)?
         func containsHover(_ point: CGPoint) -> Bool { rect.contains(point) }
         func whenSettled(_ body: @escaping () -> Void) { settledCalls += 1; body() }
+        func canRelocateOnScreen() -> Bool { isVisible || relocationPending }
+        func orderOutForRelocation() -> Bool {
+            guard canRelocateOnScreen() else { return false }
+            orderOuts += 1
+            relocationPending = true
+            isVisible = false
+            didOrderOut?()
+            return true
+        }
+        func orderFrontForRelocation() {
+            guard relocationPending else { return }
+            guard !hidesOnArrival else { cancelRelocation(); return }
+            relocationPending = false
+            isVisible = true
+            orderFronts += 1
+            didOrderFront?()
+        }
+        func hide(animated: Bool) {
+            hides += 1
+            hidesOnArrival = true
+            isVisible = false
+        }
+        func cancelRelocation() { relocationPending = false }
     }
     class State {
         var hiddenInFullscreen = false
@@ -102,7 +131,11 @@ enum NotchScreenRefreshContract {
         var running = true
         var suspended = false
         var expanded = false
+        /// Whether the pointer is on the island.
+        var inside = false
         var hiddenUntilHover = false
+        /// Hidden until hover and set to show activity, as Settings has it.
+        var hiddenShowsActivity = false
         var captureControls: Bool?
         var idleContent = NotchIdleContent.music
         var compactActivity: Bool?
@@ -111,6 +144,50 @@ enum NotchScreenRefreshContract {
         var coversMenus = false
         var menuSpaceTimer: Timer?
         var menuSpaceGeneration = 0
+        var menuSpaceRoom: CGFloat?
+        var statusItemOverlap = false
+        var cgStatusItemOverlap = false
+        func syncHostedStatusMonitoring() {}
+        var statusItemOverlapHold: CGRect?
+        var statusItemOverlapScreen: CGRect?
+        var statusItemOverlapTimer: Timer?
+        /// Status-item windows and their timer are an AppKit boundary; these
+        /// contracts assert when the reader starts and stops, while the pure
+        /// overlap predicates are covered by NotchTests.
+        var showsCompactActivityPicker = false
+        var fullscreenCompact = false
+        var dragPlaceholder = false
+        var restingMenuSpaceFrame: CGRect? {
+            guard !expanded, !peeking, !showsCompactActivityPicker, notice == nil,
+                  captureControls == nil, !dragPlaceholder, !fullscreenCompact,
+                  compactActivity == nil else { return nil }
+            return geometry.frame(for: geometry.collapsed)
+        }
+        func stopMenuSpaceTimer() {
+            menuSpaceTimer?.invalidate()
+            menuSpaceTimer = nil
+            menuSpaceGeneration += 1
+        }
+        func stopStatusItemOverlapMonitoring() {
+            statusItemOverlapTimer?.invalidate()
+            statusItemOverlapTimer = nil
+            resetStatusItemOverlap()
+        }
+        func startStatusItemOverlapMonitoring() {
+            guard statusItemOverlapTimer == nil, restingMenuSpaceFrame != nil else { return }
+            statusItemOverlapTimer = Timer(timeInterval: 0.15, repeats: true) { _ in }
+        }
+        func resetStatusItemOverlap() {
+            statusItemOverlap = false
+            statusItemOverlapHold = nil
+            statusItemOverlapScreen = nil
+        }
+        func clearStatusItemOverlap() {
+            guard statusItemOverlap else { return }
+            stopStatusItemOverlapMonitoring()
+            applyEffectiveMenuSpace(menuSpaceRoom)
+        }
+        var screenEdgePress: (area: CGRect, point: CGPoint, notice: NotchNotice?)?
         var screenRefreshWork: DispatchWorkItem?
         var preferenceSyncWork: DispatchWorkItem?
         var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
@@ -126,14 +203,22 @@ enum NotchScreenRefreshContract {
         var reads = 0
         var appliedRooms: [CGFloat?] = []
         var presentations = 0
+        var presentedDisplays: [CGDirectDisplayID?] = []
+        var presentationHook: (() -> Void)?
         var collapses = 0
         func syncWithPreferences() { preferenceSyncs += 1 }
         func readMenuSpace() { reads += 1 }
-        func applyMenuSpace(_ room: CGFloat?) {
+        func applyEffectiveMenuSpace(_ room: CGFloat?) {
+            guard geometry.compactSideRoom != room else { return }
             appliedRooms.append(room)
             geometry.compactSideRoom = room
+            presentations += 1
         }
-        func refreshPresentation(animated: Bool) { presentations += 1 }
+        func refreshPresentation(animated: Bool) {
+            presentations += 1
+            presentedDisplays.append(displayID)
+            presentationHook?()
+        }
         func collapse() { collapses += 1 }
         var displayHasMenuBar = true
         static let pointerFollowDelay: TimeInterval = 0.2
@@ -148,10 +233,25 @@ enum NotchScreenRefreshContract {
         var choosingFileDropDestination = false
         var screenUpdates = 0
         var consumerSyncs = 0
+        var mirrorHeldForArrival: CGDirectDisplayID?
+        var relocationTicket = 0
+        var mirrorSyncs = 0, edgeClickSyncs = 0
+        var waveHolds: [CGDirectDisplayID] = []
+        var waveMatches = 0, waveKeeps = 0, waveReleases = 0
+        var screenUpdateHook: (() -> Void)?
+        var mirrorSyncHook: (() -> Void)?
+        var waveMatchHook: (() -> Void)?
+        func syncMirrors() { mirrorSyncs += 1; mirrorSyncHook?() }
+        func syncScreenEdgeClicks() { edgeClickSyncs += 1 }
+        func holdMusicWave(on id: CGDirectDisplayID) { waveHolds.append(id) }
+        func matchMusicWave() { waveMatches += 1; waveMatchHook?() }
+        func keepMusicWave() { waveKeeps += 1 }
+        func releaseMusicWave() { waveReleases += 1 }
         func NSMouseInRect(_ point: CGPoint, _ rect: CGRect, _ flipped: Bool) -> Bool { rect.contains(point) }
         /// The island takes the display its identifier names, as updateScreen does.
         func updateScreen() {
             screenUpdates += 1
+            screenUpdateHook?()
             if let screen = NSScreen.screens.first(where: { $0.notchDisplayID == displayID }) {
                 geometry = NotchGeometry(screen: screen.frame, safeAreaTop: 0, cameraWidth: 0)
             }
@@ -193,12 +293,15 @@ enum NotchScreenRefreshContract {
         let initialSize = service.geometry.compactMusicGeometry.compactActivitySize
         var pendingPeak = 0
         var geometryChanged = false
+        service.screenEdgePress = (.zero, .zero, nil)
         for _ in 0..<120 {
             service.screenParametersDidChange()
             pendingPeak = max(pendingPeak, DispatchQueue.main.pending)
             DispatchQueue.main.advance(1.0 / 60)
             geometryChanged = geometryChanged || service.geometry.compactMusicGeometry.compactActivitySize != initialSize
         }
+        suite.expect(service.screenEdgePress == nil,
+                     "display geometry invalidation cancels a press recorded against the previous menu position")
         suite.expect(service.preferenceSyncs == 0 && pendingPeak == 1,
                "a two-second screen-parameter burst retains one pending refresh instead of resynchronizing each event")
         suite.expect(!geometryChanged && !service.geometry.compactMusicGeometry.compactActivityUsesFooter,
@@ -257,12 +360,13 @@ enum NotchScreenRefreshContract {
         virtual.accessibilityGranted = true
         virtual.syncMenuSpaceMonitoring()
         var timer = virtual.menuSpaceTimer
-        suite.expect(timer != nil && virtual.reads == 1,
-               "granting Accessibility starts the existing menu reader without restarting the app")
+        suite.expect(timer != nil && virtual.reads == 1 && virtual.statusItemOverlapTimer == nil,
+               "granting Accessibility starts the existing menu reader without polling status items while the pointer is away")
         virtual.hiddenUntilHover = true
         virtual.syncMenuSpaceMonitoring()
-        suite.expect(virtual.menuSpaceTimer == nil && timer?.invalidated == true,
-               "hidden mode stops menu polling while no window occupies the menu bar")
+        suite.expect(virtual.menuSpaceTimer == nil && timer?.invalidated == true
+               && virtual.statusItemOverlapTimer == nil,
+               "hidden mode stops menu polling and the status item check while no window occupies the menu bar")
         virtual.hiddenUntilHover = false
         virtual.syncMenuSpaceMonitoring()
         timer = virtual.menuSpaceTimer
@@ -277,6 +381,18 @@ enum NotchScreenRefreshContract {
         virtual.syncMenuSpaceMonitoring()
         suite.expect(virtual.menuSpaceTimer == nil && virtual.reads == 2,
                "permission alone cannot start menu polling for a disabled island")
+
+        // Set to show activity, a hidden island keeps measuring, so an
+        // activity bringing it into view finds the room it needs.
+        let waiting = Service()
+        waiting.hiddenUntilHover = true
+        waiting.hiddenShowsActivity = true
+        waiting.syncMenuSpaceMonitoring()
+        suite.expect(waiting.menuSpaceTimer != nil && waiting.reads == 1,
+               "a hidden island set to show activity keeps measuring the menus for an activity to come")
+        waiting.hiddenShowsActivity = false
+        waiting.syncMenuSpaceMonitoring()
+        suite.expect(waiting.menuSpaceTimer == nil, "a hidden island not set to show activity stops measuring")
 
         let simulated = Service()
         simulated.geometry = NotchGeometry(screen: simulated.geometry.screen, safeAreaTop: 0, cameraWidth: 0)
@@ -302,8 +418,9 @@ enum NotchScreenRefreshContract {
                "a bare simulated cutout still checks that its center does not cover menus")
         simulated.compactActivity = true
         simulated.syncMenuSpaceMonitoring()
-        suite.expect(simulated.menuSpaceTimer != nil && simulated.reads == 2,
-               "starting compact activity reuses the simulated notch's existing menu reader")
+        suite.expect(simulated.menuSpaceTimer != nil && simulated.reads == 2
+               && simulated.statusItemOverlapTimer == nil,
+               "starting compact activity reuses the simulated notch's existing menu reader and stops the idle-only check")
 
         simulated.geometry.compactSideRoom = 64
         let beforeChange = simulated.menuSpaceGeneration
@@ -372,8 +489,23 @@ enum NotchScreenRefreshContract {
                + "without Accessibility or a menu reader")
         covering.accessibilityGranted = true
         covering.syncMenuSpaceMonitoring()
-        suite.expect(covering.menuSpaceTimer == nil && covering.reads == 0 && covering.geometry.compactSideRoom == emptyBar,
-               "granting Accessibility starts no reader for menus the island may cover")
+        suite.expect(covering.menuSpaceTimer == nil && covering.reads == 0 && covering.geometry.compactSideRoom == emptyBar
+               && covering.statusItemOverlapTimer == nil,
+               "Show over menus keeps the idle island visible without polling full menu geometry when the pointer is away")
+        covering.inside = true
+        covering.syncMenuSpaceMonitoring()
+        suite.expect(covering.statusItemOverlapTimer != nil,
+                     "the pointer reaching the island starts the fast status item check")
+        covering.statusItemOverlap = true
+        covering.statusItemOverlapHold = covering.restingMenuSpaceFrame?.insetBy(dx: -8, dy: 0)
+        covering.statusItemOverlapScreen = covering.geometry.screen
+        covering.hiddenInFullscreen = true
+        covering.syncMenuSpaceMonitoring()
+        suite.expect(!covering.statusItemOverlap && covering.statusItemOverlapHold == nil
+                     && covering.statusItemOverlapScreen == nil && covering.statusItemOverlapTimer == nil,
+                     "hiding in full screen clears a covering item's state, so a full-screen hover still opens")
+        covering.hiddenInFullscreen = false
+        covering.inside = false
         covering.running = false
         let applied = covering.appliedRooms.count
         covering.syncMenuSpaceMonitoring()
@@ -396,7 +528,14 @@ enum NotchScreenRefreshContract {
                                                       barHeight: idleSimulated.geometry.menuBarHeight, occupied: [])
         suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.appliedRooms == [idleEmptyBar]
                && idleSimulated.geometry.compactSideRoom == idleEmptyBar,
-               "an external display keeps the idle island visible when menu coverage is enabled")
+               "an external display without Accessibility keeps the idle island visible when menu coverage is enabled")
+        idleSimulated.accessibilityGranted = true
+        idleSimulated.inside = true
+        idleSimulated.syncMenuSpaceMonitoring()
+        suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.statusItemOverlapTimer != nil
+                     && idleSimulated.geometry.compactSideRoom == idleEmptyBar && idleSimulated.reads == 0,
+                     "with Show over menus an absent AX result cannot hide the idle island; the pointer still enables the fast check")
+        idleSimulated.inside = false
         idleSimulated.compactActivity = true
         idleSimulated.syncMenuSpaceMonitoring()
         suite.expect(idleSimulated.geometry.compactSideRoom.map { $0 > 0 } == true,
@@ -434,6 +573,7 @@ enum NotchScreenRefreshContract {
         suite.expect(noMenuBar.menuSpaceTimer == nil && noMenuBar.reads == 0 && noMenuBar.geometry.compactSideRoom != nil,
                "a display without a menu bar keeps the island at rest with nothing to measure or cover")
         pointerFollowContracts(suite)
+        relocationContracts(suite)
 
         let source = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
                                   encoding: .utf8)) ?? ""
@@ -542,5 +682,192 @@ enum NotchScreenRefreshContract {
         suite.expect(stopping.pointerMonitors.isEmpty && NSEvent.removed == removedBefore + 2
                      && stopping.pointerFollowWork == nil && stopping.displayID == 1,
                      "suspending the island removes its pointer monitors and drops a pending move")
+    }
+
+    /// Executes the shipped move and cancellation bodies. Display selection,
+    /// presentation and native window operations remain controlled boundaries;
+    /// these checks cover callback ownership, not AppKit drawing or interaction.
+    private static func relocationContracts(_ suite: TestSuite) {
+        DispatchQueue.main = Scheduler()
+        defer { DispatchQueue.main = Scheduler(); NSScreen.screens = [] }
+        let first = NSScreen(1, CGRect(x: 0, y: 0, width: 1470, height: 956))
+        let second = NSScreen(2, CGRect(x: 1470, y: 0, width: 1920, height: 1080))
+        let third = NSScreen(3, CGRect(x: 3390, y: 0, width: 1920, height: 1080))
+        NSScreen.screens = [first, second, third]
+        func island(visible: Bool = true) -> Service {
+            let service = Service()
+            service.displayID = 1
+            service.geometry = NotchGeometry(screen: first.frame, safeAreaTop: 32, cameraWidth: 179)
+            service.windowHost?.isVisible = visible
+            return service
+        }
+
+        let moving = island()
+        let movingHost = moving.windowHost!
+        var heldDuringLayout = false
+        var heldDuringReveal = false
+        moving.waveMatchHook = { [weak moving] in heldDuringLayout = moving?.mirrorHeldForArrival == 3 }
+        movingHost.didOrderFront = { [weak moving] in heldDuringReveal = moving?.mirrorHeldForArrival == 3 }
+        moving.move(to: second)
+        suite.expect(!movingHost.isVisible && movingHost.relocationPending && movingHost.orderFronts == 0
+                     && moving.mirrorHeldForArrival == 2 && moving.waveHolds == [1],
+                     "a visible island leaves before its frame moves and keeps the destination copy until arrival")
+        moving.move(to: third)
+        suite.expect(moving.mirrorHeldForArrival == 3 && moving.presentedDisplays == [2, 3]
+                     && movingHost.orderFronts == 0 && moving.waveHolds == [1, 2],
+                     "a second move takes over an arrival that has not yet returned to the screen")
+        DispatchQueue.main.advance(0)
+        suite.expect(moving.displayID == 3 && moving.geometry.screen == third.frame
+                     && movingHost.isVisible && !movingHost.relocationPending && movingHost.orderFronts == 1
+                     && moving.mirrorHeldForArrival == nil && moving.waveMatches == 1 && moving.waveKeeps == 1
+                     && moving.waveReleases == 1 && moving.mirrorSyncs == 3 && moving.edgeClickSyncs == 1,
+                     "only the newest arrival reveals the island, releases its copies and restores edge clicks")
+        suite.expect(heldDuringLayout && heldDuringReveal,
+                     "layout keeps the arrival gate until native reveal, so a nested refresh cannot show an undrawn island")
+
+        let hidden = island(visible: false)
+        hidden.move(to: second)
+        suite.expect(hidden.displayID == 2 && hidden.presentations == 1 && hidden.mirrorHeldForArrival == nil
+                     && hidden.windowHost?.orderOuts == 0 && hidden.windowHost?.orderFronts == 0
+                     && hidden.waveReleases == 1 && DispatchQueue.main.pending == 0,
+                     "an already hidden island uses ordinary presentation without creating an arrival")
+
+        let selected = island()
+        selected.screenUpdateHook = { [weak selected] in selected?.displayID = 3 }
+        selected.move(to: second)
+        suite.expect(selected.mirrorHeldForArrival == 3 && selected.presentedDisplays == [3],
+                     "a display choice made during screen update replaces the requested arrival destination")
+        DispatchQueue.main.advance(0)
+        suite.expect(selected.windowHost?.orderFronts == 1 && selected.mirrorHeldForArrival == nil
+                     && selected.geometry.screen == third.frame,
+                     "the island returns on the screen that was actually selected")
+
+        let redirected = island()
+        redirected.move(to: second)
+        redirected.displayID = 3
+        redirected.updateScreen()
+        DispatchQueue.main.advance(0)
+        suite.expect(redirected.presentedDisplays == [2, 3] && redirected.geometry.screen == third.frame
+                     && redirected.windowHost?.orderFronts == 1 && redirected.mirrorHeldForArrival == nil,
+                     "a preference change before arrival refreshes the new display instead of leaving the island out")
+
+        let unplugged = island()
+        unplugged.move(to: second)
+        NSScreen.screens = [first, third]
+        unplugged.screenUpdateHook = { [weak unplugged] in unplugged?.displayID = 1 }
+        DispatchQueue.main.advance(0)
+        suite.expect(unplugged.screenUpdates == 2 && unplugged.consumerSyncs == 2
+                     && unplugged.presentedDisplays == [2, 1] && unplugged.geometry.screen == first.frame
+                     && unplugged.windowHost?.orderFronts == 1 && unplugged.mirrorHeldForArrival == nil,
+                     "an unplugged destination is reselected before the debounced screen notification arrives")
+        NSScreen.screens = [first, second, third]
+
+        for suspended in [false, true] {
+            let unavailable = island()
+            let host = unavailable.windowHost!
+            unavailable.move(to: second)
+            if suspended { unavailable.suspended = true } else { unavailable.running = false }
+            DispatchQueue.main.advance(0)
+            suite.expect(host.hides == 1 && !host.isVisible && !host.relocationPending && host.orderFronts == 0
+                         && unavailable.mirrorHeldForArrival == nil && unavailable.waveMatches == 0
+                         && unavailable.waveReleases == 1 && unavailable.edgeClickSyncs == 0,
+                         "an arrival queued before \(suspended ? "suspension" : "stop") hides without reviving the island")
+        }
+
+        let cancelled = island()
+        let oldHost = cancelled.windowHost!
+        cancelled.move(to: second)
+        cancelled.cancelRelocation()
+        oldHost.hide(animated: false)
+        oldHost.cancelRelocation()
+        let replacement = Host()
+        replacement.isVisible = true
+        cancelled.windowHost = replacement
+        DispatchQueue.main.advance(0)
+        suite.expect(cancelled.mirrorHeldForArrival == nil && oldHost.orderFronts == 0 && replacement.isVisible
+                     && replacement.orderFronts == 0 && cancelled.waveMatches == 0 && cancelled.waveReleases == 1,
+                     "cancelling before teardown makes the old arrival inert even after presentation has restarted")
+
+        let replaced = island()
+        let replacedHost = replaced.windowHost!
+        replaced.move(to: second)
+        let unrelated = Host()
+        unrelated.relocationPending = true
+        replaced.windowHost = unrelated
+        DispatchQueue.main.advance(0)
+        suite.expect(replacedHost.orderFronts == 0 && unrelated.orderFronts == 0 && unrelated.relocationPending
+                     && replaced.waveMatches == 0 && replaced.edgeClickSyncs == 0,
+                     "host identity prevents a delayed arrival from revealing a replacement window")
+
+        let interrupted = island()
+        let interruptedHost = interrupted.windowHost!
+        interruptedHost.didOrderOut = { [weak interrupted] in interrupted?.cancelRelocation() }
+        interrupted.move(to: second)
+        suite.expect(interrupted.screenUpdates == 0 && interrupted.presentations == 0
+                     && interrupted.mirrorHeldForArrival == nil && DispatchQueue.main.pending == 0,
+                     "cancellation during native order-out stops the move before it updates the screen")
+
+        let withdrawn = island()
+        let withdrawnHost = withdrawn.windowHost!
+        withdrawn.screenUpdateHook = { [weak withdrawn] in
+            withdrawn?.cancelRelocation()
+            withdrawn?.windowHost = nil
+        }
+        withdrawn.move(to: second)
+        suite.expect(withdrawn.presentations == 0 && withdrawn.consumerSyncs == 0
+                     && withdrawnHost.orderFronts == 0 && withdrawn.mirrorHeldForArrival == nil
+                     && DispatchQueue.main.pending == 0,
+                     "teardown during screen selection prevents presentation or a callback for the discarded host")
+
+        let matching = island()
+        let matchingHost = matching.windowHost!
+        matching.waveMatchHook = { [weak matching] in
+            matching?.waveMatchHook = nil
+            matching?.move(to: third)
+        }
+        matching.move(to: second)
+        DispatchQueue.main.advance(0)
+        suite.expect(matching.displayID == 3 && matching.presentedDisplays == [2, 3]
+                     && matchingHost.orderFronts == 1 && matchingHost.isVisible
+                     && matching.mirrorHeldForArrival == nil && matching.waveMatches == 2
+                     && matching.waveKeeps == 1 && matching.waveReleases == 1 && matching.edgeClickSyncs == 1,
+                     "a move reentered while copying bars owns the only reveal and release that follow")
+
+        let mirroring = island()
+        let mirroringHost = mirroring.windowHost!
+        mirroring.mirrorSyncHook = { [weak mirroring] in
+            guard let mirroring, mirroring.mirrorSyncs == 2 else { return }
+            mirroring.mirrorSyncHook = nil
+            mirroring.move(to: third)
+        }
+        mirroring.move(to: second)
+        DispatchQueue.main.advance(0)
+        suite.expect(mirroring.displayID == 3 && mirroringHost.orderFronts == 2 && mirroringHost.isVisible
+                     && mirroring.mirrorHeldForArrival == nil && mirroring.waveReleases == 1
+                     && mirroring.edgeClickSyncs == 1,
+                     "a move reentered while retiring a copy keeps its hold until its own arrival finishes")
+
+        let revealed = island()
+        let revealedHost = revealed.windowHost!
+        revealedHost.didOrderFront = { [weak revealed, weak revealedHost] in
+            revealedHost?.didOrderFront = nil
+            revealed?.move(to: third)
+        }
+        revealed.move(to: second)
+        DispatchQueue.main.advance(0)
+        suite.expect(revealed.displayID == 3 && revealedHost.orderFronts == 2 && revealedHost.isVisible
+                     && revealed.mirrorHeldForArrival == nil && revealed.waveReleases == 1
+                     && revealed.waveKeeps == 1 && revealed.edgeClickSyncs == 1,
+                     "a native reveal that starts another move cannot finish the newer move's mirror handoff")
+
+        let fullscreen = island()
+        let fullscreenHost = fullscreen.windowHost!
+        fullscreen.presentationHook = { [weak fullscreenHost] in fullscreenHost?.hide(animated: false) }
+        fullscreen.move(to: second)
+        DispatchQueue.main.advance(0)
+        suite.expect(fullscreenHost.hides == 1 && fullscreenHost.orderFronts == 0 && !fullscreenHost.isVisible
+                     && !fullscreenHost.relocationPending && fullscreen.mirrorHeldForArrival == nil
+                     && fullscreen.waveReleases == 1,
+                     "a presentation that hides on its destination stays hidden when the queued arrival runs")
     }
 }

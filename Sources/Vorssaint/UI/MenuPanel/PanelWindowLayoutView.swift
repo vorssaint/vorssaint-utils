@@ -193,7 +193,10 @@ struct PanelWindowLayoutView: View {
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !permissions.accessibility {
+            if permissions.accessibilityIsPartial {
+                Button(l10n.s.permissionOpenSettings) { permissions.openAccessibilitySettings() }
+                    .controlSize(.mini)
+            } else if !permissions.accessibility {
                 Button {
                     Permissions.shared.requestAccessibility()
                     Permissions.shared.openAccessibilitySettings()
@@ -267,6 +270,10 @@ struct PanelWindowLayoutView: View {
         switch service.lastResult {
         case .success(let restored): return restored ? text.restored : text.done
         case .failure(.missingAccessibility): return text.missingPermission
+        case .failure(.appAccessDenied(let name)):
+            let guide = FeatureStrings.permissionGuide(l10n.language)
+            let path = Permissions.supportsScopedAccess ? guide.appControlPath : l10n.s.permissionAccessibility
+            return "\(name) · \(l10n.s.permissionRequired)\n\(path)"
         case .failure(.noWindow): return text.noWindow
         case .failure(.noRestore): return text.noRestore
         case .failure(.failed): return text.failed

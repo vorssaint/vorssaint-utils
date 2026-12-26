@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import SwiftUI
 
 /// A single keyboard key drawn like a physical keycap. Used across Settings and
@@ -46,24 +47,27 @@ struct FullDiskAccessNote: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
 
+    private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
+    private var hub: FeatureHubStrings { FeatureStrings.hub(l10n.language) }
+    private var scoped: Bool { Permissions.supportsScopedAccess }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .top, spacing: compact ? 7 : 8) {
                 Image(systemName: "info.circle")
                     .foregroundStyle(.secondary)
-                Text(reason ?? l10n.s.uninstallerFDANote)
+                Text(reason ?? (scoped ? guide.diskScan : l10n.s.uninstallerFDANote))
                     .font(compact ? .system(size: 10) : .caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(l10n.s.uninstallerFDAHint)
+            Text(scoped ? guide.diskInstructions(hub) : l10n.s.uninstallerFDAHint)
                 .font(compact ? .system(size: 9) : .caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: compact ? 7 : 8) {
-                Button(l10n.s.uninstallerFDAGrant) { permissions.requestFullDiskAccess() }
-                // Shown alongside because access only takes effect on relaunch.
-                Button(l10n.s.uninstallerFDARelaunch) { appDelegate()?.relaunchApp() }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: compact ? 7 : 8) { actions }
+                VStack(alignment: .leading, spacing: 6) { actions }
             }
             .controlSize(.small)
             .font(compact ? .system(size: 10.5) : nil)
@@ -76,6 +80,13 @@ struct FullDiskAccessNote: View {
             RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous)
                 .fill(Color.primary.opacity(compact ? 0.045 : 0.05))
         )
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button(scoped ? hub.openSystemSettings : l10n.s.uninstallerFDAGrant) {
+            permissions.requestFullDiskAccess()
+        }
+        Button(l10n.s.uninstallerFDARelaunch) { appDelegate()?.relaunchApp() }
     }
 }
 
@@ -115,7 +126,9 @@ struct UninstallFailureNote: View {
             }
             if !permissions.fullDiskAccess,
                UninstallerSupport.failureNeedsFullDiskAccess(paths: items.map(\.url.path)) {
-                FullDiskAccessNote(compact: compact, reason: l10n.s.uninstallerFailedNeedsFDA)
+                FullDiskAccessNote(compact: compact, reason: Permissions.supportsScopedAccess
+                    ? FeatureStrings.permissionGuide(l10n.language).diskFailure
+                    : l10n.s.uninstallerFailedNeedsFDA)
             }
         }
     }
@@ -304,6 +317,49 @@ struct DisclosureHeaderRow<Label: View>: View {
         .buttonStyle(.plain)
         .accessibilityValue(isExpanded.wrappedValue
             ? l10n.s.disclosureExpanded : l10n.s.disclosureCollapsed)
+    }
+}
+
+/// A checkbox that can also show AppKit's mixed state, which SwiftUI's Toggle
+/// cannot draw. One control stands for a list of independently checkable rows:
+/// all checked, none, or a dash for some of each.
+struct MixedStateCheckbox: NSViewRepresentable {
+    let title: String
+    let isOn: Bool
+    let isMixed: Bool
+    var isEnabled = true
+    /// The title's point size, matched to the text around each use site.
+    var fontSize: CGFloat = 12
+
+    let onToggle: () -> Void
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(checkboxWithTitle: title, target: context.coordinator,
+                              action: #selector(Coordinator.toggled(_:)))
+        button.allowsMixedState = true
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.onToggle = onToggle
+        button.title = title
+        button.font = .systemFont(ofSize: fontSize)
+        button.isEnabled = isEnabled
+        // The model decides the value; AppKit's own click cycling is undone
+        // here on the next render.
+        button.state = isMixed ? .mixed : (isOn ? .on : .off)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onToggle: onToggle) }
+
+    final class Coordinator: NSObject {
+        var onToggle: () -> Void
+
+        init(onToggle: @escaping () -> Void) { self.onToggle = onToggle }
+
+        @objc func toggled(_ sender: NSButton) { onToggle() }
     }
 }
 

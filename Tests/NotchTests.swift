@@ -92,11 +92,12 @@ enum NotchTests {
                && controls.height == NotchLayout.cardHeight + NotchLayout.rowSpacing + NotchLayout.shortcutHeight
                && controls.height < NotchLayout.compactContentHeight,
                "the default home page is the player's card row over one shortcut rail, shorter than the compact strip")
+        let nineTiles = NotchLayout.controls(hasCards: false, shortcutCount: 9, width: 424, height: 154)
         suite.expect(NotchLayout.controls(hasCards: true, shortcutCount: 4, width: 424, height: 154)
                == NotchControlsLayout(cardRow: 154 - NotchLayout.shortcutHeight - NotchLayout.rowSpacing, shortcutRows: 1)
                && NotchLayout.controls(hasCards: false, shortcutCount: 0, width: 424, height: 154) == NotchControlsLayout(cardRow: 0, shortcutRows: 0)
                && NotchLayout.controls(hasCards: true, shortcutCount: 0, width: 424, height: 154).height == NotchLayout.cardHeight
-               && NotchLayout.controls(hasCards: false, shortcutCount: 9, width: 424, height: 154).height == NotchLayout.shortcutHeight,
+               && nineTiles == NotchControlsLayout(cardRow: 0, shortcutRows: 2, shortcutRowSpacing: NotchLayout.shortcutLeastRowSpacing),
                "the smallest custom island shortens the cards to keep the rail, and rows nobody enabled cost nothing")
         let timerSetup = NotchLayout.timer(mode: .timer, hasSession: false, height: 180)
         let pomodoroSetup = NotchLayout.timer(mode: .pomodoro, hasSession: false, height: 180)
@@ -183,6 +184,75 @@ enum NotchTests {
                "the player is a small cover beside the camera, the song below it, the timeline and one row of buttons")
     }
 
+    private static func musicVolumeLayoutContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let volumeRow = NotchLayout.levelRowHeight + NotchLayout.rowSpacing
+        for notched in [false, true] {
+            for layout: NotchSize in [.compact, .spacious] {
+                var geometry = NotchGeometry(screen: screen, safeAreaTop: notched ? 32 : 0,
+                                             cameraWidth: notched ? 210 : 0, layout: layout, silhouette: .capsule)
+                geometry.pageTop = NotchModule.music.pageTop
+                for playing in [false, true] {
+                    let original = geometry.expandedSize(module: .music, musicHasContent: playing)
+                    let disabled = geometry.expandedSize(module: .music, musicHasContent: playing, musicShowsVolume: false)
+                    let enabled = geometry.expandedSize(module: .music, musicHasContent: playing, musicShowsVolume: true)
+                    let player = NotchLayout.musicPlayerHeight(band: geometry.musicBandHeight, playing: playing, showVolume: true)
+                    let content = geometry.contentSize(for: enabled)
+                    suite.expect(disabled == original && enabled.width == original.width
+                                 && enabled.height == original.height + volumeRow && content.height == player,
+                                 "optional volume adds one complete row without changing the preset player's width or making it scroll: \(layout), notched \(notched), playing \(playing)")
+                    suite.expect(player == NotchLayout.musicPlayerHeight(band: geometry.musicBandHeight, playing: playing) + volumeRow,
+                                 "the volume row has the same height in the playing and idle player")
+
+                    let extras = geometry.musicExtrasHeight
+                    let opened = geometry.contentSize(for: geometry.expandedSize(module: .music, musicHasContent: playing,
+                                                                                 musicShowsVolume: true, musicExtraHeight: extras))
+                    let split = NotchLayout.musicSplit(height: opened.height, extras: extras, resting: player, keepsPlayer: true)
+                    suite.expect(split.showsPlayer && split.player == player && split.extra == extras - NotchLayout.rowSpacing,
+                                 "opening lyrics or the queue keeps the optional volume row and the list's full height")
+                    for height in stride(from: content.height, through: opened.height, by: 12) {
+                        let growing = NotchLayout.musicSplit(height: height, extras: extras, resting: player, keepsPlayer: true)
+                        suite.expect(growing.showsPlayer && growing.player == player,
+                                     "the optional volume row stays with the player while lyrics or the queue grows")
+                    }
+                }
+            }
+
+            for width in [360.0, 480] {
+                for height in [NotchSize.heightRange.lowerBound, 340, 500] {
+                    var geometry = NotchGeometry(screen: screen, safeAreaTop: notched ? 32 : 0,
+                                                 cameraWidth: notched ? 210 : 0, layout: .custom,
+                                                 customWidth: width, customHeight: height, silhouette: .capsule)
+                    geometry.pageTop = NotchModule.music.pageTop
+                    for playing in [false, true] {
+                        let player = NotchLayout.musicPlayerHeight(band: geometry.musicBandHeight, playing: playing, showVolume: true)
+                        let closed = geometry.expandedSize(module: .music, musicHasContent: playing, musicShowsVolume: true)
+                        let opened = geometry.expandedSize(module: .music, musicHasContent: playing, musicShowsVolume: true,
+                                                           musicExtraHeight: geometry.musicExtrasHeight)
+                        let available = geometry.contentSize(for: opened).height
+                        suite.expect(closed.height <= CGFloat(height) && opened.height <= CGFloat(height)
+                                     && geometry.contentSize(for: closed).height == min(geometry.contentBudget, player),
+                                     "optional volume respects the custom height with and without an open list: \(width) × \(height), notched \(notched)")
+                        let split = NotchLayout.musicSplit(height: available, extras: geometry.musicExtrasHeight,
+                                                           resting: player, keepsPlayer: false)
+                        suite.expect(split.showsPlayer
+                                     ? split.player == player && split.extra >= NotchLayout.musicMinimumExtraHeight
+                                         && split.player + NotchLayout.rowSpacing + split.extra <= available
+                                     : split.extra <= available && available - player - NotchLayout.rowSpacing < NotchLayout.musicMinimumExtraHeight,
+                                     "a short custom island gives lyrics or the queue the player's space before cutting the optional volume row")
+                    }
+                }
+            }
+        }
+        let player = NotchLayout.musicPlayerHeight(band: 36, showVolume: true)
+        let boundary = player + NotchLayout.rowSpacing + NotchLayout.musicMinimumExtraHeight
+        let below = NotchLayout.musicSplit(height: boundary - 1, extras: 216, resting: player, keepsPlayer: false)
+        let fits = NotchLayout.musicSplit(height: boundary, extras: 216, resting: player, keepsPlayer: false)
+        suite.expect(!below.showsPlayer && fits.showsPlayer && fits.player == player
+                     && fits.extra == NotchLayout.musicMinimumExtraHeight,
+                     "a custom island keeps the player and volume exactly when a readable lyrics or queue list fits")
+    }
+
     private static func presentationSpacingContracts(_ suite: TestSuite) {
         let screen = CGRect(x: -1470, y: 80, width: 1470, height: 956)
         for width in [360.0, 480, 560, 720] {
@@ -235,12 +305,51 @@ enum NotchTests {
         func titleWidth(_ language: AppLanguage) -> CGFloat {
             NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(language).screenCaptureTitle)
         }
+        // The narrowest mathematical split can strand the preposition on
+        // line one. The actual second line must fit at the scale floor.
+        let phrases: [(AppLanguage, ScreenCaptureTool, String)] = [
+            (.es, .screenshot, "de pantalla"), (.ca, .screenshot, "de pantalla"),
+            (.ptBR, .scrolling, "com rolagem"), (.fr, .color, "de couleur")
+        ]
+        for (language, tool, phrase) in phrases {
+            let title = tool.settingsTitle(.localized(language), language: language)
+            let lines = FeatureStrings.captureTitleLines(title, tool: tool, language: language)
+            suite.expect(lines.map { "\($0.0) \($0.1)" == title && $0.1 == phrase } == true,
+                         "measure the full \(language.rawValue) \(tool.rawValue) title with its final phrase intact")
+        }
         for language in AppLanguage.allCases {
             let host = NSHostingView(rootView: Text(FeatureStrings.screenshot(language).screenCaptureTitle)
                 .font(Font(NotchCaptureControlsLayout.titleFont as CTFont)).fixedSize())
             host.layoutSubtreeIfNeeded()
             suite.expect(host.fittingSize.width <= titleWidth(language),
                          "the measured capture title covers the \(language.rawValue) title as drawn (\(host.fittingSize.width))")
+
+            let tools = ScreenCaptureTool.allCases
+            let labels = tools.map { tool in
+                FeatureStrings.compactCaptureTitle(tool, language)
+                    ?? tool.settingsTitle(.localized(language), language: language)
+            }
+            suite.expect(Set(labels).count == tools.count && !labels.contains(""),
+                         "compact capture tools remain distinct in \(language.rawValue)")
+            // Six tiles share the row after its margins, gaps and button padding.
+            let width = (NotchSize.widthRange.lowerBound - 2 * 18 - 5 * 6) / 6 - 2 * 4
+            for (tool, label) in zip(tools, labels) {
+                let text = Text(label).font(.system(size: 11 * 0.85, weight: .medium)).fontWidth(.compressed)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: width)
+                let height = NSHostingView(rootView: text).fittingSize.height
+                suite.expect(height > 0 && height <= 28,
+                             "the narrowest capture row fits \(language.rawValue) \(tool.rawValue) in two lines")
+                switch (tool, language) {
+                case (.color, .es), (.scrolling, .it), (.recording, .it), (.recording, .fr):
+                    for word in label.split(whereSeparator: { $0.isWhitespace }) {
+                        let token = Text(String(word)).font(.system(size: 11 * 0.85, weight: .medium))
+                            .fontWidth(.compressed).fixedSize()
+                        suite.expect(NSHostingView(rootView: token).fittingSize.width <= width,
+                                     "the narrowest capture tile keeps \(word) on one line")
+                    }
+                default: break
+                }
+            }
         }
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         var geometries: [NotchGeometry] = []
@@ -257,10 +366,16 @@ enum NotchTests {
             }
         }
         let clearance = NotchCaptureControlsLayout.cameraClearance
+        // Each translation was checked against the rendered title above.
+        // The geometry calculation only receives the measured width.
+        var seenWidths = Set<CGFloat>()
+        let titles = AppLanguage.allCases.compactMap { language -> (AppLanguage, CGFloat)? in
+            let width = titleWidth(language)
+            return seenWidths.insert(width).inserted ? (language, width) : nil
+        }
         for geometry in geometries {
             let previousHeight = geometry.safeContentTop + 28 + 12 + NotchLayout.shortcutHeight + 16
-            for language in AppLanguage.allCases {
-                let title = titleWidth(language)
+            for (language, title) in titles {
                 let layout = NotchCaptureControlsLayout(geometry: geometry, titleWidth: title, capturesAudio: false)
                 suite.expect(layout.size.width == geometry.expandedWidth
                              && layout.headerTop + layout.headerHeight + 12 >= geometry.cameraHeight,
@@ -375,9 +490,11 @@ enum NotchTests {
         }
     }
 
-    /// Each page takes the width it needs, up to the chosen one: the player
-    /// about 380 points between its sides, still wrapping the camera, the
-    /// home page its row of shortcuts, and lists the whole chosen width.
+    /// Under a preset each page takes the width it needs, up to the preset's:
+    /// the player about 380 points between its sides, still wrapping the
+    /// camera, the home page its row of shortcuts, and lists the whole width.
+    /// A width set by hand is the island's on every page, so a wider one
+    /// makes the player, the timer and the home page wider too.
     private static func pageWidthContracts(_ suite: TestSuite) {
         let screens: [(CGFloat, CGFloat)] = [(0, 0), (156, 28), (179, 32), (185, 37.5), (210, 37.5), (224, 37.5)]
         for (camera, top) in screens {
@@ -412,14 +529,47 @@ enum NotchTests {
         custom.pageContentWidth = NotchLayout.musicContentWidth
         suite.expect(custom.expandedWidth == 360 && custom.headerCameraGap == 0,
                      "a chosen width narrower than the player still limits it, and its row then sits below the camera")
+        var handSet = true, wraps = true
+        for (camera, top) in screens {
+            let preset = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1710, height: 1112), safeAreaTop: top,
+                                       cameraWidth: camera, layout: .spacious, silhouette: camera == 0 ? .capsule : .notch)
+                .page(.music, controls: [], sectionsButton: false)
+            for width in stride(from: NotchSize.widthRange.lowerBound, through: NotchSize.widthRange.upperBound, by: 20) {
+                let base = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1710, height: 1112), safeAreaTop: top,
+                                         cameraWidth: camera, layout: .custom, customWidth: width,
+                                         silhouette: camera == 0 ? .capsule : .notch)
+                for module: NotchModule in [.music, .timer, .controls] {
+                    for sectionsButton in [false, true] {
+                        let page = base.page(module, controls: shortcuts, sectionsButton: sectionsButton)
+                        handSet = handSet && page.expandedWidth == CGFloat(width)
+                    }
+                }
+                // As wide as the preset's player or wider, it still wraps the camera.
+                let player = base.page(.music, controls: [], sectionsButton: false)
+                if CGFloat(width) >= preset.expandedWidth {
+                    wraps = wraps && player.headerCameraGap == preset.headerCameraGap
+                }
+            }
+        }
+        suite.expect(handSet, "a width set by hand is the island's on the player, the timer and the home page")
+        suite.expect(wraps, "a player set wider by hand wraps the camera as the preset's does")
+        // The Layout tab previews the home page at the width the island opens
+        // it at, never a preset's wider island around it.
+        let editor = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/NotchLayoutEditor.swift", encoding: .utf8)) ?? ""
+        suite.expect(editor.contains("private var actualWidth: CGFloat { previewGeometry.expandedWidth }")
+                     && editor.contains("return geometry.page(.controls, controls: NotchSupport.controls(),"),
+                     "the Layout preview opens the home page as the island does")
     }
 
     /// Without a floating Explore button each page's row starts with the
-    /// island's own way to the sections. A page with a width of its own grows
-    /// by it beside a camera, up to the chosen width, so its controls keep
-    /// the room they have while the button floats; the home page's levels
-    /// keep their narrowest past it, or share the row below the camera; and
-    /// a level reading drops only its percentage where a side has no room.
+    /// island's own way to the sections, and the player's row ends with it
+    /// after its toggles. A page with a width of its own grows by it beside a
+    /// camera, up to the chosen width, so its controls keep the room they
+    /// have while the button floats; the player grows only when its toggles
+    /// leave no room, and never changes where it wraps the camera; the home
+    /// page's levels keep their narrowest past it, or share the row below the
+    /// camera; a page with nothing for the row still gets one for the button;
+    /// and a level reading drops only its percentage where a side has no room.
     private static func sectionsButtonContracts(_ suite: TestSuite) {
         let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
         let home: [NotchControlItem] = [.volume, .brightness, .music, .mixer, .keepAwake, .timer, .calendar]
@@ -428,7 +578,8 @@ enum NotchTests {
         var sizes: [(NotchSize, Double)] = [(.compact, NotchSize.defaultWidth), (.spacious, NotchSize.defaultWidth)]
         sizes += stride(from: NotchSize.widthRange.lowerBound, through: NotchSize.widthRange.upperBound, by: 20).map { (.custom, $0) }
         var unchanged = true, widths = true, sides = true, levels = true, below = true, rows = true
-        var readings = true, player = true
+        var readings = true, player = true, reached = true, bare = true
+        var playerWraps = true, playerWidths = true, playerRow = true
         var narrowestPlayer = CGFloat.infinity
         var movedLevels = 0
         for camera: CGFloat in [0, 156, 170, 180, 185, 190, 200, 208, 210, 224] {
@@ -440,17 +591,51 @@ enum NotchTests {
                     let leading = base.page(module, controls: home, sectionsButton: true)
                     let floatingBand = NotchBand(geometry: floating, contentWidth: floating.contentWidth)
                     let band = NotchBand(geometry: leading, contentWidth: leading.contentWidth)
-                    unchanged = unchanged && !floatingBand.sectionsButton && floatingBand.leadingRoom == floatingBand.side
+                    unchanged = unchanged && !floatingBand.sectionsButton && !floatingBand.trailingSectionsButton
+                        && !floatingBand.pageSectionsButton && floatingBand.leadingRoom == floatingBand.side
                         && floating.expandedWidth == {
                             var plain = base
                             plain.pageTop = module.pageTop
                             plain.pageContentWidth = NotchLayout.naturalContentWidth(module, controls: home, within: base.contentWidth)
                             return plain.expandedWidth
                         }()
-                    // The player lays out its leading side itself, without the button.
-                    sides = sides && band.sectionsButton == (module.pageTop != .wrapsCamera)
+                    // The player lays out its leading side itself: its row ends
+                    // with the button, or the page shows it where the row cannot.
+                    let wraps = module.pageTop == .wrapsCamera
+                    sides = sides && band.sectionsButton == !wraps
+                        && (band.trailingSectionsButton || band.pageSectionsButton) == wraps
+                        && !(band.trailingSectionsButton && band.pageSectionsButton)
                         && band.leadingRoom == band.side - (band.sectionsButton ? button : 0)
-                    if band.besideCamera, band.sectionsButton, floating.pageContentWidth != nil {
+                    // Every page leads to the sections: from a row it has, or from the page.
+                    reached = reached && (band.pageSectionsButton || leading.headerRowHeight > 0)
+                    if module.pageTop == .none, !floatingBand.besideCamera {
+                        // A page with nothing for the row starts below the button's row,
+                        // keeping the content it has while the button floats.
+                        let content = { (page: NotchGeometry) -> CGFloat in page.contentSize(for: page.expandedSize(module: module)).height }
+                        bare = bare && floating.headerRowHeight == 0 && leading.headerRowHeight == NotchLayout.headerHeight
+                            && leading.pageTopInset == leading.headerTopInset + NotchLayout.headerHeight + NotchLayout.spacing
+                            && (size == .custom || content(leading) == content(floating))
+                    }
+                    if wraps {
+                        for count in 0...2 {
+                            var page = leading
+                            page.pageTrailingControls = count
+                            let row = NotchBand(geometry: page, contentWidth: page.contentWidth)
+                            let need: CGFloat = CGFloat(count) * button + 28
+                            let grew = page.expandedWidth - floating.expandedWidth
+                            let roomy = !floatingBand.besideCamera || floatingBand.side >= need
+                            // The button never changes whether the player wraps the camera.
+                            playerWraps = playerWraps && row.besideCamera == floatingBand.besideCamera
+                            // It grows only when the toggles leave no room, and only to hold it there.
+                            playerWidths = playerWidths
+                                && (roomy ? grew == 0 : grew == 0 || (grew <= button * 2 && row.trailingSectionsButton))
+                            // The row holds it where it fits after them, presets beside
+                            // common cameras included; elsewhere the page shows it.
+                            playerRow = playerRow && row.trailingSectionsButton != row.pageSectionsButton
+                                && (!row.trailingSectionsButton || row.side >= need)
+                                && (size == .custom || camera > 210 || !row.besideCamera || row.trailingSectionsButton)
+                        }
+                    } else if band.besideCamera, band.sectionsButton, floating.pageContentWidth != nil {
                         // Each side past the button keeps what a page's row keeps
                         // beside a camera, unless the chosen width stops the island.
                         widths = widths && leading.expandedWidth <= floating.expandedWidth + button * 2
@@ -485,25 +670,32 @@ enum NotchTests {
                     } else {
                         // Across the top every level keeps its narrowest after the button.
                         let held = CGFloat(count) * least + CGFloat(count - 1) * NotchLayout.bandLevelSpacing
-                        rows = rows && inRow == count && button + held + NotchLayout.bandLevelSpacing <= band.side
-                            && (NotchLayout.homeReadingWidth(levels: count, side: band.leadingRoom).map {
-                                button + held + NotchLayout.bandLevelSpacing + $0 <= band.side } ?? true)
+                        let used = button + held + NotchLayout.bandLevelSpacing
+                        let reading = NotchLayout.homeReadingWidth(levels: count, side: band.leadingRoom)
+                        rows = rows && inRow == count && used <= band.side && used + (reading ?? 0) <= band.side
                     }
                 }
                 let music = base.page(.music, controls: home, sectionsButton: true)
                 let musicBand = NotchBand(geometry: music, contentWidth: music.contentWidth)
                 if musicBand.besideCamera {
-                    // Across from the cover the reading keeps its glyph and a meter.
+                    // Across from the cover the reading keeps its glyph and a
+                    // meter: a preset's player is only as wide as it needs, and
+                    // only a wider width set by hand leaves room for the percentage.
                     narrowestPlayer = min(narrowestPlayer, musicBand.side)
-                    player = player && musicBand.side < NotchLayout.levelReadingDetailWidth
+                    player = player && (size == .custom || musicBand.side < NotchLayout.levelReadingDetailWidth)
                         && musicBand.side - 18 - 8 >= 36
                 }
             }
         }
         suite.expect(unchanged, "with Explore floating the row and every page's width stay as they were")
-        suite.expect(sides, "every page but the player starts its row with the sections button, and its controls follow it")
+        suite.expect(sides, "every page but the player starts its row with the sections button, and its controls follow it; the player shows it itself")
+        suite.expect(reached, "every page leads to the sections without the floating Explore button")
+        suite.expect(bare, "a page with nothing for the row gets one for the sections button where no camera's row holds it")
         suite.expect(widths,
                      "a page with a width of its own grows by the sections button beside a camera, up to the chosen width; lists and full rows keep theirs")
+        suite.expect(playerWraps, "the sections button never changes where the player wraps the camera")
+        suite.expect(playerWidths, "the player grows by the sections button only when its toggles leave the row no room, and only to hold it there")
+        suite.expect(playerRow, "the player's row ends with the sections button where it fits after the toggles; elsewhere the page shows it")
         suite.expect(levels, "a level beside the camera keeps its narrowest past the sections button, or the levels share the row below")
         suite.expect(below && movedLevels > 0,
                      "a preset island grows by the row below the camera when the levels move there: \(movedLevels) islands")
@@ -511,6 +703,361 @@ enum NotchTests {
         suite.expect(readings, "every page's row but the player's keeps a level reading's percentage beside a camera")
         suite.expect(player && narrowestPlayer.isFinite,
                      "across from the player's cover a reading keeps its glyph and a meter at least 36 points long: \(narrowestPlayer)")
+    }
+
+    /// The views put the island's way to the sections where the band says:
+    /// every fallback of the row's trailing side ends a wrapping page's
+    /// controls with it, and the player shows it where the row does not.
+    private static func sectionsButtonPlacementContracts(_ suite: TestSuite) {
+        func source(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+        let island = source("Sources/Vorssaint/UI/Notch/NotchView.swift")
+        let row = (island.components(separatedBy: "private func bandRow(").dropFirst().first ?? "")
+            .components(separatedBy: "private func updateControl(").first ?? ""
+        let fallbacks = row.components(separatedBy: "HStack(spacing: 6) {").count - 1
+        let ends = row.components(separatedBy: "items.trailing; trailingSections(band)").count - 1
+        suite.expect(fallbacks == 4 && ends == fallbacks
+                     && row.contains("if band.trailingSectionsButton { NotchSectionsButton(action: service.toggleSections) }"),
+                     "every fallback of the row's trailing side ends a wrapping page's controls with the sections button")
+        let player = source("Sources/Vorssaint/UI/Notch/NotchMusicView.swift")
+        let corners = player.components(separatedBy: "} corner: {").dropFirst().map { $0.components(separatedBy: "}").first ?? "" }
+        let cornersShowIt = corners.count == 2 && corners.allSatisfy { $0.contains("sectionsButton") }
+        let rowItems = (player.components(separatedBy: ".notchBand(trailing: {").dropFirst().first ?? "")
+            .components(separatedBy: "})").first ?? ""
+        suite.expect(player.contains("if band.pageSectionsButton { NotchSectionsButton(action: NotchService.shared.toggleSections) }")
+                     && cornersShowIt && player.contains("extraButtons; sectionsButton }")
+                     && player.contains("if band.besideCamera { sectionsButton }") && !rowItems.contains("sectionsButton")
+                     && player.contains(".overlay(alignment: .topLeading) { sectionsButton.frame(height: band.height) }"),
+                     "the player shows the sections button in its corners, its row of toggles, beside its bars and on the cover's side of the row while it is away, where the row does not")
+    }
+
+    /// The home page's rail never scrolls a tile it could show whole. Where
+    /// its tiles would just miss the island's width it closes the gaps
+    /// between them, so four fit across at every allowed width, beside a
+    /// camera and in a capsule; a rail that fit already keeps its gaps.
+    private static func homeRailContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+        let levels: [NotchControlItem] = [.volume, .brightness, .keyboardLight]
+        let tiles: [NotchControlItem] = [.mixer, .keepAwake, .timer, .calendar, .microphone, .screenshot, .recording,
+                                         .speedTest, .panel, .commandBar, .scratchpad]
+        let tile = NotchLayout.shortcutWidth, spacing = NotchLayout.shortcutSpacing
+        var sizes: [(NotchSize, Double, Double)] = [(.compact, NotchSize.defaultWidth, NotchSize.defaultHeight),
+                                                    (.spacious, NotchSize.defaultWidth, NotchSize.defaultHeight)]
+        let heights: [Double] = [NotchSize.heightRange.lowerBound, 340, NotchSize.defaultHeight, NotchSize.heightRange.upperBound]
+        for width in stride(from: NotchSize.widthRange.lowerBound, through: NotchSize.widthRange.upperBound, by: 10) {
+            for height in heights { sizes.append((.custom, width, height)) }
+        }
+        var whole: String?, kept: String?, inside: String?
+        var closed = 0
+        let surfaces: [(CGFloat, NotchSilhouette)] = [(0, .capsule), (0, .notch), (185, .notch), (224, .notch)]
+        for (camera, silhouette) in surfaces {
+            for (size, width, height) in sizes {
+                let base = NotchGeometry(screen: screen, safeAreaTop: camera > 0 ? 32 : 0, cameraWidth: camera, layout: size,
+                                         customWidth: width, customHeight: height, silhouette: silhouette)
+                for count in 0...tiles.count {
+                    for music in [false, true] {
+                        for levelCount in 0...levels.count {
+                            for button in [false, true] {
+                                // One part per line: Swift 6.0.3 cannot type-check them as one sum in time.
+                                var controls = Array(levels.prefix(levelCount))
+                                if music { controls.append(.music) }
+                                controls += tiles.prefix(count)
+                                // The page as the island draws it: the height it is given, its levels and its rows.
+                                let page = base.page(.controls, controls: controls, sectionsButton: button)
+                                let content = page.contentSize(for: page.expandedSize(module: .controls, shortcutCount: count,
+                                                                                      sliderCount: levelCount,
+                                                                                      controlsHaveMusic: music))
+                                let band = NotchBand(geometry: page, contentWidth: content.width)
+                                let below = NotchLayout.bandLevelCount(levelCount, band: band) < levelCount
+                                let pageHeight = max(content.height, NotchLayout.controls(
+                                    hasCards: music, levelRow: below, shortcutCount: count,
+                                    width: content.width, height: content.height).height)
+                                let rows = NotchLayout.controls(hasCards: music, levelRow: below, shortcutCount: count,
+                                                                width: content.width, height: pageHeight).shortcutRows
+                                guard rows > 0 else { continue }
+                                let columns = NotchLayout.railColumns(count: count, rows: rows)
+                                let gap = NotchLayout.railGap(columns: columns, itemWidth: tile, spacing: spacing,
+                                                              least: NotchLayout.shortcutLeastSpacing, width: content.width)
+                                func name() -> String {
+                                    let surface: String = camera > 0 ? "\(Int(camera))-point camera" : silhouette == .capsule ? "capsule" : "no camera"
+                                    let island: String = size == .custom ? "custom \(Int(width))×\(Int(height))" : size.rawValue
+                                    return "\(surface), \(island), \(count) tiles, \(columns) across \(content.width) points"
+                                }
+                                if gap == nil, columns <= 4 || CGFloat(columns) * tile <= content.width {
+                                    whole = whole ?? name()
+                                }
+                                if NotchLayout.railFits(columns: columns, itemWidth: tile, spacing: spacing, width: content.width),
+                                   gap != spacing {
+                                    kept = kept ?? name()
+                                }
+                                if let gap {
+                                    if gap < spacing { closed += 1 }
+                                    let used: CGFloat = CGFloat(columns) * tile + CGFloat(columns - 1) * gap
+                                    if gap < NotchLayout.shortcutLeastSpacing || used > content.width + 0.001 {
+                                        inside = inside ?? name()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        suite.expect(whole == nil,
+                     "the home page's tiles never scroll while they fit side by side, four across at every allowed width: \(whole ?? "")")
+        suite.expect(kept == nil, "a home page rail that fit with its gaps keeps them: \(kept ?? "")")
+        suite.expect(inside == nil && closed > 0,
+                     "a rail that closes its gaps stays inside the page and keeps at least the least gap: \(inside ?? "") (\(closed) closed)")
+        // The narrowest island in the reported setup: eight tiles, three
+        // levels across the capsule's row and no player, two rows of four.
+        var narrowControls = levels
+        narrowControls += tiles.prefix(8)
+        let narrowest = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, layout: .custom,
+                                      customWidth: NotchSize.widthRange.lowerBound,
+                                      customHeight: NotchSize.heightRange.lowerBound, silhouette: .capsule)
+            .page(.controls, controls: narrowControls, sectionsButton: false)
+        let content = narrowest.contentSize(for: narrowest.expandedSize(module: .controls, shortcutCount: 8, sliderCount: 3,
+                                                                        controlsHaveMusic: false))
+        let rows = NotchLayout.controls(hasCards: false, shortcutCount: 8, width: content.width, height: content.height).shortcutRows
+        let narrowGap = NotchLayout.railGap(columns: NotchLayout.railColumns(count: 8, rows: rows), itemWidth: tile,
+                                            spacing: spacing, least: NotchLayout.shortcutLeastSpacing, width: content.width)
+        suite.expect(content.width == CGFloat(304) && rows == 2 && narrowGap == CGFloat(0),
+                     "at the narrowest width eight tiles sit in two rows of four with their gaps closed")
+        // The island and its Layout preview hand the rail the same least gap.
+        for path in ["Sources/Vorssaint/UI/Notch/NotchControlsView.swift", "Sources/Vorssaint/UI/Settings/NotchLayoutEditor.swift"] {
+            let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            suite.expect(source.components(separatedBy: "leastSpacing: NotchLayout.shortcutLeastSpacing").count == 2,
+                         "the home page's rail closes its gaps before it scrolls in \(path)")
+        }
+    }
+
+    /// A home page rail a few points short of its next row closes its rows,
+    /// as it closes its columns, before it scrolls sideways: down to 6 points,
+    /// where a title on two lines sits as near the circle under it as its own
+    /// circle above. Any other rail keeps its rows and gaps, presets included.
+    private static func homeRailRowContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+        let levels: [NotchControlItem] = [.volume, .brightness, .keyboardLight]
+        let tiles: [NotchControlItem] = [.mixer, .keepAwake, .timer, .calendar, .microphone, .screenshot, .recording,
+                                         .speedTest, .panel, .commandBar, .scratchpad]
+        let tile = NotchLayout.shortcutWidth, row = NotchLayout.shortcutHeight, spacing = NotchLayout.shortcutSpacing
+        var sizes: [(NotchSize, Double, Double)] = [(.compact, NotchSize.defaultWidth, NotchSize.defaultHeight),
+                                                    (.spacious, NotchSize.defaultWidth, NotchSize.defaultHeight)]
+        // The slider's lowest steps, heights the Layout tab's corner reaches
+        // between them, and taller islands.
+        let heights: [Double] = [NotchSize.heightRange.lowerBound, 261, 262.5, 264, 266, 268, 270, 340,
+                                 NotchSize.heightRange.upperBound]
+        for width in stride(from: NotchSize.widthRange.lowerBound, through: NotchSize.widthRange.upperBound, by: 20) {
+            for height in heights { sizes.append((.custom, width, height)) }
+        }
+        // Cameras from a scaled display's short one to a tall menu bar's.
+        var surfaces: [(CGFloat, CGFloat, NotchSilhouette)] = [(0, 0, .capsule), (0, 0, .notch)]
+        for top: CGFloat in [28, 32, 38] {
+            surfaces += [(top, 156, .notch), (top, 224, .notch)]
+        }
+        var taken: String?, kept: String?, tight: String?, filled: String?
+        var closed = 0
+        for (top, camera, silhouette) in surfaces {
+            for (size, width, height) in sizes {
+                let base = NotchGeometry(screen: screen, safeAreaTop: top, cameraWidth: camera, layout: size,
+                                         customWidth: width, customHeight: height, silhouette: silhouette)
+                for count in 1...tiles.count {
+                    for music in [false, true] {
+                        // No levels, one on each side of a camera, or three in a row below it.
+                        for levelCount in [0, 2, 3] {
+                            for button in [false, true] {
+                                // One part per line: Swift 6.0.3 cannot type-check them as one sum in time.
+                                var controls = Array(levels.prefix(levelCount))
+                                if music { controls.append(.music) }
+                                controls += tiles.prefix(count)
+                                let page = base.page(.controls, controls: controls, sectionsButton: button)
+                                let content = page.contentSize(for: page.expandedSize(module: .controls, shortcutCount: count,
+                                                                                      sliderCount: levelCount,
+                                                                                      controlsHaveMusic: music))
+                                let band = NotchBand(geometry: page, contentWidth: content.width)
+                                let below = NotchLayout.bandLevelCount(levelCount, band: band) < levelCount
+                                // The page as the island draws it, from the height it is given.
+                                let pageHeight = max(content.height, NotchLayout.controls(
+                                    hasCards: music, levelRow: below, shortcutCount: count,
+                                    width: content.width, height: content.height).height)
+                                let layout = NotchLayout.controls(hasCards: music, levelRow: below, shortcutCount: count,
+                                                                  width: content.width, height: pageHeight)
+                                // The most the island gives the rail, and the rows that held at the full gap.
+                                let levelRow: CGFloat = NotchLayout.levelRowHeight + NotchLayout.rowSpacing
+                                let card: CGFloat = NotchLayout.minimumCardHeight + NotchLayout.rowSpacing
+                                var room = page.contentBudget
+                                if below && size != .custom { room += levelRow }
+                                var rail = room
+                                if below { rail -= levelRow }
+                                if music { rail -= card }
+                                let perRow = NotchLayout.railCapacity(width: content.width, itemWidth: tile, spacing: spacing)
+                                let full = NotchLayout.railRows(count: count, perRow: perRow, rowHeight: row,
+                                                                spacing: spacing, height: rail)
+                                let scrolls = NotchLayout.railGap(columns: NotchLayout.railColumns(count: count, rows: full),
+                                                                  itemWidth: tile, spacing: spacing,
+                                                                  least: NotchLayout.shortcutLeastSpacing, width: content.width) == nil
+                                func name() -> String {
+                                    let surface: String = camera > 0 ? "\(Int(camera))×\(top) camera" : silhouette == .capsule ? "capsule" : "no camera"
+                                    let island: String = size == .custom ? "custom \(Int(width))×\(height)" : size.rawValue
+                                    return "\(surface), \(island), \(count) tiles, music \(music), \(levelCount) levels, sections button \(button)"
+                                }
+                                let closedRows: CGFloat = CGFloat(full + 1) * row + CGFloat(full) * 6
+                                if scrolls, closedRows <= rail {
+                                    closed += 1
+                                    if layout.shortcutRows != full + 1 { taken = taken ?? name() }
+                                    if abs(content.height - room) > 0.001 { filled = filled ?? name() }
+                                } else if layout.shortcutRows != full || layout.shortcutRowSpacing != spacing {
+                                    kept = kept ?? name()
+                                }
+                                let rowGap = layout.shortcutRowSpacing
+                                let outside = rowGap < CGFloat(6) || rowGap > spacing
+                                let presetMoved = size != .custom && rowGap != spacing
+                                if outside || presetMoved || layout.height > pageHeight + CGFloat(0.001) {
+                                    tight = tight ?? name()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        suite.expect(taken == nil && closed > 0,
+                     "a home page rail that would scroll takes the row it is a few points short of, its rows closed: \(taken ?? "") (\(closed) closed)")
+        suite.expect(kept == nil, "any other home page rail keeps its rows and their gaps: \(kept ?? "")")
+        suite.expect(tight == nil,
+                     "rows close no further than 6 points, never in a preset, and stay inside the page: \(tight ?? "")")
+        suite.expect(filled == nil, "an island whose rows close takes the height chosen for it: \(filled ?? "")")
+        // The report: eight shortcuts and no player in the smallest custom
+        // island, its row below a 32-point camera, 2 points short of a second
+        // row. Its rows close to 6 points and hold all eight, four across.
+        for camera: CGFloat in [156, 185, 224] {
+            var cameraControls = Array(levels.prefix(2))
+            cameraControls += tiles.prefix(8)
+            let page = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: camera, layout: .custom,
+                                     customWidth: NotchSize.widthRange.lowerBound,
+                                     customHeight: NotchSize.heightRange.lowerBound)
+                .page(.controls, controls: cameraControls, sectionsButton: false)
+            let island = page.expandedSize(module: .controls, shortcutCount: 8, sliderCount: 2, controlsHaveMusic: false)
+            let content = page.contentSize(for: island)
+            let layout = NotchLayout.controls(hasCards: false, shortcutCount: 8, width: content.width, height: content.height)
+            let gap = NotchLayout.railGap(columns: NotchLayout.railColumns(count: 8, rows: layout.shortcutRows),
+                                          itemWidth: tile, spacing: spacing, least: NotchLayout.shortcutLeastSpacing,
+                                          width: content.width)
+            let fills = page.headerCameraGap == 0 && island.height == CGFloat(NotchSize.heightRange.lowerBound)
+            let twoRows = layout == NotchControlsLayout(cardRow: 0, shortcutRows: 2, shortcutRowSpacing: 6)
+            suite.expect(fills && content == CGSize(width: 304, height: 154) && twoRows && gap == CGFloat(0),
+                         "below a \(Int(camera))-point camera the smallest island holds eight shortcuts in two rows of four")
+        }
+        // The island and its Layout preview space the rows as the layout does.
+        for (path, call) in [("Sources/Vorssaint/UI/Notch/NotchControlsView.swift", "rowSpacing: layout.shortcutRowSpacing"),
+                             ("Sources/Vorssaint/UI/Settings/NotchLayoutEditor.swift", "rowSpacing: controls.shortcutRowSpacing")] {
+            let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+            suite.expect(source.components(separatedBy: call).count == 2,
+                         "the home page's rail spaces its rows as its layout does in \(path)")
+        }
+    }
+
+    /// The Tools page's rail never scrolls a column it could show whole
+    /// either. Its titles span their cells, so where it closes its gaps they
+    /// give up what was closed and stay as far apart as anywhere else, and
+    /// the arrows walk rows exactly when the rail draws rows.
+    private static func toolRailContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+        let tile = NotchLayout.toolWidth, spacing = NotchLayout.toolSpacing
+        var sizes: [(NotchSize, Double, Double)] = [(.compact, NotchSize.defaultWidth, NotchSize.defaultHeight),
+                                                    (.spacious, NotchSize.defaultWidth, NotchSize.defaultHeight)]
+        let heights: [Double] = [NotchSize.heightRange.lowerBound, 280, 300, 340, 400, NotchSize.defaultHeight,
+                                 NotchSize.heightRange.upperBound]
+        for width in stride(from: NotchSize.widthRange.lowerBound, through: NotchSize.widthRange.upperBound, by: 5) {
+            for height in heights { sizes.append((.custom, width, height)) }
+        }
+        let surfaces: [(CGFloat, NotchSilhouette)] = [(0, .capsule), (0, .notch), (156, .notch), (185, .notch), (210, .notch),
+                                                      (224, .notch)]
+        let tools = QuickLauncherContract.QuickLauncherItem.allCases.count
+        var whole: String?, kept: String?, apart: String?, walk: String?
+        var closed = 0
+        for (camera, silhouette) in surfaces {
+            for (size, width, height) in sizes {
+                let base = NotchGeometry(screen: screen, safeAreaTop: camera > 0 ? 32 : 0, cameraWidth: camera, layout: size,
+                                         customWidth: width, customHeight: height, silhouette: silhouette)
+                for button in [false, true] {
+                    // The page as the island draws it, for as many tools as the launcher lists.
+                    let page = base.page(.tools, controls: [], sectionsButton: button)
+                    for count in 1...tools {
+                        let content = page.contentSize(for: page.expandedSize(module: .tools, toolCount: count))
+                        let perRow = NotchLayout.railCapacity(width: content.width, itemWidth: tile, spacing: spacing)
+                        let rows = NotchLayout.railRows(count: count, perRow: perRow, rowHeight: NotchLayout.toolHeight,
+                                                        spacing: spacing, height: content.height)
+                        let columns = NotchLayout.railColumns(count: count, rows: rows)
+                        let side = CGFloat(columns) * tile
+                        let gap = NotchLayout.railGap(columns: columns, itemWidth: tile, spacing: spacing,
+                                                      least: NotchLayout.toolLeastSpacing, width: content.width)
+                        let inset = NotchLayout.toolTitleInset(count: count, rows: rows, width: content.width)
+                        func name() -> String {
+                            let surface = camera > 0 ? "\(Int(camera))-point camera" : "\(silhouette.rawValue)"
+                            let chosen = size == .custom ? "custom \(Int(width))×\(Int(height))" : size.rawValue
+                            return "\(surface), \(chosen), \(count) tools, \(columns) across \(content.width) points"
+                        }
+                        if gap == nil, side <= content.width {
+                            whole = whole ?? name()
+                        }
+                        let fitsWithGaps = NotchLayout.railFits(columns: columns, itemWidth: tile, spacing: spacing,
+                                                                width: content.width)
+                        if fitsWithGaps, gap != spacing || inset != 0 {
+                            kept = kept ?? name()
+                        }
+                        if gap == nil, inset != 0 {
+                            kept = kept ?? name()
+                        }
+                        if let gap {
+                            if gap < spacing { closed += 1 }
+                            let used: CGFloat = side + CGFloat(columns - 1) * gap
+                            let titlesApart: CGFloat = gap + inset * 2
+                            let inside = gap >= NotchLayout.toolLeastSpacing && used <= content.width + 0.001
+                            if !inside || abs(titlesApart - spacing) > 0.001 {
+                                apart = apart ?? name()
+                            }
+                        }
+                        let drawn: QuickToolsSupport.GridFlow = gap == nil ? .columns(rows: rows) : .rows(columns: columns)
+                        if page.toolFlow(count: count) != drawn || page.toolRows(count: count) != rows {
+                            walk = walk ?? name()
+                        }
+                    }
+                }
+            }
+        }
+        suite.expect(whole == nil,
+                     "the Tools page's tiles never scroll while they fit side by side, four across at every allowed width: \(whole ?? "")")
+        suite.expect(kept == nil,
+                     "a Tools rail that fits with its gaps, or scrolls, keeps its gaps and its titles' full width: \(kept ?? "")")
+        suite.expect(apart == nil && closed > 0,
+                     "titles in a Tools rail that closed its gaps stay as far apart as its spacing keeps them: \(apart ?? "") (\(closed) closed)")
+        suite.expect(walk == nil, "the Tools arrows walk rows exactly when the rail draws rows: \(walk ?? "")")
+        // The reported setup: eight tools at the narrowest island, in a
+        // capsule and beside cameras, two rows of four.
+        for camera: CGFloat in [0, 185, 224] {
+            let page = NotchGeometry(screen: screen, safeAreaTop: camera > 0 ? 32 : 0, cameraWidth: camera, layout: .custom,
+                                     customWidth: NotchSize.widthRange.lowerBound,
+                                     customHeight: NotchSize.heightRange.lowerBound,
+                                     silhouette: camera > 0 ? .notch : .capsule)
+                .page(.tools, controls: [], sectionsButton: false)
+            let content = page.contentSize(for: page.expandedSize(module: .tools, toolCount: 8))
+            let rows = page.toolRows(count: 8)
+            let gap = NotchLayout.railGap(columns: 4, itemWidth: tile, spacing: spacing,
+                                          least: NotchLayout.toolLeastSpacing, width: content.width)
+            let inset = NotchLayout.toolTitleInset(count: 8, rows: rows, width: content.width)
+            let twoRowsOfFour = content.width == 304 && rows == 2
+            let closedAndInset = gap == CGFloat(0) && inset == spacing / 2
+            suite.expect(twoRowsOfFour && closedAndInset,
+                         "at the narrowest width eight tools sit in two rows of four, gaps closed and titles inset: \(camera)")
+            suite.expect(page.toolFlow(count: 8) == .rows(columns: 4),
+                         "at the narrowest width the Tools arrows walk two rows of four: \(camera)")
+        }
+        // The island's page and the Content tab's preview share the view.
+        let source = (try? String(contentsOfFile: "Sources/Vorssaint/UI/QuickLauncher/QuickLauncherView.swift",
+                                  encoding: .utf8)) ?? ""
+        let rail = source.contains("leastSpacing: NotchLayout.toolLeastSpacing")
+        let titles = source.contains("cell(item, titleInset: titleInset)") && source.contains(".padding(.horizontal, titleInset)")
+        suite.expect(rail && titles, "the Tools page's rail closes its gaps before it scrolls and insets its titles by them")
     }
 
     private static func noticeLayoutContracts(_ suite: TestSuite) {
@@ -536,8 +1083,10 @@ enum NotchTests {
                         func content(_ wing: CGFloat) -> CGFloat { wing - notice.inset(wing: wing) - notice.cameraGap }
                         suite.expect(width(notice.level == nil ? notice.title : notice.detail) + 18 + 8 <= content(wings.leading),
                                "power labels and connection status fit beside their icon in \(language)")
-                        suite.expect(notice.level != nil || width(notice.detail) <= content(wings.trailing),
-                               "a device name and a charge percentage fit the opposite wing in \(language)")
+                        if notice.level == nil {
+                            suite.expect(width(notice.detail) <= content(wings.trailing),
+                                         "a device name and a charge percentage fit the opposite wing in \(language)")
+                        }
                         let size = geometry.noticeSize(wings: wings)
                         var shifted = geometry
                         shifted.surfaceShift = geometry.noticeShift(wings)
@@ -550,15 +1099,19 @@ enum NotchTests {
                 }
             }
         }
+        let content = width("100%") + 18 + 8
         for event in [NotchEvent.volume, .brightness, .keyboardLight] {
+            let widest = NotchNotice(event: event, title: "Level", detail: "100%",
+                                     symbol: "speaker.wave.2", level: 1).preferredWingWidth
             for percent in 0...100 {
                 let notice = NotchNotice(event: event, title: "Level", detail: "\(percent)%",
                                          symbol: "speaker.wave.2", level: Double(percent) / 100)
                 let wing = notice.preferredWingWidth
-                let content = width(notice.detail) + 18 + 8
                 suite.expect(content + NotchNotice.levelInset <= wing && wing < content + NotchNotice.levelInset + 1
                              && notice.inset(wing: wing) == NotchNotice.levelInset,
-                             "a level's wings fit its mark and reading, with no empty black at the end")
+                             "a level's wings fit its mark and widest reading, with no empty black at the end")
+                suite.expect(wing == widest,
+                             "a level's wings hold still as its reading gains or loses a digit")
                 suite.expect(wing - NotchNotice.levelInset >= 40,
                              "the opposite meter remains readable beside the shortest reading")
             }
@@ -584,6 +1137,35 @@ enum NotchTests {
         let size = narrow.noticeSize(wingWidth: long.preferredWingWidth)
         suite.expect(size.width <= narrow.screen.width - 24 && size.height == narrow.menuBarHeight,
                "long device names cannot push a notice past a narrow display")
+        let shortTrack = NotchNotice(event: .track, title: "Song", detail: "Artist", symbol: "music.note")
+        let titleHeavy = NotchNotice(event: .track, title: String(repeating: "Long title ", count: 20),
+                                    detail: "Artist", symbol: "music.note")
+        let artistHeavy = NotchNotice(event: .track, title: "Song",
+                                     detail: String(repeating: "Long artist ", count: 20), symbol: "music.note")
+        suite.expect(shortTrack.preferredWings.leading == shortTrack.preferredWings.trailing
+                     && shortTrack.preferredWingWidth < 160,
+                     "short tracks grow both sides together without taking the maximum width")
+        for track in [NotchNotice(event: .track, title: "Song for tonight", detail: "Artist", symbol: "music.note"),
+                      NotchNotice(event: .track, title: "Song", detail: "A longer artist name", symbol: "music.note")] {
+            let wings = track.preferredWings
+            suite.expect(wings.leading == wings.trailing && wings.widest > shortTrack.preferredWingWidth
+                         && wings.widest < 160,
+                         "either field grows both wings together before reaching the cap")
+        }
+        for track in [titleHeavy, artistHeavy] {
+            suite.expect(track.preferredWings == NotchNoticeWings(leading: 160, trailing: 160),
+                         "a long title or artist caps both New Track wings equally at 160 points")
+            for geometry in [narrow, NotchGeometry(screen: CGRect(x: 0, y: 0, width: 420, height: 480),
+                                                   safeAreaTop: 32, cameraWidth: 210),
+                             NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180),
+                             NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0)] {
+                let wings = track.wings(in: geometry)
+                suite.expect(wings.leading == wings.trailing && geometry.noticeShift(wings) == 0
+                             && geometry.noticeSize(wings: wings).width <= geometry.screen.width - 24,
+                             "New Track stays centered and within physical and simulated display bounds")
+            }
+        }
+        suite.expect(NotchEvent.track.duration == 3, "New Track keeps its three-second preview")
         notificationBannerContracts(suite, screen: screen)
     }
 
@@ -758,6 +1340,268 @@ enum NotchTests {
             suite.expect(resized.hasSameMenuBar(as: previous),
                    "changing the expanded size preserves valid menu clearance without flicker")
         }
+    }
+
+    private static func statusItemDiscoveryContracts(_ suite: TestSuite) {
+        let fastPID: pid_t = 10, slowPID: pid_t = 20, hostPID: pid_t = 30
+        var discovery = NotchStatusItemOwners.Discovery()
+        discovery.record(pid: fastPID, isHost: false, result: .success, hasBar: true, previous: [])
+        discovery.record(pid: slowPID, isHost: false, result: .cannotComplete, hasBar: false, previous: [])
+        discovery.record(pid: hostPID, isHost: true, result: .noValue, hasBar: false, previous: [])
+        suite.expect(discovery.owners == [fastPID, hostPID] && discovery.hosts == [hostPID],
+                     "a timeout on first discovery leaves the owner unknown and out of the per-measurement probes")
+
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let bar = CGRect(x: 0, y: 924, width: 1470, height: 32)
+        let menu = CGRect(x: 0, y: 924, width: 300, height: 32)
+        let fastSlot = CGRect(x: 1060, y: 924, width: 25, height: 32)
+        let centerSlot = CGRect(x: 810, y: 924, width: 40, height: 32)
+        let movedSlot = CGRect(x: 860, y: 924, width: 40, height: 32)
+        let fastApp = AXUIElementCreateApplication(fastPID), slowApp = AXUIElementCreateApplication(slowPID)
+        let fastBar = AXUIElementCreateApplication(101), slowBar = AXUIElementCreateApplication(102)
+        let fastItem = AXUIElementCreateApplication(103), centerItem = AXUIElementCreateApplication(104)
+        let slowItem = AXUIElementCreateApplication(105), window = AXUIElementCreateApplication(106)
+        let hostItem = AXUIElementCreateApplication(107), hostSlot = AXUIElementCreateApplication(108)
+        var attributes: [AXUIElement: [String: CFTypeRef]] = [
+            fastApp: [kAXExtrasMenuBarAttribute: fastBar], slowApp: [kAXExtrasMenuBarAttribute: slowBar],
+            fastBar: [kAXChildrenAttribute: [fastItem] as CFArray], slowBar: [kAXChildrenAttribute: [slowItem] as CFArray],
+            window: [kAXChildrenAttribute: [hostItem, hostSlot] as CFArray],
+            hostItem: [kAXRoleAttribute: kAXMenuBarItemRole as CFString]
+        ]
+        func setFrame(_ rect: CGRect, for element: AXUIElement) {
+            var position = CGPoint(x: rect.minX, y: screen.maxY - rect.maxY), size = rect.size
+            attributes[element, default: [:]][kAXPositionAttribute] = AXValueCreate(.cgPoint, &position)
+            attributes[element, default: [:]][kAXSizeAttribute] = AXValueCreate(.cgSize, &size)
+        }
+        setFrame(bar, for: window)
+        setFrame(fastSlot, for: hostItem)
+        setFrame(fastSlot, for: fastItem)
+        setFrame(centerSlot, for: centerItem)
+        setFrame(movedSlot, for: slowItem)
+        var probed: Set<pid_t> = []
+        var fastBarTimesOut = false
+        var windowReads: [String: Int] = [:]
+        let reader = NotchMenuBarAXReader(primaryTop: screen.maxY, deadline: .infinity) { element, attribute, value in
+            let name = attribute as String
+            if element == window { windowReads[name, default: 0] += 1 }
+            if element == fastApp, name == kAXExtrasMenuBarAttribute, fastBarTimesOut { return .cannotComplete }
+            value.pointee = attributes[element]?[name]
+            return value.pointee == nil ? .noValue : .success
+        }
+        func status(_ windows: [AXUIElement], modern: Bool = true) -> [CGRect]? {
+            NotchMenuBarLayout.statusFrames(screen: screen, barHeight: 32, windows: [], requiresExtras: modern) { target in
+                discovery.frames(windows: windows, modernBar: modern ? target : nil,
+                    extras: { pid in probed.insert(pid); return reader.extras(AXUIElementCreateApplication(pid)) },
+                    children: { reader.children($0) }, frame: reader.frame, role: { reader.value($0, kAXRoleAttribute) as? String })
+            }
+        }
+        func room() -> CGFloat? {
+            status([window]).flatMap { NotchMenuBarLayout.measuredSideRoom(
+                screen: screen, cameraWidth: 180, barHeight: 32, menuItems: [menu], statusItems: $0) }
+        }
+        suite.expect(status([]) == nil && status([window]) == nil,
+                     "a readable owner alone cannot prove clearance with an absent host window or an unreadable slot")
+        setFrame(centerSlot, for: hostSlot)
+        suite.expect(status([window]) != nil && room() == nil,
+                     "a host slot without an AX role still occupies the island's center")
+        setFrame(bar.offsetBy(dx: screen.width, dy: 0), for: window)
+        let readsBeforeOtherDisplay = windowReads[kAXChildrenAttribute]
+        suite.expect(status([window]) == nil && windowReads[kAXChildrenAttribute] == readsBeforeOtherDisplay,
+                     "another display's host bar cannot certify this bar or spend its budget reading slots")
+        setFrame(bar, for: window)
+        setFrame(movedSlot, for: hostSlot)
+        suite.expect(room() == 27 && probed == [fastPID, hostPID],
+                     "the next host measurement recovers the available room without probing the unresponsive app")
+        attributes[fastBar]?[kAXChildrenAttribute] = [centerItem, fastItem] as CFArray
+        attributes[fastItem]?[kAXSizeAttribute] = nil
+        suite.expect(status([window]) == nil,
+                     "a missing AXSize on the second item cannot erase the first item's occupied center")
+        setFrame(fastSlot, for: fastItem)
+        suite.expect(status([window]) != nil && room() == nil, "the recovered owner geometry still occupies the center")
+        attributes[fastBar]?[kAXChildrenAttribute] = [fastItem] as CFArray
+        suite.expect(status([], modern: false) == [fastSlot], "legacy AX fallback still works without the modern host")
+
+        var next = NotchStatusItemOwners.Discovery()
+        let previous = Set(discovery.owners)
+        next.record(pid: fastPID, isHost: false, result: .cannotComplete, hasBar: false, previous: previous)
+        next.record(pid: slowPID, isHost: false, result: .success, hasBar: true, previous: previous)
+        next.record(pid: hostPID, isHost: true, result: .noValue, hasBar: false, previous: previous)
+        attributes[window]?[kAXSizeAttribute] = nil
+        attributes[hostSlot]?[kAXRoleAttribute] = kAXGroupRole as CFString
+        setFrame(centerSlot, for: hostSlot)
+        setFrame(movedSlot.offsetBy(dx: -10, dy: 0), for: hostItem)
+        suite.expect(status([window]) == nil, "incomplete discovery requires the host window's missing AXSize")
+        discovery = next
+        suite.expect(next.owners == [fastPID, slowPID, hostPID] && status([]) == [fastSlot, movedSlot],
+                     "a refresh keeps a confirmed owner through a timeout and resolves the newly responding owner")
+        let positionReads = windowReads[kAXPositionAttribute], sizeReads = windowReads[kAXSizeAttribute]
+        suite.expect(room() == 17 && windowReads[kAXPositionAttribute] == positionReads
+                     && windowReads[kAXSizeAttribute] == sizeReads,
+                     "complete owners measure the host's menu item, ignore its group and need no window geometry")
+        fastBarTimesOut = true
+        suite.expect(status([]) == nil && status([window]) == nil && status([], modern: false) == nil,
+                     "an unavailable extras bar needs host geometry and cannot use a window missing AXSize")
+        setFrame(bar, for: window)
+        setFrame(fastSlot, for: hostItem)
+        setFrame(movedSlot, for: hostSlot)
+        suite.expect(room() == 27, "the host's recovered window geometry restores clearance while the owner still times out")
+    }
+
+    private static func menuSpaceOverlapContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let barHeight: CGFloat = 24
+        let island = CGRect(x: 692, y: screen.maxY - barHeight, width: 56, height: barHeight)
+        suite.expect(NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 1,
+                                                              screen: screen, barHeight: barHeight),
+                     "an expanded Ice item is a click target")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 5016, height: 24, alpha: 1,
+                                                               screen: screen, barHeight: barHeight),
+                     "Ice's screen-wide hidden divider never counts as a click target")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 0,
+                                                               screen: screen, barHeight: barHeight),
+                     "a transparent status window cannot block the island")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 1,
+                                                               screen: screen, barHeight: 0),
+                     "a window taller than the menu bar is not a status item")
+        let camera = CGRect(x: 675, y: 876, width: 90, height: 24)
+        func visible(_ item: CGRect) -> CGRect? {
+            NotchMenuBarLayout.visibleStatusItem(item, screen: screen, barHeight: barHeight, physicalCamera: camera)
+        }
+        let hidden = CGRect(x: 685, y: 875, width: 22, height: 26)
+        let protruding = CGRect(x: 667, y: 875, width: 22, height: 26)
+        suite.expect(visible(hidden) == nil && visible(protruding) == CGRect(x: 667, y: 876, width: 22, height: 24),
+                     "only complete physical camera coverage hides a status window, after clipping it to the menu bar")
+        let behindCamera = CGRect(x: 677, y: 879, width: 5, height: 8)
+        let besideCamera = behindCamera.offsetBy(dx: -8, dy: 0)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], cutout: camera)
+                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], cutout: camera),
+                     "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        // Measured on a 14-inch MacBook Pro: an item parked behind the camera reaches
+        // one point below it, and the island growing under a hovering pointer met that
+        // point and gave its clicks away, so it could never be opened.
+        let realCamera = CGRect(x: 663.5, y: 950, width: 185, height: 32)
+        let parkedItem = CGRect(x: 779.5, y: 949, width: 201, height: 33)
+        let hoveredIsland = CGRect(x: 663, y: 945, width: 185, height: 37)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(hoveredIsland, statusItems: [parkedItem], cutout: realCamera),
+                     "a one-point sliver of an item parked behind the camera never takes the island's clicks")
+        // The island's own margins are not an item's place to click. Its outline takes
+        // it two points past the camera on each side, a camera fitted wider takes it
+        // further, and covering the bar's gap takes it to the bar's edge. A slot at the
+        // camera's edge met that margin, and an island with nowhere to withdraw to gave
+        // away every click, at rest and with no pointer on it.
+        let notchedScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let notchedBar = CGRect(x: 0, y: notchedScreen.maxY - 33, width: notchedScreen.width, height: 33)
+        func notched(outline: Bool = false, fit: NotchCameraFit = .zero, coversGap: Bool = false,
+                     sideRoom: CGFloat? = nil) -> NotchGeometry {
+            NotchGeometry(screen: notchedScreen, safeAreaTop: 32, cameraWidth: 185, physicalCameraX: 663.5,
+                          menuBarHeight: 33, compactSideRoom: sideRoom, cameraFit: fit,
+                          hideMenuBarGap: coversGap, outline: outline)
+        }
+        func yields(_ geometry: NotchGeometry, showsContent: Bool = false, hovered: Bool = false, to item: CGRect) -> Bool {
+            let resting = geometry.restingSize(showsContent: showsContent)
+            let size = hovered ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
+            return NotchMenuBarLayout.statusItemOverlaps(geometry.frame(for: size), statusItems: [item.intersection(notchedBar)],
+                                                         cutout: geometry.restingCutout)
+        }
+        let edgeSlot = CGRect(x: realCamera.maxX, y: notchedBar.minY, width: 38, height: notchedBar.height)
+        let tuckedSlot = edgeSlot.offsetBy(dx: -1, dy: 0)
+        let outlined = notched(outline: true)
+        let outlinedCutout = CGRect(x: 661.5, y: 948, width: 189, height: 34)
+        let shrunk = notched(fit: NotchCameraFit(width: -10, height: -6))
+        let cameraless = NotchGeometry(screen: notchedScreen, safeAreaTop: 0, cameraWidth: 0)
+        suite.expect(notched().restingCutout == realCamera && shrunk.restingCutout == realCamera
+                     && outlined.restingCutout == outlinedCutout && cameraless.restingCutout == nil,
+                     "a resting island keeps the camera and the bare cutout it draws around it, and nothing without a camera")
+        suite.expect([edgeSlot, tuckedSlot, parkedItem].allSatisfy { slot in
+            !yields(outlined, to: slot) && !yields(outlined, hovered: true, to: slot)
+        }, "an outlined island keeps its clicks beside a slot at the camera's edge, resting or under the pointer")
+        let fitted = notched(outline: true, fit: NotchCameraFit(width: 10, height: 0))
+        suite.expect(!yields(fitted, to: edgeSlot) && !yields(fitted, hovered: true, to: parkedItem),
+                     "a camera fitted wider than the hardware keeps its clicks over the margin it adds")
+        suite.expect(!yields(notched(coversGap: true), to: parkedItem) && !yields(notched(coversGap: true), hovered: true, to: tuckedSlot),
+                     "covering the menu bar's gap does not hand the island to a slot parked behind the camera")
+        let wingSlot = edgeSlot.offsetBy(dx: 12, dy: 0)
+        suite.expect(yields(notched(outline: true, sideRoom: 64), showsContent: true, to: wingSlot)
+                     && yields(notched(outline: true, sideRoom: 30), hovered: true, to: edgeSlot.offsetBy(dx: 6, dy: 0))
+                     && !yields(notched(outline: true, sideRoom: 30), to: edgeSlot.offsetBy(dx: 6, dy: 0)),
+                     "an item under a wing or under the hovering island's growth still takes its own clicks")
+        let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
+        suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
+                                                          physicalCamera: nil) == nil,
+                     "two vertically stacked displays do not share their status windows")
+        suite.expect(NotchMenuBarLayout.visibleStatusItem(hidden, screen: screen, barHeight: barHeight,
+                                                          physicalCamera: nil) != nil,
+                     "a software cutout never makes a real menu item disappear")
+        let expandedItem = CGRect(x: 700, y: screen.maxY - barHeight, width: 33, height: barHeight)
+        let clearItem = CGRect(x: 817, y: screen.maxY - barHeight, width: 33, height: barHeight)
+        suite.expect(NotchMenuBarLayout.statusItemOverlaps(island, statusItems: [expandedItem]),
+                     "an item in the island's footprint is detected")
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: [clearItem]),
+                     "the gap beside the island stays free")
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: []),
+                     "an empty bar never hides the island")
+
+        // Issues #4796 and #4803: a menu bar that stays full kept the island
+        // away for good. It steps aside only for the item the pointer is on.
+        let covering = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [expandedItem, clearItem])
+        suite.expect(covering == [expandedItem], "only the items under the footprint cover the island")
+        func yields(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let onItem = CGPoint(x: expandedItem.midX, y: expandedItem.midY)
+        let away = CGPoint(x: screen.midX, y: screen.midY)
+        suite.expect(!yields(away, yielding: false),
+                     "an item under the island leaves it in view while the pointer is elsewhere")
+        suite.expect(yields(onItem, yielding: false), "the pointer reaching a covered item moves the island aside")
+        suite.expect(yields(CGPoint(x: expandedItem.midX, y: screen.maxY), yielding: false),
+                     "the top screen row still belongs to the item under it")
+        let free = CGPoint(x: expandedItem.maxX + 2, y: expandedItem.midY)
+        suite.expect(island.contains(free) && !yields(free, yielding: false),
+                     "the part of the island over no item keeps its own hover and clicks")
+        suite.expect(yields(free, yielding: true),
+                     "a pointer resting on an item's edge does not flip the island back and forth")
+        let past = CGPoint(x: expandedItem.maxX + NotchMenuBarLayout.statusItemReach + 1, y: expandedItem.midY)
+        suite.expect(!yields(past, yielding: true) && !yields(away, yielding: true),
+                     "the island returns once the pointer leaves the item, even though the item stays")
+        suite.expect(!yields(onItem, yielding: true, items: []), "it returns as well when the item goes")
+        // A display stacked above this one: its pointer is not on this menu bar.
+        let above = CGPoint(x: expandedItem.midX, y: screen.maxY + 0.5)
+        suite.expect(!yields(above, yielding: false) && !yields(above, yielding: true)
+                     && !yields(CGPoint(x: expandedItem.midX, y: screen.maxY + 300), yielding: true),
+                     "a pointer on the display above, over the item's column, neither moves the island aside nor keeps it there")
+        func held(_ pointer: CGPoint, yielding: Bool, items: [CGRect]? = nil) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: items ?? covering,
+                                                  yielding: yielding, pressed: true, screenTop: screen.maxY)
+        }
+        suite.expect(held(away, yielding: true) && held(above, yielding: true),
+                     "a press that began with the island aside keeps it there while a menu is tracked or the item is dragged")
+        suite.expect(!held(away, yielding: false) && held(onItem, yielding: false) && !held(onItem, yielding: true, items: []),
+                     "a press elsewhere moves nothing, one on a covered item still does, and an item that left ends the hold")
+        // Only its wing lies over the item: the part of the item beside the
+        // island is reached without moving anything.
+        let partial = CGRect(x: island.maxX - 4, y: screen.maxY - barHeight, width: 40, height: barHeight)
+        let beside = CGPoint(x: partial.maxX - 4, y: partial.midY)
+        let partlyCovered = NotchMenuBarLayout.coveringStatusItems(island, statusItems: [partial])
+        suite.expect(partlyCovered == [partial] && !yields(beside, yielding: false, items: partlyCovered)
+                     && yields(CGPoint(x: island.maxX - 2, y: partial.midY), yielding: false, items: partlyCovered)
+                     && yields(beside, yielding: true, items: partlyCovered),
+                     "an item half under a wing moves it aside from its covered part, and keeps it aside across the item")
+        suite.expect(NotchMenuBarLayout.coveringStatusItems(behindCamera, statusItems: [protruding], cutout: camera).isEmpty
+                     && !yields(CGPoint(x: CGFloat.nan, y: 0), yielding: true),
+                     "an item behind the camera covers nothing, and a pointer that cannot be read moves nothing")
+        // What the island keeps over the bar has nothing to give the item
+        // reaching under it: only the pointer on the part a wing covers moves it.
+        let kept = CGRect(x: island.minX, y: island.minY, width: expandedItem.midX + 4 - island.minX, height: island.height)
+        func yieldsBesideCutout(_ pointer: CGPoint, yielding: Bool) -> Bool {
+            NotchMenuBarLayout.yieldsToStatusItem(pointer: pointer, footprint: island, covering: covering, cutout: kept,
+                                                  yielding: yielding, screenTop: screen.maxY)
+        }
+        let underWing = CGPoint(x: expandedItem.maxX - 2, y: expandedItem.midY)
+        suite.expect(kept.contains(onItem) && !yieldsBesideCutout(onItem, yielding: false)
+                     && island.contains(underWing) && yieldsBesideCutout(underWing, yielding: false)
+                     && yieldsBesideCutout(onItem, yielding: true),
+                     "the pointer on an item under the cutout the island keeps moves nothing, and does not flip an island already aside")
     }
 
     private static func menuBarHeightContracts(_ suite: TestSuite) {
@@ -1230,6 +2074,61 @@ enum NotchTests {
                "stopping the island releases its shortcut")
     }
 
+    private static func restingGlassContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-resting-glass"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        // Registering would reach every suite in the process, so the
+        // registered values are copied into this one instead.
+        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost] {
+            if let value = Defaults.registeredDefaults[key] { defaults.set(value, forKey: key) }
+        }
+        suite.expect(!NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
+                && NotchRestingGlass.tint(in: defaults) == NotchRestingGlass.defaultTint
+                && NotchRestingGlass.frost(in: defaults) == NotchRestingGlass.defaultFrost,
+               "the closed island stays black until resting glass is turned on")
+        defaults.set(true, forKey: DefaultsKey.notchRestingGlass)
+        suite.expect(NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
+                && !NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: true),
+               "resting glass follows its switch and yields to Reduce Transparency")
+        defaults.set(0, forKey: DefaultsKey.notchRestingGlassTint)
+        defaults.set(0, forKey: DefaultsKey.notchRestingGlassFrost)
+        suite.expect(NotchRestingGlass.tint(in: defaults) == 0 && NotchRestingGlass.frost(in: defaults) == 0,
+               "a fully clear island keeps zero tint and zero frost")
+        defaults.set(1.7, forKey: DefaultsKey.notchRestingGlassTint)
+        defaults.set(-0.4, forKey: DefaultsKey.notchRestingGlassFrost)
+        suite.expect(NotchRestingGlass.tint(in: defaults) == 1 && NotchRestingGlass.frost(in: defaults) == 0,
+               "stored levels outside 0...1 are clamped")
+        let hovered = NotchRestingGlass.surface(tint: 0, frost: 0, pointerOver: true)
+        let resting = NotchRestingGlass.surface(tint: 0, frost: 0, pointerOver: false)
+        suite.expect(hovered.tint == NotchRestingGlass.hoverTint && hovered.frost == 1
+                && resting.tint == 0 && resting.frost == 0
+                && NotchRestingGlass.surface(tint: 0.9, frost: 0.2, pointerOver: true).tint == 0.9,
+               "hovering darkens light glass to readable frosted glass and never lightens a darker one")
+        suite.expect(NotchRestingGlass.drawn(enabled: true, commandBarOpen: false)
+                && !NotchRestingGlass.drawn(enabled: true, commandBarOpen: true)
+                && !NotchRestingGlass.drawn(enabled: false, commandBarOpen: false),
+               "the Command Bar keeps the open island black under resting glass")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 0) == 0
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 0.5) == 0.5
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 1) == 1,
+               "with Liquid Glass and Translucent background off, opening covers resting glass in black as it opens")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: false, openSurfaceDrawn: false, openness: 1) == 0
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: true, openness: 1) == 0
+                && NotchRestingGlass.openBlack(restingGlass: false, opening: true, openSurfaceDrawn: false, openness: 1) == 0,
+               "the closed island keeps its glass, and an open glass or translucent surface draws itself")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: .nan) == 1,
+               "an opening whose progress is not a number settles on black")
+        suite.expect(NotchRestingGlass.level(.nan, fallback: 0.35) == 0.35
+                && NotchRestingGlass.level(.infinity, fallback: 1) == 1,
+               "a level that is not a number falls back")
+        let keys: Set<String> = [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint,
+                                 DefaultsKey.notchRestingGlassFrost]
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: keys),
+               "resting glass and its levels travel in backup")
+    }
+
     static func run(_ suite: TestSuite) {
         shortcutContracts(suite)
         let previewStrip: CGFloat = 37
@@ -1252,19 +2151,27 @@ enum NotchTests {
         }
         suite.expect(stripIsBlack(islandHeight: previewStrip + 62) && stripIsBlack(islandHeight: 400),
                "the strip stays black at every island height, tall or at the preview's")
+        restingGlassContracts(suite)
 
         NotchMissionControlPollingTests.run(suite)
         activitySelectionContracts(suite)
         railContracts(suite)
+        musicVolumeLayoutContracts(suite)
         presentationSpacingContracts(suite)
         captureControlsLayoutContracts(suite)
         pageTopContracts(suite)
         pageWidthContracts(suite)
         sectionsButtonContracts(suite)
+        sectionsButtonPlacementContracts(suite)
+        homeRailContracts(suite)
+        homeRailRowContracts(suite)
+        toolRailContracts(suite)
         noticeLayoutContracts(suite)
         simulatedMenuBoundsContracts(suite)
         simulatedDisplayContracts(suite)
         menuSpaceReuseContracts(suite)
+        statusItemDiscoveryContracts(suite)
+        menuSpaceOverlapContracts(suite)
         menuBarHeightContracts(suite)
         physicalStripContracts(suite)
         cameraFitContracts(suite)
@@ -1273,6 +2180,7 @@ enum NotchTests {
         NotchPanelTests.run { suite.expect($0, $1) }
         NotchHoverTests.run(suite)
         NotchScreenEdgeClickTests.run(suite)
+        NotchClickElsewhereTests.run(suite)
         NotchPresentationRefreshContract.run(suite)
         NotchScreenRefreshContract.run(suite)
         NotchMirrorContract.run(suite)
@@ -1285,6 +2193,7 @@ enum NotchTests {
         NotchUpdateTests.run(suite)
         NotchCaptureKeyboardTests.run(suite)
         NotchKeyMonitorTests.run(suite)
+        NotchCommandBarHeightTests.run(suite)
         NotchDownloadProgressTests.run(suite)
         NotchSliderEditingTests.run(suite)
         NotchFileToolsTests.run(suite)
@@ -1528,6 +2437,15 @@ enum NotchTests {
         suite.expect(!NotchSupport.hidesUntilHover(in: defaults), "click to open does not hide the island until hover")
         defaults.set(true, forKey: DefaultsKey.notchOpenOnHover)
         suite.expect(NotchSupport.hidesUntilHover(in: defaults), "hidden until hover waits out of sight for the pointer")
+        suite.expect(NotchSupport.hidesNoticesUntilHover(in: defaults) && !NotchSupport.hiddenShowsActivity(in: defaults),
+               "hidden until hover keeps activity and notices out of sight by default")
+        defaults.set(true, forKey: DefaultsKey.notchHiddenShowsActivity)
+        suite.expect(NotchSupport.hiddenShowsActivity(in: defaults) && !NotchSupport.hidesNoticesUntilHover(in: defaults),
+               "a hidden island set to show activity takes notices while it waits for the pointer")
+        defaults.set(false, forKey: DefaultsKey.notchOpenOnHover)
+        suite.expect(!NotchSupport.hiddenShowsActivity(in: defaults), "showing activity only applies while hidden until hover")
+        defaults.set(true, forKey: DefaultsKey.notchOpenOnHover)
+        defaults.set(false, forKey: DefaultsKey.notchHiddenShowsActivity)
         defaults.set(false, forKey: DefaultsKey.notchOpenOnHover)
         suite.expect(!NotchSupport.hidesUntilHover(in: defaults), "an island that opens by click never waits for hover")
         defaults.set(false, forKey: DefaultsKey.notchHideUntilHover)
@@ -1550,6 +2468,7 @@ enum NotchTests {
                && !defaults.bool(forKey: DefaultsKey.notchOpenOnHover),
                "a new island starts spacious and opens by click")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchHideUntilHover), "hidden hover is opt-in")
+        suite.expect(!defaults.bool(forKey: DefaultsKey.notchCloseOnPointerExit), "pointer-exit closing after a click is opt-in")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchOutlineEnabled), "the island outline is opt-in")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchHideMenuBarGap),
                      "the island matches the physical notch's height unless covering the gap below it is chosen")
@@ -1856,7 +2775,19 @@ enum NotchTests {
         suite.expect(key(126) == .move(backwards: true) && key(125) == .move(backwards: false)
                 && key(36) == .paste && key(76) == .paste,
                "the arrow keys and Return drive the list while the search field has the focus")
+        suite.expect(key(45, "n", .control) == key(125) && key(35, "p", .control) == key(126)
+                && key(0, "N", [.control, .capsLock]) == key(125) && key(2, "P", .control) == key(126),
+               "Control-N/P follow the layout's letter and move like the arrows, including with Caps Lock")
+        suite.expect(key(45, "n", .control, composing: true) == nil
+                && key(35, "p", .control, composing: true) == nil,
+               "Control-N/P stay with an input method while it composes")
+        for modifiers: NSEvent.ModifierFlags in [.command, .option, [.control, .shift],
+                                                 [.control, .command], [.control, .option]] {
+            suite.expect(key(45, "n", modifiers) == nil && key(35, "p", modifiers) == nil,
+                   "other shortcuts with N/P do not move the clipboard highlight")
+        }
         suite.expect(key(0, "a") == .reveal && key(0, "Ab") == .reveal && key(0, "ñ") == .reveal && key(40, "ㅎ") == .reveal
+                && key(45, "n") == .reveal && key(35, "p") == .reveal
                 && key(49, " ") == nil && key(48, "\t") == nil && key(51, "\u{7f}") == nil
                 && key(125, "\u{F701}") == .move(backwards: false),
                "a typed letter shows the search field and goes on to it, while a space and control keys stay as they are")
@@ -2025,13 +2956,21 @@ enum NotchTests {
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
-                                DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
+                                DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
                                 DefaultsKey.notchMicrophone, DefaultsKey.notchBrightness, DefaultsKey.notchBattery,
                                 DefaultsKey.notchClipboard, DefaultsKey.notchClipboardWindow, DefaultsKey.notchCapture,
                                 DefaultsKey.notchTrackChange, DefaultsKey.notchMusicActivity, DefaultsKey.notchHideInCaptures, DefaultsKey.panelControlNotch,
                                 AppFeature.notch.availabilityKey]
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: keys), "every portable notch preference travels in backup")
+        for enabled in [false, true] {
+            let backup = SettingsBackupSupport.sanitizedSettings(from: [
+                SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
+                SettingsBackupSupport.settingsKey: [DefaultsKey.notchCloseOnPointerExit: enabled],
+            ])
+            suite.expect(backup?[DefaultsKey.notchCloseOnPointerExit] as? Bool == enabled,
+                         "backup preserves either pointer-exit closing choice")
+        }
         let restored = SettingsBackupSupport.sanitizedSettings(from: [
             SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
             SettingsBackupSupport.settingsKey: [DefaultsKey.notchEnabled: true,
@@ -2187,6 +3126,8 @@ enum NotchTests {
                "notch settings disappear when uninstalled")
 
         for language in AppLanguage.allCases {
+            suite.expect(!FeatureStrings.notchEditor(language).closeOnPointerExit.isEmpty,
+                         "pointer-exit closing has a label in every app language")
             for child in Mirror(reflecting: FeatureStrings.notch(language)).children {
                 let value = child.value as? String ?? ""
                 suite.expect(!value.isEmpty && !value.contains("—"),
@@ -2228,16 +3169,26 @@ enum NotchTests {
                                                      flow: .rows(columns: columns), direction: .down) == columns,
                    "gallery Down follows the next visible row rather than the old sideways rail")
         }
-        for size in [CGSize(width: 304, height: 534), CGSize(width: 424, height: 180),
-                     CGSize(width: 504, height: 264), CGSize(width: 304, height: 144),
-                     CGSize(width: 424, height: 300)] {
-            let preview = NotchLayout.cameraPreviewSize(in: size)
-            let ratio = preview.width / preview.height
-            suite.expect(preview.width <= size.width && preview.height <= size.height
-                   && (preview.width == size.width || preview.height == size.height)
-                   && ratio > 4.0 / 3.0 - 0.001 && ratio < 16.0 / 9.0 + 0.001,
-                   "camera preview fills the page's width or height and crops no further than 16:9 or 4:3")
+        let outline = RoundedRectangle(cornerRadius: CameraPreviewLayout.cornerRadius, style: .continuous)
+        for size in [CGSize(width: 320, height: 240), CGSize(width: 320, height: 180),
+                     CGSize(width: 304, height: 534), CGSize(width: 424, height: 180),
+                     CGSize(width: 304, height: 140.5)] {
+            let bounds = CGRect(origin: .zero, size: size)
+            let innerPath = outline.inset(by: CameraPreviewLayout.borderWidth).path(in: bounds)
+            let video = CameraPreviewLayout.videoSize(in: size)
+            let left = (size.width - video.width) / 2
+            let top = (size.height - video.height) / 2
+            for x in [left, left + video.width] {
+                for y in [top, top + video.height] {
+                    suite.expect(innerPath.contains(CGPoint(x: x, y: y)),
+                                 "every corner of the video stays inside the rounded border at \(size)")
+                }
+            }
+            suite.expect(left < CameraPreviewLayout.cornerRadius && top < CameraPreviewLayout.cornerRadius,
+                         "the video uses the available width and height up to the corner clearance at \(size)")
         }
+        suite.expect(CameraPreviewLayout.videoSize(in: .zero) == .zero,
+                     "an empty preview during layout has no negative video dimensions")
         suite.expect(compact.contentSize(for: compact.sectionPickerSize(count: 0)).height == NotchLayout.emptyHeight
                && compact.contentSize(for: compact.sectionPickerSize(count: 1)).height == NotchLayout.sectionTileHeight,
                "an unmatched search keeps the recovery guidance's row and a match takes just its tiles, the search living in the header")
@@ -2445,6 +3396,48 @@ enum NotchTests {
         suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             menuItems: [CGRect(x: 690, y: 924, width: 80, height: 32)], statusItems: []) == nil,
                "a menu occupying the island's center still hides it")
+        let shortMenu = CGRect(x: 0, y: 924, width: 300, height: 32)
+        let crowdedStatus = CGRect(x: 860, y: 924, width: 610, height: 32)
+        suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
+            menuItems: [shortMenu], statusItems: [crowdedStatus]) == 27,
+               "short app menus do not let the island cover status items beside the camera")
+        suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
+            menuItems: [CGRect(x: 0, y: 924, width: 610, height: 32)],
+            statusItems: [primaryStatus, CGRect(x: 700, y: 924, width: 30, height: 32)],
+            physicalCamera: CGRect(x: 645, y: 924, width: 180, height: 32)) == 27,
+               "a status item parked wholly behind the camera leaves the gaps unchanged")
+        suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
+            menuItems: [shortMenu], statusItems: [CGRect(x: 810, y: 924, width: 40, height: 32)]) == nil,
+               "a status item partly beside the camera still hides the island")
+        let indicator = CGRect(x: 900, y: 892, width: 100, height: 32)
+        var reads = 0
+        let fromAX = NotchMenuBarLayout.statusFrames(screen: menuScreen, barHeight: 32,
+            windows: [indicator, secondaryMenu], requiresExtras: false) { _ in reads += 1; return [primaryStatus] }
+        suite.expect(reads == 1 && fromAX == [primaryStatus],
+                     "a recording indicator below this bar and another monitor's icons cannot suppress the AX lookup")
+        let missing = NotchMenuBarLayout.statusFrames(screen: menuScreen, barHeight: 32,
+            windows: [primaryStatus], requiresExtras: true) { _ in nil }
+        let wrongScreen = NotchMenuBarLayout.statusFrames(screen: menuScreen, barHeight: 32,
+            windows: [], requiresExtras: true) { _ in [secondaryMenu] }
+        suite.expect(missing == nil && wrongScreen == nil, "a modern bar requires complete extras on the chosen display")
+        let interiorIcon = CGRect(x: 700, y: 924, width: 20, height: 32)
+        suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
+            menuItems: [shortMenu], statusItems: [interiorIcon]) == nil,
+                     "a simulated island cannot hide a status item in its center")
+        suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
+            menuItems: [shortMenu], statusItems: [interiorIcon],
+            physicalCamera: CGRect(x: 722, y: 924, width: 26, height: 32)) == nil,
+                     "manual width and outline padding never count as physical camera coverage")
+        let partial = NotchMenuBarLayout.completeFrames([0, 1], limit: 64) { $0 == 0 ? nil : primaryStatus }
+        let overflow = NotchMenuBarLayout.completeFrames([0, 1], limit: 1) { _ in primaryStatus }
+        suite.expect(partial == nil && overflow == nil, "an unreadable or over-limit item cannot silently free its space")
+        let probeGeometry = NotchGeometry(screen: menuScreen, safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32)
+        suite.expect(NotchMenuBarSpace.measure(pid: getpid(), geometry: probeGeometry, primaryTop: 956,
+                                               ownWindow: -1, hasAccessibility: { false }) == nil,
+                     "an unavailable AX grant leaves the island without menu clearance")
+        let expired = NotchMenuBarAXReader(primaryTop: 956, deadline: ProcessInfo.processInfo.systemUptime - 1)
+        suite.expect(expired.extras(AXUIElementCreateApplication(getpid())) == nil,
+                     "an expired AX read cannot report an empty extras bar as free space")
         let constrained = NotchGeometry(screen: menuScreen, safeAreaTop: 32, cameraWidth: 180,
                                         menuBarHeight: 24, compactSideRoom: freeRoom)
         suite.expect(constrained.collapsed.height == 32 && constrained.musicStrip.height == 32,
@@ -2585,6 +3578,72 @@ enum NotchTests {
                        && margin >= 0 && margin == margin.rounded(),
                        "a reserved window keeps whole, equal margins so the settled island does not shift a pixel")
             }
+        }
+        // The Command Bar's island opens toward its field, and its rows,
+        // measured on the way, move the target further down.
+        do {
+            let field = CGSize(width: 616, height: roomy.collapsed.height + 76)
+            let rows = CGSize(width: 616, height: 666)
+            let opening = NotchMotionTimeline(from: roomy.collapsed, to: field, begin: 10)
+            suite.expect((0...60).allSatisfy { step in
+                             let time = Double(step) / 100
+                             let size = opening.size(at: 10 + time)
+                             let expected = NotchMotion.size(at: time, from: roomy.collapsed, to: field)
+                             return abs(size.width - expected.width) < 0.001 && abs(size.height - expected.height) < 0.001
+                         },
+                         "a motion begun once moves exactly as the island's springs always have")
+            let retarget = 10.07, frame = 1.0 / 60
+            if let carried = opening.continued(to: rows, at: retarget) {
+                let before = opening.size(at: retarget - frame), at = opening.size(at: retarget)
+                let after = carried.size(at: retarget + frame)
+                let restarted = NotchMotion.size(at: frame, from: at, to: rows)
+                // What each side gained over the frame before the new target
+                // and the frame after it, carried on or started again from rest.
+                let widthBefore: CGFloat = at.width - before.width, widthAfter: CGFloat = after.width - at.width
+                let heightBefore: CGFloat = at.height - before.height, heightAfter: CGFloat = after.height - at.height
+                let restartedWidth: CGFloat = restarted.width - at.width, restartedHeight: CGFloat = restarted.height - at.height
+                suite.expect(carried.start == at && carried.size(at: retarget) == at,
+                             "a target moving on carries the island on from where it is")
+                suite.expect(abs(widthAfter - widthBefore) < widthBefore / 4 && widthAfter > restartedWidth * 2,
+                             "the width keeps its speed, where starting again from rest stalled it")
+                suite.expect((0...50).allSatisfy {
+                                 let time = retarget + Double($0) / 100
+                                 return carried.size(at: time).width == opening.size(at: time).width
+                             },
+                             "a side whose target stays put keeps its own motion")
+                suite.expect(heightAfter > restartedHeight + heightBefore / 2,
+                             "a side whose target moves further keeps its speed as the new pull starts")
+                let frames = carried.frames()
+                suite.expect(frames.sizes.first == at && frames.sizes.last == rows && frames.keyTimes.first == 0
+                             && frames.keyTimes.last == 1 && frames.keyTimes.count == frames.sizes.count,
+                             "a carried motion starts on screen and ends exactly at its new target")
+                suite.expect(frames.duration > 0.1 && frames.duration < 1,
+                             "a carried motion settles within the time its surroundings wait for it: \(frames.duration)")
+                let lowest = CGSize(width: at.width - 0.001, height: at.height - 0.001)
+                let farthest = CGSize(width: rows.width + NotchMotion.overshootLimit, height: rows.height + NotchMotion.overshootLimit)
+                suite.expect(frames.sizes.allSatisfy {
+                                 $0.width >= lowest.width && $0.height >= lowest.height
+                                     && $0.width <= farthest.width && $0.height <= farthest.height
+                             },
+                             "a carried motion never goes back and swings no farther than the room kept around the island")
+            } else {
+                suite.expect(false, "a taller target while opening carries the motion on")
+            }
+            suite.expect(opening.continued(to: roomy.collapsed, at: retarget) == nil
+                         && opening.continued(to: CGSize(width: 616, height: field.height - 20), at: retarget) == nil,
+                         "a motion turning back starts again from where it is drawn")
+            suite.expect(NotchMotionTimeline(from: idle, to: roomy.notice, begin: 0, steady: true)
+                             .continued(to: roomy.expanded, at: 0.05) == nil
+                         && NotchMotionTimeline(from: idle, to: roomy.notice, begin: 0, offset: 40)
+                             .continued(to: roomy.expanded, at: 0.05) == nil,
+                         "a width easing without a swing, or a centre on its way, starts again as it always has")
+            let late = opening.rebased(to: 10.02)
+            suite.expect(late.begin == 10.02 && (0...40).allSatisfy { step in
+                             let time = 10 + Double(step) / 100
+                             let shifted = late.size(at: time + 0.02), original = opening.size(at: time)
+                             return abs(shifted.width - original.width) < 0.001 && abs(shifted.height - original.height) < 0.001
+                         },
+                         "a motion that reached the screen late is timed from when it did")
         }
         func near(_ value: CGFloat, _ expected: CGFloat) -> Bool { abs(value - expected) < 0.000_1 }
         let closing = NotchGlassFade.plan(from: 200, to: 32, endsInGlass: false, current: 1)
@@ -2793,6 +3852,49 @@ enum NotchTests {
                              "with every display chosen, the island that responds follows the pointer")
             }
         }
+        // The shape for displays without a notch shows only where the island can rest.
+        suite.expect(!NotchSupport.reachesDisplayWithoutNotch(preference: .automatic, builtIn: [true, false],
+                                                              notched: [true, false], main: 1),
+               "automatic keeps a notched laptop's island off its monitor, even the main one")
+        suite.expect(NotchSupport.reachesDisplayWithoutNotch(preference: .automatic, builtIn: [false],
+                                                             notched: [false], main: 0),
+               "automatic reaches the monitor once the lid closes")
+        suite.expect(!NotchSupport.reachesDisplayWithoutNotch(preference: .builtIn, builtIn: [true, false],
+                                                              notched: [true, false], main: 1),
+               "the built-in choice keeps the island on its camera")
+        suite.expect(!NotchSupport.reachesDisplayWithoutNotch(preference: .builtIn, builtIn: [false],
+                                                              notched: [false], main: 0),
+               "the built-in choice reaches no monitor while the lid is closed")
+        suite.expect(NotchSupport.reachesDisplayWithoutNotch(preference: .builtIn, builtIn: [true, false],
+                                                             notched: [false, false], main: 1),
+               "a built-in screen without a notch floats the island itself")
+        suite.expect(NotchSupport.reachesDisplayWithoutNotch(preference: .builtIn, builtIn: [false, false],
+                                                             notched: [false, false], main: 1, hasLid: false),
+               "a Mac without a lid keeps the built-in choice on its main display")
+        suite.expect(NotchSupport.reachesDisplayWithoutNotch(preference: .main, builtIn: [true, false],
+                                                             notched: [true, false], main: 1)
+                     && !NotchSupport.reachesDisplayWithoutNotch(preference: .main, builtIn: [true, false],
+                                                                 notched: [true, false], main: 0),
+               "the main display choice reaches a monitor only when it has the menu bar")
+        for preference in [NotchDisplay.pointer, .all] {
+            suite.expect(NotchSupport.reachesDisplayWithoutNotch(preference: preference, builtIn: [true, false],
+                                                                 notched: [true, false], main: 0),
+                   "the pointer can take the island to a monitor: \(preference)")
+            suite.expect(!NotchSupport.reachesDisplayWithoutNotch(preference: preference, builtIn: [true],
+                                                                  notched: [true], main: 0),
+                   "no display without a notch is reached when none is connected: \(preference)")
+        }
+        // Settings asks that rule with the displays connected now, and its
+        // button switches to every display (issue #1711).
+        let notchSettings = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Settings/NotchSettings.swift",
+                                         encoding: .utf8)) ?? ""
+        let notchServiceSource = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
+                                              encoding: .utf8)) ?? ""
+        suite.expect(notchSettings.contains("if enabled, !NotchService.reachesDisplayWithoutNotch(NotchDisplay(rawValue: display) ?? .automatic) {")
+                     && notchSettings.contains("Button(text.showOnAllDisplays) { display = NotchDisplay.all.rawValue }")
+                     && notchServiceSource.contains("NotchSupport.reachesDisplayWithoutNotch(preference: preference, builtIn: layout.builtIn,")
+                     && notchServiceSource.contains("notched: layout.notched, main: layout.main, hasLid: hasLid)"),
+               "the Displays without a notch card offers All displays only while the chosen display keeps the island off them")
         suite.expect(NotchSupport.shouldReplace(.volume, with: .brightness), "continuous controls can replace each other")
         suite.expect(!NotchSupport.shouldReplace(.volume, with: .clipboard), "copy does not interrupt a volume adjustment")
         suite.expect(NotchSupport.shouldReplace(.battery, with: .capture), "a capture takes precedence over passive battery status")
@@ -2987,12 +4089,94 @@ enum NotchTests {
         suite.expect(!NotchCalendarSupport.isEnabled(in: defaults), "the master switch also stops calendar reads")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchCalendarEnabled,
                                                                  DefaultsKey.notchCalendarCountdown,
+                                                                 DefaultsKey.notchCalendarCountdownLead,
                                                                  DefaultsKey.notchCalendarTimeLeft,
+                                                                 DefaultsKey.notchCalendarJoinButton,
                                                                  DefaultsKey.notchCalendarWeekNumbers,
                                                                  AppFeature.notchCalendar.availabilityKey]),
                "calendar preferences travel in backup")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchCalendarExcluded),
                      "hidden calendars travel in backup")
+        let zoom = URL(string: "https://us02web.zoom.us/j/123456789")!
+        let teams = URL(string: "https://teams.microsoft.com/l/meetup-join/19%3ameeting")!
+        let meet = URL(string: "https://meet.google.com/abc-defg-hij")!
+        let maps = URL(string: "https://maps.google.com/?q=office")!
+        let officeTeams = URL(string: "https://teams.office.com/l/meetup-join/19%3ameeting")!
+        let teamsHelp = URL(string: "https://aka.ms/JoinTeamsMeeting")!
+        let zoomPricing = URL(string: "https://zoom.us/pricing")!
+        let meetLanding = URL(string: "https://meet.google.com/landing")!
+        for url in [zoom, teams, meet, officeTeams] {
+            suite.expect(NotchCalendarSupport.isMeetingURL(url), "recognizes the meeting link \(url)")
+        }
+        for link in [
+            "https://zoom.us/wc/join/123456789", "https://zoom.us/wc/123456789/join",
+            "https://zoom.com/wc/123456789/start", "https://company.zoom.us/my/team.room",
+            "https://zoomgov.com/w/123456789",
+            "zoommtg://zoom.us/join?confno=123456789", "zoomus://zoom.us/join?action=join&confno=123456789",
+            "https://teams.live.com/meet/123456789?p=abcd", "https://teams.microsoft.com/meet/123456789",
+            "https://teams.microsoft.com/meetup-join/19%3ameeting/0",
+            "msteams://teams.microsoft.com/l/meetup-join/19%3ameeting/0",
+            "ms-teams://teams.microsoft.com/meet/123456789", "msteams:/l/meetup-join/19%3ameeting/0",
+            "https://meet.google.com/lookup/standup", "googlemeet://meet.google.com/abc-defg-hij",
+        ] {
+            suite.expect(NotchCalendarSupport.isMeetingURL(URL(string: link)!), "recognizes the meeting link \(link)")
+        }
+        for link in [
+            maps.absoluteString, zoomPricing.absoluteString, meetLanding.absoluteString, teamsHelp.absoluteString,
+            "https://aka.ms/teams", "https://aka.ms/something-else",
+            "https://teams.microsoft.com/", "https://teams.microsoft.com/l/meetup-join/",
+            "https://teams.microsoft.com/l/chat/0/0",
+            "msteams://teams.microsoft.com/l/chat/0/0?users=a@example.com",
+            "msteams://example.com/l/meetup-join/19%3ameeting/0",
+            "https://meet.google.com/", "https://meet.google.com/new", "https://meet.google.com/not-a-meeting",
+            "https://meet.google.com/abc-defg-123", "googlemeet://meet.google.com/landing",
+            "zoommtg://zoom.us/join", "zoomus://zoom.us/settings", "https://zoom.us/j/help",
+            "ftp://zoom.us/j/123456789", "file://meet.google.com/abc-defg-hij",
+        ] {
+            let url = URL(string: link)!
+            suite.expect(!NotchCalendarSupport.isMeetingURL(url)
+                         && NotchCalendarSupport.meetingURL(url: url, location: "", notes: meet.absoluteString) == meet,
+                         "a non-meeting link yields to the call in the notes: \(link)")
+        }
+        suite.expect(NotchCalendarSupport.firstMeetingURL(in: "\(zoom.absoluteString)\nMeeting ID: 123456789") == zoom
+                     && NotchCalendarSupport.firstMeetingURL(in: "\(meet.absoluteString)?authuser=1 see you there")
+                        == URL(string: meet.absoluteString + "?authuser=1")
+                     && NotchCalendarSupport.firstMeetingURL(in: "meet.google.com/abc-defg-hij") == meet,
+                     "notes starting with a meeting link keep its query and leave out trailing prose")
+        suite.expect(NotchCalendarSupport.meetingURL(url: maps, location: "Zoom", notes: "Join \(zoom.absoluteString)") == zoom
+                     && NotchCalendarSupport.meetingURL(url: nil, location: teams.absoluteString, notes: nil) == teams
+                     && NotchCalendarSupport.meetingURL(url: meet, location: "", notes: nil) == meet
+                     && NotchCalendarSupport.meetingURL(url: maps, location: "Conference Room", notes: "Agenda") == nil
+                     && NotchCalendarSupport.meetingURL(url: zoomPricing, location: "",
+                                                        notes: "Join \(zoom.absoluteString)") == zoom
+                     && NotchCalendarSupport.meetingURL(url: meetLanding, location: "",
+                                                        notes: "Join \(meet.absoluteString)") == meet
+                     && NotchCalendarSupport.meetingURL(
+                        url: nil, location: "Microsoft Teams Meeting",
+                        notes: #"<a href="\#(teams.absoluteString)">Click here to join the meeting</a>"#) == teams
+                     && NotchCalendarSupport.meetingURL(
+                        url: nil, location: "",
+                        notes: "Join: https://example.com/x?a=1&amp;b=2 https://meet.google.com/abc-defg-hij") == meet,
+                     "a meeting link is taken from the event URL, location or notes, including Outlook HTML")
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        suite.expect(!NotchCalendarSupport.showsJoinButton(in: defaults),
+                     "the closed-island Join control starts off")
+        defaults.set(true, forKey: DefaultsKey.notchCalendarJoinButton)
+        suite.expect(NotchCalendarSupport.showsJoinButton(in: defaults),
+                     "Join follows its own opt-in while Calendar is enabled")
+        let joinEvent = NotchCalendarEvent(id: "join", title: "Standup", calendar: "Work",
+                                           start: Date(), end: Date().addingTimeInterval(1800),
+                                           allDay: false, location: "", meetingURL: zoom)
+        suite.expect(NotchCalendarSupport.showsJoinButton(for: NotchCalendarCountdown(event: joinEvent, ongoing: false),
+                                                          in: defaults)
+                     && !NotchCalendarSupport.showsJoinButton(
+                        for: NotchCalendarCountdown(event: NotchCalendarEvent(
+                            id: "plain", title: "Focus", calendar: "Work", start: Date(),
+                            end: Date().addingTimeInterval(1800), allDay: false, location: ""),
+                                                    ongoing: false), in: defaults),
+                     "Join appears on the closed island only when the countdown event has a meeting link")
+        defaults.set(false, forKey: DefaultsKey.notchCalendarJoinButton)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
         suite.expect(NotchCalendarSupport.excludedCalendars(in: defaults).isEmpty,
                      "every calendar starts shown")
         let calendars = ["work", "home", "birthdays"]
@@ -3035,13 +4219,17 @@ enum NotchTests {
                "an all-day-only calendar has no timed appointment")
         suite.expect(NotchCalendarSupport.nextRefresh(entries, now: now) == now.addingTimeInterval(300),
                "the next refresh chooses the nearest future event boundary")
-        let hour = NotchCalendarSupport.countdownLeadTime
+        let hour = NotchCalendarSupport.countdownLeadTime(in: defaults)
+        suite.expect(hour == 3600 && NotchCalendarSupport.timeLeftLeadTime == 3600,
+                     "a start keeps its hour lead until another is chosen, and an end always has its hour")
         func countdownFor(_ events: [NotchCalendarEvent], at offset: Double = 0, starts: Bool = true,
-                          ends: Bool = false) -> NotchCalendarCountdown? {
-            NotchCalendarSupport.countdown(events, now: now.addingTimeInterval(offset), starts: starts, ends: ends)
+                          ends: Bool = false, lead: TimeInterval = hour) -> NotchCalendarCountdown? {
+            NotchCalendarSupport.countdown(events, now: now.addingTimeInterval(offset), starts: starts, ends: ends,
+                                           leadTime: lead)
         }
-        func transition(_ events: [NotchCalendarEvent], starts: Bool = true, ends: Bool = false) -> Date? {
-            NotchCalendarSupport.countdownTransition(events, now: now, starts: starts, ends: ends)
+        func transition(_ events: [NotchCalendarEvent], starts: Bool = true, ends: Bool = false,
+                        lead: TimeInterval = hour) -> Date? {
+            NotchCalendarSupport.countdownTransition(events, now: now, starts: starts, ends: ends, leadTime: lead)
         }
         suite.expect(countdownFor(entries) == NotchCalendarCountdown(event: later, ongoing: false)
                      && countdownFor([allDay, current]) == nil,
@@ -3062,6 +4250,24 @@ enum NotchTests {
         suite.expect(transition([event("future", hour + 600, hour + 900)]) == now.addingTimeInterval(600)
                      && transition([later]) == later.start,
                      "a refresh is scheduled when the hour window opens and when an event starts")
+        let in45 = event("in 45", 45 * 60, 75 * 60)
+        let in90 = event("in 90", 90 * 60, 120 * 60)
+        suite.expect(countdownFor([in45], lead: 1800) == nil && countdownFor([in45])?.event == in45
+                     && countdownFor([in45], lead: 7200)?.event == in45,
+                     "an event 45 minutes away waits for a 30 minute lead and shows with one or two hours")
+        suite.expect(countdownFor([in90], lead: 1800) == nil && countdownFor([in90]) == nil
+                     && countdownFor([in90], lead: 7200)?.event == in90,
+                     "an event 90 minutes away shows only with a two hour lead")
+        suite.expect(transition([in45], lead: 1800) == now.addingTimeInterval(15 * 60)
+                     && countdownFor([in45], at: 15 * 60, lead: 1800)?.event == in45
+                     && transition([in90], lead: 7200) == in90.start,
+                     "a refresh is scheduled when the chosen lead opens, not the hour")
+        defaults.set(0, forKey: DefaultsKey.notchCalendarCountdownLead)
+        let shortest = NotchCalendarSupport.countdownLeadTime(in: defaults)
+        defaults.set(10_000, forKey: DefaultsKey.notchCalendarCountdownLead)
+        suite.expect(shortest == 5 * 60 && NotchCalendarSupport.countdownLeadTime(in: defaults) == 240 * 60,
+                     "a restored or hand-edited lead stays between five minutes and four hours")
+        defaults.removeObject(forKey: DefaultsKey.notchCalendarCountdownLead)
         // A meeting that ends in 30 minutes, 15 minutes before the next one starts.
         let meeting = event("meeting", -1800, 1800)
         let afterGap = event("after gap", 2700, 4500)
@@ -3086,8 +4292,12 @@ enum NotchTests {
                      && countdownFor([long], at: 600, ends: true) == NotchCalendarCountdown(event: long, ongoing: true)
                      && countdownFor([allDay], ends: true) == nil,
                      "time left appears only in the hour before a timed end")
-        suite.expect(!NotchCalendarCountdown(event: later, ongoing: true).isShown(at: now)
-                     && !NotchCalendarCountdown(event: meeting, ongoing: true).isShown(at: meeting.end),
+        suite.expect(countdownFor([meeting], starts: false, ends: true, lead: 900)?.target == meeting.end
+                     && countdownFor([long], starts: false, ends: true, lead: 7200) == nil
+                     && transition([long], starts: false, ends: true, lead: 7200) == now.addingTimeInterval(600),
+                     "the lead before a start leaves time left on its hour")
+        suite.expect(!NotchCalendarCountdown(event: later, ongoing: true).isShown(at: now, leadTime: hour)
+                     && !NotchCalendarCountdown(event: meeting, ongoing: true).isShown(at: meeting.end, leadTime: hour),
                      "an end is never shown before its event begins or once it has passed")
         suite.expect(transition([long], ends: true) == now.addingTimeInterval(600)
                      && transition([afterGap], starts: false, ends: true) == afterGap.start,
@@ -3095,6 +4305,44 @@ enum NotchTests {
         suite.expect(transition([meeting], starts: false, ends: true) == meeting.end
                      && transition([meeting], starts: false) == nil,
                      "a refresh is scheduled when the current event ends, and none when nothing is followed")
+        // Join keeps a call under way for its whole duration, even early in a
+        // long meeting where time left would still be silent, and ahead of a
+        // later start so you can join late or rejoin without opening Calendar.
+        // Still early in a two-hour call: time left would stay silent, Join keeps it.
+        let liveCall = NotchCalendarEvent(id: "live call", title: "Live", calendar: "Work",
+                                          start: now.addingTimeInterval(-600), end: now.addingTimeInterval(hour + 600),
+                                          allDay: false, location: "", meetingURL: zoom)
+        let plainLive = event("plain live", -600, hour + 600)
+        suite.expect(NotchCalendarSupport.countdown([liveCall, afterGap], now: now, starts: true, ends: false,
+                                                    joins: true, leadTime: hour)
+                        == NotchCalendarCountdown(event: liveCall, ongoing: true),
+                     "Join keeps a call under way ahead of a later start")
+        suite.expect(NotchCalendarSupport.countdown([plainLive, afterGap], now: now, starts: true, ends: false,
+                                                    joins: true, leadTime: hour)
+                        == NotchCalendarCountdown(event: afterGap, ongoing: false),
+                     "Join does not hold a meeting under way that has no call link")
+        suite.expect(NotchCalendarSupport.countdown([liveCall], now: now, starts: false, ends: false,
+                                                    joins: true, leadTime: hour)
+                        == NotchCalendarCountdown(event: liveCall, ongoing: true),
+                     "Join alone follows a call under way without countdown or time left")
+        suite.expect(NotchCalendarCountdown(event: liveCall, ongoing: true)
+                        .isShown(at: now, leadTime: hour, joinsThroughEnd: true)
+                     && !NotchCalendarCountdown(event: liveCall, ongoing: true).isShown(at: now, leadTime: hour),
+                     "Join shows a call for its whole duration; time left still waits for its hour")
+        suite.expect(NotchCalendarSupport.countdownTransition([liveCall], now: now, starts: false, ends: false,
+                                                              joins: true, leadTime: hour) == liveCall.end,
+                     "Join schedules a refresh when the call under way ends")
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(false, forKey: DefaultsKey.notchCalendarTimeLeft)
+        defaults.set(true, forKey: DefaultsKey.notchCalendarJoinButton)
+        suite.expect(NotchCalendarSupport.follows(NotchCalendarCountdown(event: liveCall, ongoing: true),
+                                                  chosen: false, in: defaults),
+                     "Join alone follows a call under way")
+        suite.expect(!NotchCalendarSupport.follows(NotchCalendarCountdown(event: plainLive, ongoing: true),
+                                                   chosen: false, in: defaults),
+                     "without a call link, Join does not replace time left for an event under way")
+        defaults.set(false, forKey: DefaultsKey.notchCalendarJoinButton)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
         chosenCountdownContracts(suite, defaults: defaults, now: now)
         let posix = Locale(identifier: "en_US_POSIX")
         let endText = NotchCalendarSupport.timeText(NotchCalendarCountdown(event: meeting, ongoing: true), locale: posix)
@@ -3114,9 +4362,12 @@ enum NotchTests {
         suite.expect(calendarWings.compactActivityWingWidth == 120 && !calendarWings.compactActivityUsesFooter
                      && calendarFooter.compactActivityUsesFooter && calendarFooter.compactActivityCameraGap == 0,
                      "the event title uses the available wings or a full row below a crowded physical notch")
+        calendarFooterContracts(suite, screen: physical.screen, event: event("가나다라마바", 3529, 5400), now: now)
         suite.expect(physical.compactCalendarGeometry(wing: 90).compactActivityWingWidth == 90
                      && physical.compactCalendarGeometry(wing: 30).compactActivityWingWidth == 72
                      && physical.compactCalendarGeometry(wing: 500).compactActivityWingWidth == 120
+                     && NotchGeometry(screen: physical.screen, safeAreaTop: 32, cameraWidth: 180, compactSideRoom: 180)
+                        .compactCalendarGeometry(wing: 500, showsJoin: true).compactActivityWingWidth == 140
                      && NotchGeometry(screen: physical.screen, safeAreaTop: 32, cameraWidth: 180, compactSideRoom: 80)
                         .compactCalendarGeometry(wing: 100).compactActivityWingWidth == 80,
                      "the countdown wings fit the wider of the title and the clock, within the menus' room")
@@ -3157,10 +4408,40 @@ enum NotchTests {
         calendarMonthContracts(suite)
     }
 
+    private static func calendarFooterContracts(_ suite: TestSuite, screen: CGRect, event: NotchCalendarEvent, now: Date) {
+        let gap = NotchLayout.compactEdgeGap
+        let time = NotchCalendarSupport.countdownText(until: event.start, now: now)
+        let row = NSHostingView(rootView: HStack(spacing: 6) {
+            Circle().frame(width: NotchCalendarSupport.stripDotWidth, height: NotchCalendarSupport.stripDotWidth)
+            Text(event.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Text(time).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
+        }.fixedSize()).fittingSize
+        for room: CGFloat? in [nil, 0, 30] {
+            let base = NotchGeometry(screen: screen, safeAreaTop: 38, cameraWidth: 210, compactSideRoom: room)
+            let solo = base.compactCalendarGeometry
+            let size = solo.compactActivitySize
+            suite.expect(solo.compactActivityUsesFooter && size.width == base.cameraWidth
+                         && solo.compactActivityTopPadding == base.cameraHeight
+                         && abs(size.height - base.cameraHeight - row.height - 2 * gap) <= 1,
+                         "a lone countdown below a crowded camera adds just one line and its edge gaps")
+            let inset = solo.compactActivityHorizontalPadding + solo.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+            suite.expect(row.width + 2 * inset <= size.width,
+                         "a short event and its full countdown fit between the footer's corners")
+            suite.expect(solo.activationArea(in: size, hasHeader: false, compactActivity: true).maxY
+                         == base.cameraHeight, "the camera's button ends where the event's button begins")
+            let join = base.compactCalendarGeometry(wing: 120, showsJoin: true)
+            let paired = base.compactCalendarGeometry(wing: 80, paired: true)
+            suite.expect(join.compactActivityContentHeight >= NotchCalendarSupport.stripJoinWidth + 2 * gap
+                         && paired.compactActivityContentHeight == base.compactActivityContentHeight
+                         && base.compactDownloadGeometry().compactActivityContentHeight == 32,
+                         "Join, companion marks and downloads keep their taller footer")
+        }
+    }
+
     /// Events chosen from their menu in the island, with the countdown for
     /// every event off.
     private static func chosenCountdownContracts(_ suite: TestSuite, defaults: UserDefaults, now: Date) {
-        let hour = NotchCalendarSupport.countdownLeadTime
+        let hour = NotchCalendarSupport.timeLeftLeadTime
         func event(_ key: String, _ start: Double, _ end: Double) -> NotchCalendarEvent {
             NotchCalendarEvent(id: key + ":" + String(start), title: key, calendar: "Personal",
                                start: now.addingTimeInterval(start), end: now.addingTimeInterval(end),
@@ -3179,9 +4460,10 @@ enum NotchTests {
         let other = event("other", 600, 900)
         let unkeyed = event("", 300, 600)
         func countdown(_ events: [NotchCalendarEvent], at offset: Double = 0, starts: Bool = false,
-                       ends: Bool = false, choices: Set<String> = ["chosen"]) -> NotchCalendarCountdown? {
+                       ends: Bool = false, choices: Set<String> = ["chosen"],
+                       lead: TimeInterval = hour) -> NotchCalendarCountdown? {
             NotchCalendarSupport.countdown(events, now: now.addingTimeInterval(offset), starts: starts, ends: ends,
-                                           chosen: choices)
+                                           chosen: choices, leadTime: lead)
         }
         suite.expect(countdown([other, chosen]) == NotchCalendarCountdown(event: chosen, ongoing: false)
                      && countdown([other, chosen], choices: []) == nil,
@@ -3195,10 +4477,17 @@ enum NotchTests {
                      "a chosen event counts down to its start; time left in it follows its own option")
         let ahead = event("ahead", hour + 1800, hour + 3600)
         suite.expect(NotchCalendarSupport.countdownTransition([ahead], now: now, starts: false, ends: false,
-                                                              chosen: ["ahead"]) == now.addingTimeInterval(1800)
+                                                              chosen: ["ahead"], leadTime: hour)
+                        == now.addingTimeInterval(1800)
                      && NotchCalendarSupport.countdownTransition([ahead], now: now, starts: false, ends: false,
-                                                                 chosen: []) == nil,
-                     "a refresh is scheduled when a chosen event's hour opens, and none for an event not chosen")
+                                                                 chosen: [], leadTime: hour) == nil,
+                     "a refresh is scheduled when a chosen event's lead opens, and none for an event not chosen")
+        suite.expect(countdown([chosen], lead: 900) == nil
+                     && NotchCalendarSupport.countdownTransition([chosen], now: now, starts: false, ends: false,
+                                                                 chosen: ["chosen"], leadTime: 900)
+                        == now.addingTimeInterval(300)
+                     && countdown([ahead], choices: ["ahead"], lead: 7200)?.event == ahead,
+                     "a chosen event follows the lead with the countdown for every event off")
         suite.expect(NotchCalendarSupport.chosenCountdowns(in: defaults).isEmpty, "no event starts chosen")
         NotchCalendarSupport.setCountdown(true, for: chosen, in: defaults)
         NotchCalendarSupport.setCountdown(true, for: unkeyed, in: defaults)
@@ -3361,25 +4650,6 @@ enum NotchTests {
                "a repeating all-day occurrence keeps its local day")
         suite.expect(link(ended, identifier: "", recurring: false) == nil,
                "an appointment without an identifier falls back to opening Calendar itself")
-        func meeting(_ texts: String?...) -> String? { NotchCalendarSupport.meetingURL(in: texts)?.absoluteString }
-        suite.expect(meeting(nil, "Room 4", "Join: https://acme.zoom.us/j/123456789?pwd=abc\nhttps://zoom.us/support")
-               == "https://acme.zoom.us/j/123456789?pwd=abc",
-               "a Zoom invitation in the notes is found")
-        suite.expect(meeting("https://meet.google.com/abc-defg-hij", nil, "https://acme.zoom.us/j/1")
-               == "https://meet.google.com/abc-defg-hij",
-               "the event's own URL wins over links in the notes")
-        suite.expect(meeting(nil, "https://teams.microsoft.com/l/meetup-join/19%3ameeting", nil)
-               == "https://teams.microsoft.com/l/meetup-join/19%3ameeting",
-               "a Teams link in the location is found")
-        suite.expect(meeting(nil, nil, "Help: https://zoom.us/support https://meet.google.com/ https://evilzoom.us/j/1 http://meet.google.com/abc")
-               == nil,
-               "help pages, look-alike hosts and plain http are not calls")
-        let zoomLink = URL(string: "https://acme.zoom.us/j/123456789?pwd=abc&uname=x")!
-        suite.expect(NotchCalendarSupport.joinURL(zoomLink, zoomInstalled: true).absoluteString
-               == "zoommtg://acme.zoom.us/join?action=join&confno=123456789&pwd=abc",
-               "Zoom joins in the app, keeping only the passcode")
-        suite.expect(NotchCalendarSupport.joinURL(zoomLink, zoomInstalled: false) == zoomLink,
-               "without Zoom installed the link opens in the browser")
     }
 
 }
