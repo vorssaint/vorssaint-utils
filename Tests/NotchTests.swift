@@ -2068,7 +2068,7 @@ enum NotchTests {
         suite.expect(service.contains("hotkey.onPress = { [weak self] in self?.toggleFromShortcut() }"),
                "the island shortcut answers like a click on the island")
         suite.expect(service.contains("guard NotchSupport.isEnabled() else { stop(); return }")
-                && service.contains("        syncShortcut()\n        if !NotchTimerSupport.isEnabled()"),
+                && service.contains("        syncShortcut()\n        if !NotchTimerService.shared.isEnabled"),
                "every preference sync of a running island registers or releases its shortcut")
         suite.expect(service.contains("preferenceSyncWork?.cancel(); preferenceSyncWork = nil\n        hotkey.unregister()"),
                "stopping the island releases its shortcut")

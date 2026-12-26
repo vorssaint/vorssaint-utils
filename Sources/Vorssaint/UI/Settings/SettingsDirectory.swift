@@ -255,6 +255,7 @@ enum SettingsDirectory {
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
+        let showInPanel = FeatureStrings.appUpdates(language).showInPanel
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
 #if compiler(>=6.2)
@@ -595,23 +596,23 @@ enum SettingsDirectory {
                 // Island pages that also work in the menu panel sit beside the island.
                 SettingsDirectoryItem(page: .agents, title: NotchModule.agents.title(language),
                                       icon: NotchModule.agents.symbol,
-                                      keywords: ["Claude", "Codex", "OpenCode", "GitHub Copilot", "AI", "tokens",
+                                      keywords: [showInPanel, s.monitorMenuBarSection, "Claude", "Codex", "OpenCode", "GitHub Copilot", "AI", "tokens",
                                                  FeatureStrings.notchAgents(language).resetsCard]),
                 SettingsDirectoryItem(page: .calendar, title: NotchModule.calendar.title(language),
                                       icon: NotchModule.calendar.symbol,
-                                      keywords: [FeatureStrings.notchCalendar(language).calendars]),
+                                      keywords: [showInPanel, FeatureStrings.notchCalendar(language).calendars]),
                 SettingsDirectoryItem(page: .timer, title: NotchModule.timer.title(language),
                                       icon: NotchModule.timer.symbol,
-                                      keywords: [FeatureStrings.notchActivities(language).pomodoro,
+                                      keywords: [showInPanel, FeatureStrings.notchActivities(language).pomodoro,
                                                  FeatureStrings.notchActivities(language).stopwatch]),
                 SettingsDirectoryItem(page: .downloads, title: NotchModule.downloads.title(language),
                                       icon: NotchModule.downloads.symbol,
-                                      keywords: [FeatureStrings.notchFiles(language).chooseFolder]),
+                                      keywords: [showInPanel, FeatureStrings.notchFiles(language).chooseFolder]),
                 SettingsDirectoryItem(page: .notifications, title: NotchModule.notifications.title(language),
-                                      icon: NotchModule.notifications.symbol),
+                                      icon: NotchModule.notifications.symbol, keywords: [showInPanel]),
                 SettingsDirectoryItem(page: .nowPlaying, title: NotchModule.music.title(language),
                                       icon: NotchModule.music.symbol,
-                                      keywords: ["music",
+                                      keywords: [showInPanel, "music",
                                                  FeatureStrings.notchMusicExtras(language).enableLyrics,
                                                  FeatureStrings.notchMusicExtras(language).enableQueue]),
                 SettingsDirectoryItem(page: .commandBar,

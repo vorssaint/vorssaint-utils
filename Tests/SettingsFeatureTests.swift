@@ -347,15 +347,15 @@ enum SettingsFeatureTests {
             }
         }
         let musicDestination = FeatureSettingsDestination(notch: .module(.music))
-        verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics")
+        verify(music.online, opens: musicDestination, commandID: "settings.notch.content.music")
         defaults.set(false, forKey: DefaultsKey.notchLyricsEnabled)
-        verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics", shown: false)
+        verify(music.online, opens: musicDestination, commandID: "settings.notch.content.music", shown: false)
         verify(music.enableLyrics, opens: musicDestination, commandID: "settings.notch.content.music", without: [.notchLyrics])
         for language in [AppLanguage.ptBR, .enUS] {
             let lead = FeatureStrings.notchCalendar(language).countdownLead
             let destination = FeatureSettingsDestination(notch: .module(.calendar))
-            verify(lead, opens: destination, commandID: "settings.feature.notchCalendar", language: language)
-            verify(lead, opens: destination, commandID: "settings.feature.notchCalendar", shown: false,
+            verify(lead, opens: destination, commandID: "settings.notch.content.calendar", language: language)
+            verify(lead, opens: destination, commandID: "settings.notch.content.calendar", shown: false,
                    without: [.notchCalendar], language: language)
         }
         verify(Strings.enUS.hotkeyToggle, opens: FeatureSettingsDestination(.general), commandID: "action.openSettings")
