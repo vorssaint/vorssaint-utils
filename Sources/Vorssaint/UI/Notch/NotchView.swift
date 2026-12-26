@@ -136,6 +136,8 @@ struct NotchView: View {
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
                     .id(notice.clickTarget)
             } else {
+                let closedLevelBelow = !floats && levelBelow && notice.level != nil
+                    && [.volume, .brightness, .keyboardLight].contains(notice.event)
                 Button {
                     service.activateNotice(notice)
                 } label: {
@@ -146,12 +148,14 @@ struct NotchView: View {
                                                    size: service.notice == nil ? service.capsuleNoticeSurface(notice)
                                                        : service.surfaceSize)
                         } else {
-                            NotchNoticeView(notice: notice, geometry: service.geometry, hidesMascot: service.mascotBridging)
+                            NotchNoticeView(notice: notice, geometry: service.geometry,
+                                            hidesMascot: service.mascotBridging,
+                                            levelBelow: closedLevelBelow)
                         }
                     }
                     // Beside a camera the notice reaches further toward its
                     // wider side, and takes clicks all the way to its end.
-                    .contentShape(Rectangle().offset(x: floats ? 0
+                    .contentShape(Rectangle().offset(x: floats || closedLevelBelow ? 0
                         : service.geometry.noticeShift(notice.wings(in: service.geometry))))
                 }
                 // A floating capsule lights up under the pointer. Beside a
@@ -307,9 +311,9 @@ struct NotchView: View {
                 } else if let feedback = topFeedback {
                     // With no row, the reading covers the page's top corner on
                     // the side a row would give it, for the moment it shows.
-                    NotchExpandedLevelView(notice: feedback)
+                    NotchExpandedLevelView(notice: feedback, showsDetail: feedback.showsPercent)
                         .padding(.horizontal, 10)
-                        .frame(width: 170, height: 28)
+                        .frame(width: feedback.showsPercent ? 170 : 142, height: 28)
                         .background(.black, in: Capsule())
                         .frame(maxWidth: .infinity, alignment: wraps ? .trailing : .leading)
                 }
@@ -322,9 +326,9 @@ struct NotchView: View {
             // The island grows by the row while the reading shows there.
             .overlay(alignment: .bottom) {
                 if let feedback = bottomFeedback {
-                    NotchExpandedLevelView(notice: feedback)
+                    NotchExpandedLevelView(notice: feedback, showsDetail: feedback.showsPercent)
                         .padding(.horizontal, 10)
-                        .frame(width: 170, height: 28)
+                        .frame(width: feedback.showsPercent ? 170 : 142, height: 28)
                         .background(.black, in: Capsule())
                         .padding(.bottom, NotchLayout.bottomInset)
                 }
@@ -404,7 +408,8 @@ struct NotchView: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: makesRoom)
         .overlay(alignment: side == .leading ? .leading : .trailing) {
             if let feedback {
-                NotchExpandedLevelView(notice: feedback, showsDetail: readingWidth >= NotchLayout.levelReadingDetailWidth)
+                NotchExpandedLevelView(notice: feedback,
+                                       showsDetail: feedback.showsPercent && readingWidth >= NotchLayout.levelReadingDetailWidth)
                     .frame(width: readingWidth)
             }
         }

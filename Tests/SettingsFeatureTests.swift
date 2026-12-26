@@ -300,16 +300,22 @@ enum SettingsFeatureTests {
             defaults.set(false, forKey: key)
         }
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false)
+        verify(notch.volumePercent, opens: activity, commandID: "settings.notch.activity", shown: false)
+        verify(notch.brightnessPercent, opens: activity, commandID: "settings.notch.activity", shown: false)
         defaults.set(true, forKey: DefaultsKey.notchVolume)
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity")
+        verify(notch.volumePercent, opens: activity, commandID: "settings.notch.activity")
+        verify(notch.volumePercent, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.mixer])
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.mixer])
         defaults.set(false, forKey: DefaultsKey.notchVolume)
         defaults.set(true, forKey: DefaultsKey.notchBrightness)
         for enabled in [false, true] {
             defaults.set(enabled, forKey: DefaultsKey.brightnessControlEnabled)
             verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: enabled)
+            verify(notch.brightnessPercent, opens: activity, commandID: "settings.notch.activity", shown: enabled)
         }
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
+        verify(notch.brightnessPercent, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
         defaults.set(false, forKey: DefaultsKey.notchBrightness)
         defaults.set(true, forKey: DefaultsKey.notchKeyboardLight)
         for supported in [false, true] {

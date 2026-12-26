@@ -113,11 +113,13 @@ struct NotchCapsuleNoticeView: View {
             NotchMeter(value: level, height: CapsuleLayout.meterHeight, tint: tint)
                 .frame(width: CapsuleLayout.meterWidth)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: level)
-            Text(notice.detail)
-                .font(Font(CapsuleLayout.levelFont as CTFont))
-                .lineLimit(1)
-                .contentTransition(.numericText())
-                .frame(width: CapsuleLayout.levelReadingWidth(notice.detail), alignment: .trailing)
+            if notice.showsPercent {
+                Text(notice.detail)
+                    .font(Font(CapsuleLayout.levelFont as CTFont))
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+                    .frame(width: CapsuleLayout.levelReadingWidth(notice.detail), alignment: .trailing)
+            }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: notice.detail)
         .transaction { $0.disablesAnimations = false }

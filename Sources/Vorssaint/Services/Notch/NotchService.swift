@@ -13,6 +13,7 @@ struct NotchNotice: Equatable {
     let symbol: String
     var accessibilityDetail: String? = nil
     var level: Double? = nil
+    var showsPercent = true
     var notification: NotchNotificationContent? = nil
     var notificationID: UUID? = nil
     /// The agent an AI notice is about, which tints its mark.
@@ -57,10 +58,14 @@ struct NotchNotice: Equatable {
         let leading = measured(level == nil ? title : detail)
         // A level's wings are as wide as its mark and its widest reading, so
         // the island holds still as the value gains or loses a digit; the
-        // meter takes the same width on the other side.
+        // meter takes the same width on the other side. Without a percentage,
+        // keep enough width for a readable meter bar beside the camera.
         if level != nil, event != .accessory {
-            let wing = ceil(Self.levelInset + 18 + 8 + max(leading, measured("100%")))
-            return NotchNoticeWings(leading: wing, trailing: wing)
+            if showsPercent {
+                let wing = ceil(Self.levelInset + 18 + 8 + max(leading, measured("100%")))
+                return NotchNoticeWings(leading: wing, trailing: wing)
+            }
+            return NotchNoticeWings(leading: Self.levelIconOnlyWing, trailing: Self.levelIconOnlyWing)
         }
         // Long accessory names still use bounded truncation.
         let maximum: CGFloat = event == .track ? Self.trackMaximumWing
@@ -89,6 +94,10 @@ struct NotchNotice: Equatable {
     /// Room a level keeps inside its curved ends, as wide as its wings had
     /// when they were a fixed 80 pt.
     static let levelInset: CGFloat = 13
+
+    /// Each wing's width when a level reading omits its percentage, leaving
+    /// enough room for a readable meter bar beside the camera.
+    static let levelIconOnlyWing: CGFloat = 58
 
     /// Two lines of text sit at the island's two ends, each as far from its
     /// curved edge, so a short one leaves its spare room beside the camera
@@ -1076,7 +1085,11 @@ final class NotchService: ObservableObject {
         if expanded { return showingCommandBar ? commandBarSurfaceSize : expandedSize }
         if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
         if let notice {
-            guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
+            guard noticeExpanded else {
+                return NotchSupport.showsClosedLevelBelow(event: notice.event, hasLevel: notice.level != nil, floats: geometry.floats)
+                    ? geometry.closedLevelBelowSize(showsPercent: notice.showsPercent)
+                    : geometry.noticeSize(wings: notice.wings(in: geometry))
+            }
             return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
                                                     contentHeight: notice.previewContentHeight)
         }
@@ -1102,7 +1115,10 @@ final class NotchService: ObservableObject {
     /// further toward its wider side. A capsule runs its strips end to end.
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
-        if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
+        if let notice {
+            return noticeExpanded || NotchSupport.showsClosedLevelBelow(event: notice.event, hasLevel: notice.level != nil, floats: geometry.floats)
+                ? 0 : geometry.noticeShift(notice.wings(in: geometry))
+        }
         return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
     }
 
@@ -1145,7 +1161,8 @@ final class NotchService: ObservableObject {
         let layout = NotchCapsuleLayout.self
         guard let content = notice.notification else {
             return layout.surface(content: layout.noticeContent(title: notice.title, detail: notice.detail,
-                                                                level: notice.level != nil),
+                                                                level: notice.level != nil,
+                                                                showsPercent: notice.showsPercent),
                                   maximum: layout.Maximum.notice, geometry: geometry)
         }
         return layout.surface(content: layout.notificationContent(title: content.compactTitle, message: content.compactDetail,
@@ -2652,7 +2669,8 @@ final class NotchService: ObservableObject {
         let text = FeatureStrings.notch(L10n.shared.language)
         return show(NotchNotice(event: .brightness, title: text.brightness,
                                 detail: "\(BrightnessSupport.wholePercent(level))%",
-                                symbol: "sun.max.fill", level: level))
+                                symbol: "sun.max.fill", level: level,
+                                showsPercent: NotchSupport.showsLevelPercent(for: .brightness)))
     }
 
     @discardableResult
@@ -5179,7 +5197,8 @@ final class NotchService: ObservableObject {
                                 detail: "\(percent)%", symbol: symbol,
                                 accessibilityDetail: muted == true
                                     ? FeatureStrings.brightness(language).mutedVolumeDescription(percent: percent) : nil,
-                                level: value))
+                                level: value,
+                                showsPercent: NotchSupport.showsLevelPercent(for: .volume)))
     }
 
     /// The Command Bar borrows a Latin layout while it is up and gives it
