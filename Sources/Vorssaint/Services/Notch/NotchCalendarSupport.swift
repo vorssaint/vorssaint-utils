@@ -417,6 +417,28 @@ enum NotchCalendarSupport {
         return false
     }
 
+    static let zoomBundleID = "us.zoom.xos"
+
+    /// Zoom's own scheme skips the browser page a web link opens first. Only
+    /// the meeting number and passcode carry over, so a registrant's link,
+    /// which also needs its `tk` token, still opens in the browser.
+    static func joinURL(_ url: URL, zoomInstalled: Bool) -> URL {
+        guard zoomInstalled, let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host?.lowercased(), host == "zoom.us" || host.hasSuffix(".zoom.us"),
+              url.path.range(of: #"^/j/[0-9]+/?$"#, options: .regularExpression) != nil,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        // Kept percent-encoded: decoding would turn a passcode's %2B into a bare plus.
+        let query = components.percentEncodedQueryItems ?? []
+        guard !query.contains(where: { $0.name == "tk" }) else { return url }
+        components.scheme = "zoommtg"
+        components.path = "/join"
+        components.fragment = nil
+        components.percentEncodedQueryItems = [URLQueryItem(name: "action", value: "join"),
+                                               URLQueryItem(name: "confno", value: url.lastPathComponent)]
+            + query.filter { $0.name == "pwd" }
+        return components.url ?? url
+    }
+
     static func firstMeetingURL(in text: String) -> URL? {
         let trimmed = decodeHTMLEntities(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !trimmed.isEmpty else { return nil }

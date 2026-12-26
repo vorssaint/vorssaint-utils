@@ -18,7 +18,7 @@ struct NotchCalendarStrings {
     let openCalendar: String
     /// Opens a Teams, Zoom or Google Meet link from the event.
     let joinMeeting: String
-    /// Short label for the closed-island Join control.
+    /// Short label for the closed-island and event card Join controls.
     let join: String
     let week: String
     let today: String
