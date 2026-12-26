@@ -157,10 +157,10 @@ enum NotchAudioLevelSupport {
         static let minimumSpread = 0.04
         static let restingHeight = 0.35
         static let swing = 0.5
-        /// A band more than about twelve decibels under the loudest band
-        /// fades out, gone at twenty-four. A band with nothing in it stays low
+        /// A band more than about eighteen decibels under the loudest band
+        /// fades out, gone at thirty-six. A band with nothing in it stays low
         /// rather than dancing to its own faint noise.
-        static let maximumLift = 0.2
+        static let maximumLift = 0.3
         /// Raw levels at which a band falls silent and is fully heard again:
         /// about fifty-four and forty-five decibels under full scale.
         static let silentLevel = 0.1
