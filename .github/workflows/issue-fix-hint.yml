@@ -1,13 +1,20 @@
 name: Issue fix hint
 
-# Says only that a pull request was opened, reopened or edited. The comment
-# itself is written by `reference-hint` in issue-fix-status.yml, which starts
-# when this finishes and runs from `main` with the access a fork is not given.
+# A doorbell: it does no work, and only has to run.
 #
-# Nothing is handed over, not even the number. A fork can change this file in
-# its own pull request, so whatever it passed on could not be trusted. GitHub
-# reports which fork and branch the run came from, and that finds the pull
-# request.
+# When a description says `Fixes #123`, the bot comments to suggest `Refs #123`.
+# A workflow started by a fork's pull request is not allowed to comment, so this
+# takes two steps:
+#
+#   1. This runs on the pull request and finishes.
+#   2. That starts issue-fix-status.yml from `main`, which may comment. Its
+#      `reference-hint` job finds the pull request and reads the description.
+#
+# Step 2 is started by the name above, which issue-fix-status.yml lists under
+# `workflow_run`. Renaming this workflow in one place only breaks the link.
+#
+# Do not pass anything on from here, such as the pull request's number. A fork
+# can edit this file in its own pull request, so step 2 could not trust it.
 
 on:
   pull_request:
@@ -17,9 +24,10 @@ permissions: {}
 
 jobs:
   notify:
-    name: Pass the event on
+    name: Start the closing keyword check
     if: github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: echo "issue-fix-status.yml takes it from here"
+      # A job needs a step. This one has nothing to do.
+      - run: echo "Done. reference-hint in issue-fix-status.yml runs next."
