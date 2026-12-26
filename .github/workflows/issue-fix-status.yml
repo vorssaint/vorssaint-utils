@@ -94,7 +94,8 @@ on:
     # with the built-in token, and an event raised by that token does not start
     # another workflow, so a `release` trigger here would never fire once.
     #
-    # `Issue fix hint` is the pull request side of `reference-hint`.
+    # `Issue fix hint` does nothing but finish, which starts `reference-hint`.
+    # Both are matched by the `name:` in their files.
     workflows: [Release, Issue fix hint]
     types: [completed]
   schedule:
