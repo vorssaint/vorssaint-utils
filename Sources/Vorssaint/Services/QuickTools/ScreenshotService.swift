@@ -385,7 +385,7 @@ final class ScreenshotService: ObservableObject {
         RecentCaptureService.shared.recordScreenshot(capture)
         let defaults = UserDefaults.standard
         let autoCopyEnabled = defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard)
-        let defaultAction = ScreenshotDefaultAction.current
+        let defaultAction: ScreenshotDefaultAction = capture.quickCopy ? .copy : .current
         if defaultAction == .edit {
             if ScreenshotSupport.shouldRunBackgroundAutoCopy(
                 autoCopyEnabled: autoCopyEnabled,
@@ -411,6 +411,7 @@ final class ScreenshotService: ObservableObject {
             defaultAction: defaultAction,
             saved: result.saved != nil,
             copied: result.performed.contains(.copy),
+            quickCopy: capture.quickCopy,
             defaults: defaults)
         else { return }
         presentPreview(capture,

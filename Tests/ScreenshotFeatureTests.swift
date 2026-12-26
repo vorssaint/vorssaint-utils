@@ -1011,9 +1011,11 @@ enum ScreenshotFeatureTests {
         let routeDefaults = UserDefaults(suiteName: routeDefaultsDomain)!
         defer { routeDefaults.removePersistentDomain(forName: routeDefaultsDomain) }
         func routePreview(_ action: ScreenshotDefaultAction, saved: Bool = false,
-                          copied: Bool = false) -> ScreenshotSupport.QuickPreviewPresentation {
+                          copied: Bool = false,
+                          quickCopy: Bool = false) -> ScreenshotSupport.QuickPreviewPresentation {
             ScreenshotSupport.quickPreviewPresentation(defaultAction: action, saved: saved,
-                                                       copied: copied, defaults: routeDefaults)
+                                                       copied: copied, quickCopy: quickCopy,
+                                                       defaults: routeDefaults)
         }
         let recovery = ScreenshotSupport.QuickPreviewPresentation.shown(
             dismissInterval: ScreenshotSupport.recoveryPreviewDismissInterval)
@@ -1021,8 +1023,10 @@ enum ScreenshotFeatureTests {
         routeDefaults.set(10, forKey: DefaultsKey.screenshotPreviewDuration)
         suite.expect(routePreview(.save, saved: true) == .shown(dismissInterval: 10)
                 && routePreview(.copy, copied: true) == .shown(dismissInterval: 10)
+                && routePreview(.copy, copied: true, quickCopy: true) == .hidden
+                && routePreview(.copy, copied: false, quickCopy: true) == recovery
                 && routePreview(.none) == recovery && routePreview(.edit) == .hidden,
-               "a successful action confirms for the chosen duration and asking each time keeps the longer timer")
+               "a successful action confirms for the chosen duration, quick copy skips confirmation while keeping failure recovery, and asking each time keeps the longer timer")
         routeDefaults.set(0, forKey: DefaultsKey.screenshotPreviewDuration)
         suite.expect(routePreview(.saveAndCopy, saved: true, copied: true) == .shown(dismissInterval: nil),
                "until dismissed keeps a successful confirmation with no timer")
