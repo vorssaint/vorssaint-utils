@@ -199,6 +199,8 @@ struct FinderNewFileSnapshot: Codable {
     let enabled: Bool
     let language: String
     let entries: [FinderNewFileMenuItem]
+    // Older snapshots have no window preference. Treat nil as off.
+    var openWindowEnabled: Bool?
 }
 
 /// A short-lived request identifies an item and either supplies Finder's
@@ -211,6 +213,18 @@ struct FinderNewFileRequest: Codable, Equatable {
     let customID: UUID?
     let directory: URL?
     private let chooseDirectory: Bool?
+    private var openWindow: Bool?
+    var opensWindow: Bool { openWindow == true }
+
+    init(opening directory: URL) {
+        id = UUID()
+        kind = nil
+        customID = nil
+        self.directory = directory
+        chooseDirectory = nil
+        openWindow = true
+        createdAt = Date()
+    }
     let createdAt: Date
 
     init(kind: FinderNewFileKind, directory: URL, id: UUID = UUID(), createdAt: Date = Date()) {
@@ -243,6 +257,16 @@ struct FinderNewFileRequest: Codable, Equatable {
     static let maximumAge: TimeInterval = 60
     static let maximumPayloadBytes = 16_384
 
+    /// The Finder menu accepts folders only. The Service also reveals the parent of a file.
+    static func windowFolder(for items: [URL], allowFile: Bool) -> URL? {
+        guard items.count == 1, let item = items.first, isLocalDirectoryURL(item),
+              let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isPackageKey])
+        else { return nil }
+        if values.isDirectory == true && values.isPackage == false { return item }
+        guard allowFile, values.isRegularFile == true || values.isPackage == true else { return nil }
+        return item.deletingLastPathComponent()
+    }
+
     static func isLocalDirectoryURL(_ url: URL) -> Bool {
         url.isFileURL && [nil, "", "localhost"].contains(url.host)
             && url.path.hasPrefix("/") && !url.path.contains("\0")
@@ -253,7 +277,12 @@ struct FinderNewFileRequest: Codable, Equatable {
 
     func isValid(now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(createdAt)
-        guard (kind != nil) != (customID != nil), age >= -2, age <= Self.maximumAge else { return false }
+        guard age >= -2, age <= Self.maximumAge else { return false }
+        if opensWindow {
+            guard kind == nil, customID == nil, chooseDirectory == nil, let directory else { return false }
+            return Self.isLocalDirectoryURL(directory)
+        }
+        guard (kind != nil) != (customID != nil) else { return false }
         if let directory { return chooseDirectory == nil && Self.isLocalDirectoryURL(directory) }
         return chooseDirectory == true && customID != nil
     }

@@ -8,6 +8,37 @@ import FinderSync
 import notify
 
 enum FinderNewFileTests {
+    private static func checkOpenWindow(_ suite: TestSuite, folder: URL, file: URL) throws {
+        typealias Request = FinderNewFileRequest
+        suite.expect(Request.windowFolder(for: [folder], allowFile: false) == folder,
+                     "folder menu uses the selected directory")
+        suite.expect(Request.windowFolder(for: [file], allowFile: false) == nil,
+                     "the folder menu does not duplicate the file Service")
+        suite.expect(Request.windowFolder(for: [file], allowFile: true)?.path == folder.path,
+                     "the file Service opens its enclosing folder")
+        for selection in [[], [file, folder], [folder.appendingPathComponent("missing")],
+                          [URL(string: "https://example.com/")!], [URL(string: "file://remote/tmp/")!]] {
+            suite.expect(Request.windowFolder(for: selection, allowFile: true) == nil,
+                         "reject empty, multiple, missing and nonlocal items")
+        }
+        let request = Request(opening: folder)
+        suite.expect(request.url.flatMap { Request.decode($0) } == request && request.opensWindow,
+                     "window requests round trip without a template")
+        var replay = FinderNewFileReplayGuard()
+        let accepted = replay.accept(request)
+        suite.expect(accepted && !replay.accept(request), "window requests are single use")
+        suite.expect(!request.isValid(now: request.createdAt.addingTimeInterval(Request.maximumAge + 1)),
+                     "reject expired window requests")
+        let data = try JSONEncoder().encode(request)
+        var fields = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        fields["customID"] = UUID().uuidString
+        let mixed = try JSONDecoder().decode(Request.self, from: JSONSerialization.data(withJSONObject: fields))
+        suite.expect(!mixed.isValid(), "a request cannot both create a file and open a window")
+        let legacy = Data(#"{"enabled":true,"language":"en-US","entries":[]}"#.utf8)
+        let snapshot = try JSONDecoder().decode(FinderNewFileSnapshot.self, from: legacy)
+        suite.expect(snapshot.openWindowEnabled == nil, "old snapshots do not opt in")
+    }
+
     static func run(_ suite: TestSuite) {
         checkIO(suite)
         checkIsolatedMainRunLoop(suite)
@@ -84,6 +115,7 @@ enum FinderNewFileTests {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
             let first = try FinderNewFileCreator.create(.text, in: directory, templates: nil)
+            try checkOpenWindow(suite, folder: directory, file: first)
             try Data("keep".utf8).write(to: first)
             let second = try FinderNewFileCreator.create(.text, in: directory, templates: nil)
             suite.expect(first.lastPathComponent == "Untitled.txt"

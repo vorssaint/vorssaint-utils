@@ -1817,6 +1817,9 @@ enum FeatureCatalogTests {
 
         suite.expect(activeSet(.fullDiskAccess) == [.cleaner, .uninstaller],
                "cleaner and uninstaller are on-demand full disk users")
+        suite.expect(activeSet(.automationFinder, on: [DefaultsKey.finderOpenWindow]).contains(.finderNewFile)
+                     && !activeSet(.automationFinder, on: [DefaultsKey.finderNewFileEnabled]).contains(.finderNewFile),
+                     "only the window command needs Finder Automation in New File")
         suite.expect(activeSet(.automationFinder, on: [DefaultsKey.finderCutPasteEnabled])
                 == [.finderCutPaste, .uninstaller, .quickToggles],
                "finder automation is used by cut and paste, the uninstaller and the quick toggles")

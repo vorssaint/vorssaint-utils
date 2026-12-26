@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 struct FinderNewFileSettings: View {
     private static let reorderType = UTType(exportedAs: "com.vorssaint.utils.finder-new-file.reorder")
     @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.finderOpenWindow) private var openWindow = false
     @AppStorage(DefaultsKey.finderNewFileEnabled) private var enabled = false
     @AppStorage(DefaultsKey.finderNewFileItems) private var raw = ""
     @State private var editing: FinderNewFileItem?
@@ -24,6 +25,11 @@ struct FinderNewFileSettings: View {
 
     var body: some View {
         Section {
+            Toggle(strings.openWindow, isOn: $openWindow)
+                .onChange(of: openWindow) { _, _ in FinderNewFileService.syncWithPreferences() }
+            Text(strings.windowHelp)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Toggle(strings.enable, isOn: $enabled)
                 .onChange(of: enabled) { _, _ in FinderNewFileService.syncWithPreferences() }
             Text(strings.description)

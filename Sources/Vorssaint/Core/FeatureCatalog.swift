@@ -282,7 +282,7 @@ extension AppFeature {
         case .finderCutPaste: return [DefaultsKey.finderCutPasteEnabled,
                                       DefaultsKey.finderPasteImageAsFile]
         case .finderRename: return [DefaultsKey.finderRenameEnabled]
-        case .finderNewFile: return [DefaultsKey.finderNewFileEnabled]
+        case .finderNewFile: return [DefaultsKey.finderNewFileEnabled, DefaultsKey.finderOpenWindow]
         case .shelf: return [DefaultsKey.shelfEnabled]
         case .urlCleaner: return [DefaultsKey.urlCleanerEnabled]
         case .soundOutputSwitcher: return [DefaultsKey.soundOutputSwitcherEnabled]
@@ -368,7 +368,7 @@ extension AppFeature {
         case .finderRename: return [.accessibility]
         // Finder extension approval is handled in its settings section; file
         // access is contextual and macOS enforces it for the selected folder.
-        case .finderNewFile: return [.filesAndFolders]
+        case .finderNewFile: return [.filesAndFolders, .automationFinder]
         // Only emptying the Trash asks the Finder; every other quick toggle
         // (dark mode included) works without a permission.
         case .quickToggles: return [.automationFinder]
@@ -520,6 +520,8 @@ extension AppFeature {
             let keys = feature.enabledKeys
             guard keys.isEmpty || keys.contains(where: boolFor) else { return false }
             switch (feature, permission) {
+            case (.finderNewFile, .automationFinder):
+                return boolFor(DefaultsKey.finderOpenWindow)
             case (.notch, .automationPlayback):
                 return !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("music")
             case (.switcher, .screenRecording):

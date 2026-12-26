@@ -21,6 +21,11 @@ enum FinderNewFileService {
             && UserDefaults.standard.bool(forKey: DefaultsKey.finderNewFileEnabled)
     }
 
+    static var windowEnabled: Bool {
+        !tearingDown && !quitting && AppFeature.finderNewFile.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.finderOpenWindow)
+    }
+
     static var items: [FinderNewFileItem] { configuredItems() }
 
     static func configuredItems(raw: String? = nil, defaults: UserDefaults = .standard) -> [FinderNewFileItem] {
@@ -30,7 +35,7 @@ enum FinderNewFileService {
     }
 
     static func syncWithPreferences() {
-        publish(enabled: enabled)
+        publish(enabled: enabled, window: windowEnabled)
     }
 
     static func suspend() {
@@ -117,12 +122,12 @@ enum FinderNewFileService {
         return ignored
     }
 
-    private static func publish(enabled: Bool) {
+    private static func publish(enabled: Bool, window: Bool = false) {
         if !enabled { cancelDestinationPanel() }
         let language = L10n.shared.language
         let strings = FeatureStrings.finderNewFile(language)
         let snapshot = FinderNewFileSnapshot(enabled: enabled, language: language.rawValue,
-            entries: enabled ? items.filter(\.isEnabled).map { $0.menuItem(strings) } : [])
+            entries: enabled ? items.filter(\.isEnabled).map { $0.menuItem(strings) } : [], openWindowEnabled: window)
         do { try FinderNewFileExchange.publish(snapshot) }
         catch { NSLog("Vorssaint Finder menu preferences could not be shared: %@", error.localizedDescription) }
     }
@@ -136,7 +141,7 @@ enum FinderNewFileService {
 
     /// Capture the OS sender synchronously, before leaving the Apple event.
     static func handleOpenURLs(_ urls: [URL]) {
-        guard !quitting, enabled else { return }
+        guard !quitting, enabled || windowEnabled else { return }
         let requests = urls.compactMap { FinderNewFileRequest.decode($0) }
         guard !requests.isEmpty else { return }
         guard FinderNewFileSender.isEmbeddedExtension() else {
@@ -145,7 +150,15 @@ enum FinderNewFileService {
         }
         // Register authenticated requests before a subsequent quit can close
         // admission. Only the small preflight runs in the Apple event callback.
-        for request in requests { handle(request) }
+        for request in requests {
+            if request.opensWindow {
+                guard urls.count == 1, windowEnabled, extensionEnabled, let folder = request.directory,
+                      replayGuard.accept(request) else { continue }
+                FinderWindowService.open([folder], allowFile: false)
+            } else {
+                handle(request)
+            }
+        }
     }
 
     private static func handle(_ request: FinderNewFileRequest) {

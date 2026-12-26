@@ -599,6 +599,7 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.finderRenameShortcut),
                "the Finder rename choice and shortcut travel with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.finderNewFileEnabled)
+                     && backupKeys.contains(DefaultsKey.finderOpenWindow)
                      && backupKeys.contains(DefaultsKey.finderNewFileKinds)
                      && backupKeys.contains(DefaultsKey.finderNewFileCustomItems)
                      && backupKeys.contains(DefaultsKey.finderNewFileItems)
@@ -610,12 +611,13 @@ enum SettingsFeatureTests {
         let newFileBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
             switch key {
             case DefaultsKey.finderNewFileItems: return newFileItems
-            case DefaultsKey.finderNewFileEnabled, AppFeature.finderNewFile.availabilityKey: return true
+            case DefaultsKey.finderNewFileEnabled, DefaultsKey.finderOpenWindow, AppFeature.finderNewFile.availabilityKey: return true
             default: return nil
             }
         }
         let newFileRestored = SettingsBackupSupport.sanitizedSettings(from: newFileBackup) ?? [:]
         suite.expect(newFileRestored[DefaultsKey.finderNewFileEnabled] as? Bool == true
+                     && newFileRestored[DefaultsKey.finderOpenWindow] as? Bool == true
                      && newFileRestored[AppFeature.finderNewFile.availabilityKey] as? Bool == true
                      && FinderNewFileItem.items(newFileRestored[DefaultsKey.finderNewFileItems] as? String ?? "").first == newFileItem,
                      "new file backup round trips ordered metadata, visibility, and template references")

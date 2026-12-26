@@ -5,6 +5,8 @@ import Foundation
 
 /// Shared by the app and the Finder extension; the latter cannot load L10n.
 struct FinderNewFileStrings {
+    let openWindow: String
+    let windowHelp: String
     let title: String
     let description: String
     let toolbarHint: String
@@ -38,6 +40,8 @@ struct FinderNewFileStrings {
 
     private static let table: [String: Self] = [
         "en-US": .init(
+            openWindow: "Open in New Finder Window",
+            windowHelp: "Requires Finder Automation. Use Services for files and the path bar.",
             title: "New File",
             description: "Create documents from templates in Finder, including in iCloud Drive.",
             toolbarHint: "Look for New File in the Finder toolbar or under » in a narrow window.",
@@ -62,6 +66,8 @@ struct FinderNewFileStrings {
             invalidItem: "Enter a menu name and a valid file name and extension."
         ),
         "nl": .init(
+            openWindow: "Open in nieuw Finder-venster",
+            windowHelp: "Vereist automatisering van Finder. Gebruik Voorzieningen voor bestanden en de padbalk.",
             title: "Nieuw bestand",
             description: "Maak documenten aan op basis van sjablonen in Finder, ook in iCloud Drive.",
             toolbarHint: "Je vindt ‘Nieuw bestand’ in de Finder-knoppenbalk of in een smal venster via ‘Meer knoppenbalkonderdelen’.",
@@ -86,6 +92,8 @@ struct FinderNewFileStrings {
             invalidItem: "Voer een menunaam en een geldige bestandsnaam en extensie in."
         ),
         "pt-BR": .init(
+            openWindow: "Abrir em Nova Janela do Finder",
+            windowHelp: "Requer Automação do Finder. Use Serviços para arquivos e a barra de caminho.",
             title: "Novo arquivo",
             description: "Crie documentos a partir de modelos no Finder, inclusive no iCloud Drive.",
             toolbarHint: "Procure Novo arquivo na barra do Finder ou em » se a janela estiver estreita.",
@@ -110,6 +118,8 @@ struct FinderNewFileStrings {
             invalidItem: "Informe um nome no menu, um nome de arquivo e uma extensão válidos."
         ),
         "tr": .init(
+            openWindow: "Yeni Finder Penceresinde Aç",
+            windowHelp: "Finder otomasyonu gerekir. Dosyalar ve yol çubuğu için Servisler’i kullanın.",
             title: "Yeni dosya",
             description: "iCloud Drive dahil Finder’da şablonlardan belge oluşturun.",
             toolbarHint: "Yeni dosya düğmesini Finder araç çubuğunda veya dar pencerelerde » menüsünde bulabilirsiniz.",
@@ -134,6 +144,8 @@ struct FinderNewFileStrings {
             invalidItem: "Bir menü adı, geçerli dosya adı ve uzantı girin."
         ),
         "ru": .init(
+            openWindow: "Открыть в новом окне Finder",
+            windowHelp: "Требуется автоматизация Finder. Для файлов и строки пути используйте «Службы».",
             title: "Новый файл",
             description: "Создавайте документы из шаблонов в Finder, в том числе в iCloud Drive.",
             toolbarHint: "Ищите «Новый файл» на панели инструментов Finder или в меню » в узком окне.",
@@ -158,6 +170,8 @@ struct FinderNewFileStrings {
             invalidItem: "Укажите название в меню, допустимое имя файла и расширение."
         ),
         "es": .init(
+            openWindow: "Abrir en una ventana nueva del Finder",
+            windowHelp: "Requiere automatización del Finder. Usa Servicios para los archivos y la barra de ruta.",
             title: "Nuevo archivo",
             description: "Crea documentos a partir de plantillas en el Finder, también en iCloud Drive.",
             toolbarHint: "Busca Nuevo archivo en la barra de herramientas del Finder o en » si la ventana es estrecha.",
@@ -182,6 +196,8 @@ struct FinderNewFileStrings {
             invalidItem: "Introduce un nombre de menú, un nombre de archivo y una extensión válidos."
         ),
         "ca": .init(
+            openWindow: "Obre en una finestra nova del Finder",
+            windowHelp: "Cal automatitzar el Finder. Utilitza Serveis per als fitxers i la barra de ruta.",
             title: "Nou arxiu",
             description: "Crea documents a partir de plantilles al Finder, també a l’iCloud Drive.",
             toolbarHint: "Busca “Nou arxiu” a la barra d’eines del Finder o a » si la finestra és estreta.",
@@ -206,6 +222,8 @@ struct FinderNewFileStrings {
             invalidItem: "Escriu un nom per al menú i un nom d’arxiu i una extensió vàlids."
         ),
         "sk": .init(
+            openWindow: "Otvoriť v novom okne Findera",
+            windowHelp: "Vyžaduje automatizáciu Findera. Pre súbory a lištu cesty použite Služby.",
             title: "Nový súbor",
             description: "Vytvárajte dokumenty zo šablón vo Finderi aj v iCloud Drive.",
             toolbarHint: "Nový súbor nájdete na paneli s nástrojmi Findera alebo v ponuke » v úzkom okne.",
@@ -230,6 +248,8 @@ struct FinderNewFileStrings {
             invalidItem: "Zadajte názov v ponuke, platný názov súboru a príponu."
         ),
         "cs": .init(
+            openWindow: "Otevřít v novém okně Finderu",
+            windowHelp: "Vyžaduje automatizaci Finderu. Pro soubory a řádek cesty použijte Služby.",
             title: "Nový soubor",
             description: "Vytvářejte dokumenty ze šablon ve Finderu i na iCloud Drive.",
             toolbarHint: "Nový soubor najdete na panelu nástrojů Finderu nebo v nabídce » v úzkém okně.",
@@ -254,6 +274,8 @@ struct FinderNewFileStrings {
             invalidItem: "Zadejte název v nabídce, platný název souboru a příponu."
         ),
         "de": .init(
+            openWindow: "In neuem Finder-Fenster öffnen",
+            windowHelp: "Erfordert Finder-Automation. Für Dateien und die Pfadleiste „Dienste“ verwenden.",
             title: "Neue Datei",
             description: "Erstelle im Finder Dokumente aus Vorlagen, auch in iCloud Drive.",
             toolbarHint: "Du findest „Neue Datei“ in der Finder-Symbolleiste, in schmalen Fenstern unter ».",
@@ -278,6 +300,8 @@ struct FinderNewFileStrings {
             invalidItem: "Gib einen Menünamen sowie einen gültigen Dateinamen und eine gültige Endung ein."
         ),
         "fr": .init(
+            openWindow: "Ouvrir dans une nouvelle fenêtre du Finder",
+            windowHelp: "Nécessite l’automatisation du Finder. Utilisez Services pour les fichiers et la barre du chemin d’accès.",
             title: "Nouveau fichier",
             description: "Créez des documents à partir de modèles dans le Finder, y compris sur iCloud Drive.",
             toolbarHint: "Cherchez Nouveau fichier dans la barre d’outils du Finder ou dans le menu » si la fenêtre est étroite.",
@@ -302,6 +326,8 @@ struct FinderNewFileStrings {
             invalidItem: "Saisissez un nom de menu, un nom de fichier et une extension valides."
         ),
         "it": .init(
+            openWindow: "Apri in una nuova finestra del Finder",
+            windowHelp: "Richiede l’automazione del Finder. Usa Servizi per i file e la barra del percorso.",
             title: "Nuovo file",
             description: "Crea documenti dai modelli nel Finder, anche su iCloud Drive.",
             toolbarHint: "Cerca Nuovo file nella barra strumenti del Finder o nel menu » se la finestra è stretta.",
@@ -326,6 +352,8 @@ struct FinderNewFileStrings {
             invalidItem: "Inserisci un nome nel menu, un nome di file e un’estensione validi."
         ),
         "ja": .init(
+            openWindow: "新規Finderウインドウで開く",
+            windowHelp: "Finderのオートメーションが必要です。ファイルとパスバーでは「サービス」を使います。",
             title: "新規ファイル",
             description: "Finderでテンプレートから書類を作成できます。iCloud Driveでも使えます。",
             toolbarHint: "「新規ファイル」はFinderのツールバーにあります。ウインドウの幅が狭い場合は「»」を開いてください。",
@@ -350,6 +378,8 @@ struct FinderNewFileStrings {
             invalidItem: "メニュー名と有効なファイル名および拡張子を入力してください。"
         ),
         "ko": .init(
+            openWindow: "새 Finder 윈도우에서 열기",
+            windowHelp: "Finder 자동화가 필요합니다. 파일과 경로 막대에는 서비스를 사용하세요.",
             title: "새로운 파일",
             description: "Finder에서 템플릿으로 문서를 만드세요. iCloud Drive에서도 사용할 수 있습니다.",
             toolbarHint: "Finder 도구 막대에서 ‘새로운 파일’을 찾으세요. 창이 좁으면 » 메뉴에 있습니다.",
@@ -374,6 +404,8 @@ struct FinderNewFileStrings {
             invalidItem: "메뉴 이름과 유효한 파일 이름 및 확장자를 입력하세요."
         ),
         "uk": .init(
+            openWindow: "Відкрити в новому вікні Finder",
+            windowHelp: "Потрібна автоматизація Finder. Для файлів і рядка шляху використовуйте «Служби».",
             title: "Новий файл",
             description: "Створюйте документи з шаблонів у Finder, зокрема в iCloud Drive.",
             toolbarHint: "Шукайте «Новий файл» на панелі інструментів Finder або в меню » у вузькому вікні.",
@@ -398,6 +430,8 @@ struct FinderNewFileStrings {
             invalidItem: "Введіть назву в меню, допустиме ім’я файлу та розширення."
         ),
         "zh-Hans": .init(
+            openWindow: "在新访达窗口中打开",
+            windowHelp: "需要访达自动化权限。文件和路径栏请使用“服务”。",
             title: "新建文件",
             description: "在访达中使用模板创建文稿，也可在 iCloud 云盘中使用。",
             toolbarHint: "在访达工具栏中找到“新建文件”。如果窗口较窄，请打开 » 菜单。",
@@ -422,6 +456,8 @@ struct FinderNewFileStrings {
             invalidItem: "请输入菜单名称以及有效的文件名和后缀名。"
         ),
         "zh-TW": .init(
+            openWindow: "在新的 Finder 視窗中打開",
+            windowHelp: "需要 Finder 自動化權限。檔案和路徑列請使用「服務」。",
             title: "新增檔案",
             description: "在 Finder 中使用範本建立文件，也可在「iCloud 雲碟」中使用。",
             toolbarHint: "在 Finder 工具列中尋找「新增檔案」。若視窗較窄，請打開 » 選單。",
@@ -446,6 +482,8 @@ struct FinderNewFileStrings {
             invalidItem: "請輸入選單名稱及有效的檔案名稱與副檔名。"
         ),
         "zh-HK": .init(
+            openWindow: "在新的 Finder 視窗中開啟",
+            windowHelp: "需要 Finder 自動化權限。檔案和路徑列請使用「服務」。",
             title: "新增檔案",
             description: "在 Finder 使用範本建立文件，也可在「iCloud 雲碟」使用。",
             toolbarHint: "在 Finder 工具列中尋找「新增檔案」。如視窗較窄，請打開 » 選單。",

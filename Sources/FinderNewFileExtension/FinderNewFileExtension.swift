@@ -16,6 +16,7 @@ final class FinderNewFileExtension: FIFinderSync {
     // Finder serializes menu items. Tags survive; representedObject may not.
     // Never reuse a tag, even when old menu snapshots are discarded.
     private var actions: [Int: Action] = [:]
+    private var windowFolders: [Int: URL] = [:]
     private var nextTag = 1
     private var volumeWatcher: FinderNewFileVolumeWatcher?
 
@@ -40,7 +41,29 @@ final class FinderNewFileExtension: FIFinderSync {
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let controller = FIFinderSyncController.default()
-        guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled, !snapshot.entries.isEmpty else { return nil }
+        guard let snapshot = FinderNewFileExchange.snapshot() else { return nil }
+        let menu = newFileMenu(for: menuKind, controller: controller, snapshot: snapshot)
+        guard snapshot.openWindowEnabled == true, menuKind == .contextualMenuForItems,
+              let selection = controller.selectedItemURLs(),
+              let folder = FinderNewFileRequest.windowFolder(for: selection, allowFile: false),
+              nextTag < Int.max else { return menu }
+        let title = FinderNewFileStrings.localized(snapshot.language).openWindow
+        let item = NSMenuItem(title: title, action: #selector(openWindow(_:)), keyEquivalent: "")
+        let dark = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        item.image = Self.menuImage("macwindow.badge.plus", dark: dark)
+        item.target = self
+        item.tag = nextTag
+        nextTag += 1
+        if windowFolders.count >= 256 { windowFolders.removeAll() }
+        windowFolders[item.tag] = folder
+        let result = menu ?? NSMenu()
+        result.insertItem(item, at: 0)
+        return result
+    }
+
+    private func newFileMenu(for menuKind: FIMenuKind, controller: FIFinderSyncController,
+                             snapshot: FinderNewFileSnapshot) -> NSMenu? {
+        guard snapshot.enabled, !snapshot.entries.isEmpty else { return nil }
         let directory = Self.destination(for: menuKind, snapshot: snapshot,
                                          target: controller.targetedURL,
                                          selection: controller.selectedItemURLs)
@@ -110,6 +133,13 @@ final class FinderNewFileExtension: FIFinderSync {
         }
     }
 
+    @objc private func openWindow(_ item: NSMenuItem) {
+        guard let folder = windowFolders.removeValue(forKey: item.tag),
+              FinderNewFileExchange.snapshot()?.openWindowEnabled == true,
+              let url = FinderNewFileRequest(opening: folder).url else { return }
+        sendToHost(url)
+    }
+
     @objc private func create(_ item: NSMenuItem) {
         guard let action = actions.removeValue(forKey: item.tag) else { return }
         guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled,
@@ -122,7 +152,10 @@ final class FinderNewFileExtension: FIFinderSync {
         }
         guard request.isValid() else { return }
         guard let url = request.url else { return }
+        sendToHost(url)
+    }
 
+    private func sendToHost(_ url: URL) {
         let appURL = Bundle.main.bundleURL.deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         guard appURL.pathExtension == "app" else { return }
