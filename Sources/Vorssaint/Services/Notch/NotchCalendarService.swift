@@ -70,7 +70,8 @@ final class NotchCalendarService: NSObject, ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var permissionSubscription: AnyCancellable?
     private var generation = UUID()
-    private var visibleMonth: Date?
+    private var months = VisiblePageRequests<Date>()
+    @Published private var agendas: [DateInterval: [NotchCalendarEvent]] = [:]
     private var countdownEnabled = false
     private var timeLeftEnabled = false
     private var joinEnabled = false
@@ -79,6 +80,10 @@ final class NotchCalendarService: NSObject, ObservableObject {
     private var excludedCalendars = Set<String>()
 
     private override init() { super.init() }
+
+    private var isEnabled: Bool {
+        NotchCalendarSupport.isEnabled(panelVisible: PanelModuleDemand.shared.shows(.calendar))
+    }
 
     /// Every event calendar on this Mac, for the Settings list. Works while
     /// the island's reader is stopped, since the list is edited from Settings.
@@ -107,14 +112,19 @@ final class NotchCalendarService: NSObject, ObservableObject {
         return countdownEnabled || isChosen(countdown.event)
     }
 
-    func showMonth(_ month: Date?) {
-        visibleMonth = month
-        events = []
-        refresh()
+    func showMonth(_ month: Date?, for page: UUID) {
+        let previous = months.values
+        months.set(month, for: page)
+        // A child can appear before its panel starts the reader.
+        if reader != nil, previous != months.values { refresh() }
+    }
+
+    func agenda(for month: Date) -> [NotchCalendarEvent]? {
+        agendas[NotchCalendarSupport.readInterval(month: month, now: Date())]
     }
 
     func syncWithPreferences() {
-        guard NotchCalendarSupport.isEnabled() else { stop(); return }
+        guard isEnabled else { stop(); return }
         let countdownEnabled = NotchCalendarSupport.showsCountdown()
         let timeLeftEnabled = NotchCalendarSupport.showsTimeLeft()
         let joinEnabled = NotchCalendarSupport.showsJoinButton()
@@ -127,6 +137,7 @@ final class NotchCalendarService: NSObject, ObservableObject {
                 || self.countdownLeadTime != countdownLeadTime || self.excludedCalendars != excludedCalendars
                 || self.chosenCountdowns != chosenCountdowns {
                 if !excludedCalendars.isSubset(of: self.excludedCalendars) {
+                    agendas = [:]
                     events = []
                     countdown = nil
                 }
@@ -164,35 +175,39 @@ final class NotchCalendarService: NSObject, ObservableObject {
         task?.cancel()
         refreshTimer?.invalidate(); refreshTimer = nil
         generation = UUID()
-        guard NotchCalendarSupport.isEnabled(), let reader else { stop(); return }
+        guard isEnabled, let reader else { stop(); return }
         if let knownAccess, knownAccess != .fullAccess {
-            events = []; countdown = nil; loading = false
+            agendas = [:]; events = []; countdown = nil; loading = false
             return
         }
         let requested = generation
         let now = Date()
-        let interval = NotchCalendarSupport.readInterval(month: visibleMonth, now: now)
-        let currentInterval = NotchCalendarSupport.readInterval(month: nil, now: now)
-        let needsCurrentRead = NotchCalendarSupport.needsCurrentRead(
-            visible: interval, current: currentInterval,
-            countdownEnabled: countdownEnabled || timeLeftEnabled || joinEnabled || !chosenCountdowns.isEmpty)
+        // Only read the requested grids, even when the months are years apart.
+        // The controls tile and countdown always follow the current week.
+        let grids = Set(months.values.map { NotchCalendarSupport.readInterval(month: $0, now: now) })
+        let week = NotchCalendarSupport.readInterval(month: nil, now: now)
+        let current = grids.first { $0.start <= week.start && $0.end >= week.end } ?? week
         let excluded = excludedCalendars
-        loading = events.isEmpty
+        loading = events.isEmpty || grids.contains { agendas[$0] == nil }
         task = Task { @MainActor [weak self] in
-            let result = await reader.read(interval: interval, excluded: excluded)
-            let currentResult = needsCurrentRead
-                ? await reader.read(interval: currentInterval, excluded: excluded) : result
+            var results: [DateInterval: [NotchCalendarEvent]] = [:]
+            for interval in grids.union([current]) {
+                guard !Task.isCancelled else { return }
+                let events = await reader.read(interval: interval, excluded: excluded)
+                results[interval] = NotchCalendarSupport.ordered(events)
+            }
             guard !Task.isCancelled else { return }
             let authorized = await reader.hasFullAccess
             guard !Task.isCancelled, let self, self.generation == requested,
-                  NotchCalendarSupport.isEnabled() else { return }
+                  self.isEnabled else { return }
             let now = Date()
             guard authorized else {
-                self.events = []; self.countdown = nil; self.loading = false; self.task = nil
+                self.agendas = [:]; self.events = []; self.countdown = nil; self.loading = false; self.task = nil
                 return
             }
-            self.events = NotchCalendarSupport.ordered(result)
-            let currentEvents = needsCurrentRead ? NotchCalendarSupport.ordered(currentResult) : self.events
+            let currentEvents = results[current] ?? []
+            self.agendas = results.filter { grids.contains($0.key) }
+            self.events = currentEvents
             self.updateChosenCountdowns(currentEvents, now: now)
             self.countdown = NotchCalendarSupport.countdown(currentEvents, now: now, starts: self.countdownEnabled,
                                                             ends: self.timeLeftEnabled, joins: self.joinEnabled,
@@ -236,12 +251,12 @@ final class NotchCalendarService: NSObject, ObservableObject {
         observers.removeAll()
         permissionSubscription = nil
         reader = nil
-        visibleMonth = nil
+        months = .init()
         countdownEnabled = false
         timeLeftEnabled = false
         joinEnabled = false
         excludedCalendars = []
         if !chosenCountdowns.isEmpty { chosenCountdowns = [] }
-        events = []; countdown = nil; loading = false
+        agendas = [:]; events = []; countdown = nil; loading = false
     }
 }

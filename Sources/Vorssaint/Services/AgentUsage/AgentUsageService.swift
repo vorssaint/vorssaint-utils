@@ -59,6 +59,15 @@ final class AgentUsageService: ObservableObject {
 
     // Main thread.
     private var running = false
+    /// A visible panel can borrow the reader while the island is suspended.
+    private var islandPaused = false
+    /// The menu panel's page, or the running agent in the menu bar, reads without the island.
+    private var panelShows: Bool {
+        PanelModuleDemand.shared.shows(.agents) || NotchAgentSupport.showsMenuBarActivity()
+    }
+    private var panelNeedsUsage: Bool {
+        panelShows && AppFeature.notchAgents.isAvailable
+    }
     /// Reading waits while the island is away; what was read stays.
     private var paused = false
     private var session = 0
@@ -80,6 +89,9 @@ final class AgentUsageService: ObservableObject {
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
+    private var anyPageVisible: Bool {
+        pageVisible || PanelModuleDemand.shared.shows(.agents)
+    }
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -121,9 +133,19 @@ final class AgentUsageService: ObservableObject {
 
     private init() {}
 
+    /// Both presentations use this reader; closing either must leave the other running.
+    func panelDemandChanged() {
+        syncUsage()
+    }
+
     func syncWithPreferences() {
+        islandPaused = false
+        syncUsage()
+    }
+
+    private func syncUsage() {
         CodexProfileLimitsService.shared.synchronize()
-        guard NotchAgentSupport.isEnabled() else { stop(); return }
+        guard NotchAgentSupport.isEnabled(panelVisible: panelShows) else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
         let showingPage = pageVisible
@@ -136,6 +158,7 @@ final class AgentUsageService: ObservableObject {
         }
         if claudeProfile != profile { claudeProfile = profile }
         pageVisible = showingPage
+        if islandPaused, !panelNeedsUsage { pause(); return }
         if !running {
             running = true
             session += 1
@@ -153,11 +176,10 @@ final class AgentUsageService: ObservableObject {
     /// the Mac locked, and keeps what was read: reading every log again on the
     /// way back costs far more than the pause saves.
     func pause() {
-        CodexProfileLimitsService.shared.pause()
-        // A page torn down with the island never reports leaving, so the
-        // minute cadence would outlive it.
+        islandPaused = true
         pageVisible = false
-        guard running, !paused else { return }
+        guard running, !paused, !panelNeedsUsage else { return }
+        CodexProfileLimitsService.shared.pause()
         paused = true
         cancelClaudeLimits()
         timer?.invalidate()
@@ -186,13 +208,14 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
-    func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
+    func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true, keepingPanel: Bool = false) {
+        if keepingPanel, panelNeedsUsage { syncUsage(); return }
         if pausingAccounts { CodexProfileLimitsService.shared.pause() }
         pageVisible = false
         // A first read still going stops at its next chunk, so the wait
         // below is short.
         if running { cancellation.cancel() }
-        settleArchive(keeping: keeps && NotchAgentSupport.isEnabled())
+        settleArchive(keeping: keeps && NotchAgentSupport.isEnabled(panelVisible: panelShows))
         guard running else { return }
         running = false
         cancelClaudeLimits()
@@ -915,9 +938,9 @@ final class AgentUsageService: ObservableObject {
     /// nor while nothing shows or alerts on the limits. Main thread.
     private func claudeLimitsDue(at now: Date, pageShows: Bool) -> Bool {
         guard running, !paused, online, providers.contains(.claude), claudeAccountRequest == nil,
-              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+              NotchAgentSupport.limitsInUse(pageShown: anyPageVisible || pageShows) else { return false }
         return now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.interval(
-            after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: pageVisible)
+            after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: anyPageVisible)
     }
 
     /// Main thread.

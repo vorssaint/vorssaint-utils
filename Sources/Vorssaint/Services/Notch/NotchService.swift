@@ -277,6 +277,8 @@ final class NotchService: ObservableObject {
     /// Up and measuring its display. Settings previews read the island's
     /// size only then.
     private(set) var running = false
+    /// The island is up and its pages' services follow its preferences.
+    private var servesPages = false
     private var session = NotchSessionState()
     private var suspended: Bool { !session.canPresent }
     @Published private(set) var hiddenInFullscreen = false {
@@ -1268,7 +1270,7 @@ final class NotchService: ObservableObject {
             installObservers()
         }
         syncShortcut()
-        if !NotchTimerSupport.isEnabled() { NotchTimerService.shared.stop() }
+        if !NotchTimerService.shared.isEnabled { NotchTimerService.shared.stop() }
         // A watch keeps reading while the island is away, as on the lock
         // screen, and says so with a notification if it cannot show itself.
         NotchWatchService.shared.syncWithPreferences()
@@ -1278,10 +1280,10 @@ final class NotchService: ObservableObject {
         if !NotchFileToolsService.shared.offersMediaDrop { endFileDrop() }
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
-        if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop(keepingPanel: true) }
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
-            else { NotchTimerService.shared.suspend() }
+            else { NotchTimerService.shared.islandSuspended() }
             NotchLockScreenService.shared.sync(session)
             return
         }
@@ -1290,6 +1292,7 @@ final class NotchService: ObservableObject {
         guard screenIndex(in: NSScreen.screens) != nil else { withdrawFromMissingScreen(); return }
         refreshModules()
         homeControls = NotchSupport.controls()
+        servesPages = true
         NotchDownloadService.shared.syncWithPreferences()
         NotchCalendarService.shared.syncWithPreferences()
         NotchNotificationService.shared.syncWithPreferences()
@@ -1382,12 +1385,12 @@ final class NotchService: ObservableObject {
         preferenceSyncWork?.cancel(); preferenceSyncWork = nil
         hotkey.unregister()
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
-        NotchLyricsService.shared.stop()
+        if !PanelModuleDemand.shared.shows(.music) { NotchLyricsService.shared.stop() }
         NotchFileToolsService.shared.stop()
-        AgentUsageService.shared.stop()
+        AgentUsageService.shared.stop(keepingPanel: true)
         guard running else { return }
         running = false
-        NotchTimerService.shared.stop()
+        NotchTimerService.shared.islandStopped()
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
         let cancelCapture = captureControlsCancel
@@ -1445,13 +1448,17 @@ final class NotchService: ObservableObject {
         awaitsTrackNotice = false
         subscriptions.removeAll()
         stopPower()
-        NotchMusicService.shared.stop()
+        if !PanelModuleDemand.shared.shows(.music) { NotchMusicService.shared.stop() }
         NotchAudioLevelService.shared.stop()
         CameraPreviewService.shared.hideEmbedded()
         NotchAccessoryService.shared.suspend()
-        NotchDownloadService.shared.stop()
-        NotchCalendarService.shared.stop()
-        NotchNotificationService.shared.stop()
+        servesPages = false
+        // A page open in the menu panel keeps reading without the island.
+        if !PanelModuleDemand.shared.shows(.downloads) { NotchDownloadService.shared.stop() }
+        if !PanelModuleDemand.shared.shows(.calendar) { NotchCalendarService.shared.stop() }
+        // The panel's own inbox ends its session on lock and sleep by itself.
+        if NotchNotificationSupport.readsForPanel() { NotchNotificationService.shared.syncWithPreferences() }
+        else { NotchNotificationService.shared.stop() }
         AgentUsageService.shared.pause()
         settingsSignature = ""
         expanded = false
@@ -2458,9 +2465,51 @@ final class NotchService: ObservableObject {
         openSettings(showing: nil)
     }
 
+    /// A page opened or closed in the menu panel. Open, its service reads for
+    /// the panel; closed, the service goes back to what the island needs.
+    func panelDemandChanged(_ module: NotchModule) {
+        switch module {
+        case .agents: AgentUsageService.shared.panelDemandChanged()
+        case .calendar:
+            if servesPages || PanelModuleDemand.shared.shows(.calendar) {
+                NotchCalendarService.shared.syncWithPreferences()
+            } else {
+                NotchCalendarService.shared.stop()
+            }
+        case .music:
+            if PanelModuleDemand.shared.shows(.music) {
+                NotchMusicService.shared.start()
+            } else if running, !suspended {
+                // The island decides again what it needs to watch.
+                syncVisibleConsumers()
+            } else {
+                NotchMusicService.shared.stop()
+            }
+        case .downloads:
+            let downloads = NotchDownloadService.shared
+            if servesPages || PanelModuleDemand.shared.shows(.downloads) {
+                downloads.syncWithPreferences()
+            } else if !downloads.isChoosingFolder {
+                // A folder chooser begun in the panel outlives it and syncs as it closes.
+                downloads.stop()
+            }
+        case .timer:
+            let timer = NotchTimerService.shared
+            if timer.panelHolds || (running && (servesPages || session.canRunTimer)) {
+                timer.syncWithPreferences()
+            } else {
+                timer.suspend()
+            }
+        default: break
+        }
+    }
+
     func openSettings(showing module: NotchModule?) {
         collapse()
-        let destination = module.map { FeatureSettingsDestination(notch: .module($0)) }
+        let destination = module.map { module in
+            if let page = module.ownSettingsPage { return FeatureSettingsDestination(page) }
+            return FeatureSettingsDestination(notch: .module(module))
+        }
         SettingsRouter.shared.request(destination ?? FeatureSettingsDestination(.notch))
         (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
     }
@@ -4251,7 +4300,7 @@ final class NotchService: ObservableObject {
         let fallback = captureFallback
         clearCapture()
         tearDownPresentation()
-        NotchTimerService.shared.suspend()
+        NotchTimerService.shared.islandSuspended()
         // The keys go back to the system while nothing can show them.
         if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
@@ -4574,7 +4623,7 @@ final class NotchService: ObservableObject {
         // already suspended by the display.
         guard timerCouldRun != session.canRunTimer, !session.canPresent else { return }
         if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
-        else { NotchTimerService.shared.suspend() }
+        else { NotchTimerService.shared.islandSuspended() }
     }
 
     private func installEventMonitors() {
@@ -5253,6 +5302,7 @@ final class NotchService: ObservableObject {
             CameraPreviewService.shared.hideEmbedded()
             // A copy on another display still shows the song playing.
             let copiesShowMusic = showsCopies && NotchSupport.watchesMusicActivity()
+                || PanelModuleDemand.shared.shows(.music)
             if copiesShowMusic { NotchMusicService.shared.start() } else { NotchMusicService.shared.stop() }
             releaseMonitor()
             return
@@ -5265,6 +5315,7 @@ final class NotchService: ObservableObject {
             && !showingAppPanel && !showingSections && !showingCommandBar)
             || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                 && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))
+            || PanelModuleDemand.shared.shows(.music)
         if musicWanted { NotchMusicService.shared.start() } else { NotchMusicService.shared.stop() }
         let needs = expanded && selected == .system && selectedMetric == nil && modules.contains(.system) && !showingAppPanel
             && !showingSections && !showingCommandBar
@@ -6041,4 +6092,9 @@ extension NSScreen {
     var notchDisplayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
     }
+}
+
+extension PanelModuleDemand {
+    /// The island owns the services of its pages, so it hears of every change.
+    static let shared = PanelModuleDemand { NotchService.shared.panelDemandChanged($0) }
 }

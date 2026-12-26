@@ -15,14 +15,17 @@ struct NotchMusicView: View {
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
     @State private var extra: MusicExtra?
-    private enum MusicExtra { case lyrics, queue }
+    @State private var playerID = UUID()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchSettingsPreview) private var preview
+    @Environment(\.islandPageInPanel) private var inPanel
+    /// The island's page or the menu panel's reads lyrics and the queue; a preview does not.
+    private var readsExtras: Bool { !preview || inPanel }
     @Environment(\.notchBand) private var band
     private var text: RadialMenuFeatureStrings { FeatureStrings.radialMenu(l10n.language) }
     /// The cover's own colour, used for the moving parts that belong to this
     /// track. Neutral covers keep them white.
-    private var accent: Color { service.artworkTint?.color ?? .white }
+    private var accent: Color { service.artworkTint?.color ?? Color.notchInk }
     private var showsLyrics: Bool { lyricsEnabled && AppFeature.notchLyrics.isAvailable }
     private var showsQueue: Bool { queueEnabled && AppFeature.notchQueue.isAvailable }
     private var showsVolume: Bool { showVolume && AppFeature.mixer.isAvailable }
@@ -88,7 +91,8 @@ struct NotchMusicView: View {
         })
         .onAppear {
             // A preview in Settings leaves the island's size and extras alone.
-            guard !preview else { return }
+            guard readsExtras else { return }
+            service.playerAppeared(playerID)
             syncExtras()
             service.refreshAutomation()
             shuffle.refresh(for: service.playback)
@@ -96,33 +100,34 @@ struct NotchMusicView: View {
         .onChange(of: extra) { syncExtras() }
         .onChange(of: service.playback.map(NotchMusicIdentity.init)) {
             syncExtras()
-            if !preview { shuffle.refresh(for: service.playback) }
+            if readsExtras { shuffle.refresh(for: service.playback) }
         }
         // Shuffle and the playback buttons share one consent, so a grant
         // through the playback buttons also shows on shuffle.
         .onChange(of: service.automationAvailability?.access) { old, new in
-            if !preview, old != nil, new != nil { shuffle.refresh(for: service.playback) }
+            if readsExtras, old != nil, new != nil { shuffle.refresh(for: service.playback) }
         }
         .onChange(of: features.revision) { syncExtras() }
         .onChange(of: lyricsEnabled) { syncExtras() }
         .onChange(of: queueEnabled) { syncExtras() }
         .onDisappear {
-            guard !preview else { return }
-            NotchService.shared.setMusicDetailsVisible(false)
-            NotchService.shared.setPageLayer(.music, close: nil)
-            NotchLyricsService.shared.hide()
-            service.setQueueVisible(false)
-            shuffle.stop()
+            guard readsExtras else { return }
+            if !preview {
+                NotchService.shared.setMusicDetailsVisible(false)
+                NotchService.shared.setPageLayer(.music, close: nil)
+            }
+            service.playerDisappeared(playerID)
         }
     }
 
     private func syncExtras() {
-        guard !preview else { return }
-        NotchService.shared.setMusicDetailsVisible(openExtra != nil)
-        // Escape closes lyrics or the queue before the island.
-        NotchService.shared.setPageLayer(.music, close: openExtra == nil ? nil : { extra = nil })
-        NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics)
-        service.setQueueVisible(extra == .queue)
+        guard readsExtras else { return }
+        if !preview {
+            NotchService.shared.setMusicDetailsVisible(openExtra != nil)
+            // Escape closes lyrics or the queue before the island.
+            NotchService.shared.setPageLayer(.music, close: openExtra == nil ? nil : { extra = nil })
+        }
+        service.requestExtra(openExtra, for: playerID)
     }
 
     /// The cover and what goes beside it. Beside a camera the cover reaches
@@ -581,7 +586,7 @@ private struct NotchMusicTransport: View {
         } label: {
             Image(systemName: showsPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: compact ? 22 : slot == nil ? 26 : 28, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.notchInk)
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: showsPlaying)
                 .frame(width: height, height: height)
@@ -611,7 +616,7 @@ private struct NotchMusicTransport: View {
         Button { service.send(command, context: playback.commandContext) } label: {
             Image(systemName: symbol)
                 .font(.system(size: compact ? 16 : 19, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.notchInk)
                 .frame(width: height, height: height)
                 .contentShape(Circle())
         }
@@ -625,7 +630,7 @@ private struct NotchMusicTransport: View {
 struct NotchMusicTimeline: View {
     let playback: NotchPlayback
     @ObservedObject var service: NotchMusicService
-    var tint: Color = .white
+    var tint: Color = Color.notchInk
     /// The island's player sets the times beside the bar, as a phone's
     /// island does, which leaves its short row room for the artist.
     var timesBeside = false

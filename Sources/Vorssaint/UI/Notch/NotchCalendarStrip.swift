@@ -220,7 +220,7 @@ struct NotchCalendarStrip: View {
     private static func dot(_ event: NotchCalendarEvent) -> some View {
         Circle().fill(event.color.color).frame(width: NotchCalendarSupport.stripDotWidth,
                                                height: NotchCalendarSupport.stripDotWidth)
-            .overlay { Circle().strokeBorder(.white.opacity(0.5), lineWidth: 0.5) }
+            .overlay { Circle().strokeBorder(Color.notchInk.opacity(0.5), lineWidth: 0.5) }
             .accessibilityHidden(true)
     }
 
@@ -230,7 +230,7 @@ struct NotchCalendarStrip: View {
         Text(remaining)
             .font(.system(size: NotchCalendarSupport.stripClockSize, weight: .medium)).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.8)
-            .foregroundStyle(ongoing ? Color.mint : Color.white)
+            .foregroundStyle(ongoing ? Color.mint : Color.notchInk)
             .modifier(NotchRollingDigits(value: remaining, countsDown: true, everySecond: false))
     }
 }
