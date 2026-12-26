@@ -266,6 +266,7 @@ struct PowerSection: View {
                         .frame(height: 30)
                         .graphCeilingLabel(MetricFormat.percent(1))
                 }
+                if !editing { ChargeLimitPicker() }
                 EnergyAppsBreakdown()
             }
         }

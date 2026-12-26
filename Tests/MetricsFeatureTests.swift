@@ -318,6 +318,34 @@ enum MetricsFeatureTests {
         suite.expect(BatteryTimeSupport.formatted(seconds: 1e21) == nil,
                "battery time returns nil rather than trapping on an absurd input")
 
+        suite.expect(ChargeLimit.Optimization(rawValue: 2) == nil, "unknown optimization state stays unavailable")
+        for mode in [ChargeLimit.Optimization.on, .off, .untilTomorrow] {
+            let state = ChargeLimit(available: [80, 95, 100], current: 95, optimization: mode, onHold: true)
+            suite.expect(state?.onHold == (mode == .on) && state?.current == 95,
+                         "optimized holds require an enabled policy and do not change the ceiling")
+        }
+
+        // Only offer native limits and require confirmation from the OS.
+        suite.expect(ChargeLimit(available: [], current: 80) == nil, "no native limits")
+        suite.expect(ChargeLimit(available: [80, 80], current: 80) == nil, "no alternative limit")
+        suite.expect(ChargeLimit(available: [80, 100], current: 0) == nil, "unknown current limit")
+        let limit = ChargeLimit(available: [100, 90, 80, 90, -1, 256], current: 80)
+        suite.expect(limit?.options == [80, 90, 100], "keep only the distinct supported limits")
+        var writes: [UInt8] = []
+        func record(_ value: UInt8) -> Bool {
+            writes.append(value)
+            return true
+        }
+        suite.expect(limit?.apply(85, write: record, read: { limit }) == false, "reject missing steps")
+        suite.expect(limit?.apply(80, write: record, read: { limit }) == true, "selection unchanged")
+        suite.expect(writes.isEmpty, "unsupported or unchanged limits never write")
+        suite.expect(limit?.apply(90, write: record, read: { limit }) == false, "reject stale readback")
+        suite.expect(limit?.apply(90, write: record, read: { nil }) == false, "reject missing readback")
+        let full = ChargeLimit(available: [80, 90, 100], current: 100)
+        suite.expect(limit?.apply(100, write: { _ in false }, read: { full }) == false, "report failed write")
+        suite.expect(limit?.apply(100, write: record, read: { full }) == true, "confirm full charge limit")
+        suite.expect(writes == [90, 90, 100], "write the selected percentages once each")
+
         expectEqual(BatteryPowerSupport.menuBarSymbol(percent: 80,
                                                       isCharging: false,
                                                       externalConnected: true),

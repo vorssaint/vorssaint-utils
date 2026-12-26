@@ -213,6 +213,7 @@ struct MetricDetailView: View {
                 Spacer(minLength: 0)
             }
             graph
+            if kind == .battery || kind == .power { ChargeLimitPicker() }
         }
         .panelCard()
     }

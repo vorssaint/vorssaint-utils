@@ -62,6 +62,17 @@ enum SettingsFeatureTests {
         let dockOn = state()
         defaults.removeObject(forKey: DefaultsKey.dockPreviewEnabled)
         for (language, strings) in LocalizationTests.languages {
+            let chargeTitle = FeatureStrings.chargeLimit(language).title
+            let results = SettingsDirectory.searchItems(strings, language: language, state: state())
+            if let item = results.first(where: { $0.feature == .chargeLimit && $0.title == chargeTitle }) {
+                let installed = SettingsSearchSupport.route(for: item, isAvailable: { _ in true })
+                let removed = SettingsSearchSupport.route(for: item, isAvailable: { $0 != .chargeLimit })
+                suite.expect(installed.destination == FeatureSettingsDestination(.energy, sectionAnchor: .chargeLimit)
+                             && removed.destination.page == .features && removed.targetFeature == .chargeLimit,
+                             "charge limit search follows installation in \(language.rawValue)")
+            } else {
+                suite.expect(false, "missing charge limit search result in \(language.rawValue)")
+            }
             let labels = FeatureStrings.quitProtection(language)
             let queries = [labels.appScope, labels.allApps, labels.selectedOnly, labels.allExceptSelected, labels.exceptions]
             func dockResults(_ state: SettingsSearchState, available: Bool) -> Set<String> {

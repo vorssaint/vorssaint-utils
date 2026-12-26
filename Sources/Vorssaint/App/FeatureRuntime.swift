@@ -449,6 +449,9 @@ extension AppFeature {
     /// or when the feature depends on no hardware at all.
     var hardwareUnsupportedReason: String? {
         switch self {
+        case .chargeLimit:
+            if #available(macOS 26.4, *), PowerSampler.hasInternalBattery { return nil }
+            return FeatureStrings.chargeLimit(L10n.shared.language).unsupported
         case .fanControl:
             return FanControlHardware.hasControllableFan
                 ? nil : FeatureStrings.fanControl(L10n.shared.language).noFans
