@@ -621,6 +621,7 @@ struct Strings {
     let homebrewUpgrade: String
     let homebrewUpgradeAll: String
     let homebrewUpdateHomebrew: String
+    let homebrewCleanupCache: String
     let homebrewAllPackages: String
     let homebrewOpenTerminal: String
     let homebrewCancelOperation: String
@@ -648,6 +649,8 @@ struct Strings {
     let homebrewConfirmUpgradeAllBody: String
     let homebrewConfirmUpdateHomebrewTitle: String
     let homebrewConfirmUpdateHomebrewBody: String
+    let homebrewConfirmCleanupCacheTitle: String
+    let homebrewConfirmCleanupCacheBody: String
     let homebrewTerminalFallback: String
     let homebrewLoading: String
     let homebrewSearchEmpty: String
@@ -656,11 +659,13 @@ struct Strings {
     let homebrewOperationUpgradeFormat: String
     let homebrewOperationUpgradeAll: String
     let homebrewOperationUpdateHomebrew: String
+    let homebrewOperationCleanupCache: String
     let homebrewOperationInstalledFormat: String
     let homebrewOperationUninstalledFormat: String
     let homebrewOperationUpgradedFormat: String
     let homebrewOperationUpgradedAll: String
     let homebrewOperationUpdatedHomebrew: String
+    let homebrewOperationCleanedCache: String
     let homebrewOperationFailedFormat: String
     let homebrewOperationCancelled: String
     let homebrewOperationPreparing: String
@@ -1807,6 +1812,7 @@ extension Strings {
         homebrewUpgrade: "Atualizar",
         homebrewUpgradeAll: "Atualizar tudo",
         homebrewUpdateHomebrew: "Atualizar Homebrew",
+        homebrewCleanupCache: "Limpar cache",
         homebrewAllPackages: "pacotes",
         homebrewOpenTerminal: "Abrir terminal",
         homebrewCancelOperation: "Cancelar",
@@ -1834,6 +1840,8 @@ extension Strings {
         homebrewConfirmUpgradeAllBody: "O Homebrew vai baixar e aplicar as versões mais recentes dos pacotes com atualização disponível. Dependências também podem ser atualizadas.",
         homebrewConfirmUpdateHomebrewTitle: "Atualizar Homebrew?",
         homebrewConfirmUpdateHomebrewBody: "O Homebrew vai buscar as informações mais recentes e depois recarregar seus pacotes.",
+        homebrewConfirmCleanupCacheTitle: "Limpar cache do Homebrew?",
+        homebrewConfirmCleanupCacheBody: "Executa brew cleanup --prune=all para remover downloads em cache e versões antigas de pacotes. Apps e pacotes instalados permanecem intactos.",
         homebrewTerminalFallback: "Esta operação precisa do seu terminal para pedir a senha de administrador. O Vorssaint não captura senhas.",
         homebrewLoading: "Carregando…",
         homebrewSearchEmpty: "Nenhum resultado",
@@ -1842,11 +1850,13 @@ extension Strings {
         homebrewOperationUpgradeFormat: "Atualizando %@",
         homebrewOperationUpgradeAll: "Atualizando pacotes",
         homebrewOperationUpdateHomebrew: "Atualizando Homebrew",
+        homebrewOperationCleanupCache: "Limpando cache do Homebrew…",
         homebrewOperationInstalledFormat: "%@ instalado.",
         homebrewOperationUninstalledFormat: "%@ desinstalado.",
         homebrewOperationUpgradedFormat: "%@ atualizado.",
         homebrewOperationUpgradedAll: "Pacotes atualizados.",
         homebrewOperationUpdatedHomebrew: "Homebrew atualizado.",
+        homebrewOperationCleanedCache: "Cache do Homebrew limpo",
         homebrewOperationFailedFormat: "Não foi possível concluir %@.",
         homebrewOperationCancelled: "Operação cancelada.",
         homebrewOperationPreparing: "Preparando…",
@@ -2959,6 +2969,7 @@ extension Strings {
         homebrewUpgrade: "Update",
         homebrewUpgradeAll: "Update all",
         homebrewUpdateHomebrew: "Update Homebrew",
+        homebrewCleanupCache: "Clear cache",
         homebrewAllPackages: "packages",
         homebrewOpenTerminal: "Open terminal",
         homebrewCancelOperation: "Cancel",
@@ -2986,6 +2997,8 @@ extension Strings {
         homebrewConfirmUpgradeAllBody: "Homebrew will download and apply the latest versions for packages with updates available. Dependencies may also be updated.",
         homebrewConfirmUpdateHomebrewTitle: "Update Homebrew?",
         homebrewConfirmUpdateHomebrewBody: "Homebrew will fetch the latest information and then reload your packages.",
+        homebrewConfirmCleanupCacheTitle: "Clear Homebrew cache?",
+        homebrewConfirmCleanupCacheBody: "Runs brew cleanup --prune=all to remove cached downloads and old package versions. Installed apps and packages stay untouched.",
         homebrewTerminalFallback: "This operation needs your terminal to ask for the administrator password. Vorssaint does not capture passwords.",
         homebrewLoading: "Loading…",
         homebrewSearchEmpty: "No results",
@@ -2994,11 +3007,13 @@ extension Strings {
         homebrewOperationUpgradeFormat: "Updating %@",
         homebrewOperationUpgradeAll: "Updating packages",
         homebrewOperationUpdateHomebrew: "Updating Homebrew",
+        homebrewOperationCleanupCache: "Clearing Homebrew cache…",
         homebrewOperationInstalledFormat: "%@ installed.",
         homebrewOperationUninstalledFormat: "%@ uninstalled.",
         homebrewOperationUpgradedFormat: "%@ updated.",
         homebrewOperationUpgradedAll: "Packages updated.",
         homebrewOperationUpdatedHomebrew: "Homebrew updated.",
+        homebrewOperationCleanedCache: "Cleared Homebrew cache",
         homebrewOperationFailedFormat: "Could not finish %@.",
         homebrewOperationCancelled: "Operation cancelled.",
         homebrewOperationPreparing: "Preparing…",

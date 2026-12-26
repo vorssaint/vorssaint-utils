@@ -238,6 +238,17 @@ struct PanelHomebrewView: View {
                 .controlSize(.small)
                 .help(l10n.s.homebrewUpdateHomebrew)
                 .disabled(homebrew.isBusy)
+                Button {
+                    presentConfirmation(HomebrewPendingAction(action: .cleanupCache))
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 10.5, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel(l10n.s.homebrewCleanupCache)
+                .help(l10n.s.homebrewCleanupCache)
+                .disabled(homebrew.isBusy)
                 Spacer(minLength: 0)
             }
             outdatedSummary
@@ -680,12 +691,17 @@ struct PanelHomebrewView: View {
             return l10n.s.homebrewConfirmUpgradeAllTitle
         case .updateHomebrew:
             return l10n.s.homebrewConfirmUpdateHomebrewTitle
+        case .cleanupCache:
+            return l10n.s.homebrewConfirmCleanupCacheTitle
         }
     }
 
     private func confirmationBody(for action: HomebrewPendingAction) -> String {
         if action.action == .updateHomebrew {
             return l10n.s.homebrewConfirmUpdateHomebrewBody
+        }
+        if action.action == .cleanupCache {
+            return l10n.s.homebrewConfirmCleanupCacheBody
         }
         if action.action == .upgradeAll {
             return l10n.s.homebrewConfirmUpgradeAllBody
@@ -703,6 +719,8 @@ struct PanelHomebrewView: View {
             return l10n.s.homebrewConfirmUpgradeAllBody
         case .updateHomebrew:
             return l10n.s.homebrewConfirmUpdateHomebrewBody
+        case .cleanupCache:
+            return l10n.s.homebrewConfirmCleanupCacheBody
         }
         return String(format: format, package.displayName)
     }
@@ -714,6 +732,7 @@ struct PanelHomebrewView: View {
         case .upgrade: return l10n.s.homebrewUpgrade
         case .upgradeAll: return l10n.s.homebrewUpgradeAll
         case .updateHomebrew: return l10n.s.homebrewUpdateHomebrew
+        case .cleanupCache: return l10n.s.homebrewCleanupCache
         }
     }
 
@@ -729,6 +748,8 @@ struct PanelHomebrewView: View {
             homebrew.upgradeAll()
         case .updateHomebrew:
             homebrew.updateHomebrew()
+        case .cleanupCache:
+            homebrew.cleanupCache()
         }
         dismissConfirmation()
     }
@@ -757,6 +778,7 @@ struct PanelHomebrewView: View {
         case .upgrade: return l10n.s.homebrewOperationUpgrading
         case .upgradeAll: return l10n.s.homebrewOperationUpgrading
         case .updateHomebrew: return l10n.s.homebrewOperationRefreshing
+        case .cleanupCache: return l10n.s.homebrewOperationFinalizing
         }
     }
 

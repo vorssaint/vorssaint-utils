@@ -221,6 +221,9 @@ private struct HomebrewOperationStatusView: View {
             if status.action == .updateHomebrew {
                 return l10n.s.homebrewOperationUpdateHomebrew
             }
+            if status.action == .cleanupCache {
+                return l10n.s.homebrewOperationCleanupCache
+            }
             if status.action == .upgradeAll {
                 return l10n.s.homebrewOperationUpgradeAll
             }
@@ -228,6 +231,9 @@ private struct HomebrewOperationStatusView: View {
         case .succeeded:
             if status.action == .updateHomebrew {
                 return l10n.s.homebrewOperationUpdatedHomebrew
+            }
+            if status.action == .cleanupCache {
+                return l10n.s.homebrewOperationCleanedCache
             }
             if status.action == .upgradeAll {
                 return l10n.s.homebrewOperationUpgradedAll
@@ -270,6 +276,7 @@ private struct HomebrewOperationStatusView: View {
         case .upgrade: return l10n.s.homebrewOperationUpgradeFormat
         case .upgradeAll: return l10n.s.homebrewOperationUpgradeAll
         case .updateHomebrew: return l10n.s.homebrewOperationUpdateHomebrew
+        case .cleanupCache: return l10n.s.homebrewOperationCleanupCache
         }
     }
 
@@ -280,6 +287,7 @@ private struct HomebrewOperationStatusView: View {
         case .upgrade: return l10n.s.homebrewOperationUpgradedFormat
         case .upgradeAll: return l10n.s.homebrewOperationUpgradedAll
         case .updateHomebrew: return l10n.s.homebrewOperationUpdatedHomebrew
+        case .cleanupCache: return l10n.s.homebrewOperationCleanedCache
         }
     }
 
