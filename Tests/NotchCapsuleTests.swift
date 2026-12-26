@@ -218,6 +218,18 @@ enum NotchCapsuleTests {
                                        maximum: Layout.Maximum.notice, geometry: geometry)
             suite.expect(other == volume, "a level notice keeps one width while the value changes: \(value)%")
         }
+        let iconAndMeter = Layout.surface(content: Layout.noticeContent(title: "Volume", detail: "60%", level: true,
+                                                                        showsPercent: false),
+                                          maximum: Layout.Maximum.notice, geometry: geometry)
+        suite.expect(iconAndMeter.width < volume.width,
+                     "hiding the percentage narrows the floating capsule level notice")
+        for value in 0...100 {
+            let other = Layout.surface(content: Layout.noticeContent(title: "Volume", detail: "\(value)%", level: true,
+                                                                     showsPercent: false),
+                                       maximum: Layout.Maximum.notice, geometry: geometry)
+            suite.expect(other == iconAndMeter,
+                         "a level notice without a percentage keeps one width while the value changes: \(value)%")
+        }
         for (first, second) in [("25min", "24min"), ("9m", "8m"), ("1h02", "1h59"), ("12:04", "59:59")] {
             let a = Layout.timerSurface(reading: first, companion: nil, workingAgents: 0, downloadPercent: false,
                                         geometry: geometry, language: .enUS)

@@ -268,6 +268,12 @@ enum NotchLayout {
     static let bottomInset: CGFloat = 16
     /// A level reading shown below the page: its capsule and the gap above it.
     static let levelBelowRowHeight: CGFloat = 28 + spacing
+    /// Extra height below the camera strip for a closed island's centered level row.
+    static let closedLevelRowHeight: CGFloat = 30
+    /// Width of a closed island's centered bottom level row inside its shoulders.
+    static func closedLevelRowWidth(showsPercent: Bool) -> CGFloat {
+        showsPercent ? 162 : 122
+    }
 
     /// Whether the open island can grow by a level row within its limit, the
     /// display or a custom height, as the page itself does.
@@ -1094,9 +1100,11 @@ enum NotchCapsuleLayout {
     }
 
     /// The row a notice reads in: its mark, its title and its detail, or a
-    /// level's mark, meter and reading.
-    static func noticeContent(title: String, detail: String, level: Bool) -> CGFloat {
-        if level { return symbolWidth + spacing + meterWidth + spacing + levelReadingWidth(detail) }
+    /// level's mark, meter and optional reading.
+    static func noticeContent(title: String, detail: String, level: Bool, showsPercent: Bool = true) -> CGFloat {
+        if level {
+            return symbolWidth + spacing + meterWidth + (showsPercent ? spacing + levelReadingWidth(detail) : 0)
+        }
         let detailWidth = width(detail, font: detailFont)
         return symbolWidth + spacing + width(title, font: titleFont) + (detailWidth > 0 ? groupSpacing + detailWidth : 0)
     }
@@ -2002,10 +2010,30 @@ enum NotchSupport {
         }
     }
 
-    /// The open island shows level readings in a row along its bottom instead
-    /// of over its top row.
+    /// Level readings appear in a row along the island's bottom instead of
+    /// beside the camera or over the open page's top row.
     static func levelReadingBelow(in defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: DefaultsKey.notchLevelBelow)
+    }
+
+    /// Whether a level indicator shows its percentage beside its meter.
+    static func showsLevelPercent(for event: NotchEvent, in defaults: UserDefaults = .standard) -> Bool {
+        let key: String
+        switch event {
+        case .volume: key = DefaultsKey.notchVolumeShowPercent
+        case .brightness: key = DefaultsKey.notchBrightnessShowPercent
+        default: return true
+        }
+        return defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    /// Whether a closed hanging island shows this level reading in a centered
+    /// row below the camera. Floating capsules already use one centered row.
+    static func showsClosedLevelBelow(event: NotchEvent?, hasLevel: Bool, floats: Bool,
+                                      in defaults: UserDefaults = .standard) -> Bool {
+        guard !floats, hasLevel, let event,
+              [.volume, .brightness, .keyboardLight].contains(event) else { return false }
+        return levelReadingBelow(in: defaults)
     }
 
     static func visibleIdleContent(isPlaying: Bool, in defaults: UserDefaults = .standard) -> NotchIdleContent {
@@ -2692,6 +2720,16 @@ struct NotchGeometry: Equatable {
     func noticeSize(wings preferred: NotchNoticeWings) -> CGSize {
         let wings = noticeWings(preferred)
         return CGSize(width: noticeCameraGap + wings.leading + wings.trailing, height: stripHeight)
+    }
+
+    /// Closed hanging island showing a level reading in a centered row below
+    /// the camera, widening symmetrically around the cutout only as needed.
+    func closedLevelBelowSize(showsPercent: Bool) -> CGSize {
+        let height = stripHeight + NotchLayout.closedLevelRowHeight
+        let shoulders = NotchLayout.shoulder(height: height) * 2
+        let needed = NotchLayout.closedLevelRowWidth(showsPercent: showsPercent) + shoulders + 24
+        let width = min(screen.width - 24, max(cameraWidth + 32, needed))
+        return CGSize(width: width, height: height)
     }
 
     /// How far a notice's centre sits from the camera's, toward its wider side.

@@ -57,9 +57,11 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchHiddenModules) private var hidden = ""
     @AppStorage(DefaultsKey.notchModuleOrder) private var order = ""
     @AppStorage(DefaultsKey.notchVolume) private var volume = true
+    @AppStorage(DefaultsKey.notchVolumeShowPercent) private var volumeShowPercent = true
     @AppStorage(DefaultsKey.notchInputSource) private var inputSource = true
     @AppStorage(DefaultsKey.notchMicrophone) private var microphone = true
     @AppStorage(DefaultsKey.notchBrightness) private var brightness = true
+    @AppStorage(DefaultsKey.notchBrightnessShowPercent) private var brightnessShowPercent = true
     @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @AppStorage(DefaultsKey.notchBattery) private var battery = true
     @AppStorage(DefaultsKey.notchClipboard) private var clipboard = true
@@ -134,8 +136,9 @@ struct NotchSettings: View {
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
-         display, silhouette, String(hover), String(closeOnPointerExit), hidden, order, String(volume), String(inputSource),
-         String(brightness), String(keyboardLight),
+         display, silhouette, String(hover), String(closeOnPointerExit), hidden, order, String(volume),
+         String(volumeShowPercent), String(inputSource), String(brightness), String(brightnessShowPercent),
+         String(keyboardLight), String(levelBelow),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
@@ -661,6 +664,12 @@ struct NotchSettings: View {
                                available: true, reservesReason: reserves)
                 }
                 if accessoriesEnabled { Text(FeatureStrings.notchActivities(l10n.language).accessoryDescription).font(.caption).foregroundStyle(.secondary) }
+                if volume && volumeAvailable {
+                    switchRow("percent", text.volumePercent, isOn: $volumeShowPercent)
+                }
+                if brightness && brightnessAvailable {
+                    switchRow("percent", text.brightnessPercent, isOn: $brightnessShowPercent)
+                }
                 if (volume && volumeAvailable) || (brightness && brightnessAvailable) || (keyboardLight && keyboardLightAvailable) {
                     switchRow("arrow.down.to.line", text.levelBelow, caption: text.levelBelowHint, isOn: $levelBelow)
                 }

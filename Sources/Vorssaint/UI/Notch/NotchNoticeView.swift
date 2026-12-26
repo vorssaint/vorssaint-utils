@@ -10,7 +10,12 @@ struct NotchNoticeView: View {
     /// The window's own layer shows the companion stepping in from its rest
     /// and out again, and the notice leaves its own out meanwhile.
     var hidesMascot = false
+    /// When on, level readings sit in a centered row below the camera instead
+    /// of split across the closed island's wings.
+    var levelBelow = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var showsBelow: Bool { levelBelow && notice.level != nil }
 
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
     private var tint: Color {
@@ -31,30 +36,47 @@ struct NotchNoticeView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            leading
-                .padding(.leading, notice.inset(wing: wings.leading))
-                .padding(.trailing, notice.cameraGap)
-                .frame(width: wings.leading, height: geometry.stripHeight)
-                .clipped()
-            Color.clear.frame(width: geometry.noticeCameraGap)
-            trailing
-                .padding(.trailing, notice.inset(wing: wings.trailing))
-                .padding(.leading, notice.cameraGap)
-                .frame(width: wings.trailing, height: geometry.stripHeight)
-                .clipped()
+        Group {
+            if showsBelow {
+                let height = geometry.stripHeight + NotchLayout.closedLevelRowHeight
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: geometry.stripHeight)
+                    NotchExpandedLevelView(notice: notice, showsDetail: notice.showsPercent, alignment: .center)
+                        .padding(.horizontal, NotchLayout.shoulder(height: height) + 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .foregroundStyle(.white)
+                .frame(height: height)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: notice.detail)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: notice.level)
+                .transaction { $0.disablesAnimations = false }
+            } else {
+                HStack(spacing: 0) {
+                    leading
+                        .padding(.leading, notice.inset(wing: wings.leading))
+                        .padding(.trailing, notice.cameraGap)
+                        .frame(width: wings.leading, height: geometry.stripHeight)
+                        .clipped()
+                    Color.clear.frame(width: geometry.noticeCameraGap)
+                    trailing
+                        .padding(.trailing, notice.inset(wing: wings.trailing))
+                        .padding(.leading, notice.cameraGap)
+                        .frame(width: wings.trailing, height: geometry.stripHeight)
+                        .clipped()
+                }
+                .foregroundStyle(.white)
+                .frame(height: geometry.stripHeight)
+                // Each side is as wide as what it shows, so the island reaches
+                // further toward the wider one and the camera's gap stays over it.
+                .offset(x: (wings.trailing - wings.leading) / 2)
+                // A new reading that needs another width, as a level passing 99%,
+                // moves its mark and meter with the island's steady ease, not ahead of it.
+                // Keyed on the notice's own widths, so a display change does not ease it.
+                .animation(reduceMotion ? nil : .spring(duration: NotchMotion.steadyWidth.duration, bounce: 0),
+                           value: notice.preferredWings)
+                .transaction { $0.disablesAnimations = false }
+            }
         }
-        .foregroundStyle(.white)
-        .frame(height: geometry.stripHeight)
-        // Each side is as wide as what it shows, so the island reaches
-        // further toward the wider one and the camera's gap stays over it.
-        .offset(x: (wings.trailing - wings.leading) / 2)
-        // A new reading that needs another width, as a level passing 99%,
-        // moves its mark and meter with the island's steady ease, not ahead of it.
-        // Keyed on the notice's own widths, so a display change does not ease it.
-        .animation(reduceMotion ? nil : .spring(duration: NotchMotion.steadyWidth.duration, bounce: 0),
-                   value: notice.preferredWings)
-        .transaction { $0.disablesAnimations = false }
         // Another kind of notice is drawn anew at its place, as the island
         // springs to it, rather than easing out of the last one's layout.
         .id(notice.event)
@@ -106,7 +128,7 @@ struct NotchNoticeView: View {
                                    width: wings.leading - notice.inset(wing: wings.leading) - notice.cameraGap - 26,
                                    alignment: .leading, monospacedDigits: true)
                         .id(notice.clickTarget)
-                } else {
+                } else if notice.level == nil || notice.showsPercent {
                     Text(notice.level == nil ? notice.title : notice.detail)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(textTint)
@@ -117,8 +139,10 @@ struct NotchNoticeView: View {
                 }
             }
             // A level's mark keeps its place while a shorter reading leaves
-            // room it holds for the widest.
-            .frame(maxWidth: .infinity, alignment: notice.readsFromEnds || notice.level != nil ? .leading : .trailing)
+            // room it holds for the widest. Without text, center the icon in its wing.
+            .frame(maxWidth: .infinity,
+                   alignment: notice.level != nil && !notice.showsPercent ? .center
+                       : notice.readsFromEnds || notice.level != nil ? .leading : .trailing)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: notice.detail)
             .transaction { $0.disablesAnimations = false }
         }
@@ -214,6 +238,7 @@ struct NotchExpandedLevelView: View {
     /// The percentage after the meter. A side too narrow for it, as across
     /// from the player's cover, keeps the glyph and a meter long enough to read.
     var showsDetail = true
+    var alignment: Alignment = .leading
 
     var body: some View {
         HStack(spacing: 8) {
@@ -224,11 +249,12 @@ struct NotchExpandedLevelView: View {
             if showsDetail {
                 Text(notice.detail)
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .fixedSize()
             }
         }
         .font(.system(size: 11, weight: .medium))
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: alignment)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(notice.accessibilityText)
     }
