@@ -655,6 +655,8 @@ extension Strings {
         mixerInputNoDevices: "Nebyly nalezeny žádné mikrofony",
         mixerInputUnavailable: "Mikrofon není dostupný",
         mixerInputFallback: "Dokud se tento mikrofon nevrátí, používá se výchozí.",
+        mixerInputVolumeLock: "Udržovat vstupní hlasitost na této úrovni",
+        mixerInputVolumeLockFailed: "Tento mikrofon neudržel uzamčenou úroveň.",
         mixerInputTooltip: "Vybrat mikrofon",
         mixerInputErrorFormat: "Nepodařilo se přepnout: %@",
         mixerVisibleApps: "Aplikace v seznamu",

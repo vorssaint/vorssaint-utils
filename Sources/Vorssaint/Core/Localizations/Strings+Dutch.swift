@@ -654,6 +654,8 @@ extension Strings {
         mixerInputNoDevices: "Geen microfoons gevonden",
         mixerInputUnavailable: "Microfoon niet beschikbaar",
         mixerInputFallback: "Gebruikt standaardmicrofoon totdat deze terugkeert.",
+        mixerInputVolumeLock: "Invoervolume op dit niveau houden",
+        mixerInputVolumeLockFailed: "Deze microfoon hield het vergrendelde niveau niet vast.",
         mixerInputTooltip: "Kies microfoon",
         mixerInputErrorFormat: "Wisselen mislukt: %@",
         mixerVisibleApps: "Apps in de lijst",

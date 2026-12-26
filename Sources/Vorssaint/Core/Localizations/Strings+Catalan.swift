@@ -701,6 +701,8 @@ extension Strings {
         mixerInputNoDevices: "No s’ha trobat cap micròfon",
         mixerInputUnavailable: "Micròfon no disponible",
         mixerInputFallback: "Es fa servir l’opció per omissió fins que torni aquest micròfon.",
+        mixerInputVolumeLock: "Mantén el volum d’entrada en aquest nivell",
+        mixerInputVolumeLockFailed: "Aquest micròfon no ha mantingut el nivell fixat.",
         mixerInputTooltip: "Tria el micròfon",
         mixerInputErrorFormat: "No s’ha pogut canviar: %@",
         mixerVisibleApps: "Apps a la llista",
