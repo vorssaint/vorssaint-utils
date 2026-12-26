@@ -168,7 +168,7 @@ jobs:
               cat > comment.md <<COMMENT
           A fix for this was added in #$pr and will be included in a future release.
 
-          > [!IMPORTANT]
+          > [!NOTE]
           > This message is late. We should have told you when the fix was added, but a change at GitHub stopped these automatic messages on 2 December 2026. You have not missed a release: the fix is not in one yet. [Why it was late]($DETAILS_URL)
 
           Nothing has changed on your Mac yet, and your issue is not considered fixed. When the release is available, you'll get a comment on this issue with the version to install. After that, you'll have two weeks to let us know if it solved the problem.
