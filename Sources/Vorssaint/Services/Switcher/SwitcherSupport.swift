@@ -49,13 +49,15 @@ struct SwitcherPendingSessionStart {
     var isSecureInputReplay = false
     var awaitsWindowSelection = false
     var activatingWindow: SwitcherItem?
+    /// Fingers on the trackpad hold this start open instead of `shortcut`.
+    var isTrackpadSwipe = false
 
     var cancelsReleasedReplay: Bool {
         isSecureInputReplay && (scope == .frontmostApp || awaitsWindowSelection)
     }
 
     mutating func observeModifiers(_ flags: CGEventFlags) {
-        if !shortcut.requiredModifiersHeld(in: flags) { commitWhenReady = true }
+        if !isTrackpadSwipe, !shortcut.requiredModifiersHeld(in: flags) { commitWhenReady = true }
     }
 
     /// Carbon is delivered on main, so modifier-up can reach the tap before
