@@ -179,14 +179,19 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
     func name(defaultName: String) -> String {
         guard !isDefault else { return defaultName }
         let name = URL(fileURLWithPath: directory).lastPathComponent
-        return String((name.hasPrefix(".claude-") ? String(name.dropFirst(8)) : name).prefix(80))
+        return String((Self.isNamedFolder(name) ? String(name.dropFirst(8)) : name).prefix(80))
+    }
+
+    /// `.claude-work` or `.claude_work`: both spellings are in use.
+    private static func isNamedFolder(_ name: String) -> Bool {
+        name.hasPrefix(".claude-") || name.hasPrefix(".claude_")
     }
 
     /// Common profile locations only; arbitrary folders are chosen explicitly.
     static func discover(home: URL) -> [Self] {
         let limit = 32
         let names = (try? FileManager.default.contentsOfDirectory(atPath: home.path)) ?? []
-        let direct = (names.filter { $0 == ".claude" || $0.hasPrefix(".claude-") } + [".config/claude"])
+        let direct = (names.filter { $0 == ".claude" || isNamedFolder($0) } + [".config/claude"])
             .sorted().prefix(limit).map { home.appending(path: $0, directoryHint: .isDirectory) }
         // Reserve the existing choices before filling spare slots with logins
         // from one level below a group. Only available accounts count.
