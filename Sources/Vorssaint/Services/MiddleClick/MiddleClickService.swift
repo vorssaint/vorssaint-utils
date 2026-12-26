@@ -16,7 +16,8 @@ import IOKit
 /// utility uses it), loaded via dlopen/dlsym so a macOS that changes it
 /// degrades to the feature simply staying off. Requires Accessibility for
 /// the event tap. The same tap recognizer also opens the radial menu from a
-/// four-finger tap, so the service runs for either feature.
+/// four-finger tap, and the same contacts drive the App Switcher's sideways
+/// swipe, so the service runs for any of the three.
 final class MiddleClickService: ObservableObject {
     static let shared = MiddleClickService()
 
@@ -93,6 +94,17 @@ final class MiddleClickService: ObservableObject {
     private var tapSawButton = false
     private var tapPositionUnavailable = false
 
+    // The App Switcher's swipe (issue #3598), all under `stateLock`. Each
+    // trackpad is followed on its own, and one at a time holds the switcher.
+    private var switcherSwipeFingers = 0
+    private var swipeTrackers: [UnsafeMutableRawPointer: SwitcherSwipeTracker] = [:]
+    private var swipeDevice: UnsafeMutableRawPointer?
+    /// Connected surfaces that are not trackpads, like a Magic Mouse.
+    private var nonTrackpads: Set<UnsafeMutableRawPointer> = []
+    /// Moves on whenever swipes are dropped, so an event already on its way to
+    /// the main thread cannot reopen the switcher.
+    private var swipeEpoch: UInt = 0
+
     private init() {
         // Multitouch callbacks and the filter tap belong only to the login
         // session on screen. A switched-away process must own neither.
@@ -113,15 +125,19 @@ final class MiddleClickService: ObservableObject {
                 && RadialMenuSupport.decodeProfiles(defaults.data(forKey: DefaultsKey.radialMenuProfiles),
                                                     defaults: defaults).contains(where: \.trackpadTap),
             middleClickTapFingers: tap)
+        let swipe = AppFeature.switcher.isAvailable && defaults.bool(forKey: DefaultsKey.switcherEnabled)
+            ? Defaults.sanitizedSwitcherSwipeFingers(defaults.integer(forKey: DefaultsKey.switcherSwipeFingers)) : 0
+        if stateLock.withLock({ switcherSwipeFingers != swipe }) { cancelSwipe() }
         tapStateLock.withLock { middleClickOn = enabled }
         stateLock.lock()
+        switcherSwipeFingers = swipe
         tapFingers = tap
         radialMenuTapFingers = radialMenuTap
         resetTapCandidateLocked()
         stateLock.unlock()
         refreshDragGestureConflict()
         if SessionActivitySupport.tapShouldRun(
-            featureWanted: enabled || radialMenuTap > 0,
+            featureWanted: enabled || radialMenuTap > 0 || swipe > 0,
             accessibilityGranted: AXIsProcessTrusted(),
             sessionIsActive: SessionActivity.shared.isActive
         ) {
@@ -270,6 +286,13 @@ final class MiddleClickService: ObservableObject {
         }
         touchDeviceMissing = false
         deviceList = list
+        var others: Set<UnsafeMutableRawPointer> = []
+        for index in 0..<CFArrayGetCount(list) {
+            guard let device = CFArrayGetValueAtIndex(list, index).map(UnsafeMutableRawPointer.init(mutating:)),
+                  !Multitouch.isTrackpad(device) else { continue }
+            others.insert(device)
+        }
+        stateLock.withLock { nonTrackpads = others }
         for index in 0..<CFArrayGetCount(list) {
             guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
             Multitouch.register(UnsafeMutableRawPointer(mutating: device), middleClickContactCallback)
@@ -278,6 +301,8 @@ final class MiddleClickService: ObservableObject {
     }
 
     private func stopMultitouch() {
+        // No frame will say the fingers lifted once the devices are released.
+        cancelSwipe()
         guard let list = deviceList else { return }
         for index in 0..<CFArrayGetCount(list) {
             guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
@@ -356,7 +381,8 @@ final class MiddleClickService: ObservableObject {
 
     // MARK: - Contact frames (multitouch callback thread)
 
-    fileprivate func contactFrame(fingerCount count: Int,
+    fileprivate func contactFrame(device: UnsafeMutableRawPointer?,
+                                  fingerCount count: Int,
                                   touches: UnsafeMutableRawPointer?) {
         let now = ProcessInfo.processInfo.systemUptime
         var firedFingers: Int?
@@ -364,14 +390,25 @@ final class MiddleClickService: ObservableObject {
         if count != fingerCount { fingerCountSince = now }
         fingerCount = count
         lastFrameUptime = now
-        if tapFingers > 0 || radialMenuTapFingers > 0 {
-            // Touch geometry is read only while a tap option is on: with them
-            // off (the default) the per-frame cost stays what it always was.
+        var swipeEvent: SwitcherSwipeEvent?
+        if tapFingers > 0 || radialMenuTapFingers > 0 || switcherSwipeFingers > 0 {
+            // Touch geometry is read only while a tap or swipe option is on: with
+            // them off (the default) the per-frame cost stays what it always was.
             let geometry = Multitouch.touchGeometry(touches: touches, count: count)
-            firedFingers = trackTapLocked(count: count, geometry: geometry, now: now)
+            if tapFingers > 0 || radialMenuTapFingers > 0 {
+                firedFingers = trackTapLocked(count: count, geometry: geometry, now: now)
+            }
+            swipeEvent = trackSwipeLocked(device: device, count: count, center: geometry?.center, now: now)
         }
+        let epoch = swipeEpoch
         let radialMenuFingers = radialMenuTapFingers
         stateLock.unlock()
+        if let swipeEvent {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.stateLock.withLock({ self.swipeEpoch == epoch }) else { return }
+                AppSwitcher.shared.handleTrackpadSwipe(swipeEvent)
+            }
+        }
         if let firedFingers {
             if firedFingers == radialMenuFingers {
                 DispatchQueue.main.async { RadialMenuService.shared.toggleFromTrackpad() }
@@ -440,6 +477,35 @@ final class MiddleClickService: ObservableObject {
         return nil
     }
 
+    /// Feeds one trackpad's frame to its own tracker, under `stateLock`.
+    private func trackSwipeLocked(device: UnsafeMutableRawPointer?, count: Int, center: (x: Float, y: Float)?,
+                                  now: TimeInterval) -> SwitcherSwipeEvent? {
+        guard switcherSwipeFingers > 0, let device, !nonTrackpads.contains(device) else { return nil }
+        let event = swipeTrackers[device, default: SwitcherSwipeTracker()].update(
+            count: count, center: center, fingers: switcherSwipeFingers, now: now,
+            mayBegin: swipeDevice == nil || swipeDevice == device,
+            secondsSinceLastKeyDown: CGEventSource.secondsSinceLastEventType(.combinedSessionState,
+                                                                             eventType: .keyDown))
+        switch event {
+        case .began: swipeDevice = device
+        case .ended, .cancelled: swipeDevice = nil
+        case .moved, nil: break
+        }
+        return event
+    }
+
+    /// Drops every touch being followed and closes a switcher a swipe opened,
+    /// without choosing a window. Main thread.
+    private func cancelSwipe() {
+        let wasFollowing = stateLock.withLock { () -> Bool in
+            swipeEpoch &+= 1
+            swipeTrackers.removeAll()
+            swipeDevice = nil
+            return switcherSwipeFingers > 0
+        }
+        if wasFollowing { AppSwitcher.shared.handleTrackpadSwipe(.cancelled) }
+    }
+
     private func resetTapCandidateLocked() {
         tapCandidateFingers = 0
         tapStartUptime = nil
@@ -488,7 +554,7 @@ final class MiddleClickService: ObservableObject {
             releaseHeldMiddleButton()
             let enabled = AppFeature.middleClick.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.middleClickEnabled)
-                || stateLock.withLock { radialMenuTapFingers > 0 }
+                || stateLock.withLock { radialMenuTapFingers > 0 || switcherSwipeFingers > 0 }
             let shouldRearm = SessionActivitySupport.tapShouldRun(
                 featureWanted: enabled,
                 accessibilityGranted: AXIsProcessTrusted(),
@@ -520,6 +586,7 @@ final class MiddleClickService: ObservableObject {
         case .leftMouseDown, .rightMouseDown:
             stateLock.lock()
             if tapStartUptime != nil { tapSawButton = true }
+            for device in swipeTrackers.keys { swipeTrackers[device]?.noteButtonPress() }
             stateLock.unlock()
             tapStateLock.lock()
             guard middleClickOn else {
@@ -660,7 +727,7 @@ private func middleClickContactCallback(_ device: UnsafeMutableRawPointer?,
                                         _ count: Int32,
                                         _ timestamp: Double,
                                         _ frame: Int32) -> Int32 {
-    MiddleClickService.shared.contactFrame(fingerCount: Int(count), touches: touches)
+    MiddleClickService.shared.contactFrame(device: device, fingerCount: Int(count), touches: touches)
     return 0
 }
 
@@ -675,6 +742,7 @@ private enum Multitouch {
     private typealias RegisterFn = @convention(c) (UnsafeMutableRawPointer, ContactCallback?) -> Void
     private typealias StartFn = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
     private typealias StopFn = @convention(c) (UnsafeMutableRawPointer) -> Void
+    private typealias ServiceFn = @convention(c) (UnsafeMutableRawPointer) -> io_service_t
 
     private static let handle: UnsafeMutableRawPointer? = dlopen(
         "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport",
@@ -685,6 +753,7 @@ private enum Multitouch {
     private static let registerFn: RegisterFn? = symbol("MTRegisterContactFrameCallback")
     private static let startFn: StartFn? = symbol("MTDeviceStart")
     private static let stopFn: StopFn? = symbol("MTDeviceStop")
+    private static let serviceFn: ServiceFn? = symbol("MTDeviceGetService")
 
     static var available: Bool {
         createListFn != nil && registerFn != nil && startFn != nil && stopFn != nil
@@ -699,6 +768,18 @@ private enum Multitouch {
 
     static func register(_ device: UnsafeMutableRawPointer, _ callback: ContactCallback?) {
         registerFn?(device, callback)
+    }
+
+    /// A trackpad's device sits under the trackpad HID driver, a Magic Mouse's
+    /// under another. One that cannot be looked up counts as a trackpad.
+    static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool {
+        guard let serviceFn else { return true }
+        let service = serviceFn(device)
+        var parent: io_registry_entry_t = 0
+        guard service != 0,
+              IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS else { return true }
+        defer { IOObjectRelease(parent) }
+        return IOObjectConformsTo(parent, "AppleMultitouchTrackpadHIDEventDriver") != 0
     }
 
     static func start(_ device: UnsafeMutableRawPointer) {

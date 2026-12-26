@@ -132,6 +132,7 @@ enum DefaultsKey {
     static let switcherIgnoreHoverSelection = "switcherIgnoreHoverSelection" // pointer movement does not change the highlight; click still commits
     static let switcherScreenPlacement = "switcherScreenPlacement" // SwitcherScreenPlacement raw value: which display the panel opens on
     static let switcherCurrentDisplayOnly = "switcherCurrentDisplayOnly" // list only windows on the display under the pointer (issue #1391)
+    static let switcherSwipeFingers = "switcherSwipeFingers" // 0 = off (default); 3 or 4 = a sideways trackpad swipe with that many fingers opens the switcher (issue #3598)
     static let switcherMaxColumns = "switcherMaxColumns" // 0 = Auto, else the most items per row (SwitcherSupport.maxColumnsRange)
     static let minimalWindowPreviews = "minimalWindowPreviews"
     static let dockPreviewEnabled = "dockPreviewEnabled"
@@ -1376,6 +1377,7 @@ enum Defaults {
         DefaultsKey.switcherIgnoreHoverSelection: false,
         DefaultsKey.switcherScreenPlacement: SwitcherScreenPlacement.fallback.rawValue,
         DefaultsKey.switcherCurrentDisplayOnly: false,
+        DefaultsKey.switcherSwipeFingers: 0,
         DefaultsKey.switcherMaxColumns: 0,
         DefaultsKey.minimalWindowPreviews: false,
         DefaultsKey.dockPreviewEnabled: false,
@@ -2674,6 +2676,10 @@ enum Defaults {
     /// Tap-to-middle-click accepts exactly three or four fingers; anything
     /// else means the option is off.
     static func sanitizedMiddleClickTapFingers(_ raw: Int) -> Int {
+        raw == 3 || raw == 4 ? raw : 0
+    }
+
+    static func sanitizedSwitcherSwipeFingers(_ raw: Int) -> Int {
         raw == 3 || raw == 4 ? raw : 0
     }
 

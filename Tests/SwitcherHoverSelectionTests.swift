@@ -23,6 +23,18 @@ enum SwitcherHoverSelectionTests {
     typealias ScrollWheelHIDStage = HIDStage
     typealias MouseAppExceptions = Exceptions
     typealias CFMachPort = Tap
+    typealias SwitcherSwipeSystemUse = SwipeSystemUse
+    typealias MiddleClickService = ContactReader
+
+    enum SwipeSystemUse {
+        static var taken: Set<Int> = []
+        static func current(fingers: Int) -> Int? { taken.contains(fingers) ? fingers : nil }
+    }
+    final class ContactReader {
+        static let shared = ContactReader()
+        var syncs = 0
+        func syncWithPreferences() { syncs += 1 }
+    }
 
     final class Thread {
         var name: String?
@@ -336,6 +348,7 @@ enum SwitcherHoverSelectionTests {
         func updateSecureInputHotKeys() {}
         func applyNativeHotkeySuppression() { appliedHotkeys += 1 }
         var sessionStartGeneration: UInt64 = 0
+        var swipeGeneration: UInt64?
         var routeShortcut = GlobalShortcut.switcherDefault
         var routeWindowShortcut = GlobalShortcut.switcherWindowDefault
         var routeAllWindowsShortcut: GlobalShortcut?
@@ -413,6 +426,7 @@ enum SwitcherHoverSelectionTests {
         checkFreshFrontAppWindows(suite)
         checkGlobalWindowOpening(suite)
         checkPendingEscape(suite)
+        checkTrackpadSwipe(suite)
         let defaults = UserDefaults.standard
         let key = DefaultsKey.switcherIgnoreHoverSelection
         let previous = defaults.object(forKey: key)
@@ -2401,6 +2415,139 @@ enum SwitcherHoverSelectionTests {
             let expected = gesture == .heldEscape ? [] : [b.id]
             suite.expect(targets == expected && service.recordedIDs == expected && !service.keyboardInputOwnership.isOwned,
                          "\(label) finishes the held selection once and returns the keyboard")
+        }
+    }
+
+    /// The production session paths, driven by swipe events instead of keys.
+    private static func checkTrackpadSwipe(_ suite: TestSuite) {
+        let before = Activator.activated
+        let previousAccess = Permissions.shared.accessibility
+        Permissions.shared.accessibility = true
+        SwipeSystemUse.taken = []
+        defer {
+            Activator.activated = before
+            Permissions.shared.accessibility = previousAccess
+            SwipeSystemUse.taken = []
+            Queue.jobs.removeAll()
+        }
+        func fresh(listReady: Bool = true) -> Service {
+            Queue.jobs.removeAll()
+            Activator.activated = []
+            let service = Service()
+            service.tap = Tap()
+            service.panel?.isVisible = false
+            if !listReady { service.windowInventory.items = nil }
+            return service
+        }
+        func event(_ type: CGEventType, key: Int64 = KeyCode.tab, flags: CGEventFlags = []) -> CGEvent {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(key), keyDown: true)!
+            event.type = type
+            event.flags = flags
+            return event
+        }
+        let ids = Inventory.sampleWindows.map(\.id)
+
+        let service = fresh()
+        service.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        suite.expect(service.sessionActive && service.selectedIndex == 1 && service.panel?.isVisible == true
+                     && service.sessionShortcut == nil,
+                     "a swipe to the right opens the switcher on the previous window, with no shortcut to hold")
+        service.handleTrackpadSwipe(.moved(2))
+        suite.expect(service.selectedIndex == 3, "moving on steps the selection once for each window")
+        service.handleTrackpadSwipe(.moved(-1))
+        suite.expect(service.selectedIndex == 2, "moving back steps the selection back")
+        service.handleTrackpadSwipe(.moved(50))
+        suite.expect(service.selectedIndex == ids.count - 1, "a long swipe stops at the last window instead of wrapping")
+        for flags in [CGEventFlags.maskShift, .maskCommand, []] {
+            _ = service.handle(type: .flagsChanged, event: event(.flagsChanged, flags: flags))
+        }
+        suite.expect(service.sessionActive && service.selectedIndex == ids.count - 1,
+                     "modifier keys neither commit a swipe nor step it back")
+        let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 3, wheel2: 0, wheel3: 0)!
+        suite.expect(service.handle(type: .scrollWheel, event: scroll) == nil && service.selectedIndex == ids.count - 1,
+                     "a scroll made by the same fingers is swallowed without moving the selection twice")
+        service.handleTrackpadSwipe(.ended)
+        suite.expect(Activator.activated == [ids[ids.count - 1]] && !service.sessionActive,
+                     "lifting the fingers opens the selected window")
+        service.handleTrackpadSwipe(.moved(1))
+        service.handleTrackpadSwipe(.ended)
+        suite.expect(Activator.activated.count == 1 && !service.sessionActive,
+                     "events after the swipe ended do nothing")
+
+        let left = fresh()
+        left.handleTrackpadSwipe(.began(fingers: 4, reversed: true))
+        suite.expect(left.sessionActive && left.selectedIndex == ids.count - 1,
+                     "a swipe to the left starts from the far end, like the reversed shortcut")
+        left.handleTrackpadSwipe(.cancelled)
+        suite.expect(!left.sessionActive && Activator.activated.isEmpty && left.panel?.isVisible == false,
+                     "losing the trackpad closes the switcher without opening a window")
+
+        let flick = fresh(listReady: false)
+        flick.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        flick.handleTrackpadSwipe(.moved(1))
+        _ = flick.route(type: .flagsChanged, event: event(.flagsChanged))
+        suite.expect(flick.routePendingSessionStart?.commitWhenReady == false,
+                     "a modifier change does not end a swipe that waits for its windows")
+        flick.handleTrackpadSwipe(.ended)
+        flick.windowInventory.publish(Inventory.sampleWindows)
+        suite.expect(Activator.activated == [ids[2]] && !flick.sessionActive && flick.panel?.isVisible == false,
+                     "a flick lifted before the windows are known still switches, without a panel")
+
+        let dropped = fresh(listReady: false)
+        dropped.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        dropped.handleTrackpadSwipe(.cancelled)
+        dropped.windowInventory.publish(Inventory.sampleWindows)
+        suite.expect(!dropped.sessionActive && Activator.activated.isEmpty && !dropped.keyboardInputOwnership.isOwned,
+                     "a cancelled swipe does not open once its windows arrive")
+
+        let escaped = fresh()
+        escaped.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        _ = escaped.handle(type: .keyDown, event: event(.keyDown, key: KeyCode.escape))
+        escaped.handleTrackpadSwipe(.moved(1))
+        escaped.handleTrackpadSwipe(.ended)
+        suite.expect(!escaped.sessionActive && Activator.activated.isEmpty,
+                     "Escape closes the switcher and lifting the fingers afterwards opens nothing")
+
+        let keyboard = fresh()
+        let press = event(.keyDown, flags: keyboard.routeShortcut.modifiers.cgFlags)
+        _ = keyboard.route(type: .keyDown, event: press)
+        Queue.advance(to: Queue.time)
+        let selected = keyboard.selectedIndex
+        keyboard.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        keyboard.handleTrackpadSwipe(.moved(1))
+        keyboard.handleTrackpadSwipe(.ended)
+        suite.expect(keyboard.sessionActive && keyboard.selectedIndex == selected && Activator.activated.isEmpty,
+                     "a swipe leaves a switcher the keyboard opened alone")
+
+        let pinned = fresh()
+        pinned.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        pinned.isSearchPinned = true
+        pinned.handleTrackpadSwipe(.ended)
+        suite.expect(pinned.sessionActive && Activator.activated.isEmpty, "a pinned search stays open when the fingers lift")
+        let wheel = pinned.selectedIndex
+        _ = pinned.handle(type: .scrollWheel, event: scroll)
+        suite.expect(pinned.selectedIndex != wheel, "scrolling moves the selection again once the swipe is over")
+
+        SwipeSystemUse.taken = [3]
+        let taken = fresh()
+        taken.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+        suite.expect(!taken.sessionActive && taken.routePendingStarts.isEmpty,
+                     "the switcher stays closed while macOS uses the same fingers")
+        taken.handleTrackpadSwipe(.began(fingers: 4, reversed: false))
+        suite.expect(taken.sessionActive, "a finger count macOS leaves alone still opens it")
+        SwipeSystemUse.taken = []
+
+        for block in 0..<4 {
+            let blocked = fresh()
+            switch block {
+            case 0: blocked.routeCanStartSession = false
+            case 1: blocked.routeCapturing = true
+            case 2: blocked.routeYieldsToExclusiveFullscreen = true
+            default: blocked.routeTapRecoveryPending = true
+            }
+            blocked.handleTrackpadSwipe(.began(fingers: 3, reversed: false))
+            suite.expect(!blocked.sessionActive && blocked.routePendingStarts.isEmpty,
+                         "a swipe obeys the same limits as the shortcut (\(block))")
         }
     }
 
