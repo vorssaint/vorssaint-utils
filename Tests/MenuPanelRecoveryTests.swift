@@ -110,6 +110,12 @@ enum MenuPanelRecoveryTests {
                 body(Notification(name: name, object: window))
             }
         }
+        func postScreenChange() {
+            for (_, observedName, object, body) in observers
+                where observedName == NSApplication.didChangeScreenParametersNotification && object == nil {
+                body(Notification(name: observedName, object: nil))
+            }
+        }
     }
     enum NotificationCenter { static var `default` = Center() }
     final class Application {
@@ -444,6 +450,62 @@ enum MenuPanelRecoveryTests {
             host.positionSettingsWindow(freshSettings, force: false, on: screen)
             expect(NSScreen.screens[0].visibleFrame.contains(freshSettings.frame),
                    "Settings stays reachable if the requested display disconnects before placement")
+        }
+        do {
+            let host = setup(present: false)
+            let screenA = NSScreen.screens[0]
+            screenA.displayID = 1
+            screenA.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+            screenA.visibleFrame = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+            let screenB = NSScreen()
+            screenB.displayID = 2
+            screenB.frame = CGRect(x: 1920, y: 0, width: 1920, height: 1080)
+            screenB.visibleFrame = CGRect(x: 1920, y: 0, width: 1920, height: 1050)
+            NSScreen.screens.append(screenB)
+            host.showPopover(animate: false, activate: false)
+            let window = host.popover.contentViewController!.view.window!
+            expect(host.popoverAnchor?.screen === screenA
+                   && host.popoverAnchor?.overridesSoundFrame == false,
+                   "healthy menu bar opens the panel against the status item's own display")
+            // AppKit can move an open popover while rebuilding the screen list
+            // after another display is switched off.
+            window.setFrame(CGRect(x: 1500, y: 400, width: 332, height: 500), display: false)
+            NSScreen.screens.removeLast()
+            NotificationCenter.default.postScreenChange()
+            expect(host.popoverAnchor?.overridesSoundFrame == true
+                   && window.frame.midX == 700 && window.frame.maxY == 1030
+                   && screenA.frame.contains(window.frame),
+                   "switching another display off holds the open panel at its anchor on its own display")
+            window.setFrame(CGRect(x: 100, y: 700, width: 332, height: 500), display: false)
+            NotificationCenter.default.postScreenChange()
+            expect(window.frame.midX == 700 && window.frame.maxY == 1030,
+                   "later layout changes keep pinning the open panel to its own display")
+        }
+        do {
+            let host = setup(present: false)
+            let screenA = NSScreen.screens[0]
+            screenA.displayID = 1
+            screenA.frame = CGRect(x: 1920, y: 0, width: 1920, height: 1080)
+            screenA.visibleFrame = CGRect(x: 1920, y: 0, width: 1920, height: 1050)
+            host.statusController.button!.window!.setFrame(
+                CGRect(x: 1920 + 682, y: 1050, width: 36, height: 30), display: false)
+            let screenB = NSScreen()
+            screenB.displayID = 2
+            screenB.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+            screenB.visibleFrame = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+            NSScreen.screens.insert(screenB, at: 0)
+            host.showPopover(animate: false, activate: false)
+            let window = host.popover.contentViewController!.view.window!
+            expect(window.frame.midX == 2620,
+                   "the panel initially opens under the status item on the shifted display")
+            // Removing the display to its left moves this display to the origin.
+            screenA.frame.origin.x = 0
+            screenA.visibleFrame.origin.x = 0
+            NSScreen.screens.removeAll { $0 === screenB }
+            NotificationCenter.default.postScreenChange()
+            expect(window.frame.midX == 700 && window.frame.maxY == 1030
+                   && PanelInteractionState.shared.anchorScreen === screenA,
+                   "the open panel follows its display when the surrounding layout shifts it")
         }
         do {
             let host = setup(present: false)

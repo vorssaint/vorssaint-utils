@@ -1110,6 +1110,16 @@ final class BrightnessService: ObservableObject {
         // target here, including the immediate recheck after subscribing.
         let validation = validate()
         guard validation == .success else { return validation }
+        // Disabling one display can make CoreGraphics move the remaining
+        // displays to remove gaps in their arrangement. The pointer's global
+        // position does not follow that move by itself, so remember the
+        // display it is on and its relative point to restore it afterwards.
+        var pointer: BrightnessSupport.PointerSnapshot?
+        if let location = CGEvent(source: nil)?.location {
+            pointer = BrightnessSupport.pointerSnapshot(
+                location: location,
+                displays: Self.activeDisplayIDs().map { ($0, CGDisplayBounds($0)) })
+        }
         // Each refusal names its step and code: the panel can only say that
         // the display did not change, and the step is what tells a display
         // number macOS no longer knows from a transaction it would not finish.
@@ -1129,6 +1139,15 @@ final class BrightnessService: ObservableObject {
         guard completed == .success else {
             log.error("display \(id) enabled=\(enabled): transaction did not complete (\(completed.rawValue))")
             return .failed
+        }
+        if let pointer, pointer.displayID != id,
+           Self.activeDisplayIDs().contains(pointer.displayID),
+           let target = BrightnessSupport.restoredPointerLocation(
+               for: pointer, frame: CGDisplayBounds(pointer.displayID)),
+           let current = CGEvent(source: nil)?.location,
+           abs(current.x - target.x) > 0.5 || abs(current.y - target.y) > 0.5 {
+            _ = CGWarpMouseCursorPosition(target)
+            _ = CGAssociateMouseAndMouseCursorPosition(1)
         }
         return .success
     }

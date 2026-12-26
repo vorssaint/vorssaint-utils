@@ -48,6 +48,10 @@ enum DisplayRestorationTests {
         static var active: Set<UInt32> = [1, 2]
         static var virtual: Set<UInt32> = []
         static var mirrorSources: [UInt32: UInt32] = [:]
+        static var displayBounds: [UInt32: CGRect] = [:]
+        static var pointerLocation: CGPoint?
+        static var warps: [CGPoint] = []
+        static var mouseAssociated: [Int32] = []
     }
     enum DefaultsKey {
         static let displaysSwitchedOff = "off"
@@ -101,6 +105,36 @@ enum DisplayRestorationTests {
         }
     }
     static func CGDisplayIsBuiltin(_ id: UInt32) -> UInt32 { id == 1 ? 1 : 0 }
+    static func CGGetActiveDisplayList(
+        _ maxDisplays: UInt32,
+        _ displays: UnsafeMutablePointer<CGDirectDisplayID>?,
+        _ count: UnsafeMutablePointer<UInt32>?
+    ) -> CGError {
+        let ids = Hardware.active.sorted()
+        count?.pointee = UInt32(ids.count)
+        if let displays {
+            for (index, id) in ids.prefix(Int(maxDisplays)).enumerated() {
+                displays[index] = id
+            }
+        }
+        return .success
+    }
+    static func CGDisplayBounds(_ display: CGDirectDisplayID) -> CGRect {
+        Hardware.displayBounds[display] ?? .zero
+    }
+    struct CGEvent {
+        let location: CGPoint?
+        init?(source: Any?) { location = Hardware.pointerLocation }
+    }
+    static func CGWarpMouseCursorPosition(_ point: CGPoint) -> CGError {
+        Hardware.warps.append(point)
+        Hardware.pointerLocation = point
+        return .success
+    }
+    static func CGAssociateMouseAndMouseCursorPosition(_ connected: Int32) -> CGError {
+        Hardware.mouseAssociated.append(connected)
+        return .success
+    }
     static func CGSessionCopyCurrentDictionary() -> CFDictionary? { Hardware.session as CFDictionary? }
     static func CGBeginDisplayConfiguration(_ reference: inout Int?) -> CGError {
         Hardware.transactions += 1
@@ -219,6 +253,13 @@ enum DisplayRestorationTests {
             Hardware.active = [1, 2]
             Hardware.virtual = []
             Hardware.mirrorSources = [:]
+            Hardware.displayBounds = [
+                1: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                2: CGRect(x: 1512, y: 0, width: 1920, height: 1080),
+            ]
+            Hardware.pointerLocation = nil
+            Hardware.warps = []
+            Hardware.mouseAssociated = []
             return BrightnessService()
         }
         // Exercise the transaction/deferred primitive independently from
@@ -255,6 +296,48 @@ enum DisplayRestorationTests {
         suite.expect(Hardware.transactions == 1 && service.displayControlFailure == nil
                      && UserDefaults.standard.stored == [2],
                      "a later explicit disable succeeds once another drawable monitor is present")
+
+        // Disabling a display can reflow the remaining displays. The pointer
+        // stays in global coordinates unless it is restored relative to the
+        // display it was on.
+        service = make()
+        Hardware.online = [1, 2, 3]
+        Hardware.active = [1, 2, 3]
+        Hardware.fingerprints[3] = "3:3:3"
+        Hardware.displayBounds[3] = CGRect(x: 3432, y: 0, width: 1920, height: 1080)
+        Hardware.pointerLocation = CGPoint(x: 3600, y: 400)
+        Hardware.callback = {
+            Hardware.active = [1, 3]
+            Hardware.displayBounds[3] = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        }
+        service.commitDisplayToggle(BrightnessDisplay(id: 2, isActive: true), enabled: false)
+        Hardware.callback = nil
+        suite.expect(Hardware.warps == [CGPoint(x: 1680, y: 400)]
+                     && Hardware.mouseAssociated == [1],
+                     "the pointer keeps its relative place on a display moved by another display switch")
+
+        service = make()
+        Hardware.pointerLocation = CGPoint(x: 1700, y: 300)
+        Hardware.callback = { Hardware.active = [1] }
+        service.commitDisplayToggle(BrightnessDisplay(id: 2, isActive: true), enabled: false)
+        Hardware.callback = nil
+        suite.expect(Hardware.warps.isEmpty && Hardware.mouseAssociated.isEmpty,
+                     "switching off the display under the pointer does not warp it back")
+
+        service = make()
+        Hardware.online = [1, 2, 3]
+        Hardware.active = [1, 2, 3]
+        Hardware.fingerprints[3] = "3:3:3"
+        Hardware.displayBounds[3] = CGRect(x: 3432, y: 0, width: 1920, height: 1080)
+        Hardware.pointerLocation = CGPoint(x: 3600, y: 400)
+        Hardware.callback = {
+            Hardware.active = [1, 3]
+            Hardware.displayBounds[1] = CGRect(x: -1920, y: 0, width: 1512, height: 982)
+        }
+        service.commitDisplayToggle(BrightnessDisplay(id: 2, isActive: true), enabled: false)
+        Hardware.callback = nil
+        suite.expect(Hardware.warps.isEmpty && Hardware.mouseAssociated.isEmpty,
+                     "an unchanged display does not move the pointer when another display is switched off")
 
         service = make()
         UserDefaults.standard.stored = [0, -1, Int.max, 2]

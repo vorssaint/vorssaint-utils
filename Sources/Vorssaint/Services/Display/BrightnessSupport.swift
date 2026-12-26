@@ -303,6 +303,30 @@ enum BrightnessSupport {
         }
     }
 
+    /// Where the pointer sat on a display before a display reconfiguration.
+    /// The relative point stays meaningful even when the display is moved to
+    /// a new origin, as AppKit does when another display is switched off.
+    struct PointerSnapshot: Equatable {
+        let displayID: CGDirectDisplayID
+        let relativePoint: CGPoint
+    }
+
+    static func pointerSnapshot(location: CGPoint,
+                                displays: [(id: CGDirectDisplayID, frame: CGRect)]) -> PointerSnapshot? {
+        guard let display = displays.first(where: {
+            $0.frame.width > 0 && $0.frame.height > 0 && $0.frame.contains(location)
+        }) else { return nil }
+        return PointerSnapshot(displayID: display.id,
+                               relativePoint: CGPoint(x: location.x - display.frame.minX,
+                                                      y: location.y - display.frame.minY))
+    }
+
+    static func restoredPointerLocation(for snapshot: PointerSnapshot, frame: CGRect) -> CGPoint? {
+        guard frame.width > 0, frame.height > 0 else { return nil }
+        return CGPoint(x: frame.minX + snapshot.relativePoint.x,
+                       y: frame.minY + snapshot.relativePoint.y)
+    }
+
     /// Keeps rows that were already on the previous list in their old places
     /// after a rebuild, with new rows following in the order they arrived.
     /// Rows match first by their primary key (the display number), then by the

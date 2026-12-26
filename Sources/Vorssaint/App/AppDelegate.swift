@@ -750,6 +750,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var lastStatusClick: (point: NSPoint, at: Date)?
     private var popoverAnchor: PanelAnchor?
     private var lastGoodPanelAnchor: PanelAnchor?
+    /// The frame of the display the anchor was measured against, kept apart
+    /// from the NSScreen object because AppKit may update that object in place
+    /// when a display configuration changes.
+    private var anchorScreenFrame: CGRect?
     private var popoverDriftObservers: [NSObjectProtocol] = []
     private var popoverPositioningPanel: NSPanel?
 
@@ -958,6 +962,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func armPopoverDriftCorrection(window: NSWindow, anchor: PanelAnchor) {
         popoverAnchor = anchor
         if anchor.trusted { lastGoodPanelAnchor = anchor }
+        anchorScreenFrame = anchor.screen?.frame
         PanelInteractionState.shared.anchorScreen = anchor.screen
         if popoverPositioningPanel != nil {
             useStablePopoverPositioningViewIfNeeded(window)
@@ -995,6 +1000,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     self.useStablePopoverPositioningViewIfNeeded(window)
                 }
             })
+        }
+        popoverDriftObservers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.repinPopoverAfterScreenChange()
+        })
+    }
+
+    /// A display configuration change, such as switching another display off
+    /// from the panel, rebuilds the screen list. AppKit may place the open
+    /// popover again against the new layout even though the status item's
+    /// frame still looks healthy, so hold the spot the panel opened at and
+    /// follow its own display if that display moved with the new arrangement.
+    private func repinPopoverAfterScreenChange() {
+        guard popover.isShown,
+              let window = popover.contentViewController?.view.window,
+              let anchor = popoverAnchor,
+              let previousScreen = anchor.screen,
+              previousScreen.displayID != 0,
+              let currentScreen = NSScreen.screens.first(where: {
+                  $0.displayID == previousScreen.displayID
+              })
+        else { return }
+        let previousFrame = anchorScreenFrame ?? previousScreen.frame
+        let dx = currentScreen.frame.minX - previousFrame.minX
+        let dy = currentScreen.frame.minY - previousFrame.minY
+        let pinned = PanelAnchor(midX: anchor.midX + dx,
+                                 tipX: anchor.tipX + dx,
+                                 top: anchor.top + dy,
+                                 screen: currentScreen,
+                                 trusted: anchor.trusted,
+                                 overridesSoundFrame: true,
+                                 button: anchor.button)
+        popoverAnchor = pinned
+        if pinned.trusted { lastGoodPanelAnchor = pinned }
+        anchorScreenFrame = currentScreen.frame
+        PanelInteractionState.shared.anchorScreen = currentScreen
+        if popoverPositioningPanel != nil {
+            useStablePopoverPositioningViewIfNeeded(window)
+        } else {
+            applyPopoverDriftFrame(window)
         }
     }
 
@@ -1115,6 +1161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         popoverPositioningPanel = nil
         popoverAnchor = nil
+        anchorScreenFrame = nil
         // Nothing is measuring itself against a screen with the panel closed,
         // and holding one keeps a display object alive for no reason.
         PanelInteractionState.shared.anchorScreen = nil

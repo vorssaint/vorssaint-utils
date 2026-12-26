@@ -520,7 +520,8 @@ def main():
               "    private func frameStillDescribesMenuBar(", "    private func statusFrameNeedsAnchorOverride(",
               "    private func anchorVisibleFrame(", "    private func applyPopoverDriftFrame(",
               "    private func beginPopoverDriftCorrection(window: NSWindow, anchor: PanelAnchor) {",
-              "    private func armPopoverDriftCorrection(", "    private func endPopoverDriftCorrection(",
+              "    private func armPopoverDriftCorrection(", "    private func repinPopoverAfterScreenChange(",
+              "    private func endPopoverDriftCorrection(",
               "    private func showPopover(", "    func popoverWillClose(", "    func popoverDidClose(",
               "    private func finishPopoverClose(",
               "    private func releasePanelResources(", "    private func anchorAfterForeignClose(",
@@ -538,7 +539,7 @@ def main():
           .replace(", privacy: .public", "")
           .replace("func endPanelActivationTracking()", "@discardableResult func endPanelActivationTracking()")
           + "func closePopover(animated: Bool = true, reason: PanelCloseReason) { closePopoverNow(animated: animated, reason: reason, completion: nil) }\n"
-          + "var popoverAnchor: PanelAnchor?\nvar lastGoodPanelAnchor: PanelAnchor?\n"
+          + "var popoverAnchor: PanelAnchor?\nvar lastGoodPanelAnchor: PanelAnchor?\nvar anchorScreenFrame: CGRect?\n"
           + "var panelPresentation: PanelPresentation?\nvar panelPresentationSerial = 0\nvar panelPresentationObservers: [NSObjectProtocol] = []\n"
           + "}\n}\n")
     write("MenuPanelKey.swift", "import Foundation\nimport Carbon.HIToolbox\n"
@@ -555,6 +556,7 @@ def main():
               "    private static func restorationDisplayFingerprint(",
               "    private static func rememberDisplaySwitchedOff(",
               "    private static func forgetDisplaySwitchedOff(",
+              "    private static func activeDisplayIDs(",
               "    private static func configureDisplay(", "    private func restoreDisplay(",
               "    private func canRestoreDisplay(",
               "    private func syncLidObserver(", "    private func restoreDeferredDisplays(",
