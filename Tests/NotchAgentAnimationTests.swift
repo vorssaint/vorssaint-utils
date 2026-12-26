@@ -5,9 +5,15 @@ import AppKit
 import QuartzCore
 
 enum NotchAgentAnimationTests {
-    private final class Window: NSWindow {
+    private final class Window: NSWindow, NotchDecorativeMotionPause {
         var shown = true
         var exposed = true
+        var pausesDecorativeMotion = false {
+            didSet {
+                guard pausesDecorativeMotion != oldValue else { return }
+                NotificationCenter.default.post(name: NotchDecorativeClock.pauseChangedNotification, object: self)
+            }
+        }
         override var isVisible: Bool { shown }
         override var occlusionState: NSWindow.OcclusionState { exposed ? [.visible] : [] }
         func notifyVisibility() {
@@ -78,6 +84,13 @@ enum NotchAgentAnimationTests {
             window.shown = true
             window.notifyVisibility()
             expect(view.isMoving, "reopening Settings restores agent motion")
+            window.pausesDecorativeMotion = true
+            expect(!view.isMoving && look().scale == 1 && look().opacity == (pulse ? 0 : 1),
+                   "a full-screen app covering the display pauses agent motion at its resting look")
+            configure()
+            expect(!view.isMoving, "agent updates stay paused while a full-screen app covers the display")
+            window.pausesDecorativeMotion = false
+            expect(view.isMoving, "leaving a full-screen app resumes agent motion")
             container.isHidden = true
             expect(!view.isMoving, "hidden ancestors stop agent motion")
             container.isHidden = false
@@ -98,5 +111,18 @@ enum NotchAgentAnimationTests {
             view.removeFromSuperview()
         }
         expect(released == nil, "visibility observation does not retain discarded agent artwork")
+        let panel = NotchPanel(contentRect: CGRect(x: 0, y: 0, width: 40, height: 40),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        var notifications = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: NotchDecorativeClock.pauseChangedNotification, object: panel, queue: .main
+        ) { _ in notifications += 1 }
+        panel.pausesDecorativeMotion = true
+        panel.pausesDecorativeMotion = true
+        panel.pausesDecorativeMotion = false
+        NotificationCenter.default.removeObserver(observer)
+        panel.close()
+        expect(notifications == 2, "NotchPanel posts decorative pause changes only when the value flips")
     }
 }

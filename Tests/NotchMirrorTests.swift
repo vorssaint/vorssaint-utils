@@ -33,6 +33,7 @@ enum NotchMirrorContract {
         var opensOnPress = false
 
         var isVisible = false
+        var pausesDecorativeMotion = false
         var sharingType = NSWindow.SharingType.readOnly
         var orders = 0
         var orderedBelow = 0
@@ -119,6 +120,8 @@ enum NotchMirrorContract {
         var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
         var fullscreenDisplays: Set<CGDirectDisplayID> = []
         var fullscreenSpaceDisplays: Set<CGDirectDisplayID> = []
+        var appFullscreenDisplays: Set<CGDirectDisplayID> = []
+        var decorativeSpaceFullscreenDisplays: Set<CGDirectDisplayID> = []
         var mirrorsHiddenByApp: Set<CGDirectDisplayID> = []
         var compactActivity: NotchCompactActivity?
         var compactCompanion: NotchCompactActivity?
@@ -542,5 +545,34 @@ enum NotchMirrorContract {
         suite.expect(cameraCopy.model.shown && cameraCopy.model.geometry.compactSideRoom == nil
                      && cameraCopy.host.hides == 0,
                      "a held physical camera remains covered even when the menus leave no room for wings")
+
+        let previousScreens = NSScreen.screens
+        defer { NSScreen.screens = previousScreens }
+        NSScreen.screens = [
+            NSScreen(1, CGRect(x: 0, y: 0, width: 1512, height: 982), notched: true),
+            NSScreen(2, CGRect(x: 1512, y: 0, width: 1920, height: 1080)),
+            NSScreen(3, CGRect(x: 3432, y: 0, width: 1920, height: 1080))
+        ]
+        let paused = Service()
+        paused.displayID = 1
+        paused.hidesInFullscreen = false
+        paused.appFullscreenDisplays = [2]
+        paused.syncMirrors()
+        suite.expect(paused.mirrors[2]?.host.panel.pausesDecorativeMotion == true
+                     && paused.mirrors[3]?.host.panel.pausesDecorativeMotion == false,
+                     "mirrors pause decorative clocks only on displays covered by a full-screen app")
+        paused.appFullscreenDisplays = []
+        paused.syncMirrors()
+        suite.expect(paused.mirrors[2]?.host.panel.pausesDecorativeMotion == false,
+                     "mirrors resume decorative clocks once the full-screen app leaves")
+        paused.decorativeSpaceFullscreenDisplays = [3]
+        paused.syncMirrors()
+        suite.expect(paused.mirrors[2]?.host.panel.pausesDecorativeMotion == false
+                     && paused.mirrors[3]?.host.panel.pausesDecorativeMotion == true,
+                     "mirrors pause decorative clocks on native full-screen Spaces even when hide in full screen is off")
+        paused.decorativeSpaceFullscreenDisplays = []
+        paused.syncMirrors()
+        suite.expect(paused.mirrors[3]?.host.panel.pausesDecorativeMotion == false,
+                     "mirrors resume decorative clocks once the native full-screen Space closes")
     }
 }
