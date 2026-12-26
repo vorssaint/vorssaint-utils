@@ -223,7 +223,16 @@ final class AppVolumeMixer: ObservableObject {
     static let maxVolume: Double = 2.0
 
     @Published private(set) var apps: [MixerApp] = []
-    @Published private(set) var outputDevices: [MixerOutputDevice] = []
+    @Published private(set) var outputDevices: [MixerOutputDevice] = [] {
+        didSet { syncAdditionalOutputs() }
+    }
+    struct OutputLevel: Equatable {
+        let volume: Double
+        let muted: Bool
+    }
+    @Published private(set) var additionalOutputLevels: [String: OutputLevel] = [:]
+    private var additionalOutputViews = 0
+    private var additionalOutputs: [AudioObjectID: AdditionalOutput] = [:]
     @Published private(set) var currentOutputDeviceUID: String? {
         didSet {
             if currentOutputDeviceUID != oldValue, outputControlDeviceID != nil {
@@ -530,7 +539,7 @@ final class AppVolumeMixer: ObservableObject {
         device, _, _, client in
         guard let client else { return noErr }
         let mixer = Unmanaged<AppVolumeMixer>.fromOpaque(client).takeUnretainedValue()
-        DispatchQueue.main.async { mixer.scheduleOutputControlRefresh(for: device) }
+        DispatchQueue.main.async { mixer.outputControlsChanged(for: device) }
         return noErr
     }
 
@@ -570,27 +579,37 @@ final class AppVolumeMixer: ObservableObject {
     private func subscribeToOutputControls(of device: AudioObjectID?) {
         guard let device, outputControlListenerDevice == nil else { return }
 
-        let selectors = Self.outputVolumeSelectors + [kAudioDevicePropertyMute]
-        for selector in selectors {
-            var address = AudioObjectPropertyAddress(mSelector: selector,
-                                                     mScope: kAudioObjectPropertyScopeOutput,
-                                                     mElement: kAudioObjectPropertyElementMain)
-            guard AudioObjectHasProperty(device, &address) else { continue }
-            if AudioObjectAddPropertyListener(device, &address,
-                                              Self.outputControlListenerCallback,
-                                              listenerClient) == noErr {
-                outputControlListenerAddresses.append(address)
+        outputControlListenerAddresses = addOutputListeners(to: device)
+    }
+
+    private func addOutputListeners(to device: AudioObjectID) -> [AudioObjectPropertyAddress] {
+        var addresses: [AudioObjectPropertyAddress] = []
+        for selector in Self.outputVolumeSelectors + [kAudioDevicePropertyMute] {
+            let elements = selector == kAudioDevicePropertyMute
+                ? Self.muteElements(for: device) : [kAudioObjectPropertyElementMain]
+            for element in elements {
+                var address = AudioObjectPropertyAddress(mSelector: selector,
+                                                         mScope: kAudioObjectPropertyScopeOutput,
+                                                         mElement: element)
+                guard AudioObjectHasProperty(device, &address) else { continue }
+                if AudioObjectAddPropertyListener(device, &address, Self.outputControlListenerCallback,
+                                                  listenerClient) == noErr {
+                    addresses.append(address)
+                }
             }
+        }
+        return addresses
+    }
+
+    private func removeOutputListeners(from device: AudioObjectID, addresses: [AudioObjectPropertyAddress]) {
+        for var address in addresses {
+            AudioObjectRemovePropertyListener(device, &address, Self.outputControlListenerCallback, listenerClient)
         }
     }
 
     private func removeOutputControlListeners() {
         if let device = outputControlListenerDevice {
-            for var address in outputControlListenerAddresses {
-                AudioObjectRemovePropertyListener(device, &address,
-                                                  Self.outputControlListenerCallback,
-                                                  listenerClient)
-            }
+            removeOutputListeners(from: device, addresses: outputControlListenerAddresses)
         }
         outputControlDeviceID = nil
         volumeStepsNeedNativeKeys = false
@@ -603,6 +622,100 @@ final class AppVolumeMixer: ObservableObject {
         pending?.completion(.superseded)
         outputStepReadInFlight = false
         settleQueuedOutputSteps(result: .superseded)
+    }
+
+    // The panel, Settings and island share one subscription per visible device.
+    private final class AdditionalOutput {
+        let device: MixerOutputDevice
+        let addresses: [AudioObjectPropertyAddress]
+        var generation = 0
+        var write: DispatchWorkItem?
+
+        init(_ device: MixerOutputDevice, addresses: [AudioObjectPropertyAddress]) {
+            self.device = device
+            self.addresses = addresses
+        }
+    }
+
+    func showAdditionalOutputs(_ showing: Bool) {
+        additionalOutputViews += showing ? 1 : -1
+        syncAdditionalOutputs()
+    }
+
+    private func syncAdditionalOutputs() {
+        let devices = additionalOutputViews > 0 && processMonitoringEnabled
+            ? outputDevices.filter { !$0.isDefault && $0.audioObjectID != 0 } : []
+        for (id, output) in additionalOutputs where !devices.contains(output.device) {
+            removeOutputListeners(from: id, addresses: output.addresses)
+            additionalOutputs[id] = nil
+            additionalOutputLevels[output.device.uid] = nil
+        }
+        for device in devices where additionalOutputs[device.audioObjectID] == nil {
+            let output = AdditionalOutput(device, addresses: addOutputListeners(to: device.audioObjectID))
+            additionalOutputs[device.audioObjectID] = output
+            refreshAdditionalOutput(output)
+        }
+    }
+
+    private func outputControlsChanged(for device: AudioObjectID) {
+        if let output = additionalOutputs[device] {
+            refreshAdditionalOutput(output)
+        } else {
+            scheduleOutputControlRefresh(for: device)
+        }
+    }
+
+    private func refreshAdditionalOutput(_ output: AdditionalOutput) {
+        guard output.write == nil else { return }
+        output.generation &+= 1
+        let generation = output.generation
+        let device = output.device
+        let id = device.audioObjectID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self, weak output] in
+            guard let self, let output, output.generation == generation else { return }
+            self.halQueue.async {
+                let level = Self.additionalOutputLevel(for: device)
+                DispatchQueue.main.async {
+                    guard self.additionalOutputs[id] === output, output.generation == generation else { return }
+                    if self.additionalOutputLevels[device.uid] != level {
+                        self.additionalOutputLevels[device.uid] = level
+                    }
+                }
+            }
+        }
+    }
+
+    private static func additionalOutputLevel(for device: MixerOutputDevice) -> OutputLevel? {
+        let id = device.audioObjectID
+        guard outputDeviceUID(for: id) == device.uid, hasSettableOutputVolume(for: id),
+              let volume = outputVolume(for: id), volume.isFinite else { return nil }
+        return OutputLevel(volume: Double(volume), muted: outputMuted(for: id) == true)
+    }
+
+    func setAdditionalOutputVolume(_ volume: Double, for device: MixerOutputDevice) {
+        let id = device.audioObjectID
+        guard volume.isFinite, let output = additionalOutputs[id], output.device == device,
+              device.uid != currentOutputDeviceUID, additionalOutputLevels[device.uid] != nil else { return }
+        let level = min(1, max(0, volume))
+        let muted = MixerRoutingSupport.mutesOutput(atVolume: level)
+        additionalOutputLevels[device.uid] = OutputLevel(volume: level, muted: muted)
+        output.generation &+= 1
+        let generation = output.generation
+        output.write?.cancel()
+        let write = DispatchWorkItem { [weak self, weak output] in
+            // A disconnected device's object ID can be reused. Never redirect a stale drag.
+            if Self.defaultOutputDeviceID() != id, Self.outputDeviceUID(for: id) == device.uid,
+               Self.setOutputVolume(Float(level), for: id), Self.outputDeviceUID(for: id) == device.uid {
+                Self.setOutputMuted(muted, for: id)
+            }
+            DispatchQueue.main.async {
+                guard let self, let output, output.generation == generation else { return }
+                output.write = nil
+                self.refreshAdditionalOutput(output)
+            }
+        }
+        output.write = write
+        halQueue.async(execute: write)
     }
 
     private func scheduleOutputControlRefresh(for device: AudioObjectID, unobservedKey: Bool = false) {

@@ -156,38 +156,9 @@ struct MixerSection: View {
                 .help(l10n.s.mixerSystemOutputTooltip)
             }
 
-            if let volume = mixer.systemOutputVolume {
-                let showsMute = mixer.systemOutputMuted == true || (!mixer.outputIsMonitorSpeakers && volume <= 0.001)
-                HStack(spacing: 8) {
-                    Image(systemName: showsMute ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16)
-
-                    MixerVolumeSlider(value: systemOutputVolumeBinding,
-                                      normalTint: normalSliderTint,
-                                      boostTint: normalSliderTint,
-                                      isBoosting: false,
-                                      accentRevision: accentRevision,
-                                      glassEnabled: glassEnabled,
-                                      maximum: 1,
-                                      accessibilityLabel: l10n.s.mixerSystemOutputTitle)
-
-                    EditableVolumePercent(currentPercent: MixerRoutingSupport.displayPercent(forVolume: volume),
-                                          maximumPercent: 100,
-                                          width: 36,
-                                          editorID: "system-output",
-                                          editingID: $editingVolumeID,
-                                          accessibilityLabel: l10n.s.mixerSystemOutputTitle) {
-                        Text("\(MixerRoutingSupport.displayPercent(forVolume: volume))%")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    } onCommit: {
-                        setSystemOutputVolume($0)
-                    }
-                }
-            }
+            MixerOutputLevels(editingVolumeID: $editingVolumeID, inNotch: inNotch,
+                              normalSliderTint: normalSliderTint, accentRevision: accentRevision,
+                              glassEnabled: glassEnabled)
 
             if universalOutputDevices.isEmpty {
                 inputMessage(l10n.s.mixerSystemOutputNoDevices, systemImage: "speaker.slash")
@@ -255,22 +226,6 @@ struct MixerSection: View {
                 guard selection != MixerRoutingSupport.systemDefaultSelectionID else { return }
                 mixer.setUniversalOutputDeviceUID(selection)
             }
-        )
-    }
-
-    private func setSystemOutputVolume(_ value: Double) {
-        if inNotch {
-            // The slider shows the level; the island's header need not repeat it.
-            NotchService.shared.noteOwnLevelAdjustment(.volume)
-        }
-        // Both panels share the key queue, so a drag supersedes an older key.
-        mixer.requestOutputAdjustment(volume: value)
-    }
-
-    private var systemOutputVolumeBinding: Binding<Double> {
-        Binding(
-            get: { mixer.systemOutputVolume ?? 0 },
-            set: { setSystemOutputVolume($0) }
         )
     }
 
@@ -536,6 +491,89 @@ struct MixerSection: View {
                 Permissions.shared.openAudioCaptureSettings()
             }
             .controlSize(.small)
+        }
+    }
+}
+
+struct MixerOutputLevels: View {
+    @ObservedObject private var mixer = AppVolumeMixer.shared
+    @ObservedObject private var l10n = L10n.shared
+    @Binding var editingVolumeID: String?
+    let inNotch: Bool
+    var normalSliderTint: Color = .accentColor
+    var accentRevision = 0
+    var glassEnabled = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            let hasOthers = !mixer.additionalOutputLevels.isEmpty
+            if let volume = mixer.systemOutputVolume, !inNotch || hasOthers {
+                let uid = mixer.currentOutputDeviceUID
+                let name = mixer.outputDevices.first { $0.uid == uid }?.name
+                let muted = mixer.systemOutputMuted == true || (!mixer.outputIsMonitorSpeakers && volume <= 0.001)
+                let level = Binding(get: { mixer.systemOutputVolume ?? volume }, set: { value in
+                    guard mixer.currentOutputDeviceUID == uid else { return }
+                    setSystemOutputVolume(value)
+                })
+                outputRow(level, muted: muted, name: hasOthers ? name : nil, editorID: "system-output-\(uid ?? "")")
+                    .id(uid)
+            }
+            ForEach(mixer.outputDevices) { device in
+                if device.uid != mixer.currentOutputDeviceUID,
+                   let output = mixer.additionalOutputLevels[device.uid] {
+                    let level = Binding(get: { mixer.additionalOutputLevels[device.uid]?.volume ?? output.volume },
+                                        set: { mixer.setAdditionalOutputVolume($0, for: device) })
+                    outputRow(level, muted: output.muted || output.volume <= 0.001,
+                              name: device.name, editorID: "output-\(device.uid)")
+                }
+            }
+        }
+        .onAppear { mixer.showAdditionalOutputs(true) }
+        .onDisappear { mixer.showAdditionalOutputs(false) }
+    }
+
+    private func setSystemOutputVolume(_ value: Double) {
+        if inNotch {
+            // The slider shows the level; the island's header need not repeat it.
+            NotchService.shared.noteOwnLevelAdjustment(.volume)
+        }
+        // Both panels share the key queue, so a drag supersedes an older key.
+        mixer.requestOutputAdjustment(volume: value)
+    }
+
+    private func outputRow(_ level: Binding<Double>, muted: Bool, name: String?, editorID: String) -> some View {
+        let title = name ?? l10n.s.mixerSystemOutputTitle
+        let percent = MixerRoutingSupport.displayPercent(forVolume: level.wrappedValue)
+        return HStack(spacing: 8) {
+            Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+
+            if let name {
+                Text(verbatim: name)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .frame(width: 104, alignment: .leading)
+                    .help(name)
+            }
+
+            if inNotch {
+                NotchLevelSlider(value: level, label: title)
+                    .frame(height: 22)
+            } else {
+                MixerVolumeSlider(value: level, normalTint: normalSliderTint, boostTint: normalSliderTint,
+                                  isBoosting: false, accentRevision: accentRevision, glassEnabled: glassEnabled,
+                                  maximum: 1, accessibilityLabel: title)
+            }
+            EditableVolumePercent(currentPercent: percent, maximumPercent: 100, width: 36,
+                                  editorID: editorID, editingID: $editingVolumeID, accessibilityLabel: title) {
+                Text("\(percent)%")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            } onCommit: { level.wrappedValue = $0 }
         }
     }
 }
