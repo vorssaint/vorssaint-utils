@@ -16,7 +16,7 @@ final class NotchAgentAnimationView: NSView {
     private var isPulse = false
     private var size: CGFloat = 0
     private var animates = false
-    private var visibilityObserver: NSObjectProtocol?
+    private var visibilityObservers: [NSObjectProtocol] = []
     private(set) var motionStart: CFTimeInterval = 0
     private lazy var clock = NotchDecorativeClock { [weak self] time in self?.step(at: time) }
 
@@ -34,7 +34,7 @@ final class NotchAgentAnimationView: NSView {
     required init?(coder: NSCoder) { nil }
 
     deinit {
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
+        visibilityObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -65,17 +65,20 @@ final class NotchAgentAnimationView: NSView {
     func stop() {
         animates = false
         updateLayers()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        visibilityObserver = nil
+        visibilityObservers.forEach(NotificationCenter.default.removeObserver)
+        visibilityObservers = []
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        visibilityObserver = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
-                                                   object: window, queue: .main) { [weak self] _ in
-                self?.updateLayers()
+        visibilityObservers.forEach(NotificationCenter.default.removeObserver)
+        visibilityObservers = []
+        if let window {
+            let names = [NSWindow.didChangeOcclusionStateNotification, NotchDecorativeClock.pauseChangedNotification]
+            visibilityObservers = names.map { name in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    self?.updateLayers()
+                }
             }
         }
         renderArtwork()
@@ -125,8 +128,10 @@ final class NotchAgentAnimationView: NSView {
     var isMoving: Bool { clock.isRunning }
 
     private func updateLayers() {
+        let paused = (window as? NotchDecorativeMotionPause)?.pausesDecorativeMotion == true
         let moving = animates && !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+            && !paused
         // Snapshot, time and geometry updates keep the motion's phase.
         if moving, !clock.isRunning { motionStart = CACurrentMediaTime() }
         CATransaction.begin()
