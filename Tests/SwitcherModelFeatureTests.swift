@@ -4945,6 +4945,14 @@ enum SwitcherModelFeatureTests {
                "windows whose ids cannot be resolved are never guessed at")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .cycleWindows, elapsed: 0.5) == .deriveFromState,
                "a repeated click after a cycle keeps cycling from live state")
+        suite.expect(DockClickSupport.repeatDecision(lastAction: .raiseWindow, elapsed: 0.5) == .deriveFromState,
+               "a click after raising one window decides from live state")
+        suite.expect(DockClickSupport.windowToRaise(onScreenFrontToBack: [7, 8], focusedWindowID: 8) == 8,
+               "a Dock click raises the window the app used last")
+        suite.expect(DockClickSupport.windowToRaise(onScreenFrontToBack: [7, 8], focusedWindowID: 9) == 7,
+               "a last-used window that is no longer on screen falls back to the frontmost one")
+        suite.expect(DockClickSupport.windowToRaise(onScreenFrontToBack: [7], focusedWindowID: 7) == nil,
+               "an app with one window on screen keeps the Dock's own click")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .hide, elapsed: 0.5) == .deriveFromState,
                "a click after hiding lets the Dock bring the app back")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .hide, elapsed: 0.1) == .swallow,

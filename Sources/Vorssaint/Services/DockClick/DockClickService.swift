@@ -55,6 +55,10 @@ final class DockClickService {
     /// rebuilds the stacking the user last saw.
     private var minimizeZOrder: [pid_t: [CGWindowID]] = [:]
 
+    /// On unless switched off by hand:
+    /// `defaults write com.vorssaint.utils dockClickRaiseOneWindow -bool false`
+    private static let raiseOneWindowKey = "dockClickRaiseOneWindow"
+
     /// Marks the replayed mouse down so the tap lets its own event through
     /// (same magic the snippets tap uses for its synthetic events).
     private static let syntheticEventMarker: Int64 = 0x564F5253
@@ -223,7 +227,7 @@ final class DockClickService {
                        minimized: [AXUIElement](),
                        hasFullscreen: false)
         var windowServerSeesWindows = false
-        let action: DockClickAction
+        var action: DockClickAction
         if case .toggle(let toggled) = decision {
             windows = Self.standardWindows(pid: pid)
             action = toggled
@@ -273,6 +277,15 @@ final class DockClickService {
                                              cycleCandidateCount: cycleCandidateCount,
                                              ownsMinimize: ownsMinimize(pid: pid,
                                                                         minimized: windows.minimized))
+        }
+
+        // The Dock would raise every window of a background app. A fullscreen
+        // window or a hidden app keeps the native behavior.
+        if action == .passThrough, !frontmost, !app.isHidden, !windows.hasFullscreen,
+           UserDefaults.standard.object(forKey: Self.raiseOneWindowKey) as? Bool ?? true,
+           DockClickSupport.windowToRaise(onScreenFrontToBack: Self.raisableWindowIDs(pid: pid),
+                                          focusedWindowID: nil) != nil {
+            action = .raiseWindow
         }
 
         // Handled clicks are swallowed (or the Dock would fight us:
@@ -384,6 +397,22 @@ final class DockClickService {
             DispatchQueue.main.async {
                 DockPreviewService.shared.dockClickWasHandled()
                 _ = pending.app.hide()
+            }
+        case .raiseWindow:
+            lastAction[pid] = ActionRecord(kind: .raiseWindow, time: now, targets: [])
+            let app = pending.app
+            DispatchQueue.main.async {
+                DockPreviewService.shared.dockClickWasHandled()
+                let windowID = DockClickSupport.windowToRaise(
+                    onScreenFrontToBack: Self.raisableWindowIDs(pid: pid),
+                    focusedWindowID: WindowActivator.focusedWindowID(for: pid))
+                // Without a window (all but one closed since the press) this
+                // activates the app the way the Dock would have.
+                WindowActivator.activate(
+                    pid: pid,
+                    windowID: windowID,
+                    appName: app.localizedName ?? "",
+                    handoffSourcePID: NSWorkspace.shared.frontmostApplication?.processIdentifier)
             }
         case .passThrough:
             break
@@ -945,6 +974,19 @@ final class DockClickService {
                   entry[kCGWindowLayer as String] as? Int == 0,
                   let number = entry[kCGWindowNumber as String] as? CGWindowID else { return nil }
             return number
+        }
+    }
+
+    /// The pid's on-screen windows a person would call windows, front to back,
+    /// without the slivers and invisible helpers some apps keep around.
+    private static func raisableWindowIDs(pid: pid_t) -> [CGWindowID] {
+        WindowServerSupport.onScreenWindowInfo().compactMap { window in
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
+                  let bounds = WindowServerSupport.bounds(from: window),
+                  bounds.width >= 80, bounds.height >= 80 else { return nil }
+            return (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
         }
     }
 
