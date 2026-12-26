@@ -5,9 +5,10 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings > Radial menu: profiles, colors, shortcuts, the master switch,
-/// opening behavior, placement and list of actions per profile.
+/// Settings > Radial menu: profiles, colors, shortcuts, opening behavior,
+/// placement and list of actions per profile.
 struct RadialMenuSettings: View {
+    var focus: AppFeature? = nil
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = RadialMenuService.shared
@@ -64,10 +65,10 @@ struct RadialMenuSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle(text.enableLabel, isOn: $enabled)
-                Text(text.hubDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if focus != .radialMenu {
+                    Toggle(text.enableLabel, isOn: $enabled)
+                        .toggleStyle(.switch)
+                }
                 if service.registrationFailed {
                     Text(l10n.s.shortcutInvalid)
                         .font(.caption)
@@ -90,11 +91,11 @@ struct RadialMenuSettings: View {
                     Text(text.positionCenter).tag(false)
                 }
                 .pickerStyle(.segmented)
+                // The header opens the default wheel; this one previews the
+                // profile being edited.
                 Button(text.tryButton) {
                     RadialMenuService.shared.presentPreview(for: selectedProfile)
                 }
-            } header: {
-                Text(text.pageTitle)
             }
 
             if RadialMenuSupport.needsAccessibility(profiles), !permissions.accessibility {
@@ -180,9 +181,11 @@ struct RadialMenuSettings: View {
             } header: {
                 Text(text.actionsHeader)
             } footer: {
-                Text(level.count >= RadialMenuSupport.maxItemsPerWheel ? text.limitCaption : text.hubDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if level.count >= RadialMenuSupport.maxItemsPerWheel {
+                    Text(text.limitCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
@@ -208,6 +211,7 @@ struct RadialMenuSettings: View {
                              delete: isNew ? nil : { remove(id: item.id) })
         }
         .onChange(of: enabled) { _, on in
+            guard focus != .radialMenu else { return }
             RadialMenuService.shared.syncWithPreferences()
             requestAccessibilityIfNeeded(on)
         }
@@ -1145,20 +1149,19 @@ private struct RadialSymbolPicker: View {
     let text: RadialMenuFeatureStrings
     @Binding var item: RadialMenuItem
 
-    private static let symbols = RadialMenuSupport.symbolNames.filter {
-        NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil
-    }
-
-    private let columns = [GridItem(.adaptive(minimum: 34), spacing: 6)]
+    /// A first few; the last tile has the rest.
+    private static let symbols = Array(RadialMenuSupport.symbolNames.prefix(18))
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(text.iconLabel)
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+            FlowLayoutLite(spacing: 6) {
                 iconButton(symbol: nil)
                 ForEach(Self.symbols, id: \.self) { symbol in
                     iconButton(symbol: symbol)
                 }
+                SymbolMoreTile(symbol: Self.symbols.contains(item.symbolName) ? "" : item.symbolName,
+                               suggested: RadialMenuSupport.symbolNames) { item.symbolName = $0 }
             }
         }
     }
@@ -1166,9 +1169,9 @@ private struct RadialSymbolPicker: View {
     @ViewBuilder
     private func iconButton(symbol: String?) -> some View {
         let selected = symbol == nil ? item.symbolName.isEmpty : item.symbolName == symbol
-        Button {
+        SymbolTile(selected: selected) {
             item.symbolName = symbol ?? ""
-        } label: {
+        } content: {
             Group {
                 if let symbol {
                     Image(systemName: symbol)
@@ -1188,19 +1191,7 @@ private struct RadialSymbolPicker: View {
                         .font(.system(size: 14, weight: .semibold))
                 }
             }
-            .frame(width: 34, height: 30)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.06))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor.opacity(0.75) : Color.secondary.opacity(0.13),
-                                  lineWidth: selected ? 1.2 : 1)
-            )
         }
-        .buttonStyle(.plain)
-        .help(symbol ?? text.automaticLabel)
+        .help(symbol == nil ? text.automaticLabel : "")
     }
-
 }

@@ -1501,7 +1501,7 @@ final class BrightnessService: ObservableObject {
             let service = Unmanaged<BrightnessService>.fromOpaque(userInfo).takeUnretainedValue()
             return service.handleKeyEvent(type: type, event: event)
         }
-        guard let tap = MainHandledTap.create(tap: .cgSessionEventTap,
+        guard let tap = MainHandledTap.create(tap: NotchSupport.systemIndicatorEventTapLocation,
                                               place: .headInsertEventTap,
                                               options: .defaultTap,
                                               eventsOfInterest: CGEventMask(1 << systemDefined.rawValue),

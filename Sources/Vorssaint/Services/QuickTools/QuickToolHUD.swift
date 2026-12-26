@@ -62,6 +62,10 @@ enum QuickToolHUD {
             DispatchQueue.main.async { show(icon: icon, message: message, swatch: swatch, showsFullMessage: showsFullMessage) }
             return
         }
+        // A color needs its swatch and a full instruction needs its lines;
+        // anything shorter reports in the island while it can.
+        if swatch == nil, !showsFullMessage,
+           NotchService.shared.showToolMessage(symbol: icon, message: message) { return }
         let content = HStack(spacing: 8) {
             if let swatch {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
