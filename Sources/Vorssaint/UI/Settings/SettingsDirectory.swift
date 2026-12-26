@@ -372,7 +372,8 @@ enum SettingsDirectory {
                                         (.extraBrightness, [s.extraBrightnessName]),
                                         (.bluetoothSleep, [bluetooth.pageTitle]),
                                        ], terms: [
-                                        .init([s.dimScreenOnLidCloseTitle], feature: .keepAwake,
+                                        .init([s.dimScreenOnLidCloseTitle,
+                                               FeatureStrings.keepAwakeLidLock(language).title], feature: .keepAwake,
                                               when: state.on(DefaultsKey.clamshellPreferred)),
                                         .init([s.keepAwakeMouseJiggleInterval], feature: .keepAwake,
                                               when: state.on(DefaultsKey.keepAwakeMouseJiggleEnabled)),

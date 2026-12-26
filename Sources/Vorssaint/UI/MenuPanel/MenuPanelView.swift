@@ -2826,6 +2826,12 @@ struct KeepAwakeCard: View {
                           isOn: $awake.clamshellPreferred,
                           disabled: awake.clamshellSetupInProgress,
                           captionIsError: awake.clamshellSetupFailed)
+                if awake.clamshellPreferred {
+                    optionRow(title: lidLockStrings.title,
+                              caption: lidLockStrings.caption,
+                              isOn: $awake.lockOnLidClose,
+                              disabled: false)
+                }
             }
             .panelCard()
         }
@@ -3143,6 +3149,10 @@ struct KeepAwakeCard: View {
 
     private var displaySleepStrings: KeepAwakeDisplaySleepStrings {
         FeatureStrings.keepAwakeDisplaySleep(l10n.language)
+    }
+
+    private var lidLockStrings: KeepAwakeLidLockStrings {
+        FeatureStrings.keepAwakeLidLock(l10n.language)
     }
 
     private var clamshellCaption: String {

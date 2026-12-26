@@ -47,6 +47,12 @@ struct KeepAwakeDisplaySleepStrings {
     let allowDisplaySleepCaption: String
 }
 
+struct KeepAwakeLidLockStrings {
+    let title: String
+    let caption: String
+    let failed: String
+}
+
 extension FeatureStrings {
     static func keepAwakeAutomation(_ language: AppLanguage) -> KeepAwakeAutomationStrings {
         switch language {
@@ -72,6 +78,29 @@ extension FeatureStrings {
     }
 
     static func keepAwakeDisplaySleep(_ language: AppLanguage) -> KeepAwakeDisplaySleepStrings {
+        switch language {
+        case .enUS: return .enUS
+        case .nl: return .nl
+        case .ptBR: return .ptBR
+        case .tr: return .tr
+        case .ru: return .ru
+        case .es: return .es
+        case .ca: return .ca
+        case .sk: return .sk
+        case .cs: return .cs
+        case .de: return .de
+        case .fr: return .fr
+        case .it: return .it
+        case .ja: return .ja
+        case .ko: return .ko
+        case .zhHans: return .zhHans
+        case .zhTW: return .zhTW
+        case .zhHK: return .zhHK
+        case .uk: return .uk
+        }
+    }
+
+    static func keepAwakeLidLock(_ language: AppLanguage) -> KeepAwakeLidLockStrings {
         switch language {
         case .enUS: return .enUS
         case .nl: return .nl
@@ -616,5 +645,115 @@ extension KeepAwakeAutomationStrings {
         matchAny: "Будь-яка",
         matchAll: "Усі",
         automationCaptionAll: "Запускається лише коли всі обрані умови активні."
+    )
+}
+
+extension KeepAwakeLidLockStrings {
+    static let enUS = KeepAwakeLidLockStrings(
+        title: "Lock when the lid closes",
+        caption: "Locks the Mac when you close the lid without an external display. Apps and AI agents keep running.",
+        failed: "The lid was closed, but the Mac could not be locked."
+    )
+
+    static let nl = KeepAwakeLidLockStrings(
+        title: "Vergrendel bij sluiten",
+        caption: "Vergrendelt de Mac als je hem sluit zonder extern beeldscherm. Apps en AI-agents blijven werken.",
+        failed: "De Mac was gesloten, maar kon niet worden vergrendeld."
+    )
+
+    static let ptBR = KeepAwakeLidLockStrings(
+        title: "Bloquear ao fechar a tampa",
+        caption: "Bloqueia o Mac quando você fecha a tampa sem um monitor externo. Apps e agentes de IA continuam funcionando.",
+        failed: "A tampa foi fechada, mas não foi possível bloquear o Mac."
+    )
+
+    static let tr = KeepAwakeLidLockStrings(
+        title: "Kapak kapanınca kilitle",
+        caption: "Harici ekran yokken kapağı kapattığınızda Mac’i kilitler. Uygulamalar ve yapay zeka ajanları çalışmaya devam eder.",
+        failed: "Kapak kapandı ancak Mac kilitlenemedi."
+    )
+
+    static let ru = KeepAwakeLidLockStrings(
+        title: "Блокировать при закрытии крышки",
+        caption: "Блокирует Mac, когда вы закрываете крышку без внешнего дисплея. Приложения и ИИ-агенты продолжают работать.",
+        failed: "Крышка была закрыта, но заблокировать Mac не удалось."
+    )
+
+    static let es = KeepAwakeLidLockStrings(
+        title: "Bloquear al cerrar la tapa",
+        caption: "Bloquea el Mac al cerrar la tapa sin una pantalla externa. Las apps y los agentes de IA siguen funcionando.",
+        failed: "La tapa se cerró, pero no se pudo bloquear el Mac."
+    )
+
+    static let ca = KeepAwakeLidLockStrings(
+        title: "Bloqueja en tancar la tapa",
+        caption: "Bloqueja el Mac en tancar la tapa sense cap pantalla externa. Les apps i els agents d’IA continuen funcionant.",
+        failed: "La tapa s’ha tancat, però no s’ha pogut bloquejar el Mac."
+    )
+
+    static let sk = KeepAwakeLidLockStrings(
+        title: "Uzamknúť po zatvorení veka",
+        caption: "Uzamkne Mac, keď zatvoríte veko bez externého displeja. Aplikácie a agenti AI bežia ďalej.",
+        failed: "Veko bolo zatvorené, ale Mac sa nepodarilo uzamknúť."
+    )
+
+    static let cs = KeepAwakeLidLockStrings(
+        title: "Zamknout po zavření víka",
+        caption: "Zamkne Mac, když zavřete víko bez externího displeje. Aplikace a agenti AI běží dál.",
+        failed: "Víko bylo zavřené, ale Mac se nepodařilo zamknout."
+    )
+
+    static let de = KeepAwakeLidLockStrings(
+        title: "Beim Schließen des Deckels sperren",
+        caption: "Sperrt den Mac, wenn du den Deckel ohne externes Display schließt. Apps und KI-Agenten laufen weiter.",
+        failed: "Der Deckel wurde geschlossen, aber der Mac konnte nicht gesperrt werden."
+    )
+
+    static let fr = KeepAwakeLidLockStrings(
+        title: "Verrouiller à la fermeture du couvercle",
+        caption: "Verrouille le Mac quand vous fermez le couvercle sans écran externe. Les apps et les agents IA continuent de fonctionner.",
+        failed: "Le couvercle a été fermé, mais le Mac n’a pas pu être verrouillé."
+    )
+
+    static let it = KeepAwakeLidLockStrings(
+        title: "Blocca alla chiusura del coperchio",
+        caption: "Blocca il Mac quando chiudi il coperchio senza uno schermo esterno. Le app e gli agenti IA continuano a funzionare.",
+        failed: "Il coperchio è stato chiuso, ma non è stato possibile bloccare il Mac."
+    )
+
+    static let ja = KeepAwakeLidLockStrings(
+        title: "ふたを閉じたらロック",
+        caption: "外部ディスプレイなしでふたを閉じるとMacをロックします。アプリやAIエージェントは動作を続けます。",
+        failed: "ふたが閉じられましたが、Macをロックできませんでした。"
+    )
+
+    static let ko = KeepAwakeLidLockStrings(
+        title: "덮개를 닫으면 잠그기",
+        caption: "외부 디스플레이 없이 덮개를 닫으면 Mac을 잠급니다. 앱과 AI 에이전트는 계속 실행됩니다.",
+        failed: "덮개가 닫혔지만 Mac을 잠그지 못했습니다."
+    )
+
+    static let zhHans = KeepAwakeLidLockStrings(
+        title: "合盖时锁定",
+        caption: "未连接外接显示器时，合盖会锁定 Mac。App 和 AI 智能体会继续运行。",
+        failed: "已合盖，但未能锁定 Mac。"
+    )
+
+    static let zhTW = KeepAwakeLidLockStrings(
+        title: "闔上螢幕時鎖定",
+        caption: "未連接外接顯示器時，闔上螢幕會鎖定 Mac。App 和 AI 代理會繼續執行。",
+        failed: "螢幕已闔上，但無法鎖定 Mac。"
+    )
+
+    static let zhHK = KeepAwakeLidLockStrings(
+        title: "合上機蓋時鎖定",
+        caption: "未連接外置顯示器時，合上機蓋會鎖定 Mac。App 和 AI 代理會繼續執行。",
+        failed: "機蓋已合上，但無法鎖定 Mac。"
+    )
+
+    static let uk = KeepAwakeLidLockStrings(
+        title: "Блокувати після закриття кришки",
+        caption: "Блокує Mac, коли ви закриваєте кришку без зовнішнього дисплея. Програми й агенти ШІ продовжують працювати.",
+        failed: "Кришку було закрито, але заблокувати Mac не вдалося."
     )
 }
