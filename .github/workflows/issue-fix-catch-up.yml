@@ -14,8 +14,7 @@ name: Issue fix catch-up
 # the two weeks run from the comment posted here, and the next stable release
 # asks whoever is still waiting for one.
 #
-# Those comments link to #5473, which is written for maintainers, so a section
-# for reporters goes on top of it before the first one is posted.
+# The comments link to a discussion that explains the delay to reporters.
 #
 # Without `apply` it changes nothing and lists what it would do. An issue whose
 # state is not plain is listed for a human and left alone.
@@ -44,7 +43,7 @@ env:
   PENDING_LABEL: fixed (pending release)
   CONFIRM_LABEL: please confirm close
   # Where the comments send people who want to know more.
-  DETAILS_ISSUE: 5473
+  DETAILS_URL: https://github.com/vorssaint/vorssaint-utils/discussions/5477
   # The last merge the bot saw was before this.
   SINCE: '2026-12-02T21:12:00Z'
 
@@ -105,42 +104,6 @@ jobs:
             echo "|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          # Added once: a second run finds the marker and leaves the issue alone.
-          gh api "repos/$GH_REPO/issues/$DETAILS_ISSUE" --jq '.body // ""' > details.md
-          if [ -s missed.txt ] && ! grep -q 'vorssaint-fix-status late-messages' details.md; then
-            cat > page.md <<'SECTION'
-          <!-- vorssaint-fix-status late-messages -->
-          ### Did a late message send you here?
-
-          You reported a problem or asked for something in Vorssaint, and a change for it has been made. You would normally get a message on your issue when that happens and another when the new version is out. From 2 December 2026 those messages stopped, so yours is late. The delay was on our side and wasn't caused by anything you did. It doesn't mean your problem is fixed, which is why we ask you to check once the new version is out.
-
-          **If the message names a version**
-
-          1. Update Vorssaint to that version or a newer one. If you already have it, there is nothing to install.
-          2. Try what you reported again.
-          3. Reply **on your own issue**, not here. Say whether it is fixed, partly fixed or still happening.
-
-          You have two weeks from the day of the message. If you don't reply, your issue is closed, but a comment on it reopens it at any time.
-
-          **If the message says the fix is coming in a future release**
-
-          You don't need to do anything yet. You'll get another message when that version is out.
-
-          **Why did it happen?** GitHub, the site that hosts this project, switched off a feature the messages relied on, as a security measure. It affected the messages only, not the app or your data.
-
-          ---
-
-          *The rest of this page is for people who maintain the project.*
-
-          SECTION
-            cat details.md >> page.md
-            if [ "$APPLY" = true ]; then
-              gh issue edit "$DETAILS_ISSUE" --body-file page.md
-            fi
-            echo "#$DETAILS_ISSUE: section for reporters goes on top"
-            echo "| #$DETAILS_ISSUE | | Section for reporters added on top |" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
           while read -r number pr at sha login half; do
             why= tag= published=
 
@@ -186,7 +149,7 @@ jobs:
           The fix for this came out in **$version**. It was added in #$pr.
 
           > [!IMPORTANT]
-          > This message is late. We should have asked you when $version came out, but a change at GitHub stopped these automatic messages on 2 December 2026 (#5473). Your two weeks to answer start today, not on the day of the release.
+          > This message is late. We should have asked you when $version came out, but a change at GitHub stopped these automatic messages on 2 December 2026. Your two weeks to answer start today, not on the day of the release. [Why it was late and what to do]($DETAILS_URL)
 
           @$login, could you update to $version or a newer version, if you have not already,
           and say whether it fixed things on your Mac? We cannot tell from here — yours is the
@@ -206,7 +169,7 @@ jobs:
           A fix for this was added in #$pr and will be included in a future release.
 
           > [!IMPORTANT]
-          > This message is late. We should have told you when the fix was added, but a change at GitHub stopped these automatic messages on 2 December 2026 (#5473). You have not missed a release: the fix is not in one yet.
+          > This message is late. We should have told you when the fix was added, but a change at GitHub stopped these automatic messages on 2 December 2026. You have not missed a release: the fix is not in one yet. [Why it was late]($DETAILS_URL)
 
           Nothing has changed on your Mac yet, and your issue is not considered fixed. When the release is available, you'll get a comment on this issue with the version to install. After that, you'll have two weeks to let us know if it solved the problem.
 
