@@ -82,14 +82,21 @@ name: Issue fix status
 # covers the whole issues/labels/comments/releases surface without asking for
 # that list to be widened, and this is the shape any later bot here should take.
 
+# Nothing here uses `pull_request_target`. GitHub blocks it by default in public
+# repositories, and neither job needs it: a merge is a push to `main`, and
+# issue-fix-hint.yml passes on the events that come before one.
+
 on:
-  pull_request_target:
-    types: [opened, reopened, edited, closed]
+  push:
+    branches: [main]
   workflow_run:
     # Not `release: published`. The release is created by `gh release create`
     # with the built-in token, and an event raised by that token does not start
     # another workflow, so a `release` trigger here would never fire once.
-    workflows: [Release]
+    #
+    # `Issue fix hint` does nothing but finish, which starts `reference-hint`.
+    # Both are matched by the `name:` in their files.
+    workflows: [Release, Issue fix hint]
     types: [completed]
   schedule:
     # Once a day is enough for a two-week clock, and late is as good as
@@ -102,8 +109,11 @@ permissions:
   contents: read
   issues: write
 
+# One group per merge. A group keeps a single run waiting and drops the others,
+# so merges sharing one would lose their labels when several land together. The
+# fork is part of a hint's group because branch names repeat between forks.
 concurrency:
-  group: issue-fix-status-${{ github.event.pull_request.number || github.event.workflow_run.head_branch }}
+  group: issue-fix-status-${{ github.event_name == 'push' && github.sha || github.event_name == 'workflow_run' && format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) || 'daily' }}
   cancel-in-progress: false
 
 env:
@@ -124,10 +134,10 @@ env:
 jobs:
   fixed-on-main:
     name: Label the issues a merged PR referenced
+    # The repository is named because a fork syncing its `main` is a push too.
     if: >-
-      github.event_name == 'pull_request_target'
-      && github.event.action == 'closed'
-      && github.event.pull_request.merged == true
+      github.event_name == 'push'
+      && github.repository == 'vorssaint/vorssaint-utils'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -137,10 +147,25 @@ jobs:
       # part of it is interpolated into a command.
       - name: Label the referenced issues
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+
+          # The pull request whose merge made this commit. A direct push has
+          # none. GitHub can take a moment to connect the two after a merge, so
+          # an empty answer is asked again before it is believed.
+          PR_NUMBER=
+          for wait in 0 10 20; do
+            sleep "$wait"
+            PR_NUMBER=$(gh api "repos/$GH_REPO/commits/$MERGE_SHA/pulls" \
+              | jq -r --arg sha "$MERGE_SHA" \
+                  'first(.[] | select(.merged_at != null and .merge_commit_sha == $sha) | .number) // empty')
+            [ -z "$PR_NUMBER" ] || break
+          done
+          if [ -z "$PR_NUMBER" ]; then
+            echo "$MERGE_SHA did not come from a pull request, nothing to do"
+            exit 0
+          fi
 
           gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.body // ""' > pr-body.txt
 
@@ -205,10 +230,11 @@ jobs:
       contents: read
       issues: read
       pull-requests: write
+    # How the other workflow ended is not checked. It decides nothing, and all
+    # this reads from it is where it came from, which GitHub fills in.
     if: >-
-      github.event_name == 'pull_request_target'
-      && github.event.action != 'closed'
-      && github.event.pull_request.user.type != 'Bot'
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -218,9 +244,25 @@ jobs:
       # only ever grepped.
       - name: Comment on a description that leaves the reporter out
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
+
+          # `workflow_run.pull_requests` is empty for a fork, so the open pull
+          # request is found by the branch it comes from. With no owner GitHub
+          # would ignore the filter and answer with somebody else's.
+          PR_NUMBER=
+          if [ -n "$HEAD_OWNER" ] && [ -n "$HEAD_BRANCH" ]; then
+            PR_NUMBER=$(gh api --method GET "repos/$GH_REPO/pulls" \
+                -f state=open -f base=main -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+              | jq -r --arg owner "$HEAD_OWNER" --arg branch "$HEAD_BRANCH" \
+                  'first(.[] | select(.head.ref == $branch and .head.user.login == $owner and .user.type != "Bot") | .number) // empty')
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No open pull request from that branch, nothing to do"
+            exit 0
+          fi
 
           gh api "repos/$GH_REPO/pulls/$PR_NUMBER" --jq '.body // ""' > pr-body.txt
 
