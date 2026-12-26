@@ -9,8 +9,8 @@ name: Issue fix catch-up
 #   the fix is in a stable release            ->  `please confirm close`
 #   the fix is merged but not released yet    ->  `fixed (pending release)`
 #
-# Each also gets the comment issue-fix-status.yml would have posted, in the same
-# words, with a note saying why it is late. That workflow takes over from there:
+# Each also gets the comment issue-fix-status.yml would have posted, reworded
+# only where it has to say that it is late and why. That workflow takes over from there:
 # the two weeks run from the comment posted here, and the next stable release
 # asks whoever is still waiting for one.
 #
@@ -138,24 +138,25 @@ jobs:
             fi
 
             # The comments issue-fix-status.yml posts, markers included, since its
-            # other jobs read those. Only the note is new. Expanded heredocs: keep
+            # other jobs read those. Expanded heredocs: keep
             # the text free of backticks and `$`.
             if [ -n "$tag" ]; then
               cat > comment.md <<COMMENT
-          The fix for this is out now, in **$version**. It was added in #$pr.
+          The fix for this came out in **$version**. It was added in #$pr.
 
-          @$login, could you update to that version and say whether it fixed things
-          on your Mac? We cannot tell from here — yours is the setup that found this.
+          > [!IMPORTANT]
+          > This message is late. We should have asked you when $version came out, but a change at GitHub stopped these automatic messages on 2 December 2026 (#5473). Your two weeks to answer start today, not on the day of the release.
+
+          @$login, could you update to $version or a newer version, if you have not already,
+          and say whether it fixed things on your Mac? We cannot tell from here — yours is the
+          setup that found this.
 
           Please say **how much of it is fixed**, not only whether it is. If part of what you
           reported still happens, or something related turned up, say so here and the issue goes
           back for another look — this is not a last call.
 
-          If nothing arrives in two weeks the issue will be closed as it stands, and a comment
-          reopens it at any point after that.
-
-          > [!NOTE]
-          > This message is late. It should have reached you when $version came out, but a change at GitHub stopped these automatic messages on 2 December 2026. The two weeks start today. If you already have $version or a newer version, there is nothing to update before you answer. Details are in #5473.
+          If nothing arrives in two weeks from today the issue will be closed as it stands, and a
+          comment reopens it at any point after that.
 
           <!-- vorssaint-fix-status confirm=$tag -->
           COMMENT
@@ -163,12 +164,12 @@ jobs:
               cat > comment.md <<COMMENT
           A fix for this was added in #$pr and will be included in a future release.
 
+          > [!IMPORTANT]
+          > This message is late. We should have told you when the fix was added, but a change at GitHub stopped these automatic messages on 2 December 2026 (#5473). You have not missed a release: the fix is not in one yet.
+
           Nothing has changed on your Mac yet, and your issue is not considered fixed. When the release is available, you'll get a comment on this issue with the version to install. After that, you'll have two weeks to let us know if it solved the problem.
 
           If it only fixes part of the issue, tell us what still doesn't work. A report can include multiple problems, and we need to know which ones remain.
-
-          > [!NOTE]
-          > This message is late. It should have reached you when the fix was added, but a change at GitHub stopped these automatic messages on 2 December 2026. Details are in #5473.
 
           <!-- vorssaint-fix-status sha=$sha pr=$pr -->
           COMMENT
