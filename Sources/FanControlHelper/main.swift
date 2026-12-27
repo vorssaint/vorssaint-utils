@@ -96,6 +96,7 @@ private final class FanControlController {
     private var temperatureFailures = 0
     private var lastStopReason: FanControlStopReason?
     private var coolingLevel: Int?
+    private var curveStabilizer = FanControlCurveStabilizer()
     private var activeConfiguration: FanControlConfiguration?
     private var connectionCount = 0
     private var idleGeneration = 0
@@ -279,6 +280,7 @@ private final class FanControlController {
             isCooling = true
             coolingLevel = level
             activeConfiguration = configuration
+            curveStabilizer = FanControlCurveStabilizer()
             isRecovering = false
             let uptime = ProcessInfo.processInfo.systemUptime
             endsAt = duration.map { Date().addingTimeInterval($0) }
@@ -316,6 +318,7 @@ private final class FanControlController {
         do {
             _ = try hardware.updateCooling(level: level)
             activeConfiguration = configuration
+            curveStabilizer = FanControlCurveStabilizer()
             coolingLevel = level
             let uptime = ProcessInfo.processInfo.systemUptime
             endsAt = duration.map { Date().addingTimeInterval($0) }
@@ -345,7 +348,8 @@ private final class FanControlController {
                 curves: configuration.curves,
                 temperatures: sample.readings,
                 gpuPoweredDown: sample.gpuPoweredDown,
-                previousLevel: previousLevel
+                previousLevel: previousLevel,
+                tuning: configuration.effectiveCurveTuning
             )
         }
     }
@@ -382,6 +386,7 @@ private final class FanControlController {
         owner = nil
         coolingLevel = nil
         activeConfiguration = nil
+        curveStabilizer = FanControlCurveStabilizer()
         endsAt = nil
         endsAtUptime = nil
         verificationFailures = 0
@@ -442,8 +447,13 @@ private final class FanControlController {
             if let hardware, let requested = requestedLevel(for: configuration, hardware: hardware,
                                                            previousLevel: coolingLevel) {
                 temperatureFailures = 0
-                level = requested
+                level = curveStabilizer.target(
+                    requested: requested, previous: coolingLevel,
+                    uptime: ProcessInfo.processInfo.systemUptime,
+                    tuning: configuration.effectiveCurveTuning
+                )
             } else {
+                curveStabilizer = FanControlCurveStabilizer()
                 temperatureFailures += 1
             }
         }

@@ -188,7 +188,7 @@ final class FanControlHardware {
     /// failure here returns the fans to the system at once.
     func updateCooling(level: Int) throws -> [FanControlFanReading] {
         let fans = try discoverControlledFans()
-        guard FanControlPolicy.validCoolingLevel(level) else {
+        guard FanControlPolicy.validTargetCoolingLevel(level) else {
             throw FanControlHardwareError.operationFailed
         }
         do {

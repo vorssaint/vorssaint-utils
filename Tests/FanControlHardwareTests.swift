@@ -176,6 +176,11 @@ enum FanControlHardwareContract {
         suite.expect(updated?.count == 2 && healthyState.values["F0Tg"] == 4_880
                         && healthyState.values["F1Tg"] == 4_880 && healthy.coolingIsIntact(),
                      "an active cooling update preserves manual mode at the new targets")
+        let fineUpdate = try? healthy.updateCooling(level: 46)
+        suite.expect(fineUpdate?.count == 2
+                        && healthyState.values["F0Tg"] == 3_316
+                        && healthyState.values["F1Tg"] == 3_316 && healthy.coolingIsIntact(),
+                     "a fine-grained curve target is written and verified on both fans")
         suite.expect(healthy.restoreAutomatic() && healthyState.automatic
                         && !healthy.coolingIsIntact(),
                      "successful restoration returns every fan to firmware and forgets active targets")

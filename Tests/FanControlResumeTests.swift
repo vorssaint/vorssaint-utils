@@ -883,6 +883,9 @@ enum FanControlResumeContract {
                 systemControlUnconfirmed: service.awaitingSystemControl, interruption: service.interruption,
                 mode: mode, coolingLevel: .constant(defaults.values[DefaultsKey.fanControlCoolingLevel] as? Int ?? 100),
                 curves: .constant([FanControlConfiguration.defaultCurve]),
+                curveHysteresis: .constant(FanControlCurveTuning.standard.hysteresisCelsius),
+                curveDownshiftDelay: .constant(FanControlCurveTuning.standard.downshiftDelaySeconds),
+                curveOffset: .constant(FanControlCurveTuning.standard.coolingOffset),
                 resume: .constant(defaults.bool(forKey: DefaultsKey.fanControlResume)),
                 temperatureUnit: .celsius, authorize: {}, applyConfiguration: apply ?? service.applyConfiguration,
                 stopCooling: service.returnToSystem
@@ -934,7 +937,7 @@ enum FanControlResumeContract {
             let active = controller.statusResponse()
             let manual = selection == .manual
             let label = manual ? strings.applyManual : strings.applyCurve
-            let configuration = manual ? FanControlConfiguration.manual(level: 65) : .curve([FanControlConfiguration.defaultCurve])
+            let configuration = manual ? FanControlConfiguration.manual(level: 65) : .curve([FanControlConfiguration.defaultCurve], tuning: .standard)
             func expectApply(enabled: Bool, _ context: String) {
                 var applications: [FanControlConfiguration] = []
                 let host = renderCard { applications.append($0) }

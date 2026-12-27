@@ -50,7 +50,7 @@ enum M4MaxTemperatureFixtures {
     ],
         gpu: [59.92347717285156],
         hottest: 85.375, average: 67.50980710983276,
-        defaultLevel: 100, balancedLevel: 75)
+        defaultLevel: 100, balancedLevel: 73)
 
     // 2026-10-09T15:36:47.044Z, 20261009T153611Z-paired-read.jsonl, sample 16.
     // CPU busy 10.79%; original selected CPU 48.875000 C.
@@ -86,7 +86,7 @@ enum M4MaxTemperatureFixtures {
     ],
         gpu: [47.90591812133789],
         hottest: 53.234375, average: 49.51203727722168,
-        defaultLevel: 20, balancedLevel: 0)
+        defaultLevel: 17, balancedLevel: 0)
 
     // 2026-10-09T15:40:22.145Z, 20261009T153928Z-idle.jsonl, sample 25.
     // CPU busy 6.02%; original selected CPU 45.211327 C.
@@ -122,5 +122,5 @@ enum M4MaxTemperatureFixtures {
     ],
         gpu: [44.92494201660156],
         hottest: 53.234375, average: 44.03731083869934,
-        defaultLevel: 20, balancedLevel: 0)
+        defaultLevel: 17, balancedLevel: 0)
 }

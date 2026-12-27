@@ -79,7 +79,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 ### Know what your Mac is doing
 
 - **System monitor.** CPU, GPU, memory, temperatures, battery health and power use, with history graphs and a view of energy-hungry apps.
-- **Fan Control (beta).** Set manual fan speeds or temperature curves and monitor live RPM.
+- **Fan Control (beta).** Set manual fan speeds or temperature curves and monitor live RPM. Curve mode supports fine-grained targets, adjustable cooling hysteresis, a downshift delay and a global speed offset. Existing thermal and hardware protections remain active.
 - **Menu bar readouts.** Put your chosen readings, usage bars, battery time or fan speed directly in the menu bar.
 - **Network.** See live traffic, session totals and your local IP address, or run a speed test.
 - **Alerts.** Get notified about sustained CPU load, high temperatures, memory pressure, low disk space or low battery.

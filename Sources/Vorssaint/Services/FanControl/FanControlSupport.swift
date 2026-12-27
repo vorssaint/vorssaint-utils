@@ -50,10 +50,56 @@ struct FanControlCurve: Codable, Equatable, Sendable {
     var points: [FanControlCurvePoint]
 }
 
+/// Curve points remain editable in 5% steps. Runtime targets use 1% resolution.
+struct FanControlCurveTuning: Codable, Equatable, Sendable {
+    var hysteresisCelsius: Int
+    var downshiftDelaySeconds: Int
+    var coolingOffset: Int
+
+    static let standard = Self(hysteresisCelsius: 5, downshiftDelaySeconds: 15, coolingOffset: 0)
+    static let hysteresisRange = 0...10
+    static let delayRange = 0...60
+    static let offsetRange = -20...50
+
+    var isValid: Bool {
+        Self.hysteresisRange.contains(hysteresisCelsius)
+            && Self.delayRange.contains(downshiftDelaySeconds)
+            && Self.offsetRange.contains(coolingOffset)
+    }
+}
+
+/// Session-scoped state. A rising demand is never delayed. A cooling demand
+/// must remain below the verified target before decreasing at most two
+/// percentage points per watchdog tick. Missing readings reset the wait.
+struct FanControlCurveStabilizer {
+    private var lowerSince: TimeInterval?
+
+    mutating func target(requested: Int?, previous: Int?, uptime: TimeInterval,
+                         tuning: FanControlCurveTuning) -> Int? {
+        guard let requested, tuning.isValid else {
+            lowerSince = nil
+            return nil
+        }
+        guard let previous, requested < previous else {
+            lowerSince = nil
+            return requested
+        }
+        if lowerSince == nil { lowerSince = uptime }
+        guard let lowerSince, uptime - lowerSince >= Double(tuning.downshiftDelaySeconds) else {
+            return previous
+        }
+        return max(requested, previous - 2)
+    }
+}
+
 struct FanControlConfiguration: Codable, Equatable, Sendable {
     var mode: FanControlMode
     var manualLevel: Int
     var curves: [FanControlCurve]
+    // Optional for compatibility with configurations saved by older app builds.
+    var curveTuning: FanControlCurveTuning? = nil
+
+    var effectiveCurveTuning: FanControlCurveTuning { curveTuning ?? .standard }
 
     static let defaultCurve = FanControlCurve(
         sensor: .hottestSoC,
@@ -68,10 +114,12 @@ struct FanControlConfiguration: Codable, Equatable, Sendable {
                                 curves: [])
     }
 
-    static func curve(_ curves: [FanControlCurve]) -> FanControlConfiguration {
+    static func curve(_ curves: [FanControlCurve],
+                      tuning: FanControlCurveTuning? = nil) -> FanControlConfiguration {
         FanControlConfiguration(mode: .curve,
                                 manualLevel: FanControlPolicy.defaultCoolingLevel,
-                                curves: curves)
+                                curves: curves,
+                                curveTuning: tuning)
     }
 
     static func encodeCurves(_ curves: [FanControlCurve]) -> String? {
@@ -180,7 +228,6 @@ enum FanControlPolicy {
     static let minimumCurvePointCount = 2
     static let maximumCurvePointCount = 8
     static let maximumCurveCount = FanControlTemperatureSource.allCases.count
-    static let curveHysteresis = 2.0
 
     static func isAutomaticMode(_ mode: UInt8) -> Bool {
         mode == 0 || mode == 3
@@ -204,8 +251,11 @@ enum FanControlPolicy {
     }
 
     static func validCoolingLevel(_ level: Int) -> Bool {
+        validTargetCoolingLevel(level) && level.isMultiple(of: coolingLevelStep)
+    }
+
+    static func validTargetCoolingLevel(_ level: Int) -> Bool {
         (minimumCoolingLevel...maximumCoolingLevel).contains(level)
-            && level.isMultiple(of: coolingLevelStep)
     }
 
     static func targetRPMMatches(target: Double, expected: Double) -> Bool {
@@ -222,7 +272,7 @@ enum FanControlPolicy {
     static func coolingTargetRPM(minimum: Double, maximum: Double,
                                  level: Int) -> Double? {
         guard validBounds(minimum: minimum, maximum: maximum),
-              validCoolingLevel(level) else { return nil }
+              validTargetCoolingLevel(level) else { return nil }
         return minimum + (maximum - minimum) * Double(level) / 100
     }
 
@@ -233,7 +283,7 @@ enum FanControlPolicy {
         case .manual:
             return validCoolingLevel(configuration.manualLevel)
         case .curve:
-            return validCurves(configuration.curves)
+            return validCurves(configuration.curves) && configuration.effectiveCurveTuning.isValid
         }
     }
 
@@ -322,24 +372,29 @@ enum FanControlPolicy {
     static func curveCoolingLevel(curves: [FanControlCurve],
                                   temperatures: [FanControlTemperatureReading],
                                   gpuPoweredDown: Bool = false,
-                                  previousLevel: Int? = nil) -> Int? {
-        guard let requested = evaluatedCurveCoolingLevel(curves: curves,
-                                                         temperatures: temperatures,
-                                                         gpuPoweredDown: gpuPoweredDown) else { return nil }
+                                  previousLevel: Int? = nil,
+                                  tuning: FanControlCurveTuning = .standard) -> Int? {
+        guard tuning.isValid,
+              let requested = evaluatedCurveCoolingLevel(curves: curves,
+                                                        temperatures: temperatures,
+                                                        gpuPoweredDown: gpuPoweredDown,
+                                                        tuning: tuning) else { return nil }
         guard let previousLevel, requested < previousLevel else { return requested }
-        let warmerReadings = temperatures.map {
-            FanControlTemperatureReading(source: $0.source,
-                                         celsius: $0.celsius + curveHysteresis)
-        }
+        // Validate actual readings, not the deliberately shifted cooling input.
+        // This also avoids rejecting a valid reading near the sensor ceiling.
         guard let held = evaluatedCurveCoolingLevel(curves: curves,
-                                                    temperatures: warmerReadings,
-                                                    gpuPoweredDown: gpuPoweredDown) else { return nil }
+                                                    temperatures: temperatures,
+                                                    gpuPoweredDown: gpuPoweredDown,
+                                                    tuning: tuning,
+                                                    temperatureOffset: Double(tuning.hysteresisCelsius)) else { return nil }
         return min(previousLevel, max(requested, held))
     }
 
     private static func evaluatedCurveCoolingLevel(curves: [FanControlCurve],
                                                    temperatures: [FanControlTemperatureReading],
-                                                   gpuPoweredDown: Bool) -> Int? {
+                                                   gpuPoweredDown: Bool,
+                                                   tuning: FanControlCurveTuning,
+                                                   temperatureOffset: Double = 0) -> Int? {
         guard validCurves(curves) else { return nil }
         let values = Dictionary(temperatures.map { ($0.source, $0.celsius) },
                                 uniquingKeysWith: { _, newest in newest })
@@ -353,9 +408,10 @@ enum FanControlPolicy {
                 return nil
             }
             levels.append(interpolatedCoolingLevel(points: curve.points,
-                                                   temperature: temperature))
+                                                   temperature: temperature + temperatureOffset))
         }
-        return levels.max()
+        guard let level = levels.max() else { return nil }
+        return min(maximumCoolingLevel, max(minimumCoolingLevel, level + tuning.coolingOffset))
     }
 
     static func interpolatedCoolingLevel(points: [FanControlCurvePoint],
@@ -373,8 +429,7 @@ enum FanControlPolicy {
                 / Double(upper.temperature - lower.temperature)
             let raw = Double(lower.coolingLevel)
                 + Double(upper.coolingLevel - lower.coolingLevel) * progress
-            let stepped = Int(ceil(raw / Double(coolingLevelStep) - 1e-9))
-                * coolingLevelStep
+            let stepped = Int(ceil(raw - 1e-9))
             return min(maximumCoolingLevel, max(minimumCoolingLevel, stepped))
         }
         return last.coolingLevel
