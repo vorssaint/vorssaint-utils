@@ -848,6 +848,37 @@ enum NotchCompactTests {
             return min(top, bottom)...max(top, bottom)
         }
         let lines = visibleLines(source)
+
+        // Switch during a SwiftUI update so onReceive can arrive after the
+        // editor has loaded the short note, as it does in the compact menu.
+        func picker(_ index: Int) -> some View {
+            Color.clear.onChange(of: index) { _, choice in
+                pad.selectedPadID = pad.pads[choice].id
+                pad.text = pad.pads[choice].text
+            }
+        }
+        let menu = NSHostingView(rootView: picker(0))
+        host.addSubview(menu)
+        settle(host)
+        func chooseFromMenu(_ index: Int) {
+            menu.rootView = picker(index)
+            settle(host)
+        }
+        pad.pads[1].text = "Short note"
+        chooseFromMenu(1)
+        suite.expect(source.string == "Short note", "the compact picker loads the short note")
+        let secondSelection = NSRange(location: 1, length: 3)
+        source.setSelectedRange(secondSelection)
+        chooseFromMenu(0)
+        suite.expect(source.selectedRange() == hidden && visibleLines(source) == lines,
+                     "the compact picker restores the long note's selection and visible lines")
+        chooseFromMenu(1)
+        suite.expect(source.selectedRange() == secondSelection,
+                     "the compact picker restores the short note's own selection")
+        chooseFromMenu(0)
+        menu.removeFromSuperview()
+        pad.pads[1].text = text
+
         show(false)
         show(true)
         guard let manual = editor() else { return suite.expect(false, "the long note reopens") }

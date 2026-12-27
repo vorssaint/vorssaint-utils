@@ -92,10 +92,22 @@ struct MixerApp: Identifiable, Equatable {
             && isBypassed == other.isBypassed
     }
 
-    func hasSameControls(as other: MixerApp) -> Bool {
-        hasSameSource(as: other) && selectedOutputDeviceUID == other.selectedOutputDeviceUID
+    // Finder has a persistent row before Quick Look opens an audio connection.
+    // Only this first connection can inherit a request across an object change.
+    func startsFinderAudio(after previous: MixerApp) -> Bool {
+        id == MixerRoutingSupport.finderBundleIdentifier && identity == previous.identity
+            && ownerPid > 0 && ownerPid == previous.ownerPid && !isBypassed && !previous.isBypassed
+            && previous.audioObjects.isEmpty && !audioObjects.isEmpty
+    }
+
+    func hasSameOutput(as other: MixerApp) -> Bool {
+        selectedOutputDeviceUID == other.selectedOutputDeviceUID
             && effectiveOutputDeviceUID == other.effectiveOutputDeviceUID
             && outputDeviceUnavailable == other.outputDeviceUnavailable
+    }
+
+    func hasSameControls(as other: MixerApp) -> Bool {
+        hasSameSource(as: other) && hasSameOutput(as: other)
     }
 
     mutating func changeOutput(waitingFor change: DefaultChange? = nil) {
@@ -2843,11 +2855,14 @@ final class AppVolumeMixer: ObservableObject {
         let next = rows.map { row in
             var row = row
             row.volume = row.isBypassed ? 1 : (storedVolume(for: row.identity, saved: saved) ?? 1)
-            if let old = previous[row.id], !row.isBypassed, !isUnity(row.volume) {
+            guard let old = previous[row.id] else { return row }
+            if !row.isBypassed, !isUnity(row.volume) {
                 row.awaitingOutput = old.awaitingOutput || old.effectiveOutputDeviceUID != row.effectiveOutputDeviceUID
             }
-            guard let old = previous[row.id], old.hasSameSource(as: row) else { return row }
-            let sameControls = old.hasSameControls(as: row)
+            let sameSource = old.hasSameSource(as: row)
+            guard sameSource || row.startsFinderAudio(after: old) else { return row }
+            let sameOutput = old.hasSameOutput(as: row)
+            let sameControls = sameSource && sameOutput
             if !old.isPlaying, row.isPlaying, let uid = row.effectiveOutputDeviceUID,
                MixerRoutingSupport.isAirPlaySentinel(uid) {
                 engines[row.id]?.gainBox.requireRender()
@@ -2866,7 +2881,7 @@ final class AppVolumeMixer: ObservableObject {
             let becameDefault = old.selectedOutputDeviceUID != nil && row.selectedOutputDeviceUID == nil
                 && old.selectedOutputDeviceUID == row.effectiveOutputDeviceUID
                 && old.effectiveOutputDeviceUID == row.effectiveOutputDeviceUID
-            if sameControls || becameDefault || old.defaultChange != nil {
+            if sameOutput || becameDefault || old.defaultChange != nil {
                 if sameControls { row.volumeControlID = old.volumeControlID }
                 if row.volume <= 0.001 { row.mutedRequest = old.mutedRequest }
                 if let request = old.pendingVolume, request.matchesStoredVolume(row.volume) {

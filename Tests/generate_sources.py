@@ -1892,6 +1892,7 @@ def main():
           + "static let menuPreparationQueue = DispatchQueue(label: \"shelf-menu-preparation-test\")\n"
           + "var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()\n"
           + "var firstFileClick: (file: ShelfFileResolution.Candidate, origin: ShelfActionOrigin)?\n"
+          + "var confirmReplacement: (URL) -> Bool = { _ in false }\n"
           + "var menuRequests = ShelfContextMenuRequests<ShelfActionRequest, NSEvent>()\n"
           + "var menuResolution: ShelfFileResolution.Cancellation?\nvar menuApplications: DispatchWorkItem?\n"
           + "func noteInteraction() {}\n"
@@ -2001,7 +2002,7 @@ def main():
     scratchpad_service = "Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift"
     scratchpad_view = "Sources/Vorssaint/UI/Notch/NotchScratchpadView.swift"
     scratchpad_reading = "Sources/Vorssaint/UI/Scratchpad/ScratchpadView.swift"
-    write("NotchCompact.swift", "import AppKit\nimport AVFoundation\nimport Carbon.HIToolbox\nimport SwiftUI\nextension NotchCompactTests {\n"
+    write("NotchCompact.swift", "import AppKit\nimport AVFoundation\nimport Carbon.HIToolbox\nimport Combine\nimport SwiftUI\nextension NotchCompactTests {\n"
           + declaration("Sources/Vorssaint/UI/CameraPreview/CameraPreviewView.swift", "private struct CameraLayerView:")
               .replace("private struct CameraLayerView", "struct CameraLayerView", 1)
           + declaration("Sources/Vorssaint/UI/Notch/NotchCameraView.swift", "struct NotchCameraView:")

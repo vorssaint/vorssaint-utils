@@ -375,11 +375,23 @@ enum ShelfFileResolution {
             verifiedFile(at: target, refreshed: refreshed)?.reference
         }
 
+        /// Some editors implement a save by deleting the old document and
+        /// writing a new one. The same sequence can leave an unrelated file.
+        /// Only an explicit Open can offer to bind this specific replacement.
+        func replacementForConfirmation() -> File? {
+            guard hasSavedIdentity,
+                  let proposed = verifiedFile(at: url, allowReplacement: true), proposed.savedOver,
+                  let bookmark = ShelfFileResolution.bookmark(for: URL(filePath: url.path)),
+                  let current = Candidate(id: id, url: url, bookmark: bookmark).verifiedFile(at: url),
+                  !current.savedOver, current.reference == proposed.reference else { return nil }
+            return File(id: id, url: url, healed: true, bookmark: bookmark, reference: current.reference)
+        }
+
         /// `savedOver` means the tile's path holds a newer save of the same
         /// document, so its bookmark names a file that is no longer there.
-        fileprivate func verifiedFile(at target: URL,
-                                      refreshed: Data? = nil) -> (reference: NSURL, savedOver: Bool)? {
-            let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
+        fileprivate func verifiedFile(at target: URL, refreshed: Data? = nil,
+                                      allowReplacement: Bool = false) -> (reference: NSURL, savedOver: Bool)? {
+            let keys = ShelfFileResolution.identityKeys
             guard let bookmark, let reference = ShelfFileResolution.fileReference(to: target),
                   let current = try? reference.resourceValues(forKeys: Array(keys)) else { return nil }
 
@@ -407,13 +419,27 @@ enum ShelfFileResolution {
             func isSavedOver(_ saved: URLResourceValues, _ data: Data) -> Bool {
                 guard target.path == url.path else { return false }
                 let identifier = saved.fileIdentifier ?? ShelfFileResolution.legacyFileIdentifier(in: data)
+                let currentID = (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
+                // Setting an older modification date can move creation back.
+                if let identifier, identifier == currentID { return true }
+                var info = stat()
+                guard saved.isRegularFile != false, saved.isDirectory != true,
+                      saved.isSymbolicLink != true, current[.isRegularFileKey] as? Bool == true,
+                      lstat(target.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+                      info.st_ino == currentID else { return false }
                 switch ShelfFileResolution.whereabouts(of: identifier, onVolumeOf: target) {
                 case .gone, .unsupported:
-                    return true
+                    if let document = saved.documentIdentifier, document > 0 {
+                        return document == (current[.documentIdentifierKey] as? NSNumber)?.intValue || allowReplacement
+                    }
+                    // A coordinated save can carry both original timestamps
+                    // across the replacement even without a document ID.
+                    if let added = saved.addedToDirectoryDate,
+                       added == current[.addedToDirectoryDateKey] as? Date,
+                       saved.creationDate == current[.creationDateKey] as? Date { return true }
+                    return allowReplacement
                 case let .found(path):
-                    // An older modification date can move the creation date back.
-                    return identifier == (current[.fileIdentifierKey] as? NSNumber)?.uint64Value
-                        || ShelfFileResolution.isBackup(path, of: target)
+                    return allowReplacement && ShelfFileResolution.isBackup(path, of: target)
                 case .unknown:
                     return false
                 }
@@ -511,12 +537,16 @@ enum ShelfFileResolution {
         return backup.lastPathComponent == name + "~" || backup.lastPathComponent == name + ".bak"
     }
 
+    private static let identityKeys: Set<URLResourceKey> = [
+        .fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey, .addedToDirectoryDateKey,
+        .documentIdentifierKey, .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey
+    ]
+
     /// Include the file ID in the existing bookmark read at intake. A
     /// provider without these keys can still supply a normal drag bookmark.
     static func bookmark(for url: URL) -> Data? {
         guard isLocalFile(url) else { return nil }
-        let keys: Set<URLResourceKey> = [.fileIdentifierKey, .volumeUUIDStringKey, .creationDateKey]
-        return (try? url.bookmarkData(includingResourceValuesForKeys: keys)) ?? (try? url.bookmarkData())
+        return (try? url.bookmarkData(includingResourceValuesForKeys: identityKeys)) ?? (try? url.bookmarkData())
     }
 
     /// A candidate that is still alive, possibly under a new path when its
