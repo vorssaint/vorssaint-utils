@@ -84,6 +84,7 @@ enum RecorderPreparationTests {
         }
         func delete(_ take: Take) { deleted.append(take) }
         func freeBytes() -> Int64 { 10_000_000_000 }
+        func physicalBytes() -> Int64? { 10_000_000_000 }
     }
     final class RecorderWriter {
         static var replies: [(RecorderWriter?) -> Void] = []
