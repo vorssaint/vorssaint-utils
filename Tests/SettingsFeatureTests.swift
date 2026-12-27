@@ -599,6 +599,8 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.finderRenameShortcut),
                "the Finder rename choice and shortcut travel with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.finderNewFileEnabled)
+                     && backupKeys.contains(DefaultsKey.finderPlaceWindows)
+                     && backupKeys.contains(DefaultsKey.finderSplitWindows)
                      && backupKeys.contains(DefaultsKey.finderOpenWindow)
                      && backupKeys.contains(DefaultsKey.finderNewFileKinds)
                      && backupKeys.contains(DefaultsKey.finderNewFileCustomItems)

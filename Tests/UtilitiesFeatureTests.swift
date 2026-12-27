@@ -14,6 +14,7 @@ import VMStatisticsCompat
 enum UtilitiesFeatureTests {
     static func run(_ suite: TestSuite) {
         FinderNewFileTests.run(suite)
+        FinderWindowPlacementTests.run(suite)
         // MARK: Port manager parser
 
         let lsofFixture = """

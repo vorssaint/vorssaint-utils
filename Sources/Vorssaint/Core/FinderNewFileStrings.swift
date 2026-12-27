@@ -5,6 +5,8 @@ import Foundation
 
 /// Shared by the app and the Finder extension; the latter cannot load L10n.
 struct FinderNewFileStrings {
+    let placeWindows: String
+    let splitWindows: String
     let openWindow: String
     let windowHelp: String
     let title: String
@@ -40,6 +42,8 @@ struct FinderNewFileStrings {
 
     private static let table: [String: Self] = [
         "en-US": .init(
+            placeWindows: "Place windows side by side",
+            splitWindows: "Split both windows if space is limited",
             openWindow: "Open in New Finder Window",
             windowHelp: "Requires Finder Automation. Use Services for files and the path bar.",
             title: "New File",
@@ -66,6 +70,8 @@ struct FinderNewFileStrings {
             invalidItem: "Enter a menu name and a valid file name and extension."
         ),
         "nl": .init(
+            placeWindows: "Plaats vensters naast elkaar",
+            splitWindows: "Verdeel de ruimte bij plaatsgebrek",
             openWindow: "Open in nieuw Finder-venster",
             windowHelp: "Vereist automatisering van Finder. Gebruik Voorzieningen voor bestanden en de padbalk.",
             title: "Nieuw bestand",
@@ -92,6 +98,8 @@ struct FinderNewFileStrings {
             invalidItem: "Voer een menunaam en een geldige bestandsnaam en extensie in."
         ),
         "pt-BR": .init(
+            placeWindows: "Posicionar janelas lado a lado",
+            splitWindows: "Dividir o espaço se necessário",
             openWindow: "Abrir em Nova Janela do Finder",
             windowHelp: "Requer Automação do Finder. Use Serviços para arquivos e a barra de caminho.",
             title: "Novo arquivo",
@@ -118,6 +126,8 @@ struct FinderNewFileStrings {
             invalidItem: "Informe um nome no menu, um nome de arquivo e uma extensão válidos."
         ),
         "tr": .init(
+            placeWindows: "Pencereleri yan yana yerleştir",
+            splitWindows: "Alan yetersizse iki pencereyi eşit böl",
             openWindow: "Yeni Finder Penceresinde Aç",
             windowHelp: "Finder otomasyonu gerekir. Dosyalar ve yol çubuğu için Servisler’i kullanın.",
             title: "Yeni dosya",
@@ -144,6 +154,8 @@ struct FinderNewFileStrings {
             invalidItem: "Bir menü adı, geçerli dosya adı ve uzantı girin."
         ),
         "ru": .init(
+            placeWindows: "Расположить окна рядом",
+            splitWindows: "При нехватке места разделить экран поровну",
             openWindow: "Открыть в новом окне Finder",
             windowHelp: "Требуется автоматизация Finder. Для файлов и строки пути используйте «Службы».",
             title: "Новый файл",
@@ -170,6 +182,8 @@ struct FinderNewFileStrings {
             invalidItem: "Укажите название в меню, допустимое имя файла и расширение."
         ),
         "es": .init(
+            placeWindows: "Colocar las ventanas una junto a otra",
+            splitWindows: "Dividir el espacio si es necesario",
             openWindow: "Abrir en una ventana nueva del Finder",
             windowHelp: "Requiere automatización del Finder. Usa Servicios para los archivos y la barra de ruta.",
             title: "Nuevo archivo",
@@ -196,6 +210,8 @@ struct FinderNewFileStrings {
             invalidItem: "Introduce un nombre de menú, un nombre de archivo y una extensión válidos."
         ),
         "ca": .init(
+            placeWindows: "Col·loca les finestres de costat",
+            splitWindows: "Divideix l’espai si cal",
             openWindow: "Obre en una finestra nova del Finder",
             windowHelp: "Cal automatitzar el Finder. Utilitza Serveis per als fitxers i la barra de ruta.",
             title: "Nou arxiu",
@@ -222,6 +238,8 @@ struct FinderNewFileStrings {
             invalidItem: "Escriu un nom per al menú i un nom d’arxiu i una extensió vàlids."
         ),
         "sk": .init(
+            placeWindows: "Umiestniť okná vedľa seba",
+            splitWindows: "Pri nedostatku miesta rozdeliť priestor rovnomerne",
             openWindow: "Otvoriť v novom okne Findera",
             windowHelp: "Vyžaduje automatizáciu Findera. Pre súbory a lištu cesty použite Služby.",
             title: "Nový súbor",
@@ -248,6 +266,8 @@ struct FinderNewFileStrings {
             invalidItem: "Zadajte názov v ponuke, platný názov súboru a príponu."
         ),
         "cs": .init(
+            placeWindows: "Umístit okna vedle sebe",
+            splitWindows: "Při nedostatku místa rozdělit prostor rovnoměrně",
             openWindow: "Otevřít v novém okně Finderu",
             windowHelp: "Vyžaduje automatizaci Finderu. Pro soubory a řádek cesty použijte Služby.",
             title: "Nový soubor",
@@ -274,6 +294,8 @@ struct FinderNewFileStrings {
             invalidItem: "Zadejte název v nabídce, platný název souboru a příponu."
         ),
         "de": .init(
+            placeWindows: "Fenster nebeneinander anordnen",
+            splitWindows: "Bei Platzmangel beide Fenster gleich breit anordnen",
             openWindow: "In neuem Finder-Fenster öffnen",
             windowHelp: "Erfordert Finder-Automation. Für Dateien und die Pfadleiste „Dienste“ verwenden.",
             title: "Neue Datei",
@@ -300,6 +322,8 @@ struct FinderNewFileStrings {
             invalidItem: "Gib einen Menünamen sowie einen gültigen Dateinamen und eine gültige Endung ein."
         ),
         "fr": .init(
+            placeWindows: "Placer les fenêtres côte à côte",
+            splitWindows: "Partager l’espace si nécessaire",
             openWindow: "Ouvrir dans une nouvelle fenêtre du Finder",
             windowHelp: "Nécessite l’automatisation du Finder. Utilisez Services pour les fichiers et la barre du chemin d’accès.",
             title: "Nouveau fichier",
@@ -326,6 +350,8 @@ struct FinderNewFileStrings {
             invalidItem: "Saisissez un nom de menu, un nom de fichier et une extension valides."
         ),
         "it": .init(
+            placeWindows: "Affianca le finestre",
+            splitWindows: "Dividi lo spazio se necessario",
             openWindow: "Apri in una nuova finestra del Finder",
             windowHelp: "Richiede l’automazione del Finder. Usa Servizi per i file e la barra del percorso.",
             title: "Nuovo file",
@@ -352,6 +378,8 @@ struct FinderNewFileStrings {
             invalidItem: "Inserisci un nome nel menu, un nome di file e un’estensione validi."
         ),
         "ja": .init(
+            placeWindows: "ウインドウを横に並べる",
+            splitWindows: "空きが足りない場合は均等に分割",
             openWindow: "新規Finderウインドウで開く",
             windowHelp: "Finderのオートメーションが必要です。ファイルとパスバーでは「サービス」を使います。",
             title: "新規ファイル",
@@ -378,6 +406,8 @@ struct FinderNewFileStrings {
             invalidItem: "メニュー名と有効なファイル名および拡張子を入力してください。"
         ),
         "ko": .init(
+            placeWindows: "윈도우 나란히 배치",
+            splitWindows: "공간이 부족하면 균등하게 분할",
             openWindow: "새 Finder 윈도우에서 열기",
             windowHelp: "Finder 자동화가 필요합니다. 파일과 경로 막대에는 서비스를 사용하세요.",
             title: "새로운 파일",
@@ -404,6 +434,8 @@ struct FinderNewFileStrings {
             invalidItem: "메뉴 이름과 유효한 파일 이름 및 확장자를 입력하세요."
         ),
         "uk": .init(
+            placeWindows: "Розташувати вікна поруч",
+            splitWindows: "Якщо місця замало, поділити простір порівну",
             openWindow: "Відкрити в новому вікні Finder",
             windowHelp: "Потрібна автоматизація Finder. Для файлів і рядка шляху використовуйте «Служби».",
             title: "Новий файл",
@@ -430,6 +462,8 @@ struct FinderNewFileStrings {
             invalidItem: "Введіть назву в меню, допустиме ім’я файлу та розширення."
         ),
         "zh-Hans": .init(
+            placeWindows: "并排放置窗口",
+            splitWindows: "空间不足时平分窗口",
             openWindow: "在新访达窗口中打开",
             windowHelp: "需要访达自动化权限。文件和路径栏请使用“服务”。",
             title: "新建文件",
@@ -456,6 +490,8 @@ struct FinderNewFileStrings {
             invalidItem: "请输入菜单名称以及有效的文件名和后缀名。"
         ),
         "zh-TW": .init(
+            placeWindows: "並排顯示視窗",
+            splitWindows: "空間不足時平均分配視窗",
             openWindow: "在新的 Finder 視窗中打開",
             windowHelp: "需要 Finder 自動化權限。檔案和路徑列請使用「服務」。",
             title: "新增檔案",
@@ -482,6 +518,8 @@ struct FinderNewFileStrings {
             invalidItem: "請輸入選單名稱及有效的檔案名稱與副檔名。"
         ),
         "zh-HK": .init(
+            placeWindows: "並排顯示視窗",
+            splitWindows: "空間不足時平均分配視窗",
             openWindow: "在新的 Finder 視窗中開啟",
             windowHelp: "需要 Finder 自動化權限。檔案和路徑列請使用「服務」。",
             title: "新增檔案",
