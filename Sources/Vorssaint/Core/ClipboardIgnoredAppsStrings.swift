@@ -15,11 +15,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -34,6 +37,13 @@ extension FeatureStrings {
 }
 
 extension ClipboardIgnoredAppsStrings {
+    static let sv = ClipboardIgnoredAppsStrings(
+        listTitle: "Appar att hoppa över",
+        addButton: "Lägg till en app...",
+        removeButton: "Ta bort",
+        caption: "Inget du kopierar i de här apparna sparas i historiken."
+    )
+
     static let enUS = ClipboardIgnoredAppsStrings(
         listTitle: "Apps to skip",
         addButton: "Add an app…",
@@ -41,11 +51,11 @@ extension ClipboardIgnoredAppsStrings {
         caption: "Nothing you copy in these apps is saved to the history."
     )
 
-    static let sv = ClipboardIgnoredAppsStrings(
-        listTitle: "Appar att hoppa över",
-        addButton: "Lägg till en app...",
-        removeButton: "Ta bort",
-        caption: "Inget du kopierar i de här apparna sparas i historiken."
+    static let nl = ClipboardIgnoredAppsStrings(
+        listTitle: "Apps om over te slaan",
+        addButton: "Voeg een app toe…",
+        removeButton: "Verwijder",
+        caption: "Wat je in deze apps kopieert, wordt niet in de geschiedenis bewaard."
     )
 
     static let ptBR = ClipboardIgnoredAppsStrings(
@@ -76,11 +86,25 @@ extension ClipboardIgnoredAppsStrings {
         caption: "Nada de lo que copies en estas apps se guarda en el historial."
     )
 
+    static let ca = ClipboardIgnoredAppsStrings(
+        listTitle: "Apps per ometre",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        caption: "Res del que copiïs en aquestes apps no es desa a l’historial."
+    )
+
     static let sk = ClipboardIgnoredAppsStrings(
         listTitle: "Apky, ktoré preskočiť",
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
         caption: "Nič, čo skopírujete v týchto aplikáciách, sa neukladá do histórie."
+    )
+
+    static let cs = ClipboardIgnoredAppsStrings(
+        listTitle: "Aplikace, které přeskočit",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        caption: "Nic, co zkopírujete v těchto aplikacích, se neukládá do historie."
     )
 
     static let de = ClipboardIgnoredAppsStrings(

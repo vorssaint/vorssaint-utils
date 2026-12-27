@@ -37,7 +37,6 @@ extension Strings {
         menuMinimize: "Minimera",
         menuZoom: "Zooma",
         menuClose: "Stäng",
-
         minutes15: "15 minuter",
         minutes30: "30 minuter",
         hour1: "1 timme",
@@ -46,11 +45,9 @@ extension Strings {
         hours8: "8 timmar",
         indefinitely: "Tills vidare",
         indefinite: "Obestämd",
-
         panelSettings: "Inställningar",
         panelQuit: "Avsluta",
         panelHotkeyHint: "Kortkommandot växlar",
-
         keepAwakeTitle: "Håll vaken",
         keepAwakeEndsIn: "Slutar om",
         keepAwakeUntilDisabled: "Aktiv tills du stänger av den",
@@ -80,7 +77,6 @@ extension Strings {
         clamshellNeedsSession: "Gäller när Håll vaken är aktivt",
         clamshellReady: "Klar. Växlar utan lösenord",
         clamshellNeedsPassword: "Ber om administratörslösenordet en gång",
-
         systemSection: "System",
         temperatures: "Temperaturer",
         cpuLabel: "CPU",
@@ -98,7 +94,6 @@ extension Strings {
         monitorUnavailable: "Sensorer är inte tillgängliga på den här datorn",
         energyAppsTitle: "Appar med hög energiförbrukning",
         energyAppsIdle: "Ingen hög energiförbrukning",
-
         notifySessionEndedTitle: "Sessionen är slut",
         notifySessionEndedBody: "Tiden är slut. Datorn återgår till normalt viloläge.",
         notifyBatteryTitle: "Vorssaint har inaktiverats",
@@ -109,7 +104,6 @@ extension Strings {
         adminPromptUpdate: "Vorssaint behöver ditt lösenord för att installera uppdateringen.",
         adminPromptSudoersInstall: "Vorssaint skapar en begränsad regel (endast pmset disablesleep) för att växla läge med stängt lock utan lösenord. Detta är enda gången lösenordet behövs.",
         adminPromptSudoersRemove: "Vorssaint tar bort regeln för stängt lock utan lösenord.",
-
         settingsTitle: "Vorssaint-inställningar",
         tabGeneral: "Allmän",
         tabEnergy: "Energi",
@@ -140,7 +134,6 @@ extension Strings {
         advancedUninstallConfirmBody: "Vorssaint kommer att rensa sina behörigheter, ta bort sina inställningar och flytta till papperskorgen och sedan avsluta. Detta kan inte ångras från appen, men det stannar i papperskorgen tills du tömmer det.",
         advancedUninstallFailedTitle: "Avinstallationen stoppades",
         advancedUninstallFailedBody: "Vorssaint kunde inte återställa en systeminställning som den ändrade: viloläge, fläkthastighet, musacceleration eller rymdordning. Ingenting togs bort. Försök igen och tillåt lösenordsbegäran om den visas.",
-
         launchAtLogin: "Starta vid inloggning",
         languageLabel: "Språk",
         menuBarSection: "Menyraden",
@@ -148,7 +141,6 @@ extension Strings {
         globalHotkeySection: "Global genväg",
         hotkeyToggle: "Aktivera genväg för \"Håll dig vaken\"",
         hotkeyCaption: "Fungerar i alla appar, inga extra behörigheter.",
-
         sessionSection: "Session",
         defaultDurationLabel: "Standardvaraktighet",
         keepAwakeAutoStart: "Håll dig vaken när Vorssaint öppnar",
@@ -163,7 +155,6 @@ extension Strings {
         clamshellExplanation: "\"Fortsätt med locket stängt\" inaktiverar sömn helt medan \"Keep awake\" är aktivt och återställs automatiskt när sessionen avslutas eller appen avslutas. Föredrar att använda den inkopplad.",
         dimScreenOnLidCloseTitle: "Dim displayen till noll",
         dimScreenOnLidCloseCaption: "Dämpar skärmen när locket stängs och återställer ljusstyrkan när den öppnas.",
-
         scrollSection: "Scrollar",
         invertMouseScroll: "Invertera musrullning",
         invertMouseScrollCaption: "Vänder om mushjulets riktning.",
@@ -191,7 +182,11 @@ extension Strings {
         ocrName: "Kopiera text från skärmen",
         ocrCaption: "Välj ett område på skärmen och den igenkända texten kopieras, redo att klistras in.",
         ocrCopied: "Text kopierad",
+        copiedToClipboard: "Kopierat till urklipp",
         ocrNoText: "Ingen text hittades",
+        qrScanName: "Skanna QR-kod",
+        qrScanCaption: "Markera ett område på skärmen. En QR-kod i området visas så att du kan kopiera den eller öppna länken.",
+        qrScanNone: "Ingen QR-kod hittades",
         colorPickerName: "Färgväljare",
         colorPickerCaption: "Ta tag i färgen på valfri pixel på skärmen och kopiera den i ditt favoritformat.",
         colorPickerFormatLabel: "Kopierat format",
@@ -220,7 +215,6 @@ extension Strings {
         launcherEmptyState: "Alla verktyg är dolda. Använd tune-knappen för att lägga till dem igen.",
         launcherAddSection: "Lägg tillbaka",
         launcherKeysHint: "Pilarna navigerar, Enter öppnas, 1 till 9 öppnas direkt",
-
         switcherSection: "Fönsterbyte",
         switcherEnable: "Använd Vorssaint switcher",
         switcherEnableCaption: "Växla mellan appar och fönster, inklusive minimerade fönster och flera fönster från samma app.",
@@ -285,7 +279,6 @@ extension Strings {
         dockPreviewClosePanel: "Stäng förhandsvisning",
         dockPreviewPreviousWindow: "Föregående fönster",
         dockPreviewNextWindow: "Nästa fönster",
-
         cutPasteName: "Klipp & klistra",
         cutPasteEnable: "Klipp ut och klistra in filer i Finder",
         cutPasteEnableCaption: "Använd ⌘X för att klippa och ⌘V för att flytta filer och mappar i Finder.",
@@ -306,7 +299,6 @@ extension Strings {
         cutSomeFailed: "Vissa objekt kunde inte flyttas",
         cutMovingTitle: "Rörlig…",
         cutMovingCountFormat: "%d av %d",
-
         autoQuitName: "Sluta på nära håll",
         autoQuitEnable: "Avsluta en app när dess sista fönster stängs",
         autoQuitEnableCaption: "Om du stänger en apps sista fönster avslutas den också.",
@@ -320,7 +312,6 @@ extension Strings {
         autoQuitExceptionsCaption: "Appar på den här listan förblir öppna även utan fönster.",
         autoQuitExceptionsEmpty: "Inga undantag",
         autoQuitAddApp: "Lägg till app…",
-
         uninstallerName: "Avinstallationsprogram",
         uninstallerEnableCaption: "Tar bort en app tillsammans med cachar, inställningar, loggar och rester som den lämnar efter sig.",
         uninstallerStep1: "Dra en app till Inställningar eller välj en från listan.",
@@ -332,6 +323,12 @@ extension Strings {
         uninstallerChoose: "Välj app…",
         uninstallerPickerTitle: "Välj app",
         uninstallerPickerSearch: "Sök appar",
+        uninstallerLastUsedFormat: "Senast använd: %@",
+        uninstallerNeverUsed: "Ingen nylig användning registrerad",
+        uninstallerSortName: "Namn",
+        uninstallerSortSize: "Storlek",
+        uninstallerSizeUnavailable: "Storlek saknas",
+        uninstallerSortLastUsed: "Senast använd",
         uninstallerPickerEmpty: "Inga appar hittades",
         uninstallerEmptyNote: "Ingenting tas bort utan din bekräftelse.",
         uninstallerFDANote: "Ge full diskåtkomst för en mer grundlig genomsökning.",
@@ -377,7 +374,6 @@ extension Strings {
         uninstallerRefusedLinkFormat: "%@ kan inte avinstalleras eftersom den är en länk till en app som är lagrad någon annanstans.",
         uninstallerRefusedUnidentifiedFormat: "%@ kan inte avinstalleras eftersom den inte kan identifieras som en app.",
         uninstallerPickerHiddenNote: "Appar som ingår i macOS eller är gjorda av Apple visas inte i listan.",
-
         urlCleanerName: "Rengör URL",
         urlCleanerEnable: "Rengör webbadresser när du kopierar dem",
         urlCleanerEnableCaption: "Tar bort spårningsparametrar från en länk i samma ögonblick som den når urklippet.",
@@ -393,7 +389,6 @@ extension Strings {
         urlCleanerCleaned: "URL rensad.",
         urlCleanerCopied: "Kopierade.",
         urlCleanerLocalNote: "Lokal. Inget nätverk.",
-
         homebrewName: "Hembryggt",
         homebrewEnableCaption: "Sök, installera och ta bort formler och fat.",
         homebrewMissingTitle: "Hembrygd hittades inte",
@@ -486,7 +481,6 @@ extension Strings {
         homebrewOperationHideDetails: "Dölj detaljer",
         homebrewOperationTechnicalLog: "Tekniska detaljer",
         homebrewOperationProgressUnknown: "Homebrew har inte rapporterat någon procent ännu.",
-
         mediaName: "Media",
         mediaEnableCaption: "Komprimera videor, konvertera och bearbeta bilder, skapa GIF-filer och extrahera text lokalt.",
         mediaLocalNote: "Lokal. Inget nätverk.",
@@ -547,7 +541,6 @@ extension Strings {
         mediaErrorNoVideo: "Den här filen har inget videospår.",
         mediaErrorSameOutput: "Välj en annan destination än originalfilen.",
         mediaErrorUnsupported: "Formatet stöds inte av macOS.",
-
         shelfName: "Hylla",
         shelfEnable: "Tillfälligt område för att dra filer",
         shelfEnableCaption: "En flytande plats för att samla in filer, bilder och text och sedan dra dem någonstans senare.",
@@ -557,6 +550,8 @@ extension Strings {
         shelfStep3: "Dra varje objekt tillbaka ut till valfri app när du behöver det.",
         shelfShakeToggle: "Öppna genom att skaka musen medan du drar",
         shelfShakeCaption: "Skaka pekaren snabbt medan du håller ett objekt för att framkalla det nära markören.",
+        shelfShiftToggle: "Öppna genom att hålla ned Skift när du drar",
+        shelfShiftCaption: "Håll ned Skift medan du drar ett objekt för att visa hyllan nära pekaren.",
         shelfDropZoneToggle: "Behåll släpade filer i menyraden",
         shelfDropZoneCaption: "Medan du drar en fil visas hyllan under menyradens ikon. Vad du än tappar förvaras där, i en knapp du krymper och öppnar med ett klick som försvinner när hyllan är tom.",
         shelfDropZoneCaptionTopCenter: "Medan du drar en fil visas hyllan som ett märke längst upp i mitten av skärmen. Vad du än tappar förvaras där, i ett märke öppnar du med ett klick som försvinner när hyllan är tom.",
@@ -610,9 +605,7 @@ extension Strings {
         shelfActionShare: "Dela",
         shelfActionPin: "Stift",
         shelfActionUnpin: "Lossa",
-
         breakdownMeasuring: "Mätning…",
-
         mixerSection: "Volymmixer",
         mixerEmpty: "Appar som använder ljud visas här",
         mixerUnavailable: "Tillgänglig på macOS 14.4 och senare",
@@ -623,6 +616,7 @@ extension Strings {
         mixerOutputUnavailable: "Utdata inte tillgänglig",
         mixerOutputFallback: "Använder standard tills den här enheten kommer tillbaka.",
         mixerBypassedCaption: "Denna app hanterar sitt eget ljud.",
+        mixerOtherAudioName: "Övrigt/systemljud",
         mixerOutputTooltip: "Välj utgång",
         mixerAirPlayChooseSpeaker: "Välj AirPlay-högtalare…",
         mixerSystemOutputTitle: "Produktion",
@@ -661,7 +655,6 @@ extension Strings {
         audioPriorityRemove: "Ta bort",
         audioPriorityCurrent: "Nuvarande",
         audioPriorityCaption: "Enheter väljs i prioritetsordning. När en enhet med högre prioritet ansluter blir den aktiv. När den aktiva kopplar ur tar nästa tillgängliga över.",
-
         updatesSection: "Uppdateringar",
         autoCheckToggle: "Sök efter uppdateringar automatiskt",
         includeBetaUpdatesToggle: "Ta emot betauppdateringar",
@@ -681,7 +674,6 @@ extension Strings {
         updateNeedsApplicationsTitle: "Flytta Vorssaint till applikationer",
         updateNeedsApplicationsBody: "Appen körs från en plats som inte kan uppdateras, till exempel diskavbildningen eller en tillfällig systemplats. Dra Vorssaint till mappen Applications, öppna den därifrån och försök igen.",
         menuCheckUpdates: "Sök efter uppdateringar…",
-
         permissionRequired: "Tillstånd krävs",
         permissionAccessibility: "Tillgänglighet",
         permissionScreenRecording: "Skärminspelning",
@@ -698,13 +690,11 @@ extension Strings {
         secureInputSwitcherHeldFormat: "%@ var den aktiva appen när funktionen slogs på och kan hålla den aktiv. Tills den stängs av döljer macOS dina tangenttryckningar för växlaren och ⌘Tab öppnar macOS växlare i stället. Stäng lösenordsfältet eller avsluta det för att släppa det.",
         secureInputSwitcherUnattributed: "Appen som håller den aktiv kan inte namnges. Tills den stängs av döljer macOS dina tangenttryckningar för växlaren och ⌘Tab öppnar macOS växlare i stället. Logga ut och in igen för att rensa det.",
         secureInputSwitcherUnidentified: "Appen som håller den aktiv kunde inte identifieras. Tills den stängs av döljer macOS dina tangenttryckningar för växlaren och ⌘Tab öppnar macOS växlare i stället. Stäng ett öppet lösenordsfält eller avsluta appen för att frigöra den.",
-
         aboutDescription: "En verktygshubb för din Mac.\nEnergi, systemmonitor, rullning och en fönsterväxlare, direkt i menyraden.",
         versionPrefix: "Version",
         reviewIntro: "Granska introduktionen",
         reviewHighlights: "Granska höjdpunkter",
         viewOnGitHub: "Visa på GitHub",
-
         obContinue: "Fortsätt",
         obBack: "Tillbaka",
         obSkipStep: "Hoppa över detta steg",
@@ -742,7 +732,6 @@ extension Strings {
         obPurposeTitle: "Vad tog dig hit?",
         obPurposeBody: "Välj en färdig installation eller välj exakt vad du vill använda.",
         obPurposeSkip: "Du kan lägga till eller ta bort funktioner senare i Inställningar.",
-
         tabMonitor: "Övervaka",
         monitorMenuBarSection: "I menyraden",
         monitorMenuBarPreview: "Förhandsvisning av menyraden",
@@ -751,6 +740,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "När användning och temperatur för samma objekt är aktiverade, visa dem i ett block.",
         monitorSeparateMenuBarMetrics: "Separera mätvärden i sina egna objekt",
         monitorSeparateMenuBarMetricsCaption: "Separerar aktiva block i menyraden och håller ihop användning och temperatur när skördetröskan är på.",
+        monitorMenuBarReadingClicks: "Klicka på ett mätvärde för att öppna dess detaljer",
+        monitorMenuBarReadingClicksCaption: "Varje block i menyraden öppnar sina egna detaljer, precis som separata objekt. Symbolen öppnar fortfarande panelen.",
         monitorNetworkUploadFirst: "Ladda upp nedladdning ovan",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Minne",
@@ -767,7 +758,6 @@ extension Strings {
         panelFooterList: "Lista",
         betaBadge: "BETA",
         betaFeatureWarning: "Beta. Du kan stöta på några buggar.",
-
         networkSection: "Nätverk",
         networkIPAddresses: "IP-adresser",
         networkLocalIP: "Lokal IPv4",
@@ -777,7 +767,6 @@ extension Strings {
         networkMeasuring: "Mätning…",
         networkApps: "Appar som använder nätverk",
         networkAppsIdle: "Inga appar använder nätverk nu",
-
         diskSection: "Diskar",
         diskUsed: "begagnad",
         diskFree: "gratis",
@@ -812,7 +801,6 @@ extension Strings {
         diskOpenInFinder: "Öppna",
         diskStorageSettings: "Lagring",
         diskNoDisks: "Inga monterade diskar hittades.",
-
         powerSection: "Driva",
         powerSystem: "System",
         powerAdapter: "Adapter",
@@ -829,7 +817,6 @@ extension Strings {
         monitorShowPeripheralBattery: "Perifert batteri",
         peripheralBatteryNoDevices: "Inga enheter hittades",
         monitorGraphsSection: "Grafer",
-
         updateBannerTitle: "Uppdatering tillgänglig",
         updateBannerAction: "Uppdatera",
         obStepMenuBarTitle: "Mätvärden i menyraden",
@@ -860,7 +847,6 @@ extension Strings {
         speedTestLatency: "Latens",
         speedTestTesting: "Testning…",
         speedTestFailed: "Testet misslyckades",
-
         monitorShowInPanel: "Visa i panelen",
         disclosureExpanded: "Utökad",
         disclosureCollapsed: "Kollapsade",
@@ -882,7 +868,6 @@ extension Strings {
         obStepPanelBody: "Öppna varje block och välj exakt vad som visas när du klickar på ikonen.",
         obStepPanelNavigationTitle: "Sektionsbaserad panel",
         obStepPanelNavigationBody: "Panelen kan nu visa ett avsnitt i taget. Du kan växla mellan sektioner och lista i Inställningar.",
-
         cleaningMenuItem: "Rengöringsläge",
         utilitiesSection: "Verktyg",
         quickControlsSection: "Kontroller",
@@ -915,7 +900,6 @@ extension Strings {
         cleaningStartNow: "Lås tangentbordet nu",
         cleaningNeedsAxTitle: "Tillgänglighet behövs",
         cleaningNeedsAxBody: "För att låsa tangentbordet på ett säkert sätt behöver Vorssaint tillgänglighetstillstånd. Bevilja det i Systeminställningar och försök igen.",
-
         tabSupport: "Stöd",
         shortcutsPageCaption: "Redigera alla globala genvägar från funktionerna som är installerade på denna Mac. Inaktiva genvägar förblir sparade men körs inte.",
         shortcutsPageTitle: "Kortkommandon",
@@ -1032,6 +1016,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "Inloggningsobjektet är registrerat, men macOS behöver fortfarande ditt godkännande. Tillåt Vorssaint att öppnas vid inloggning och köras i bakgrunden i Systeminställningar.",
         ocrRemoveLineBreaksToggle: "Ta bort radbrytningar",
         ocrRemoveLineBreaksCaption: "Tar bort radbrytningar så att kopierad text klistras in som ett stycke.",
+        ocrShowCopyConfirmationToggle: "Visa en popup efter att text kopierats",
         ocrQRToggle: "Läs QR-koder",
         ocrQRCaption: "Om området innehåller en QR-kod visas innehållet så att du kan kopiera eller öppna det.",
         ocrQRCopied: "QR-kod kopierad",

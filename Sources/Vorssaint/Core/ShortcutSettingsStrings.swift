@@ -14,11 +14,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -33,16 +36,22 @@ extension FeatureStrings {
 }
 
 extension ShortcutSettingsStrings {
+    static let sv = ShortcutSettingsStrings(
+        active: "Aktiv",
+        inactive: "Inaktiv",
+        superKeyAlternativeFormat: "eller %@"
+    )
+
     static let enUS = ShortcutSettingsStrings(
         active: "Active",
         inactive: "Inactive",
         superKeyAlternativeFormat: "or %@"
     )
 
-    static let sv = ShortcutSettingsStrings(
-        active: "Aktiv",
-        inactive: "Inaktiv",
-        superKeyAlternativeFormat: "eller %@"
+    static let nl = ShortcutSettingsStrings(
+        active: "Actief",
+        inactive: "Inactief",
+        superKeyAlternativeFormat: "of %@"
     )
 
     static let ptBR = ShortcutSettingsStrings(
@@ -69,10 +78,22 @@ extension ShortcutSettingsStrings {
         superKeyAlternativeFormat: "o %@"
     )
 
+    static let ca = ShortcutSettingsStrings(
+        active: "Actiu",
+        inactive: "Inactiu",
+        superKeyAlternativeFormat: "o %@"
+    )
+
     static let sk = ShortcutSettingsStrings(
         active: "Aktívna",
         inactive: "Neaktívna",
         superKeyAlternativeFormat: "alebo %@"
+    )
+
+    static let cs = ShortcutSettingsStrings(
+        active: "Aktivní",
+        inactive: "Neaktivní",
+        superKeyAlternativeFormat: "nebo %@"
     )
 
     static let de = ShortcutSettingsStrings(

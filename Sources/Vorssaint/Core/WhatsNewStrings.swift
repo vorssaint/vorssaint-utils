@@ -27,20 +27,6 @@ struct WhatsNewStrings {
 extension FeatureStrings {
     static func whatsNew(_ language: AppLanguage) -> WhatsNewStrings {
         switch language {
-        case .enUS:
-            return WhatsNewStrings(
-                updatedFromFormat: "Updated from %@",
-                newFeatures: "New features",
-                yourFeatures: "Your features",
-                notInstalled: "Not installed",
-                kindNew: "New",
-                kindChanged: "Changed",
-                kindFixed: "Fixed",
-                updated: "Updated",
-                chooseFeatureHint: "Choose a feature to see what changed in it.",
-                skipPreviewCheckbox: "Don’t show what’s new before updating",
-                showPreviewToggle: "Show what’s new before updating",
-                showPreviewCaption: "What changed in your features still appears after each update.")
         case .sv:
             return WhatsNewStrings(
                 updatedFromFormat: "Uppdaterad från %@",
@@ -55,6 +41,34 @@ extension FeatureStrings {
                 skipPreviewCheckbox: "Visa inte nyheter före uppdateringen",
                 showPreviewToggle: "Visa nyheter före uppdateringen",
                 showPreviewCaption: "Ändringar i dina funktioner visas fortfarande efter varje uppdatering.")
+        case .enUS:
+            return WhatsNewStrings(
+                updatedFromFormat: "Updated from %@",
+                newFeatures: "New features",
+                yourFeatures: "Your features",
+                notInstalled: "Not installed",
+                kindNew: "New",
+                kindChanged: "Changed",
+                kindFixed: "Fixed",
+                updated: "Updated",
+                chooseFeatureHint: "Choose a feature to see what changed in it.",
+                skipPreviewCheckbox: "Don’t show what’s new before updating",
+                showPreviewToggle: "Show what’s new before updating",
+                showPreviewCaption: "What changed in your features still appears after each update.")
+        case .nl:
+            return WhatsNewStrings(
+                updatedFromFormat: "Bijgewerkt vanaf %@",
+                newFeatures: "Nieuwe functies",
+                yourFeatures: "Je functies",
+                notInstalled: "Niet geïnstalleerd",
+                kindNew: "Nieuw",
+                kindChanged: "Gewijzigd",
+                kindFixed: "Opgelost",
+                updated: "Bijgewerkt",
+                chooseFeatureHint: "Kies een functie om te zien wat er is gewijzigd.",
+                skipPreviewCheckbox: "Toon vernieuwingen niet vóór bijwerken",
+                showPreviewToggle: "Toon vernieuwingen vóór bijwerken",
+                showPreviewCaption: "Wijzigingen in je functies verschijnen nog steeds na elke update.")
         case .ptBR:
             return WhatsNewStrings(
                 updatedFromFormat: "Atualizado da versão %@",
@@ -111,6 +125,20 @@ extension FeatureStrings {
                 skipPreviewCheckbox: "No mostrar novedades antes de actualizar",
                 showPreviewToggle: "Mostrar novedades antes de actualizar",
                 showPreviewCaption: "Los cambios en tus funciones seguirán apareciendo después de cada actualización.")
+        case .ca:
+            return WhatsNewStrings(
+                updatedFromFormat: "Actualitzat des de %@",
+                newFeatures: "Funcions noves",
+                yourFeatures: "Les teves funcions",
+                notInstalled: "No instal·lades",
+                kindNew: "Novetats",
+                kindChanged: "Canvis",
+                kindFixed: "Correccions",
+                updated: "Actualitzat",
+                chooseFeatureHint: "Tria una funció per veure què hi ha canviat.",
+                skipPreviewCheckbox: "No mostris les novetats abans d’actualitzar",
+                showPreviewToggle: "Mostra les novetats abans d’actualitzar",
+                showPreviewCaption: "Els canvis de les teves funcions continuen apareixent després de cada actualització.")
         case .sk:
             return WhatsNewStrings(
                 updatedFromFormat: "Aktualizované z verzie %@",
@@ -125,6 +153,20 @@ extension FeatureStrings {
                 skipPreviewCheckbox: "Nezobrazovať novinky pred aktualizáciou",
                 showPreviewToggle: "Zobrazovať novinky pred aktualizáciou",
                 showPreviewCaption: "Zmeny vo vašich funkciách sa budú naďalej zobrazovať po každej aktualizácii.")
+        case .cs:
+            return WhatsNewStrings(
+                updatedFromFormat: "Aktualizováno z verze %@",
+                newFeatures: "Nové funkce",
+                yourFeatures: "Vaše funkce",
+                notInstalled: "Nenainstalováno",
+                kindNew: "Nové",
+                kindChanged: "Změněno",
+                kindFixed: "Opraveno",
+                updated: "Aktualizováno",
+                chooseFeatureHint: "Vyberte funkci a podívejte se, co se v ní změnilo.",
+                skipPreviewCheckbox: "Nezobrazovat novinky před aktualizací",
+                showPreviewToggle: "Zobrazovat novinky před aktualizací",
+                showPreviewCaption: "Změny ve vašich funkcích se budou nadále zobrazovat po každé aktualizaci.")
         case .de:
             return WhatsNewStrings(
                 updatedFromFormat: "Aktualisiert von Version %@",

@@ -107,7 +107,7 @@ final class SmoothScrollService: ObservableObject {
             return
         }
         MouseAppExceptions.shared.setSourceTracking(true, for: .smoothScroll)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: ScrollWheelSupport.tapLocation,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -143,7 +143,7 @@ final class SmoothScrollService: ObservableObject {
         runLoopSource = source
         // Its isRunning is read from the tap callback, so it is built off the event path.
         _ = ScrollInverter.shared
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         installScreenObserver()
         installSleepObserver()
@@ -161,15 +161,10 @@ final class SmoothScrollService: ObservableObject {
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
         // Hand the tap back rather than only switching it off: a disabled tap
         // keeps its place in the chain, and a session that is switched away
         // has to stop being an event tap owner outright (issue #1075).
-        if let tap {
-            CFMachPortInvalidate(tap)
-        }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
         stopGlide()
@@ -249,12 +244,15 @@ final class SmoothScrollService: ObservableObject {
         }
         // Apps on this feature's exception list get their wheel raw: the
         // glide would arrive as a much longer move inside apps that read the
-        // wheel themselves (issue #358).
+        // wheel themselves (issue #358). The annotated receiver is exact even
+        // when a hit test cannot name its window.
+        let targetProcessID = event.getIntegerValueField(.eventTargetUnixProcessID)
         let exceptions = MouseAppExceptions.shared
         guard !exceptions.excludesPointerTarget(
                 .smoothScroll,
                 at: event.location,
-                sourceProcessID: sourceProcessID) else {
+                sourceProcessID: sourceProcessID,
+                targetProcessID: targetProcessID) else {
             stopGlide()
             return Unmanaged.passUnretained(event)
         }
@@ -275,7 +273,7 @@ final class SmoothScrollService: ObservableObject {
         // Our panels, including clipboard history (#3780), handle the original
         // notch. The fast capture loupe uses glide frames to zoom. Stepped
         // zoom already took the raw event above.
-        guard let processID = pid_t(exactly: event.getIntegerValueField(.eventTargetUnixProcessID)),
+        guard let processID = pid_t(exactly: targetProcessID),
               processID > 0,
               // AppKit translates Shift-wheel to horizontal on the CGEvent it wraps.
               // Read the window from the replay copy so the modifier sees the original axes.

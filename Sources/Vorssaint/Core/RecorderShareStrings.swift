@@ -20,11 +20,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -39,6 +42,18 @@ extension FeatureStrings {
 }
 
 extension RecorderShareStrings {
+    static let sv = RecorderShareStrings(
+        caption: "Välj 1 eller 6 timmar. Den slutliga videon komprimeras på denna Mac för att passa under 100 MB och raderas automatiskt.",
+        privacyData: "Vorssaint skickar endast den slutliga videon som skapats från denna inspelning, inklusive ljudet du sparade och utgångsdatumet du väljer. Det skickar inte ditt namn, konto eller enhetsidentifierare.",
+        privacyStorage: "Nätverksleverantörer och tjänsten behandlar tillfälligt din offentliga IP-adress för att förhindra missbruk. Video- och länkmetadata raderas permanent när du tar bort länken eller dess tid tar slut. Tjänsten skapar inte säkerhetskopior.",
+        privacyAccess: "Vem som helst med länken kan visa, ladda ner, spara eller distribuera videon. Aktiva länkar är tillgängliga för serviceoperatören för missbruksmoderering. Dela endast med personer du litar på.",
+        compressing: "Komprimerar för delning...",
+        uploading: "Laddar upp säkert...",
+        tooLarge: "Denna inspelning får inte plats under 100 MB utan att förlora för mycket kvalitet.",
+        failed: "Den tillfälliga länken kunde inte skapas",
+        tourCaption: "Komprimera en färdig inspelning på denna Mac och dela den i 1 eller 6 timmar."
+    )
+
     static let enUS = RecorderShareStrings(
         caption: "Choose 1 or 6 hours. The final video is compressed on this Mac to fit under 100 MB and deleted automatically.",
         privacyData: "Vorssaint sends only the final video created from this recording, including the audio you kept, and the expiration you choose. It does not send your name, account or device identifier.",
@@ -51,16 +66,16 @@ extension RecorderShareStrings {
         tourCaption: "Compress a finished recording on this Mac and share it for 1 or 6 hours."
     )
 
-    static let sv = RecorderShareStrings(
-        caption: "Välj 1 eller 6 timmar. Den slutliga videon komprimeras på denna Mac för att passa under 100 MB och raderas automatiskt.",
-        privacyData: "Vorssaint skickar endast den slutliga videon som skapats från denna inspelning, inklusive ljudet du sparade och utgångsdatumet du väljer. Det skickar inte ditt namn, konto eller enhetsidentifierare.",
-        privacyStorage: "Nätverksleverantörer och tjänsten behandlar tillfälligt din offentliga IP-adress för att förhindra missbruk. Video- och länkmetadata raderas permanent när du tar bort länken eller dess tid tar slut. Tjänsten skapar inte säkerhetskopior.",
-        privacyAccess: "Vem som helst med länken kan visa, ladda ner, spara eller distribuera videon. Aktiva länkar är tillgängliga för serviceoperatören för missbruksmoderering. Dela endast med personer du litar på.",
-        compressing: "Komprimerar för delning...",
-        uploading: "Laddar upp säkert...",
-        tooLarge: "Denna inspelning får inte plats under 100 MB utan att förlora för mycket kvalitet.",
-        failed: "Den tillfälliga länken kunde inte skapas",
-        tourCaption: "Komprimera en färdig inspelning på denna Mac och dela den i 1 eller 6 timmar."
+    static let nl = RecorderShareStrings(
+        caption: "Kies 1 of 6 uur. De uiteindelijke video wordt op deze Mac tot minder dan 100 MB gecomprimeerd en automatisch verwijderd.",
+        privacyData: "Vorssaint verstuurt alleen de uiteindelijke video van deze opname, inclusief behouden audio, en de gekozen vervaltijd. Naam, account en apparaat-ID worden niet verstuurd.",
+        privacyStorage: "Netwerkaanbieders en de dienst verwerken je openbare IP-adres tijdelijk om misbruik te voorkomen. Video en linkmetagegevens worden definitief verwijderd zodra je de link verwijdert of de tijd afloopt. De dienst maakt geen reservekopieën.",
+        privacyAccess: "Iedereen met de link kan de video bekijken, downloaden, bewaren of verder verspreiden. De dienstbeheerder kan actieve links bekijken voor misbruikcontrole. Deel alleen met mensen die je vertrouwt.",
+        compressing: "Comprimeren om te delen…",
+        uploading: "Veilig uploaden…",
+        tooLarge: "Deze opname kan niet onder 100 MB worden gebracht zonder te veel kwaliteitsverlies.",
+        failed: "De tijdelijke link kon niet worden aangemaakt",
+        tourCaption: "Comprimeer een voltooide opname op deze Mac en deel deze gedurende 1 of 6 uur."
     )
 
     static let ptBR = RecorderShareStrings(
@@ -111,6 +126,18 @@ extension RecorderShareStrings {
         tourCaption: "Comprime una grabación terminada en este Mac y compártela durante 1 o 6 horas."
     )
 
+    static let ca = RecorderShareStrings(
+        caption: "Tria 1 o 6 hores. El vídeo final es comprimeix en aquest Mac perquè ocupi menys de 100 MB i s’elimina automàticament.",
+        privacyData: "El Vorssaint només envia el vídeo final creat a partir d’aquesta gravació, inclòs l’àudio que hagis conservat, i la caducitat que triïs. No envia el nom, el compte ni l’identificador del dispositiu.",
+        privacyStorage: "Els proveïdors de xarxa i el servei tracten temporalment l’adreça IP pública per evitar abusos. El vídeo i les metadades de l’enllaç s’eliminen definitivament quan elimines l’enllaç o quan s’acaba el temps. El servei no crea còpies de seguretat.",
+        privacyAccess: "Qualsevol persona que tingui l’enllaç pot veure, descarregar, desar o redistribuir el vídeo. L’operador del servei té accés als enllaços actius per moderar abusos. Comparteix-lo només amb persones de confiança.",
+        compressing: "S’està comprimint per compartir…",
+        uploading: "S’està pujant de manera segura…",
+        tooLarge: "Aquesta gravació no pot ocupar menys de 100 MB sense perdre massa qualitat.",
+        failed: "No s’ha pogut crear l’enllaç temporal",
+        tourCaption: "Comprimeix una gravació acabada en aquest Mac i comparteix-la durant 1 o 6 hores."
+    )
+
     static let sk = RecorderShareStrings(
         caption: "Vyberte 1 alebo 6 hodín. Finálne video sa na tomto Macu skomprimuje pod 100 MB a automaticky sa vymaže.",
         privacyData: "Vorssaint odosiela iba finálne video vytvorené z tohto nahrávania, vrátane zvuku, ktorý ste ponechali, a vami zvolenej platnosti. Neodosiela vaše meno, účet ani identifikátor zariadenia.",
@@ -121,6 +148,18 @@ extension RecorderShareStrings {
         tooLarge: "Toto nahrávanie sa nezmestí pod 100 MB bez príliš veľkej straty kvality.",
         failed: "Dočasný odkaz sa nepodarilo vytvoriť",
         tourCaption: "Skomprimujte dokončené nahrávanie na tomto Macu a zdieľajte ho na 1 alebo 6 hodín."
+    )
+
+    static let cs = RecorderShareStrings(
+        caption: "Vyberte 1 nebo 6 hodin. Finální video se na tomto Macu zkomprimuje pod 100 MB a automaticky se smaže.",
+        privacyData: "Vorssaint odesílá pouze finální video vytvořené z této nahrávky, včetně zvuku, který jste ponechali, a vámi zvolené platnosti. Neodesílá vaše jméno, účet ani identifikátor zařízení.",
+        privacyStorage: "Poskytovatelé sítě a služba dočasně zpracovávají vaši veřejnou IP adresu, aby zabránili zneužití. Video a metadata odkazu se trvale smažou, když odkaz smažete nebo když uplyne jeho platnost. Služba nevytváří zálohy.",
+        privacyAccess: "Kdokoli s odkazem může video zobrazit, stáhnout, uložit nebo dále šířit. Aktivní odkazy jsou dostupné provozovateli služby kvůli moderování zneužití. Sdílejte pouze s lidmi, kterým důvěřujete.",
+        compressing: "Komprimuje se pro sdílení…",
+        uploading: "Bezpečně se nahrává…",
+        tooLarge: "Tato nahrávka se nevejde pod 100 MB bez příliš velké ztráty kvality.",
+        failed: "Dočasný odkaz se nepodařilo vytvořit",
+        tourCaption: "Zkomprimujte dokončenou nahrávku na tomto Macu a sdílejte ji na 1 nebo 6 hodin."
     )
 
     static let de = RecorderShareStrings(

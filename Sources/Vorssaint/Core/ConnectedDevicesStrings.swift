@@ -25,11 +25,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -44,6 +47,16 @@ extension FeatureStrings {
 }
 
 private extension ConnectedDevicesFeatureStrings {
+    static let sv = ConnectedDevicesFeatureStrings(
+        title: "Anslutna enheter",
+        hubDescription: "Räkna anslutna externa USB-enheter",
+        noDevices: "Inga externa enheter anslutna",
+        unnamedDevice: "USB-enhet",
+        menuBarLabel: "USB",
+        oneConnected: "1 enhet ansluten",
+        devicesConnectedFormat: "%d enheter anslutna"
+    )
+
     static let enUS = ConnectedDevicesFeatureStrings(
         title: "Connected Devices",
         hubDescription: "Count connected external USB peripherals",
@@ -54,14 +67,14 @@ private extension ConnectedDevicesFeatureStrings {
         devicesConnectedFormat: "%d devices connected"
     )
 
-    static let sv = ConnectedDevicesFeatureStrings(
-        title: "Anslutna enheter",
-        hubDescription: "Räkna anslutna externa USB-enheter",
-        noDevices: "Inga externa enheter anslutna",
-        unnamedDevice: "USB-enhet",
+    static let nl = ConnectedDevicesFeatureStrings(
+        title: "Verbonden apparaten",
+        hubDescription: "Tel verbonden externe USB-randapparaten",
+        noDevices: "Geen externe apparaten verbonden",
+        unnamedDevice: "USB-apparaat",
         menuBarLabel: "USB",
-        oneConnected: "1 enhet ansluten",
-        devicesConnectedFormat: "%d enheter anslutna"
+        oneConnected: "1 apparaat verbonden",
+        devicesConnectedFormat: "%d apparaten verbonden"
     )
 
     static let ptBR = ConnectedDevicesFeatureStrings(
@@ -103,6 +116,16 @@ private extension ConnectedDevicesFeatureStrings {
         oneConnected: "1 dispositivo conectado",
         devicesConnectedFormat: "%d dispositivos conectados"
     )
+
+    static let ca = ConnectedDevicesFeatureStrings(
+        title: "Dispositius connectats",
+        hubDescription: "Compta els perifèrics USB externs connectats",
+        noDevices: "No hi ha cap dispositiu extern connectat",
+        unnamedDevice: "Dispositiu USB",
+        menuBarLabel: "USB",
+        oneConnected: "1 dispositiu connectat",
+        devicesConnectedFormat: "%d dispositius connectats"
+    )
     static let sk = ConnectedDevicesFeatureStrings(
         title: "Pripojené zariadenia",
         hubDescription: "Počíta pripojené externé zariadenia USB",
@@ -111,6 +134,16 @@ private extension ConnectedDevicesFeatureStrings {
         menuBarLabel: "USB",
         oneConnected: "1 pripojené zariadenie",
         devicesConnectedFormat: "Pripojené zariadenia: %d"
+    )
+
+    static let cs = ConnectedDevicesFeatureStrings(
+        title: "Připojená zařízení",
+        hubDescription: "Počítá připojená externí zařízení USB",
+        noDevices: "Nejsou připojena žádná externí zařízení",
+        unnamedDevice: "Zařízení USB",
+        menuBarLabel: "USB",
+        oneConnected: "1 připojené zařízení",
+        devicesConnectedFormat: "Připojená zařízení: %d"
     )
 
     static let de = ConnectedDevicesFeatureStrings(

@@ -16,11 +16,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -35,6 +38,14 @@ extension FeatureStrings {
 }
 
 extension AppearanceStrings {
+    static let sv = AppearanceStrings(
+        label: "Utseende",
+        system: "System",
+        light: "Ljust",
+        dark: "Mörkt",
+        liquidGlass: "Flytande glas"
+    )
+
     static let enUS = AppearanceStrings(
         label: "Appearance",
         system: "System",
@@ -43,12 +54,12 @@ extension AppearanceStrings {
         liquidGlass: "Liquid Glass"
     )
 
-    static let sv = AppearanceStrings(
-        label: "Utseende",
-        system: "System",
-        light: "Ljust",
-        dark: "Mörkt",
-        liquidGlass: "Flytande glas"
+    static let nl = AppearanceStrings(
+        label: "Weergave",
+        system: "Systeem",
+        light: "Licht",
+        dark: "Donker",
+        liquidGlass: "Liquid Glass"
     )
 
     static let ptBR = AppearanceStrings(
@@ -83,10 +94,26 @@ extension AppearanceStrings {
         liquidGlass: "Liquid Glass"
     )
 
+    static let ca = AppearanceStrings(
+        label: "Aspecte",
+        system: "Sistema",
+        light: "Clar",
+        dark: "Fosc",
+        liquidGlass: "Liquid Glass"
+    )
+
     static let sk = AppearanceStrings(
         label: "Vzhľad",
         system: "Systémový",
         light: "Svetlý",
+        dark: "Tmavý",
+        liquidGlass: "Liquid Glass"
+    )
+
+    static let cs = AppearanceStrings(
+        label: "Vzhled",
+        system: "Systémový",
+        light: "Světlý",
         dark: "Tmavý",
         liquidGlass: "Liquid Glass"
     )

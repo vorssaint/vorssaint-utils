@@ -19,11 +19,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -38,6 +41,17 @@ extension FeatureStrings {
 }
 
 extension RecentCaptureStrings {
+    static let sv = RecentCaptureStrings(
+        title: "Senaste bilderna",
+        empty: "Ta en skärmdump eller spara en inspelning för att hitta den här.",
+        screenshot: "Skärmdump",
+        recording: "Inspelning",
+        restore: "Återställ",
+        open: "Öppna",
+        remove: "Ta bort från historik",
+        clear: "Rensa historik"
+    )
+
     static let enUS = RecentCaptureStrings(
         title: "Recent captures",
         empty: "Take a screenshot or save a recording to find it here.",
@@ -49,15 +63,15 @@ extension RecentCaptureStrings {
         clear: "Clear history"
     )
 
-    static let sv = RecentCaptureStrings(
-        title: "Senaste bilderna",
-        empty: "Ta en skärmdump eller spara en inspelning för att hitta den här.",
-        screenshot: "Skärmdump",
-        recording: "Inspelning",
-        restore: "Återställ",
-        open: "Öppna",
-        remove: "Ta bort från historik",
-        clear: "Rensa historik"
+    static let nl = RecentCaptureStrings(
+        title: "Recente opnamen",
+        empty: "Maak een schermafbeelding of bewaar een opname om deze hier te vinden.",
+        screenshot: "Schermafbeelding",
+        recording: "Opname",
+        restore: "Herstel",
+        open: "Open",
+        remove: "Verwijder uit geschiedenis",
+        clear: "Wis geschiedenis"
     )
 
     static let ptBR = RecentCaptureStrings(
@@ -104,6 +118,17 @@ extension RecentCaptureStrings {
         clear: "Borrar historial"
     )
 
+    static let ca = RecentCaptureStrings(
+        title: "Captures recents",
+        empty: "Fes una captura de pantalla o desa una gravació per trobar-la aquí.",
+        screenshot: "Captura de pantalla",
+        recording: "Gravació",
+        restore: "Restaura",
+        open: "Obre",
+        remove: "Elimina de l’historial",
+        clear: "Esborra l’historial"
+    )
+
     static let sk = RecentCaptureStrings(
         title: "Nedávne zábery",
         empty: "Vytvorte snímku obrazovky alebo uložte nahrávku a nájdete ju tu.",
@@ -113,6 +138,17 @@ extension RecentCaptureStrings {
         open: "Otvoriť",
         remove: "Odstrániť z histórie",
         clear: "Vymazať históriu"
+    )
+
+    static let cs = RecentCaptureStrings(
+        title: "Nedávné záběry",
+        empty: "Pořiďte snímek obrazovky nebo uložte nahrávku a najdete ji zde.",
+        screenshot: "Snímek obrazovky",
+        recording: "Nahrávka",
+        restore: "Obnovit",
+        open: "Otevřít",
+        remove: "Odstranit z historie",
+        clear: "Smazat historii"
     )
 
     static let de = RecentCaptureStrings(

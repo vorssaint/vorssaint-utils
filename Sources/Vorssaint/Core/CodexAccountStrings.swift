@@ -68,6 +68,25 @@ extension FeatureStrings {
             signIn: "Sign in with ChatGPT in this Codex folder.",
             update: "Update Codex to check limits.",
             failed: "Could not check limits. Try again.")
+        case .nl: return CodexAccountStrings(
+            title: "Codex-accounts",
+            explanation: "Elke CODEX_HOME-map die je toevoegt, krijgt een eigen limietenkaart. Zolang de pagina ‘AI-agenten’ geopend is, controleert Codex elke map ongeveer om de vijf minuten met de eigen inloggegevens. Er wordt geen prompt verstuurd.",
+            accountName: "Accountnaam",
+            remove: "Verwijder de kaart van dit account",
+            find: "Zoek lokale accounts",
+            add: "Voeg map toe…",
+            check: "Controleer limieten",
+            fallback: "Zonder toegevoegde accounts komen de Codex-limieten uit lokale sessies.",
+            resetsNote: "De kaart ‘Herstelmomenten’ blijft bij het standaard-Codex-account horen.",
+            chooseFolder: "Kies een Codex-map",
+            invalidFolder: "Kies een aparte CODEX_HOME-map met config.toml of auth.json. De map moet van jou zijn en anderen mogen er niet in kunnen schrijven. auth.json moet privé zijn en mag geen koppeling zijn. Codex kan de inloggegevens en caches daar vernieuwen.",
+            folderProblem: "Kies de map van dit account opnieuw in Instellingen.",
+            defaultName: "Standaard",
+            defaultAccount: "Standaardaccount",
+            refreshHint: "Vernieuw om de limieten van dit account te controleren.",
+            signIn: "Log in met ChatGPT in deze Codex-map.",
+            update: "Werk Codex bij om limieten te controleren.",
+            failed: "De limieten konden niet worden gecontroleerd. Probeer het opnieuw.")
         case .ptBR: return CodexAccountStrings(
             title: "Contas do Codex",
             explanation: "Cada pasta CODEX_HOME adicionada ganha o próprio cartão de limites. Enquanto a página Agentes de IA está aberta, o Codex verifica cada uma aproximadamente a cada cinco minutos, com o login dessa pasta. Nenhum prompt é enviado.",
@@ -144,6 +163,25 @@ extension FeatureStrings {
             signIn: "Inicia sesión con ChatGPT en esta carpeta de Codex.",
             update: "Actualiza Codex para consultar los límites.",
             failed: "No se pudieron consultar los límites. Inténtalo de nuevo.")
+        case .ca: return CodexAccountStrings(
+            title: "Comptes del Codex",
+            explanation: "Cada carpeta CODEX_HOME que afegeixis té la seva pròpia targeta de límits. Mentre la pàgina “Agents d’IA” està oberta, el Codex comprova cadascuna aproximadament cada cinc minuts amb l’inici de sessió d’aquella carpeta. No s’envia cap instrucció.",
+            accountName: "Nom del compte",
+            remove: "Elimina la targeta d’aquest compte",
+            find: "Cerca comptes locals",
+            add: "Afegeix una carpeta…",
+            check: "Comprova els límits",
+            fallback: "Sense comptes afegits, els límits del Codex provenen de les sessions locals.",
+            resetsNote: "La targeta “Restabliments” continua pertanyent al compte per omissió del Codex.",
+            chooseFolder: "Tria una carpeta del Codex",
+            invalidFolder: "Tria una carpeta CODEX_HOME independent que contingui config.toml o auth.json. La carpeta ha de ser teva i ningú més no hi ha de poder escriure; auth.json ha de ser privat i no pot ser un enllaç. El Codex hi pot renovar el seu propi inici de sessió i la memòria cau.",
+            folderProblem: "Torna a triar la carpeta d’aquest compte a Configuració.",
+            defaultName: "Per omissió",
+            defaultAccount: "Compte per omissió",
+            refreshHint: "Actualitza per comprovar els límits d’aquest compte.",
+            signIn: "Inicia la sessió amb el ChatGPT en aquesta carpeta del Codex.",
+            update: "Actualitza el Codex per comprovar els límits.",
+            failed: "No s’han pogut comprovar els límits. Torna-ho a provar.")
         case .sk: return CodexAccountStrings(
             title: "Účty Codex",
             explanation: "Každý pridaný priečinok CODEX_HOME má vlastnú kartu limitov. Kým je otvorená stránka AI agenti, Codex kontroluje každý z nich približne raz za päť minút s prihlásením daného priečinka. Neposiela sa žiadny prompt.",
@@ -163,6 +201,25 @@ extension FeatureStrings {
             signIn: "Prihláste sa cez ChatGPT v tomto priečinku Codexu.",
             update: "Aktualizujte Codex, aby bolo možné skontrolovať limity.",
             failed: "Limity sa nepodarilo skontrolovať. Skúste to znova.")
+        case .cs: return CodexAccountStrings(
+            title: "Účty Codex",
+            explanation: "Každá přidaná složka CODEX_HOME má vlastní kartu limitů. Dokud je otevřená stránka AI agenti, Codex kontroluje každou z nich přibližně jednou za pět minut s přihlášením dané složky. Neposílá se žádný prompt.",
+            accountName: "Název účtu",
+            remove: "Odstranit kartu tohoto účtu",
+            find: "Najít místní účty",
+            add: "Přidat složku…",
+            check: "Zkontrolovat limity",
+            fallback: "Bez přidaných účtů pocházejí limity Codexu z jeho místních relací.",
+            resetsNote: "Karta Obnovení stále patří výchozímu účtu Codex.",
+            chooseFolder: "Vyberte složku Codexu",
+            invalidFolder: "Vyberte samostatnou složku CODEX_HOME se souborem config.toml nebo auth.json. Složka musí patřit vám a ostatní do ní nesmí zapisovat. Soubor auth.json musí být soukromý a nesmí být odkazem. Codex v ní může obnovovat své přihlášení a mezipaměti.",
+            folderProblem: "Vyberte složku tohoto účtu znovu v Nastavení.",
+            defaultName: "Výchozí",
+            defaultAccount: "Výchozí účet",
+            refreshHint: "Obnovte a zkontrolujte limity tohoto účtu.",
+            signIn: "Přihlaste se přes ChatGPT v této složce Codexu.",
+            update: "Aktualizujte Codex, aby bylo možné zkontrolovat limity.",
+            failed: "Limity se nepodařilo zkontrolovat. Zkuste to znovu.")
         case .de: return CodexAccountStrings(
             title: "Codex-Konten",
             explanation: "Jeder hinzugefügte CODEX_HOME-Ordner erhält eine eigene Limitkarte. Solange die Seite KI-Agenten geöffnet ist, prüft Codex jeden etwa alle fünf Minuten mit der Anmeldung dieses Ordners. Es wird kein Prompt gesendet.",

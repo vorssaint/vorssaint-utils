@@ -63,6 +63,27 @@ enum StatusItemAnchorSupport {
         }
     }
 
+    /// AppKit reports both the mouse and the button's accessibility frame in
+    /// screen coordinates. The window can remain in an old slot or on another
+    /// display. Centering the button bounds also accounts for accessibility's
+    /// slightly larger hit frame without stretching its text layout.
+    static func statusItemPoint(_ screenPoint: CGPoint, on screen: CGRect,
+                                accessibilityFrame: CGRect, reportedFrame: CGRect?,
+                                bounds: CGRect, flipped: Bool) -> CGPoint? {
+        let frame: CGRect
+        if isTrustworthyStatusFrame(accessibilityFrame, screenFrames: [screen]) {
+            frame = accessibilityFrame
+        } else if let reportedFrame, isTrustworthyStatusFrame(reportedFrame, screenFrames: [screen]) {
+            frame = reportedFrame
+        } else {
+            return nil
+        }
+        guard frame.insetBy(dx: -4, dy: -8).contains(screenPoint) else { return nil }
+        let dy = screenPoint.y - frame.midY
+        return CGPoint(x: bounds.midX + screenPoint.x - frame.midX,
+                       y: bounds.midY + (flipped ? -dy : dy))
+    }
+
     /// A freshly created status item is born with a zero-height window and
     /// only settles into the menu bar a moment later (issue #1394). Treating
     /// that birth frame as "hidden" makes recovery race macOS placement.

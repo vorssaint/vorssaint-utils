@@ -223,7 +223,7 @@ enum RecorderFeatureTests {
         let recorderSessionSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift",
             encoding: .utf8)) ?? ""
-        suite.expect(recorderSessionSource.contains("RecorderSystemAudioTap.make(hearing: Self.windowOwner(of: region))")
+        suite.expect(recorderSessionSource.contains("RecorderSystemAudioTap.make(hearing: region.flatMap(Self.windowOwner))")
                 && recorderSessionSource.contains("WindowServerSupport.ownerProcessID(ofWindowID:)"),
                "a window recording hears the app that owns the window, found by its window number")
         suite.expect(systemAudioTapSource.contains("awaitingApp = true")
@@ -388,7 +388,7 @@ enum RecorderFeatureTests {
                                                  withIntermediateDirectories: true)
         let importedTake = RecorderTakeStore.Take(id: importedID, folder: importedFolder)
         suite.expect(RecorderTakeStore.shared.importVideo(at: importSource, into: importedTake),
-               "an ordinary video is staged as an editor take")
+               "an ordinary video is staged as an editor take (\(RecorderDiskSpaceTests.readings(at: importedFolder)))")
         suite.expect((try? Data(contentsOf: importedTake.videoURL)) == masterBytes,
                "the staged editor take keeps every source byte")
         let changedSourceBytes = Data("changed outside the editor".utf8)
@@ -918,10 +918,10 @@ enum RecorderFeatureTests {
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }.joined(separator: " ")
         suite.expect(recorderSessionShape.contains(
-            "await MainActor.run { pointer.start() typing.start() }"
+            "await MainActor.run { pointer?.start() typing?.start() }"
         ), "the recorder installs its event monitors on the main thread")
         suite.expect(recorderSessionShape.contains(
-            "await MainActor.run { (pointer.stop(), typing.stop()) }"
+            "await MainActor.run { (pointer?.stop(), typing?.stop()) }"
         ), "the recorder removes its event monitors on the main thread")
 
         let uniform = RecorderMotion.resampled(
@@ -1151,7 +1151,7 @@ enum RecorderFeatureTests {
         let storedPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         let secondPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         suite.expect(storedPicture != nil && secondPicture != nil && storedPicture != secondPicture,
-               "images with the same filename get independent copies inside the recording")
+               "images with the same filename get independent copies inside the recording (\(RecorderDiskSpaceTests.readings(at: pictureTake.folder)))")
         if let storedPicture {
             suite.expect(MediaSupport.imageThumbnail(at: storedPicture, maxPixel: 2) != nil,
                    "the picked filename is decoded without trimming away meaningful whitespace")
@@ -1431,7 +1431,7 @@ enum RecorderFeatureTests {
         // number and is how the app already words several other counts. The
         // ones left out need no agreement: Turkish keeps the noun singular
         // after a number, and Chinese, Japanese and Korean do not inflect.
-        let agreeingLanguages: [AppLanguage] = [.enUS, .ptBR, .ru, .uk, .es, .de, .fr, .it]
+        let agreeingLanguages: [AppLanguage] = [.enUS, .nl, .ptBR, .ru, .uk, .es, .de, .fr, .it]
         for language in agreeingLanguages {
             let selection = FeatureStrings.commandBar(language).selectionCountFormat
             suite.expect(!selection.hasPrefix("%d"),

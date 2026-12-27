@@ -19,11 +19,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -38,6 +41,17 @@ extension FeatureStrings {
 }
 
 extension SwitcherAppRulesStrings {
+    static let sv = SwitcherAppRulesStrings(
+        listTitle: "Regler per app",
+        addButton: "Lägg till en app...",
+        removeButton: "Ta bort",
+        behaviorLabel: "Beteende i växlaren",
+        showWithoutWindows: "Visa utan fönster",
+        windowsOnly: "Endast fönster",
+        hidden: "Visa aldrig",
+        caption: "Välj hur varje app visas. Appar utan regel använder valet ovan."
+    )
+
     static let enUS = SwitcherAppRulesStrings(
         listTitle: "Rules by app",
         addButton: "Add an app…",
@@ -49,15 +63,15 @@ extension SwitcherAppRulesStrings {
         caption: "Choose how each app appears. Apps without a rule use the choice above."
     )
 
-    static let sv = SwitcherAppRulesStrings(
-        listTitle: "Regler per app",
-        addButton: "Lägg till en app...",
-        removeButton: "Ta bort",
-        behaviorLabel: "Beteende i växlaren",
-        showWithoutWindows: "Visa utan fönster",
-        windowsOnly: "Endast fönster",
-        hidden: "Visa aldrig",
-        caption: "Välj hur varje app visas. Appar utan regel använder valet ovan."
+    static let nl = SwitcherAppRulesStrings(
+        listTitle: "Regels per app",
+        addButton: "Voeg een app toe…",
+        removeButton: "Verwijder",
+        behaviorLabel: "Gedrag wisselaar",
+        showWithoutWindows: "Toon zonder vensters",
+        windowsOnly: "Alleen vensters",
+        hidden: "Toon nooit",
+        caption: "Kies hoe elke app verschijnt. Apps zonder regel gebruiken de bovenstaande keuze."
     )
 
     static let ptBR = SwitcherAppRulesStrings(
@@ -104,6 +118,17 @@ extension SwitcherAppRulesStrings {
         caption: "Elige cómo aparece cada app. Las apps sin regla usan la opción anterior."
     )
 
+    static let ca = SwitcherAppRulesStrings(
+        listTitle: "Regles per app",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        behaviorLabel: "Comportament al selector",
+        showWithoutWindows: "Mostra sense finestres",
+        windowsOnly: "Només amb finestres",
+        hidden: "No mostris mai",
+        caption: "Tria com apareix cada app. Les apps sense regla fan servir l’opció de dalt."
+    )
+
     static let sk = SwitcherAppRulesStrings(
         listTitle: "Pravidlá podľa aplikácie",
         addButton: "Pridať aplikáciu…",
@@ -113,6 +138,17 @@ extension SwitcherAppRulesStrings {
         windowsOnly: "Len s oknami",
         hidden: "Nikdy nezobrazovať",
         caption: "Vyberte, ako sa má zobraziť každá aplikácia. Apky bez pravidla použijú voľbu vyššie."
+    )
+
+    static let cs = SwitcherAppRulesStrings(
+        listTitle: "Pravidla podle aplikace",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        behaviorLabel: "Chování přepínače",
+        showWithoutWindows: "Zobrazit i bez oken",
+        windowsOnly: "Jen s okny",
+        hidden: "Nikdy nezobrazovat",
+        caption: "Vyberte, jak se má zobrazit každá aplikace. Aplikace bez pravidla použijí volbu výše."
     )
 
     static let de = SwitcherAppRulesStrings(

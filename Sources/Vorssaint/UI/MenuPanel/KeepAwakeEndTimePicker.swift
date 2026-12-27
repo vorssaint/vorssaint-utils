@@ -122,13 +122,16 @@ struct KeepAwakeEndTimePicker: View {
 
     private var labels: (hour: String, minute: String) {
         switch l10n.language {
-        case .sv: return ("Hour (0–23)", "Minute")
+        case .sv: return ("Timme (0–23)", "Minut")
         case .enUS: return ("Hour (0–23)", "Minute")
+        case .nl: return ("Uur (0–23)", "Minuut")
         case .ptBR: return ("Hora (0–23)", "Minuto")
         case .tr: return ("Saat (0–23)", "Dakika")
         case .ru: return ("Час (0–23)", "Минута")
         case .es: return ("Hora (0–23)", "Minuto")
+        case .ca: return ("Hora (0–23)", "Minut")
         case .sk: return ("Hodina (0–23)", "Minúta")
+        case .cs: return ("Hodina (0–23)", "Minuta")
         case .de: return ("Stunde (0–23)", "Minute")
         case .fr: return ("Heure (0–23)", "Minute")
         case .it: return ("Ora (0–23)", "Minuto")

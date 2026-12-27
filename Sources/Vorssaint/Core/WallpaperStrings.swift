@@ -36,11 +36,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -55,6 +58,32 @@ extension FeatureStrings {
 }
 
 extension WallpaperFeatureStrings {
+    static let sv = WallpaperFeatureStrings(
+        pageTitle: "Skrivbordsbild",
+        hubDescription: "Välj en stillbild som skrivbordsbild utan att öppna Systeminställningar",
+        panelDescription: "Välj en stillbild som skrivbordsbild utan att öppna Systeminställningar.",
+        filterAll: "Alla",
+        filterOwn: "Dina bilder",
+        filterApple: "Apple",
+        applyAllDisplays: "Visa i alla Spaces",
+        addImage: "Lägg till bild",
+        addFolder: "Lägg till mapp",
+        removeAdded: "Ta bort",
+        doneRemoving: "Klar",
+        sourceUnavailable: "Inte tillgänglig",
+        addImagePrompt: "Välj bilder att behålla i Vorssaints lista över skrivbordsbilder",
+        addFolderPrompt: "Välj en mapp med bilder att behålla i Vorssaints lista över skrivbordsbilder",
+        openSystemSettings: "Öppna inställningar för skrivbordsbild",
+        emptyAll: "Inga skrivbordsbilder hittades",
+        emptyOwn: "Inga bilder har lagts till ännu",
+        emptyApple: "Inga stillbilder från Apple hittades",
+        downloading: "Hämtar…",
+        downloadFailed: "Det gick inte att hämta skrivbordsbilden",
+        applyFailed: "Det gick inte att ställa in skrivbordsbilden",
+        previousPage: "Föregående",
+        nextPage: "Nästa"
+    )
+
     static let enUS = WallpaperFeatureStrings(
         pageTitle: "Wallpaper",
         hubDescription: "Pick a still wallpaper without opening System Settings",
@@ -81,30 +110,30 @@ extension WallpaperFeatureStrings {
         nextPage: "Next"
     )
 
-    static let sv = WallpaperFeatureStrings(
-        pageTitle: "Skrivbordsbild",
-        hubDescription: "Välj en stillbild som skrivbordsbild utan att öppna Systeminställningar",
-        panelDescription: "Välj en stillbild som skrivbordsbild utan att öppna Systeminställningar.",
-        filterAll: "Alla",
-        filterOwn: "Dina bilder",
+    static let nl = WallpaperFeatureStrings(
+        pageTitle: "Achtergrond",
+        hubDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen",
+        panelDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen.",
+        filterAll: "Alles",
+        filterOwn: "Je afbeeldingen",
         filterApple: "Apple",
-        applyAllDisplays: "Visa i alla Spaces",
-        addImage: "Lägg till bild",
-        addFolder: "Lägg till mapp",
-        removeAdded: "Ta bort",
-        doneRemoving: "Klar",
-        sourceUnavailable: "Inte tillgänglig",
-        addImagePrompt: "Välj bilder att behålla i Vorssaints lista över skrivbordsbilder",
-        addFolderPrompt: "Välj en mapp med bilder att behålla i Vorssaints lista över skrivbordsbilder",
-        openSystemSettings: "Öppna inställningar för skrivbordsbild",
-        emptyAll: "Inga skrivbordsbilder hittades",
-        emptyOwn: "Inga bilder har lagts till ännu",
-        emptyApple: "Inga stillbilder från Apple hittades",
-        downloading: "Hämtar…",
-        downloadFailed: "Det gick inte att hämta skrivbordsbilden",
-        applyFailed: "Det gick inte att ställa in skrivbordsbilden",
-        previousPage: "Föregående",
-        nextPage: "Nästa"
+        applyAllDisplays: "Toon op alle Spaces",
+        addImage: "Voeg afbeelding toe",
+        addFolder: "Voeg map toe",
+        removeAdded: "Verwijder",
+        doneRemoving: "Gereed",
+        sourceUnavailable: "Niet beschikbaar",
+        addImagePrompt: "Kies afbeeldingen om in de achtergrondlijst van Vorssaint te bewaren",
+        addFolderPrompt: "Kies een map met afbeeldingen om in de achtergrondlijst van Vorssaint te bewaren",
+        openSystemSettings: "Open achtergrondinstellingen",
+        emptyAll: "Geen achtergronden gevonden",
+        emptyOwn: "Nog geen afbeeldingen toegevoegd",
+        emptyApple: "Geen stilstaande Apple-afbeeldingen gevonden",
+        downloading: "Downloaden…",
+        downloadFailed: "De achtergrond kon niet worden gedownload",
+        applyFailed: "De achtergrond kon niet worden ingesteld",
+        previousPage: "Vorige",
+        nextPage: "Volgende"
     )
 
     static let ptBR = WallpaperFeatureStrings(
@@ -210,6 +239,31 @@ extension WallpaperFeatureStrings {
         previousPage: "Anterior",
         nextPage: "Siguiente"
     )
+    static let ca = WallpaperFeatureStrings(
+        pageTitle: "Fons de pantalla",
+        hubDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema",
+        panelDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema.",
+        filterAll: "Tots",
+        filterOwn: "Imatges pròpies",
+        filterApple: "Apple",
+        applyAllDisplays: "Mostra en tots els Spaces",
+        addImage: "Afegeix una imatge",
+        addFolder: "Afegeix una carpeta",
+        removeAdded: "Elimina",
+        doneRemoving: "Fet",
+        sourceUnavailable: "No disponible",
+        addImagePrompt: "Tria imatges per conservar-les a la llista de fons de pantalla del Vorssaint",
+        addFolderPrompt: "Tria una carpeta d’imatges per conservar-la a la llista de fons de pantalla del Vorssaint",
+        openSystemSettings: "Obre la configuració de Fons de pantalla",
+        emptyAll: "No s’ha trobat cap fons de pantalla",
+        emptyOwn: "Encara no s’ha afegit cap imatge",
+        emptyApple: "No s’ha trobat cap fons estàtic d’Apple",
+        downloading: "S’està descarregant…",
+        downloadFailed: "No s’ha pogut descarregar el fons de pantalla",
+        applyFailed: "No s’ha pogut definir el fons de pantalla",
+        previousPage: "Anterior",
+        nextPage: "Següent"
+    )
     static let sk = WallpaperFeatureStrings(
         pageTitle: "Pozadie",
         hubDescription: "Vyberte statické pozadie bez otvárania Systémových nastavení",
@@ -234,6 +288,32 @@ extension WallpaperFeatureStrings {
         applyFailed: "Pozadie sa nepodarilo nastaviť",
         previousPage: "Predchádzajúca",
         nextPage: "Ďalšia"
+    )
+
+    static let cs = WallpaperFeatureStrings(
+        pageTitle: "Pozadí",
+        hubDescription: "Vyberte statické pozadí bez otevírání Nastavení systému",
+        panelDescription: "Vyberte statické pozadí bez otevírání Nastavení systému.",
+        filterAll: "Všechny",
+        filterOwn: "Vaše obrázky",
+        filterApple: "Apple",
+        applyAllDisplays: "Zobrazit na všech plochách",
+        addImage: "Přidat obrázek",
+        addFolder: "Přidat složku",
+        removeAdded: "Odstranit",
+        doneRemoving: "Hotovo",
+        sourceUnavailable: "Nedostupné",
+        addImagePrompt: "Vyberte obrázky, které se mají ponechat v seznamu pozadí Vorssaintu",
+        addFolderPrompt: "Vyberte složku s obrázky, která se má ponechat v seznamu pozadí Vorssaintu",
+        openSystemSettings: "Otevřít nastavení pozadí",
+        emptyAll: "Nebyla nalezena žádná pozadí",
+        emptyOwn: "Zatím jste nepřidali žádné obrázky",
+        emptyApple: "Nebyla nalezena žádná statická pozadí od Apple",
+        downloading: "Stahuje se…",
+        downloadFailed: "Pozadí se nepodařilo stáhnout",
+        applyFailed: "Pozadí se nepodařilo nastavit",
+        previousPage: "Předchozí",
+        nextPage: "Další"
     )
 
     static let de = WallpaperFeatureStrings(

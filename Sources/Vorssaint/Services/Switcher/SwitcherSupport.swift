@@ -594,6 +594,23 @@ enum SwitcherSearchLayout {
         guard !query.isEmpty || isPinned else { return 0 }
         return max(0, edgeInset + chipHeight + contentGap - contentPadding)
     }
+
+    /// The distance from the icon-row panel's trailing edge to the preview
+    /// surface it shows. That surface is as wide as the wider of the icon row
+    /// and the preview, and its frame is centred in the panel's content, so a
+    /// single preview card beside a long row sits near the leading edge: a
+    /// chip that held the panel corner drifted away from the card it labels.
+    static func iconRowTrailingInset(panelWidth: CGFloat,
+                                     placement: SwitcherIconRowPreviewPlacement,
+                                     previewSurfaceWidth: CGFloat) -> CGFloat {
+        let contentWidth = panelWidth - 2 * SwitcherIconRowLayout.padding
+        let framedWidth = min(placement.contentWidth, contentWidth)
+        let surfaceLeading = SwitcherIconRowLayout.padding
+            + (contentWidth - framedWidth) / 2
+            + placement.leading
+        return max(SwitcherIconRowLayout.padding,
+                   panelWidth - surfaceLeading - previewSurfaceWidth)
+    }
 }
 
 struct SwitcherIconRowLayout: Equatable {
@@ -1139,14 +1156,28 @@ enum SwitcherSupport {
     /// Match bundle prefixes case-insensitively because releases vary between
     /// lowercase, uppercase and versioned bundle identifiers.
     static func isSupportedMediaFloatingWindow(bundleIdentifier: String?, subrole: String?) -> Bool {
-        guard let subrole, subrole == "AXFloatingWindow" || subrole == "AXUnknown",
-              let bundleIdentifier else { return false }
-        let lower = bundleIdentifier.lowercased()
+        guard let subrole, subrole == "AXFloatingWindow" || subrole == "AXUnknown" else { return false }
+        return isSupportedMediaApp(bundleIdentifier)
+    }
+
+    static func isSupportedMediaApp(_ bundleIdentifier: String?) -> Bool {
+        guard let lower = bundleIdentifier?.lowercased() else { return false }
         return lower.hasPrefix("com.adobe.audition")
             || lower.hasPrefix("com.adobe.aftereffects")
             || lower.hasPrefix("com.adobe.premiere")
             || lower.hasPrefix("com.adobe.mediaencoder")
             || lower.hasPrefix("com.adobe.characteranimator")
+    }
+
+    /// Whether an entry of an app's window list carries a window's role.
+    ///
+    /// Premiere Pro 2026 publishes its project window as an `AXLayoutArea`
+    /// with the `AXDialog` subrole. It is still an ordinary window: it sits at
+    /// the normal window level and has working title bar buttons. Reading it
+    /// as a window lets the rule for minimizable normal-level dialogs decide,
+    /// so the app's real dialogs and panels stay filtered.
+    static func describesWindow(role: String?, bundleIdentifier: String?) -> Bool {
+        role == "AXWindow" || (role == "AXLayoutArea" && isSupportedMediaApp(bundleIdentifier))
     }
 
     /// Whether a window whose Accessibility subrole is not a standard one is
@@ -1190,6 +1221,19 @@ enum SwitcherSupport {
         }
         return fillsScreen && subrole == "AXFloatingWindow"
     }
+
+    /// The mainland and international clients use separate identifiers for the
+    /// direct download and Mac App Store builds.
+    static func isFeishuOrLark(_ bundleIdentifier: String?) -> Bool {
+        switch bundleIdentifier?.lowercased() {
+        case "com.electron.lark", "com.larksuite.larkapp",
+             "com.bytedance.macos.feishu", "com.larksuite.macos.lark": return true
+        default: return false
+        }
+    }
+
+    /// The title those clients give their click-through watermark overlay.
+    static let watermarkOverlayTitle = "WatermarkWidget"
 
     /// Picks the entries that survive the visible cap, by index into `appPIDs`
     /// (the owning app of each entry, in the order the switcher will show them).
@@ -1264,10 +1308,9 @@ enum SwitcherSupport {
             .key
     }
 
-    /// Picks the processes queried through Accessibility when the switcher
-    /// opens. Every embedded helper stays eligible because Accessibility can be
-    /// the only source for its fullscreen window on another desktop; the
-    /// enumerator overlaps these remote queries so slow helpers do not stack.
+    /// Picks Accessibility candidates before the enumerator checks activation
+    /// policy. An embedded accessory can have a fullscreen window on another
+    /// desktop that only Accessibility can see.
     static func accessibilityPIDs(regularAppPIDs: Set<pid_t>,
                                   embeddedHostPIDs: [pid_t: pid_t],
                                   ownPID: pid_t,
@@ -1460,14 +1503,18 @@ enum SwitcherSupport {
     enum AccessibilityWitness: Equatable {
         /// The app described the window as user facing.
         case described
+        /// The app identified an overlay. The hidden-window fallback must skip it.
+        case overlay
         /// The app answered and the window did not qualify.
         case rejected
         /// The app listed the window but its reads timed out.
         case unanswered
     }
 
-    static func accessibilityWitness(isDescribed: Bool, isUnanswered: Bool) -> AccessibilityWitness {
+    static func accessibilityWitness(isDescribed: Bool, isUnanswered: Bool,
+                                     isOverlay: Bool = false) -> AccessibilityWitness {
         if isDescribed { return .described }
+        if isOverlay { return .overlay }
         return isUnanswered ? .unanswered : .rejected
     }
 
@@ -1489,6 +1536,7 @@ enum SwitcherSupport {
                              isLeftover: () -> Bool) -> Bool {
         switch witness {
         case .described: return true
+        case .overlay: return false
         case .rejected: return keepsUnmatched()
         case .unanswered: return !isExcludedFromWindowCycle() && !isLeftover()
         case nil: return !isLeftover()
@@ -2198,7 +2246,8 @@ enum SwitcherSupport {
               }) else { return nil }
         guard frontmostPID != ownPID else { return false }
         return windows.contains { window in
-            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue && window.alpha > 0
+            window.ownerPID == frontmostPID && window.layer >= NSWindow.Level.statusBar.rawValue
+                && window.layer != NotchAppFullscreen.draggingLayer && window.alpha > 0
                 && displays.contains { NotchAppFullscreen.covers(window.bounds, $0) }
         }
     }

@@ -44,11 +44,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -63,6 +66,39 @@ extension FeatureStrings {
 }
 
 extension KillProcessFeatureStrings {
+    static let sv = KillProcessFeatureStrings(
+        pageTitle: "Avsluta process",
+        browseSubtitle: "Bläddra och avsluta",
+        hubDescription: "Sök bland körande processer och tvångsavsluta, starta om eller avsluta processträd",
+        searchPlaceholder: "Filtrera efter namn",
+        columnProcess: "Process",
+        columnCPU: "CPU",
+        columnMemory: "Minne",
+        columnPID: "PID",
+        groupToggle: "Gruppera relaterade processer",
+        groupCaption: "Grupperar hjälpprocesser under den app som ansvarar för dem.",
+        commandBarToggle: "Visa i Kommandofält",
+        commandBarCaption: "Lägger till körande processer i Kommandofält så att du kan hitta och avsluta dem utan att öppna Inställningar.",
+        refreshTooltip: "Uppdatera",
+        pidLabelFormat: "PID %d",
+        processCountFormat: "Processer: %d",
+        killButton: "Avsluta",
+        forceKillButton: "Tvångsavsluta",
+        killAllFormat: "Avsluta alla ”%@”",
+        killTreeButton: "Avsluta processträd",
+        restartButton: "Starta om",
+        copyPID: "Kopiera PID",
+        copyPath: "Kopiera sökväg",
+        emptyStateTitle: "Inga processer hittades",
+        confirmKillFormat: "Avsluta %@?",
+        confirmForceKillFormat: "Tvångsavsluta %@?",
+        confirmKillAllFormat: "Avsluta alla ”%@”-processer?",
+        confirmKillTreeFormat: "Avsluta %@ och alla dess underprocesser?",
+        killFailedTitle: "Det gick inte att avsluta processen",
+        killFailedMessage: "Processen kan redan ha avslutats eller kräva ytterligare behörighet.",
+        adminPromptFormat: "Vorssaint behöver administratörsbehörighet för att avsluta ”%@”."
+    )
+
     static let enUS = KillProcessFeatureStrings(
         pageTitle: "Kill Process",
         browseSubtitle: "Browse & Kill",
@@ -96,37 +132,37 @@ extension KillProcessFeatureStrings {
         adminPromptFormat: "Vorssaint needs administrator access to end “%@”."
     )
 
-    static let sv = KillProcessFeatureStrings(
-        pageTitle: "Avsluta process",
-        browseSubtitle: "Bläddra och avsluta",
-        hubDescription: "Sök bland körande processer och tvångsavsluta, starta om eller avsluta processträd",
-        searchPlaceholder: "Filtrera efter namn",
-        columnProcess: "Process",
+    static let nl = KillProcessFeatureStrings(
+        pageTitle: "Beëindig proces",
+        browseSubtitle: "Bekijk en beëindig",
+        hubDescription: "Zoek actieve processen en forceer stoppen, herstart of beëindig procesbomen",
+        searchPlaceholder: "Filter op naam",
+        columnProcess: "Proces",
         columnCPU: "CPU",
-        columnMemory: "Minne",
+        columnMemory: "Geheugen",
         columnPID: "PID",
-        groupToggle: "Gruppera relaterade processer",
-        groupCaption: "Grupperar hjälpprocesser under den app som ansvarar för dem.",
-        commandBarToggle: "Visa i Kommandofält",
-        commandBarCaption: "Lägger till körande processer i Kommandofält så att du kan hitta och avsluta dem utan att öppna Inställningar.",
-        refreshTooltip: "Uppdatera",
+        groupToggle: "Groepeer verwante processen",
+        groupCaption: "Groepeert hulpprocessen onder de verantwoordelijke app.",
+        commandBarToggle: "Toon in Opdrachtenbalk",
+        commandBarCaption: "Voegt actieve processen toe aan de Opdrachtenbalk, zodat je ze kunt vinden en beëindigen zonder Instellingen te openen.",
+        refreshTooltip: "Vernieuw",
         pidLabelFormat: "PID %d",
-        processCountFormat: "Processer: %d",
-        killButton: "Avsluta",
-        forceKillButton: "Tvångsavsluta",
-        killAllFormat: "Avsluta alla ”%@”",
-        killTreeButton: "Avsluta processträd",
-        restartButton: "Starta om",
-        copyPID: "Kopiera PID",
-        copyPath: "Kopiera sökväg",
-        emptyStateTitle: "Inga processer hittades",
-        confirmKillFormat: "Avsluta %@?",
-        confirmForceKillFormat: "Tvångsavsluta %@?",
-        confirmKillAllFormat: "Avsluta alla ”%@”-processer?",
-        confirmKillTreeFormat: "Avsluta %@ och alla dess underprocesser?",
-        killFailedTitle: "Det gick inte att avsluta processen",
-        killFailedMessage: "Processen kan redan ha avslutats eller kräva ytterligare behörighet.",
-        adminPromptFormat: "Vorssaint behöver administratörsbehörighet för att avsluta ”%@”."
+        processCountFormat: "Processen: %d",
+        killButton: "Beëindig",
+        forceKillButton: "Forceer beëindiging",
+        killAllFormat: "Beëindig alle ‘%@’",
+        killTreeButton: "Beëindig procesboom",
+        restartButton: "Herstart",
+        copyPID: "Kopieer PID",
+        copyPath: "Kopieer pad",
+        emptyStateTitle: "Geen processen gevonden",
+        confirmKillFormat: "%@ beëindigen?",
+        confirmForceKillFormat: "Beëindiging van %@ forceren?",
+        confirmKillAllFormat: "Alle processen ‘%@’ beëindigen?",
+        confirmKillTreeFormat: "%@ en alle onderliggende processen beëindigen?",
+        killFailedTitle: "Proces beëindigen mislukt",
+        killFailedMessage: "Het proces is mogelijk al gestopt of vereist extra bevoegdheden.",
+        adminPromptFormat: "Vorssaint heeft beheerderstoegang nodig om ‘%@’ te beëindigen."
     )
 
     static let ptBR = KillProcessFeatureStrings(
@@ -261,6 +297,39 @@ extension KillProcessFeatureStrings {
         adminPromptFormat: "Vorssaint necesita acceso de administrador para finalizar “%@”."
     )
 
+    static let ca = KillProcessFeatureStrings(
+        pageTitle: "Finalitza processos",
+        browseSubtitle: "Explora i finalitza",
+        hubDescription: "Cerca processos en execució i en força la sortida, els reinicia o finalitza arbres de processos",
+        searchPlaceholder: "Filtra per nom",
+        columnProcess: "Procés",
+        columnCPU: "CPU",
+        columnMemory: "Memòria",
+        columnPID: "PID",
+        groupToggle: "Agrupa els processos relacionats",
+        groupCaption: "Agrupa els processos auxiliars sota l’app que en és responsable.",
+        commandBarToggle: "Mostra a la barra d’ordres",
+        commandBarCaption: "Afegeix els processos en execució a la barra d’ordres, perquè els puguis trobar i finalitzar sense obrir la configuració.",
+        refreshTooltip: "Actualitza",
+        pidLabelFormat: "PID %d",
+        processCountFormat: "Processos: %d",
+        killButton: "Finalitza",
+        forceKillButton: "Força la finalització",
+        killAllFormat: "Finalitza tots els “%@”",
+        killTreeButton: "Finalitza l’arbre de processos",
+        restartButton: "Reinicia",
+        copyPID: "Copia el PID",
+        copyPath: "Copia la ruta",
+        emptyStateTitle: "No s’ha trobat cap procés",
+        confirmKillFormat: "Vols finalitzar %@?",
+        confirmForceKillFormat: "Vols forçar la finalització de %@?",
+        confirmKillAllFormat: "Vols finalitzar tots els processos “%@”?",
+        confirmKillTreeFormat: "Vols finalitzar %@ i tots els seus processos secundaris?",
+        killFailedTitle: "No s’ha pogut finalitzar el procés",
+        killFailedMessage: "És possible que el procés ja hagi acabat o que requereixi privilegis addicionals.",
+        adminPromptFormat: "El Vorssaint necessita accés d’administrador per finalitzar “%@”."
+    )
+
     static let sk = KillProcessFeatureStrings(
         pageTitle: "Ukončiť proces",
         browseSubtitle: "Prehľadávať a ukončiť",
@@ -292,6 +361,39 @@ extension KillProcessFeatureStrings {
         killFailedTitle: "Proces sa nepodarilo ukončiť",
         killFailedMessage: "Proces už možno skončil alebo vyžaduje ďalšie oprávnenia.",
         adminPromptFormat: "Vorssaint potrebuje prístup správcu na ukončenie „%@“."
+    )
+
+    static let cs = KillProcessFeatureStrings(
+        pageTitle: "Ukončit proces",
+        browseSubtitle: "Prohledat a ukončit",
+        hubDescription: "Hledejte běžící procesy a vynuceně je ukončete, restartujte nebo ukončete celé stromy procesů",
+        searchPlaceholder: "Filtrovat podle názvu",
+        columnProcess: "Proces",
+        columnCPU: "CPU",
+        columnMemory: "Paměť",
+        columnPID: "PID",
+        groupToggle: "Seskupit související procesy",
+        groupCaption: "Seskupí pomocné procesy pod aplikaci, která za ně odpovídá.",
+        commandBarToggle: "Zobrazit v příkazové liště",
+        commandBarCaption: "Přidá běžící procesy do příkazové lišty, abyste je mohli najít a ukončit bez otevírání Nastavení.",
+        refreshTooltip: "Obnovit",
+        pidLabelFormat: "PID %d",
+        processCountFormat: "Procesy: %d",
+        killButton: "Ukončit",
+        forceKillButton: "Vynuceně ukončit",
+        killAllFormat: "Ukončit všechny „%@“",
+        killTreeButton: "Ukončit strom procesu",
+        restartButton: "Restartovat",
+        copyPID: "Kopírovat PID",
+        copyPath: "Kopírovat cestu",
+        emptyStateTitle: "Nebyly nalezeny žádné procesy",
+        confirmKillFormat: "Ukončit %@?",
+        confirmForceKillFormat: "Vynuceně ukončit %@?",
+        confirmKillAllFormat: "Ukončit všechny procesy „%@“?",
+        confirmKillTreeFormat: "Ukončit %@ a všechny jeho podřízené procesy?",
+        killFailedTitle: "Proces se nepodařilo ukončit",
+        killFailedMessage: "Proces možná už skončil nebo vyžaduje další oprávnění.",
+        adminPromptFormat: "Vorssaint potřebuje přístup správce k ukončení „%@“."
     )
 
     static let de = KillProcessFeatureStrings(

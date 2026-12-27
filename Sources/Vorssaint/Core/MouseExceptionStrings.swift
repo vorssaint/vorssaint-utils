@@ -38,11 +38,14 @@ extension FeatureStrings {
         switch language {
         case .sv: return .sv
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -57,6 +60,22 @@ extension FeatureStrings {
 }
 
 extension MouseExceptionStrings {
+    static let sv = MouseExceptionStrings(
+        listTitle: "Appar att lämna i fred",
+        addButton: "Lägg till en app…",
+        removeButton: "Ta bort",
+        captionSmoothScroll: "Rullhjulet behåller sina vanliga steg i de här apparna, för appar som tolkar det på sitt eget sätt, till exempel 3D- och designverktyg.",
+        captionLinearScroll: "Rullhjulet behåller den takt som macOS ger det i de här apparna, för spel och 3D-verktyg som själva räknar hacken.",
+        captionScrollSpeed: "Rullhjulet behåller sin normala hastighet i de här apparna medan hastighetstangenten hålls ned.",
+        captionScrollDirection: "Rullhjulet behåller den riktning som macOS ger det i de här apparna.",
+        captionNavigation: "Sidoknapparna fortsätter göra det de redan gör i de här apparna.",
+        captionButtonShortcuts: "Dina extra musknappar är inaktiva i de här apparna och knapptryckningen når dem i stället.",
+        captionMiddleClick: "Ett klick med tre fingrar förblir ett vanligt klick i de här apparna.",
+        captionFocusFollowsMouse: "Att hålla muspekaren över fönstret ändrar inte fokus eller lyfter fram ett fönster i de här apparna.",
+        captionSuperKey: "När någon av de här apparna är öppen, även i bakgrunden, pausas Super Key och den valda tangenten fungerar normalt.",
+        pausedSuperKey: "Pausad medan en vald app är öppen"
+    )
+
     static let enUS = MouseExceptionStrings(
         listTitle: "Apps to leave alone",
         addButton: "Add an app…",
@@ -73,20 +92,20 @@ extension MouseExceptionStrings {
         pausedSuperKey: "Paused while a selected app is open"
     )
 
-    static let sv = MouseExceptionStrings(
-        listTitle: "Appar att lämna i fred",
-        addButton: "Lägg till en app…",
-        removeButton: "Ta bort",
-        captionSmoothScroll: "Rullhjulet behåller sina vanliga steg i de här apparna, för appar som tolkar det på sitt eget sätt, till exempel 3D- och designverktyg.",
-        captionLinearScroll: "Rullhjulet behåller den takt som macOS ger det i de här apparna, för spel och 3D-verktyg som själva räknar hacken.",
-        captionScrollSpeed: "Rullhjulet behåller sin normala hastighet i de här apparna medan hastighetstangenten hålls ned.",
-        captionScrollDirection: "Rullhjulet behåller den riktning som macOS ger det i de här apparna.",
-        captionNavigation: "Sidoknapparna fortsätter göra det de redan gör i de här apparna.",
-        captionButtonShortcuts: "Dina extra musknappar är inaktiva i de här apparna och knapptryckningen når dem i stället.",
-        captionMiddleClick: "Ett klick med tre fingrar förblir ett vanligt klick i de här apparna.",
-        captionFocusFollowsMouse: "Att hålla muspekaren över fönstret ändrar inte fokus eller lyfter fram ett fönster i de här apparna.",
-        captionSuperKey: "När någon av de här apparna är öppen, även i bakgrunden, pausas Super Key och den valda tangenten fungerar normalt.",
-        pausedSuperKey: "Pausad medan en vald app är öppen"
+    static let nl = MouseExceptionStrings(
+        listTitle: "Apps om ongemoeid te laten",
+        addButton: "Voeg een app toe…",
+        removeButton: "Verwijder",
+        captionSmoothScroll: "Het wiel behoudt gewone stappen in deze apps, voor apps die het op hun eigen manier uitlezen, zoals 3D- en ontwerphulpmiddelen.",
+        captionLinearScroll: "Het wiel behoudt het macOS-tempo in deze apps, voor games en 3D-hulpmiddelen die zelf de stappen tellen.",
+        captionScrollSpeed: "Het wiel behoudt in deze apps de normale snelheid terwijl de toets voor sneller scrollen is ingedrukt.",
+        captionScrollDirection: "Het wiel behoudt de macOS-richting in deze apps.",
+        captionNavigation: "De zijknoppen behouden de werking die deze apps er zelf aan geven.",
+        captionButtonShortcuts: "Je extra muisknoppen voeren in deze apps geen sneltoetsen uit. De muisklik gaat rechtstreeks naar de app.",
+        captionMiddleClick: "Een klik met drie vingers blijft in deze apps een normale klik.",
+        captionFocusFollowsMouse: "Aanwijzen verandert in deze apps de focus niet en brengt geen vensters naar voren.",
+        captionSuperKey: "Zolang een van deze apps geopend is, ook op de achtergrond, pauzeert Supertoets en werkt de gekozen toets normaal.",
+        pausedSuperKey: "Gepauzeerd zolang een geselecteerde app geopend is"
     )
 
     static let ptBR = MouseExceptionStrings(
@@ -153,6 +172,22 @@ extension MouseExceptionStrings {
         pausedSuperKey: "En pausa mientras una app seleccionada esté abierta"
     )
 
+    static let ca = MouseExceptionStrings(
+        listTitle: "Apps excloses",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        captionSmoothScroll: "En aquestes apps, la roda manté els passos normals; és per a les apps que la interpreten a la seva manera, com les eines de 3D i de disseny.",
+        captionLinearScroll: "En aquestes apps, la roda manté el ritme que li dona el macOS; és per als jocs i les eines de 3D que compten els passos pel seu compte.",
+        captionScrollSpeed: "En aquestes apps, la roda conserva la velocitat normal encara que premis la tecla de modificació de velocitat.",
+        captionScrollDirection: "En aquestes apps, la roda manté el sentit que li dona el macOS.",
+        captionNavigation: "En aquestes apps, els botons laterals continuen fent el que ja feien.",
+        captionButtonShortcuts: "En aquestes apps, els botons addicionals del ratolí no fan res i la pulsació arriba a l’app.",
+        captionMiddleClick: "En aquestes apps, un clic amb tres dits continua sent un clic normal.",
+        captionFocusFollowsMouse: "En aquestes apps, passar el punter no canvia el focus ni porta cap finestra al davant.",
+        captionSuperKey: "Mentre alguna d’aquestes apps estigui oberta, fins i tot en segon pla, la supertecla queda en pausa i la tecla triada funciona amb normalitat.",
+        pausedSuperKey: "En pausa mentre hi hagi una app seleccionada oberta"
+    )
+
     static let sk = MouseExceptionStrings(
         listTitle: "Apky, do ktorých nezasahovať",
         addButton: "Pridať aplikáciu…",
@@ -167,6 +202,22 @@ extension MouseExceptionStrings {
         captionFocusFollowsMouse: "Prejdenie kurzorom nad oknom v týchto aplikáciách nemení fokus ani ho nezobrazí navrchu.",
         captionSuperKey: "Kým je otvorená ktorákoľvek z týchto aplikácií, aj na pozadí, Super kláves sa pozastaví a vybraný kláves funguje normálne.",
         pausedSuperKey: "Pozastavené, kým je otvorená vybraná aplikácia"
+    )
+
+    static let cs = MouseExceptionStrings(
+        listTitle: "Aplikace, do kterých nezasahovat",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        captionSmoothScroll: "V těchto aplikacích si kolečko zachová své běžné kroky, pro aplikace, které ho zpracovávají po svém, například nástroje pro 3D a design.",
+        captionLinearScroll: "V těchto aplikacích si kolečko zachová tempo, které mu dává macOS, pro hry a 3D nástroje, které si kroky počítají samy.",
+        captionScrollSpeed: "V těchto aplikacích si kolečko zachová běžnou rychlost, dokud je stisknutý modifikátor rychlosti.",
+        captionScrollDirection: "V těchto aplikacích si kolečko zachová směr, který mu dává macOS.",
+        captionNavigation: "Boční tlačítka v těchto aplikacích nadále dělají to, co s nimi aplikace už dělá.",
+        captionButtonShortcuts: "Vaše další tlačítka myši v těchto aplikacích mlčí a stisknutí místo toho dostane aplikace.",
+        captionMiddleClick: "Kliknutí třemi prsty zůstává v těchto aplikacích běžným kliknutím.",
+        captionFocusFollowsMouse: "Najetí kurzorem na okno v těchto aplikacích nemění fokus ani ho nezobrazí navrchu.",
+        captionSuperKey: "Dokud je otevřená kterákoli z těchto aplikací, i na pozadí, Super klávesa se pozastaví a vybraná klávesa funguje normálně.",
+        pausedSuperKey: "Pozastaveno, dokud je otevřená vybraná aplikace"
     )
 
     static let de = MouseExceptionStrings(
