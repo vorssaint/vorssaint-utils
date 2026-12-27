@@ -9,7 +9,7 @@ enum FanControlRecoveryContract {
     enum ProcessInfo {
         static let processInfo = Clock()
         final class Clock {
-            let systemUptime: TimeInterval = 100
+            var systemUptime: TimeInterval = 100
             var thermalState: Foundation.ProcessInfo.ThermalState = .nominal
         }
     }
@@ -149,6 +149,7 @@ enum FanControlRecoveryContract {
         var lastHeartbeatUptime: TimeInterval = 100
         var verificationFailures = 0
         var temperatureFailures = 0
+        var curveStabilizer = FanControlCurveStabilizer()
         var lastStopReason: FanControlStopReason?
         var coolingLevel: Int? = 0
         var activeConfiguration: FanControlConfiguration? = .curve([.init(
@@ -322,9 +323,26 @@ enum FanControlRecoveryContract {
             changing.hardware?.temperatures = [.init(source: .hottestSoC, celsius: celsius)]
             changing.watchdogTick()
         }
-        suite.expect(changing.isCooling && changing.hardware?.updates == [50, 100, 0, 50]
-                        && changing.verificationFailures == 0,
-                     "legitimate curve changes on intact fans do not consume the failure limit")
+        suite.expect(changing.isCooling && changing.hardware?.updates == [50, 100]
+                        && changing.coolingLevel == 100 && changing.verificationFailures == 0,
+                     "a short downward temperature excursion holds cooling without consuming the failure limit")
+        do {
+            let clock = ProcessInfo.processInfo
+            let originalUptime = clock.systemUptime
+            defer { clock.systemUptime = originalUptime }
+            for elapsed in [15.0, 16.0] {
+                clock.systemUptime = originalUptime + elapsed
+                changing.lastHeartbeatUptime = clock.systemUptime
+                changing.watchdogTick()
+            }
+            suite.expect(changing.isCooling && changing.hardware?.updates == [50, 100, 98, 96]
+                            && changing.coolingLevel == 96 && changing.verificationFailures == 0,
+                         "after sustained cooling the production watchdog reduces the target gradually")
+            changing.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 80)]
+            changing.watchdogTick()
+            suite.expect(changing.coolingLevel == 100 && changing.hardware?.updates.last == 100,
+                         "a rising temperature immediately overrides the downshift ramp")
+        }
 
         let unsafe = Controller()
         unsafe.hardware?.writeError = .unsafeControlState
