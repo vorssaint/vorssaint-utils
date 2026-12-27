@@ -605,8 +605,10 @@ enum SettingsDirectory {
                                                             .darkModeToDark,
                                                          FeatureStrings.quickToggles(language)
                                                             .emptyTrashTitle,
+                                                         FeatureStrings.brightness(language).keyboardLight,
+                                                         FeatureStrings.brightness(language).keyboardLightSchedule,
                                                          FeatureStrings.brightness(language)
-                                                            .keyboardLight]),
+                                                            .keyboardLightScheduleDimTo]),
                                         (.quitApps, [s.quitAppsName,
                                                      FeatureStrings.quickToggles(language).quitAllTitle,
                                                      FeatureStrings.quickToggles(language).quitOthersTitle,

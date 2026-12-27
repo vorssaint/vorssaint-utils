@@ -128,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if BrightnessService.hasDisplaysToRestore {
             BrightnessService.shared.restoreDisplaysLeftOff()
         }
+        // The keyboard light schedule runs on that service too and needs it
+        // whether or not display control is installed.
+        BrightnessService.watchKeyboardLightScheduleAtLaunch()
 
         // An accessory (LSUIElement) app gets no default main menu, so the standard
         // keyboard shortcuts (Cmd+H/M/W/Q and the Edit shortcuts Cmd+C/V/X/A) have

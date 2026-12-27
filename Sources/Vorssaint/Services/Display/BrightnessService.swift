@@ -65,7 +65,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
 /// its global shortcuts is pressed.
 /// While display control is on, the service observes screen changes, unlock
 /// and sleep/wake events, with no standing timers. Everything else
-/// happens when a slider moves, a panel opens or the Mac wakes. All I2C work
+/// happens when a slider moves, a panel opens or the Mac wakes. The keyboard
+/// light schedule is the one exception: while it is on, the light is checked
+/// every half minute. All I2C work
 /// runs on a serial queue with the pacing displays need, and slider drags
 /// coalesce to the newest value per display.
 final class BrightnessService: ObservableObject {
@@ -409,6 +411,20 @@ final class BrightnessService: ObservableObject {
     private var keyboardDragStart: Float??
     private var lastKeyboardLightLevel: Float = BrightnessSupport.defaultKeyboardLightLevel
     private var keyboardLightBridge: KeyboardLightBridge? { Self.sharedKeyboardLightBridge }
+    /// The "Follow my day" times that are armed, nil while the schedule is
+    /// off or this Mac has no keyboard light.
+    private var keyboardLightScheduleTimes: BrightnessSupport.KeyboardLightSchedule.Times?
+    private var keyboardLightScheduleDefaultsObserver: NSObjectProtocol?
+    private var keyboardLightScheduleTimer: Timer?
+    private var keyboardLightScheduleObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+    /// A brightness key or one of this app's controls moved the light since
+    /// the schedule last looked; `keyboardLightChosen`, that the move was the
+    /// slider setting a level of the user's own.
+    private var keyboardLightTouched = false
+    private var keyboardLightChosen = false
+    private var keyboardLightScheduleWork: DispatchWorkItem?
+    /// The user raised the light above the schedule and it is being left up.
+    private var keyboardLightHold = false
     private let displayBrightnessDecreaseHotkey = QuickToolHotkey(id: 59)
     private let displayBrightnessIncreaseHotkey = QuickToolHotkey(id: 60)
     private let keyboardBrightnessDecreaseHotkey = QuickToolHotkey(id: 57)
@@ -434,6 +450,212 @@ final class BrightnessService: ObservableObject {
         keyboardBrightnessIncreaseHotkey.onPress = { [weak self] in
             self?.stepKeyboardLight(direction: 1)
         }
+        // The schedule follows its preferences wherever they change from,
+        // Settings included. Its first sync waits for the run loop: the key
+        // tap it may ask for reaches into services that are still being built.
+        keyboardLightScheduleDefaultsObserver = DefaultsChangeObserver.observe { [weak self] in
+            self?.syncKeyboardLightSchedule()
+        }
+        DispatchQueue.main.async { [weak self] in self?.syncKeyboardLightSchedule() }
+    }
+
+    // MARK: - Keyboard light schedule
+
+    private static var keyboardLightScheduleLaunchWatch: NSObjectProtocol?
+
+    /// Launch hook. The keyboard light schedule runs on this service and has
+    /// controls of its own in Quick toggles, so it needs the service whether
+    /// or not display control is installed: from launch when the schedule is
+    /// already on, and as soon as it is switched on later, whatever switches
+    /// it on. Without display control nothing else builds this service, and
+    /// a schedule nobody is watching would silently never run.
+    static func watchKeyboardLightScheduleAtLaunch() {
+        if wantedKeyboardLightScheduleTimes != nil { _ = shared }
+        guard keyboardLightScheduleLaunchWatch == nil else { return }
+        keyboardLightScheduleLaunchWatch = DefaultsChangeObserver.observe {
+            if wantedKeyboardLightScheduleTimes != nil { _ = shared }
+        }
+    }
+
+    /// The times the schedule should be running on, nil when it is switched
+    /// off, Quick toggles (where its controls are) is not installed, or this
+    /// Mac has no keyboard light. Read afresh each time: the answer can change
+    /// from Settings, from the feature hub or from another process.
+    private static var wantedKeyboardLightScheduleTimes: BrightnessSupport.KeyboardLightSchedule.Times? {
+        let defaults = UserDefaults.standard
+        guard sharedKeyboardLightBridge != nil, AppFeature.quickToggles.isAvailable,
+              defaults.bool(forKey: DefaultsKey.keyboardLightScheduleEnabled) else { return nil }
+        return BrightnessSupport.KeyboardLightSchedule.times(in: defaults)
+    }
+
+    /// Arms or disarms "Follow my day" from the preferences. Every change to
+    /// the user defaults arrives here, so a look costs one comparison once
+    /// nothing schedule-related moved.
+    private func syncKeyboardLightSchedule() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.syncKeyboardLightSchedule() }
+            return
+        }
+        // The schedule follows its preferences from wherever they change.
+        let times = Self.wantedKeyboardLightScheduleTimes
+        guard times != keyboardLightScheduleTimes else { return }
+        let wasArmed = keyboardLightScheduleTimes != nil
+        keyboardLightScheduleTimes = times
+        keyboardLightTouched = false
+        if let times {
+            // What the schedule knows about the light outlives the app: a
+            // relaunch in the night must still bring the day level back.
+            if !wasArmed {
+                armKeyboardLightSchedule()
+                Self.log.log("keyboard light schedule armed: dim \(times.dimFrom), low by \(times.lowFrom), on \(times.onAt)")
+            }
+            applyKeyboardLightSchedule()
+        } else if wasArmed {
+            disarmKeyboardLightSchedule()
+        }
+        syncKeyTap()
+    }
+
+    private func armKeyboardLightSchedule() {
+        let timer = Timer(timeInterval: BrightnessSupport.KeyboardLightSchedule.checkInterval, repeats: true) {
+            [weak self] _ in self?.tickKeyboardLightSchedule()
+        }
+        // Nothing here is exact to the second; letting the system bunch the
+        // ticks with other work is what keeps the timer cheap.
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        keyboardLightScheduleTimer = timer
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        // A level the user held at night ends with the sleep it was held through.
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification] {
+            observeKeyboardLightSchedule(name, in: workspace) { [weak self] in self?.keyboardLightHold = false }
+        }
+        // Waking restores the keyboard's own level a moment late, so the
+        // schedule looks only once it has.
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            observeKeyboardLightSchedule(name, in: workspace) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    self?.applyKeyboardLightSchedule(presence: true)
+                }
+            }
+        }
+        observeKeyboardLightSchedule(Notification.Name("com.apple.screenIsUnlocked"),
+                                     in: DistributedNotificationCenter.default()) { [weak self] in
+            self?.applyKeyboardLightSchedule(presence: true)
+        }
+        // The times are wall clock: a new zone or clock moves them.
+        for name in [Notification.Name.NSSystemTimeZoneDidChange, .NSSystemClockDidChange] {
+            observeKeyboardLightSchedule(name, in: .default) { [weak self] in
+                self?.applyKeyboardLightSchedule()
+            }
+        }
+    }
+
+    private func observeKeyboardLightSchedule(_ name: Notification.Name, in center: NotificationCenter,
+                                              _ handler: @escaping () -> Void) {
+        keyboardLightScheduleObservers.append(
+            (center, center.addObserver(forName: name, object: nil, queue: .main) { _ in handler() }))
+    }
+
+    private func disarmKeyboardLightSchedule() {
+        keyboardLightScheduleTimer?.invalidate()
+        keyboardLightScheduleTimer = nil
+        for (center, token) in keyboardLightScheduleObservers { center.removeObserver(token) }
+        keyboardLightScheduleObservers = []
+        keyboardLightScheduleWork?.cancel()
+        keyboardLightScheduleWork = nil
+        keyboardLightHold = false
+        // Switched off, it lets go of the light; switched on again, it starts
+        // by learning the light as it is then.
+        for key in [DefaultsKey.keyboardLightScheduleDayLevel, DefaultsKey.keyboardLightScheduleLevel] {
+            UserDefaults.standard.set(BrightnessSupport.KeyboardLightSchedule.unset, forKey: key)
+        }
+    }
+
+    /// The timer's look: the times, the level, and whether the keys that move
+    /// the light are being watched. Permission for that can arrive at any
+    /// time, and nothing else asks this service once display control is off.
+    /// Whether the schedule should run is asked again because its settings can
+    /// change from another process, which posts no notification this app hears.
+    private func tickKeyboardLightSchedule() {
+        if Self.wantedKeyboardLightScheduleTimes != keyboardLightScheduleTimes {
+            syncKeyboardLightSchedule()
+            return
+        }
+        applyKeyboardLightSchedule()
+        if keyTap == nil { syncKeyTap() }
+    }
+
+    /// Puts the keyboard light on its scheduled level. Cheap enough for the
+    /// timer: one read, and a write only where the light is off its curve.
+    private func applyKeyboardLightSchedule(presence: Bool = false) {
+        guard let times = keyboardLightScheduleTimes, let keyboardLightBridge,
+              keyboardLevelWork == nil, keyboardDragStart == nil else { return }
+        let level = keyboardLightBridge.brightness()
+        guard level >= 0, level <= 1 else { return }
+        let defaults = UserDefaults.standard
+        let schedule = BrightnessSupport.KeyboardLightSchedule.self
+        let state = schedule.State(day: defaults.float(forKey: DefaultsKey.keyboardLightScheduleDayLevel),
+                                   written: defaults.float(forKey: DefaultsKey.keyboardLightScheduleLevel),
+                                   hold: keyboardLightHold)
+        let touched = keyboardLightTouched
+        let chosen = keyboardLightChosen
+        keyboardLightTouched = false
+        keyboardLightChosen = false
+        let (next, write) = schedule.step(
+            low: schedule.lowLevel(in: defaults),
+            factor: schedule.factor(times, minuteOfDay: schedule.minuteOfDay(of: Date())),
+            state: state, level: level, userSet: touched, userChose: chosen, presence: presence)
+        keyboardLightHold = next.hold
+        if next.day != state.day {
+            defaults.set(next.day, forKey: DefaultsKey.keyboardLightScheduleDayLevel)
+        }
+        if let write {
+            guard keyboardLightBridge.setBrightness(write) else {
+                // Own nothing until the next look, so the write is tried again.
+                defaults.set(schedule.unset, forKey: DefaultsKey.keyboardLightScheduleLevel)
+                refreshKeyboardLight()
+                return
+            }
+            keyboardLightLevel = write
+            keyboardLightEnabled = write > 0
+            // The display pipeline narrates to the unified log; a schedule
+            // that moves a keyboard light unattended owes the same trail.
+            Self.log.log("keyboard light schedule set the light to \(write, privacy: .public)")
+        }
+        if next.written != state.written {
+            defaults.set(next.written, forKey: DefaultsKey.keyboardLightScheduleLevel)
+        }
+    }
+
+    /// What "on" means while the schedule runs: the level it allows now.
+    /// Nil in full hours, where the switch keeps its own memory of the level,
+    /// and on a night that means off, where switching on is the user's own doing.
+    private func keyboardLightScheduledOnLevel() -> Float? {
+        guard let times = keyboardLightScheduleTimes else { return nil }
+        let schedule = BrightnessSupport.KeyboardLightSchedule.self
+        let defaults = UserDefaults.standard
+        let factor = schedule.factor(times, minuteOfDay: schedule.minuteOfDay(of: Date()))
+        guard factor < 1 else { return nil }
+        let low = schedule.lowLevel(in: defaults)
+        let day = defaults.float(forKey: DefaultsKey.keyboardLightScheduleDayLevel)
+        let level = schedule.ceiling(day: day >= 0 ? day : low, low: low, factor: factor)
+        return level > 0 ? level : nil
+    }
+
+    /// A brightness key moved the light. Once the system has applied the
+    /// press, the schedule looks at where the light landed as the user's doing.
+    private func scheduleKeyboardLightScheduleCheck() {
+        guard keyboardLightScheduleTimes != nil, keyboardLightScheduleWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.keyboardLightScheduleWork = nil
+            self.keyboardLightTouched = true
+            self.applyKeyboardLightSchedule()
+        }
+        keyboardLightScheduleWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     func setKeyboardLightEnabled(_ enabled: Bool) {
@@ -443,7 +665,8 @@ final class BrightnessService: ObservableObject {
             lastKeyboardLightLevel = level
         }
         let target = enabled
-            ? BrightnessSupport.keyboardLightOnLevel(lastNonzero: lastKeyboardLightLevel)
+            ? keyboardLightScheduledOnLevel()
+                ?? BrightnessSupport.keyboardLightOnLevel(lastNonzero: lastKeyboardLightLevel)
             : 0
         guard keyboardLightBridge.setBrightness(target) else {
             refreshKeyboardLight()
@@ -452,6 +675,8 @@ final class BrightnessService: ObservableObject {
         keyboardLightLevel = target
         keyboardLightEnabled = target > 0
         showKeyboardLightNotice(target)
+        keyboardLightTouched = true
+        applyKeyboardLightSchedule()
     }
 
     /// Writes an absolute level, for the sliders in the panel and in Settings.
@@ -486,6 +711,9 @@ final class BrightnessService: ObservableObject {
             return
         }
         showKeyboardLightNotice(target)
+        keyboardLightTouched = true
+        keyboardLightChosen = true
+        applyKeyboardLightSchedule()
     }
 
     /// The slider's own begin and end events bracket a drag. A pause while
@@ -547,6 +775,8 @@ final class BrightnessService: ObservableObject {
         if target > 0 { lastKeyboardLightLevel = target }
         keyboardLightEnabled = target > 0
         showKeyboardLightNotice(target)
+        keyboardLightTouched = true
+        applyKeyboardLightSchedule()
     }
 
     private func showKeyboardLightNotice(_ level: Float) {
@@ -558,6 +788,7 @@ final class BrightnessService: ObservableObject {
     /// Observe native keys without consuming them. A bounded, coalesced read
     /// follows the system's own adjustment and never predicts a percentage.
     private func scheduleKeyboardLightNotice() {
+        scheduleKeyboardLightScheduleCheck()
         guard keyboardNoticeWork == nil, NotchSupport.routes(.keyboardLight),
               SessionActivity.shared.isActive, keyboardLightBridge != nil else { return }
         let work = DispatchWorkItem { [weak self] in
@@ -1457,7 +1688,7 @@ final class BrightnessService: ObservableObject {
         let wantsFinerSteps = keyStep != .standard
         let wanted = SessionActivitySupport.tapShouldRun(
             featureWanted: (running && (wantsKeyRouting || wantsBrightnessOSD || wantsFinerSteps))
-                || wantsKeyboardLight,
+                || wantsKeyboardLight || keyboardLightScheduleTimes != nil,
             accessibilityGranted: AXIsProcessTrusted(),
             sessionIsActive: SessionActivity.shared.isActive)
         if wanted { installKeyTap() } else { removeKeyTap() }

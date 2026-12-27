@@ -39,6 +39,10 @@ You can review or change every grant in System Settings, under Privacy and Secur
 - **Radial menu**, for wheel actions that press a key combo or a media key
   for you and for the optional side button trigger; opening apps, files and
   links with the keyboard shortcut alone needs nothing.
+- **Keyboard light schedule**, which watches the keyboard brightness keys so
+  a raise you make yourself is left alone. Without the permission the schedule
+  still runs; it only notices such a raise at its next check and treats it like
+  any other change.
 
 **If you say no.** These features stay off. Vorssaint sees the moment you grant the permission and brings them to life with no relaunch.
 
