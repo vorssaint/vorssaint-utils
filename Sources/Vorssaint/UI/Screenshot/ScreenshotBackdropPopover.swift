@@ -88,7 +88,7 @@ struct ScreenshotBackdropPopover<Model: BackdropEditing>: View {
     @ObservedObject private var l10n = L10n.shared
     let showsAdjustments: Bool
 
-    @State private var wallpapers: [URL] = []
+    @State private var wallpapers: [DesktopWallpaper.Picture] = []
     @State private var customIsGradient = false
     @State private var solidComponents: [Double] = [0.20, 0.47, 0.96]
     @State private var gradientStartComponents: [Double] = [0.20, 0.47, 0.96]
@@ -119,9 +119,9 @@ struct ScreenshotBackdropPopover<Model: BackdropEditing>: View {
         .padding(14)
         .frame(width: 292)
         .onAppear {
-            loadWallpapers()
             seedCustomStates()
         }
+        .task { wallpapers = await DesktopWallpaper.current() }
     }
 
     // MARK: - Swatches
@@ -149,18 +149,24 @@ struct ScreenshotBackdropPopover<Model: BackdropEditing>: View {
             ForEach(Array(model.backdropPresets.enumerated()), id: \.offset) { index, preset in
                 savedSwatch(preset, index: index)
             }
-            ForEach(wallpapers, id: \.self) { url in
-                wallpaperSwatch(url)
+            ForEach(wallpapers) { wallpaper in
+                wallpaperSwatch(wallpaper)
             }
             imagePickerSwatch
         }
     }
 
+    /// `prepare` runs before the look is applied and can refuse it.
     private func swatch<Content: View>(for style: ScreenshotSupport.BackdropStyle,
                                        accessibility: String,
+                                       prepare: @escaping () -> Bool = { true },
                                        @ViewBuilder content: () -> Content) -> some View {
         let selected = Self.sameLook(style, model.backdropStyle)
         return Button {
+            guard prepare() else {
+                NSSound.beep()
+                return
+            }
             apply(style)
         } label: {
             content()
@@ -197,11 +203,12 @@ struct ScreenshotBackdropPopover<Model: BackdropEditing>: View {
         }
     }
 
-    private func wallpaperSwatch(_ url: URL) -> some View {
-        let style = ScreenshotSupport.BackdropStyle(kind: .image, imagePath: url.path)
-        return swatch(for: style, accessibility: strings.backdropWallpaperLabel) {
+    private func wallpaperSwatch(_ wallpaper: DesktopWallpaper.Picture) -> some View {
+        let style = ScreenshotSupport.BackdropStyle(kind: .image, imagePath: wallpaper.url.path)
+        return swatch(for: style, accessibility: strings.backdropWallpaperLabel,
+                      prepare: wallpaper.prepareFile) {
             Group {
-                if let thumbnail = BackdropPickerAssets.thumbnail(for: url) {
+                if let thumbnail = wallpaper.thumbnail {
                     Image(nsImage: thumbnail)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
@@ -455,19 +462,6 @@ struct ScreenshotBackdropPopover<Model: BackdropEditing>: View {
         panel.allowedContentTypes = [.image]
         if panel.runModal() == .OK, let url = panel.url {
             apply(ScreenshotSupport.BackdropStyle(kind: .image, imagePath: url.path))
-        }
-    }
-
-    private func loadWallpapers() {
-        var seen = Set<String>()
-        wallpapers = NSScreen.screens.compactMap { screen in
-            guard let url = NSWorkspace.shared.desktopImageURL(for: screen),
-                  url.isFileURL,
-                  FileManager.default.fileExists(atPath: url.path),
-                  !seen.contains(url.path)
-            else { return nil }
-            seen.insert(url.path)
-            return url
         }
     }
 

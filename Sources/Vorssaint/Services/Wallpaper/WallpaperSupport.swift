@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreGraphics
 import Foundation
 
 /// Lets a folder scan publish only while its gallery is open and it is the
@@ -265,6 +266,24 @@ enum WallpaperSupport {
     static let systemWallpaperSettingsURL = URL(
         string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension"
     )
+
+    // MARK: - What is on the desktop
+
+    /// Whether what macOS names as a screen's wallpaper is the picture on it.
+    /// For a wallpaper with no file of its own it names its stock picture, and
+    /// for a folder being rotated through, the folder.
+    static func namesWallpaperFile(_ url: URL?) -> Bool {
+        guard let url, url.isFileURL, url.lastPathComponent != "DefaultDesktop.heic" else { return false }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue
+    }
+
+    /// Wallpaper windows sit at or under the desktop's level and cover their
+    /// display; the icons, the widgets and the menu bar are above it.
+    static func isWallpaperWindow(layer: Int, frame: CGRect, displayFrame: CGRect) -> Bool {
+        layer <= Int(CGWindowLevelForKey(.desktopWindow)) && frame.contains(displayFrame)
+    }
 
     // MARK: - WallpaperAgent store
 
