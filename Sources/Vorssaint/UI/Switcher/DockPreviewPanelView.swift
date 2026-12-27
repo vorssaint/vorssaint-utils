@@ -254,7 +254,7 @@ private struct DockPreviewPanelContent: View {
                 .accessibilityLabel(l10n.s.dockPreviewClosePanel)
             }
         }
-        .focusEffectDisabled()
+        .hidesFocusRing()
         .padding(.horizontal, DockPreviewSupport.panelPadding)
         .frame(height: DockPreviewSupport.panelHeaderHeight)
     }

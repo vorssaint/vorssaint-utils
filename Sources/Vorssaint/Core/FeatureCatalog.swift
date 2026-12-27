@@ -142,7 +142,7 @@ extension AppFeature {
         case .focusFollowsMouse: return "cursorarrow.and.square.on.square.dashed"
         case .smoothScroll: return "cursorarrow.motionlines"
         case .linearScroll: return "arrow.up.and.down.text.horizontal"
-        case .scrollSpeed: return "gauge.with.dots.needle.67percent"
+        case .scrollSpeed: return "gauge.with.dots.needle.67percent".availableSymbol
         case .mouseAcceleration: return "cursorarrow.rays"
         case .mouseNavigation: return "arrow.left.arrow.right"
         case .mouseButtonShortcuts: return "button.programmable"
@@ -189,7 +189,7 @@ extension AppFeature {
         case .wallpaper: return "photo.on.rectangle"
         case .notchGestures: return "hand.draw"
         case .notchTimer: return "timer"
-        case .notchAccessories: return "battery.25percent"
+        case .notchAccessories: return "battery.25percent".availableSymbol
         case .notchLyrics: return "quote.bubble"
         case .notchQueue: return "list.bullet"
         case .notchLiveEqualizer: return "waveform"
@@ -199,7 +199,7 @@ extension AppFeature {
         case .notchAgents: return "sparkles"
         case .notchWatch: return "eye"
         case .notchMascot: return "face.smiling"
-        case .notch: return "macbook"
+        case .notch: return "macbook".availableSymbol
         case .radialMenu: return "circle.grid.cross"
         case .scratchpad: return "note.text"
         case .commandBar: return "command"

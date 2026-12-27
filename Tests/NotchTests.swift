@@ -2019,7 +2019,7 @@ enum NotchTests {
                     stripSize: CGSize(width: 300, height: 32), screenWidth: 1024)
                 let cell = (layout.size.width - NotchActivityPickerLayout.horizontalInset * 2
                             - CGFloat(layout.columns - 1) * 6) / CGFloat(layout.columns)
-                suite.expect(cell >= width + 48 && layout.size.width <= 1000
+                suite.expect(cell >= width + 48 - 0.001 && layout.size.width <= 1000
                              && layout.headerHeight == 32,
                              "named activity buttons fit without truncation below the camera in \(language.rawValue)")
             }

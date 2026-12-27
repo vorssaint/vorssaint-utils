@@ -349,7 +349,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 2048,
               trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
-              let url = URL(string: trimmed),
+              let url = URL(written: trimmed),
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty
         else { return nil }
@@ -1261,7 +1261,7 @@ enum ClipboardHistoryPasteboardText {
               // `url` escapes all three the same way, taking the whole copy as
               // one link; `trimmed` has already dropped the outer ones.
               !text.contains(where: \.isWhitespace),
-              let url = URL(string: text),
+              let url = URL(written: text),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               url.host != nil else {
@@ -1387,7 +1387,7 @@ enum ClipboardHistorySensitiveText {
     }
 
     private static func isWebURL(_ text: String) -> Bool {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+        guard let url = URL(written: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(),
               (scheme == "http" || scheme == "https"),
               url.host != nil else {

@@ -498,6 +498,10 @@ enum SMCValueCodec {
         case "sp78" where bytes.count == 2:
             let raw = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
             return Double(Int16(bitPattern: raw)) / 256.0
+        case "sp87" where bytes.count == 2:
+            // Power on Intel Macs, with seven fraction bits.
+            let raw = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
+            return Double(Int16(bitPattern: raw)) / 128.0
         case "ui8 " where bytes.count == 1:
             return Double(bytes[0])
         case "ui16" where bytes.count == 2:

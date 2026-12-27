@@ -942,7 +942,7 @@ enum DisplaySpeakerVolumeTests {
                 root.layoutSubtreeIfNeeded()
                 func laidOut() -> Bool {
                     guard let row = reader(root), row.window === window, !row.bounds.isEmpty else { return false }
-                    return row.bounds.intersects(row.visibleRect) != clipped
+                    return (!row.visibleRect.isEmpty && row.bounds.intersects(row.visibleRect)) != clipped
                 }
                 let deadline = Date().addingTimeInterval(2)
                 while !laidOut() && Date() < deadline {
@@ -993,7 +993,7 @@ enum DisplaySpeakerVolumeTests {
                 if compact, let owner { service.speakerRowEditing(owner, editing: true) }
                 if let clip = row.enclosingScrollView?.contentView {
                     clip.scroll(to: NSPoint(x: 0, y: 210))
-                    suite.expect(!row.bounds.intersects(row.visibleRect), "scrolling moves the row outside the clip")
+                    suite.expect(row.visibleRect.isEmpty || !row.bounds.intersects(row.visibleRect), "scrolling moves the row outside the clip")
                 } else {
                     window.change(shown: false)
                 }

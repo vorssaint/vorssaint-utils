@@ -272,8 +272,8 @@ enum CommandBarLinks {
         case .place:
             return URL(fileURLWithPath: (trimmed as NSString).expandingTildeInPath)
         case .link:
-            if let url = URL(string: trimmed), url.scheme != nil { return url }
-            return URL(string: "https://" + trimmed)
+            if let url = URL(written: trimmed), url.scheme != nil { return url }
+            return URL(written: "https://" + trimmed)
         case .script:
             // A script runs; it does not open anything.
             return nil
@@ -294,12 +294,12 @@ enum CommandBarLinks {
         else { return nil }
 
         let url: URL?
-        if let explicit = URL(string: trimmed),
+        if let explicit = URL(written: trimmed),
            let scheme = explicit.scheme?.lowercased(),
            scheme == "http" || scheme == "https" {
             url = explicit
         } else {
-            url = URL(string: "https://" + trimmed)
+            url = URL(written: "https://" + trimmed)
         }
         guard let url,
               let scheme = url.scheme?.lowercased(),

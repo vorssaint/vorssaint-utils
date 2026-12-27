@@ -160,16 +160,16 @@ enum PointerDisplayLookupContract {
     }
 
     static func run(_ suite: TestSuite) {
-        var finished = false
+        let finished = TestFlag()
         Task { @MainActor in
             await checks(suite)
-            finished = true
+            finished.isSet = true
         }
         let deadline = Date().addingTimeInterval(10)
-        while !finished && Date() < deadline {
+        while !finished.isSet && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        suite.expect(finished, "the pointer display lookups finish without a display")
+        suite.expect(finished.isSet, "the pointer display lookups finish without a display")
     }
 
     /// The display each production lookup settles on for one pointer position.

@@ -404,7 +404,7 @@ private struct NotchMusicSideButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(active ? tint : .white.opacity(isEnabled ? 0.55 : 0.3))
-                .contentTransition(.symbolEffect(.replace))
+                .symbolReplaceTransition()
                 .frame(width: plate, height: plate)
                 .background(.white.opacity(active ? 0.12 : 0), in: Circle())
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
@@ -449,12 +449,12 @@ private struct NotchMusicOutputButton: View {
 
     /// The kind of output playing now: this Mac, headphones or a speaker.
     private var symbol: String {
-        guard let device = mixer.outputDevices.first(where: { $0.uid == mixer.currentOutputDeviceUID }) else { return "airplay.audio" }
+        guard let device = mixer.outputDevices.first(where: { $0.uid == mixer.currentOutputDeviceUID }) else { return "airplay.audio".availableSymbol }
         if device.isHeadphones { return NotchAccessorySupport.symbol(for: .audio, name: device.name) }
         switch device.priorityTier {
         case .builtIn: return PowerSampler.hasInternalBattery ? "laptopcomputer" : "desktopcomputer"
         case .hardware: return "hifispeaker"
-        case .virtual: return "airplay.audio"
+        case .virtual: return "airplay.audio".availableSymbol
         }
     }
 
@@ -582,7 +582,7 @@ private struct NotchMusicTransport: View {
             Image(systemName: showsPlaying ? "pause.fill" : "play.fill")
                 .font(.system(size: compact ? 22 : slot == nil ? 26 : 28, weight: .semibold))
                 .foregroundStyle(.white)
-                .contentTransition(.symbolEffect(.replace))
+                .symbolReplaceTransition()
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: showsPlaying)
                 .frame(width: height, height: height)
                 .contentShape(Circle())

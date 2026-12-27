@@ -46,7 +46,7 @@ struct NotchSystemView: View {
         }
         if AppFeature.monitorPower.isAvailable, let power = snapshot.power, power.hasBattery {
             cards.append(Card(kind: .battery, title: l10n.s.batteryLabel,
-                              symbol: power.externalConnected ? "battery.100percent.bolt" : "battery.100percent",
+                              symbol: power.externalConnected ? "battery.100percent.bolt".availableSymbol : "battery.100percent".availableSymbol,
                               value: power.chargePercent.map { "\($0)%" },
                               level: power.chargePercent.map { Double($0) / 100 },
                               wantsAttention: !power.externalConnected && (power.chargePercent ?? 100) <= 20))
@@ -94,7 +94,7 @@ struct NotchSystemView: View {
     var body: some View {
         let cards = cards
         if cards.isEmpty {
-            NotchEmptyView(symbol: "gauge.with.dots.needle.50percent", message: l10n.s.monitorUnavailable)
+            NotchEmptyView(symbol: "gauge.with.dots.needle.50percent".availableSymbol, message: l10n.s.monitorUnavailable)
         } else {
             let inset = NotchLayout.systemHoverInset(width: size.width)
             let rows = NotchLayout.systemRowRanges(count: cards.count, width: size.width - inset * 2)

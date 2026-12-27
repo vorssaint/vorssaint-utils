@@ -336,7 +336,7 @@ struct MouseSettings: View {
 
     private var focusFollowsMouseCard: some View {
         SettingsCard {
-            SettingsRow(symbol: "macwindow.and.cursorarrow", title: l10n.s.focusFollowsMouseName,
+            SettingsRow(symbol: "macwindow.and.cursorarrow".availableSymbol, title: l10n.s.focusFollowsMouseName,
                         caption: l10n.s.focusFollowsMouseCaption) {
                 Toggle(l10n.s.focusFollowsMouseName, isOn: $focusFollowsMouseEnabled)
                     .labelsHidden()

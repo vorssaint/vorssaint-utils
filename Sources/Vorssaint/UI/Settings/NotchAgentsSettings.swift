@@ -123,7 +123,7 @@ struct NotchAgentsSettingsControls: View {
             }
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
-                SettingsMenuRow(symbol: "gauge.with.dots.needle.67percent", title: text.limitAt, selection: $limitThreshold) {
+                SettingsMenuRow(symbol: "gauge.with.dots.needle.67percent".availableSymbol, title: text.limitAt, selection: $limitThreshold) {
                     ForEach(NotchAgentSupport.limitThresholds, id: \.self) { value in
                         Text(text.usedShare(AgentFormat.percent(value / 100))).tag(value)
                     }

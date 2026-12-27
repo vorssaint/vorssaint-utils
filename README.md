@@ -209,8 +209,10 @@ See the [permissions guide](docs/PERMISSIONS.md) for which features need access 
 
 ## What you need
 
-- A Mac with Apple Silicon
-- macOS 14 Sonoma or newer
+- A Mac with Apple Silicon, or an Intel Mac with a build made from this source
+- macOS 14 Sonoma or newer, or macOS 13.3 Ventura with a build made from this source
+
+See [Intel Macs and macOS 13](docs/INTEL-MACOS13.md) for what differs there.
 
 ### Build it yourself
 

@@ -228,7 +228,7 @@ struct ScreenshotBackdropPopover<Model: BackdropEditing>: View {
             ZStack {
                 Color.primary.opacity(0.06)
                 VStack(spacing: 2) {
-                    Image(systemName: "photo.badge.plus")
+                    Image(systemName: "photo.badge.plus".availableSymbol)
                         .foregroundStyle(.secondary)
                 }
             }

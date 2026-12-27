@@ -530,7 +530,7 @@ private struct MenuPanelHeader: View {
                     Button {
                         appDelegate()?.openFeedbackWindow()
                     } label: {
-                        Image(systemName: "bubble.left.and.text.bubble.right")
+                        Image(systemName: "bubble.left.and.text.bubble.right".availableSymbol)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
                             .padding(4)
@@ -1749,7 +1749,7 @@ struct QuickControlsSection: View {
             let text = FeatureStrings.notch(l10n.language)
             PanelToggleRow(title: text.title,
                            caption: text.description,
-                           systemImage: "macbook",
+                           systemImage: "macbook".availableSymbol,
                            isOn: $notchEnabled,
                            isEditing: editing,
                            showsDragHandle: true,
@@ -2807,7 +2807,7 @@ struct KeepAwakeCard: View {
                 // seems to do nothing.
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     if let percent = awake.batteryProtectionPercent() {
-                        Label(batteryNote(percent), systemImage: "battery.25percent")
+                        Label(batteryNote(percent), systemImage: "battery.25percent".availableSymbol)
                             .font(.system(size: 10))
                             .foregroundStyle(.orange)
                     } else {

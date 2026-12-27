@@ -28,7 +28,7 @@ struct NotchUpdateControl: View {
                 .lineLimit(1)
             }
             .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
+            .capsuleButtonBorder()
             .controlSize(.small)
             .tint(tint)
             .fixedSize()

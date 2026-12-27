@@ -744,7 +744,7 @@ struct ScreenshotEditorView: View {
             ZStack(alignment: .topTrailing) {
                 Image(systemName: tool.screenshotSymbolName)
                     .font(.system(size: 13.5, weight: .medium))
-                    .symbolEffect(.bounce, value: isActive)
+                    .symbolBounce(value: isActive)
                     .frame(width: 33, height: height)
                 if let shortcutLabel {
                     Text(shortcutLabel)
@@ -1875,7 +1875,7 @@ extension ScreenshotSupport.BlurStyleID {
     var screenshotSymbolName: String {
         switch self {
         case .pixelate: return "aqi.medium"
-        case .blur: return "drop.halffull"
+        case .blur: return "drop.halffull".availableSymbol
         case .erase: return "eraser"
         }
     }

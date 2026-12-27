@@ -364,9 +364,12 @@ enum ShelfFileResolution {
         }
 
         private var savedIdentity: URLResourceValues? {
-            bookmark.flatMap {
-                URL.resourceValues(forKeys: [.volumeUUIDStringKey, .creationDateKey], fromBookmarkData: $0)
-            }
+            guard let saved = bookmark.flatMap({
+                URL.resourceValues(forKeys: [.volumeUUIDStringKey, .creationDateKey, .pathKey], fromBookmarkData: $0)
+            }) else { return nil }
+            // Before macOS 14 an unreadable bookmark yields empty values that
+            // name the root folder, not nil. That is no identity at all.
+            return saved.volumeUUIDString == nil && saved.path == "/" ? nil : saved
         }
 
         /// Every consumer that can update the tile must verify the move,
@@ -1039,12 +1042,18 @@ enum ShelfPasteboardSupport {
         return supportedUTTypes.contains { utType.conforms(to: $0) }
     }
 
+    private static func strictURL(_ string: String) -> URL? {
+        // Before macOS 14 an address with invalid characters was always refused.
+        guard #available(macOS 14, *) else { return URL(string: string) }
+        return URL(string: string, encodingInvalidCharacters: false)
+    }
+
     /// A file wins over its alternate representations. Asking the source
     /// for a TIFF or text as well can block the drop on the main thread.
     static func copyForDrop(_ item: NSPasteboardItem) -> NSPasteboardItem {
         let copy = NSPasteboardItem()
         if item.types.contains(.fileURL), let raw = item.string(forType: .fileURL),
-           let url = URL(string: raw, encodingInvalidCharacters: false),
+           let url = strictURL(raw),
            ShelfFileResolution.isLocalFile(url), copy.setString(raw, forType: .fileURL) {
             return copy
         }

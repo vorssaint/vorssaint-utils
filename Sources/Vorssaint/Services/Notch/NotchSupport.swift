@@ -25,7 +25,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .clipboard: return "doc.on.clipboard"
         case .captures: return "camera.viewfinder"
         case .files: return "tray.full"
-        case .system: return "gauge.with.dots.needle.50percent"
+        case .system: return "gauge.with.dots.needle.50percent".availableSymbol
         // The quick panel's own mark; the grid belongs to the sections button.
         case .tools: return AppFeature.quickLauncher.symbolName
         case .scratchpad: return "note.text"
@@ -3424,10 +3424,12 @@ enum NotchTranslucentTint {
     static func stops(height: CGFloat, stripHeight: CGFloat, openness: Double,
                       increasedContrast: Bool) -> [(location: Double, opacity: Double)] {
         guard height > 0 else { return [(0, 1), (1, 1)] }
-        let depths = [0, stripHeight] + (1...8).map { stripHeight + rampLength * CGFloat($0) / 8 } + [height]
-        return depths.filter { $0 >= 0 && $0 <= height }.map {
-            (Double($0 / height), opacity(atDepth: $0, stripHeight: stripHeight,
-                                          openness: openness, increasedContrast: increasedContrast))
+        let ramp = (1...8).map { (step: Int) -> CGFloat in stripHeight + rampLength * CGFloat(step) / 8 }
+        let depths: [CGFloat] = [0, stripHeight] + ramp + [height]
+        let visible = depths.filter { $0 >= 0 && $0 <= height }
+        return visible.map { (depth: CGFloat) -> (location: Double, opacity: Double) in
+            (Double(depth / height), opacity(atDepth: depth, stripHeight: stripHeight,
+                                             openness: openness, increasedContrast: increasedContrast))
         }
     }
 }

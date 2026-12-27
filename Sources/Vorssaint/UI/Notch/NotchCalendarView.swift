@@ -292,7 +292,7 @@ struct NotchCalendarView: View {
 
     private var emptyAgenda: some View {
         HStack(spacing: 12) {
-            Image(systemName: "calendar.badge.checkmark")
+            Image(systemName: "calendar.badge.checkmark".availableSymbol)
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(.white.opacity(0.45))
                 .accessibilityHidden(true)

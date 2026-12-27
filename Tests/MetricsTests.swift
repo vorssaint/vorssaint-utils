@@ -253,6 +253,7 @@ struct MetricsTests {
                 UninstallerCommandBarCleanupTests.run(suite)
                 SelfUninstallContract.run(suite)
             }),
+            ("intel-compatibility", { IntelCompatibilityTests.run(suite) }),
             ("force-quit", { ProcessForceQuitTests.run(suite) }),
             ("launcher", { QuickLauncherContract.run(suite) }),
             ("dock-autohide", {

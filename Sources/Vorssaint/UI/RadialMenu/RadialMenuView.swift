@@ -451,7 +451,7 @@ extension RadialMenuItem {
             return RadialMenuIconStore.fileName(for: payload)
         case .url:
             let normalized = RadialMenuSupport.normalizedURL(payload) ?? payload
-            return URL(string: normalized)?.host ?? payload
+            return URL(written: normalized)?.host ?? payload
         case .shortcut:
             return GlobalShortcut(storageValue: payload)?.displayString ?? text.kindShortcut
         case .tool:

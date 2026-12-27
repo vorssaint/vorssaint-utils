@@ -128,7 +128,7 @@ struct PanelPortManagerView: View {
 
     private var emptyState: some View {
         VStack(spacing: 4) {
-            Image(systemName: "network.slash")
+            Image(systemName: "network.slash".availableSymbol)
                 .font(.system(size: 16))
                 .foregroundStyle(.tertiary)
             Text(strings.empty)

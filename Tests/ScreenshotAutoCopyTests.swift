@@ -143,20 +143,20 @@ enum ScreenshotAutoCopyTests {
     }
 
     static func run(_ suite: TestSuite) {
-        var completed = false
+        let completed = TestFlag()
         let task = Task { @MainActor in
             await checks(suite)
-            completed = true
+            completed.isSet = true
         }
         let deadline = Date().addingTimeInterval(10)
-        while !completed && Date() < deadline {
+        while !completed.isSet && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        if !completed {
+        if !completed.isSet {
             ScreenshotEditorController.gate?.resume.signal()
             task.cancel()
         }
-        suite.expect(completed, "automatic screenshot copy checks finish")
+        suite.expect(completed.isSet, "automatic screenshot copy checks finish")
     }
 
     @MainActor private static func reset(folder: URL?, imageOnly: Bool) {

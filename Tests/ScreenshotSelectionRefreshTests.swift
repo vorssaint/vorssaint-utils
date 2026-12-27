@@ -238,16 +238,16 @@ enum ScreenshotSelectionRefreshContract {
         }
     }
     static func run(_ suite: TestSuite) {
-        var completed = false
+        let completed = TestFlag()
         Task { @MainActor in
             await checks(suite)
-            completed = true
+            completed.isSet = true
         }
         let deadline = Date().addingTimeInterval(10)
-        while !completed && Date() < deadline {
+        while !completed.isSet && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        suite.expect(completed, "capture selection refresh contracts finish without UI")
+        suite.expect(completed.isSet, "capture selection refresh contracts finish without UI")
     }
     @MainActor static func drain() async { for _ in 0..<20 { await Task.yield() } }
     @MainActor static func checks(_ suite: TestSuite) async {

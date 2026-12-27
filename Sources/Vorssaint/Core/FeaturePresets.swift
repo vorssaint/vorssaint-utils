@@ -62,7 +62,7 @@ enum FeaturePreset: String, CaseIterable, Identifiable {
         switch self {
         case .essential: return "star.fill"
         case .windows: return "macwindow.on.rectangle"
-        case .battery: return "battery.75percent"
+        case .battery: return "battery.75percent".availableSymbol
         }
     }
 }

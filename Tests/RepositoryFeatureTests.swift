@@ -11,6 +11,13 @@ import Foundation
 import ImageIO
 import VMStatisticsCompat
 
+/// Not nested: Swift 5.9 does not allow protocols inside types.
+protocol URLCleanerManualSurface: AnyObject {
+    var cleaner: RepositoryFeatureTests.URLCleanerManualCleaner { get }
+    var input: String { get set }
+    func copy()
+}
+
 enum RepositoryFeatureTests {
     /// Run the production `result` and `copy` of the manual cleaner in
     /// Settings and in the menu panel, with a cleaner whose rules the test
@@ -20,11 +27,6 @@ enum RepositoryFeatureTests {
         var copied: [String] = []
         func clean(_ text: String) -> URLCleaning.Result? { URLCleaning.clean(text, rules: rules) }
         func copy(_ urlString: String) { copied.append(urlString) }
-    }
-    protocol URLCleanerManualSurface: AnyObject {
-        var cleaner: URLCleanerManualCleaner { get }
-        var input: String { get set }
-        func copy()
     }
     final class URLCleanerManualSettings: URLCleanerManualSurface {
         let cleaner = URLCleanerManualCleaner()
@@ -1810,7 +1812,7 @@ enum RepositoryFeatureTests {
         suite.expect(symbolNames.count > 80, "the symbol names were found (\(symbolNames.count))")
         var missingSymbols: [String] = []
         for name in symbolNames.sorted()
-        where NSImage(systemSymbolName: name, accessibilityDescription: nil) == nil {
+        where NSImage(systemSymbolName: name.availableSymbol, accessibilityDescription: nil) == nil {
             missingSymbols.append(name)
         }
         suite.expect(missingSymbols.isEmpty,

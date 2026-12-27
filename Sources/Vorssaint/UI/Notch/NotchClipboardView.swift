@@ -92,7 +92,7 @@ struct NotchClipboardView: View {
                         }
                     }
                     .scrollIndicators(.automatic)
-                    .coordinateSpace(.named(Self.listSpace))
+                    .coordinateSpace(name: Self.listSpace)
                     .onChange(of: highlightedID) { previous, id in
                         guard let id else { return }
                         follow(id, from: previous, in: proxy)
@@ -247,7 +247,7 @@ struct NotchClipboardView: View {
     /// they still leave almost a point.
     private func openCard(_ entry: ClipboardHistoryEntry, place: Int) -> some View {
         GeometryReader { proxy in
-            let visible = proxy.bounds(of: .named(Self.listSpace))?.height ?? size.height
+            let visible = proxy.visibleHeight(in: Self.listSpace) ?? size.height
             // The note line sits above what openHeight measures.
             let height = min(openHeight(entry) + (entry.note == nil ? 0 : NotchClipboardCardSize.noteLineHeight), visible)
             card(entry, lifted: true) { expandedCard(entry, place: place) }

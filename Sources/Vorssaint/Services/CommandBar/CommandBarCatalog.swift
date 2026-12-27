@@ -989,7 +989,7 @@ enum CommandBarCatalog {
                 revealPath: path,
                 run: { _ in
                     guard FileManager.default.fileExists(atPath: path) else {
-                        QuickToolHUD.show(icon: "doc.questionmark", message: url.lastPathComponent)
+                        QuickToolHUD.show(icon: "doc.questionmark".availableSymbol, message: url.lastPathComponent)
                         return
                     }
                     NSWorkspace.shared.open(url)

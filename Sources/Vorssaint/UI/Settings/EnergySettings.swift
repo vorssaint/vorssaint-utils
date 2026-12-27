@@ -256,7 +256,7 @@ struct EnergySettings: View {
             KeepAwakeIconPicker(iconValue: $keepAwakeActiveIcon, tintValue: $keepAwakeIconTint)
             if PowerSampler.hasInternalBattery {
                 Divider()
-                SettingsRow(symbol: "battery.25percent", title: l10n.s.batteryDisableBelow,
+                SettingsRow(symbol: "battery.25percent".availableSymbol, title: l10n.s.batteryDisableBelow,
                             caption: l10n.s.batteryProtectionCaption) {
                     Picker(l10n.s.batteryDisableBelow, selection: $batteryLimit) {
                         Text(l10n.s.batteryNever).tag(0)

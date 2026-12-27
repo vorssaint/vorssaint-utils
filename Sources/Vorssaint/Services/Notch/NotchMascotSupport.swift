@@ -208,7 +208,7 @@ enum NotchMascotMoment: String, CaseIterable, Identifiable {
         case .micMuted: return "mic.slash"
         case .keepAwake: return "cup.and.saucer"
         case .charging: return "bolt"
-        case .lowBattery: return "battery.25percent"
+        case .lowBattery: return "battery.25percent".availableSymbol
         case .unlocked: return "lock.open"
         }
     }

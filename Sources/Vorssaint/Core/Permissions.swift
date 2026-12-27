@@ -342,7 +342,7 @@ final class Permissions: ObservableObject {
         calendarRequestFailed = false
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let store = EKEventStore()
-            store.requestFullAccessToEvents { [weak self, store] _, error in
+            store.requestCalendarReading { [weak self, store] _, error in
                 _ = store
                 DispatchQueue.main.async { [weak self] in
                     self?.calendarReader.refresh { [weak self] status in

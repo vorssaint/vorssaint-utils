@@ -79,19 +79,27 @@ enum ScreenshotAttachedCaptureTests {
     private static let plan = ScreenshotCapturePolicy.AttachedCapturePlan(
         windowIDs: [1, 2, 3], bounds: bounds)
 
+    /// macOS 13 has neither setting to check.
+    private static func capturesWholeWindow(_ configuration: SCStreamConfiguration,
+                                            atBestResolution: Bool = false) -> Bool {
+        guard #available(macOS 14, *) else { return true }
+        return configuration.ignoreGlobalClipSingleWindow
+            && (!atBestResolution || configuration.captureResolution == .best)
+    }
+
     static func run(_ suite: TestSuite) {
-        var completed = false
+        let completed = TestFlag()
         let task = Task { @MainActor in
             await checks(suite)
             reset()
-            completed = true
+            completed.isSet = true
         }
         let deadline = Date().addingTimeInterval(10)
-        while !completed && Date() < deadline {
+        while !completed.isSet && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        if !completed { task.cancel() }
-        suite.expect(completed, "attached captures complete without desktop access")
+        if !completed.isSet { task.cancel() }
+        suite.expect(completed.isSet, "attached captures complete without desktop access")
     }
 
     private static func reset(scale: CGFloat = 1) {
@@ -116,7 +124,7 @@ enum ScreenshotAttachedCaptureTests {
         suite.expect(isolated === whole && request?.id == 1
                      && request?.configuration.width == whole.width
                      && request?.configuration.height == whole.height
-                     && request?.configuration.ignoreGlobalClipSingleWindow == true,
+                     && request.map { capturesWholeWindow($0.configuration) } == true,
                      "a frozen window beyond one display requests the whole isolated surface")
         SCScreenshotManager.images[1] = solid(width: 120, height: 120, channel: 0)
         let partial = await Engine.captureIndependentWindow(1, scale: 2, requireFullFrame: true)
@@ -147,8 +155,7 @@ enum ScreenshotAttachedCaptureTests {
             let frame = frames[request.id]!
             return configuration.width == Int(frame.width * 2)
                 && configuration.height == Int(frame.height * 2)
-                && configuration.ignoreGlobalClipSingleWindow
-                && configuration.captureResolution == .best && !configuration.showsCursor
+                && capturesWholeWindow(configuration, atBestResolution: true) && !configuration.showsCursor
         }, "each independent layer requests its full frame beyond display clipping at the reported scale")
 
         reset(scale: 2)

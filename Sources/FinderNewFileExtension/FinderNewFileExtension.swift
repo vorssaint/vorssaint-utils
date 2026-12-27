@@ -144,7 +144,10 @@ final class FinderNewFileVolumeWatcher {
                                   NSWorkspace.didRenameVolumeNotification]
     // NSWorkspace may not report network shares. The kernel reports every
     // mount, unmount and mount point rename.
-    static let kernelEvents = [kNotifyVFSMount, kNotifyVFSUnmount, kNotifyVFSUpdate]
+    // The values of kNotifyVFSMount, kNotifyVFSUnmount and kNotifyVFSUpdate,
+    // which SDKs before macOS 15 do not offer to Swift.
+    static let kernelEvents = ["com.apple.system.kernel.mount", "com.apple.system.kernel.unmount",
+                               "com.apple.system.kernel.mountupdate"]
 
     private var workspace: NotificationCenter?
     private let mountedVolumes: () -> [URL]

@@ -104,11 +104,11 @@ enum NotchWatchChoiceTests {
     }
 
     static func run(_ suite: TestSuite) {
-        var finished = false
-        Task { @MainActor in await checks(suite); finished = true }
+        let finished = TestFlag()
+        Task { @MainActor in await checks(suite); finished.isSet = true }
         let deadline = Date().addingTimeInterval(10)
-        while !finished && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-        suite.expect(finished, "watch choice lifecycle checks finish")
+        while !finished.isSet && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        suite.expect(finished.isSet, "watch choice lifecycle checks finish")
     }
 
     @MainActor private static func checks(_ suite: TestSuite) async {

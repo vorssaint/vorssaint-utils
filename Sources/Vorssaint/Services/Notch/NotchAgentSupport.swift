@@ -13,7 +13,7 @@ enum NotchAgentCard: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .limits: return "gauge.with.dots.needle.33percent"
+        case .limits: return "gauge.with.dots.needle.33percent".availableSymbol
         case .spend: return "dollarsign.circle"
         case .live: return "waveform.path.ecg"
         case .trend: return "chart.bar.xaxis"

@@ -57,7 +57,7 @@ struct WhatsNewDigestView: View {
         // The columns stay as they are, so a sidebar button would do nothing.
         // Removed here, on the split view: on the sidebar it also drops the
         // column width.
-        .toolbar(removing: .sidebarToggle)
+        .withoutSidebarToggle()
         .frame(width: size.width, height: size.height)
         .onExitCommand(perform: onFinish)
         .onChange(of: selection) { _, selected in
@@ -87,10 +87,8 @@ struct WhatsNewDigestView: View {
             if !sections.notInstalled.isEmpty {
                 // Collapsed until asked for. The sidebar's own disclosure,
                 // unlike a header button, also opens from VoiceOver.
-                Section(isExpanded: $showsNotInstalled) {
+                CollapsibleSection(title: text.notInstalled, isExpanded: $showsNotInstalled) {
                     ForEach(sections.notInstalled) { sidebarRow($0, installed: false) }
-                } header: {
-                    Text(text.notInstalled)
                 }
             }
         }

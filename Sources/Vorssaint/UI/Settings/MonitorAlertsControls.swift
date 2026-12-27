@@ -87,7 +87,7 @@ struct MonitorAlertsControls: View {
                                limit: .init(label: text.batteryTemperatureThreshold,
                                             value: $alertBatteryTemperatureThreshold,
                                             range: 30...50, step: 5, formatValue: formattedTemperature))
-                    alertToken(text.battery, symbol: "battery.25percent", isOn: $alertBattery,
+                    alertToken(text.battery, symbol: "battery.25percent".availableSymbol, isOn: $alertBattery,
                                limit: .init(label: text.batteryThreshold, value: $alertBatteryPercent,
                                             range: 5...50, step: 5, formatValue: { "\($0)%" }))
                 }

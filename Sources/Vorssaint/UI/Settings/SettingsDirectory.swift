@@ -579,7 +579,7 @@ enum SettingsDirectory {
             (categories.utilities, [
                 SettingsDirectoryItem(page: .notch,
                                       title: notch.title,
-                                      icon: "macbook",
+                                      icon: "macbook".availableSymbol,
                                       keywords: [notch.description, "notch"], terms: islandTerms),
                 SettingsDirectoryItem(page: .notchMascot, title: mascot.title,
                                       icon: AppFeature.notchMascot.symbolName, keywords: mascot.searchKeywords,

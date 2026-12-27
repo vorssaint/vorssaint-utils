@@ -443,6 +443,12 @@ private final class RecorderCompositionInstruction: NSObject, AVVideoComposition
     }
 }
 
+#if compiler(>=6.0)
+private typealias PixelBufferAttribute = any Sendable
+#else
+private typealias PixelBufferAttribute = Any
+#endif
+
 /// Draws each frame through `RecorderComposer.render` with one context shared
 /// by every preview and export.
 private final class RecorderVideoCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
@@ -450,11 +456,11 @@ private final class RecorderVideoCompositor: NSObject, AVVideoCompositing, @unch
 
     /// Frames as the decoder made them, so Core Image does the one colour
     /// conversion.
-    let sourcePixelBufferAttributes: [String: any Sendable]? = [
+    let sourcePixelBufferAttributes: [String: PixelBufferAttribute]? = [
         kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
                                                      kCVPixelFormatType_32BGRA],
     ]
-    let requiredPixelBufferAttributesForRenderContext: [String: any Sendable] = [
+    let requiredPixelBufferAttributesForRenderContext: [String: PixelBufferAttribute] = [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
     ]
 

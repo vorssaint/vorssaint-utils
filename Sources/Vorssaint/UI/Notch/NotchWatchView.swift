@@ -72,7 +72,7 @@ struct NotchWatchView: View {
             }
             Group {
                 if let target = watch.target, let window = target.windowTitle, window != target.appName {
-                    Text("\(Text(target.appName).fontWeight(.semibold)) \(Text("· " + window).foregroundStyle(.secondary))")
+                    Text("\(Text(target.appName).fontWeight(.semibold)) \(Text("· " + window).foregroundColor(.secondary))")
                 } else {
                     Text(watchedTitle).fontWeight(.semibold)
                 }
