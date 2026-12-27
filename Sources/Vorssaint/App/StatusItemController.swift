@@ -381,6 +381,99 @@ final class StatusItemController {
         refresh()
     }
 
+    private(set) var restingIcon: NSImage?
+    private var iconDetached = false
+    private var arrowStep = 0
+    private var metricRestoreTimer: Timer?
+    private static let panelArrow = NSImage(systemSymbolName: "chevron.up", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+
+    var visiblePanelIcon: NSImage? {
+        guard statusItem?.isVisible == true, let icon = restingIcon,
+              icon !== Self.emptyStatusImage, icon.size.width > 0 else { return nil }
+        return icon
+    }
+
+    var panelIconFrame: CGRect? {
+        guard let button, let window = button.window, let icon = visiblePanelIcon,
+              let cell = button.cell as? NSButtonCell else { return nil }
+        let rect = cell.imageRect(forBounds: button.bounds)
+        let center = window.convertToScreen(button.convert(rect, to: nil))
+        // The bundled mark has transparent vertical padding. The header PNG
+        // is tightly cropped, so fly from the ink, not the entire 26×20 cell.
+        let native = BlackHoleGlyph.chosenSymbolName.isEmpty && icon.size == BlackHoleGlyph.pointSize
+        let size = native ? CGSize(width: 25, height: 13) : icon.size
+        return CGRect(x: center.midX - size.width / 2, y: center.midY - size.height / 2 - (native ? 1 : 0),
+                      width: size.width, height: size.height)
+    }
+
+    func setIconDetached(_ detached: Bool, animated: Bool = false) {
+        guard detached != iconDetached || metricRestoreTimer != nil else { return }
+        metricRestoreTimer?.invalidate()
+        metricRestoreTimer = nil
+        iconDetached = detached
+        arrowStep = 0
+        guard animated, !detached, let image = visiblePanelIcon else {
+            applyPanelIcon()
+            return
+        }
+        // A detail view replaces the header in place. Restore the native
+        // glyph locally as that view comes in, without a second flight.
+        let began = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self, self.metricRestoreTimer === timer else {
+                timer.invalidate()
+                return
+            }
+            let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.14)
+            if t >= 1 || self.restingIcon !== image {
+                timer.invalidate()
+                self.metricRestoreTimer = nil
+                self.applyPanelIcon()
+                return
+            }
+            let ink = NSImage(size: image.size, flipped: false) { rect in
+                image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: t * t)
+                return true
+            }
+            ink.isTemplate = image.isTemplate
+            self.button?.image = ink
+        }
+        metricRestoreTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    /// Let the flying mark clear the slot before revealing its return target.
+    /// Quantization avoids changing the menu extra on every display refresh.
+    func updateSlotArrow(flight: CGFloat, force: Bool = false) {
+        guard iconDetached else { return }
+        let step = Int((min(1, max(0, (flight - 0.28) / 0.50)) * 16).rounded())
+        guard force || step != arrowStep else { return }
+        arrowStep = step
+        applyPanelIcon()
+    }
+
+    private func applyPanelIcon() {
+        // The image participates in layout alongside the metrics. Keep the
+        // original dimensions and button action even when the ink is away.
+        if iconDetached, let icon = visiblePanelIcon {
+            let linear = CGFloat(arrowStep) / 16
+            let progress = linear * linear * (3 - 2 * linear)
+            let placeholder = NSImage(size: icon.size, flipped: false) { rect in
+                guard progress > 0, let arrow = StatusItemController.panelArrow else { return true }
+                let target = CGRect(x: rect.midX - arrow.size.width / 2,
+                                    y: rect.midY - arrow.size.height / 2 - 2 * (1 - progress),
+                                    width: arrow.size.width, height: arrow.size.height)
+                arrow.draw(in: target, from: .zero, operation: .sourceOver, fraction: progress)
+                return true
+            }
+            placeholder.isTemplate = true
+            button?.image = placeholder
+        } else {
+            button?.image = restingIcon
+        }
+    }
+
     /// Reflects keep-awake state and an available update in the icon. Updates
     /// keep the blue attention glyph; an active session uses the chosen icon.
     /// With the mute indicator option on, a red slashed mic joins the glyph
@@ -435,10 +528,11 @@ final class StatusItemController {
 
         statusItem.isVisible = !mainItemHidden
 
+        defer { applyPanelIcon() }
         guard !hidden else {
             // A non-nil image lets macOS apply the inactive-display appearance
             // to the title while keeping the glyph visually absent.
-            button.image = Self.emptyStatusImage
+            restingIcon = Self.emptyStatusImage
             return
         }
         let stateImage: NSImage?
@@ -448,9 +542,9 @@ final class StatusItemController {
             stateImage = BlackHoleGlyph.image(active: keepAwakeActive)
         }
         if micBadgeActive {
-            button.image = BlackHoleGlyph.micMutedImage(over: stateImage) ?? stateImage
+            restingIcon = BlackHoleGlyph.micMutedImage(over: stateImage) ?? stateImage
         } else {
-            button.image = stateImage
+            restingIcon = stateImage
         }
     }
 

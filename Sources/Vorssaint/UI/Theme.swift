@@ -229,10 +229,21 @@ struct BrandMark: View {
     var width: CGFloat
     var tint: Color = .white
 
-    private static let mark: NSImage? = {
+    static let mark: NSImage? = {
         guard let url = Bundle.main.url(forResource: "BrandMark", withExtension: "png") else { return nil }
         return NSImage(contentsOf: url)
     }()
+
+    /// Template-configured copy sized to the given width, falling back to a system circle.
+    static func templateImage(width: CGFloat) -> NSImage? {
+        let image = (mark?.copy() as? NSImage)
+            ?? NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        if let image, image.size.width > 0 {
+            image.size = CGSize(width: width, height: width * image.size.height / image.size.width)
+            image.isTemplate = true
+        }
+        return image
+    }
 
     var body: some View {
         if let mark = Self.mark {
