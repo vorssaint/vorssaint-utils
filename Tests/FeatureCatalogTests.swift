@@ -1078,19 +1078,6 @@ enum FeatureCatalogTests {
                 && !FanControlPolicy.forceTestSatisfied(keyExists: true, writeSucceeded: false),
                "the manual-mode fallback needs the force-test override only where the Mac exposes it")
 
-        let defaultCurve = FanControlConfiguration.defaultCurve
-        suite.expect(FanControlPolicy.validConfiguration(.manual(level: 0))
-                && FanControlPolicy.validConfiguration(.manual(level: 100))
-                && FanControlPolicy.validConfiguration(.curve([defaultCurve]))
-                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
-                                                             temperature: 40) == 0
-                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
-                                                             temperature: 60) == 50
-                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
-                                                             temperature: 61) == 55
-                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
-                                                             temperature: 80) == 100,
-               "the default curve starts at 50 degrees, reaches maximum at 70 and rounds safely up")
         let gradualCurve = FanControlCurve(sensor: .hottestCPU, points: [
             .init(temperature: 70, coolingLevel: 35),
             .init(temperature: 100, coolingLevel: 100),
@@ -1150,6 +1137,20 @@ enum FeatureCatalogTests {
                 && (try? JSONDecoder().decode(FanControlConfiguration.self,
                     from: JSONEncoder().encode(tunedConfiguration))) == tunedConfiguration,
                "curve tuning persists, validates and rejects out-of-range configuration")
+
+        let defaultCurve = FanControlConfiguration.defaultCurve
+        suite.expect(FanControlPolicy.validConfiguration(.manual(level: 0))
+                && FanControlPolicy.validConfiguration(.manual(level: 100))
+                && FanControlPolicy.validConfiguration(.curve([defaultCurve]))
+                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
+                                                             temperature: 40) == 0
+                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
+                                                             temperature: 60) == 50
+                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
+                                                             temperature: 61) == 55
+                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
+                                                             temperature: 80) == 100,
+               "the default curve starts at 50 degrees, reaches maximum at 70 and rounds safely up")
         let coolingTemperature = [
             FanControlTemperatureReading(source: .hottestSoC, celsius: 59),
         ]

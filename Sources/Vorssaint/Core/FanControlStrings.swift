@@ -44,6 +44,9 @@ struct FanControlFeatureStrings {
     let removePoint: String
     let removeSensor: String
     let curveGraph: String
+    let curveHysteresis: String
+    let curveDownshiftDelay: String
+    let curveOffset: String
     let averageSoC: String
     let hottestSoC: String
     let averageCPU: String
@@ -52,9 +55,6 @@ struct FanControlFeatureStrings {
     let gpuIdle: String
     let helperUnavailable: String
     let resumeAfterRestart: String
-    let curveHysteresis: String
-    let curveDownshiftDelay: String
-    let curveOffset: String
 }
 
 extension FeatureStrings {
@@ -124,6 +124,9 @@ extension FanControlFeatureStrings {
         removePoint: "Remove point",
         removeSensor: "Remove sensor",
         curveGraph: "Temperature and fan speed curve",
+        curveHysteresis: "Cooling hysteresis",
+        curveDownshiftDelay: "Downshift delay",
+        curveOffset: "Curve offset",
         averageSoC: "Average SoC",
         hottestSoC: "Hottest SoC",
         averageCPU: "Average CPU",
@@ -131,10 +134,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Hottest GPU",
         gpuIdle: "GPU idle",
         helperUnavailable: "The protected fan controller is unavailable. Allow Vorssaint in Login Items, then try again.",
-        resumeAfterRestart: "Resume after restart or sleep",
-        curveHysteresis: "Cooling hysteresis",
-        curveDownshiftDelay: "Downshift delay",
-        curveOffset: "Curve offset"
+        resumeAfterRestart: "Resume after restart or sleep"
     )
 
     static let nl = FanControlFeatureStrings(
@@ -178,6 +178,9 @@ extension FanControlFeatureStrings {
         removePoint: "Verwijder punt",
         removeSensor: "Verwijder sensor",
         curveGraph: "Temperatuur- en ventilatorsnelheidscurve",
+        curveHysteresis: "Afkoelhysterese",
+        curveDownshiftDelay: "Vertraging bij verlagen",
+        curveOffset: "Curve-offset",
         averageSoC: "Gemiddelde SoC",
         hottestSoC: "Warmste SoC",
         averageCPU: "Gemiddelde CPU",
@@ -185,10 +188,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Warmste GPU",
         gpuIdle: "GPU inactief",
         helperUnavailable: "De beveiligde ventilatorregelaar is niet beschikbaar. Sta Vorssaint toe bij ‘Inlogonderdelen en extensies’ en probeer het opnieuw.",
-        resumeAfterRestart: "Hervat na herstart of sluimerstand",
-        curveHysteresis: "Afkoelhysterese",
-        curveDownshiftDelay: "Vertraging bij verlagen",
-        curveOffset: "Curve-offset"
+        resumeAfterRestart: "Hervat na herstart of sluimerstand"
     )
 
     static let ptBR = FanControlFeatureStrings(
@@ -232,6 +232,9 @@ extension FanControlFeatureStrings {
         removePoint: "Remover ponto",
         removeSensor: "Remover sensor",
         curveGraph: "Curva de temperatura e velocidade",
+        curveHysteresis: "Histerese de resfriamento",
+        curveDownshiftDelay: "Atraso na redução",
+        curveOffset: "Ajuste da curva",
         averageSoC: "Média do SoC",
         hottestSoC: "SoC mais quente",
         averageCPU: "Média da CPU",
@@ -239,10 +242,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU mais quente",
         gpuIdle: "GPU em repouso",
         helperUnavailable: "O controlador protegido das ventoinhas não está disponível. Permita o Vorssaint nos Itens de Início e tente novamente.",
-        resumeAfterRestart: "Retomar depois de reiniciar ou repousar",
-        curveHysteresis: "Histerese de resfriamento",
-        curveDownshiftDelay: "Atraso na redução",
-        curveOffset: "Ajuste da curva"
+        resumeAfterRestart: "Retomar depois de reiniciar ou repousar"
     )
 
     static let tr = FanControlFeatureStrings(
@@ -286,6 +286,9 @@ extension FanControlFeatureStrings {
         removePoint: "Noktayı kaldır",
         removeSensor: "Sensörü kaldır",
         curveGraph: "Sıcaklık ve fan hızı eğrisi",
+        curveHysteresis: "Soğutma histerezisi",
+        curveDownshiftDelay: "Yavaşlama gecikmesi",
+        curveOffset: "Eğri ofseti",
         averageSoC: "Ortalama SoC",
         hottestSoC: "En sıcak SoC",
         averageCPU: "Ortalama CPU",
@@ -293,10 +296,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "En sıcak GPU",
         gpuIdle: "GPU boşta",
         helperUnavailable: "Korumalı fan denetleyicisi kullanılamıyor. Giriş Öğeleri’nde Vorssaint’e izin verip yeniden deneyin.",
-        resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür",
-        curveHysteresis: "Soğutma histerezisi",
-        curveDownshiftDelay: "Yavaşlama gecikmesi",
-        curveOffset: "Eğri ofseti"
+        resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür"
     )
 
     static let ru = FanControlFeatureStrings(
@@ -340,6 +340,9 @@ extension FanControlFeatureStrings {
         removePoint: "Удалить точку",
         removeSensor: "Удалить датчик",
         curveGraph: "Кривая температуры и скорости вентилятора",
+        curveHysteresis: "Гистерезис охлаждения",
+        curveDownshiftDelay: "Задержка снижения",
+        curveOffset: "Смещение кривой",
         averageSoC: "Средняя SoC",
         hottestSoC: "Самая горячая SoC",
         averageCPU: "Средняя CPU",
@@ -347,10 +350,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Самая горячая GPU",
         gpuIdle: "GPU в режиме ожидания",
         helperUnavailable: "Защищённый контроллер вентиляторов недоступен. Разрешите Vorssaint в Объектах входа и повторите попытку.",
-        resumeAfterRestart: "Возобновлять после перезагрузки или сна",
-        curveHysteresis: "Гистерезис охлаждения",
-        curveDownshiftDelay: "Задержка снижения",
-        curveOffset: "Смещение кривой"
+        resumeAfterRestart: "Возобновлять после перезагрузки или сна"
     )
 
     static let es = FanControlFeatureStrings(
@@ -394,6 +394,9 @@ extension FanControlFeatureStrings {
         removePoint: "Eliminar punto",
         removeSensor: "Eliminar sensor",
         curveGraph: "Curva de temperatura y velocidad",
+        curveHysteresis: "Histéresis de enfriamiento",
+        curveDownshiftDelay: "Retardo de reducción",
+        curveOffset: "Ajuste de curva",
         averageSoC: "Promedio del SoC",
         hottestSoC: "SoC más caliente",
         averageCPU: "Promedio de CPU",
@@ -401,10 +404,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU más caliente",
         gpuIdle: "GPU en reposo",
         helperUnavailable: "El controlador protegido de los ventiladores no está disponible. Permite Vorssaint en Ítems de inicio e inténtalo de nuevo.",
-        resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo",
-        curveHysteresis: "Histéresis de enfriamiento",
-        curveDownshiftDelay: "Retardo de reducción",
-        curveOffset: "Ajuste de curva"
+        resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo"
     )
 
     static let ca = FanControlFeatureStrings(
@@ -448,6 +448,9 @@ extension FanControlFeatureStrings {
         removePoint: "Elimina el punt",
         removeSensor: "Elimina el sensor",
         curveGraph: "Corba de temperatura i velocitat dels ventiladors",
+        curveHysteresis: "Histèresi de refredament",
+        curveDownshiftDelay: "Retard de reducció",
+        curveOffset: "Ajust de la corba",
         averageSoC: "Mitjana del SoC",
         hottestSoC: "SoC més calent",
         averageCPU: "Mitjana de la CPU",
@@ -455,10 +458,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU més calenta",
         gpuIdle: "GPU en repòs",
         helperUnavailable: "El controlador protegit dels ventiladors no està disponible. Permet el Vorssaint a “Ítems d’inici de sessió” i torna-ho a provar.",
-        resumeAfterRestart: "Reprèn després de reiniciar o de sortir del repòs",
-        curveHysteresis: "Histèresi de refredament",
-        curveDownshiftDelay: "Retard de reducció",
-        curveOffset: "Ajust de la corba"
+        resumeAfterRestart: "Reprèn després de reiniciar o de sortir del repòs"
     )
 
     static let sk = FanControlFeatureStrings(
@@ -502,6 +502,9 @@ extension FanControlFeatureStrings {
         removePoint: "Odstrániť bod",
         removeSensor: "Odstrániť snímač",
         curveGraph: "Krivka teploty a otáčok ventilátora",
+        curveHysteresis: "Hysterézia chladenia",
+        curveDownshiftDelay: "Oneskorenie zníženia",
+        curveOffset: "Posun krivky",
         averageSoC: "Priemer SoC",
         hottestSoC: "Najteplejší SoC",
         averageCPU: "Priemer CPU",
@@ -509,10 +512,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Najteplejší GPU",
         gpuIdle: "GPU v pokoji",
         helperUnavailable: "Chránený ovládač ventilátorov nie je dostupný. Povoľte Vorssaint v časti Položky a rozšírenia spúšťané pri prihlásení a skúste to znova.",
-        resumeAfterRestart: "Pokračovať po reštarte alebo spánku",
-        curveHysteresis: "Hysterézia chladenia",
-        curveDownshiftDelay: "Oneskorenie zníženia",
-        curveOffset: "Posun krivky"
+        resumeAfterRestart: "Pokračovať po reštarte alebo spánku"
     )
 
     static let cs = FanControlFeatureStrings(
@@ -556,6 +556,9 @@ extension FanControlFeatureStrings {
         removePoint: "Odstranit bod",
         removeSensor: "Odstranit senzor",
         curveGraph: "Křivka teploty a otáček ventilátoru",
+        curveHysteresis: "Hystereze chlazení",
+        curveDownshiftDelay: "Zpoždění snížení",
+        curveOffset: "Posun křivky",
         averageSoC: "Průměr SoC",
         hottestSoC: "Nejteplejší SoC",
         averageCPU: "Průměr CPU",
@@ -563,10 +566,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Nejteplejší GPU",
         gpuIdle: "GPU v klidu",
         helperUnavailable: "Chráněný ovladač ventilátorů není dostupný. Povolte Vorssaint v části Položky otevírané při přihlášení a rozšíření a zkuste to znovu.",
-        resumeAfterRestart: "Pokračovat po restartu nebo spánku",
-        curveHysteresis: "Hystereze chlazení",
-        curveDownshiftDelay: "Zpoždění snížení",
-        curveOffset: "Posun křivky"
+        resumeAfterRestart: "Pokračovat po restartu nebo spánku"
     )
 
     static let de = FanControlFeatureStrings(
@@ -610,6 +610,9 @@ extension FanControlFeatureStrings {
         removePoint: "Punkt entfernen",
         removeSensor: "Sensor entfernen",
         curveGraph: "Temperatur- und Lüfterkurve",
+        curveHysteresis: "Abkühlhysterese",
+        curveDownshiftDelay: "Absenkverzögerung",
+        curveOffset: "Kurvenoffset",
         averageSoC: "SoC-Durchschnitt",
         hottestSoC: "Heißester SoC",
         averageCPU: "CPU-Durchschnitt",
@@ -617,10 +620,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "Heißeste GPU",
         gpuIdle: "GPU im Leerlauf",
         helperUnavailable: "Die geschützte Lüftersteuerung ist nicht verfügbar. Erlaube Vorssaint unter Anmeldeobjekte und versuche es erneut.",
-        resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen",
-        curveHysteresis: "Abkühlhysterese",
-        curveDownshiftDelay: "Absenkverzögerung",
-        curveOffset: "Kurvenoffset"
+        resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen"
     )
 
     static let fr = FanControlFeatureStrings(
@@ -664,6 +664,9 @@ extension FanControlFeatureStrings {
         removePoint: "Supprimer le point",
         removeSensor: "Supprimer le capteur",
         curveGraph: "Courbe de température et de vitesse",
+        curveHysteresis: "Hystérésis de refroidissement",
+        curveDownshiftDelay: "Délai de ralentissement",
+        curveOffset: "Décalage de courbe",
         averageSoC: "Moyenne du SoC",
         hottestSoC: "SoC le plus chaud",
         averageCPU: "Moyenne du CPU",
@@ -671,10 +674,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU le plus chaud",
         gpuIdle: "GPU au repos",
         helperUnavailable: "Le contrôleur protégé des ventilateurs est indisponible. Autorisez Vorssaint dans Ouverture, puis réessayez.",
-        resumeAfterRestart: "Reprendre après un redémarrage ou la veille",
-        curveHysteresis: "Hystérésis de refroidissement",
-        curveDownshiftDelay: "Délai de ralentissement",
-        curveOffset: "Décalage de courbe"
+        resumeAfterRestart: "Reprendre après un redémarrage ou la veille"
     )
 
     static let it = FanControlFeatureStrings(
@@ -718,6 +718,9 @@ extension FanControlFeatureStrings {
         removePoint: "Rimuovi punto",
         removeSensor: "Rimuovi sensore",
         curveGraph: "Curva di temperatura e velocità",
+        curveHysteresis: "Isteresi di raffreddamento",
+        curveDownshiftDelay: "Ritardo di riduzione",
+        curveOffset: "Offset della curva",
         averageSoC: "Media SoC",
         hottestSoC: "SoC più caldo",
         averageCPU: "Media CPU",
@@ -725,10 +728,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU più calda",
         gpuIdle: "GPU a riposo",
         helperUnavailable: "Il controller protetto delle ventole non è disponibile. Consenti Vorssaint negli elementi di login e riprova.",
-        resumeAfterRestart: "Riprendi dopo il riavvio o lo stop",
-        curveHysteresis: "Isteresi di raffreddamento",
-        curveDownshiftDelay: "Ritardo di riduzione",
-        curveOffset: "Offset della curva"
+        resumeAfterRestart: "Riprendi dopo il riavvio o lo stop"
     )
 
     static let ja = FanControlFeatureStrings(
@@ -772,6 +772,9 @@ extension FanControlFeatureStrings {
         removePoint: "ポイントを削除",
         removeSensor: "センサーを削除",
         curveGraph: "温度とファン速度の曲線",
+        curveHysteresis: "冷却時のヒステリシス",
+        curveDownshiftDelay: "減速の遅延",
+        curveOffset: "曲線の補正",
         averageSoC: "SoC平均",
         hottestSoC: "最高SoC",
         averageCPU: "CPU平均",
@@ -779,10 +782,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "最高GPU",
         gpuIdle: "GPU はアイドル状態",
         helperUnavailable: "保護されたファンコントローラを利用できません。ログイン項目でVorssaintを許可してから、もう一度お試しください。",
-        resumeAfterRestart: "再起動やスリープのあとに再開",
-        curveHysteresis: "冷却時のヒステリシス",
-        curveDownshiftDelay: "減速の遅延",
-        curveOffset: "曲線の補正"
+        resumeAfterRestart: "再起動やスリープのあとに再開"
     )
 
     static let ko = FanControlFeatureStrings(
@@ -826,6 +826,9 @@ extension FanControlFeatureStrings {
         removePoint: "지점 제거",
         removeSensor: "센서 제거",
         curveGraph: "온도 및 팬 속도 곡선",
+        curveHysteresis: "냉각 히스테리시스",
+        curveDownshiftDelay: "감속 지연",
+        curveOffset: "곡선 오프셋",
         averageSoC: "평균 SoC",
         hottestSoC: "가장 뜨거운 SoC",
         averageCPU: "평균 CPU",
@@ -833,10 +836,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "가장 뜨거운 GPU",
         gpuIdle: "GPU 유휴 상태",
         helperUnavailable: "보호된 팬 컨트롤러를 사용할 수 없습니다. 로그인 항목에서 Vorssaint를 허용한 다음 다시 시도하세요.",
-        resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용",
-        curveHysteresis: "냉각 히스테리시스",
-        curveDownshiftDelay: "감속 지연",
-        curveOffset: "곡선 오프셋"
+        resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용"
     )
 
     static let zhHans = FanControlFeatureStrings(
@@ -880,6 +880,9 @@ extension FanControlFeatureStrings {
         removePoint: "移除节点",
         removeSensor: "移除传感器",
         curveGraph: "温度与风扇速度曲线",
+        curveHysteresis: "降温滞回",
+        curveDownshiftDelay: "降速延迟",
+        curveOffset: "曲线偏移",
         averageSoC: "SoC平均温度",
         hottestSoC: "SoC最高温度",
         averageCPU: "CPU平均温度",
@@ -887,10 +890,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高温度",
         gpuIdle: "GPU 空闲",
         helperUnavailable: "受保护的风扇控制器不可用。请在登录项中允许 Vorssaint，然后重试。",
-        resumeAfterRestart: "重新启动或睡眠后恢复",
-        curveHysteresis: "降温滞回",
-        curveDownshiftDelay: "降速延迟",
-        curveOffset: "曲线偏移"
+        resumeAfterRestart: "重新启动或睡眠后恢复"
     )
 
     static let zhTW = FanControlFeatureStrings(
@@ -934,6 +934,9 @@ extension FanControlFeatureStrings {
         removePoint: "移除節點",
         removeSensor: "移除感測器",
         curveGraph: "溫度與風扇速度曲線",
+        curveHysteresis: "降溫遲滯",
+        curveDownshiftDelay: "降速延遲",
+        curveOffset: "曲線偏移",
         averageSoC: "SoC平均溫度",
         hottestSoC: "SoC最高溫度",
         averageCPU: "CPU平均溫度",
@@ -941,10 +944,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高溫度",
         gpuIdle: "GPU 閒置",
         helperUnavailable: "受保護的風扇控制器無法使用。請在登入項目中允許 Vorssaint，然後再試一次。",
-        resumeAfterRestart: "重新開機或睡眠後恢復",
-        curveHysteresis: "降溫遲滯",
-        curveDownshiftDelay: "降速延遲",
-        curveOffset: "曲線偏移"
+        resumeAfterRestart: "重新開機或睡眠後恢復"
     )
 
     static let zhHK = FanControlFeatureStrings(
@@ -988,6 +988,9 @@ extension FanControlFeatureStrings {
         removePoint: "移除節點",
         removeSensor: "移除感測器",
         curveGraph: "溫度與風扇速度曲線",
+        curveHysteresis: "降溫滯後",
+        curveDownshiftDelay: "降速延遲",
+        curveOffset: "曲線偏移",
         averageSoC: "SoC平均溫度",
         hottestSoC: "SoC最高溫度",
         averageCPU: "CPU平均溫度",
@@ -995,10 +998,7 @@ extension FanControlFeatureStrings {
         hottestGPU: "GPU最高溫度",
         gpuIdle: "GPU 閒置",
         helperUnavailable: "受保護的風扇控制器無法使用。請在登入項目允許 Vorssaint，然後再試一次。",
-        resumeAfterRestart: "重新啟動或睡眠後恢復",
-        curveHysteresis: "降溫滯後",
-        curveDownshiftDelay: "降速延遲",
-        curveOffset: "曲線偏移"
+        resumeAfterRestart: "重新啟動或睡眠後恢復"
     )
     static let uk = FanControlFeatureStrings(
         title: "Керування вентиляторами",
@@ -1041,6 +1041,9 @@ extension FanControlFeatureStrings {
         removePoint: "Видалити точку",
         removeSensor: "Видалити датчик",
         curveGraph: "Крива температури та швидкості вентилятора",
+        curveHysteresis: "Гістерезис охолодження",
+        curveDownshiftDelay: "Затримка зниження",
+        curveOffset: "Зсув кривої",
         averageSoC: "Середній SoC",
         hottestSoC: "Найгарячіший SoC",
         averageCPU: "Середній CPU",
@@ -1048,9 +1051,6 @@ extension FanControlFeatureStrings {
         hottestGPU: "Найгарячіший GPU",
         gpuIdle: "GPU у стані спокою",
         helperUnavailable: "Захищений контролер вентиляторів недоступний. Дозвольте Vorssaint у розділі «Автозапуск» і спробуйте знову.",
-        resumeAfterRestart: "Відновлювати після перезавантаження або сну",
-        curveHysteresis: "Гістерезис охолодження",
-        curveDownshiftDelay: "Затримка зниження",
-        curveOffset: "Зсув кривої"
+        resumeAfterRestart: "Відновлювати після перезавантаження або сну"
     )
 }
