@@ -607,17 +607,26 @@ enum SettingsFeatureTests {
                      && backupKeys.contains(DefaultsKey.finderNewFileItems)
                      && backupKeys.contains(AppFeature.finderNewFile.availabilityKey),
                      "new file choices and availability travel with settings backup")
+        for key in [DefaultsKey.finderOpenWindow, DefaultsKey.finderPlaceWindows, DefaultsKey.finderSplitWindows] {
+            suite.expect(Defaults.registeredDefaults[key] as? Bool == false,
+                         "Finder window controls require explicit opt-in")
+        }
         let newFileItem = FinderNewFileItem(title: "Report", filename: "Monthly", suffix: "docx",
             template: .init(id: UUID(), name: "source.docx"), enabled: false)
         let newFileItems = FinderNewFileItem.encode([newFileItem] + FinderNewFileItem.defaults(nil))
         let newFileBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
             switch key {
             case DefaultsKey.finderNewFileItems: return newFileItems
+            case DefaultsKey.finderPlaceWindows: return true
+            case DefaultsKey.finderSplitWindows: return false
             case DefaultsKey.finderNewFileEnabled, DefaultsKey.finderOpenWindow, AppFeature.finderNewFile.availabilityKey: return true
             default: return nil
             }
         }
         let newFileRestored = SettingsBackupSupport.sanitizedSettings(from: newFileBackup) ?? [:]
+        suite.expect(newFileRestored[DefaultsKey.finderPlaceWindows] as? Bool == true
+                     && newFileRestored[DefaultsKey.finderSplitWindows] as? Bool == false,
+                     "placement and splitting restore independently")
         suite.expect(newFileRestored[DefaultsKey.finderNewFileEnabled] as? Bool == true
                      && newFileRestored[DefaultsKey.finderOpenWindow] as? Bool == true
                      && newFileRestored[AppFeature.finderNewFile.availabilityKey] as? Bool == true
