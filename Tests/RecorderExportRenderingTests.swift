@@ -84,6 +84,16 @@ enum RecorderExportRenderingTests {
                     && composition?.instructions.count == 1
                     && composition?.instructions.first?.timeRange.duration == masterDuration,
                    "an edited recording is drawn by its own compositor over the whole timeline: \(compositor)")
+            // The compositor draws sRGB. A player not told so showed the
+            // preview too dark; a reader told so would write the wrong curve.
+            let shown = await RecorderComposer.videoComposition(
+                track: masterTrack, asset: master, duration: CMTime(value: 2, timescale: 1), frameRate: 60,
+                composer: composer, sourceSize: CGSize(width: 128, height: 128),
+                outputSize: composer.canvasSize, forDisplay: true)
+            suite.expect(shown?.colorTransferFunction == kCVImageBufferTransferFunction_sRGB as String
+                    && shown?.colorPrimaries == AVVideoColorPrimaries_ITU_R_709_2
+                    && composition?.colorTransferFunction == nil,
+                   "only the composition a player shows says its frames are sRGB")
         } else {
             suite.expect(false, "the edited fixture builds a plan")
         }

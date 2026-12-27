@@ -337,6 +337,11 @@ final class RecorderComposer {
     /// there is nothing drawn on it: answering with it after a failure would
     /// hand back a file missing the areas kept unreadable, and everything else
     /// the person put on the picture.
+    ///
+    /// `forDisplay` is for a composition a player shows. The compositor draws
+    /// sRGB, and a player given frames that do not say so reads them as
+    /// Rec. 709 and shows them with crushed shadows. An export must not set
+    /// it: its reader converts to the Rec. 709 the file is written in.
     static func videoComposition(track: AVAssetTrack,
                                  asset: AVAsset,
                                  duration: CMTime,
@@ -344,7 +349,8 @@ final class RecorderComposer {
                                  composer: RecorderComposer?,
                                  sourceSize: CGSize,
                                  outputSize: CGSize,
-                                 playbackSpeed: Double = 1) async -> AVMutableVideoComposition? {
+                                 playbackSpeed: Double = 1,
+                                 forDisplay: Bool = false) async -> AVMutableVideoComposition? {
         if let composer {
             // Not AVFoundation's Core Image handler: with a moving pointer it
             // compiled new GPU programs frame after frame and kept them for as
@@ -375,6 +381,12 @@ final class RecorderComposer {
                                                timescale: CMTimeScale(max(1, frameRate)))
             composition.renderSize = composer.canvasSize
             composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
+            if forDisplay {
+                composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+                // AVFoundation's own name for this value needs macOS 15.
+                composition.colorTransferFunction = kCVImageBufferTransferFunction_sRGB as String
+                composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+            }
             return composition
         }
         let naturalSize = (try? await track.load(.naturalSize)) ?? sourceSize
