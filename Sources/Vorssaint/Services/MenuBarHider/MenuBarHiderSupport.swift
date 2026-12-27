@@ -106,15 +106,108 @@ enum MenuBarHiderSupport {
     /// Fallback usable width when no screen can be measured.
     static let fallbackUsableWidth: Double = 1440.0
 
-    /// Length the separator needs so every item to its left is pushed past the
-    /// leading edge of the menu bar.
+    /// Geometry of one display's menu bar strip. On a notched display, status
+    /// items live to the right of the camera cutout (`auxiliaryTopRightArea`);
+    /// on an unnotched display they can span the full screen width.
+    struct DisplayBarMetrics: Equatable {
+        let frame: CGRect
+        let rightOfNotchWidth: Double?
+        let safeAreaTop: CGFloat
+        let visibleTopInset: CGFloat
+        let isPrimaryMenuBar: Bool
+
+        init(frame: CGRect,
+             rightOfNotchWidth: Double?,
+             safeAreaTop: CGFloat,
+             visibleTopInset: CGFloat = 0,
+             isPrimaryMenuBar: Bool) {
+            self.frame = frame
+            self.rightOfNotchWidth = rightOfNotchWidth
+            self.safeAreaTop = safeAreaTop
+            self.visibleTopInset = visibleTopInset
+            self.isPrimaryMenuBar = isPrimaryMenuBar
+        }
+
+        var stripWidth: Double {
+            if let rightOfNotchWidth, rightOfNotchWidth.isFinite, rightOfNotchWidth > 0 {
+                return rightOfNotchWidth
+            }
+            let width = Double(frame.width)
+            return width.isFinite ? max(width, 0) : 0
+        }
+
+        var screenWidth: Double {
+            let width = Double(frame.width)
+            return width.isFinite ? max(width, 0) : 0
+        }
+
+        func menuBarBand(defaultHeight: CGFloat) -> CGRect {
+            let safeTop = safeAreaTop.isFinite ? max(safeAreaTop, 0) : 0
+            let topInset = visibleTopInset.isFinite ? max(visibleTopInset, 0) : 0
+            let baseHeight = defaultHeight.isFinite ? max(defaultHeight, 0) : 0
+            let height = min(max(frame.height, 0), max(baseHeight, max(safeTop, topInset)))
+            return CGRect(x: frame.minX, y: frame.maxY - height, width: max(frame.width, 0), height: height)
+        }
+    }
+
+    /// Approximate horizontal chrome AppKit / MenuBarAgent adds around an
+    /// `NSStatusItem.length` (~16 pt), plus a safety margin so the rendered
+    /// width stays strictly under MenuBarAgent's 50%-of-display rejection limit.
+    static let menuBarAgentWidthAllowance: Double = 24.0
+
+    /// Returns the displays that actually host a menu bar with status items.
+    /// With separate Spaces every display mirrors the menu bar; without them
+    /// only the primary menu-bar display hosts status items.
+    static func hostingDisplays(from displays: [DisplayBarMetrics],
+                                screensHaveSeparateSpaces: Bool) -> [DisplayBarMetrics] {
+        if screensHaveSeparateSpaces {
+            return displays
+        }
+        let primary = displays.filter(\.isPrimaryMenuBar)
+        if !primary.isEmpty {
+            return primary
+        }
+        return displays.first.map { [$0] } ?? []
+    }
+
+    /// Computes the usable menu bar strip width that covers every display
+    /// hosting the status items.
     ///
-    /// This is sized to the strip the items actually live in, not to a large
-    /// constant. On a notched Mac the strip left of the notch is a fraction of
-    /// the screen — 790 pt of an 1800 pt display on a 14" MacBook Pro — and an
-    /// item an order of magnitude wider than its own bar leaves nothing
-    /// reachable to drag back out. Covering the strip is sufficient: no item to
-    /// the separator's left can be further away than the strip is wide.
+    /// Because an `NSStatusItem` has one shared length across all displays,
+    /// this takes the widest hosting strip so hidden items cannot remain
+    /// visible on a wider external display, while keeping standalone notched
+    /// Macs sized to their right-of-notch strip.
+    ///
+    /// On macOS 27+ (`MenuBarAgent`), any single status item whose rendered
+    /// width (`length + ~16 pt`) exceeds half of a display's width is silently
+    /// dropped by `MenuBarAgent` on that display, causing all hidden icons to
+    /// reappear. When `hostedByMenuBarAgent` is true, the returned width is
+    /// clamped so the resulting expansion length stays under every hosting
+    /// display's 50% ceiling.
+    static func hostingMenuBarWidth(displays: [DisplayBarMetrics],
+                                    screensHaveSeparateSpaces: Bool,
+                                    hostedByMenuBarAgent: Bool = false) -> Double {
+        let hosting = hostingDisplays(from: displays, screensHaveSeparateSpaces: screensHaveSeparateSpaces)
+        let widths = hosting.map(\.stripWidth).filter { $0.isFinite && $0 > 0 }
+        let desired = widths.max() ?? fallbackUsableWidth
+        guard hostedByMenuBarAgent else { return desired }
+        let screenWidths = hosting.map(\.screenWidth).filter { $0.isFinite && $0 > 0 }
+        guard let narrowestScreen = screenWidths.min() else { return desired }
+        let maxSafeLength = floor(narrowestScreen / 2.0) - menuBarAgentWidthAllowance
+        let maxUsableForLength = max(0, maxSafeLength - expansionMargin)
+        return min(desired, maxUsableForLength)
+    }
+
+    /// Length the separator needs so every item to its left is pushed past the
+    /// leading edge of every hosting menu bar.
+    ///
+    /// Sized to the widest strip hosting the status items rather than to an
+    /// arbitrary huge constant: on a standalone notched Mac that stays within
+    /// the strip beside the notch, while with a wider external display also
+    /// hosting the menu bar it covers that display too. The toggle stays at
+    /// variable length to the right of the separators and Command-reordering
+    /// compacts them, keeping the reveal control reachable on the narrower
+    /// notched display.
     static func expansionLength(for usableWidth: Double?) -> Double {
         let base = usableWidth ?? fallbackUsableWidth
         return max(base, 0) + expansionMargin
@@ -175,6 +268,20 @@ enum MenuBarHiderSupport {
         screenFrames.contains { frame in
             point.x >= frame.minX && point.x <= frame.maxX
                 && point.y <= frame.maxY && point.y >= frame.maxY - barHeight
+        }
+    }
+
+    /// Checks whether `point` lies inside the menu bar band of any display
+    /// hosting status items, honoring taller notched menu bars via `safeAreaTop`.
+    static func pointerIsOnMenuBar(_ point: CGPoint,
+                                   displays: [DisplayBarMetrics],
+                                   defaultBarHeight: CGFloat,
+                                   screensHaveSeparateSpaces: Bool) -> Bool {
+        let hosting = hostingDisplays(from: displays, screensHaveSeparateSpaces: screensHaveSeparateSpaces)
+        return hosting.contains { display in
+            let band = display.menuBarBand(defaultHeight: defaultBarHeight)
+            return point.x >= band.minX && point.x <= band.maxX
+                && point.y <= band.maxY && point.y >= band.minY
         }
     }
 }

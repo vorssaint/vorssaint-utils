@@ -79,6 +79,91 @@ enum MenuBarHiderTests {
         suite.expect(MenuBarHiderSupport.expansionLength(for: -50) == MenuBarHiderSupport.expansionMargin,
                "a nonsensical negative width cannot produce a negative length")
 
+        let notchedLaptop = MenuBarHiderSupport.DisplayBarMetrics(
+            frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            rightOfNotchWidth: 650,
+            safeAreaTop: 37,
+            isPrimaryMenuBar: true
+        )
+        let wideExternal = MenuBarHiderSupport.DisplayBarMetrics(
+            frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
+            rightOfNotchWidth: nil,
+            safeAreaTop: 0,
+            visibleTopInset: 30,
+            isPrimaryMenuBar: false
+        )
+        let external1080 = MenuBarHiderSupport.DisplayBarMetrics(
+            frame: CGRect(x: 1512, y: -98, width: 1920, height: 1080),
+            rightOfNotchWidth: nil,
+            safeAreaTop: 0,
+            visibleTopInset: 30,
+            isPrimaryMenuBar: false
+        )
+        let primaryExternal = MenuBarHiderSupport.DisplayBarMetrics(
+            frame: CGRect(x: 0, y: 0, width: 3840, height: 2160),
+            rightOfNotchWidth: nil,
+            safeAreaTop: 0,
+            isPrimaryMenuBar: true
+        )
+        let secondaryLaptop = MenuBarHiderSupport.DisplayBarMetrics(
+            frame: CGRect(x: -1512, y: 0, width: 1512, height: 982),
+            rightOfNotchWidth: 650,
+            safeAreaTop: 37,
+            isPrimaryMenuBar: false
+        )
+        suite.expect(MenuBarHiderSupport.hostingMenuBarWidth(displays: [notchedLaptop], screensHaveSeparateSpaces: true) == 650,
+                     "a standalone notched laptop sizes separators to its right-of-notch strip")
+        suite.expect(MenuBarHiderSupport.hostingMenuBarWidth(displays: [notchedLaptop, wideExternal], screensHaveSeparateSpaces: true) == 2560,
+                     "with separate Spaces, a wider external display expands the shared separator to cover both bars")
+        suite.expect(MenuBarHiderSupport.hostingMenuBarWidth(displays: [notchedLaptop, wideExternal], screensHaveSeparateSpaces: false) == 650,
+                     "without separate Spaces, an external display without a menu bar does not inflate the laptop separator")
+        suite.expect(MenuBarHiderSupport.hostingMenuBarWidth(displays: [secondaryLaptop, primaryExternal], screensHaveSeparateSpaces: false) == 3840,
+                     "without separate Spaces, the primary external display still determines the separator width")
+        suite.expect(MenuBarHiderSupport.hostingMenuBarWidth(displays: [], screensHaveSeparateSpaces: true) == MenuBarHiderSupport.fallbackUsableWidth,
+                     "an empty display list falls back to the default usable width")
+        let invalidDisplay = MenuBarHiderSupport.DisplayBarMetrics(
+            frame: CGRect(x: 0, y: 0, width: 0, height: 0),
+            rightOfNotchWidth: -10,
+            safeAreaTop: 0,
+            isPrimaryMenuBar: true
+        )
+        suite.expect(MenuBarHiderSupport.hostingMenuBarWidth(displays: [invalidDisplay], screensHaveSeparateSpaces: true) == MenuBarHiderSupport.fallbackUsableWidth,
+                     "non-positive display measurements fall back instead of collapsing separator width to zero")
+
+        // MenuBarAgent (macOS 27+) silently drops any single status item whose
+        // rendered width exceeds half of a display's width.
+        let mbaStandaloneNotch = MenuBarHiderSupport.expansionLength(
+            for: MenuBarHiderSupport.hostingMenuBarWidth(displays: [notchedLaptop], screensHaveSeparateSpaces: true, hostedByMenuBarAgent: true))
+        suite.expect(mbaStandaloneNotch == 650 + MenuBarHiderSupport.expansionMargin,
+                     "MenuBarAgent keeps a standalone notched strip at its natural width when under the 50% cap")
+        let mbaStandaloneExternal = MenuBarHiderSupport.expansionLength(
+            for: MenuBarHiderSupport.hostingMenuBarWidth(displays: [external1080], screensHaveSeparateSpaces: true, hostedByMenuBarAgent: true))
+        suite.expect(mbaStandaloneExternal == floor(1920.0 / 2.0) - MenuBarHiderSupport.menuBarAgentWidthAllowance,
+                     "MenuBarAgent clamps a standalone non-notched display under its 50% rejection limit")
+        let mbaDualDisplay = MenuBarHiderSupport.expansionLength(
+            for: MenuBarHiderSupport.hostingMenuBarWidth(displays: [notchedLaptop, external1080], screensHaveSeparateSpaces: true, hostedByMenuBarAgent: true))
+        suite.expect(mbaDualDisplay == floor(1512.0 / 2.0) - MenuBarHiderSupport.menuBarAgentWidthAllowance,
+                     "MenuBarAgent clamps dual displays under the narrowest hosting screen's 50% limit so neither bar drops the separator")
+
+        suite.expect(MenuBarHiderSupport.pointerIsOnMenuBar(
+            CGPoint(x: 1200, y: 950),
+            displays: [notchedLaptop, wideExternal],
+            defaultBarHeight: 22,
+            screensHaveSeparateSpaces: true),
+            "notched menu bar band covers the full safe-area height so hover and Command-reordering stay reachable")
+        suite.expect(MenuBarHiderSupport.pointerIsOnMenuBar(
+            CGPoint(x: 2000, y: 1414),
+            displays: [notchedLaptop, wideExternal],
+            defaultBarHeight: 22,
+            screensHaveSeparateSpaces: true),
+            "with separate Spaces, the external display menu bar honors a 30pt visible top inset")
+        suite.expect(!MenuBarHiderSupport.pointerIsOnMenuBar(
+            CGPoint(x: 2000, y: 1430),
+            displays: [notchedLaptop, wideExternal],
+            defaultBarHeight: 22,
+            screensHaveSeparateSpaces: false),
+            "without separate Spaces, a secondary display without a menu bar does not match as a menu bar")
+
         suite.expect(MenuBarHiderSupport.separatorLength(state: .collapsed, usableWidth: 790)
                 == MenuBarHiderSupport.expansionLength(for: 790), "collapsed separator is expanded")
         suite.expect(MenuBarHiderSupport.separatorLength(state: .expanded, usableWidth: 1920) == MenuBarHiderSupport.normalSeparatorWidth, "expanded separator has normal width")

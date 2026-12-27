@@ -212,8 +212,10 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
     private func handleReorderingEvent(_ event: NSEvent) {
         let commandHeld = event.modifierFlags.contains(.command)
         let onMenuBar = MenuBarHiderSupport.pointerIsOnMenuBar(
-            NSEvent.mouseLocation, screenFrames: NSScreen.screens.map(\.frame),
-            barHeight: NSStatusBar.system.thickness)
+            NSEvent.mouseLocation,
+            displays: displayBarMetrics,
+            defaultBarHeight: NSStatusBar.system.thickness,
+            screensHaveSeparateSpaces: NSScreen.screensHaveSeparateSpaces)
         // Compact before mouse-down, never resize the item under an active drag.
         // Once started, keep this layout until Command is released.
         setReorderingItems(commandHeld && (onMenuBar || isReorderingItems))
@@ -575,18 +577,38 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         return isCollapsed ? .collapsed : .expanded
     }
 
-    /// Width of the menu bar strip the status items actually occupy. On a
-    /// notched Mac that is the area left of the notch, which is far narrower
-    /// than the screen; sizing the separators off `frame.width` there asks for
-    /// an item many times wider than the bar it lives in.
+    private var displayBarMetrics: [MenuBarHiderSupport.DisplayBarMetrics] {
+        let primaryDisplayID = NSScreen.withMenuBar?.displayID
+        return NSScreen.screens.map { screen in
+            MenuBarHiderSupport.DisplayBarMetrics(
+                frame: screen.frame,
+                rightOfNotchWidth: screen.auxiliaryTopRightArea.map { Double($0.width) },
+                safeAreaTop: screen.safeAreaInsets.top,
+                visibleTopInset: max(0, screen.frame.maxY - screen.visibleFrame.maxY),
+                isPrimaryMenuBar: primaryDisplayID.map { screen.displayID == $0 } ?? (screen.frame.origin == .zero)
+            )
+        }
+    }
+
+    private var isHostedByMenuBarAgent: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").isEmpty
+    }
+
+    /// Width of the menu bar strip used to size the separators across every
+    /// display hosting the status items. Because an `NSStatusItem` has one
+    /// shared length across all displays, sizing off a single screen leaves
+    /// hidden icons visible on a wider external display. On `MenuBarAgent`
+    /// systems (macOS 27+), the length is clamped under half of the narrowest
+    /// hosting display's width so `MenuBarAgent` does not silently drop the
+    /// separator. Keeping `toggleItem` at variable length to the right of the
+    /// separators and compacting separators while Command-reordering keeps the
+    /// reveal and layout controls usable on the narrower notched display.
     private var usableMenuBarWidth: Double {
-        guard let screen = toggleItem?.button?.window?.screen ?? NSScreen.main else {
-            return MenuBarHiderSupport.fallbackUsableWidth
-        }
-        if let leftOfNotch = screen.auxiliaryTopLeftArea {
-            return Double(leftOfNotch.width)
-        }
-        return Double(screen.frame.width)
+        MenuBarHiderSupport.hostingMenuBarWidth(
+            displays: displayBarMetrics,
+            screensHaveSeparateSpaces: NSScreen.screensHaveSeparateSpaces,
+            hostedByMenuBarAgent: isHostedByMenuBarAgent
+        )
     }
 
     private func updateItemAppearances() {
@@ -696,8 +718,10 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         // item. Screen bounds describe the menu-bar band; no status window
         // origin is consulted after macOS slides or rebuilds the items.
         if MenuBarHiderSupport.pointerIsOnMenuBar(
-            NSEvent.mouseLocation, screenFrames: NSScreen.screens.map(\.frame),
-            barHeight: NSStatusBar.system.thickness) {
+            NSEvent.mouseLocation,
+            displays: displayBarMetrics,
+            defaultBarHeight: NSStatusBar.system.thickness,
+            screensHaveSeparateSpaces: NSScreen.screensHaveSeparateSpaces) {
             pointerLeftToggleAt = nil
             return
         }
