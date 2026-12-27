@@ -120,8 +120,12 @@ enum ScreenshotAutoShelfTests {
         var autoShelfTasks: [UUID: Task<Void, Never>] = [:]
         var autoShelvedItem: (capture: UUID, item: UUID)?
         var editorCaptures: [Int] = []
+        var editorPreviewUpload: Task<Void, Never>?
 
-        func openEditor(with capture: Int) { editorCaptures.append(capture) }
+        func openEditor(with capture: Int, previewUpload: Task<Void, Never>? = nil) {
+            editorCaptures.append(capture)
+            editorPreviewUpload = previewUpload
+        }
 
         nonisolated static func flatten(_ capture: Int, downscaleTo1x: Bool) -> Export? {
             Export(image: capture, scale: 2)
@@ -191,6 +195,11 @@ enum ScreenshotAutoShelfTests {
         suite.expect(!shelf.generated.contains(Data([21])) && service.autoShelvedItem == nil
                 && service.editorCaptures == [20, 21],
                      "a capture edited while its copy is still being written never reaches the shelf")
+        suite.expect(service.editorPreviewUpload == nil, "a preview with no upload hands none to the editor")
+        let upload = Task<Void, Never> {}
+        service.editFromPreview(22, latestCapture: nil, upload: upload)
+        suite.expect(service.editorCaptures == [20, 21, 22] && service.editorPreviewUpload == upload,
+                     "editing from the preview hands its upload to the editor")
 
         service.latestCaptureToken = UUID()
         service.autoShelve(6, saved: nil)

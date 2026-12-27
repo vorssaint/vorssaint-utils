@@ -25,6 +25,18 @@ struct ScreenCaptureSettings: View {
         availableTools.contains(selectedTool) ? selectedTool : availableTools.first ?? .screenshot
     }
 
+    /// One destination serves screenshots and recordings, so the section
+    /// follows whichever is selected; the kind picks which copy choice it shows.
+    private var uploadKind: CaptureUploadSupport.Kind? {
+        guard !availableTools.isEmpty else { return nil }
+        switch currentTool {
+        // A scrolling capture is routed like any other screenshot.
+        case .screenshot, .scrolling: return .screenshot
+        case .recording: return .recording
+        case .text, .qr, .color: return nil
+        }
+    }
+
     var body: some View {
         Form {
             if !availableTools.isEmpty {
@@ -46,6 +58,10 @@ struct ScreenCaptureSettings: View {
             }
 
             selectedSettings
+            if let uploadKind {
+                CaptureUploadSettings(kind: uploadKind)
+                    .id(uploadKind)
+            }
         }
         .formStyle(.grouped)
         .onAppear { reconcileSelection(withDestination: true) }

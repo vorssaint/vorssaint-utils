@@ -19,6 +19,7 @@ enum ScreenshotOCRControlTests {
         static let shared = Self()
         struct Strings { let qrResultTitle = "QR code" }
         let s = Strings()
+        let language = AppLanguage.enUS
     }
     struct ShelfSharePickerAnchor: View {
         final class Anchor {}
@@ -77,7 +78,7 @@ enum ScreenshotOCRControlTests {
                 let view = ScreenshotQuickPreviewView(
                     image: image, strings: strings, model: model, perform: { _ in },
                     dragItem: { NSItemProvider() }, share: { _ in }, systemShare: {},
-                    shareAnchor: ShelfSharePickerAnchor.Anchor(), copySharedLink: {},
+                    shareAnchor: ShelfSharePickerAnchor.Anchor(), upload: {}, copySharedLink: {},
                     deleteSharedLink: {}, showQR: {}, copyText: { presses += 1 },
                     dismiss: {}, hoverChanged: { _ in }, showsDismissButton: true,
                     embedded: embedded)
