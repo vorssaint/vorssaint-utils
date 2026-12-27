@@ -319,7 +319,9 @@ enum NotchAgentSupport {
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
+            case .limits: return providers.flatMap { provider -> [NotchAgentTile] in
+                // Copilot's card waits for a reading: some plans have no limit.
+                guard provider.reportsLimits || (provider == .copilot && snapshot.limits[.copilot] != nil) else { return [] }
                 if provider == .claude, let claudeAccount {
                     return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
                 }
@@ -379,12 +381,12 @@ enum NotchAgentSupport {
 
     /// A reading old enough to have missed use elsewhere shows quieter: an
     /// account card's after missed checks, and among the others only
-    /// Claude's, which the Claude app or Claude Code took a while ago.
+    /// Claude's and Copilot's, which were asked of the account a while ago.
     static func limitsAreStale(_ limits: AgentLimits?, provider: AgentProvider, account: Bool, now: Date) -> Bool {
         guard let limits else { return false }
         let age = now.timeIntervalSince(limits.observedAt)
         if account { return age >= accountStaleness }
-        return provider == .claude && age >= AgentClaudeAppUsage.freshness
+        return (provider == .claude || provider == .copilot) && age >= AgentClaudeAppUsage.freshness
     }
 
     static func contentHeight(_ rows: [[NotchAgentTile]]) -> CGFloat {

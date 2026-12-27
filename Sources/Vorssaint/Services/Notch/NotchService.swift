@@ -5020,6 +5020,7 @@ final class NotchService: ObservableObject {
             switch window.kind {
             case .session: return text.session
             case .weekly: return window.scope.map { "\(text.weekly) · \($0)" } ?? text.weekly
+            case .monthly: return text.monthly
             case .other: return window.minutes.map { AgentFormat.duration(TimeInterval($0) * 60, locale: locale, units: 1) }
                 ?? text.readoutLimit
             }

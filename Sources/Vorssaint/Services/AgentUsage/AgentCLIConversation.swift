@@ -5,7 +5,7 @@ import Darwin
 import Foundation
 
 /// One conversation with an agent CLI over its standard input and output,
-/// a JSON message a line. Every answer waits on one deadline, so a server
+/// in JSON messages. Every answer waits on one deadline, so a server
 /// that stalls costs the conversation's time at most. Blocks its caller:
 /// run it on a work queue of its own. One given a cancellation also ends
 /// as soon as that is cancelled, and is gone once `end()` returns.
@@ -13,11 +13,20 @@ class AgentCLIConversation {
     /// Far above any answer here; a server that writes more is not one.
     private static let maximumBuffer = 4 << 20
 
+    /// How a server tells one message from the next.
+    enum Framing {
+        /// A message a line.
+        case lines
+        /// A `Content-Length` header before each, as language servers do.
+        case contentLength
+    }
+
     private let process = Process()
     private let input = Pipe()
     private let output = Pipe()
     private let deadline: DispatchTime
     private let cancellation: BoundedProcessCancellation?
+    private let framing: Framing
     private let arrived = DispatchSemaphore(value: 0)
     private let exited = DispatchSemaphore(value: 0)
     private let lock = NSLock()
@@ -25,8 +34,9 @@ class AgentCLIConversation {
     private var closed = false
 
     init?(_ executable: URL, arguments: [String], environment: [String: String], timeout: TimeInterval,
-          cancellation: BoundedProcessCancellation? = nil) {
+          cancellation: BoundedProcessCancellation? = nil, framing: Framing = .lines) {
         self.cancellation = cancellation
+        self.framing = framing
         deadline = .now() + timeout
         process.executableURL = executable
         process.arguments = arguments
@@ -89,11 +99,15 @@ class AgentCLIConversation {
     func send(_ message: [String: Any]) -> Bool {
         if let cancellation, cancellation.isCancelled || DispatchTime.now() >= deadline { return false }
         guard JSONSerialization.isValidJSONObject(message),
-              var line = try? JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes)
+              let body = try? JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes)
         else { return false }
-        line.append(0x0A)
+        let framed: Data
+        switch framing {
+        case .lines: framed = body + Data([0x0A])
+        case .contentLength: framed = Data("Content-Length: \(body.count)\r\n\r\n".utf8) + body
+        }
         do {
-            try input.fileHandleForWriting.write(contentsOf: line)
+            try input.fileHandleForWriting.write(contentsOf: framed)
             return true
         } catch {
             return false
@@ -108,19 +122,48 @@ class AgentCLIConversation {
         arrived.signal()
     }
 
+    /// The first whole line waiting. Runs under `lock`.
+    private func takeLine() -> Data? {
+        guard let newline = buffer.firstIndex(of: 0x0A) else { return nil }
+        let line = buffer.subdata(in: buffer.startIndex..<newline)
+        buffer.removeSubrange(buffer.startIndex...newline)
+        return line
+    }
+
+    /// The first whole message its header measures. One that gives no usable
+    /// length leaves no way to find the next, so it ends the conversation.
+    /// Runs under `lock`.
+    private func takeMeasured() -> Data? {
+        guard let separator = buffer.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let header = String(decoding: buffer[buffer.startIndex..<separator.lowerBound], as: UTF8.self)
+        let length = header.components(separatedBy: "\r\n").lazy.compactMap { field -> Int? in
+            let parts = field.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2, parts[0].lowercased() == "content-length" else { return nil }
+            return Int(parts[1].trimmingCharacters(in: .whitespaces))
+        }.first
+        guard let length, (0...Self.maximumBuffer).contains(length) else {
+            buffer.removeAll()
+            closed = true
+            return nil
+        }
+        guard buffer.distance(from: separator.upperBound, to: buffer.endIndex) >= length else { return nil }
+        let end = buffer.index(separator.upperBound, offsetBy: length)
+        let body = buffer.subdata(in: separator.upperBound..<end)
+        buffer.removeSubrange(buffer.startIndex..<end)
+        return body
+    }
+
     /// The next message, or nil once the server has ended or time is up.
     func next() -> [String: Any]? {
         while true {
             // A server that keeps talking still ends a cancellable one on time.
             if let cancellation, cancellation.isCancelled || DispatchTime.now() >= deadline { return nil }
-            let (line, ended): (Data?, Bool) = lock.withLock {
-                guard let newline = buffer.firstIndex(of: 0x0A) else { return (nil, closed) }
-                let line = buffer.subdata(in: buffer.startIndex..<newline)
-                buffer.removeSubrange(buffer.startIndex...newline)
-                return (line, false)
+            let (body, ended): (Data?, Bool) = lock.withLock {
+                let body = framing == .lines ? takeLine() : takeMeasured()
+                return (body, body == nil && closed)
             }
-            if let line {
-                if let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { return message }
+            if let body {
+                if let message = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] { return message }
                 continue
             }
             if ended { return nil }

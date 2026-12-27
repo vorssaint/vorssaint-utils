@@ -20,6 +20,9 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// For a card's heading, which leaves room for the plan beside it.
+    var shortName: String { self == .copilot ? "Copilot" : displayName }
+
     var symbol: String {
         switch self {
         case .claude: return "sparkle"
@@ -31,6 +34,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
     }
 
     /// Whether the provider records a plan allowance in its local logs.
+    /// Copilot's is known only once its own tool has asked the account.
     var reportsLimits: Bool { self != .copilot && self != .cursor }
 }
 
@@ -101,7 +105,7 @@ struct AgentUsageRecord: Equatable {
 /// A usage allowance and how much of it is spent, as the provider reports it.
 struct AgentLimitWindow: Equatable, Identifiable {
     enum Kind: String {
-        case session, weekly, other
+        case session, weekly, monthly, other
     }
 
     let id: String
