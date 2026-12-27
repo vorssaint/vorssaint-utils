@@ -4,6 +4,17 @@ import CoreAudio
 import Foundation
 
 enum VirtualOutputSupport {
+    // Resolve a stereo pair only while every physical member is present in
+    // Audio MIDI Setup order. A partial device can renumber its channels.
+    static func aggregateStereoMap(members: [String], active: [String], streams: [UInt32],
+                                   left: UInt32, right: UInt32) -> [UInt32]? {
+        guard members.count >= 2, members == active, Set(members).count == members.count,
+              members.allSatisfy({ !$0.isEmpty && !isSoftwareDevice($0) }),
+              streams.count == members.count, streams.allSatisfy({ $0 == 2 }),
+              left > 0, right > 0, left != right, max(left, right) <= streams.count * 2 else { return nil }
+        return [left - 1, right - 1]
+    }
+
     struct OutputLayout: Equatable {
         let labels: [UInt32]
         var isStereo: Bool {

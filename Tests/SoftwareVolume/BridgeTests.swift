@@ -6,6 +6,18 @@ import Foundation
     static func main() {
         var failures = 0, checks = 0
         func expect(_ value: Bool, _ label: String) { checks += 1; if !value { failures += 1; print("FAIL: \(label)") } }
+        func stereo(_ active: [String], _ left: UInt32 = 3, _ right: UInt32 = 2) -> [UInt32]? {
+            VirtualOutputSupport.aggregateStereoMap(members: ["a", "b"], active: active,
+                streams: [2, 2], left: left, right: right)
+        }
+        expect(stereo(["a", "b"]) == [2, 1], "cross-stream stereo uses Audio MIDI Setup order")
+        expect(stereo(["a", "b"], 4, 1) == [3, 0], "updated preferred pair follows the profile")
+        expect(stereo(["b", "a"]) == nil && stereo(["a"]) == nil, "reject reordered or missing members")
+        expect(stereo(["a", "b"], 1, 1) == nil && stereo(["a", "b"], 0, 2) == nil
+            && stereo(["a", "b"], 5, 2) == nil, "reject unusable assignments")
+        let recursive = ["a", VirtualOutputSupport.deviceUID]
+        expect(VirtualOutputSupport.aggregateStereoMap(members: recursive, active: recursive,
+            streams: [2, 2], left: 3, right: 2) == nil, "never route the driver back to itself")
         expect(VirtualOutputSupport.usesVirtualOutput(enabled: true, hardwareVolume: false), "Samsung fixed DisplayPort uses software fallback")
         expect(VirtualOutputSupport.OutputLayout(labels: [1,2]).isStereo, "the active two-speaker layout is stereo")
         expect(VirtualOutputSupport.OutputLayout(labels: [1,2,4]).notation == "2.1", "2.1 requires an actual LFE channel")

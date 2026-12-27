@@ -78,6 +78,28 @@ static void packet_bounds(unsigned channels) {
     assert(!vs_packet_validate_channels(bytes,size,7,5,20,192000,channels,&header));
 }
 
+static void split_stereo_pair(void) {
+    VSPlayback *playback = vs_playback_create_channels(2);
+    uint32_t map[] = {2, 1};
+    assert(vs_playback_set_channel_map(playback, map, 2));
+    float input[4096 * 2], first[128], second[128];
+    for (unsigned i = 0; i < 4096; i++) { input[2*i] = 0.2f; input[2*i+1] = 0.4f; }
+    assert(vs_write(&playback->queue, input, 4096) == 4096);
+    struct { UInt32 count; AudioBuffer buffers[2]; } list = {
+        2, {{2, sizeof(first), first}, {2, sizeof(second), second}}
+    };
+    for (int muted = 0; muted <= 1; muted++) {
+        vs_playback_control(playback, 0.5f, muted);
+        assert(vs_playback_render(playback, (AudioBufferList *)&list));
+        for (unsigned i = 0; i < 64; i++) {
+            assert(first[2*i] == 0 && second[2*i+1] == 0);
+            assert(fabsf(first[2*i+1] - (muted ? 0 : 0.2f)) < 0.00001f);
+            assert(fabsf(second[2*i] - (muted ? 0 : 0.1f)) < 0.00001f);
+        }
+    }
+    vs_playback_destroy(playback);
+}
+
 static void stereo_destination(void) {
     VSOutputFormat format = vs_format_default(2);
     uint32_t preferred[2] = {3,4}, map[VS_MAX_CHANNELS] = {0};
@@ -130,6 +152,7 @@ int main(void) {
     channel_identity(2,6,48000,0);
     channel_identity(6,8,48000,0);
     channel_identity(6,8,48000,1);
+    split_stereo_pair();
     stereo_destination();
     puts("Multichannel playback: channel identity, planar/interleaved, 48/96/192 kHz and buffered mute passed");
 }

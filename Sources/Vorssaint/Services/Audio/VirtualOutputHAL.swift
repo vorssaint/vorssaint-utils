@@ -137,9 +137,36 @@ enum VirtualOutputHAL {
     static func installedComponentExists() -> Bool { !installedComponents().isEmpty }
     /// The preferred layout may describe fewer audible channels than the
     /// stream's capacity (for example stereo on a six-channel HDMI stream).
+    private static func aggregateMap(_ deviceID: AudioObjectID) -> [UInt32]? {
+        var full: Unmanaged<CFArray>?
+        var pair: (UInt32, UInt32) = (0, 0)
+        guard read(deviceID, kAudioAggregateDevicePropertyFullSubDeviceList, into: &full),
+              let members = full?.takeRetainedValue() as? [String],
+              inputStreamCount(deviceID) == 0,
+              read(deviceID, kAudioDevicePropertyPreferredChannelsForStereo, into: &pair,
+                   scope: kAudioObjectPropertyScopeOutput) else { return nil }
+        let active = objects(deviceID, kAudioAggregateDevicePropertyActiveSubDeviceList)
+        guard active.count == members.count, active.allSatisfy({ member in
+            var transport: UInt32 = 0
+            return read(member, kAudioDevicePropertyTransportType, into: &transport)
+                && [kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort].contains(transport)
+                && channels(member, scope: kAudioObjectPropertyScopeOutput) == [2]
+        }) else { return nil }
+        return VirtualOutputSupport.aggregateStereoMap(members: members, active: active.compactMap(uid),
+            streams: channels(deviceID, scope: kAudioObjectPropertyScopeOutput), left: pair.0, right: pair.1)
+    }
+
     static func outputConfiguration(_ device: AudioObjectID) -> Data? {
         let capacity = channels(device, scope: kAudioObjectPropertyScopeOutput).reduce(0, +)
         guard capacity >= 2 else { return nil }
+        var transport: UInt32 = 0
+        guard read(device, kAudioDevicePropertyTransportType, into: &transport) else { return nil }
+        if transport == kAudioDeviceTransportTypeAggregate {
+            // Expose stereo to apps. Only the physical callback uses the sparse channel map.
+            guard aggregateMap(device) != nil else { return nil }
+            var stereo = vs_format_default(2)
+            return withUnsafeBytes(of: &stereo) { Data($0) }
+        }
         var format = vs_format_default(capacity)
         var property = address(kAudioDevicePropertyPreferredChannelLayout, scope: kAudioObjectPropertyScopeOutput)
         var size: UInt32 = 0
@@ -197,6 +224,11 @@ enum VirtualOutputHAL {
         guard configuration.count == MemoryLayout<VSOutputFormat>.size else { return nil }
         var format = configuration.withUnsafeBytes { $0.loadUnaligned(as: VSOutputFormat.self) }
         let capacity = channels(device, scope: kAudioObjectPropertyScopeOutput).reduce(0, +)
+        var transport: UInt32 = 0
+        guard read(device, kAudioDevicePropertyTransportType, into: &transport) else { return nil }
+        if transport == kAudioDeviceTransportTypeAggregate {
+            return format.channels == 2 ? aggregateMap(device) : nil
+        }
         var preferred: [UInt32] = [1, 2]
         var property = address(kAudioDevicePropertyPreferredChannelsForStereo, scope: kAudioObjectPropertyScopeOutput)
         var size: UInt32 = 8
@@ -247,7 +279,7 @@ enum VirtualOutputHAL {
             guard read(device, kAudioDevicePropertyDeviceIsAlive, into: &alive), alive != 0,
                   read(device, kAudioDevicePropertyTransportType, into: &transport),
                   transport != kAudioDeviceTransportTypeVirtual,
-                  transport != kAudioDeviceTransportTypeAggregate,
+                  transport != kAudioDeviceTransportTypeAggregate || aggregateMap(device) != nil,
                   let uid = uid(device), channels(device, scope: kAudioObjectPropertyScopeOutput).reduce(0, +) >= 2 else { return nil }
             _ = read(device, kAudioDevicePropertyIsHidden, into: &hidden)
             return hidden == 0 ? (uid, device) : nil
