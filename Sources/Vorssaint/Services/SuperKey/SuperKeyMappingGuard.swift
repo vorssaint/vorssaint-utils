@@ -84,6 +84,14 @@ enum SuperKeyMappingGuard {
         let token: UUID
         let source: SuperKeySource
         var ids: Set<UInt64>
+        // A successful setter alone cannot authorize removing a mapping.
+        // Stop at the first inconclusive write and keep the original table.
+        var unconfirmed: PendingWrite?
+
+        struct PendingWrite: Codable {
+            let id: UInt64
+            let original: [SuperKeyMapping]
+        }
     }
 
     /// Confined to the mapping queue, or to the standalone cleanup process.
@@ -158,7 +166,7 @@ enum SuperKeyMappingGuard {
             let save = Save { value, confirm in
                 guard value.boot == boot, let data = try? JSONEncoder().encode(value),
                       data.count <= Self.limit else { return false }
-                if value.ids.isEmpty {
+                if value.ids.isEmpty && value.unconfirmed == nil {
                     if unlinkat(folder, name, 0) == 0 || errno == ENOENT {
                         if fd >= 0 { close(fd) }
                         fd = -1
@@ -201,7 +209,11 @@ enum SuperKeyMappingGuard {
                   saved.boot == boot,
                   !saved.ids.contains(0), !saved.ids.contains(UInt64.max) else { return nil }
             recorded = saved.ids
-            if recorded.isEmpty {
+            if let pending = saved.unconfirmed {
+                guard pending.id != 0, pending.id != UInt64.max, !recorded.contains(pending.id),
+                      !pending.original.contains(where: { $0.source == saved.source.usage }) else { return nil }
+            }
+            if recorded.isEmpty && saved.unconfirmed == nil {
                 _ = unlinkat(folder, name, 0)
                 return body(boot, nil, save)
             }
@@ -235,13 +247,32 @@ enum SuperKeyMappingGuard {
             guard var saved, token == nil || saved.token == token,
                   source == nil || saved.source == source else { return true }
             func attempt() -> Set<UInt64>? {
-                clearPerKeyboard(source: saved.source, ownedIDs: saved.ids, using: access(saved.ids),
-                                 refresh: { access([$0]) }) { ids in
+                if let pending = saved.unconfirmed {
+                    let client = access([pending.id])
+                    let expected = SuperKeySupport.mappings(enablingSuperKey: true,
+                                                            existing: pending.original, source: saved.source)
+                    // Never transfer an unconfirmed write to a different
+                    // service or to a table that another writer has changed.
+                    var next = saved
+                    if client.departed(pending.id) {
+                        next.unconfirmed = nil
+                    } else if let table = client.readback(for: pending.id) {
+                        if SuperKeySupport.mappingsMatch(table, expected) { next.ids.insert(pending.id) }
+                        next.unconfirmed = nil
+                    }
+                    if next.unconfirmed == nil {
+                        guard save(next) else { return nil }
+                        saved = next
+                    }
+                }
+                return clearPerKeyboard(source: saved.source, ownedIDs: saved.ids, using: access(saved.ids),
+                                        refresh: { access([$0]) }) { ids in
                     saved.ids = ids
                     return save(saved)
                 }
             }
-            return (attempt() ?? attempt())?.isEmpty == true
+            let remaining = attempt() ?? attempt()
+            return remaining?.isEmpty == true && saved.unconfirmed == nil
         } ?? false
     }
 
@@ -276,6 +307,13 @@ enum SuperKeyMappingGuard {
             case nil where afterWrite: return table(keyboard)
             default: return current
             }
+        }
+
+        func readback(for id: UInt64) -> [SuperKeyMapping]? {
+            guard let entry = listed(confirming: [id])?.first(where: { $0.id == id }),
+                  isKeyboard(entry.keyboard),
+                  case .value(let actual) = confirmedTable(entry.keyboard, afterWrite: true) else { return nil }
+            return actual
         }
 
         // A second enumeration replaces the entire snapshot. It may

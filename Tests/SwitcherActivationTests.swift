@@ -262,8 +262,9 @@ enum SwitcherActivationTests {
             transportEvents.append("timeout:\(element.pid)")
             return .success
         }
-        static func axElement(windowID: CGWindowID, in app: Element, pid: pid_t? = nil) -> Element? {
-            let mode = pid.map { "remote:\($0)" } ?? "published"
+        static func axElement(windowID: CGWindowID, in app: Element, pid: pid_t? = nil,
+                              searchesLonger: Bool = false) -> Element? {
+            let mode = pid.map { (searchesLonger ? "longer:" : "remote:") + "\($0)" } ?? "published"
             transportEvents.append("resolve:\(windowID):\(app.pid):\(mode)")
             guard !missingWindows.contains(windowID) else { return nil }
             return Element(pid: app.pid, windowID: windowID)
@@ -872,7 +873,7 @@ enum SwitcherActivationTests {
         }
         AX.reset(); AX.missingWindows = [77]
         let unresolved = raise()
-        suite.expect(!unresolved && AX.transportEvents == ["app:20", "timeout:20", "resolve:77:20:remote:20"],
+        suite.expect(!unresolved && AX.transportEvents == ["app:20", "timeout:20", "resolve:77:20:longer:20"],
                      "an unresolved hidden-Space target cannot mutate or raise another window")
         for result in [AXError.success, .cannotComplete] {
             AX.reset(); AX.raiseResult = result
@@ -882,8 +883,8 @@ enum SwitcherActivationTests {
             suite.expect(AX.transportEvents.last == "action:77:AXRaise"
                             && AX.transportEvents.filter { $0.hasPrefix("action:") }.count == 1,
                          "the hidden-Space action raises only the selected window")
-            suite.expect(AX.transportEvents.contains("resolve:77:20:remote:20"),
-                         "hidden-Space lookup opts into remote resolution for the actual window owner")
+            suite.expect(AX.transportEvents.contains("resolve:77:20:longer:20"),
+                         "the single hidden-Space raise searches longer, for the actual window owner")
         }
 
         let windowPlan = SwitcherSupport.activationPlan(targetsSpecificWindow: true)
