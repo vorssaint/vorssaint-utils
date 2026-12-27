@@ -20,16 +20,30 @@ final class TransientPaste {
 
     /// Forwards a paste of non-text content without reading promised data,
     /// taking a snapshot or changing the clipboard. It shares the modifier
-    /// wait and shortcut handoff used by a temporary text paste.
+    /// wait and shortcut handoff used by a temporary text paste. Callers that
+    /// wrote the content themselves can bind forwarding to that exact
+    /// pasteboard generation and veto delivery if their destination changes.
     @discardableResult
-    func pasteCurrentContents(willPostShortcut: (() -> Void)? = nil,
+    func pasteCurrentContents(expectedChangeCount: Int? = nil,
+                              destinationIsValid: ((Int) -> Bool)? = nil,
+                              willPostShortcut: (() -> Void)? = nil,
                               didPostShortcut: (() -> Void)? = nil,
                               didFail: (() -> Void)? = nil) -> Bool {
         guard Thread.isMainThread, !isPerforming else { return false }
         isPerforming = true
-        GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount }) { changeCount in
+        GeneralPasteboardAccess.shared.async({ () -> Int? in
+            let changeCount = NSPasteboard.general.changeCount
+            if let expectedChangeCount, expectedChangeCount != changeCount { return nil }
+            return changeCount
+        }) { changeCount in
+            guard let changeCount else {
+                didFail?()
+                self.isPerforming = false
+                return
+            }
             Self.postPasteWhenModifiersReleased(attempt: 0,
                                                 expectedChangeCount: changeCount,
+                                                destinationIsValid: destinationIsValid,
                                                 willPost: willPostShortcut,
                                                 didPost: didPostShortcut,
                                                 didFail: didFail) {
@@ -93,6 +107,7 @@ final class TransientPaste {
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    destinationIsValid: nil,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
                     didFail: didFail
@@ -145,6 +160,7 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       destinationIsValid: ((Int) -> Bool)?,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
@@ -157,9 +173,10 @@ final class TransientPaste {
                 // operation. Do not paste it or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
                 GeneralPasteboardAccess.shared.async({
-                    NSPasteboard.general.changeCount == expectedChangeCount
-                }) { isCurrent in
-                    guard isCurrent else {
+                    NSPasteboard.general.changeCount
+                }) { currentChangeCount in
+                    guard currentChangeCount == expectedChangeCount,
+                          destinationIsValid?(currentChangeCount) != false else {
                         didFail?()
                         completion()
                         return
@@ -179,6 +196,7 @@ final class TransientPaste {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           destinationIsValid: destinationIsValid,
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,

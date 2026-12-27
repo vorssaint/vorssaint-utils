@@ -11,14 +11,73 @@ final class ContinuityCaptureService: ObservableObject {
 
     @Published private(set) var shortcutRegistrationFailed = false
 
-    private let hotkey = QuickToolHotkey(id: 62)
+    private let hotkey = QuickToolHotkey(id: 64)
     @MainActor private var panel: NSPanel?
     @MainActor private var activeReceiver: ContinuityCameraReceiver?
     @MainActor private var targetApp: NSRunningApplication?
+    private var lastExternalTarget: NSRunningApplication?
+    private var workspaceObservers: [NSObjectProtocol] = []
     @MainActor private var captureTimeoutTask: Task<Void, Never>?
+    @MainActor private var pendingPasteWork: DispatchWorkItem?
+    @MainActor private var pasteHandoffGeneration: UInt64 = 0
 
     private init() {
         hotkey.onPress = { [weak self] in self?.capture() }
+        observeExternalApplications()
+    }
+
+    deinit {
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+    }
+
+    private func targetSnapshot(_ application: NSRunningApplication?) -> ContinuityCaptureTarget? {
+        guard let application else { return nil }
+        return ContinuityCaptureTarget(processIdentifier: application.processIdentifier,
+                                       isTerminated: application.isTerminated)
+    }
+
+    private func eligibleTarget(_ application: NSRunningApplication?) -> NSRunningApplication? {
+        let ownProcessIdentifier = ProcessInfo.processInfo.processIdentifier
+        guard ContinuityCapturePolicy.isEligibleTarget(targetSnapshot(application),
+                                                       ownProcessIdentifier: ownProcessIdentifier)
+        else { return nil }
+        return application
+    }
+
+    /// The settings button runs while Vorssaint is frontmost. Remember the
+    /// last external app so that entry point can still return to the document
+    /// the person was working in before opening Settings.
+    private func observeExternalApplications() {
+        if let frontmost = eligibleTarget(NSWorkspace.shared.frontmostApplication) {
+            lastExternalTarget = frontmost
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(center.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+                    as? NSRunningApplication,
+                  let eligible = self.eligibleTarget(application)
+            else { return }
+            self.lastExternalTarget = eligible
+        })
+        workspaceObservers.append(center.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self,
+                  let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+                    as? NSRunningApplication,
+                  self.lastExternalTarget?.processIdentifier == application.processIdentifier
+            else { return }
+            self.lastExternalTarget = nil
+        })
     }
 
     func syncWithPreferences() {
@@ -40,15 +99,16 @@ final class ContinuityCaptureService: ObservableObject {
 
     func capture() {
         let currentApp = NSWorkspace.shared.frontmostApplication
+        if let currentApp, let eligible = eligibleTarget(currentApp) {
+            lastExternalTarget = eligible
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             let previousTarget = self.targetApp
             self.dismiss(restoreTarget: false)
-            if let currentApp, currentApp.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-                self.targetApp = currentApp
-            } else {
-                self.targetApp = previousTarget
-            }
+            self.targetApp = self.eligibleTarget(currentApp)
+                ?? self.eligibleTarget(self.lastExternalTarget)
+                ?? self.eligibleTarget(previousTarget)
             self.performCapture()
         }
     }
@@ -153,9 +213,15 @@ final class ContinuityCaptureService: ObservableObject {
         captureTimeoutTask = nil
 
         let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.writeObjects([image])
-        pasteboard.declareVorssaintSource()
+        guard let clipboardGeneration = ContinuityCaptureClipboardWriter.store(
+            clear: { _ = pasteboard.clearContents() },
+            write: { pasteboard.writeObjects([image]) },
+            markSource: { pasteboard.declareVorssaintSource() },
+            changeCount: { pasteboard.changeCount }
+        ) else {
+            dismiss(restoreTarget: true)
+            return
+        }
 
         let message = FeatureStrings.cameraPreview(L10n.shared.language).continuityCaptureHUD
         QuickToolHUD.show(icon: "iphone.and.arrow.forward", message: message)
@@ -164,27 +230,71 @@ final class ContinuityCaptureService: ObservableObject {
         self.targetApp = nil
         dismiss(restoreTarget: false)
 
-        if let target, !target.isTerminated,
-           target.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-            // Restore origin application focus so cursor reappears in input field
-            restoreFocus(to: target)
+        guard let target, eligibleTarget(target) != nil else { return }
+        // Restore origin application focus so cursor reappears in input field
+        restoreFocus(to: target)
 
-            let autoPaste = UserDefaults.standard.bool(forKey: DefaultsKey.continuityCaptureAutoPasteEnabled)
-            if autoPaste {
-                if AXIsProcessTrusted() {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                        guard !target.isTerminated else { return }
-                        TransientPaste.shared.pasteCurrentContents()
-                    }
-                } else {
-                    Permissions.shared.requestAccessibility()
-                }
-            }
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.continuityCaptureAutoPasteEnabled)
+        else { return }
+        guard AXIsProcessTrusted() else {
+            Permissions.shared.requestAccessibility()
+            return
         }
+        scheduleAutoPaste(to: target, pasteboardGeneration: clipboardGeneration)
+    }
+
+    @MainActor
+    private func invalidatePendingPaste() {
+        pasteHandoffGeneration &+= 1
+        pendingPasteWork?.cancel()
+        pendingPasteWork = nil
+    }
+
+    @MainActor
+    private func scheduleAutoPaste(to target: NSRunningApplication,
+                                   pasteboardGeneration: Int) {
+        invalidatePendingPaste()
+        let handoffGeneration = pasteHandoffGeneration
+        let work = DispatchWorkItem { [weak self, weak target] in
+            guard let self, let target, self.pasteHandoffGeneration == handoffGeneration else { return }
+            let stillEligible = ContinuityCapturePolicy.isEligibleTarget(
+                self.targetSnapshot(target),
+                ownProcessIdentifier: ProcessInfo.processInfo.processIdentifier
+            )
+            guard stillEligible else {
+                self.pendingPasteWork = nil
+                return
+            }
+            let accepted = TransientPaste.shared.pasteCurrentContents(
+                expectedChangeCount: pasteboardGeneration,
+                destinationIsValid: { [weak self, weak target] currentChangeCount in
+                    guard let self, let target, self.pasteHandoffGeneration == handoffGeneration
+                    else { return false }
+                    let targetState = self.targetSnapshot(target)
+                        ?? ContinuityCaptureTarget(processIdentifier: target.processIdentifier,
+                                                   isTerminated: true)
+                    return ContinuityCapturePolicy.canAutoPaste(
+                        expectedChangeCount: pasteboardGeneration,
+                        currentChangeCount: currentChangeCount,
+                        target: targetState,
+                        frontmostProcessIdentifier: NSWorkspace.shared.frontmostApplication?
+                            .processIdentifier
+                    )
+                },
+                didFail: { [weak self] in
+                    guard let self, self.pasteHandoffGeneration == handoffGeneration else { return }
+                    self.pendingPasteWork = nil
+                }
+            )
+            if !accepted { self.pendingPasteWork = nil }
+        }
+        pendingPasteWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
     }
 
     @MainActor
     private func dismiss(restoreTarget: Bool = true) {
+        invalidatePendingPaste()
         captureTimeoutTask?.cancel()
         captureTimeoutTask = nil
 

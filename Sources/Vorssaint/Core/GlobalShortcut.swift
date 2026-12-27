@@ -204,9 +204,10 @@ struct GlobalShortcut: Equatable, Hashable {
     // W for webcam, on the same free control-option-command layer.
     static let cameraPreviewDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_W),
                                                      modifiers: [.control, .option, .command])
-    // I for iPhone / Continuity Camera, on the same free control-option-command layer.
+    // I for iPhone / Continuity Camera. Shift keeps it distinct from the
+    // Dynamic Island shortcut on the same control-option-command layer.
     static let continuityCaptureDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_I),
-                                                         modifiers: [.control, .option, .command])
+                                                         modifiers: [.control, .option, .shift, .command])
     // V for Vorssaint: the quick launcher's own combination.
     static let quickLauncherDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_V),
                                                      modifiers: [.control, .command])

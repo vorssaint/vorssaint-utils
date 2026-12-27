@@ -165,5 +165,63 @@ enum TransientPasteTests {
                      "a copy during forwarding cancels before callbacks or synthetic keys")
         suite.expect(pasteboard.string(forType: .string) == "new media copy",
                      "cancelled forwarding preserves the newer clipboard")
+
+        reset()
+        before = 0; posted = 0; failed = 0
+        let mismatchedCount = pasteboard.changeCount
+        suite.expect(host.pasteCurrentContents(expectedChangeCount: mismatchedCount + 1,
+                                               willPostShortcut: { before += 1 },
+                                               didPostShortcut: { posted += 1 },
+                                               didFail: { failed += 1 }),
+                     "a bound paste is admitted to validate its captured generation")
+        pump { failed == 1 }
+        CGEventSource.held = []
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        suite.expect(before == 0 && posted == 0 && failed == 1
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "a different pasteboard generation cancels before any synthetic paste key")
+
+        reset()
+        before = 0; posted = 0; failed = 0
+        var destinationIsValid = true
+        var validatedCounts: [Int] = []
+        let boundCount = pasteboard.changeCount
+        let readsBefore = GeneralPasteboardAccess.shared.completions
+        suite.expect(host.pasteCurrentContents(expectedChangeCount: boundCount,
+                                               destinationIsValid: { count in
+                                                   validatedCounts.append(count)
+                                                   return destinationIsValid
+                                               },
+                                               willPostShortcut: { before += 1 },
+                                               didPostShortcut: { posted += 1 },
+                                               didFail: { failed += 1 }),
+                     "captured media can bind delivery to its destination")
+        pump { GeneralPasteboardAccess.shared.completions > readsBefore }
+        destinationIsValid = false
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(before == 0 && posted == 0 && failed == 1
+                     && validatedCounts == [boundCount]
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "a destination that changes during the wait is checked and cancelled before posting")
+
+        reset()
+        before = 0; posted = 0; failed = 0
+        validatedCounts = []
+        let matchingCount = pasteboard.changeCount
+        suite.expect(host.pasteCurrentContents(expectedChangeCount: matchingCount,
+                                               destinationIsValid: { count in
+                                                   validatedCounts.append(count)
+                                                   return true
+                                               },
+                                               willPostShortcut: { before += 1 },
+                                               didPostShortcut: { posted += 1 },
+                                               didFail: { failed += 1 }),
+                     "a still-current capture and destination remain eligible for paste")
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(before == 1 && posted == 1 && failed == 0
+                     && validatedCounts == [matchingCount] && CGEvent.keyUps == 1,
+                     "matching destination and generation deliver one balanced paste")
     }
 }

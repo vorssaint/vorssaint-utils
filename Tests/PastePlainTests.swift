@@ -88,6 +88,7 @@ enum PastePlainTests {
         static var pending: (() -> Void)?
         static func postPasteWhenModifiersReleased(attempt: Int,
                                                   expectedChangeCount: Int,
+                                                  destinationIsValid: ((Int) -> Bool)?,
                                                   willPost: (() -> Void)?,
                                                   didPost: (() -> Void)?,
                                                   didFail: (() -> Void)?,
