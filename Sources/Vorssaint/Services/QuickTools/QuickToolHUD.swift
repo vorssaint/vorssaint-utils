@@ -4,22 +4,21 @@
 import AppKit
 import SwiftUI
 
-/// Small floating confirmation used by the quick tools (color picked, text
-/// copied, mic muted): a non-activating panel near the top of the screen with
-/// the mouse, fading out on its own. Purely visual; never takes focus.
+/// Non-activating panels near the pointer. Only scrolling controls take
+/// key focus. A countdown must leave typing with the current app.
 enum QuickToolHUD {
     private static var panel: NSPanel?
     private static var scrollingPanel: ScrollingCapturePanel?
     private static var scrollingModel: ScrollingCaptureHUDModel?
+    private static var countdowns: [ScreenCaptureTool: CountdownHUD] = [:]
     private static var dismissWork: DispatchWorkItem?
-    /// How wide a message is allowed to get, on either of this file's two
-    /// message panels. A confirmation is read at a
-    /// glance, so anything past this is a preview rather than the whole value;
-    /// a short one still sizes to itself and is not padded out to this width.
+    /// Confirmations size to their text up to this width. Persistent capture
+    /// instructions wrap at this width and grow vertically to remain readable.
     fileprivate static let messageWidthLimit: CGFloat = 360
     /// Bumped by every show(). A dismiss whose fade-out was overtaken by a
     /// newer show() must not order the panel out from its completion handler.
     private static var generation = 0
+    private static var collapsesOnDismiss = false
 
     /// The confirmation panel, when one is on screen. A recording in progress
     /// leaves it out of the picture; nothing else needs to know it exists.
@@ -35,9 +34,32 @@ enum QuickToolHUD {
         return scrollingPanel.windowNumber
     }
 
-    static func show(icon: String, message: String, swatch: NSColor? = nil) {
+    /// The screen-text and QR confirmation. The title says the copy succeeded
+    /// and the detail is the text or link that landed on the clipboard. It
+    /// stays long enough to read, then folds away on its own.
+    static func showCopied(title: String, detail: String, openURL: URL? = nil) {
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { show(icon: icon, message: message, swatch: swatch) }
+            DispatchQueue.main.async { showCopied(title: title, detail: detail, openURL: openURL) }
+            return
+        }
+        let screenWidth = NSScreen.pointerVisibleFrame.width
+        let layout = CopiedCardLayout.measure(title: title,
+                                              detail: detail,
+                                              showsOpen: openURL != nil,
+                                              screenWidth: screenWidth)
+        let content = CopiedConfirmationView(title: title,
+                                             detail: detail,
+                                             openURL: openURL,
+                                             layout: layout) {
+            if let openURL { NSWorkspace.shared.open(openURL) }
+            dismiss()
+        }
+        present(AnyView(content), dismissAfter: 5, acceptsMouse: true, collapses: true)
+    }
+
+    static func show(icon: String, message: String, swatch: NSColor? = nil, showsFullMessage: Bool = false) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { show(icon: icon, message: message, swatch: swatch, showsFullMessage: showsFullMessage) }
             return
         }
         let content = HStack(spacing: 8) {
@@ -66,33 +88,40 @@ enum QuickToolHUD {
                 // on the second line is cut at a line break, not inside one,
                 // and middle truncation leaves no mark at all there — the
                 // preview then reads as the whole of what was copied.
-                .lineLimit(2)
+                .lineLimit(showsFullMessage ? nil : 2)
                 .truncationMode(.tail)
+                // The hosting panel measures its ideal size before showing.
+                // Give full instructions a width at which Text can wrap.
+                .fixedSize(horizontal: false, vertical: showsFullMessage)
+                .frame(width: showsFullMessage ? messageWidthLimit : nil, alignment: .leading)
                 .frame(maxWidth: messageWidthLimit, alignment: .leading)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-        present(AnyView(content), dismissAfter: 1.5)
+        present(AnyView(content), dismissAfter: showsFullMessage ? 4 : 1.5)
     }
 
-    static func showCountdown(_ value: Int) {
-        guard Thread.isMainThread else {
-            DispatchQueue.main.async { showCountdown(value) }
+    static var currentCountdownWindowNumbers: [Int] {
+        countdowns.values.map { $0.panel.windowNumber }
+    }
+
+    /// A delayed screenshot can overlap a video start. Each keeps its own
+    /// button and position until it ends, even when the other one goes away.
+    static func showCountdown(_ value: Int, for tool: ScreenCaptureTool, onCancel: @escaping () -> Void) {
+        if let countdown = countdowns[tool] {
+            countdown.update(value)
             return
         }
-        let startedAt = Date()
-        let content = TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let progress = ScreenshotSupport.countdownRingProgress(
-                elapsed: context.date.timeIntervalSince(startedAt))
-            QuickToolCountdownView(value: value, progress: progress)
-        }
-        .frame(width: 82, height: 82)
-        .background(.regularMaterial, in: Circle())
-        .padding(12)
+        let lower = countdowns.values.contains { !$0.lower }
+        let hud = CountdownHUD(panel: makePanel(), tool: tool, lower: lower, value: value, onCancel: onCancel)
+        countdowns[tool] = hud
+        hud.show()
+    }
 
-        present(AnyView(content), dismissAfter: 0.92, windowShadow: false)
+    static func endCountdown(for tool: ScreenCaptureTool) {
+        countdowns.removeValue(forKey: tool)?.dismiss()
     }
 
     /// The scrolling capture stays visible while the person moves the target.
@@ -101,6 +130,7 @@ enum QuickToolHUD {
     static func showScrollingCapture(message: String,
                                      finishTitle: String,
                                      cancelTitle: String,
+                                     avoiding scrollPoint: CGPoint?,
                                      onFinish: @escaping () -> Void,
                                      onCancel: @escaping () -> Void) {
         guard Thread.isMainThread else {
@@ -108,6 +138,7 @@ enum QuickToolHUD {
                 showScrollingCapture(message: message,
                                      finishTitle: finishTitle,
                                      cancelTitle: cancelTitle,
+                                     avoiding: scrollPoint,
                                      onFinish: onFinish,
                                      onCancel: onCancel)
             }
@@ -124,17 +155,13 @@ enum QuickToolHUD {
                                                   onFinish()
                                               },
                                               onCancel: onCancel)
-        let host = ScrollingCaptureHostingView(rootView: AnyView(content))
+        let host = FirstMouseHostingView(rootView: AnyView(content))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         let panel = ensureScrollingPanel()
         panel.contentView = host
-        let frame = NSScreen.pointerVisibleFrame
-        panel.setFrame(NSRect(x: frame.midX - size.width / 2,
-                              y: frame.maxY - size.height - 24,
-                              width: size.width,
-                              height: size.height),
-                       display: true)
+        panel.setFrame(ScreenshotSupport.scrollingControlsFrame(
+            size: size, visibleFrame: NSScreen.pointerVisibleFrame, avoiding: scrollPoint), display: true)
         panel.orderFrontRegardless()
         panel.makeKey()
     }
@@ -163,13 +190,15 @@ enum QuickToolHUD {
 
     private static func present(_ content: AnyView,
                                 dismissAfter: Double,
-                                windowShadow: Bool = true) {
+                                acceptsMouse: Bool = false,
+                                collapses: Bool = false) {
         let host = NSHostingController(rootView: content)
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
 
         let panel = ensurePanel()
-        panel.hasShadow = windowShadow
+        panel.ignoresMouseEvents = !acceptsMouse
+        collapsesOnDismiss = collapses
         panel.contentViewController = host
 
         let frame = NSScreen.pointerVisibleFrame
@@ -195,13 +224,25 @@ enum QuickToolHUD {
     private static func dismiss() {
         guard let panel else { return }
         let dismissed = generation
+        let collapse = collapsesOnDismiss
+        let start = panel.frame
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.22
+            context.duration = collapse ? 0.28 : 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
+            if collapse {
+                panel.animator().setFrame(NSRect(x: start.minX,
+                                                 y: start.maxY - 8,
+                                                 width: start.width,
+                                                 height: 8),
+                                          display: true)
+            }
         }, completionHandler: {
             guard generation == dismissed else { return }
             panel.orderOut(nil)
             panel.contentViewController = nil
+            panel.ignoresMouseEvents = true
+            collapsesOnDismiss = false
             dismissWork = nil
         })
     }
@@ -246,23 +287,160 @@ enum QuickToolHUD {
     }
 }
 
+/// Success line plus the value that was copied. The success line stays
+/// centered. The value keeps its own alignment and grows only up to a small
+/// cap, then scrolls so the start and the end both remain reachable.
+private struct CopiedConfirmationView: View {
+    let title: String
+    let detail: String
+    let openURL: URL?
+    let layout: CopiedCardLayout.Measurement
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CopiedCardLayout.spacing) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.green)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+
+            ScrollView {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.primary.opacity(0.86))
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: layout.contentWidth, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: layout.contentWidth, height: layout.detailHeight)
+            .scrollDisabled(!layout.scrolls)
+
+            if openURL != nil {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(L10n.shared.s.qrResultOpen, action: open)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: layout.cardSize.width, height: layout.cardSize.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+private final class CountdownHUD: ObservableObject {
+    static let diameter: CGFloat = 82
+    let panel: NSPanel
+    let tool: ScreenCaptureTool
+    let lower: Bool
+    let onCancel: () -> Void
+    @Published var value: Int
+    private(set) var startedAt = Date()
+
+    init(panel: NSPanel, tool: ScreenCaptureTool, lower: Bool, value: Int, onCancel: @escaping () -> Void) {
+        self.panel = panel
+        self.tool = tool
+        self.lower = lower
+        self.value = value
+        self.onCancel = onCancel
+    }
+
+    func show() {
+        let language = L10n.shared.language
+        let cancel = FeatureStrings.screenshot(language).cancel
+        let name = tool.settingsTitle(L10n.shared.s, language: language)
+        let content = CountdownHUDView(model: self, cancelTitle: "\(cancel) \(name)")
+        panel.hasShadow = false
+        panel.animationBehavior = .none
+        panel.ignoresMouseEvents = false
+        panel.contentView = FirstMouseHostingView(rootView: AnyView(content))
+        update(value)
+        panel.orderFrontRegardless()
+    }
+
+    func update(_ remaining: Int) {
+        startedAt = Date()
+        value = remaining
+        let screen = NSScreen.pointerVisibleFrame
+        let size = Self.diameter
+        let offset = lower ? size + 8 : 0
+        let frame = NSRect(x: screen.midX - size / 2, y: screen.maxY - size - 36 - offset,
+                           width: size, height: size)
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+    }
+
+    func dismiss() {
+        panel.ignoresMouseEvents = true
+        panel.close()
+        panel.contentView = nil
+        CATransaction.flush()
+    }
+}
+
+private struct CountdownHUDView: View {
+    @ObservedObject var model: CountdownHUD
+    let cancelTitle: String
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: model.onCancel) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let progress = ScreenshotSupport.countdownRingProgress(
+                    elapsed: context.date.timeIntervalSince(model.startedAt))
+                QuickToolCountdownView(value: model.value, progress: progress, showsCancel: isHovered)
+            }
+            .frame(width: CountdownHUD.diameter, height: CountdownHUD.diameter)
+            // Fill the whole hit target. No invisible corners or padding
+            // over another app, even on a click with no prior mouse move.
+            .background(.regularMaterial, in: Rectangle())
+            .overlay(alignment: .topLeading) {
+                Image(systemName: model.tool.systemImageName)
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(4)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(cancelTitle)
+        .accessibilityValue("\(model.value)")
+    }
+}
+
 private struct QuickToolCountdownView: View {
     let value: Int
     let progress: CGFloat
+    let showsCancel: Bool
 
     var body: some View {
         ZStack {
             Circle()
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                .fill(Color.white.opacity(showsCancel ? 0.08 : 0))
+            Circle()
+                .strokeBorder(Color.white.opacity(showsCancel ? 0.22 : 0.12), lineWidth: 1)
             Circle()
                 .trim(from: 0.04, to: 0.04 + progress * 0.92)
                 .stroke(Color.accentColor,
                         style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(6)
-            Text("\(value)")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .monospacedDigit()
+            if showsCancel {
+                Image(systemName: "xmark")
+                    .font(.system(size: 24, weight: .bold))
+            } else {
+                Text("\(value)")
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
         }
     }
 }
@@ -273,7 +451,7 @@ private final class ScrollingCapturePanel: OverlayPanel {
     override var canBecomeKey: Bool { true }
 }
 
-private final class ScrollingCaptureHostingView: NSHostingView<AnyView> {
+private final class FirstMouseHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
@@ -309,12 +487,8 @@ private struct ScrollingCaptureHUDView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.message)
                     .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(2)
-                    // Same panel geometry as the confirmation above, so the
-                    // same bound: this one is laid out from fittingSize and
-                    // centred on it too.
-                    .truncationMode(.tail)
-                    .frame(maxWidth: QuickToolHUD.messageWidthLimit, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: QuickToolHUD.messageWidthLimit, alignment: .leading)
                 Text("\(model.height) px")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)

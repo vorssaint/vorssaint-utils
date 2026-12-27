@@ -12,6 +12,182 @@ import ImageIO
 import VMStatisticsCompat
 
 enum UpdateFeatureTests {
+    private static func installerBundleMatching(_ suite: TestSuite) {
+        typealias App = AppUpdatesSupport.InstalledApp
+        let inventory = #"""
+        {"casks":[
+          {"token":"karabiner-elements","name":["Karabiner Elements"],"installed":"16.3.0",
+           "artifacts":[{"pkg":["Karabiner-Elements.pkg"]}]},
+          {"token":"suite","name":["Suite"],"installed":"1.0","artifacts":[
+            {"app":["Suite.app"],"target":"/Applications/Suite.app"},
+            {"app":["Helper.app",{"target":"Karabiner-Elements.app"}]}]}
+        ]}
+        """#
+        guard let records = try? HomebrewParser.parseInstalledCaskRecords(inventory), records.count == 2 else {
+            suite.expect(false, "the installer and multi-app cask fixtures parse")
+            return
+        }
+        let installer = records[0]
+        let update = HomebrewPackageUpdate(kind: .cask, name: installer.token, installedVersions: ["16.3.0"],
+                                            currentVersion: "17.0.0", isPinned: false)
+        let identifier = "org.pqrs.Karabiner-Elements.Settings"
+        func app(_ path: String = "/Applications/Karabiner-Elements.app", id: String = identifier,
+                 version: String = "16.3.0", store: Bool = false) -> App {
+            App(name: "Karabiner-Elements", bundleID: id, path: path, version: version, isFromAppStore: store)
+        }
+        func match(_ apps: [App], for record: HomebrewCaskRecord = installer) -> App? {
+            AppUpdatesSupport.packageBundle(for: record, apps: apps, homeDirectory: "/Users/test")
+        }
+        let installed = app()
+        let rows = AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer], apps: [installed])
+        suite.expect(rows.count == 1 && rows.first?.token == "karabiner-elements"
+                     && rows.first?.bundlePath == installed.path && rows.first?.bundleID == identifier
+                     && rows.first?.installedVersion == "16.3.0" && rows.first?.latestVersion == "17.0.0",
+                     "the Karabiner installer matches its hyphenated app and reports the correct bundle and version")
+        let spaced = app("/Applications/Karabiner Elements.app")
+        let userCopy = app("/Users/test/Applications/Karabiner-Elements.app")
+        suite.expect(match([spaced]) == spaced && match([installed, spaced]) == nil
+                     && match([userCopy, installed]) == nil
+                     && match([installed, app(spaced.path, id: "com.example.other")]) == nil,
+                     "spaced and hyphenated fallback names never guess between two matching bundles")
+        suite.expect(match([userCopy]) == nil && match([app("/Users/test/Downloads/Karabiner-Elements.app")]) == nil,
+                     "the system installer cannot claim a moved user copy")
+        for other in [app(id: "org.pqrs.Karabiner-EventViewer"), app(id: ""), app(store: true)] {
+            let updates = AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer], apps: [other])
+            suite.expect(match([other]) == nil && updates.isEmpty,
+                         "unrelated, unidentified and store apps stay out of package coverage and updates (\(other.bundleID))")
+        }
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer],
+                                                       apps: [app(version: "17.0.0")]).isEmpty,
+                     "an updated installer bundle takes precedence over a stale receipt")
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer],
+                                                       ignoredTokens: [installer.token], apps: [installed]).isEmpty,
+                     "finding a known installer never overrides a package exclusion")
+        let unrelated = HomebrewCaskRecord(token: "microsoft-teams", displayName: "Microsoft Teams",
+                                            installedVersion: "1", appFileNames: [])
+        let namesake = App(name: "Microsoft Teams", bundleID: "com.example.unrelated",
+                           path: "/Applications/Microsoft-Teams.app", version: "1", isFromAppStore: false)
+        suite.expect(match([namesake], for: unrelated) == nil,
+                     "a hyphenated filename alone cannot tie an unrelated app to a package")
+
+        func cask(_ token: String, names: [String], paths: [String] = []) -> HomebrewCaskRecord {
+            HomebrewCaskRecord(token: token, displayName: installer.displayName, installedVersion: "16.3.0",
+                               appFileNames: names, appPaths: paths)
+        }
+
+        let missingVersion = app(spaced.path, version: "")
+        let copies = [installed, missingVersion]
+        let ambiguous = AppUpdatesSupport.PackageInventory(installed: [installer], apps: copies)
+        let candidates = AppUpdatesSupport.onlineCatalogCandidates(apps: copies, coveredPaths: ambiguous.coveredPaths)
+        let packageRows = ambiguous.updates(outdated: [update])
+        suite.expect(ambiguous.coveredPaths.isEmpty && packageRows.isEmpty && candidates == [installed],
+                     "a versionless copy prevents a package match but leaves the versioned app eligible online")
+        let entry = AppUpdatesSupport.CatalogEntry(token: installer.token, version: update.currentVersion,
+                                                   appNames: [], bundleIDs: [identifier], minimumOSVersions: [],
+                                                   exactOSVersions: [], hasUnsupportedOSConstraint: false)
+        let online = AppUpdatesSupport.onlineCatalogFindings(apps: candidates, catalog: [entry],
+                                                             operatingSystemVersion: "14.0")
+        let merged = AppUpdatesSupport.merged(packageRows, online.items)
+        let selection = AppUpdatesSupport.reconciledSelection(previous: [], knownIDs: [], items: merged)
+        suite.expect(merged.map(\.source) == [.onlineCatalog] && merged.first?.bundlePath == installed.path
+                     && selection.isEmpty,
+                     "only the online suggestion remains and no ambiguous package is preselected")
+
+        let exact = AppUpdatesSupport.PackageInventory(
+            installed: [cask(installer.token, names: [], paths: [installed.path])], apps: copies)
+        suite.expect(exact.coveredPaths == [installed.path] && exact.updates(outdated: [update]) == rows,
+                     "an explicit receipt still identifies the versioned copy")
+        suite.expect(exact.updates(outdated: [update], ignoredTokens: [installer.token]).isEmpty,
+                     "an explicit receipt still respects ignored package tokens")
+        let unversioned = AppUpdatesSupport.PackageInventory(installed: [installer], apps: [missingVersion])
+        suite.expect(unversioned.coveredPaths == [missingVersion.path] && unversioned.updates(outdated: [update]).isEmpty,
+                     "a single versionless bundle is covered but the receipt alone cannot justify an update")
+        let blank = app(spaced.path, version: " \t\n")
+        let blankTarget = AppUpdatesSupport.PackageInventory(
+            installed: [cask(installer.token, names: [], paths: [blank.path])], apps: [installed, blank])
+        suite.expect(blankTarget.coveredPaths == [blank.path] && blankTarget.updates(outdated: [update]).isEmpty,
+                     "an exact receipt cannot turn a blank version into an update")
+        let blankCopies = AppUpdatesSupport.PackageInventory(installed: [installer], apps: [installed, blank])
+        suite.expect(blankCopies.coveredPaths.isEmpty && blankCopies.updates(outdated: [update]).isEmpty
+                     && AppUpdatesSupport.onlineCatalogCandidates(apps: blankCopies.apps, coveredPaths: []) == [installed],
+                     "a blank version blocks a guess without sending that copy to the catalog")
+        let storeCopy = app(spaced.path, store: true)
+        suite.expect(AppUpdatesSupport.appStoreCandidates(
+            apps: [app(version: "  ", store: true), storeCopy], coveredPaths: []) == [storeCopy],
+                     "a blank store copy cannot hide a versioned copy with the same identifier")
+        let oldIDs = Set(rows.map(\.id))
+        suite.expect(AppUpdatesSupport.reconciledSelection(previous: oldIDs, knownIDs: oldIDs, items: merged).isEmpty,
+                     "a rescan drops the previous package selection when a second copy makes it ambiguous")
+
+        var excluded = app(spaced.path, id: "com.example.other")
+        excluded.isExcluded = true
+        let pair = [installed, excluded]
+        let both = cask(installer.token, names: [], paths: pair.map(\.path))
+        for receipt in [installer, both] {
+            let inventory = AppUpdatesSupport.PackageInventory(installed: [receipt], apps: pair)
+            let updates = inventory.updates(outdated: [update])
+            suite.expect(inventory.coveredPaths.isEmpty && updates.isEmpty
+                         && AppUpdatesSupport.onlineCatalogCandidates(apps: pair, coveredPaths: inventory.coveredPaths) == [installed]
+                         && AppUpdatesSupport.tokens(in: updates, selection: oldIDs).isEmpty,
+                         "excluding a second matching bundle cannot resolve a package or retain its upgrade token")
+        }
+        let excludedTarget = cask(installer.token, names: [], paths: [excluded.path])
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [excludedTarget], apps: pair).isEmpty
+                     && AppUpdatesSupport.packageUpdates(outdated: [update], installed: exact.installed, apps: pair) == rows,
+                     "an exact target can update the eligible copy only")
+        var excludedStore = app(id: excluded.bundleID, store: true)
+        excludedStore.isExcluded = true
+        suite.expect(AppUpdatesSupport.appStoreCandidates(apps: [excludedStore, storeCopy], coveredPaths: []) == [storeCopy],
+                     "a store exclusion stays local without hiding a different app")
+
+        let declared = cask(installer.token, names: ["Renamed.app"])
+        let targeted = cask(installer.token, names: [], paths: ["/Applications/Renamed.app"])
+        suite.expect(match([installed], for: declared) == nil && match([installed], for: targeted) == nil
+                     && match([installed], for: cask("other", names: [])) == nil,
+                     "the installer alias cannot replace an explicit name or path or match a different token")
+        let owner = cask("owner", names: ["Karabiner-Elements.app"], paths: [installed.path])
+        let ownerUpdate = HomebrewPackageUpdate(kind: .cask, name: owner.token, installedVersions: ["16.3.0"],
+                                                 currentVersion: "18.0.0", isPinned: false)
+        let ownedRows = AppUpdatesSupport.packageUpdates(outdated: [update, ownerUpdate],
+                                                         installed: [installer, owner], apps: [installed])
+        suite.expect(ownedRows.map(\.token) == [owner.token],
+                     "only the explicitly managed cask can offer its bundle for an update")
+        let named = cask(installer.token, names: ["Karabiner-Elements.app"])
+        let byName = cask(owner.token, names: named.appFileNames)
+        let byPath = cask(installer.token, names: [], paths: ["/Applications/./Karabiner-Elements.app"])
+        for receipts in [[owner, byPath], [byName, named]] {
+            let conflicting = AppUpdatesSupport.PackageInventory(installed: receipts, apps: copies)
+            suite.expect(conflicting.updates(outdated: [update, ownerUpdate]).isEmpty
+                         && conflicting.updates(outdated: [update]).isEmpty,
+                         "two equally specific receipts cannot choose an owner even when only one is outdated")
+        }
+        let explicit = AppUpdatesSupport.PackageInventory(installed: [named, owner], apps: copies)
+        suite.expect(explicit.updates(outdated: [update, ownerUpdate]) == ownedRows,
+                     "an exact path outranks a filename for the same bundle")
+        let namedOwner = AppUpdatesSupport.PackageInventory(installed: [installer, byName], apps: [installed])
+        suite.expect(namedOwner.updates(outdated: [update, ownerUpdate]) == ownedRows,
+                     "a declared filename still outranks an installer display name")
+        let distinct = AppUpdatesSupport.PackageInventory(
+            installed: [owner, cask(installer.token, names: [], paths: [userCopy.path])], apps: [installed, userCopy])
+        suite.expect(distinct.updates(outdated: [update, ownerUpdate]).map(\.bundlePath) == [userCopy.path, installed.path],
+                     "separate exact paths can update both copies independently")
+        let unidentified = AppUpdatesSupport.PackageInventory(installed: [owner], apps: [app(id: ""), missingVersion])
+        suite.expect(unidentified.updates(outdated: [ownerUpdate]).isEmpty,
+                     "a receipt cannot supply an identity missing from the app")
+        let elsewhere = cask("elsewhere", names: ["Karabiner-Elements.app"], paths: [userCopy.path])
+        suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [elsewhere, installer],
+                                                       apps: [installed]) == rows,
+                     "a target at a different path does not claim the system installer's bundle")
+        let paths = cask("paths", names: [], paths: ["/Applications/Helper.app", "/Applications/./Karabiner-Elements.app"])
+        let literal = HomebrewCaskRecord(token: "legacy", displayName: "Karabiner-Elements",
+                                         installedVersion: "1", appFileNames: [])
+        for other in [records[1], cask("named", names: ["Karabiner-Elements.app"]), paths, declared, literal] {
+            suite.expect(AppUpdatesSupport.packageUpdates(outdated: [update], installed: [installer, other],
+                                                           apps: [installed]).isEmpty,
+                         "an installer cannot override competing claims or a duplicate token (\(other.token))")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         suite.expect(BrightnessUpdatePromptInfo.isUpgrade(appVersion: "3.4.0-beta.7",
                                                           previousVersion: "3.4.0-beta.6")
@@ -548,8 +724,8 @@ enum UpdateFeatureTests {
             SettingsSearchItem(id: .page(.features),
                                 destination: FeatureSettingsDestination(.features),
                                 title: "Features", icon: "square.grid.2x2",
-                                keywords: ["Homebrew", "Camera Preview"],
-                                keywordFeatures: [.homebrew, .cameraPreview]),
+                                terms: [.init(["Homebrew"], feature: .homebrew),
+                                        .init(["Camera Preview"], feature: .cameraPreview)]),
             SettingsSearchItem(id: .page(.appUpdates),
                                 destination: FeatureSettingsDestination(.appUpdates),
                                 title: "App Updates", icon: "arrow.down.app",
@@ -635,13 +811,19 @@ enum UpdateFeatureTests {
         let windowLayoutPage = SettingsSearchItem(
             id: .page(.windowLayout), destination: FeatureSettingsDestination(.windowLayout),
             title: "Window Layout", icon: "rectangle.3.group",
-            keywords: ["Snap to edges", "Keep full screen in these apps"],
-            keywordFeatures: [.windowLayout, .windowMaximizer])
+            terms: [.init(["Snap to edges"], feature: .windowLayout),
+                    .init(["Keep full screen in these apps"], feature: .windowMaximizer),
+                    .init([WindowStageManagerStrings.localized(.enUS).title])])
         let windowLayoutItems = SettingsSearchSupport.combinedItems(
             pageItems: [windowLayoutPage],
             featureItems: SettingsSearchSupport.featureItems(language: .enUS) { $0.rawValue })
         let mergedWindowLayout = windowLayoutItems.first { $0.id == .page(.windowLayout) }!
         let maximizerOnly: (AppFeature) -> Bool = { $0 == .windowMaximizer }
+        let stageManagerMatches = SettingsSearchSupport.groupedMatchingItems(
+            query: "Stage Manager", items: windowLayoutItems,
+            isAvailable: maximizerOnly)
+        suite.expect(stageManagerMatches.map(\.id) == [.windowLayout],
+                     "Stage Manager reservation is searchable with only the green-button feature installed")
         let maximizerOnlyRoute = SettingsSearchSupport.route(for: mergedWindowLayout, isAvailable: maximizerOnly)
         let noneRoute = SettingsSearchSupport.route(for: mergedWindowLayout) { _ in false }
         suite.expect(mergedWindowLayout.feature == .windowLayout
@@ -754,13 +936,13 @@ enum UpdateFeatureTests {
         let availabilityPage = SettingsSearchItem(
             id: .page(.quickTools), destination: FeatureSettingsDestination(.quickTools),
             title: "Quick Tools", icon: "wand.and.rays",
-            keywords: ["Camera Preview", "Open camera automatically", "Scratchpad Notes"],
-            keywordFeatures: [.cameraPreview, .cameraPreview, .scratchpad])
+            terms: [.init(["Camera Preview", "Open camera automatically"], feature: .cameraPreview),
+                    .init(["Scratchpad Notes"], feature: .scratchpad)])
         let availabilityHub = SettingsSearchItem(
             id: .page(.features), destination: FeatureSettingsDestination(.features),
             title: "Features", icon: "square.grid.2x2",
-            keywords: ["Camera Preview", "scratchpad"],
-            keywordFeatures: [.cameraPreview, .scratchpad])
+            terms: [.init(["Camera Preview"], feature: .cameraPreview),
+                    .init(["scratchpad"], feature: .scratchpad)])
         let availabilityFeatures = featureSearchItems.filter {
             $0.id == .feature(.cameraPreview) || $0.id == .feature(.scratchpad)
         }
@@ -1362,6 +1544,16 @@ enum UpdateFeatureTests {
                 && AppUpdatesSupport.isNewer("3.5", than: "3.5beta")
                 && AppUpdatesSupport.isNewer("1.9b", than: "1.9a"),
                "a lettered part compares by its number first, and the bare number outranks its own suffixed run")
+        suite.expect(AppUpdatesSupport.isNewer("3.5.0beta10", than: "3.5.0beta9")
+                && !AppUpdatesSupport.isNewer("3.5.0beta9", than: "3.5.0beta10")
+                && AppUpdatesSupport.isNewer("2.0-rc10", than: "2.0-rc9")
+                && AppUpdatesSupport.compare("1.0b10", "1.0b2") == .orderedDescending
+                && AppUpdatesSupport.compare("1.0b2", "1.0b10") == .orderedAscending,
+               "a number after the letters counts as a number, so beta10 follows beta9")
+        suite.expect(AppUpdatesSupport.isNewer("1.0beta2", than: "1.0beta")
+                && AppUpdatesSupport.isNewer("1.0rc1", than: "1.0beta12")
+                && AppUpdatesSupport.compare("1.0Beta02", "1.0beta2") == .orderedSame,
+               "the letters still decide first, and neither case nor leading zeros make two spellings differ")
         suite.expect(AppUpdatesSupport.versionCore("3.5.262,260717dcrpwg7m0") == "3.5.262"
                 && AppUpdatesSupport.versionCore("0.0.402") == "0.0.402",
                "the revision after a comma is not part of the version")
@@ -1428,6 +1620,7 @@ enum UpdateFeatureTests {
                                                   isFromAppStore: false)])
         suite.expect(namedRows.first?.installedVersion == "26.084",
                "a package with no declared app is matched by its catalog name")
+        installerBundleMatching(suite)
         let exactPathRecord = HomebrewCaskRecord(token: "editor", displayName: "Editor",
                                                  installedVersion: "1.0",
                                                  appFileNames: ["Editor.app"],
@@ -1877,6 +2070,236 @@ enum UpdateFeatureTests {
         suite.expect(externalCandidates == [onlineApps[0]],
                "store receipts and package-managed paths never reach the online catalog source")
 
+        // Catalog numbering that the bundle does not share (#3198, #3230).
+        func client(_ version: String, build: String) -> AppUpdatesSupport.InstalledApp {
+            .init(name: "Client", bundleID: "com.example.client", path: "/Applications/Client.app",
+                  version: version, isFromAppStore: false, buildVersion: build)
+        }
+        func catalogFinding(_ version: String, build: String = "", catalog: String)
+            -> (items: [AppUpdatesSupport.Item], checkedPaths: Set<String>, uncomparableApps: [AppUpdatesSupport.InstalledApp]) {
+            let app = client(version, build: build)
+            let entry = AppUpdatesSupport.CatalogEntry(token: "client", version: catalog, appNames: ["Client.app"],
+                bundleIDs: [app.bundleID], minimumOSVersions: [], exactOSVersions: [], hasUnsupportedOSConstraint: false)
+            return AppUpdatesSupport.onlineCatalogFindings(apps: [app], catalog: [entry], operatingSystemVersion: "15.7")
+        }
+        // The build in #4802 joins the first two version fields.
+        // A checked path with no row is distinct from an inconclusive comparison.
+        func manifestFinding(_ version: String, build: String, release: String) -> AppUpdateFeedSupport.Findings {
+            let app = client(version, build: build)
+            let data = Data("version: \(release)\npath: app.zip\n".utf8)
+            return AppUpdateFeedSupport.findings(loadResult: .data(data), format: .manifest, apps: [app],
+                operatingSystemVersion: "15.7", kernelVersion: "24.6.0", architecture: "arm64")
+        }
+        for (version, build, release, newer) in [
+            ("26.218.1108", "26218.1108.0006", "26.218.1108.0006", false),
+            ("26.218.1108", "26218.1108.0010", "26.218.1108.0009", false),
+            ("26.218.1108", "26218.1108.0006", "26.218.1108.0007", true),
+            ("26.218.1108", "26218.1108.0099", "26.218.1108.0100", true),
+            ("26.218.1108", "26218.1108.0006", "26.219.1108.0006", true),
+            ("26.218.1108", "26218.1108.0006", "26.218.1107.9999", false),
+            ("26.218.1108.0005", "26218.1108.0006", "26.218.1108.0006", true),
+            ("026.084.0504", "26084.504.6", "26.84.504.0006", false),
+            ("26.084.0504", "2684.0504.0006", "26.084.0504.0006", true),
+            ("26.218.1108", "26218.1107.0006", "26.218.1108.0006", true),
+            ("26.218.1108", "26218..1108.0006", "26.218.1108.0006", true),
+            ("26.218.1108", "26218.1108.0006.", "26.218.1108.0006", true),
+            ("26.218.1108", "26218.1108.6beta", "26.218.1108.0006", true),
+            ("26.218.1108", "", "26.218.1108.0006", true),
+            ("1.2", "12.3", "1.2.3", true),
+            ("1.2.3", "12.3.4", "1.2.3.4", true),
+            ("1.2.3", "1.2.1", "1.2.3.1", true),
+        ] {
+            let expected = newer ? ["\(version) → \(release)"] : []
+            let details = "\(version) (\(build)) against \(release)"
+            let catalog = catalogFinding(version, build: build, catalog: release)
+            suite.expect(catalog.items.map(\.versionSummary) == expected && catalog.uncomparableApps.isEmpty
+                         && catalog.checkedPaths == ["/Applications/Client.app"],
+                         "catalog comparison for \(details) should report \(expected)")
+            let feed = manifestFinding(version, build: build, release: release)
+            suite.expect(feed.items.map(\.versionSummary) == expected && feed.complete
+                         && feed.checkedPaths == ["/Applications/Client.app"] && feed.uncheckedPaths.isEmpty,
+                         "manifest comparison for \(details) should report \(expected)")
+        }
+        for build in ["123", "999", "9.8.123"] {
+            let feed = manifestFinding("1.2", build: build, release: "1.2.123")
+            suite.expect(feed.items.map(\.versionSummary) == ["1.2 → 1.2.123"],
+                         "an independent build \(build) cannot hide a public manifest release")
+        }
+        let joined = client("26.218.1108", build: "26218.1108.0006")
+        for unsupported in ["26.218.1108..0006", "26.218.1108.0006.", "26.218.1108.6beta", "26.218.1108.６"] {
+            suite.expect(AppUpdatesSupport.installedNumber(joined, against: unsupported) == joined.version,
+                         "unsupported release \(unsupported) cannot confirm an extra build field")
+        }
+        let sparkle = AppUpdateFeedSupport.update(app: joined,
+            releases: [.init(version: "26.218.1108.0007", hasDownload: true)], format: .appcast,
+            operatingSystemVersion: "15.7", kernelVersion: "24.6.0", architecture: "arm64")
+        suite.expect(sparkle == nil, "Sparkle still compares its version directly with the bundle build")
+
+        let dashBuild = catalogFinding("3.8.0", build: "3.8.0", catalog: "3.8-08539")
+        suite.expect(dashBuild.items.isEmpty && dashBuild.checkedPaths == ["/Applications/Client.app"]
+                && dashBuild.uncomparableApps.isEmpty
+                && catalogFinding("27.0.3", build: "58680", catalog: "27.0.3-58680").items.isEmpty
+                && catalogFinding("6.0.3", catalog: "6.0.3-20260619").items.isEmpty,
+               "a build after a dash is left out when the bundle reports only its release")
+        suite.expect(catalogFinding("4.0.4", build: "4900", catalog: "4.0.4-4926").items.map(\.versionSummary)
+                == ["4.0.4 → 4.0.4-4926"]
+                && catalogFinding("4.0.4", build: "4926", catalog: "4.0.4-4926").items.isEmpty
+                && catalogFinding("4.0.4", build: "5012", catalog: "4.0.4-4926").items.isEmpty
+                && catalogFinding("3.8.0", build: "21", catalog: "3.8-08539").items.isEmpty,
+               "a bundle that numbers its builds like the catalog still shows a newer build of the same release")
+        suite.expect(catalogFinding("3.7.0", build: "3.7.0", catalog: "3.8-08539").items.map(\.versionSummary)
+                == ["3.7.0 → 3.8-08539"],
+               "a newer release before the dash is still an update, shown with the catalog's whole number")
+        suite.expect(catalogFinding("3.0.4-777", catalog: "3.0.4-780").items.count == 1
+                && catalogFinding("27.0.3.58600", catalog: "27.0.3-58680").items.count == 1
+                && catalogFinding("2024.01.10", catalog: "2024-01-15").items.count == 1,
+               "a bundle that reports its own dash or further number, and a dated version, are compared whole")
+        suite.expect(catalogFinding("4.10.7", catalog: "4.10-8").items.count == 1
+                && catalogFinding("5.16", catalog: "5.17-1").items.count == 1
+                && catalogFinding("4.10.8", catalog: "4.10-8").items.isEmpty,
+               "a short number after a dash can be a fix release, so it still counts")
+        suite.expect(AppUpdatesSupport.catalogRelease("3.8-08539", installedVersion: "3.8.0") == "3.8"
+                && AppUpdatesSupport.catalogRelease("3.8-08539", installedVersion: "3.8.1") == "3.8-08539"
+                && AppUpdatesSupport.catalogRelease("5.17-1", installedVersion: "5.17") == "5.17-1"
+                && AppUpdatesSupport.catalogRelease("3.0.4-780", installedVersion: "3.0.4-777") == "3.0.4-780"
+                && AppUpdatesSupport.catalogRelease("1.2.3-beta", installedVersion: "1.2.2") == "1.2.3-beta"
+                && AppUpdatesSupport.catalogRelease("2024-01-15", installedVersion: "2024.01.10") == "2024-01-15",
+               "only a dotted release followed by a build number loses the part after its dash")
+
+        // A bundle that reports fewer parts than the catalog (#1465).
+        let coarse = catalogFinding("2026.2", build: "AI-262.26222.65.2621.16204760", catalog: "2026.2.1.8")
+        suite.expect(coarse.items.isEmpty && coarse.checkedPaths.isEmpty && coarse.uncomparableApps.count == 1,
+               "a bundle that reports only the front of a longer catalog number is named, neither updated nor current")
+        suite.expect(catalogFinding("2026.1", build: "AI-261.26222.65.2614.16204760", catalog: "2026.2.1.8").items.count == 1
+                && catalogFinding("1.2", catalog: "1.2.1").items.count == 1
+                && catalogFinding("1.2", catalog: "1.2.10").items.count == 1,
+               "a different release, or one more short part, is still an update")
+        let shortSuffix = catalogFinding("5.17", catalog: "5.17-1")
+        suite.expect(shortSuffix.items.isEmpty && shortSuffix.checkedPaths.isEmpty && shortSuffix.uncomparableApps.count == 1
+                && catalogFinding("4.10", catalog: "4.10-8").uncomparableApps.count == 1
+                && catalogFinding("0.9.0", catalog: "0.9.0-22").uncomparableApps.count == 1,
+               "a short number after a dash the bundle never shows is named for its release")
+        suite.expect(AppUpdatesSupport.catalogOnlyAddsUnreportedParts("2026.1.4.7", installedVersion: "2026.1")
+                && AppUpdatesSupport.catalogOnlyAddsUnreportedParts("5.17-1", installedVersion: "5.17.0")
+                && !AppUpdatesSupport.catalogOnlyAddsUnreportedParts("2026.2.1.8", installedVersion: "2026.1")
+                && !AppUpdatesSupport.catalogOnlyAddsUnreportedParts("3.0.4-780", installedVersion: "3.0.4-777")
+                && !AppUpdatesSupport.catalogOnlyAddsUnreportedParts("2024-01-15", installedVersion: "2024.01.10"),
+               "only parts past the bundle's own number count as unreported")
+
+        let placeholder = catalogFinding("1.0", build: "1", catalog: "3.14.0.2604")
+        suite.expect(placeholder.items.isEmpty && placeholder.checkedPaths.isEmpty
+                && placeholder.uncomparableApps.map(\.name) == ["Client"],
+               "a bundle still carrying the template version and build is named, neither updated nor current")
+        let samePlaceholder = catalogFinding("1.0", build: "1", catalog: "1.0")
+        suite.expect(samePlaceholder.items.isEmpty && samePlaceholder.uncomparableApps.isEmpty
+                && samePlaceholder.checkedPaths == ["/Applications/Client.app"],
+               "a catalog at the same version as a template bundle still covers it")
+        suite.expect(catalogFinding("1.0", build: "2", catalog: "3.14").items.count == 1
+                && catalogFinding("1.0", catalog: "3.14").items.count == 1
+                && catalogFinding("2.0", build: "1", catalog: "3.14").items.count == 1,
+               "a 1.0 bundle with its own build, or no build, is still compared")
+        suite.expect(AppUpdatesSupport.reportsPlaceholderVersion(.init(name: "A", bundleID: "a", path: "/A.app",
+                    version: "1", isFromAppStore: false, buildVersion: "1"))
+                && AppUpdatesSupport.reportsPlaceholderVersion(.init(name: "A", bundleID: "a", path: "/A.app",
+                    version: "1.0.0", isFromAppStore: false, buildVersion: "1"))
+                && !AppUpdatesSupport.reportsPlaceholderVersion(.init(name: "A", bundleID: "a", path: "/A.app",
+                    version: "1.0.1", isFromAppStore: false, buildVersion: "1")),
+               "the template version reads the same in any of its spellings")
+        suite.expect(catalogFinding("1.0.0", build: "1.0.0", catalog: "1.0.1").items.count == 1
+                && catalogFinding("1.0", build: "1.0", catalog: "1.1").items.count == 1,
+               "a first release whose build repeats its version is still compared, not taken for the template")
+
+        // A build that says what the shown version does not (Sonos, 4K Video
+        // Downloader+, Carbon Copy Cloner) or a catalog number it never shows.
+        // Each case is the shown version, the build and the catalog version.
+        // A compared app is covered whether or not it gets a row.
+        func current(_ cases: [(String, String, String)]) -> Bool {
+            cases.allSatisfy {
+                let finding = catalogFinding($0.0, build: $0.1, catalog: $0.2)
+                return finding.items.isEmpty && finding.checkedPaths.count == 1
+            }
+        }
+        func updated(_ cases: [(String, String, String)]) -> Bool {
+            cases.allSatisfy { catalogFinding($0.0, build: $0.1, catalog: $0.2).items.count == 1 }
+        }
+        func named(_ cases: [(String, String, String)]) -> Bool {
+            cases.allSatisfy { catalogFinding($0.0, build: $0.1, catalog: $0.2).uncomparableApps.count == 1 }
+        }
+        let sonos = catalogFinding("17.2.5", build: "90.0.82050", catalog: "90.0-82050")
+        suite.expect(sonos.items.isEmpty && sonos.checkedPaths == ["/Applications/Client.app"]
+                && sonos.uncomparableApps.isEmpty
+                && current([("26.3", "26.3.5", "26.3.5"), ("2.2.1", "2.2.1.2706", "2.2.1.2706"),
+                            ("8.37.2", "8.37.2.1", "8.37.2-1"), ("1.11.1", "20260930", "20260930"),
+                            ("10.19.0.19950", "19950", "19950"), ("Build 4215", "4215", "4215")]),
+               "a bundle whose build is the catalog's whole number counts as current")
+        let newerSonos = catalogFinding("17.2.5", build: "90.0.82050", catalog: "90.1-83000")
+        let newerBuild = catalogFinding("Build 4215", build: "4215", catalog: "4216")
+        suite.expect(newerSonos.items.map(\.versionSummary) == ["17.2.5 → 90.1-83000"]
+                && newerBuild.items.map(\.versionSummary) == ["Build 4215 → 4216"]
+                && updated([("26.3", "26.3.5", "26.3.6"), ("1.4", "2", "2"), ("24", "160", "160"),
+                            ("6.4.23", "1098", "1098"), ("1.4", "1.5", "1.5"), ("1.1", "1.2.0", "1.2")]),
+               "a newer catalog number, or a short build, is still compared with the shown version")
+        let dottedBuild = catalogFinding("2.19.0", build: "2258", catalog: "2.19.0.2258")
+        suite.expect(dottedBuild.items.isEmpty && dottedBuild.checkedPaths == ["/Applications/Client.app"]
+                && current([("2.19.0", "2300", "2.19.0.2258")]),
+               "a build written as one more dotted number is current when the bundle's own build is the same or later")
+        let olderDottedBuild = catalogFinding("2.19.0", build: "2201", catalog: "2.19.0.2258")
+        suite.expect(olderDottedBuild.items.map(\.versionSummary) == ["2.19.0 → 2.19.0.2258"]
+                && updated([("2.18.0", "2258", "2.19.0.2258"), ("2.19.0", "2.19.0.2201", "2.19.0.2258"),
+                            ("1.2", "3", "1.2.1"), ("1.2", "25", "1.2.10"),
+                            ("3.22.3", "3.22.3.104", "3.22.3+105"), ("4.0.4", "4.0.4.4900", "4.0.4-4926")])
+                && current([("2.19.0", "2.19.0.2300", "2.19.0.2258"), ("3.22.3", "3.22.3.105", "3.22.3+105"),
+                            ("4.0.4", "4.0.4.4926", "4.0.4-4926")]),
+               "an older build of the same release, or an older release, is still an update")
+        let unreportedBuild = catalogFinding("2026.5.1", build: "2026.5.1", catalog: "2026.5.1.161-3889610")
+        suite.expect(unreportedBuild.items.isEmpty && unreportedBuild.checkedPaths.isEmpty
+                && unreportedBuild.uncomparableApps.count == 1
+                && named([("9.5.0", "9.5.0", "9.5.0.4590"), ("2.19.0", "22", "2.19.0.2258")]),
+               "a build number the bundle never shows is named for its release")
+        let nextRelease = catalogFinding("1.2", catalog: "1.2.1-345")
+        suite.expect(nextRelease.items.map(\.versionSummary) == ["1.2 → 1.2.1-345"]
+                && updated([("3.1.10", "3.1.10", "3.1.10.1"), ("2026.5.1", "2026.5.1", "2026.6.1.12-3990000")]),
+               "one more short part, also before a dash build, and a newer release are still updates")
+        suite.expect(AppUpdatesSupport.catalogOnlyAddsUnreportedParts("2026.5.1.161", installedVersion: "2026.5.1")
+                && AppUpdatesSupport.catalogOnlyAddsUnreportedParts("26.05.01107", installedVersion: "26.05")
+                && !AppUpdatesSupport.catalogOnlyAddsUnreportedParts("1.2.10", installedVersion: "1.2")
+                && !AppUpdatesSupport.catalogOnlyAddsUnreportedParts("2026.6.1.161", installedVersion: "2026.5.1"),
+               "one more part counts as unreported only when it has three or more digits")
+        let unnumbered = catalogFinding("??.??", build: "??.??", catalog: "57.23-74170")
+        let worded = catalogFinding("lazer", build: "0.0", catalog: "2026.1005.0-lazer")
+        suite.expect(unnumbered.items.isEmpty && unnumbered.checkedPaths.isEmpty
+                && unnumbered.uncomparableApps.count == 1
+                && worded.items.isEmpty && worded.checkedPaths.isEmpty && worded.uncomparableApps.count == 1,
+               "a bundle version with no number in it is named, neither updated nor current")
+        let unset = catalogFinding("0.0.0", catalog: "1.7.2")
+        suite.expect(unset.items.isEmpty && unset.checkedPaths.isEmpty && unset.uncomparableApps.count == 1
+                && current([("0", "", "0")]) && updated([("0.0.1", "", "0.2.1")]),
+               "a version of only zeros is named unless the catalog lists the same, and 0.0.1 is still compared")
+        suite.expect(current([("3.6.7", "3.6.7", "3.6.7-dbc92f97"), ("3.6.8-beta2", "3.6.8-beta2", "3.6.8-beta2-3e41d65d"),
+                              ("3.11.1108", "3.11.1108", "3.11.1108+next.727501f0a2"), ("3.22.3", "105", "3.22.3+105")])
+                && AppUpdatesSupport.catalogRelease("3.6.7-dbc92f97", installedVersion: "3.6.7") == "3.6.7",
+               "a commit hash after a dash, or build metadata after a plus, is left out of the comparison")
+        let newerRelease = catalogFinding("3.6.6", build: "3.6.6", catalog: "3.6.7-dbc92f97")
+        let newerPlusBuild = catalogFinding("3.22.3", build: "104", catalog: "3.22.3+105")
+        suite.expect(newerRelease.items.map(\.versionSummary) == ["3.6.6 → 3.6.7-dbc92f97"]
+                && newerPlusBuild.items.map(\.versionSummary) == ["3.22.3 → 3.22.3+105"]
+                && updated([("3.22.2", "", "3.22.3+105"), ("1.4.0", "", "1.4.0-cafe12"), ("1.4.0", "", "1.4.0-release2")]),
+               "a newer release in front of a hash or a newer build after a plus still counts, and a short or worded label is compared whole")
+        let positron = AppUpdatesSupport.productRelease(
+            Data(#"{"version":"1.134.0","positronVersion":"2026.10.0","positronBuildNumber":"297"}"#.utf8))
+        let numberBuild = AppUpdatesSupport.productRelease(
+            Data(#"{"positronVersion":"2026.10.0","positronBuildNumber":297}"#.utf8))
+        let otherProduct = AppUpdatesSupport.productRelease(Data(#"{"version":"1.128.0","vscodeVersion":"1.128.0"}"#.utf8))
+        suite.expect(positron?.version == "2026.10.0" && positron?.build == "297" && numberBuild?.build == "297"
+                && otherProduct == nil && AppUpdatesSupport.productRelease(Data("broken".utf8)) == nil
+                && AppUpdatesSupport.productRelease(nil) == nil,
+               "Positron's own release is read from its product file, and other products keep their bundle version")
+        let nextPositron = catalogFinding("2026.10.0", build: "297", catalog: "2026.11.0-300")
+        suite.expect(current([("2026.10.0", "297", "2026.10.0-297")])
+                && nextPositron.items.map(\.versionSummary) == ["2026.10.0 → 2026.11.0-300"]
+                && updated([("2026.10.0", "297", "2026.10.0-298")]),
+               "Positron's own release and build compare with the catalog's")
+
         let listWithOnline = AppUpdatesSupport.merged(mergedRows, onlineRows)
         let selectionWithOnline = AppUpdatesSupport.reconciledSelection(
             previous: Set(onlineRows.map(\.id)), knownIDs: [], items: listWithOnline)
@@ -1896,6 +2319,38 @@ enum UpdateFeatureTests {
             homeDirectory: "/Users/test")
         suite.expect(discoveredPaths == ["/Applications/Editor.app", "/Users/test/Tools/Side App.app"],
                "shared app discovery keeps installed apps and rejects system, transient, nested and duplicate copies")
+        // Xcode keeps the tools people open in its own Contents/Applications
+        // folder and Simulator in Contents/Developer/Applications. Those count
+        // as apps; helpers elsewhere in a bundle do not.
+        let bundleFixture = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-bundled-apps-\(UUID().uuidString)", isDirectory: true)
+        let host = bundleFixture.appendingPathComponent("Host.app", isDirectory: true)
+        let tool = host.appendingPathComponent("Contents/Applications/Tool.app", isDirectory: true)
+        let simulator = host.appendingPathComponent("Contents/Developer/Applications/Simulator.app",
+                                                    isDirectory: true)
+        let plain = bundleFixture.appendingPathComponent("Plain.app", isDirectory: true)
+        for folder in [tool, simulator, plain, host.appendingPathComponent("Contents/Library/LoginItems/Helper.app")] {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        FileManager.default.createFile(
+            atPath: host.appendingPathComponent("Contents/Applications/ReadMe.txt").path, contents: Data())
+        suite.expect(InstalledApps.bundledApplications(in: host).map(\.standardizedFileURL.path)
+                == [tool.standardizedFileURL.path, simulator.standardizedFileURL.path]
+                && InstalledApps.bundledApplications(in: plain).isEmpty,
+               "an app's Contents/Applications and Contents/Developer/Applications tools are found and its helpers are not")
+        // The walk itself adds them only for the search that asks, so every
+        // picker that acts on whole apps keeps listing whole apps only.
+        func scannedPaths(includeBundled: Bool) -> Set<String> {
+            Set(InstalledApps.installedApplications(includeBundledApplications: includeBundled,
+                                                    roots: [bundleFixture])
+                .map { $0.url.resolvingSymlinksInPath().standardizedFileURL.path })
+        }
+        let wholeApps = Set([host, plain].map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        let shippedTools = Set([tool, simulator].map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
+        suite.expect(scannedPaths(includeBundled: true) == wholeApps.union(shippedTools)
+                && scannedPaths(includeBundled: false) == wholeApps,
+               "the app scan lists the tools an app ships only when asked and never its helpers")
+        try? FileManager.default.removeItem(at: bundleFixture)
 
         let noon = Date(timeIntervalSince1970: 1_800_000_000)
         suite.expect(AppUpdatesSupport.nextCheckDate(lastCheck: noon, frequency: .off, now: noon) == nil,
@@ -1940,7 +2395,7 @@ enum UpdateFeatureTests {
                 == ["outdated", "--cask", "--greedy", "--json=v2"],
                "the update check asks for the apps that carry their own updater too")
         let caskJSON = #"{"formulae":[],"casks":[{"token":"editor","name":["Editor"],"installed":"1.129.0","artifacts":[{"app":["Source.app",{"target":"Editor.app"}],"target":"/Applications/Editor.app"},{"zap":[]}]},{"token":"tapped-tool","full_token":"example/tap/tapped-tool","name":["Tapped Tool"],"installed":"1.0.0","artifacts":[{"app":["Tapped Tool.app"]}]}]}"#
-        let parsedRecords = HomebrewParser.parseInstalledCaskRecords(caskJSON)
+        let parsedRecords = (try? HomebrewParser.parseInstalledCaskRecords(caskJSON)) ?? []
         suite.expect(parsedRecords.count == 2 && parsedRecords[0].appFileNames == ["Editor.app"]
                 && parsedRecords[0].appPaths == ["/Applications/Editor.app"]
                 && parsedRecords[0].displayName == "Editor"
@@ -1948,32 +2403,32 @@ enum UpdateFeatureTests {
                "an installed package is traced to the final app name after a rename")
         suite.expect(parsedRecords.first { $0.token == "tapped-tool" }?.displayName == "Tapped Tool",
                "parseInstalledCaskRecords keeps the short token brew outdated reports for a cask from a tap")
-        suite.expect(HomebrewParser.parseInstalledCaskRecords("garbage").isEmpty,
-               "unreadable package output yields no records")
-        let managedPackage = HomebrewOwnershipSupport.packageManagingApplication(
+        suite.expect((try? HomebrewParser.parseInstalledCaskRecords("garbage")) == nil,
+               "unreadable package output is distinct from an empty inventory")
+        let managedPackage = try? HomebrewOwnershipSupport.packageManagingApplication(
             atPath: "/Applications/Editor.app",
             installed: parsedRecords
-        )
+        ).get()
         suite.expect(managedPackage?.name == "editor" && managedPackage?.kind == .cask,
                "the exact installed app path resolves to its package")
-        suite.expect(HomebrewOwnershipSupport.packageManagingApplication(
+        suite.expect((try? HomebrewOwnershipSupport.packageManagingApplication(
             atPath: "/Users/test/Desktop/Editor.app",
             installed: parsedRecords
-        ) == nil,
+        ).get()) == nil,
         "a same-named app outside the managed path never resolves to a package")
         let legacyRecord = HomebrewCaskRecord(token: "legacy-tool",
                                               displayName: "Legacy Tool",
                                               installedVersion: "2.0",
                                               appFileNames: ["Legacy Tool.app"])
-        suite.expect(HomebrewOwnershipSupport.packageManagingApplication(
+        suite.expect((try? HomebrewOwnershipSupport.packageManagingApplication(
             atPath: "/Users/test/Applications/Legacy Tool.app",
             installed: [legacyRecord]
-        ) == nil,
+        ).get()) == nil,
         "package uninstall requires exact path ownership even when the catalog omits its target")
-        suite.expect(HomebrewOwnershipSupport.packageManagingApplication(
+        suite.expect((try? HomebrewOwnershipSupport.packageManagingApplication(
             atPath: "/Applications/Legacy Tool.app",
             installed: [legacyRecord, legacyRecord]
-        ) == nil,
+        ).get()) == nil,
         "ambiguous package ownership is never used for uninstall")
 
         suite.expect(Defaults.utilityOrderWithAppUpdates("screenshot,quickLauncher,cleaner,homebrew")

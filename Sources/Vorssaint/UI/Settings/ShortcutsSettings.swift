@@ -12,6 +12,9 @@ struct ShortcutsSettings: View {
     @ObservedObject private var superKey = SuperKeyService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.keyboardBrightnessShortcutsEnabled) private var keyboardBrightnessShortcutsEnabled = false
+    @AppStorage(DefaultsKey.commandBarDisabledSources) private var commandBarDisabledSources = ""
+    @AppStorage(DefaultsKey.keepAwakeShortcut) private var keepAwakeShortcut = GlobalShortcut.keepAwakeDefault.storageValue
+    @AppStorage(DefaultsKey.snippetLibraryShortcut) private var snippetLibraryShortcut = GlobalShortcut.snippetLibraryDefault.storageValue
     /// Keyed by group too: brightness has a row in two groups, and each opens on its own.
     @State private var expandedFeatures: [FeatureGroup: Set<AppFeature>] = [.tools: [.screenshot]]
     @State private var showsAppShortcuts = false
@@ -214,19 +217,25 @@ struct ShortcutsSettings: View {
         }
     }
 
+    private func symbolName(for role: GlobalShortcutRole) -> String {
+        switch role {
+        case .screenshotScrolling: return ScreenCaptureTool.scrolling.systemImageName
+        case .screenQR: return ScreenCaptureTool.qr.systemImageName
+        default: return role.isKeyboardBrightness ? "keyboard" : role.feature.symbolName
+        }
+    }
+
     private func roleRow(_ role: GlobalShortcutRole,
                          showsFeatureContext: Bool = true,
                          reservesClearButtonSpace: Bool = false) -> some View {
         let title = role.title(l10n.s)
         let featureTitle = role.feature.hubTitle(l10n.s, hub: hub)
-        let active = role.requiredEnableKeys.allSatisfy {
-            UserDefaults.standard.bool(forKey: $0)
-        }
+        let active = shortcutIsActive(role)
         return ShortcutPreferenceRow(
             role: role,
             isEnabled: !role.isKeyboardBrightness || keyboardBrightnessShortcutsEnabled,
             label: title,
-            symbolName: role.isKeyboardBrightness ? "keyboard" : role.feature.symbolName,
+            symbolName: symbolName(for: role),
             contextLabel: showsFeatureContext && title != featureTitle ? featureTitle : nil,
             statusText: active ? text.active : text.inactive,
             statusIsActive: active,
@@ -263,9 +272,18 @@ struct ShortcutsSettings: View {
            WindowLayoutAction.shortcutActions.contains(where: { $0.savedShortcut != nil }) {
             return true
         }
-        return roles.contains { role in
-            role.requiredEnableKeys.allSatisfy { UserDefaults.standard.bool(forKey: $0) }
-        }
+        return roles.contains(where: shortcutIsActive)
+    }
+
+    private func shortcutIsActive(_ role: GlobalShortcutRole) -> Bool {
+        role.isActive(storedValue: { key in
+            switch key {
+            case DefaultsKey.keepAwakeShortcut: return keepAwakeShortcut
+            case DefaultsKey.snippetLibraryShortcut: return snippetLibraryShortcut
+            case DefaultsKey.commandBarDisabledSources: return commandBarDisabledSources
+            default: return UserDefaults.standard.string(forKey: key)
+            }
+        })
     }
 
     private func groupTitle(_ group: FeatureGroup) -> String {

@@ -18,6 +18,7 @@ final class WindowMaximizer: ObservableObject {
     private var runLoopSource: CFRunLoopSource?
     private var pendingClick: ClickTarget?
     private var originalFrames: [CGWindowID: AXFrame] = [:]
+    private var maximizedFrames: [CGWindowID: AXFrame] = [:]
     private var frameAnimations: [CGWindowID: Timer] = [:]
     private var assistiveModeSuspensions: [CGWindowID: EnhancedUserInterfaceSuspension] = [:]
 
@@ -43,10 +44,7 @@ final class WindowMaximizer: ObservableObject {
 
     func stop() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
-        if let tap { CFMachPortInvalidate(tap) }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
         pendingClick = nil
@@ -55,6 +53,7 @@ final class WindowMaximizer: ObservableObject {
         for suspension in assistiveModeSuspensions.values { suspension.resume() }
         assistiveModeSuspensions.removeAll()
         originalFrames.removeAll()
+        maximizedFrames.removeAll()
         isRunning = false
     }
 
@@ -66,7 +65,7 @@ final class WindowMaximizer: ObservableObject {
 
         let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -85,13 +84,15 @@ final class WindowMaximizer: ObservableObject {
         self.tap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         isRunning = true
     }
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // The next release may belong to a click that passed through during the gap.
+            pendingClick = nil
             if SessionActivity.shared.isActive, AXIsProcessTrusted(), let tap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             } else {
@@ -141,7 +142,7 @@ final class WindowMaximizer: ObservableObject {
               !isExcluded(pid: candidate.pid),
               let element = elementAt(point: point),
               let window = topLevelWindow(from: element),
-              role(of: window) == (kAXWindowRole as String),
+              isNamedWindow(window),
               pid(of: window) == candidate.pid,
               !boolAttribute(window, "AXFullScreen"),
               let buttonFrame = greenButtonFrame(in: window, containing: point),
@@ -173,20 +174,34 @@ final class WindowMaximizer: ObservableObject {
               let screen = bestScreen(for: current)
         else { return false }
 
-        let maximized = axFrame(fromAppKit: screen.visibleFrame)
-        if current.isClose(to: maximized, tolerance: frameTolerance),
+        let maximized = axFrame(fromAppKit: screen.windowLayoutVisibleFrame)
+        // Revealing the strip may change its measured width before the second
+        // click. Restore from the frame actually applied, not only today's size.
+        let previousMaximized = maximizedFrames[target.windowID] ?? maximized
+        if (current.isClose(to: previousMaximized, tolerance: frameTolerance)
+            || current.isClose(to: maximized, tolerance: frameTolerance)),
            let original = originalFrames[target.windowID],
            original.size.width > 80,
            original.size.height > 80 {
             return changeFrame(to: original, of: target) { [weak self] success in
-                if success { self?.originalFrames.removeValue(forKey: target.windowID) }
+                if success {
+                    self?.originalFrames.removeValue(forKey: target.windowID)
+                    self?.maximizedFrames.removeValue(forKey: target.windowID)
+                }
             }
         } else {
             originalFrames[target.windowID] = current
-            if changeFrame(to: maximized, of: target, completion: { _ in }) {
+            maximizedFrames[target.windowID] = maximized
+            if changeFrame(to: maximized, of: target, completion: { [weak self] success in
+                if !success {
+                    self?.originalFrames.removeValue(forKey: target.windowID)
+                    self?.maximizedFrames.removeValue(forKey: target.windowID)
+                }
+            }) {
                 return true
             }
             originalFrames.removeValue(forKey: target.windowID)
+            maximizedFrames.removeValue(forKey: target.windowID)
             return false
         }
     }
@@ -284,17 +299,30 @@ final class WindowMaximizer: ObservableObject {
         return CFEqual(element, AXUIElementCreateApplication(pid))
     }
 
+    /// For an element another element named as its window. Premiere Pro 2026
+    /// gives its project window the layout area role; the parent walk below
+    /// keeps asking for the window role, since a layout area can also sit
+    /// inside a window.
+    private func isNamedWindow(_ element: AXUIElement) -> Bool {
+        let role = role(of: element)
+        if role == (kAXWindowRole as String) { return true }
+        guard role == "AXLayoutArea", let pid = pid(of: element) else { return false }
+        return SwitcherSupport.describesWindow(
+            role: role,
+            bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier)
+    }
+
     private func topLevelWindow(from element: AXUIElement) -> AXUIElement? {
         guard !isApplicationElement(element) else { return nil }
         if role(of: element) == (kAXWindowRole as String) { return element }
 
         if let window = elementAttribute(element, kAXWindowAttribute as String) {
             AXUIElementSetMessagingTimeout(window, 0.35)
-            if role(of: window) == (kAXWindowRole as String) { return window }
+            if isNamedWindow(window) { return window }
         }
         if let window = elementAttribute(element, kAXTopLevelUIElementAttribute as String) {
             AXUIElementSetMessagingTimeout(window, 0.35)
-            if role(of: window) == (kAXWindowRole as String) { return window }
+            if isNamedWindow(window) { return window }
         }
 
         // The chain above a window is the application element itself, so an

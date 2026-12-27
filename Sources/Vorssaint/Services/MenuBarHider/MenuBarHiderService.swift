@@ -34,7 +34,7 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
     private var hoverWatchdogTimer: Timer?
     private var didExpandFromHover = false
     private var pointerLeftToggleAt: TimeInterval?
-    private let hotkey = QuickToolHotkey(id: 30)
+    private let hotkey = QuickToolHotkey(id: 82)
     private var isShowingAll: Bool = false
     private var trackingArea: NSTrackingArea?
     private weak var trackingButton: NSStatusBarButton?

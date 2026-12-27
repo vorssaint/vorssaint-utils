@@ -121,7 +121,7 @@ struct BrightnessSection: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
-                Text(display.name)
+                Text(display.label)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -141,9 +141,12 @@ struct BrightnessSection: View {
                 Slider(value: brightnessBinding(display), in: 0...1)
                     .controlSize(.small)
                     .disabled(service.isDisplayPending(display.id))
-                    .accessibilityLabel(display.name)
+                    .accessibilityLabel(display.label)
             }
             SoftwareDimmingButton(display: display, compact: true)
+            if display.isActive, let audio = display.audio {
+                MonitorSpeakerVolumeRow(displayName: display.label, audio: audio, strings: strings, compact: true)
+            }
         }
     }
 
@@ -179,9 +182,160 @@ struct BrightnessSection: View {
 
     private func brightnessBinding(_ display: BrightnessDisplay) -> Binding<Double> {
         Binding(get: { display.brightness },
-                set: { service.setBrightness($0, for: display.id,
+                set: { service.setBrightness($0, for: display.id, target: display.brightnessTarget,
                                              showOSD: brightnessOSDEnabled) })
     }
+}
+
+struct MonitorSpeakerVolumeRow: View {
+    let displayName: String
+    let audio: BrightnessDisplay.Audio
+    let strings: BrightnessFeatureStrings
+    let compact: Bool
+    @State private var feedback = SpeakerSliderFeedback { BrightnessService.shared.sliderFeedbackOutput }
+
+    var body: some View {
+        HStack(spacing: compact ? 6 : 12) {
+            if let muted = audio.muted {
+                Button {
+                    BrightnessService.shared.requestSpeakers(.set(volume: nil, muted: !muted), target: audio.target)
+                } label: {
+                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: compact ? 10 : 12, weight: .semibold))
+                        .foregroundStyle(muted ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                        .frame(width: 16)
+                }
+                .buttonStyle(.plain)
+                .disabled(!audio.canToggleMute)
+                .help(muted ? strings.unmute : strings.mute)
+                .accessibilityLabel("\(displayName): \(muted ? strings.unmute : strings.mute)")
+            } else {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: compact ? 10 : 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+            }
+            Slider(value: Binding(get: { audio.volume }, set: { volume in
+                let request = feedback.request()
+                BrightnessService.shared.requestSpeakers(.set(volume: volume, muted: nil),
+                                                         target: audio.target, sliderFeedback: request)
+            }), in: 0...1, onEditingChanged: { editing in
+                BrightnessService.shared.speakerRowEditing(feedback, editing: editing)
+                feedback.editingChanged(editing)
+            })
+                .controlSize(compact ? .small : .regular)
+                .accessibilityLabel("\(displayName) \(strings.volumeLabel)")
+            Text("\(Int((audio.volume * 100).rounded()))%")
+                .font(compact ? .system(size: 10, weight: .semibold).monospacedDigit() : .body.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .frame(minWidth: compact ? 30 : 52, alignment: .trailing)
+        }
+        // The section already scans on appearance. A retained window can
+        // return without that callback, with rows still outside the scroll view.
+        .background(SpeakerRowVisibility(audio: audio, row: feedback))
+        .onChange(of: audio.target) { _, _ in cancel() }
+        .onDisappear { cancel() }
+    }
+
+    private func cancel() {
+        BrightnessService.shared.hideSpeakerRow(feedback)
+        feedback.cancel()
+    }
+
+    /// Keep entry and clipping on the same view. A queued enter event can
+    /// arrive after the window closes or the scroll view moves the row away.
+    final class RowView: NSView {
+        fileprivate var control: (audio: BrightnessDisplay.Audio, row: SpeakerSliderFeedback)?
+        private var visible: Bool?
+        private var requested = false
+        private var exposed: Bool {
+            window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+                && !isHiddenOrHasHiddenAncestor
+        }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            setAccessibilityElement(false)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited],
+                                           owner: self, userInfo: nil))
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            stopObserving()
+            guard let window else { hide(); return }
+            center.addObserver(self, selector: #selector(visibilityChanged),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            center.addObserver(self, selector: #selector(hide), name: NSWindow.willCloseNotification, object: window)
+            center.addObserver(self, selector: #selector(clipChanged), name: NSView.frameDidChangeNotification, object: self)
+            if let clip = enclosingScrollView?.contentView {
+                center.addObserver(self, selector: #selector(clipChanged), name: NSView.boundsDidChangeNotification, object: clip)
+            }
+            visibilityChanged()
+        }
+
+        override func viewDidHide() { super.viewDidHide(); hide() }
+        override func viewDidUnhide() { super.viewDidUnhide(); visibilityChanged() }
+        override func mouseEntered(with event: NSEvent) { sample() }
+
+        private func sample() {
+            guard let control, visible == true, exposed, bounds.intersects(visibleRect) else { return }
+            requested = true
+            BrightnessService.shared.refreshSpeakerVolume(control.audio, row: control.row)
+        }
+
+        @objc private func visibilityChanged(_ notification: Notification? = nil) {
+            guard exposed else { hide(); return }
+            let returning = visible == false
+            visible = true
+            if returning { sample() }
+        }
+
+        @objc private func clipChanged(_ notification: Notification) {
+            // Scrolling can clip a slider while it still owns the drag.
+            guard requested, !bounds.intersects(visibleRect), let control else { return }
+            requested = false
+            BrightnessService.shared.hideSpeakerRow(control.row, endingEdit: false)
+        }
+
+        @objc private func hide(_ notification: Notification? = nil) {
+            visible = false
+            requested = false
+            if let control { BrightnessService.shared.hideSpeakerRow(control.row) }
+        }
+
+        private func stopObserving() {
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification,
+                         NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+                NotificationCenter.default.removeObserver(self, name: name, object: nil)
+            }
+        }
+
+        func stop() {
+            stopObserving()
+            hide()
+            control = nil
+        }
+    }
+}
+
+/// The menu uses an AppKit clip view, while Settings uses a SwiftUI scroll view.
+private struct SpeakerRowVisibility: NSViewRepresentable {
+    typealias RowView = MonitorSpeakerVolumeRow.RowView
+    let audio: BrightnessDisplay.Audio
+    let row: SpeakerSliderFeedback
+
+    func makeNSView(context: Context) -> RowView { RowView() }
+
+    func updateNSView(_ view: RowView, context: Context) {
+        view.control = (audio, row)
+    }
+
+    static func dismantleNSView(_ view: RowView, coordinator: ()) { view.stop() }
 }
 
 private struct ExtraBrightnessPanelToggle: View {
@@ -209,6 +363,10 @@ private struct ExtraBrightnessPanelToggle: View {
 /// hardware minimum and is offered in Settings. On write-only DDC paths, it
 /// keeps the existing fallback to software control on both surfaces (issue
 /// #1589). Either choice stays visible until cleared.
+///
+/// A readable DDC display can also be moved to software control by hand in
+/// Settings. Some monitors answer reads but black out on brightness writes,
+/// and the only way to stop sending them is to leave DDC (issue #3621).
 struct SoftwareDimmingButton: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = BrightnessService.shared
@@ -232,28 +390,46 @@ struct SoftwareDimmingButton: View {
         return !(compact && display.readable)
     }
 
+    /// The opt-out from DDC for a readable monitor. Settings only, and only
+    /// while no other choice is on: once chosen, the main button carries it.
+    private var pictureDimmingOffered: Bool {
+        guard !compact, !chosen, display.isActive, !display.isBuiltIn,
+              display.canChooseDimming else { return false }
+        return display.method == .ddc && display.readable
+    }
+
     var body: some View {
         if offered {
-            Button {
+            choice(usesExtendedDimming ? strings.extendedDimming : strings.softwareDimming,
+                   chosen: chosen) {
                 if usesExtendedDimming {
                     service.setExtendedDimmingPreferred(!extendedChosen, for: display.id)
                 } else {
                     service.setSoftwareDimmingPreferred(!softwareChosen, for: display.id)
                 }
-            } label: {
-                HStack(spacing: compact ? 4 : 5) {
-                    Image(systemName: chosen ? "checkmark.circle.fill" : "circle.lefthalf.filled")
-                        .font(.system(size: compact ? 9.5 : 11, weight: .semibold))
-                    Text(usesExtendedDimming ? strings.extendedDimming : strings.softwareDimming)
-                        .font(.system(size: compact ? 10 : 12, weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
             }
-            .buttonStyle(.plain)
-            .disabled(service.isDisplayPending(display.id))
-            .accessibilityLabel("\(display.name): \(usesExtendedDimming ? strings.extendedDimming : strings.softwareDimming)")
         }
+        if pictureDimmingOffered {
+            choice(strings.softwareDimming, chosen: false) {
+                service.setSoftwareDimmingPreferred(true, for: display.id)
+            }
+        }
+    }
+
+    private func choice(_ title: String, chosen: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: compact ? 4 : 5) {
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle.lefthalf.filled")
+                    .font(.system(size: compact ? 9.5 : 11, weight: .semibold))
+                Text(title)
+                    .font(.system(size: compact ? 10 : 12, weight: .medium))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.plain)
+        .disabled(service.isDisplayPending(display.id))
+        .accessibilityLabel("\(display.label): \(title)")
     }
 }
 

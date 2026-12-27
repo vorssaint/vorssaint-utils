@@ -29,6 +29,7 @@ struct NotchStrings {
     let dropHint: String
     let empty: String
     let volume: String
+    let inputSource: String
     let brightness: String
     let battery: String
     let onBattery: String
@@ -40,6 +41,7 @@ struct NotchStrings {
     let disabled: String
     let files: String
     let hideInFullscreen: String
+    let hoverInFullscreen: String
     let showInCaptures: String
     let clipboardWindow: String
     let tools: String
@@ -72,6 +74,8 @@ struct NotchStrings {
     let withoutNotch: String
     let capsuleShape: String
     let notchShape: String
+    let withoutNotchUnreached: String
+    let showOnAllDisplays: String
     let capsuleFit: String
     let fromTop: String
     let capsuleFitHint: String
@@ -80,6 +84,8 @@ struct NotchStrings {
     let playbackPosition: String
     let musicHint: String
     let music: String
+    let levelBelow: String
+    let levelBelowHint: String
     let captures: String
     let newTrack: String
     let customizeTools: String
@@ -92,15 +98,24 @@ struct NotchStrings {
     let translucentBackground: String
     let translucentBackgroundHint: String
     let translucentBackgroundGlassHint: String
+    let restingGlass: String
+    let restingGlassHint: String
+    let restingGlassTransparency: String
+    let restingGlassTransparencyHint: String
+    let restingGlassFrost: String
+    let restingGlassFrostHint: String
 }
 
 extension FeatureStrings {
     static func notch(_ language: AppLanguage) -> NotchStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -143,6 +158,7 @@ extension NotchStrings {
         dropHint: "Drop files here",
         empty: "Choose what appears in Dynamic Island settings.",
         volume: "Volume",
+        inputSource: "Input source",
         brightness: "Brightness",
         battery: "Battery",
         onBattery: "On battery",
@@ -154,6 +170,7 @@ extension NotchStrings {
         disabled: "Enable the corresponding feature to use it here.",
         files: "Files",
         hideInFullscreen: "Hide content in full screen",
+        hoverInFullscreen: "Hidden until hover in full screen",
         showInCaptures: "Show in screenshots and videos",
         clipboardWindow: "Open clipboard history in the Dynamic Island",
         tools: "Tools",
@@ -186,6 +203,8 @@ extension NotchStrings {
         withoutNotch: "Displays without a notch",
         capsuleShape: "Capsule",
         notchShape: "Notch",
+        withoutNotchUnreached: "With the Display chosen on the Behavior tab, Dynamic Island doesn’t appear on these displays.",
+        showOnAllDisplays: "Show on all displays",
         capsuleFit: "Capsule fit",
         fromTop: "Distance from top",
         capsuleFitHint: "Resizes the capsule and lowers it from the top of the screen on displays without a notch.",
@@ -194,6 +213,8 @@ extension NotchStrings {
         playbackPosition: "Playback position",
         musicHint: "Your music and playback controls appear here.",
         music: "Music",
+        levelBelow: "Show levels at the bottom",
+        levelBelowHint: "With Dynamic Island open, volume, brightness and keyboard light appear in a row along its bottom edge instead of the top row.",
         captures: "Captures",
         newTrack: "New track",
         customizeTools: "Customize tools",
@@ -205,7 +226,116 @@ extension NotchStrings {
         quickAccessRight: "Right",
         translucentBackground: "Translucent background",
         translucentBackgroundHint: "When open, Dynamic Island blurs what is behind it with the system’s own material.",
-        translucentBackgroundGlassHint: "Liquid Glass is on, so Dynamic Island uses it instead."
+        translucentBackgroundGlassHint: "Liquid Glass is on, so Dynamic Island uses it instead.",
+        restingGlass: "Glass instead of black",
+        restingGlassHint: "When closed, Dynamic Island shows the screen behind it instead of solid black.",
+        restingGlassTransparency: "Transparency",
+        restingGlassTransparencyHint: "At 100%, the glass is not darkened.",
+        restingGlassFrost: "Frost",
+        restingGlassFrostHint: "How strongly the glass blurs what is behind it. At 0%, it stays clear."
+    )
+
+    static let nl = NotchStrings(
+        title: "Dynamic Island",
+        combineActivities: "Combineer",
+        enable: "Schakel Dynamic Island in",
+        description: "Je muziek, bediening en dagelijkse hulpmiddelen samen bovenaan je scherm. Optioneel. Schakel dit uit om de afzonderlijke panelen te blijven gebruiken.",
+        menuBarAccessHint: "Sta Toegankelijkheid toe zodat Dynamic Island op dit beeldscherm kan verschijnen zonder de menu’s te bedekken.",
+        display: "Beeldscherm",
+        automatic: "Automatisch",
+        builtIn: "Ingebouwd beeldscherm",
+        mainDisplay: "Hoofdbeeldscherm",
+        followPointer: "Volg aanwijzer",
+        allDisplays: "Alle beeldschermen",
+        hover: "Open als de aanwijzer op Dynamic Island rust",
+        modules: "Wat verschijnt",
+        events: "Meer opties",
+        clipboardActivity: "Meld wanneer iets wordt gekopieerd",
+        captureActivity: "Toon hier schermafbeeldingsvoorvertoningen",
+        privacy: "Gekopieerde inhoud blijft privé totdat je het klembord opent. Deze opties volgen de instellingen van de oorspronkelijke functie.",
+        open: "Open Dynamic Island",
+        collapse: "Klap in",
+        pin: "Houd open",
+        unpin: "Sta automatisch sluiten toe",
+        panel: "Open apppaneel",
+        dropHint: "Zet hier bestanden neer",
+        empty: "Kies in de Dynamic Island-instellingen wat verschijnt.",
+        volume: "Volume",
+        inputSource: "Invoerbron",
+        brightness: "Helderheid",
+        battery: "Batterij",
+        onBattery: "Op batterij",
+        charging: "Opladen",
+        charged: "Volledig opgeladen",
+        lowBattery: "Batterij bijna leeg",
+        controls: "Bediening",
+        system: "Systeem",
+        disabled: "Schakel de bijbehorende functie in om deze hier te gebruiken.",
+        files: "Bestanden",
+        hideInFullscreen: "Verberg inhoud bij schermvullende weergave",
+        hoverInFullscreen: "Verborgen tot aanwijzen bij schermvullende weergave",
+        showInCaptures: "Toon in schermafbeeldingen en video’s",
+        clipboardWindow: "Open klembordgeschiedenis in Dynamic Island",
+        tools: "Hulpmiddelen",
+        size: "Grootte",
+        showOutline: "Toon omtrek",
+        compact: "Compact",
+        spacious: "Ruim",
+        hoverExpand: "Klap volledig uit bij aanwijzen",
+        shelfWindow: "Open de bestandsplank in Dynamic Island",
+        dragReveal: "Toon een neerzetdoel tijdens het slepen",
+        captureControls: "Toon schermopnamebediening in Dynamic Island",
+        quickPanel: "Open het snelpaneel in Dynamic Island",
+        appPanel: "Open het apppaneel in Dynamic Island",
+        idleContent: "Bij inactiviteit",
+        idleNone: "Niets",
+        coverMenus: "Toon over de menu’s",
+        coverMenusHint: "Houdt de timer, muziek en andere compacte activiteiten in beeld als de menubalk geen ruimte heeft en bedekt daarbij de menu’s naast de camera.",
+        controlShortcuts: "Bediening en sneltoetsen",
+        activity: "Activiteit",
+        playingMusic: "Toon muziek tijdens afspelen",
+        custom: "Aangepast",
+        width: "Breedte",
+        maximumHeight: "Maximale hoogte",
+        sizeHint: "Bediening blijft compact. Langere lijsten gebruiken maximaal deze hoogte.",
+        cameraFit: "Pasvorm inkeping",
+        height: "Hoogte",
+        cameraFitHint: "Als een rand van de inkeping rond Dynamic Island zichtbaar is, pas deze waarden dan aan totdat die verdwijnt.",
+        hideMenuBarGap: "Verberg ruimte onder inkeping",
+        hideMenuBarGapHint: "Verlengt Dynamic Island tot de onderkant van de menubalk om de dunne strook onder de inkeping te verbergen.",
+        withoutNotch: "Beeldschermen zonder inkeping",
+        capsuleShape: "Capsule",
+        notchShape: "Inkeping",
+        withoutNotchUnreached: "Met het gekozen beeldscherm op het tabblad ‘Gedrag’ verschijnt Dynamic Island niet op deze beeldschermen.",
+        showOnAllDisplays: "Toon op alle beeldschermen",
+        capsuleFit: "Pasvorm capsule",
+        fromTop: "Afstand vanaf bovenkant",
+        capsuleFitHint: "Past de grootte van de capsule aan en verplaatst deze omlaag vanaf de bovenkant van beeldschermen zonder inkeping.",
+        hapticFeedback: "Haptische feedback",
+        hapticHint: "Zachte tikjes bij openen, wisselen van sectie of aanpassen van timerminuten, op een compatibel trackpad.",
+        playbackPosition: "Afspeelpositie",
+        musicHint: "Je muziek en afspeelbediening verschijnen hier.",
+        music: "Muziek",
+        levelBelow: "Toon niveaus onderaan",
+        levelBelowHint: "Als Dynamic Island is geopend, verschijnen volume, helderheid en toetsenbordverlichting in een rij langs de onderrand in plaats van in de bovenste rij.",
+        captures: "Opnamen",
+        newTrack: "Nieuw nummer",
+        customizeTools: "Pas hulpmiddelen aan",
+        switchSection: "Wissel sectie",
+        sectionsTitle: "Ontdek",
+        searchSections: "Zoek een sectie",
+        sectionKeyboardHint: "Gebruik de pijltoetsen en druk daarna op Return",
+        quickAccessLeft: "Links",
+        quickAccessRight: "Rechts",
+        translucentBackground: "Doorschijnende achtergrond",
+        translucentBackgroundHint: "Als Dynamic Island open is, vervaagt het de achtergrond met het eigen systeemmateriaal.",
+        translucentBackgroundGlassHint: "Liquid Glass staat aan en wordt daarom door Dynamic Island gebruikt.",
+        restingGlass: "Glas in plaats van zwart",
+        restingGlassHint: "Als Dynamic Island is gesloten, toont het het scherm erachter in plaats van een effen zwarte achtergrond.",
+        restingGlassTransparency: "Transparantie",
+        restingGlassTransparencyHint: "Bij 100% wordt het glas niet donkerder gemaakt.",
+        restingGlassFrost: "Vervaging",
+        restingGlassFrostHint: "Hoe sterk het glas de achtergrond vervaagt. Bij 0% blijft de achtergrond scherp."
     )
 
     static let ptBR = NotchStrings(
@@ -234,6 +364,7 @@ extension NotchStrings {
         dropHint: "Solte arquivos aqui",
         empty: "Escolha o que aparece nos ajustes do Dynamic Island.",
         volume: "Volume",
+        inputSource: "Fonte de entrada",
         brightness: "Brilho",
         battery: "Bateria",
         onBattery: "Usando bateria",
@@ -245,6 +376,7 @@ extension NotchStrings {
         disabled: "Ative o recurso correspondente para usá-lo aqui.",
         files: "Arquivos",
         hideInFullscreen: "Ocultar conteúdo em tela cheia",
+        hoverInFullscreen: "Ocultar até aproximar em tela cheia",
         showInCaptures: "Aparecer em capturas de tela e vídeos",
         clipboardWindow: "Abrir o histórico de cópias no Dynamic Island",
         tools: "Ferramentas",
@@ -277,6 +409,8 @@ extension NotchStrings {
         withoutNotch: "Telas sem notch",
         capsuleShape: "Cápsula",
         notchShape: "Notch",
+        withoutNotchUnreached: "Com a Tela escolhida na aba Comportamento, a Dynamic Island não aparece nestas telas.",
+        showOnAllDisplays: "Mostrar em todas as telas",
         capsuleFit: "Ajuste da cápsula",
         fromTop: "Distância do topo",
         capsuleFitHint: "Aumenta ou diminui a cápsula e a afasta do topo nas telas sem notch.",
@@ -285,6 +419,8 @@ extension NotchStrings {
         playbackPosition: "Posição da reprodução",
         musicHint: "Sua música e os controles de reprodução aparecem aqui.",
         music: "Música",
+        levelBelow: "Mostrar níveis embaixo",
+        levelBelowHint: "Com a Dynamic Island aberta, volume, brilho e luz do teclado aparecem numa linha na borda inferior, em vez da linha superior.",
         captures: "Capturas",
         newTrack: "Nova música",
         customizeTools: "Personalizar ferramentas",
@@ -296,7 +432,13 @@ extension NotchStrings {
         quickAccessRight: "Direito",
         translucentBackground: "Fundo translúcido",
         translucentBackgroundHint: "Quando aberta, a Dynamic Island desfoca o que está atrás dela com o material do próprio sistema.",
-        translucentBackgroundGlassHint: "O Liquid Glass está ativado, então a Dynamic Island o usa no lugar."
+        translucentBackgroundGlassHint: "O Liquid Glass está ativado, então a Dynamic Island o usa no lugar.",
+        restingGlass: "Vidro em vez de preto",
+        restingGlassHint: "Fechada, a Dynamic Island mostra a tela atrás dela em vez de preto sólido.",
+        restingGlassTransparency: "Transparência",
+        restingGlassTransparencyHint: "Em 100%, o vidro não é escurecido.",
+        restingGlassFrost: "Fosco",
+        restingGlassFrostHint: "Quanto o vidro desfoca o que está atrás dele. Em 0%, ele fica nítido."
     )
 
     static let es = NotchStrings(
@@ -325,6 +467,7 @@ extension NotchStrings {
         dropHint: "Suelta archivos aquí",
         empty: "Elige qué aparece en los ajustes de Dynamic Island.",
         volume: "Volumen",
+        inputSource: "Fuente de entrada",
         brightness: "Brillo",
         battery: "Batería",
         onBattery: "Usando batería",
@@ -336,6 +479,7 @@ extension NotchStrings {
         disabled: "Activa la función correspondiente para usarla aquí.",
         files: "Archivos",
         hideInFullscreen: "Ocultar contenido en pantalla completa",
+        hoverInFullscreen: "Ocultar hasta acercarse en pantalla completa",
         showInCaptures: "Mostrar en capturas de pantalla y vídeos",
         clipboardWindow: "Abrir el historial del portapapeles en el Dynamic Island",
         tools: "Herramientas",
@@ -368,6 +512,8 @@ extension NotchStrings {
         withoutNotch: "Pantallas sin notch",
         capsuleShape: "Cápsula",
         notchShape: "Notch",
+        withoutNotchUnreached: "Con la Pantalla elegida en la pestaña Comportamiento, Dynamic Island no aparece en estas pantallas.",
+        showOnAllDisplays: "Mostrar en todas las pantallas",
         capsuleFit: "Ajuste de la cápsula",
         fromTop: "Distancia desde arriba",
         capsuleFitHint: "Cambia el tamaño de la cápsula y la separa del borde superior en las pantallas sin notch.",
@@ -376,6 +522,8 @@ extension NotchStrings {
         playbackPosition: "Posición de reproducción",
         musicHint: "Tu música y los controles de reproducción aparecen aquí.",
         music: "Música",
+        levelBelow: "Mostrar niveles abajo",
+        levelBelowHint: "Con la Dynamic Island abierta, el volumen, el brillo y la luz del teclado aparecen en una fila en el borde inferior en lugar de la fila superior.",
         captures: "Capturas",
         newTrack: "Nueva canción",
         customizeTools: "Personalizar herramientas",
@@ -387,7 +535,116 @@ extension NotchStrings {
         quickAccessRight: "Derecho",
         translucentBackground: "Fondo translúcido",
         translucentBackgroundHint: "Al abrirse, Dynamic Island desenfoca lo que hay detrás con el material del propio sistema.",
-        translucentBackgroundGlassHint: "Liquid Glass está activado, así que Dynamic Island lo usa en su lugar."
+        translucentBackgroundGlassHint: "Liquid Glass está activado, así que Dynamic Island lo usa en su lugar.",
+        restingGlass: "Cristal en lugar de negro",
+        restingGlassHint: "Cerrada, Dynamic Island muestra la pantalla que hay detrás en lugar de negro sólido.",
+        restingGlassTransparency: "Transparencia",
+        restingGlassTransparencyHint: "Al 100 %, el cristal no se oscurece.",
+        restingGlassFrost: "Esmerilado",
+        restingGlassFrostHint: "Cuánto desenfoca el cristal lo que hay detrás. Al 0 %, queda nítido."
+    )
+
+    static let ca = NotchStrings(
+        title: "Dynamic Island",
+        combineActivities: "Combina",
+        enable: "Activa la Dynamic Island",
+        description: "La música, els controls i les eines de cada dia a la part superior de la pantalla. Opcional: desactiva-la per fer servir els taulers separats.",
+        menuBarAccessHint: "Permet l’accés d’Accessibilitat perquè la Dynamic Island pugui aparèixer en aquesta pantalla sense tapar els menús.",
+        display: "Pantalla",
+        automatic: "Automàtic",
+        builtIn: "Pantalla integrada",
+        mainDisplay: "Pantalla principal",
+        followPointer: "Segueix el punter",
+        allDisplays: "Totes les pantalles",
+        hover: "Obre quan el punter es deté sobre la Dynamic Island",
+        modules: "Contingut visible",
+        events: "Més opcions",
+        clipboardActivity: "Avisa quan es copia alguna cosa",
+        captureActivity: "Mostra aquí les previsualitzacions de captures",
+        privacy: "El contingut copiat es manté privat fins que obris el porta-retalls. Aquestes opcions segueixen la configuració de la funció original.",
+        open: "Obre la Dynamic Island",
+        collapse: "Contreu",
+        pin: "Mantén oberta",
+        unpin: "Permet el tancament automàtic",
+        panel: "Obre el tauler de l’app",
+        dropHint: "Deixa anar arxius aquí",
+        empty: "Tria què apareix a la configuració de la Dynamic Island.",
+        volume: "Volum",
+        inputSource: "Font d’entrada",
+        brightness: "Brillantor",
+        battery: "Bateria",
+        onBattery: "Amb bateria",
+        charging: "En càrrega",
+        charged: "Totalment carregada",
+        lowBattery: "Bateria baixa",
+        controls: "Controls",
+        system: "Sistema",
+        disabled: "Activa la funció corresponent per fer-la servir aquí.",
+        files: "Arxius",
+        hideInFullscreen: "Oculta el contingut en pantalla completa",
+        hoverInFullscreen: "Oculta en pantalla completa fins que hi passis el punter",
+        showInCaptures: "Mostra a les captures de pantalla i als vídeos",
+        clipboardWindow: "Obre l’historial del porta-retalls a la Dynamic Island",
+        tools: "Eines",
+        size: "Mida",
+        showOutline: "Mostra el contorn",
+        compact: "Compacta",
+        spacious: "Espaiosa",
+        hoverExpand: "Expandeix del tot en passar-hi el punter",
+        shelfWindow: "Obre el prestatge d’arxius a la Dynamic Island",
+        dragReveal: "Mostra una zona de destinació en arrossegar",
+        captureControls: "Mostra els controls de captura de pantalla a la Dynamic Island",
+        quickPanel: "Obre el tauler ràpid a la Dynamic Island",
+        appPanel: "Obre el tauler de l’app a la Dynamic Island",
+        idleContent: "Mentre està inactiva",
+        idleNone: "Res",
+        coverMenus: "Mostra per sobre dels menús",
+        coverMenusHint: "Manté a la pantalla el temporitzador, la música i altres activitats compactes quan la barra de menús no té prou espai, i tapa els menús que hi ha al costat de la càmera.",
+        controlShortcuts: "Controls i dreceres",
+        activity: "Activitat",
+        playingMusic: "Mostra la música mentre sona",
+        custom: "Personalitzada",
+        width: "Amplada",
+        maximumHeight: "Alçada màxima",
+        sizeHint: "Els controls es mantenen compactes. Les llistes més llargues fan servir fins a aquesta alçada.",
+        cameraFit: "Ajust a l’osca",
+        height: "Alçada",
+        cameraFitHint: "Si es veu alguna vora de l’osca al voltant de la Dynamic Island, ajusta aquests valors fins que desaparegui.",
+        hideMenuBarGap: "Oculta l’espai sota l’osca",
+        hideMenuBarGapHint: "Estén la Dynamic Island fins a la part inferior de la barra de menús per ocultar la franja fina sota l’osca.",
+        withoutNotch: "Pantalles sense osca",
+        capsuleShape: "Càpsula",
+        notchShape: "Osca",
+        withoutNotchUnreached: "Amb l’opció triada a “Pantalla” de la pestanya “Comportament”, la Dynamic Island no apareix en aquestes pantalles.",
+        showOnAllDisplays: "Mostra a totes les pantalles",
+        capsuleFit: "Ajust de la càpsula",
+        fromTop: "Distància des de dalt",
+        capsuleFitHint: "Canvia la mida de la càpsula i l’abaixa des de la part superior de la pantalla a les pantalles sense osca.",
+        hapticFeedback: "Resposta tàctil",
+        hapticHint: "Tocs suaus en obrir, en canviar de secció o en ajustar els minuts del temporitzador, en un trackpad compatible.",
+        playbackPosition: "Posició de reproducció",
+        musicHint: "La música i els controls de reproducció apareixen aquí.",
+        music: "Música",
+        levelBelow: "Mostra els nivells a la part inferior",
+        levelBelowHint: "Amb la Dynamic Island oberta, el volum, la brillantor i la llum del teclat apareixen en una fila a la vora inferior en lloc de la fila superior.",
+        captures: "Captures",
+        newTrack: "Cançó nova",
+        customizeTools: "Personalitza les eines",
+        switchSection: "Canvia de secció",
+        sectionsTitle: "Explora",
+        searchSections: "Cerca una secció",
+        sectionKeyboardHint: "Fes servir les fletxes i prem Retorn",
+        quickAccessLeft: "Esquerra",
+        quickAccessRight: "Dreta",
+        translucentBackground: "Fons translúcid",
+        translucentBackgroundHint: "Quan està oberta, la Dynamic Island difumina el que té al darrere amb el material del sistema.",
+        translucentBackgroundGlassHint: "El Liquid Glass està activat, així que la Dynamic Island el fa servir en lloc d’aquest fons.",
+        restingGlass: "Vidre en lloc de negre",
+        restingGlassHint: "Quan està tancada, la Dynamic Island mostra la pantalla que té al darrere en lloc d’un negre sòlid.",
+        restingGlassTransparency: "Transparència",
+        restingGlassTransparencyHint: "Al 100\u{00A0}%, el vidre no s’enfosqueix.",
+        restingGlassFrost: "Esmerilat",
+        restingGlassFrostHint: "Quant difumina el vidre el que té al darrere. Al 0\u{00A0}%, queda nítid."
     )
 
     static let sk = NotchStrings(
@@ -416,6 +673,7 @@ extension NotchStrings {
         dropHint: "Súbory pretiahnite sem",
         empty: "Vyberte, čo sa má zobrazovať v nastaveniach Dynamic Island.",
         volume: "Hlasitosť",
+        inputSource: "Zdroj vstupu",
         brightness: "Jas",
         battery: "Batéria",
         onBattery: "Na batérii",
@@ -427,6 +685,7 @@ extension NotchStrings {
         disabled: "Zapnite príslušnú funkciu, aby ste ju tu mohli používať.",
         files: "Súbory",
         hideInFullscreen: "Skryť obsah v režime celej obrazovky",
+        hoverInFullscreen: "Skryté do prejdenia myšou v režime celej obrazovky",
         showInCaptures: "Zobraziť v snímkach obrazovky a videách",
         clipboardWindow: "Otvoriť históriu schránky v Dynamic Island",
         tools: "Nástroje",
@@ -459,6 +718,8 @@ extension NotchStrings {
         withoutNotch: "Displeje bez výrezu",
         capsuleShape: "Kapsula",
         notchShape: "Výrez",
+        withoutNotchUnreached: "S displejom zvoleným na karte Správanie sa Dynamic Island na týchto displejoch nezobrazuje.",
+        showOnAllDisplays: "Zobraziť na všetkých displejoch",
         capsuleFit: "Prispôsobenie kapsuly",
         fromTop: "Odstup od vrchu",
         capsuleFitHint: "Zmení veľkosť kapsuly a posunie ju nižšie od horného okraja na displejoch bez výrezu.",
@@ -467,6 +728,8 @@ extension NotchStrings {
         playbackPosition: "Pozícia prehrávania",
         musicHint: "Tu sa zobrazí vaša hudba a ovládanie prehrávania.",
         music: "Hudba",
+        levelBelow: "Zobraziť úrovne dole",
+        levelBelowHint: "Pri otvorenom Dynamic Island sa hlasitosť, jas a podsvietenie klávesnice zobrazia v riadku pri dolnom okraji namiesto horného riadku.",
         captures: "Snímky",
         newTrack: "Nová skladba",
         customizeTools: "Prispôsobiť nástroje",
@@ -478,7 +741,116 @@ extension NotchStrings {
         quickAccessRight: "Vpravo",
         translucentBackground: "Priesvitné pozadie",
         translucentBackgroundHint: "Otvorený Dynamic Island rozmazáva obsah za sebou pomocou systémového materiálu.",
-        translucentBackgroundGlassHint: "Liquid Glass je zapnuté, preto ho Dynamic Island používa namiesto systémového materiálu."
+        translucentBackgroundGlassHint: "Liquid Glass je zapnuté, preto ho Dynamic Island používa namiesto systémového materiálu.",
+        restingGlass: "Sklo namiesto čiernej",
+        restingGlassHint: "Zatvorený Dynamic Island zobrazuje obrazovku za sebou namiesto plnej čiernej.",
+        restingGlassTransparency: "Priehľadnosť",
+        restingGlassTransparencyHint: "Pri 100 % sa sklo nestmavuje.",
+        restingGlassFrost: "Matnosť",
+        restingGlassFrostHint: "Ako silno sklo rozmazáva obsah za sebou. Pri 0 % zostáva čisté."
+    )
+
+    static let cs = NotchStrings(
+        title: "Dynamic Island",
+        combineActivities: "Kombinovat",
+        enable: "Zapnout Dynamic Island",
+        description: "Vaše hudba, ovládací prvky a běžné nástroje na jednom místě v horní části obrazovky. Volitelné. Po vypnutí budete nadále používat samostatné panely.",
+        menuBarAccessHint: "Povolte Zpřístupnění, aby se Dynamic Island mohl zobrazit na tomto displeji bez překrývání nabídek.",
+        display: "Displej",
+        automatic: "Automaticky",
+        builtIn: "Vestavěný displej",
+        mainDisplay: "Hlavní displej",
+        followPointer: "Sledovat kurzor",
+        allDisplays: "Všechny displeje",
+        hover: "Otevřít, když kurzor zůstane na Dynamic Island",
+        modules: "Co se zobrazuje",
+        events: "Další možnosti",
+        clipboardActivity: "Upozornit při zkopírování",
+        captureActivity: "Zobrazit zde náhledy snímků obrazovky",
+        privacy: "Zkopírovaný obsah zůstává soukromý, dokud neotevřete historii. Tyto možnosti se řídí nastavením dané funkce.",
+        open: "Otevřít Dynamic Island",
+        collapse: "Sbalit",
+        pin: "Ponechat otevřené",
+        unpin: "Povolit automatické zavření",
+        panel: "Otevřít panel aplikace",
+        dropHint: "Soubory přetáhněte sem",
+        empty: "Vyberte, co se má zobrazovat, v nastavení Dynamic Island.",
+        volume: "Hlasitost",
+        inputSource: "Zdroj vstupu",
+        brightness: "Jas",
+        battery: "Baterie",
+        onBattery: "Na baterii",
+        charging: "Nabíjí se",
+        charged: "Plně nabitá",
+        lowBattery: "Nízký stav baterie",
+        controls: "Ovládání",
+        system: "Systém",
+        disabled: "Zapněte příslušnou funkci, abyste ji zde mohli používat.",
+        files: "Soubory",
+        hideInFullscreen: "Skrýt obsah v režimu celé obrazovky",
+        hoverInFullscreen: "Skryté do najetí myší v režimu celé obrazovky",
+        showInCaptures: "Zobrazit ve snímcích obrazovky a videích",
+        clipboardWindow: "Otevřít historii schránky v Dynamic Island",
+        tools: "Nástroje",
+        size: "Velikost",
+        showOutline: "Zobrazit obrys",
+        compact: "Kompaktní",
+        spacious: "Prostorná",
+        hoverExpand: "Při najetí kurzorem úplně rozbalit",
+        shelfWindow: "Otevřít polici souborů v Dynamic Island",
+        dragReveal: "Zobrazit cíl přetažení během tažení",
+        captureControls: "Zobrazit ovládání snímání obrazovky v Dynamic Island",
+        quickPanel: "Otevřít rychlý panel v Dynamic Island",
+        appPanel: "Otevřít panel aplikace v Dynamic Island",
+        idleContent: "V nečinnosti",
+        idleNone: "Nic",
+        coverMenus: "Zobrazit nad nabídkami",
+        coverMenusHint: "Ponechá časovač, hudbu a ostatní kompaktní aktivitu na obrazovce, když lišta nemá místo, přičemž překryje nabídky vedle kamery.",
+        controlShortcuts: "Ovládání a zkratky",
+        activity: "Aktivita",
+        playingMusic: "Zobrazit hudbu během přehrávání",
+        custom: "Vlastní",
+        width: "Šířka",
+        maximumHeight: "Maximální výška",
+        sizeHint: "Ovládací prvky zůstávají kompaktní. Delší seznamy využijí až tuto výšku.",
+        cameraFit: "Přizpůsobení výřezu",
+        height: "Výška",
+        cameraFitHint: "Pokud je kolem Dynamic Island vidět okraj výřezu, upravte tyto hodnoty, dokud nezmizí.",
+        hideMenuBarGap: "Skrýt mezeru pod výřezem",
+        hideMenuBarGapHint: "Prodlouží Dynamic Island po spodní okraj řádku nabídek a skryje tenký pruh pod výřezem.",
+        withoutNotch: "Displeje bez výřezu",
+        capsuleShape: "Kapsle",
+        notchShape: "Výřez",
+        withoutNotchUnreached: "S displejem zvoleným na kartě Chování se Dynamic Island na těchto displejích nezobrazuje.",
+        showOnAllDisplays: "Zobrazit na všech displejích",
+        capsuleFit: "Přizpůsobení kapsle",
+        fromTop: "Odstup od vrchu",
+        capsuleFitHint: "Změní velikost kapsle a posune ji níže od horního okraje na displejích bez výřezu.",
+        hapticFeedback: "Haptická odezva",
+        hapticHint: "Jemné impulzy při otevírání, přepínání sekcí nebo úpravě minut časovače na kompatibilním trackpadu.",
+        playbackPosition: "Pozice přehrávání",
+        musicHint: "Zde se zobrazí vaše hudba a ovládání přehrávání.",
+        music: "Hudba",
+        levelBelow: "Zobrazit úrovně dole",
+        levelBelowHint: "Při otevřeném Dynamic Island se hlasitost, jas a podsvícení klávesnice zobrazí v řádku u dolního okraje místo horního řádku.",
+        captures: "Snímky",
+        newTrack: "Nová skladba",
+        customizeTools: "Přizpůsobit nástroje",
+        switchSection: "Přepnout sekci",
+        sectionsTitle: "Prozkoumat",
+        searchSections: "Najít sekci",
+        sectionKeyboardHint: "Použijte šipky a stiskněte Return",
+        quickAccessLeft: "Vlevo",
+        quickAccessRight: "Vpravo",
+        translucentBackground: "Průsvitné pozadí",
+        translucentBackgroundHint: "Otevřený Dynamic Island rozmazává obsah za sebou pomocí systémového materiálu.",
+        translucentBackgroundGlassHint: "Liquid Glass je zapnuté, proto ho Dynamic Island používá místo systémového materiálu.",
+        restingGlass: "Sklo místo černé",
+        restingGlassHint: "Zavřený Dynamic Island zobrazuje obrazovku za sebou místo plné černé.",
+        restingGlassTransparency: "Průhlednost",
+        restingGlassTransparencyHint: "Při 100 % se sklo neztmavuje.",
+        restingGlassFrost: "Matnost",
+        restingGlassFrostHint: "Jak silně sklo rozmazává obsah za sebou. Při 0 % zůstává čisté."
     )
 
     static let de = NotchStrings(
@@ -507,6 +879,7 @@ extension NotchStrings {
         dropHint: "Dateien hier ablegen",
         empty: "Wähle die Inhalte in den Dynamic Island-Einstellungen.",
         volume: "Lautstärke",
+        inputSource: "Eingabequelle",
         brightness: "Helligkeit",
         battery: "Batterie",
         onBattery: "Batteriebetrieb",
@@ -518,6 +891,7 @@ extension NotchStrings {
         disabled: "Aktiviere die entsprechende Funktion, um sie hier zu nutzen.",
         files: "Dateien",
         hideInFullscreen: "Inhalt im Vollbild ausblenden",
+        hoverInFullscreen: "Im Vollbild bis zur Annäherung ausblenden",
         showInCaptures: "In Screenshots und Videos anzeigen",
         clipboardWindow: "Zwischenablageverlauf in der Dynamic Island öffnen",
         tools: "Werkzeuge",
@@ -550,6 +924,8 @@ extension NotchStrings {
         withoutNotch: "Bildschirme ohne Notch",
         capsuleShape: "Kapsel",
         notchShape: "Notch",
+        withoutNotchUnreached: "Mit dem im Tab Verhalten gewählten Bildschirm erscheint Dynamic Island nicht auf diesen Bildschirmen.",
+        showOnAllDisplays: "Auf allen Bildschirmen anzeigen",
         capsuleFit: "Anpassung der Kapsel",
         fromTop: "Abstand von oben",
         capsuleFitHint: "Ändert die Größe der Kapsel und rückt sie auf Bildschirmen ohne Notch vom oberen Rand ab.",
@@ -558,6 +934,8 @@ extension NotchStrings {
         playbackPosition: "Wiedergabeposition",
         musicHint: "Deine Musik und die Wiedergabesteuerung erscheinen hier.",
         music: "Musik",
+        levelBelow: "Pegel unten anzeigen",
+        levelBelowHint: "Bei geöffneter Dynamic Island erscheinen Lautstärke, Helligkeit und Tastaturbeleuchtung in einer Zeile am unteren Rand statt in der oberen Zeile.",
         captures: "Aufnahmen",
         newTrack: "Neuer Titel",
         customizeTools: "Werkzeuge anpassen",
@@ -569,7 +947,13 @@ extension NotchStrings {
         quickAccessRight: "Rechts",
         translucentBackground: "Durchscheinender Hintergrund",
         translucentBackgroundHint: "Geöffnet zeichnet Dynamic Island den Hintergrund mit dem Material des Systems unscharf.",
-        translucentBackgroundGlassHint: "Liquid Glass ist aktiv, daher verwendet Dynamic Island stattdessen Liquid Glass."
+        translucentBackgroundGlassHint: "Liquid Glass ist aktiv, daher verwendet Dynamic Island stattdessen Liquid Glass.",
+        restingGlass: "Glas statt Schwarz",
+        restingGlassHint: "Geschlossen zeigt Dynamic Island den Bildschirm dahinter statt einer schwarzen Fläche.",
+        restingGlassTransparency: "Transparenz",
+        restingGlassTransparencyHint: "Bei 100 % wird das Glas nicht abgedunkelt.",
+        restingGlassFrost: "Frost",
+        restingGlassFrostHint: "Wie stark das Glas verwischt, was dahinter liegt. Bei 0 % bleibt es klar."
     )
 
     static let fr = NotchStrings(
@@ -598,6 +982,7 @@ extension NotchStrings {
         dropHint: "Déposez des fichiers ici",
         empty: "Choisissez le contenu dans les réglages de Dynamic Island.",
         volume: "Volume",
+        inputSource: "Source de saisie",
         brightness: "Luminosité",
         battery: "Batterie",
         onBattery: "Sur batterie",
@@ -609,6 +994,7 @@ extension NotchStrings {
         disabled: "Activez la fonction correspondante pour l’utiliser ici.",
         files: "Fichiers",
         hideInFullscreen: "Masquer le contenu en plein écran",
+        hoverInFullscreen: "Masquer jusqu’au survol en plein écran",
         showInCaptures: "Afficher dans les captures d’écran et les vidéos",
         clipboardWindow: "Ouvrir l’historique du presse-papiers dans l’encoche",
         tools: "Outils",
@@ -641,6 +1027,8 @@ extension NotchStrings {
         withoutNotch: "Écrans sans encoche",
         capsuleShape: "Capsule",
         notchShape: "Encoche",
+        withoutNotchUnreached: "Avec l’écran choisi dans l’onglet Comportement, Dynamic Island n’apparaît pas sur ces écrans.",
+        showOnAllDisplays: "Afficher sur tous les écrans",
         capsuleFit: "Ajustement de la capsule",
         fromTop: "Distance du haut",
         capsuleFitHint: "Modifie la taille de la capsule et l’éloigne du haut de l’écran sur les écrans sans encoche.",
@@ -649,6 +1037,8 @@ extension NotchStrings {
         playbackPosition: "Position de lecture",
         musicHint: "Votre musique et ses commandes apparaissent ici.",
         music: "Musique",
+        levelBelow: "Afficher les niveaux en bas",
+        levelBelowHint: "Lorsque Dynamic Island est ouverte, le volume, la luminosité et l’éclairage du clavier s’affichent sur une ligne en bas plutôt que dans la ligne du haut.",
         captures: "Captures",
         newTrack: "Nouveau morceau",
         customizeTools: "Personnaliser les outils",
@@ -660,7 +1050,13 @@ extension NotchStrings {
         quickAccessRight: "Droite",
         translucentBackground: "Fond translucide",
         translucentBackgroundHint: "Ouverte, Dynamic Island floute ce qui se trouve derrière avec le matériau du système.",
-        translucentBackgroundGlassHint: "Liquid Glass est activé, Dynamic Island l’utilise donc à la place."
+        translucentBackgroundGlassHint: "Liquid Glass est activé, Dynamic Island l’utilise donc à la place.",
+        restingGlass: "Verre au lieu du noir",
+        restingGlassHint: "Fermée, Dynamic Island laisse voir l’écran derrière elle au lieu d’un noir uni.",
+        restingGlassTransparency: "Transparence",
+        restingGlassTransparencyHint: "À 100 %, le verre n’est pas assombri.",
+        restingGlassFrost: "Givre",
+        restingGlassFrostHint: "Intensité du flou de ce qui se trouve derrière le verre. À 0 %, il reste net."
     )
 
     static let it = NotchStrings(
@@ -689,6 +1085,7 @@ extension NotchStrings {
         dropHint: "Rilascia i file qui",
         empty: "Scegli cosa mostrare nelle impostazioni di Dynamic Island.",
         volume: "Volume",
+        inputSource: "Sorgente di input",
         brightness: "Luminosità",
         battery: "Batteria",
         onBattery: "A batteria",
@@ -700,6 +1097,7 @@ extension NotchStrings {
         disabled: "Attiva la funzione corrispondente per usarla qui.",
         files: "File",
         hideInFullscreen: "Nascondi i contenuti a schermo intero",
+        hoverInFullscreen: "Nascondi fino al passaggio a schermo intero",
         showInCaptures: "Mostra nelle schermate e nei video",
         clipboardWindow: "Apri la cronologia degli appunti nel Dynamic Island",
         tools: "Strumenti",
@@ -732,6 +1130,8 @@ extension NotchStrings {
         withoutNotch: "Schermi senza notch",
         capsuleShape: "Capsula",
         notchShape: "Notch",
+        withoutNotchUnreached: "Con lo schermo scelto nella scheda Comportamento, Dynamic Island non appare su questi schermi.",
+        showOnAllDisplays: "Mostra su tutti gli schermi",
         capsuleFit: "Adattamento della capsula",
         fromTop: "Distanza dall’alto",
         capsuleFitHint: "Cambia le dimensioni della capsula e la allontana dal bordo superiore sugli schermi senza notch.",
@@ -740,6 +1140,8 @@ extension NotchStrings {
         playbackPosition: "Posizione di riproduzione",
         musicHint: "La tua musica e i controlli di riproduzione appaiono qui.",
         music: "Musica",
+        levelBelow: "Mostra i livelli in basso",
+        levelBelowHint: "Con Dynamic Island aperta, volume, luminosità e illuminazione della tastiera compaiono in una riga sul bordo inferiore invece che in quella superiore.",
         captures: "Catture",
         newTrack: "Nuovo brano",
         customizeTools: "Personalizza strumenti",
@@ -751,7 +1153,13 @@ extension NotchStrings {
         quickAccessRight: "Destra",
         translucentBackground: "Sfondo traslucido",
         translucentBackgroundHint: "Quando è aperta, Dynamic Island sfoca ciò che si trova dietro con il materiale del sistema.",
-        translucentBackgroundGlassHint: "Liquid Glass è attivo, quindi Dynamic Island usa quello."
+        translucentBackgroundGlassHint: "Liquid Glass è attivo, quindi Dynamic Island usa quello.",
+        restingGlass: "Vetro invece del nero",
+        restingGlassHint: "Da chiusa, Dynamic Island mostra lo schermo dietro di sé invece del nero pieno.",
+        restingGlassTransparency: "Trasparenza",
+        restingGlassTransparencyHint: "Al 100% il vetro non viene scurito.",
+        restingGlassFrost: "Satinatura",
+        restingGlassFrostHint: "Quanto il vetro sfoca ciò che c’è dietro. Allo 0% resta nitido."
     )
 
     static let ru = NotchStrings(
@@ -780,6 +1188,7 @@ extension NotchStrings {
         dropHint: "Перетащите файлы сюда",
         empty: "Выберите содержимое в настройках Dynamic Island.",
         volume: "Громкость",
+        inputSource: "Источник ввода",
         brightness: "Яркость",
         battery: "Аккумулятор",
         onBattery: "От аккумулятора",
@@ -791,6 +1200,7 @@ extension NotchStrings {
         disabled: "Включите соответствующую функцию, чтобы использовать её здесь.",
         files: "Файлы",
         hideInFullscreen: "Скрывать содержимое в полноэкранном режиме",
+        hoverInFullscreen: "Скрывать до наведения в полноэкранном режиме",
         showInCaptures: "Показывать на снимках экрана и в видео",
         clipboardWindow: "Открывать историю буфера обмена в вырезе",
         tools: "Инструменты",
@@ -823,6 +1233,8 @@ extension NotchStrings {
         withoutNotch: "Экраны без выреза",
         capsuleShape: "Капсула",
         notchShape: "Вырез",
+        withoutNotchUnreached: "С экраном, выбранным на вкладке «Поведение», Dynamic Island не отображается на этих экранах.",
+        showOnAllDisplays: "Показывать на всех экранах",
         capsuleFit: "Подгонка капсулы",
         fromTop: "Отступ сверху",
         capsuleFitHint: "Меняет размер капсулы и опускает её от верхнего края на экранах без выреза.",
@@ -831,6 +1243,8 @@ extension NotchStrings {
         playbackPosition: "Позиция воспроизведения",
         musicHint: "Здесь появятся музыка и управление воспроизведением.",
         music: "Музыка",
+        levelBelow: "Показывать уровни внизу",
+        levelBelowHint: "Когда Dynamic Island открыт, громкость, яркость и подсветка клавиатуры появляются в строке у нижнего края, а не в верхней строке.",
         captures: "Снимки",
         newTrack: "Новый трек",
         customizeTools: "Настроить инструменты",
@@ -842,7 +1256,13 @@ extension NotchStrings {
         quickAccessRight: "Справа",
         translucentBackground: "Полупрозрачный фон",
         translucentBackgroundHint: "Открытый Dynamic Island размывает то, что под ним, системным материалом.",
-        translucentBackgroundGlassHint: "Включено Liquid Glass, поэтому Dynamic Island использует его."
+        translucentBackgroundGlassHint: "Включено Liquid Glass, поэтому Dynamic Island использует его.",
+        restingGlass: "Стекло вместо чёрного",
+        restingGlassHint: "В закрытом виде Dynamic Island показывает экран за собой вместо сплошного чёрного.",
+        restingGlassTransparency: "Прозрачность",
+        restingGlassTransparencyHint: "При 100% стекло не затемняется.",
+        restingGlassFrost: "Матовость",
+        restingGlassFrostHint: "Насколько стекло размывает то, что под ним. При 0% оно остаётся чистым."
     )
 
     static let tr = NotchStrings(
@@ -871,6 +1291,7 @@ extension NotchStrings {
         dropHint: "Dosyaları buraya bırakın",
         empty: "Dynamic Island ayarlarında gösterilecek içeriği seçin.",
         volume: "Ses düzeyi",
+        inputSource: "Giriş kaynağı",
         brightness: "Parlaklık",
         battery: "Pil",
         onBattery: "Pil kullanılıyor",
@@ -882,6 +1303,7 @@ extension NotchStrings {
         disabled: "Burada kullanmak için ilgili özelliği etkinleştirin.",
         files: "Dosyalar",
         hideInFullscreen: "Tam ekranda içeriği gizle",
+        hoverInFullscreen: "Tam ekranda üzerine gelene kadar gizle",
         showInCaptures: "Ekran görüntülerinde ve videolarda göster",
         clipboardWindow: "Pano geçmişini çentikte aç",
         tools: "Araçlar",
@@ -914,6 +1336,8 @@ extension NotchStrings {
         withoutNotch: "Çentiksiz ekranlar",
         capsuleShape: "Kapsül",
         notchShape: "Çentik",
+        withoutNotchUnreached: "Davranış sekmesinde seçilen ekranla Dynamic Island bu ekranlarda görünmez.",
+        showOnAllDisplays: "Tüm ekranlarda göster",
         capsuleFit: "Kapsül ayarı",
         fromTop: "Üstten uzaklık",
         capsuleFitHint: "Çentiksiz ekranlarda kapsülün boyutunu değiştirir ve onu üst kenardan aşağı indirir.",
@@ -922,6 +1346,8 @@ extension NotchStrings {
         playbackPosition: "Oynatma konumu",
         musicHint: "Müziğiniz ve oynatma denetimleri burada görünür.",
         music: "Müzik",
+        levelBelow: "Seviyeleri altta göster",
+        levelBelowHint: "Dynamic Island açıkken ses, parlaklık ve klavye ışığı üst satır yerine alt kenardaki bir satırda görünür.",
         captures: "Yakalamalar",
         newTrack: "Yeni şarkı",
         customizeTools: "Araçları özelleştir",
@@ -933,7 +1359,13 @@ extension NotchStrings {
         quickAccessRight: "Sağ",
         translucentBackground: "Yarı saydam arka plan",
         translucentBackgroundHint: "Dynamic Island açıkken arkasındakini sistemin kendi malzemesiyle bulanıklaştırır.",
-        translucentBackgroundGlassHint: "Liquid Glass açık olduğundan Dynamic Island onu kullanır."
+        translucentBackgroundGlassHint: "Liquid Glass açık olduğundan Dynamic Island onu kullanır.",
+        restingGlass: "Siyah yerine cam",
+        restingGlassHint: "Dynamic Island kapalıyken düz siyah yerine arkasındaki ekranı gösterir.",
+        restingGlassTransparency: "Saydamlık",
+        restingGlassTransparencyHint: "%100’de cam karartılmaz.",
+        restingGlassFrost: "Buzlu cam",
+        restingGlassFrostHint: "Camın arkasındakini ne kadar bulanıklaştırdığı. %0’da net kalır."
     )
 
     static let ja = NotchStrings(
@@ -962,6 +1394,7 @@ extension NotchStrings {
         dropHint: "ここにファイルをドロップ",
         empty: "Dynamic Islandの設定で表示する内容を選んでください。",
         volume: "音量",
+        inputSource: "入力ソース",
         brightness: "明るさ",
         battery: "バッテリー",
         onBattery: "バッテリー使用中",
@@ -973,6 +1406,7 @@ extension NotchStrings {
         disabled: "対応する機能を有効にすると、ここで使用できます。",
         files: "ファイル",
         hideInFullscreen: "フルスクリーン時に内容を非表示",
+        hoverInFullscreen: "フルスクリーン時はポイントするまで非表示",
         showInCaptures: "スクリーンショットと動画に表示",
         clipboardWindow: "クリップボード履歴をDynamic Islandで開く",
         tools: "ツール",
@@ -1005,6 +1439,8 @@ extension NotchStrings {
         withoutNotch: "ノッチのないディスプレイ",
         capsuleShape: "カプセル",
         notchShape: "ノッチ",
+        withoutNotchUnreached: "動作タブで選んだディスプレイの設定では、これらのディスプレイにDynamic Islandは表示されません。",
+        showOnAllDisplays: "すべてのディスプレイに表示",
         capsuleFit: "カプセルの調整",
         fromTop: "上端からの距離",
         capsuleFitHint: "ノッチのないディスプレイで、カプセルの大きさを変え、上端から下げます。",
@@ -1013,6 +1449,8 @@ extension NotchStrings {
         playbackPosition: "再生位置",
         musicHint: "再生中の音楽と操作ボタンがここに表示されます。",
         music: "ミュージック",
+        levelBelow: "レベルを下に表示",
+        levelBelowHint: "Dynamic Islandを開いているとき、音量、明るさ、キーボードのバックライトを上の行ではなく下端の行に表示します。",
         captures: "キャプチャ",
         newTrack: "新しい曲",
         customizeTools: "ツールをカスタマイズ",
@@ -1024,7 +1462,13 @@ extension NotchStrings {
         quickAccessRight: "右",
         translucentBackground: "半透明の背景",
         translucentBackgroundHint: "開いた Dynamic Island の背後をシステムの素材でぼかします。",
-        translucentBackgroundGlassHint: "Liquid Glass がオンのため、Dynamic Island はそちらを使います。"
+        translucentBackgroundGlassHint: "Liquid Glass がオンのため、Dynamic Island はそちらを使います。",
+        restingGlass: "黒の代わりにガラス",
+        restingGlassHint: "閉じた Dynamic Island を黒一色ではなく、背後の画面が見えるガラスで表示します。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "100% ではガラスを暗くしません。",
+        restingGlassFrost: "すりガラス",
+        restingGlassFrostHint: "背後をぼかす強さです。0% では透明なままです。"
     )
 
     static let ko = NotchStrings(
@@ -1053,6 +1497,7 @@ extension NotchStrings {
         dropHint: "여기에 파일을 놓으세요",
         empty: "Dynamic Island 설정에서 표시할 항목을 선택하세요.",
         volume: "음량",
+        inputSource: "입력 소스",
         brightness: "밝기",
         battery: "배터리",
         onBattery: "배터리 사용 중",
@@ -1064,6 +1509,7 @@ extension NotchStrings {
         disabled: "여기서 사용하려면 해당 기능을 활성화하세요.",
         files: "파일",
         hideInFullscreen: "전체 화면에서 콘텐츠 숨기기",
+        hoverInFullscreen: "전체 화면에서 포인터를 올릴 때만 표시",
         showInCaptures: "스크린샷 및 동영상에 표시",
         clipboardWindow: "Dynamic Island에서 클립보드 기록 열기",
         tools: "도구",
@@ -1096,6 +1542,8 @@ extension NotchStrings {
         withoutNotch: "노치가 없는 디스플레이",
         capsuleShape: "캡슐",
         notchShape: "노치",
+        withoutNotchUnreached: "동작 탭에서 선택한 디스플레이 설정으로는 이 디스플레이에 Dynamic Island가 표시되지 않습니다.",
+        showOnAllDisplays: "모든 디스플레이에 표시",
         capsuleFit: "캡슐 조정",
         fromTop: "위쪽 간격",
         capsuleFitHint: "노치가 없는 디스플레이에서 캡슐의 크기를 바꾸고 위쪽 가장자리에서 아래로 내립니다.",
@@ -1104,6 +1552,8 @@ extension NotchStrings {
         playbackPosition: "재생 위치",
         musicHint: "재생 중인 음악과 재생 제어가 여기에 표시됩니다.",
         music: "음악",
+        levelBelow: "수준을 아래에 표시",
+        levelBelowHint: "Dynamic Island가 열려 있을 때 음량, 밝기, 키보드 백라이트를 위쪽 행 대신 아래쪽 가장자리 행에 표시합니다.",
         captures: "캡처",
         newTrack: "새 곡",
         customizeTools: "도구 사용자화",
@@ -1115,7 +1565,13 @@ extension NotchStrings {
         quickAccessRight: "오른쪽",
         translucentBackground: "반투명 배경",
         translucentBackgroundHint: "열린 Dynamic Island가 시스템 재질로 뒤쪽을 흐리게 표시합니다.",
-        translucentBackgroundGlassHint: "Liquid Glass가 켜져 있어 Dynamic Island가 대신 사용합니다."
+        translucentBackgroundGlassHint: "Liquid Glass가 켜져 있어 Dynamic Island가 대신 사용합니다.",
+        restingGlass: "검정 대신 유리",
+        restingGlassHint: "닫힌 Dynamic Island가 검은색 대신 뒤쪽 화면을 비춰 보여 줍니다.",
+        restingGlassTransparency: "투명도",
+        restingGlassTransparencyHint: "100%에서는 유리를 어둡게 하지 않습니다.",
+        restingGlassFrost: "반투명 효과",
+        restingGlassFrostHint: "유리가 뒤쪽을 흐리게 하는 정도입니다. 0%에서는 선명하게 유지됩니다."
     )
 
     static let zhHans = NotchStrings(
@@ -1144,6 +1600,7 @@ extension NotchStrings {
         dropHint: "将文件拖到这里",
         empty: "在Dynamic Island设置中选择要显示的内容。",
         volume: "音量",
+        inputSource: "输入法",
         brightness: "亮度",
         battery: "电池",
         onBattery: "使用电池",
@@ -1155,6 +1612,7 @@ extension NotchStrings {
         disabled: "启用相应功能后即可在此使用。",
         files: "文件",
         hideInFullscreen: "全屏时隐藏内容",
+        hoverInFullscreen: "全屏时悬停才显示",
         showInCaptures: "在截图和视频中显示",
         clipboardWindow: "在Dynamic Island中打开剪贴板历史记录",
         tools: "工具",
@@ -1187,6 +1645,8 @@ extension NotchStrings {
         withoutNotch: "无刘海的显示器",
         capsuleShape: "胶囊",
         notchShape: "刘海",
+        withoutNotchUnreached: "按行为标签页中选择的显示器，Dynamic Island 不会出现在这些显示器上。",
+        showOnAllDisplays: "在所有显示器上显示",
         capsuleFit: "调整胶囊",
         fromTop: "距顶部",
         capsuleFitHint: "在无刘海的显示器上调整胶囊的大小，并让它离开屏幕顶部。",
@@ -1195,6 +1655,8 @@ extension NotchStrings {
         playbackPosition: "播放进度",
         musicHint: "音乐和播放控制会显示在这里。",
         music: "音乐",
+        levelBelow: "在底部显示级别",
+        levelBelowHint: "Dynamic Island 展开时，音量、亮度和键盘背光显示在底部的一行，而不是顶部一行。",
         captures: "截图",
         newTrack: "新歌曲",
         customizeTools: "自定义工具",
@@ -1206,7 +1668,13 @@ extension NotchStrings {
         quickAccessRight: "右侧",
         translucentBackground: "半透明背景",
         translucentBackgroundHint: "展开的 Dynamic Island 会用系统材质模糊其背后的内容。",
-        translucentBackgroundGlassHint: "Liquid Glass 已开启，Dynamic Island 将改用 Liquid Glass。"
+        translucentBackgroundGlassHint: "Liquid Glass 已开启，Dynamic Island 将改用 Liquid Glass。",
+        restingGlass: "以玻璃代替黑色",
+        restingGlassHint: "收起时，Dynamic Island 显示其后方的屏幕，而不是纯黑色。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "为 100% 时玻璃不会变暗。",
+        restingGlassFrost: "磨砂",
+        restingGlassFrostHint: "玻璃模糊后方内容的程度。为 0% 时保持清晰。"
     )
 
     static let zhTW = NotchStrings(
@@ -1235,6 +1703,7 @@ extension NotchStrings {
         dropHint: "將檔案拖到這裡",
         empty: "在Dynamic Island設定中選擇要顯示的內容。",
         volume: "音量",
+        inputSource: "輸入來源",
         brightness: "亮度",
         battery: "電池",
         onBattery: "使用電池",
@@ -1246,6 +1715,7 @@ extension NotchStrings {
         disabled: "啟用對應功能後即可在此使用。",
         files: "檔案",
         hideInFullscreen: "全螢幕時隱藏內容",
+        hoverInFullscreen: "全螢幕時停留才顯示",
         showInCaptures: "在截圖與影片中顯示",
         clipboardWindow: "在Dynamic Island中開啟剪貼簿記錄",
         tools: "工具",
@@ -1278,6 +1748,8 @@ extension NotchStrings {
         withoutNotch: "無瀏海的顯示器",
         capsuleShape: "膠囊",
         notchShape: "瀏海",
+        withoutNotchUnreached: "依行為標籤頁中選擇的顯示器，Dynamic Island 不會出現在這些顯示器上。",
+        showOnAllDisplays: "在所有顯示器上顯示",
         capsuleFit: "調整膠囊",
         fromTop: "距頂部",
         capsuleFitHint: "在無瀏海的顯示器上調整膠囊的大小，並讓它離開螢幕頂部。",
@@ -1286,6 +1758,8 @@ extension NotchStrings {
         playbackPosition: "播放進度",
         musicHint: "音樂與播放控制會顯示在這裡。",
         music: "音樂",
+        levelBelow: "在底部顯示等級",
+        levelBelowHint: "Dynamic Island 展開時，音量、亮度和鍵盤背光會顯示在底部的一列，而非頂部一列。",
         captures: "擷取",
         newTrack: "新歌曲",
         customizeTools: "自訂工具",
@@ -1297,7 +1771,13 @@ extension NotchStrings {
         quickAccessRight: "右側",
         translucentBackground: "半透明背景",
         translucentBackgroundHint: "展開的 Dynamic Island 會以系統材質模糊背後的內容。",
-        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。"
+        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。",
+        restingGlass: "以玻璃取代黑色",
+        restingGlassHint: "收合時，Dynamic Island 會顯示後方的螢幕，而非純黑色。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "設為 100% 時玻璃不會變暗。",
+        restingGlassFrost: "霧面",
+        restingGlassFrostHint: "玻璃模糊後方內容的程度。設為 0% 時保持清晰。"
     )
 
     static let zhHK = NotchStrings(
@@ -1326,6 +1806,7 @@ extension NotchStrings {
         dropHint: "將檔案拖到這裏",
         empty: "在Dynamic Island設定中選擇要顯示的內容。",
         volume: "音量",
+        inputSource: "輸入來源",
         brightness: "亮度",
         battery: "電池",
         onBattery: "使用電池",
@@ -1337,6 +1818,7 @@ extension NotchStrings {
         disabled: "啟用相應功能後即可在此使用。",
         files: "檔案",
         hideInFullscreen: "全螢幕時隱藏內容",
+        hoverInFullscreen: "全螢幕時停留才顯示",
         showInCaptures: "在截圖與影片中顯示",
         clipboardWindow: "在Dynamic Island中開啟剪貼簿記錄",
         tools: "工具",
@@ -1369,6 +1851,8 @@ extension NotchStrings {
         withoutNotch: "無瀏海的顯示器",
         capsuleShape: "膠囊",
         notchShape: "瀏海",
+        withoutNotchUnreached: "依行為標籤頁中選擇的顯示器，Dynamic Island 不會出現在這些顯示器上。",
+        showOnAllDisplays: "在所有顯示器上顯示",
         capsuleFit: "調整膠囊",
         fromTop: "距頂部",
         capsuleFitHint: "在無瀏海的顯示器上調整膠囊的大小，並讓它離開螢幕頂部。",
@@ -1377,6 +1861,8 @@ extension NotchStrings {
         playbackPosition: "播放進度",
         musicHint: "音樂和播放控制會顯示在這裡。",
         music: "音樂",
+        levelBelow: "在底部顯示等級",
+        levelBelowHint: "Dynamic Island 展開時，音量、亮度和鍵盤背光會顯示在底部的一列，而非頂部一列。",
         captures: "擷取",
         newTrack: "新歌曲",
         customizeTools: "自訂工具",
@@ -1388,7 +1874,13 @@ extension NotchStrings {
         quickAccessRight: "右側",
         translucentBackground: "半透明背景",
         translucentBackgroundHint: "展開的 Dynamic Island 會以系統材質模糊背後的內容。",
-        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。"
+        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。",
+        restingGlass: "以玻璃取代黑色",
+        restingGlassHint: "收合時，Dynamic Island 會顯示後方的螢幕，而非純黑色。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "設為 100% 時玻璃不會變暗。",
+        restingGlassFrost: "霧面",
+        restingGlassFrostHint: "玻璃模糊後方內容的程度。設為 0% 時保持清晰。"
     )
 
     static let uk = NotchStrings(
@@ -1417,6 +1909,7 @@ extension NotchStrings {
         dropHint: "Перетягніть файли сюди",
         empty: "Виберіть, що показувати, у налаштуваннях Dynamic Island.",
         volume: "Гучність",
+        inputSource: "Джерело введення",
         brightness: "Яскравість",
         battery: "Акумулятор",
         onBattery: "Від акумулятора",
@@ -1428,6 +1921,7 @@ extension NotchStrings {
         disabled: "Увімкніть відповідну функцію, щоб використовувати її тут.",
         files: "Файли",
         hideInFullscreen: "Приховувати вміст у повноекранному режимі",
+        hoverInFullscreen: "Приховано до наведення в повноекранному режимі",
         showInCaptures: "Показувати на знімках і відео",
         clipboardWindow: "Відкривати історію буфера обміну у Dynamic Island",
         tools: "Інструменти",
@@ -1460,6 +1954,8 @@ extension NotchStrings {
         withoutNotch: "Дисплеї без вирізу",
         capsuleShape: "Капсула",
         notchShape: "Виріз",
+        withoutNotchUnreached: "З дисплеєм, вибраним на вкладці Поведінка, Dynamic Island не з’являється на цих дисплеях.",
+        showOnAllDisplays: "Показувати на всіх дисплеях",
         capsuleFit: "Підгонка капсули",
         fromTop: "Відступ згори",
         capsuleFitHint: "Змінює розмір капсули й опускає її від верхнього краю на дисплеях без вирізу.",
@@ -1468,6 +1964,8 @@ extension NotchStrings {
         playbackPosition: "Позиція відтворення",
         musicHint: "Ваша музика та елементи керування відтворенням з’являються тут.",
         music: "Музика",
+        levelBelow: "Показувати рівні внизу",
+        levelBelowHint: "Коли Dynamic Island відкрито, гучність, яскравість і підсвічування клавіатури з’являються в рядку біля нижнього краю, а не у верхньому рядку.",
         captures: "Зйомки",
         newTrack: "Новий трек",
         customizeTools: "Налаштувати інструменти",
@@ -1479,7 +1977,13 @@ extension NotchStrings {
         quickAccessRight: "Праворуч",
         translucentBackground: "Напівпрозоре тло",
         translucentBackgroundHint: "Відкритий Dynamic Island розмиває вміст позаду за допомогою системного матеріалу.",
-        translucentBackgroundGlassHint: "Liquid Glass увімкнено, тому Dynamic Island використовує його."
+        translucentBackgroundGlassHint: "Liquid Glass увімкнено, тому Dynamic Island використовує його.",
+        restingGlass: "Скло замість чорного",
+        restingGlassHint: "У закритому вигляді Dynamic Island показує екран позаду замість суцільного чорного.",
+        restingGlassTransparency: "Прозорість",
+        restingGlassTransparencyHint: "Зі 100% скло не затемнюється.",
+        restingGlassFrost: "Матовість",
+        restingGlassFrostHint: "Наскільки скло розмиває вміст позаду. При 0% воно залишається чистим."
     )
 
 }

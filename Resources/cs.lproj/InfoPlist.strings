@@ -1,0 +1,24 @@
+/* macOS Automation permission prompt. */
+"NSAppleEventsUsageDescription" = "Vorssaint používá Automatizaci k přesouvání souborů, přesunu položek do Koše, otevírání vyžádaných příkazů a k ovládání přehrávání ve vašich multimediálních aplikacích.";
+
+/* macOS Screen & System Audio Recording permission prompt. */
+"NSAudioCaptureUsageDescription" = "Vorssaint používá zvuk aplikací pro mixér hlasitosti a hudební sloupce Dynamic Island. Sami rozhodujete, zda zvuk Macu zahrnete do zvukové nahrávky nebo záznamu obrazovky, přehrajete ho přes AirPlay nebo budete sdílet nahrávku.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint používá Bluetooth jen ke čtení stavu baterie připojeného příslušenství. Nic neopustí váš Mac.";
+
+/* macOS Microphone permission prompt. */
+"NSMicrophoneUsageDescription" = "Vorssaint používá mikrofon pouze tehdy, když ho zapnete při nahrávání zvuku nebo obrazovky. Sami rozhodujete, zda budete nahrávku sdílet. Při vytvoření dočasného odkazu se odešle video se zvukem, který jste v něm ponechali.";
+
+/* macOS Camera permission prompt. */
+"NSCameraUsageDescription" = "Vorssaint zobrazuje vaši kameru jen v okně náhledu, které otevřete, abyste před hovorem viděli, jak vypadáte. Nic se nenahrává a nic neopustí váš Mac.";
+
+/* macOS Downloads folder permission prompt. */
+"NSDownloadsFolderUsageDescription" = "Vorssaint kontroluje místní metadata ve složce Stažené soubory, aby prověřil, uspořádal nebo přesunul do Koše jen potvrzené soubory z WhatsAppu, které vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
+
+/* macOS user-selected organizer destination prompts. */
+"NSDesktopFolderUsageDescription" = "Vorssaint uspořádává potvrzené stažené soubory z WhatsAppu do cílové složky, kterou výslovně vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
+"NSDocumentsFolderUsageDescription" = "Vorssaint uspořádává potvrzené stažené soubory z WhatsAppu do cílové složky, kterou výslovně vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
+"NSNetworkVolumesUsageDescription" = "Vorssaint uspořádává potvrzené stažené soubory z WhatsAppu do cílové složky, kterou výslovně vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
+"NSRemovableVolumesUsageDescription" = "Vorssaint uspořádává potvrzené stažené soubory z WhatsAppu do cílové složky, kterou výslovně vyberete. Čištění také hledá zapomenuté snímky obrazovky, pokud je sem ukládáte.";
+"NSCalendarsFullAccessUsageDescription" = "Zobrazuje nadcházející schůzky ve výřezu obrazovky. Události kalendáře zůstávají na tomto Macu.";

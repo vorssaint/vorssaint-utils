@@ -59,12 +59,15 @@ extension FeatureStrings {
     static func menuBarHider(_ language: AppLanguage) -> MenuBarHiderStrings {
         switch language {
         case .sk: return .sk
+        case .cs: return .cs
         case .uk: return .uk
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -817,5 +820,154 @@ extension MenuBarHiderStrings {
         diagramAlwaysHidden: "Завжди приховані",
         diagramHidden: "Приховані значки",
         diagramVisible: "Видимі"
+    )
+}
+
+extension MenuBarHiderStrings {
+    static let nl = MenuBarHiderStrings(
+        pageTitle: "Menubalk-verberger",
+        hubDescription: "Verberg en toon menubalksymbolen met een klik of sneltoets om de menubalk opgeruimd te houden.",
+        enable: "Menubalk-verberger inschakelen",
+        enableCaption: "Voegt een schakelaar en scheidingsteken toe aan de menubalk. Houd ⌘ ingedrukt en sleep symbolen achter het scheidingsteken om ze te verbergen.",
+        howToUseTitle: "Gebruik",
+        howToUseStep1: "Houd ⌘ (Command) ingedrukt en sleep menubalksymbolen naar links van het scheidingsteken ( | ).",
+        howToUseStep2: "Klik op de schakelaar ( > ) om in of uit te klappen, of dubbelklik om altijd verborgen symbolen te tonen.",
+        howToUseStep3: "Symbolen rechts van de schakelaar blijven altijd zichtbaar.",
+        alwaysHiddenSection: "Sectie Altijd verborgen",
+        alwaysHiddenEnable: "Aparte sectie Altijd verborgen inschakelen",
+        alwaysHiddenCaption: "Voegt een tweede scheidingsteken ( ‖ ) toe. Symbolen links daarvan blijven verborgen bij normaal schakelen.",
+        autoCollapseSection: "Automatisch inklappen",
+        autoCollapseEnable: "Automatisch inklappen na vertraging",
+        autoCollapseDelay: "Vertraging voor inklappen",
+        secondsFormat: "%d seconden",
+        interactionSection: "Interactie",
+        expandOnHover: "Uitklappen bij aanwijzen van de schakelaar",
+        expandOnHoverCaption: "Toont verborgen symbolen automatisch wanneer de muisaanwijzer over het schakelaarsymbool beweegt.",
+        scrollToToggle: "Schakelen met scrollen op trackpad of muis",
+        scrollToToggleCaption: "Veeg met twee vingers of scroll op de schakelaar om symbolen snel in of uit te klappen.",
+        hapticFeedback: "Haptische feedback op trackpad",
+        hapticFeedbackCaption: "Geeft een subtiele klik bij het inklappen, uitklappen of tonen van altijd verborgen symbolen.",
+        iconStyleTitle: "Stijl van schakelaarsymbool",
+        styleChevron: "Chevron (standaard)",
+        styleDots: "Stippen",
+        styleEye: "Oog",
+        styleSlash: "Diagonale lijn",
+        resetPositionsButton: "Posities van scheidingstekens herstellen",
+        resetPositionsSuccess: "Posities hersteld!",
+        resetPositionsCaption: "Herstelt de standaardindeling van schakelaar en scheidingstekens als ze verplaatst zijn.",
+        shortcutSection: "Sneltoets",
+        shortcutToggle: "Verborgen symbolen schakelen",
+        contextMenuExpand: "Symbolen uitklappen",
+        contextMenuCollapse: "Symbolen inklappen",
+        contextMenuShowAll: "Alle symbolen tonen",
+        contextMenuHideAlways: "Altijd verborgen symbolen verbergen",
+        contextMenuSettings: "Instellingen…",
+        tooltipExpand: "Vorssaint: Klik om verborgen symbolen uit te klappen",
+        tooltipCollapse: "Vorssaint: Klik om verborgen symbolen in te klappen",
+        tooltipCollapseShowAll: "Vorssaint: Klik om in te klappen (dubbelklik of rechtsklik om alles te tonen)",
+        tooltipCollapseHideAlways: "Vorssaint: Klik om in te klappen (dubbelklik of rechtsklik om altijd verborgen symbolen te verbergen)",
+        tooltipSeparator: "Vorssaint: Menubalk-scheidingsteken (sleep symbolen met ⌘ naar links om ze te verbergen)",
+        tooltipAlwaysHidden: "Vorssaint: Scheidingsteken voor altijd verborgen symbolen",
+        diagramAlwaysHidden: "Altijd verborgen",
+        diagramHidden: "Verborgen symbolen",
+        diagramVisible: "Zichtbaar"
+    )
+
+    static let cs = MenuBarHiderStrings(
+        pageTitle: "Skrývání ikon v řádku nabídek",
+        hubDescription: "Skrývejte a zobrazujte ikony v řádku nabídek kliknutím nebo klávesovou zkratkou, aby zůstal přehledný.",
+        enable: "Zapnout skrývání ikon v řádku nabídek",
+        enableCaption: "Přidá do řádku nabídek přepínač a oddělovač. Podržte ⌘ a přetáhněte ikony za oddělovač, abyste je skryli.",
+        howToUseTitle: "Jak používat",
+        howToUseStep1: "Podržte ⌘ (Command) a přetáhněte ikony řádku nabídek nalevo od oddělovače ( | ).",
+        howToUseStep2: "Kliknutím na přepínač ( > ) ikony skryjete nebo zobrazíte, dvojklikem přepnete vždy skryté ikony.",
+        howToUseStep3: "Ikony napravo od přepínače zůstávají vždy viditelné.",
+        alwaysHiddenSection: "Sekce Vždy skryté",
+        alwaysHiddenEnable: "Zapnout samostatnou sekci Vždy skryté",
+        alwaysHiddenCaption: "Přidá druhý oddělovač ( ‖ ). Ikony nalevo od něj zůstanou skryté při běžném přepínání.",
+        autoCollapseSection: "Automatické skrytí",
+        autoCollapseEnable: "Automaticky skrýt po prodlevě",
+        autoCollapseDelay: "Prodleva před skrytím",
+        secondsFormat: "%d sekund",
+        interactionSection: "Ovládání",
+        expandOnHover: "Zobrazit po najetí na přepínač",
+        expandOnHoverCaption: "Automaticky zobrazí skryté ikony, když najedete kurzorem na ikonu přepínače.",
+        scrollToToggle: "Přepínat posouváním na trackpadu nebo myši",
+        scrollToToggleCaption: "Přejeďte dvěma prsty nebo posuňte kolečkem nad přepínačem pro rychlé skrytí či zobrazení ikon.",
+        hapticFeedback: "Haptická odezva na trackpadu",
+        hapticFeedbackCaption: "Poskytne jemné hmatové kliknutí při skrytí, zobrazení nebo odkrytí vždy skrytých ikon.",
+        iconStyleTitle: "Styl ikony přepínače",
+        styleChevron: "Šipka (výchozí)",
+        styleDots: "Tečky",
+        styleEye: "Oko",
+        styleSlash: "Šikmá čára",
+        resetPositionsButton: "Obnovit pozice oddělovačů",
+        resetPositionsSuccess: "Pozice obnoveny!",
+        resetPositionsCaption: "Obnoví výchozí rozložení přepínače a oddělovačů, pokud se posunou.",
+        shortcutSection: "Klávesová zkratka",
+        shortcutToggle: "Přepnout skryté ikony",
+        contextMenuExpand: "Zobrazit ikony",
+        contextMenuCollapse: "Skrýt ikony",
+        contextMenuShowAll: "Zobrazit všechny ikony",
+        contextMenuHideAlways: "Skrýt vždy skryté ikony",
+        contextMenuSettings: "Nastavení…",
+        tooltipExpand: "Vorssaint: Kliknutím zobrazíte skryté ikony",
+        tooltipCollapse: "Vorssaint: Kliknutím skryjete ikony",
+        tooltipCollapseShowAll: "Vorssaint: Kliknutím skryjete ikony (dvojklik nebo pravé tlačítko zobrazí všechny)",
+        tooltipCollapseHideAlways: "Vorssaint: Kliknutím skryjete ikony (dvojklik nebo pravé tlačítko skryje vždy skryté ikony)",
+        tooltipSeparator: "Vorssaint: Oddělovač řádku nabídek (přetáhněte ikony s ⌘ nalevo pro jejich skrytí)",
+        tooltipAlwaysHidden: "Vorssaint: Oddělovač vždy skrytých ikon",
+        diagramAlwaysHidden: "Vždy skryté",
+        diagramHidden: "Skryté ikony",
+        diagramVisible: "Viditelné"
+    )
+
+    static let ca = MenuBarHiderStrings(
+        pageTitle: "Ocultador de la barra de menús",
+        hubDescription: "Amaga i mostra les icones de la barra de menús amb un clic o una drecera per mantenir-la neta.",
+        enable: "Activar l’ocultador de la barra de menús",
+        enableCaption: "Afegeix un botó i un separador a la barra de menús. Mantén premuda ⌘ i arrossega icones darrere del separador per amagar-les.",
+        howToUseTitle: "Com s’utilitza",
+        howToUseStep1: "Mantén premuda ⌘ (Command) i arrossega les icones de la barra de menús a l’esquerra del separador ( | ).",
+        howToUseStep2: "Fes clic al botó ( > ) per plegar o desplegar, o fes doble clic per mostrar les icones sempre ocultes.",
+        howToUseStep3: "Les icones a la dreta del botó romanen sempre visibles.",
+        alwaysHiddenSection: "Secció Sempre ocultes",
+        alwaysHiddenEnable: "Activar la secció separada Sempre ocultes",
+        alwaysHiddenCaption: "Afegeix un segon separador ( ‖ ). Les icones a la seva esquerra romanen ocultes durant el canvi normal.",
+        autoCollapseSection: "Plegat automàtic",
+        autoCollapseEnable: "Plegar automàticament després d’una pausa",
+        autoCollapseDelay: "Temps d’espera",
+        secondsFormat: "%d segons",
+        interactionSection: "Interacció",
+        expandOnHover: "Desplegar en passar el cursor pel botó",
+        expandOnHoverCaption: "Mostra automàticament les icones ocultes quan el cursor passa sobre la icona del botó.",
+        scrollToToggle: "Alternar desplaçant al trackpad o ratolí",
+        scrollToToggleCaption: "Llisca amb dos dits o fes rodar la roda sobre el botó per plegar o mostrar icones ràpidament.",
+        hapticFeedback: "Resposta hàptica al trackpad",
+        hapticFeedbackCaption: "Ofereix un clic tàctil subtil en plegar, desplegar o mostrar les icones sempre ocultes.",
+        iconStyleTitle: "Estil de la icona del botó",
+        styleChevron: "Xevró (per defecte)",
+        styleDots: "Punts",
+        styleEye: "Ull discret",
+        styleSlash: "Línia diagonal",
+        resetPositionsButton: "Restablir les posicions dels separadors",
+        resetPositionsSuccess: "Posicions restablertes!",
+        resetPositionsCaption: "Restaura la disposició predeterminada del botó i els separadors si s’han mogut.",
+        shortcutSection: "Drecera",
+        shortcutToggle: "Alternar icones ocultes",
+        contextMenuExpand: "Desplegar icones",
+        contextMenuCollapse: "Plegar icones",
+        contextMenuShowAll: "Mostrar totes les icones",
+        contextMenuHideAlways: "Amagar les icones sempre ocultes",
+        contextMenuSettings: "Configuració…",
+        tooltipExpand: "Vorssaint: Fes clic per desplegar les icones ocultes",
+        tooltipCollapse: "Vorssaint: Fes clic per plegar les icones ocultes",
+        tooltipCollapseShowAll: "Vorssaint: Fes clic per plegar (doble clic o clic dret per mostrar-ho tot)",
+        tooltipCollapseHideAlways: "Vorssaint: Fes clic per plegar (doble clic o clic dret per amagar les sempre ocultes)",
+        tooltipSeparator: "Vorssaint: Separador de la barra de menús (arrossega icones amb ⌘ a l’esquerra per amagar-les)",
+        tooltipAlwaysHidden: "Vorssaint: Separador de sempre ocultes",
+        diagramAlwaysHidden: "Sempre ocultes",
+        diagramHidden: "Icones ocultes",
+        diagramVisible: "Visibles"
     )
 }

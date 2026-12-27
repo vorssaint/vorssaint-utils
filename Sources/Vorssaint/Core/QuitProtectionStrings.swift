@@ -58,11 +58,14 @@ extension FeatureStrings {
     static func quitProtection(_ language: AppLanguage) -> QuitProtectionStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -107,6 +110,41 @@ extension QuitProtectionStrings {
         extraCloseHUDFormat: "Use %@ to close",
         cancelHint: "Esc cancels",
         releaseHint: "Release to confirm",
+        shiftKey: "Shift",
+        optionKey: "Option",
+        controlKey: "Control"
+    )
+
+    static let nl = QuitProtectionStrings(
+        name: "Bescherming tegen stoppen en sluiten",
+        description: "Beschermt ⌘Q en ⌘W tegen onbedoeld indrukken",
+        intro: "Configureer elke sneltoets afzonderlijk. De oorspronkelijke actie wordt pas na de gekozen bevestiging doorgegeven.",
+        enabled: "Bescherm deze sneltoets",
+        enabledCaption: "Andere Command-sneltoetsen blijven normaal werken.",
+        mode: "Bevestigingsmodus",
+        hold: "Houd ingedrukt om te bevestigen",
+        doublePress: "Druk tweemaal",
+        extraModifier: "Vereis extra speciale toets",
+        holdDuration: "Vasthoudduur",
+        doublePressInterval: "Interval voor dubbel drukken",
+        modifier: "Extra speciale toets",
+        appScope: "Apps",
+        allApps: "Alle apps",
+        selectedOnly: "Alleen geselecteerde apps",
+        allExceptSelected: "Alle behalve geselecteerde apps",
+        exceptions: "Geselecteerde apps",
+        noExceptions: "Geen apps geselecteerd",
+        addApp: "Voeg app toe…",
+        feedback: "Toon visuele feedback",
+        accessibilityCaption: "De bescherming gebruikt Toegankelijkheid om alleen ⌘Q en ⌘W overal te volgen.",
+        holdQuitHUDFormat: "Houd %@ ingedrukt om te stoppen",
+        holdCloseHUDFormat: "Houd %@ ingedrukt om te sluiten",
+        doubleQuitHUDFormat: "Druk opnieuw op %@ om te stoppen",
+        doubleCloseHUDFormat: "Druk opnieuw op %@ om te sluiten",
+        extraQuitHUDFormat: "Gebruik %@ om te stoppen",
+        extraCloseHUDFormat: "Gebruik %@ om te sluiten",
+        cancelHint: "Esc annuleert",
+        releaseHint: "Laat los om te bevestigen",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
@@ -182,6 +220,41 @@ extension QuitProtectionStrings {
         controlKey: "Control"
     )
 
+    static let ca = QuitProtectionStrings(
+        name: "Protecció de sortida",
+        description: "Protegeix ⌘Q i ⌘W de les premudes accidentals",
+        intro: "Configura cada drecera per separat. L’acció original només s’executa després de la confirmació seleccionada.",
+        enabled: "Protegeix aquesta drecera",
+        enabledCaption: "Les altres dreceres amb la tecla Ordre continuen funcionant amb normalitat.",
+        mode: "Mode de confirmació",
+        hold: "Mantén premut per confirmar",
+        doublePress: "Prem dues vegades",
+        extraModifier: "Requereix una tecla de modificació addicional",
+        holdDuration: "Durada de la premuda",
+        doublePressInterval: "Interval entre premudes",
+        modifier: "Tecla de modificació addicional",
+        appScope: "Apps",
+        allApps: "Totes les apps",
+        selectedOnly: "Només les apps seleccionades",
+        allExceptSelected: "Totes excepte les seleccionades",
+        exceptions: "Apps seleccionades",
+        noExceptions: "Cap app seleccionada",
+        addApp: "Afegeix una app…",
+        feedback: "Mostra una resposta visual",
+        accessibilityCaption: "La protecció utilitza el permís d’Accessibilitat per observar només ⌘Q i ⌘W a tot el sistema.",
+        holdQuitHUDFormat: "Mantén premut %@ per sortir",
+        holdCloseHUDFormat: "Mantén premut %@ per tancar",
+        doubleQuitHUDFormat: "Prem %@ de nou per sortir",
+        doubleCloseHUDFormat: "Prem %@ de nou per tancar",
+        extraQuitHUDFormat: "Fes servir %@ per sortir",
+        extraCloseHUDFormat: "Fes servir %@ per tancar",
+        cancelHint: "Esc per cancel·lar",
+        releaseHint: "Deixa anar per confirmar",
+        shiftKey: "Majúscules",
+        optionKey: "Opció",
+        controlKey: "Control"
+    )
+
     static let sk = QuitProtectionStrings(
         name: "Ochrana pred ukončením a zatvorením",
         description: "Chráni ⌘Q a ⌘W pred náhodným stlačením",
@@ -212,6 +285,41 @@ extension QuitProtectionStrings {
         extraCloseHUDFormat: "Použite %@ na zatvorenie",
         cancelHint: "Esc zruší",
         releaseHint: "Uvoľnením potvrdíte",
+        shiftKey: "Shift",
+        optionKey: "Option",
+        controlKey: "Control"
+    )
+
+    static let cs = QuitProtectionStrings(
+        name: "Ochrana před ukončením a zavřením",
+        description: "Chrání ⌘Q a ⌘W před náhodným stisknutím",
+        intro: "Nastavte každou zkratku samostatně. Původní akce se provede až po zvoleném potvrzení.",
+        enabled: "Chránit tuto zkratku",
+        enabledCaption: "Ostatní zkratky s Command fungují beze změny.",
+        mode: "Režim potvrzení",
+        hold: "Podržet pro potvrzení",
+        doublePress: "Dvojité stisknutí",
+        extraModifier: "Vyžadovat další modifikátor",
+        holdDuration: "Doba podržení",
+        doublePressInterval: "Interval mezi stisky",
+        modifier: "Další modifikátor",
+        appScope: "Aplikace",
+        allApps: "Všechny aplikace",
+        selectedOnly: "Pouze vybrané aplikace",
+        allExceptSelected: "Všechny kromě vybraných aplikací",
+        exceptions: "Vybrané aplikace",
+        noExceptions: "Nejsou vybrány žádné aplikace",
+        addApp: "Přidat aplikaci…",
+        feedback: "Zobrazit vizuální zpětnou vazbu",
+        accessibilityCaption: "Ochrana používá Zpřístupnění ke sledování pouze ⌘Q a ⌘W globálně.",
+        holdQuitHUDFormat: "Podržte %@ pro ukončení",
+        holdCloseHUDFormat: "Podržte %@ pro zavření",
+        doubleQuitHUDFormat: "Stiskněte %@ znovu pro ukončení",
+        doubleCloseHUDFormat: "Stiskněte %@ znovu pro zavření",
+        extraQuitHUDFormat: "Použijte %@ pro ukončení",
+        extraCloseHUDFormat: "Použijte %@ pro zavření",
+        cancelHint: "Esc zruší",
+        releaseHint: "Uvolněním potvrdíte",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"

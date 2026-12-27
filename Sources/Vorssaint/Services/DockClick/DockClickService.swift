@@ -86,7 +86,7 @@ final class DockClickService {
 
     private func start() {
         guard tap == nil else { return }
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -104,7 +104,7 @@ final class DockClickService {
         self.tap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
@@ -112,10 +112,7 @@ final class DockClickService {
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
-        if let tap { CFMachPortInvalidate(tap) }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
         for (_, sweep) in pendingSweeps { sweep.cancel() }
@@ -814,6 +811,10 @@ final class DockClickService {
     /// frames shifted on the short axis (observed ~72 pt on macOS 27), while
     /// the long-axis coordinates stay truthful. The strip gate above already
     /// bounded the short axis.
+    ///
+    /// The tile's place in that list is carried into the resolution: several
+    /// tiles can name one bundle, one per process of an app that runs as
+    /// several.
     private func dockApplication(at point: CGPoint) -> NSRunningApplication? {
         guard let dockPID = dockProcessID() else { return nil }
         let dockElement = AXUIElementCreateApplication(dockPID)
@@ -825,17 +826,19 @@ final class DockClickService {
                   let listFrame = Self.axFrame(child)
             else { continue }
             let horizontal = listFrame.width >= listFrame.height
-            for item in items {
+            for (index, item) in items.enumerated() {
                 guard let frame = Self.axFrame(item) else { continue }
                 let hit = horizontal
                     ? (point.x >= frame.minX && point.x <= frame.maxX)
                     : (point.y >= frame.minY && point.y <= frame.maxY)
                 guard hit, let url = Self.urlAttribute(item) else { continue }
-                let standardized = url.standardizedFileURL.path
-                return NSWorkspace.shared.runningApplications.first {
-                    $0.activationPolicy == .regular && !$0.isTerminated
-                        && $0.bundleURL?.standardizedFileURL.path == standardized
-                }
+                // Which tile was hit, not just which bundle it names, decides
+                // the process the click acts on: an app running as several
+                // processes gets a tile each and every one carries the same URL,
+                // while everything this service does afterwards is keyed by pid.
+                return DockTileResolver.application(forTileAt: index,
+                                                    in: items,
+                                                    bundlePath: url.standardizedFileURL.path)
             }
         }
         return nil

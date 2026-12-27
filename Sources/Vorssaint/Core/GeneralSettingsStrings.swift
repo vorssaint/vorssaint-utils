@@ -38,11 +38,14 @@ extension FeatureStrings {
     static func generalSettings(_ language: AppLanguage) -> GeneralSettingsStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -113,6 +116,35 @@ extension GeneralSettingsStrings {
         sectionUtilities: "Screenshots, cleaner, updates and other tools.",
         sectionControls: "Switches for mouse, keyboard and window features.",
         sectionToggles: "One-click actions like dark mode and muting the mic."
+    )
+
+    static let nl = GeneralSettingsStrings(
+        pageDescription: "Hoe Vorssaint start, eruitziet en wat het menubalkpaneel toont.",
+        appearanceCaption: "Geldt voor vensters en panelen van Vorssaint, niet voor de hele Mac.",
+        launchAtLoginCaption: "Opent automatisch telkens wanneer je de Mac aanzet.",
+        liquidGlassCaption: "Doorzichtige, glasachtige panelen.",
+        liquidGlassOtherWindows: "Andere vensters en panelen",
+        panelIntro: "Klik op het Vorssaint-symbool in de menubalk om het paneel te openen. De tabbladen staan in deze volgorde.",
+        panelReorderHint: "Sleep om de volgorde te wijzigen. Schakel uit wat je niet nodig hebt.",
+        menuBarIconTitle: "Menubalksymbool",
+        menuBarIconCaption: "Kies het symbool van Vorssaint in de menubalk.",
+        menuBarIconOther: "Ander symbool",
+        menuBarIconOtherCaption: "Typ de naam van een SF Symbol. Laat dit leeg om het Vorssaint-symbool te gebruiken.",
+        menuBarIconUnknown: "Deze Mac heeft geen symbool met die naam.",
+        menuBarIconReset: "Gebruik het Vorssaint-symbool",
+        iconMissingTitle: "Kun je het symbool niet vinden?",
+        iconMissingCaption: "Een volle menubalk kan het verbergen, vooral op Macs met een inkeping.",
+        sectionKeepAwake: "Houdt je Mac wakker zolang je wilt.",
+        sectionDisplays: "Helderheid van je beeldschermen.",
+        sectionMixer: "Volume per app, elk met een eigen schuifknop.",
+        sectionSystem: "Processor, grafische processor en geheugen in één oogopslag.",
+        sectionNetwork: "Internetsnelheid en welke apps het gebruiken.",
+        sectionDisks: "Vrije ruimte en schijfactiviteit.",
+        sectionPower: "Batterij, opladen en stroomverbruik.",
+        sectionFanControl: "Ventilatorsnelheden en je eigen ventilatorcurve.",
+        sectionUtilities: "Schermafbeeldingen, opruimen, updates en andere hulpmiddelen.",
+        sectionControls: "Schakelaars voor muis-, toetsenbord- en vensterfuncties.",
+        sectionToggles: "Acties met één klik, zoals donkere modus en microfoon uitschakelen."
     )
 
     static let ptBR = GeneralSettingsStrings(
@@ -231,6 +263,36 @@ extension GeneralSettingsStrings {
         sectionToggles: "Acciones de un clic, como el modo oscuro y silenciar el micrófono."
     )
 
+    static let ca = GeneralSettingsStrings(
+        pageDescription: "Com s’inicia el Vorssaint, quin aspecte té i què mostra el tauler de la barra de menús.",
+        appearanceCaption: "S’aplica a les finestres i els taulers del Vorssaint, no a tot el Mac.",
+        launchAtLoginCaption: "S’obre sol cada vegada que engegues el Mac.",
+        liquidGlassCaption: "Taulers translúcids, amb aspecte de vidre.",
+        liquidGlassOtherWindows: "Altres finestres i taulers",
+        panelIntro: "Fes clic a la icona del Vorssaint a la barra de menús per obrir el tauler. Les pestanyes apareixen en aquest ordre.",
+        panelReorderHint: "Arrossega per reordenar. Desactiva el que no necessitis.",
+        menuBarIconTitle: "Icona de la barra de menús",
+        menuBarIconCaption: "Tria la icona que el Vorssaint mostra a la barra de menús.",
+        menuBarIconOther: "Un altre símbol",
+        menuBarIconOtherCaption: "Escriu el nom de qualsevol SF Symbol. Deixa-ho en blanc per fer servir la icona del Vorssaint.",
+        menuBarIconUnknown: "Aquest Mac no té cap símbol amb aquest nom.",
+        menuBarIconReset: "Utilitza la icona del Vorssaint",
+        iconMissingTitle: "No trobes la icona?",
+        // No Apple or TERMCAT form exists for the display cutout, and “osca” and “notch” both circulate. “Osca” is in Softcatalà’s dictionary and Viquipèdia, so this first mention gives both; “osca” elsewhere.
+        iconMissingCaption: "Una barra de menús plena pot ocultar-la, sobretot als Mac amb osca (notch).",
+        sectionKeepAwake: "Manté el Mac actiu tant de temps com vulguis.",
+        sectionDisplays: "Brillantor de les pantalles.",
+        sectionMixer: "Volum de cada app, amb un regulador per a cadascuna.",
+        sectionSystem: "Processador, gràfics i memòria d’un cop d’ull.",
+        sectionNetwork: "Velocitat d’internet i quines apps en fan ús.",
+        sectionDisks: "Espai lliure i activitat dels discos.",
+        sectionPower: "Bateria, càrrega i consum d’energia.",
+        sectionFanControl: "Velocitat dels ventiladors i corba de ventilació pròpia.",
+        sectionUtilities: "Captures de pantalla, netejador, actualitzacions i altres eines.",
+        sectionControls: "Interruptors per a funcions del ratolí, el teclat i les finestres.",
+        sectionToggles: "Accions d’un sol clic, com ara el mode fosc o silenciar el micròfon."
+    )
+
     static let sk = GeneralSettingsStrings(
         pageDescription: "Ako sa Vorssaint spúšťa, ako vyzerá a čo zobrazuje jeho panel v lište.",
         appearanceCaption: "Platí len pre vlastné okná a panely Vorssaint, nie pre celý Mac.",
@@ -258,6 +320,35 @@ extension GeneralSettingsStrings {
         sectionUtilities: "Snímky obrazovky, čistenie, aktualizácie a ďalšie nástroje.",
         sectionControls: "Prepínače pre funkcie myši, klávesnice a okien.",
         sectionToggles: "Akcie na jedno kliknutie, napríklad tmavý režim a stlmenie mikrofónu."
+    )
+
+    static let cs = GeneralSettingsStrings(
+        pageDescription: "Jak se Vorssaint spouští, jak vypadá a co zobrazuje jeho panel na liště.",
+        appearanceCaption: "Platí jen pro vlastní okna a panely Vorssaint, ne pro celý Mac.",
+        launchAtLoginCaption: "Otevře se sám pokaždé, když zapnete Mac.",
+        liquidGlassCaption: "Průhledné panely ve stylu skla.",
+        liquidGlassOtherWindows: "Ostatní okna a panely",
+        panelIntro: "Kliknutím na ikonu Vorssaint na liště otevřete panel. Jeho karty se zobrazují v tomto pořadí.",
+        panelReorderHint: "Přetažením změníte pořadí. Vypněte cokoli, co nepotřebujete.",
+        menuBarIconTitle: "Ikona na řádku nabídek",
+        menuBarIconCaption: "Vyberte ikonu, kterou Vorssaint zobrazuje na řádku nabídek.",
+        menuBarIconOther: "Jiný symbol",
+        menuBarIconOtherCaption: "Zadejte název libovolného symbolu SF Symbols. Pokud chcete použít ikonu Vorssaint, nechte pole prázdné.",
+        menuBarIconUnknown: "Tento Mac nemá symbol s tímto názvem.",
+        menuBarIconReset: "Použít ikonu Vorssaint",
+        iconMissingTitle: "Nemůžete najít ikonu?",
+        iconMissingCaption: "Přeplněný řádek nabídek ji může skrýt, zejména na Macích s výřezem.",
+        sectionKeepAwake: "Udrží váš Mac probuzený tak dlouho, jak chcete.",
+        sectionDisplays: "Jas vašich obrazovek.",
+        sectionMixer: "Hlasitost každé aplikace, každá má vlastní posuvník.",
+        sectionSystem: "Procesor, grafika a paměť na jeden pohled.",
+        sectionNetwork: "Rychlost internetu a které aplikace ho využívají.",
+        sectionDisks: "Volné místo a aktivita disku.",
+        sectionPower: "Baterie, nabíjení a spotřeba energie.",
+        sectionFanControl: "Rychlost ventilátorů a vlastní křivka ventilátoru.",
+        sectionUtilities: "Snímky obrazovky, čištění, aktualizace a další nástroje.",
+        sectionControls: "Přepínače pro funkce myši, klávesnice a oken.",
+        sectionToggles: "Akce na jedno kliknutí, například tmavý režim a ztlumení mikrofonu."
     )
 
     static let de = GeneralSettingsStrings(

@@ -9,6 +9,7 @@ struct PanelClipboardView: View {
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var enabled = false
     @AppStorage(DefaultsKey.clipboardHistoryShortcutEnabled) private var shortcutEnabled = true
     @State private var query = ""
+    @State private var searchSurface = ClipboardHistorySearchSurface.view(UUID())
     @State private var copiedID: UUID?
     /// Counts copies, so the list also follows an entry copied again while
     /// it still carries the tick.
@@ -37,7 +38,7 @@ struct PanelClipboardView: View {
     }
 
     private var filteredEntries: [ClipboardHistoryEntry] {
-        history.filteredEntries(matching: query)
+        history.filteredEntries(matching: query, surface: searchSurface)
     }
 
     private var canReorderEntries: Bool {
@@ -55,7 +56,10 @@ struct PanelClipboardView: View {
             entriesList
         }
         .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-        .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
+        .onDisappear {
+            history.cancelSearch(on: searchSurface)
+            PanelInteractionState.shared.viewKeepsPopoverOpen = false
+        }
     }
 
     private var header: some View {
@@ -240,6 +244,13 @@ struct PanelClipboardView: View {
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(Color.accentColor)
             }
+            if let note = entry.note {
+                SearchHighlightText.text(note, tokens: searchTokens, fontSize: 10)
+                    .font(.system(size: 10))
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             entryPreview(entry)
             HStack(spacing: 6) {
                 Button {
@@ -271,7 +282,7 @@ struct PanelClipboardView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
                 .help(entry.isPinned ? text.unpin : text.pin)
-                if entry.kind == .image, AppFeature.screenshot.isAvailable {
+                if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     Button { history.editImage(entry) } label: {
                         Image(systemName: "pencil")
                             .font(.system(size: 10, weight: .bold))
