@@ -305,12 +305,51 @@ enum NotchTests {
         func titleWidth(_ language: AppLanguage) -> CGFloat {
             NotchCaptureControlsLayout.titleWidth(FeatureStrings.screenshot(language).screenCaptureTitle)
         }
+        // The narrowest mathematical split can strand the preposition on
+        // line one. The actual second line must fit at the scale floor.
+        let phrases: [(AppLanguage, ScreenCaptureTool, String)] = [
+            (.es, .screenshot, "de pantalla"), (.ca, .screenshot, "de pantalla"),
+            (.ptBR, .scrolling, "com rolagem"), (.fr, .color, "de couleur")
+        ]
+        for (language, tool, phrase) in phrases {
+            let title = tool.settingsTitle(.localized(language), language: language)
+            let lines = FeatureStrings.captureTitleLines(title, tool: tool, language: language)
+            suite.expect(lines.map { "\($0.0) \($0.1)" == title && $0.1 == phrase } == true,
+                         "measure the full \(language.rawValue) \(tool.rawValue) title with its final phrase intact")
+        }
         for language in AppLanguage.allCases {
             let host = NSHostingView(rootView: Text(FeatureStrings.screenshot(language).screenCaptureTitle)
                 .font(Font(NotchCaptureControlsLayout.titleFont as CTFont)).fixedSize())
             host.layoutSubtreeIfNeeded()
             suite.expect(host.fittingSize.width <= titleWidth(language),
                          "the measured capture title covers the \(language.rawValue) title as drawn (\(host.fittingSize.width))")
+
+            let tools = ScreenCaptureTool.allCases
+            let labels = tools.map { tool in
+                FeatureStrings.compactCaptureTitle(tool, language)
+                    ?? tool.settingsTitle(.localized(language), language: language)
+            }
+            suite.expect(Set(labels).count == tools.count && !labels.contains(""),
+                         "compact capture tools remain distinct in \(language.rawValue)")
+            // Six tiles share the row after its margins, gaps and button padding.
+            let width = (NotchSize.widthRange.lowerBound - 2 * 18 - 5 * 6) / 6 - 2 * 4
+            for (tool, label) in zip(tools, labels) {
+                let text = Text(label).font(.system(size: 11 * 0.85, weight: .medium)).fontWidth(.compressed)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: width)
+                let height = NSHostingView(rootView: text).fittingSize.height
+                suite.expect(height > 0 && height <= 28,
+                             "the narrowest capture row fits \(language.rawValue) \(tool.rawValue) in two lines")
+                switch (tool, language) {
+                case (.color, .es), (.scrolling, .it), (.recording, .it), (.recording, .fr):
+                    for word in label.split(whereSeparator: { $0.isWhitespace }) {
+                        let token = Text(String(word)).font(.system(size: 11 * 0.85, weight: .medium))
+                            .fontWidth(.compressed).fixedSize()
+                        suite.expect(NSHostingView(rootView: token).fittingSize.width <= width,
+                                     "the narrowest capture tile keeps \(word) on one line")
+                    }
+                default: break
+                }
+            }
         }
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         var geometries: [NotchGeometry] = []
@@ -327,10 +366,16 @@ enum NotchTests {
             }
         }
         let clearance = NotchCaptureControlsLayout.cameraClearance
+        // Each translation was checked against the rendered title above.
+        // The geometry calculation only receives the measured width.
+        var seenWidths = Set<CGFloat>()
+        let titles = AppLanguage.allCases.compactMap { language -> (AppLanguage, CGFloat)? in
+            let width = titleWidth(language)
+            return seenWidths.insert(width).inserted ? (language, width) : nil
+        }
         for geometry in geometries {
             let previousHeight = geometry.safeContentTop + 28 + 12 + NotchLayout.shortcutHeight + 16
-            for language in AppLanguage.allCases {
-                let title = titleWidth(language)
+            for (language, title) in titles {
                 let layout = NotchCaptureControlsLayout(geometry: geometry, titleWidth: title, capturesAudio: false)
                 suite.expect(layout.size.width == geometry.expandedWidth
                              && layout.headerTop + layout.headerHeight + 12 >= geometry.cameraHeight,
@@ -1038,8 +1083,10 @@ enum NotchTests {
                         func content(_ wing: CGFloat) -> CGFloat { wing - notice.inset(wing: wing) - notice.cameraGap }
                         suite.expect(width(notice.level == nil ? notice.title : notice.detail) + 18 + 8 <= content(wings.leading),
                                "power labels and connection status fit beside their icon in \(language)")
-                        suite.expect(notice.level != nil || width(notice.detail) <= content(wings.trailing),
-                               "a device name and a charge percentage fit the opposite wing in \(language)")
+                        if notice.level == nil {
+                            suite.expect(width(notice.detail) <= content(wings.trailing),
+                                         "a device name and a charge percentage fit the opposite wing in \(language)")
+                        }
                         let size = geometry.noticeSize(wings: wings)
                         var shifted = geometry
                         shifted.surfaceShift = geometry.noticeShift(wings)
@@ -1052,6 +1099,7 @@ enum NotchTests {
                 }
             }
         }
+        let content = width("100%") + 18 + 8
         for event in [NotchEvent.volume, .brightness, .keyboardLight] {
             let widest = NotchNotice(event: event, title: "Level", detail: "100%",
                                      symbol: "speaker.wave.2", level: 1).preferredWingWidth
@@ -1059,7 +1107,6 @@ enum NotchTests {
                 let notice = NotchNotice(event: event, title: "Level", detail: "\(percent)%",
                                          symbol: "speaker.wave.2", level: Double(percent) / 100)
                 let wing = notice.preferredWingWidth
-                let content = width("100%") + 18 + 8
                 suite.expect(content + NotchNotice.levelInset <= wing && wing < content + NotchNotice.levelInset + 1
                              && notice.inset(wing: wing) == NotchNotice.levelInset,
                              "a level's wings fit its mark and widest reading, with no empty black at the end")
@@ -4315,6 +4362,7 @@ enum NotchTests {
         suite.expect(calendarWings.compactActivityWingWidth == 120 && !calendarWings.compactActivityUsesFooter
                      && calendarFooter.compactActivityUsesFooter && calendarFooter.compactActivityCameraGap == 0,
                      "the event title uses the available wings or a full row below a crowded physical notch")
+        calendarFooterContracts(suite, screen: physical.screen, event: event("가나다라마바", 3529, 5400), now: now)
         suite.expect(physical.compactCalendarGeometry(wing: 90).compactActivityWingWidth == 90
                      && physical.compactCalendarGeometry(wing: 30).compactActivityWingWidth == 72
                      && physical.compactCalendarGeometry(wing: 500).compactActivityWingWidth == 120
@@ -4358,6 +4406,36 @@ enum NotchTests {
                                                            locale: british, calendar: calendar) == "Tue 09:00",
                      "the tile reads a start today as its time and adds the weekday for a later day, in the calendar's zone")
         calendarMonthContracts(suite)
+    }
+
+    private static func calendarFooterContracts(_ suite: TestSuite, screen: CGRect, event: NotchCalendarEvent, now: Date) {
+        let gap = NotchLayout.compactEdgeGap
+        let time = NotchCalendarSupport.countdownText(until: event.start, now: now)
+        let row = NSHostingView(rootView: HStack(spacing: 6) {
+            Circle().frame(width: NotchCalendarSupport.stripDotWidth, height: NotchCalendarSupport.stripDotWidth)
+            Text(event.title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+            Text(time).font(.system(size: 13, weight: .medium)).monospacedDigit().lineLimit(1)
+        }.fixedSize()).fittingSize
+        for room: CGFloat? in [nil, 0, 30] {
+            let base = NotchGeometry(screen: screen, safeAreaTop: 38, cameraWidth: 210, compactSideRoom: room)
+            let solo = base.compactCalendarGeometry
+            let size = solo.compactActivitySize
+            suite.expect(solo.compactActivityUsesFooter && size.width == base.cameraWidth
+                         && solo.compactActivityTopPadding == base.cameraHeight
+                         && abs(size.height - base.cameraHeight - row.height - 2 * gap) <= 1,
+                         "a lone countdown below a crowded camera adds just one line and its edge gaps")
+            let inset = solo.compactActivityHorizontalPadding + solo.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+            suite.expect(row.width + 2 * inset <= size.width,
+                         "a short event and its full countdown fit between the footer's corners")
+            suite.expect(solo.activationArea(in: size, hasHeader: false, compactActivity: true).maxY
+                         == base.cameraHeight, "the camera's button ends where the event's button begins")
+            let join = base.compactCalendarGeometry(wing: 120, showsJoin: true)
+            let paired = base.compactCalendarGeometry(wing: 80, paired: true)
+            suite.expect(join.compactActivityContentHeight >= NotchCalendarSupport.stripJoinWidth + 2 * gap
+                         && paired.compactActivityContentHeight == base.compactActivityContentHeight
+                         && base.compactDownloadGeometry().compactActivityContentHeight == 32,
+                         "Join, companion marks and downloads keep their taller footer")
+        }
     }
 
     /// Events chosen from their menu in the island, with the countdown for

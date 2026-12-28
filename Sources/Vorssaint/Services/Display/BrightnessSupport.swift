@@ -58,6 +58,70 @@ enum BrightnessSupport {
         pending ?? probed
     }
 
+    /// Only backlight readings and successful hardware writes belong here.
+    /// Gamma and extended slider levels have a different scale. All state dies
+    /// with the brightness session, including the history of serial collisions.
+    struct BacklightMemory {
+        private(set) var online: [UInt32: String] = [:]
+        private var local: [UInt32: Double] = [:]
+        private static let limit = 16
+        private var saved: [(key: String, level: Double)] = []
+        private var ambiguous = Set<String>()
+
+        static func identifiable(_ fingerprint: String) -> Bool {
+            let parts = fingerprint.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 3 else { return false }
+            return parts.allSatisfy { part in
+                guard let number = UInt32(part), number > 0, number != .max,
+                      number != 0x756E6B6E else { return false }
+                return String(number) == part
+            }
+        }
+
+        /// Return the connections that can keep their ID-local state. Seeing
+        /// only one of a pair later does not make its shared serial unique.
+        mutating func discover(_ current: [UInt32: String]) -> Set<UInt32> {
+            let groups = Dictionary(grouping: current, by: \.value)
+            for (key, ids) in groups where ids.count > 1 {
+                guard Self.identifiable(key) else { continue }
+                // Never evict an ambiguity and silently trust that serial again.
+                if ambiguous.count < Self.limit { ambiguous.insert(key) }
+                saved.removeAll { $0.key == key }
+            }
+            let continuing = Set(current.compactMap { id, key -> UInt32? in
+                guard online[id] == key else { return nil }
+                if !canReconnect(key) {
+                    let previousIDs = Set(online.filter { $0.value == key }.keys)
+                    guard previousIDs == Set(groups[key, default: []].map(\.key)) else { return nil }
+                }
+                return id
+            })
+            local = local.filter { continuing.contains($0.key) }
+            online = current
+            return continuing
+        }
+
+        func canReconnect(_ key: String) -> Bool {
+            ambiguous.count < Self.limit && Self.identifiable(key) && !ambiguous.contains(key)
+        }
+
+        func level(for id: UInt32, fingerprint: String) -> Double? {
+            guard online[id] == fingerprint else { return nil }
+            if let level = local[id] { return level }
+            guard canReconnect(fingerprint) else { return nil }
+            return saved.first { $0.key == fingerprint }?.level
+        }
+
+        mutating func record(_ level: Double, for id: UInt32, fingerprint: String) {
+            guard online[id] == fingerprint else { return }
+            local[id] = level
+            guard canReconnect(fingerprint) else { return }
+            saved.removeAll { $0.key == fingerprint }
+            saved.append((fingerprint, level))
+            if saved.count > Self.limit { saved.removeFirst() }
+        }
+    }
+
     /// VCP code for luminance in the DDC/CI standard.
     static let luminanceCode: UInt8 = 0x10
     /// 7-bit I2C address DDC displays listen on.
@@ -268,12 +332,15 @@ enum BrightnessSupport {
         return !rememberedPaths.contains(pathKey)
     }
 
-    /// Recheck a remembered write-only brightness path once after waking or
-    /// changing displays while speaker discovery is running.
+    /// Recheck a remembered write-only brightness path once after launch, a
+    /// wake or a display change. One failed read, such as an HDMI link still
+    /// renegotiating after a wake, would otherwise keep a monitor that answers
+    /// on the write-only route for good, without its reading or the choices
+    /// of a readable monitor.
     static func shouldProbeLuminance(pathKey: String?, writeOnlyPaths: Set<String>,
-                                     probesAudio: Bool, recheckedPaths: Set<String>) -> Bool {
+                                     recheckedPaths: Set<String>) -> Bool {
         guard let pathKey, writeOnlyPaths.contains(pathKey) else { return true }
-        return probesAudio && !recheckedPaths.contains(pathKey)
+        return !recheckedPaths.contains(pathKey)
     }
 
     /// Whether a preference sync has to force a scan for the speaker setting:
@@ -288,11 +355,11 @@ enum BrightnessSupport {
     /// How long to wait before reading a monitor again after a brightness
     /// read failed, or nil when its write-only answer stands. A monitor that
     /// answered earlier this session can still be renegotiating its link
-    /// after a wake or a dropout, and one failed read would hide its speakers
-    /// until the next wake. `attempt` counts from 1.
-    static func ddcRetryDelay(attempt: Int, probesAudio: Bool,
-                              repliedThisSession: Bool) -> TimeInterval? {
-        guard probesAudio, repliedThisSession,
+    /// after a wake or a dropout, and one failed read would hide its reading
+    /// and speakers until the next wake, with or without speaker volume. A
+    /// monitor that never answered is not read again. `attempt` counts from 1.
+    static func ddcRetryDelay(attempt: Int, repliedThisSession: Bool) -> TimeInterval? {
+        guard repliedThisSession,
               attempt >= 1, attempt <= ddcRetryDelays.count else { return nil }
         return ddcRetryDelays[attempt - 1]
     }
@@ -374,20 +441,54 @@ enum BrightnessSupport {
     // MARK: - Display switching
 
     enum DisplayConfigurationResult: Equatable {
-        case success, closedLid, failed
+        case success, closedLid, failed, changedDisplay
     }
 
     /// An enable the closed lid denied waits here until the lid opens. Failed
     /// restore-all requests also wait for a later wake. A request a person
     /// tapped for, or one a restore-all owes, is kept when a headless recovery
     /// brings another display back instead.
-    struct DeferredDisplayRestoration {
+    final class DeferredDisplayRestoration {
         private(set) var ids = Set<UInt32>()
+        // Only the external identities are shared with the discovery queue.
+        // Keep an invalidated request distinct from a managed recovery until
+        // the main thread retires it, even if the next scan sees no conflict.
+        enum ExternalRequest {
+            case waiting(String)
+            case invalidated
+        }
+        private let requestLock = NSLock()
+        private var externalRequests: [UInt32: ExternalRequest] = [:]
         private var headlessIDs = Set<UInt32>()
         private var keptIDs = Set<UInt32>()
         private var lastLidClosed: Bool? = true
 
-        mutating func record(_ id: UInt32, result: DisplayConfigurationResult) {
+        func externalRequest(for id: UInt32) -> ExternalRequest? {
+            requestLock.withLock { externalRequests[id] }
+        }
+
+        static func missingSerial(_ current: String, for original: String) -> Bool {
+            current.hasSuffix(":0") && original.hasPrefix(current.dropLast())
+        }
+
+        static func conflicts(_ id: UInt32, with requested: String, in fingerprints: [UInt32: String]) -> Bool {
+            fingerprints.contains { other, key in
+                if other != id { return key == requested }
+                return key != requested && !missingSerial(key, for: requested)
+            }
+        }
+
+        func observe(_ fingerprints: [UInt32: String]) {
+            requestLock.withLock {
+                for (id, request) in externalRequests {
+                    if case .waiting(let key) = request, Self.conflicts(id, with: key, in: fingerprints) {
+                        externalRequests[id] = .invalidated
+                    }
+                }
+            }
+        }
+
+        func record(_ id: UInt32, result: DisplayConfigurationResult) {
             if result == .closedLid {
                 ids.insert(id)
                 lastLidClosed = true
@@ -395,31 +496,32 @@ enum BrightnessSupport {
             if result == .failed, keptIDs.contains(id) {
                 ids.insert(id)
             }
-            if result == .success {
+            if result == .success || result == .changedDisplay {
                 ids.remove(id)
                 headlessIDs.remove(id)
                 keptIDs.remove(id)
+                requestLock.withLock { externalRequests[id] = nil }
             }
         }
 
-        mutating func keep(_ id: UInt32) {
+        func keep(_ id: UInt32, externalFingerprint: String? = nil) {
             keptIDs.insert(id)
+            requestLock.withLock { externalRequests[id] = externalFingerprint.map(ExternalRequest.waiting) }
         }
 
-        mutating func recordHeadless(_ id: UInt32,
-                                     result: DisplayConfigurationResult) {
+        func recordHeadless(_ id: UInt32, result: DisplayConfigurationResult) {
             record(id, result: result)
             if result == .closedLid && !keptIDs.contains(id) {
                 headlessIDs.insert(id)
             }
         }
 
-        mutating func cancelHeadless() {
+        func cancelHeadless() {
             ids.subtract(headlessIDs.subtracting(keptIDs))
             headlessIDs.removeAll()
         }
 
-        mutating func candidates(lidClosed: Bool?, retryFailures: Bool = false) -> Set<UInt32> {
+        func candidates(lidClosed: Bool?, retryFailures: Bool = false) -> Set<UInt32> {
             let opened = lidClosed == false && lastLidClosed != false
             if let lidClosed { lastLidClosed = lidClosed }
             return opened || retryFailures ? ids : []

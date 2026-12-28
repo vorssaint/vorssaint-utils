@@ -506,10 +506,13 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             let prefixBottom: CGFloat
             let documentSize: NSSize
             let viewport: NSRect
+            var bottomClamp: NSRect?
+            var headerResized = false
+            var pendingShrink: (delta: CGFloat, originalY: CGFloat)?
         }
         private weak var scroll: NSScrollView?
         private var observer: NSObjectProtocol?
-        private var documentObserver: NSObjectProtocol?
+        private var frameObservers: [NSObjectProtocol] = []
         private var geometry: Geometry?
         private var adjustment: DispatchWorkItem?
         private var restoring = false
@@ -517,7 +520,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
         deinit {
             adjustment?.cancel()
             if let observer { NotificationCenter.default.removeObserver(observer) }
-            if let documentObserver { NotificationCenter.default.removeObserver(documentObserver) }
+            for token in frameObservers { NotificationCenter.default.removeObserver(token) }
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -526,6 +529,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             schedule()
         }
         override func setFrameSize(_ newSize: NSSize) {
+            if newSize.height != frame.height { geometry?.headerResized = true }
             super.setFrameSize(newSize)
             schedule()
         }
@@ -549,8 +553,13 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             if let previous = geometry,
                previous.documentSize != current.documentSize
                 || previous.prefixBottom != current.prefixBottom {
-                // A shrinking document can clamp the clip before the notice
-                // view is resized. Keep the earlier snapshot until layout ends.
+                // Remember the actual clamp. If a second layout grows the
+                // document before restore(), its new limit cannot tell us
+                // how far AppKit already moved the viewport.
+                if current.viewport.minY < previous.viewport.minY,
+                   current.viewport == scroll?.contentView.constrainBoundsRect(previous.viewport) {
+                    geometry?.bottomClamp = current.viewport
+                }
                 schedule()
                 return
             }
@@ -562,7 +571,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                   let document = enclosing.documentView else { stop(); return }
             if scroll !== enclosing {
                 if let observer { NotificationCenter.default.removeObserver(observer) }
-                if let documentObserver { NotificationCenter.default.removeObserver(documentObserver) }
+                for token in frameObservers { NotificationCenter.default.removeObserver(token) }
                 scroll = enclosing
                 geometry = nil
                 enclosing.contentView.postsBoundsChangedNotifications = true
@@ -570,15 +579,19 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                     forName: NSView.boundsDidChangeNotification,
                     object: enclosing.contentView, queue: .main
                 ) { [weak self] _ in self?.scrolled() }
-                document.postsFrameChangedNotifications = true
-                documentObserver = NotificationCenter.default.addObserver(
-                    forName: NSView.frameDidChangeNotification,
-                    object: document, queue: .main
-                ) { [weak self] _ in self?.schedule() }
+                // A height-only resize can leave the scroll origin and
+                // the document unchanged. Refresh the viewport size too.
+                frameObservers = [document, enclosing.contentView].map { view in
+                    view.postsFrameChangedNotifications = true
+                    return NotificationCenter.default.addObserver(
+                        forName: NSView.frameDidChangeNotification,
+                        object: view, queue: .main
+                    ) { [weak self] _ in self?.schedule() }
+                }
             }
-            var waitingForDocument = false
+            var pendingGeometry: Geometry?
             defer {
-                if !waitingForDocument { geometry = readGeometry() }
+                geometry = pendingGeometry ?? readGeometry()
                 adjustment = nil
             }
             enclosing.layoutSubtreeIfNeeded()
@@ -587,14 +600,29 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                   previous.viewport.size == current.viewport.size,
                   previous.documentSize.width == current.documentSize.width else { return }
             let clip = enclosing.contentView
-            let expected = clip.constrainBoundsRect(previous.viewport)
+            let expected = clip.constrainBoundsRect(previous.bottomClamp ?? previous.viewport)
             // Keep an intentional scroll or navigation performed after the
             // snapshot, while accepting the document's automatic bottom clamp.
             guard abs(current.viewport.minY - expected.minY) < 0.5,
                   abs(current.viewport.minX - expected.minX) < 0.5 else { return }
             let delta = current.prefixBottom - previous.prefixBottom
-            guard abs(delta) > 0.01 else { return }
+            let headerReturned = previous.headerResized && previous.bottomClamp != nil
+            guard abs(delta) > 0.01 || headerReturned else {
+                // A group can shrink independently of the header. Accept
+                // the new viewport, keeping the old offset only for a
+                // matching header measurement on this same document size.
+                let shrink = current.documentSize.height - previous.documentSize.height
+                if previous.bottomClamp != nil, shrink < 0 {
+                    pendingGeometry = current
+                    pendingGeometry?.pendingShrink = (shrink, previous.viewport.minY)
+                }
+                return
+            }
             var target = previous.viewport
+            if let shrink = previous.pendingShrink, previous.documentSize == current.documentSize,
+               abs(shrink.delta - delta) < 0.5 {
+                target.origin.y = shrink.originalY
+            }
             target.origin.y += delta
             let constrained = clip.constrainBoundsRect(target)
             if delta > 0,
@@ -603,7 +631,7 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
                 // The prefix can resize before SwiftUI grows its document.
                 // Keep the snapshot until that frame change permits the new
                 // offset, instead of losing it against the old bottom limit.
-                waitingForDocument = true
+                pendingGeometry = previous
                 return
             }
             restoring = true
@@ -617,8 +645,8 @@ private struct FeatureHubScrollAnchor: NSViewRepresentable {
             adjustment = nil
             if let observer { NotificationCenter.default.removeObserver(observer) }
             observer = nil
-            if let documentObserver { NotificationCenter.default.removeObserver(documentObserver) }
-            documentObserver = nil
+            for token in frameObservers { NotificationCenter.default.removeObserver(token) }
+            frameObservers.removeAll()
             geometry = nil
             scroll = nil
         }
@@ -948,6 +976,9 @@ struct PermissionsPortalSections: View {
             // read the moment the portal shows; automation is checked off the
             // main thread because the AE round trip can block briefly.
             permissions.refresh()
+            if visiblePermissions.contains(.fullDiskAccess) {
+                permissions.setDiskSurface(pollingDemandID, visible: true)
+            }
             if visiblePermissions.contains(.accessibility)
                 || visiblePermissions.contains(.screenRecording) {
                 permissions.setActivePermissionSurface(pollingDemandID, visible: true)
@@ -960,15 +991,21 @@ struct PermissionsPortalSections: View {
             }
         }
         .onDisappear {
+            permissions.setDiskSurface(pollingDemandID, visible: false)
             permissions.setActivePermissionSurface(pollingDemandID, visible: false)
         }
     }
 
     private func status(for permission: AppPermission) -> PermissionPortalRow.Status {
         switch permission {
-        case .accessibility: return permissions.accessibility ? .granted : .missing
+        case .accessibility:
+            if permissions.accessibilityIsPartial { return .partial }
+            return permissions.accessibility ? .granted : .missing
         case .screenRecording: return permissions.screenRecording ? .granted : .missing
-        case .fullDiskAccess: return permissions.fullDiskAccess ? .granted : .missing
+        case .fullDiskAccess:
+            if permissions.fullDiskAccessIsLimited { return .partial }
+            if permissions.diskAccessIsUnknown { return .unknown }
+            return permissions.fullDiskAccess ? .granted : .missing
         case .filesAndFolders:
             guard AppFeature.cleaner.isAvailable,
                   WhatsAppDownloadSupport.isEnabled else {
@@ -1026,13 +1063,24 @@ struct PermissionsPortalSections: View {
 }
 
 private struct PermissionPortalRow: View {
-    enum Status { case granted, missing, unknown }
+    enum Status { case granted, partial, missing, unknown }
 
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.colorScheme) private var colorScheme
     let permission: AppPermission
     let hub: FeatureHubStrings
     let status: Status
+
+    private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
+
+    private var scopedInstructions: String? {
+        guard Permissions.supportsScopedAccess, status != .granted else { return nil }
+        switch permission {
+        case .accessibility: return guide.appControlInstructions
+        case .fullDiskAccess: return guide.diskInstructions(hub)
+        default: return nil
+        }
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -1060,6 +1108,12 @@ private struct PermissionPortalRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if status == .granted, activeFeatures.isEmpty {
                     unusedCard
+                }
+                if let scopedInstructions {
+                    Text(scopedInstructions)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
                     if status != .granted, hasRequestFlow {
@@ -1100,7 +1154,7 @@ private struct PermissionPortalRow: View {
     private var statusColor: Color {
         switch status {
         case .granted: return PanelMetricColor.green(for: colorScheme)
-        case .missing: return PanelMetricColor.orange(for: colorScheme)
+        case .partial, .missing: return PanelMetricColor.orange(for: colorScheme)
         case .unknown: return .secondary
         }
     }
@@ -1108,6 +1162,7 @@ private struct PermissionPortalRow: View {
     private var chipText: String {
         switch status {
         case .granted: return hub.statusGranted
+        case .partial: return guide.partial
         case .missing: return hub.statusMissing
         case .unknown: return hub.statusUnknown
         }
@@ -1128,7 +1183,9 @@ private struct PermissionPortalRow: View {
 
     private var hasRequestFlow: Bool {
         switch permission {
-        case .accessibility, .screenRecording, .fullDiskAccess: return true
+        case .accessibility: return status == .missing
+        case .screenRecording: return true
+        case .fullDiskAccess: return !Permissions.supportsScopedAccess
         case .notifications: return Permissions.shared.notifications == .undetermined
         case .calendar: return Permissions.shared.calendarAccess == .notDetermined
             || Permissions.shared.calendarAccess == .writeOnly
@@ -1377,7 +1434,9 @@ extension AppFeature {
 extension AppPermission {
     func name(_ hub: FeatureHubStrings) -> String {
         switch self {
-        case .accessibility: return hub.permAccessibility
+        case .accessibility:
+            return Permissions.supportsScopedAccess
+                ? FeatureStrings.permissionGuide(L10n.shared.language).appControlTitle : hub.permAccessibility
         case .screenRecording: return hub.permScreenRecording
         case .fullDiskAccess: return hub.permFullDisk
         case .filesAndFolders: return hub.permFilesAndFolders

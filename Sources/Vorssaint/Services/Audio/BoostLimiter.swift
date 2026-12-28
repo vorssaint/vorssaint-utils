@@ -27,6 +27,14 @@ struct BoostLimiter {
     /// scale so the device never receives a sample at the very edge.
     static let ceiling: Float = 0.944
 
+    /// Round the linked gain down if multiplying it back would put the
+    /// loudest channel one representable sample above the ceiling.
+    static func limitingGain(forPeak peak: Float) -> Float {
+        guard peak > ceiling else { return 1 }
+        let gain = ceiling / peak
+        return gain * peak > ceiling ? gain.nextDown : gain
+    }
+
     /// How long the gain takes to recover after a peak, chosen so speech and
     /// music breathe naturally instead of pumping.
     static let releaseMilliseconds: Double = 160
@@ -63,7 +71,7 @@ struct BoostLimiter {
             // Instant attack, exponential decay toward the current level.
             envelope = peak > envelope ? peak : peak + (envelope - peak) * release
             if envelope > ceiling {
-                let gain = ceiling / envelope
+                let gain = Self.limitingGain(forPeak: envelope)
                 for channel in 0..<channels {
                     samples[base + channel] *= gain
                 }
@@ -89,7 +97,9 @@ final class BoostLookaheadLimiter {
     private var gain: Float = 1
     private var targetGain: Float = 1
     private var attackFrames = 0
-    private var attackStep: Float = 0
+    // A small step may round to zero in Float for the entire attack.
+    private var attackGain: Double = 1
+    private var attackStep: Double = 0
     private var holdFrames = 0
 
     init(channels: Int) {
@@ -116,7 +126,6 @@ final class BoostLookaheadLimiter {
             holdFrames = 0
             activeChannels = channels
         }
-        let ceiling = BoostLimiter.ceiling
         var inputBase = 0
         for _ in 0..<frames {
             var peak: Float = 0
@@ -124,11 +133,12 @@ final class BoostLookaheadLimiter {
                 let magnitude = abs(samples[inputBase + channel])
                 if magnitude > peak { peak = magnitude }
             }
-            let requiredGain = peak > ceiling ? ceiling / peak : 1
+            let requiredGain = BoostLimiter.limitingGain(forPeak: peak)
             let isOverCeiling = requiredGain < 1
             if requiredGain < targetGain {
                 targetGain = requiredGain
-                let nextStep = (targetGain - gain) / Float(Self.lookaheadFrames)
+                if attackFrames == 0 { attackGain = Double(gain) }
+                let nextStep = (Double(targetGain) - attackGain) / Double(Self.lookaheadFrames)
                 attackStep = attackFrames > 0 ? min(attackStep, nextStep) : nextStep
                 // Restarting the deadline cannot violate an earlier one: the
                 // existing, faster ramp is retained whenever that is needed.
@@ -137,9 +147,10 @@ final class BoostLookaheadLimiter {
             if isOverCeiling { holdFrames = Self.lookaheadFrames }
 
             if attackFrames > 0 {
-                gain += attackStep
+                attackGain += attackStep
+                gain = Float(attackGain)
                 attackFrames -= 1
-                if gain <= targetGain {
+                if attackFrames == 0 || gain <= targetGain {
                     gain = targetGain
                     attackFrames = 0
                 }
@@ -194,7 +205,9 @@ final class BoostLookaheadBufferListLimiter {
     private var gain: Float = 1
     private var targetGain: Float = 1
     private var attackFrames = 0
-    private var attackStep: Float = 0
+    // A small step may round to zero in Float for the entire attack.
+    private var attackGain: Double = 1
+    private var attackStep: Double = 0
     private var holdFrames = 0
 
     /// How close to unity the recovering gain may come before it is taken as
@@ -310,11 +323,12 @@ final class BoostLookaheadBufferListLimiter {
                 }
             }
 
-            let requiredGain = peak > ceiling ? ceiling / peak : 1
+            let requiredGain = BoostLimiter.limitingGain(forPeak: peak)
             let isOverCeiling = requiredGain < 1
             if requiredGain < targetGain {
                 targetGain = requiredGain
-                let nextStep = (targetGain - gain) / Float(lookahead)
+                if attackFrames == 0 { attackGain = Double(gain) }
+                let nextStep = (Double(targetGain) - attackGain) / Double(lookahead)
                 attackStep = attackFrames > 0 ? min(attackStep, nextStep) : nextStep
                 // Restarting the deadline cannot violate an earlier one: the
                 // existing, faster ramp is retained whenever that is needed.
@@ -323,9 +337,10 @@ final class BoostLookaheadBufferListLimiter {
             if isOverCeiling { holdFrames = lookahead }
 
             if attackFrames > 0 {
-                gain += attackStep
+                attackGain += attackStep
+                gain = Float(attackGain)
                 attackFrames -= 1
-                if gain <= targetGain {
+                if attackFrames == 0 || gain <= targetGain {
                     gain = targetGain
                     attackFrames = 0
                 }
@@ -380,7 +395,7 @@ struct BoostBufferListLimiter {
             }
             envelope = peak > envelope ? peak : peak + (envelope - peak) * release
             guard envelope > BoostLimiter.ceiling else { continue }
-            let gain = BoostLimiter.ceiling / envelope
+            let gain = BoostLimiter.limitingGain(forPeak: envelope)
             for buffer in buffers {
                 let channels = Int(buffer.mNumberChannels)
                 guard channels > 0,

@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
     private var terminationPreparationPending = false
+    private var quittingForBundleChange = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
@@ -203,22 +204,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         // If Accessibility is granted while the app is running (e.g. during
         // onboarding), bring the input features up without a relaunch.
-        Permissions.shared.$accessibility
+        Permissions.shared.$accessibilityScope
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                FeatureRuntime.shared.sync([
+                var features: [AppFeature] = [
                     .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
-                ])
+                ]
+                // Cleaning Mode owns these taps until it releases the lock.
+                if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
+                    features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
+                                          .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
+                }
+                FeatureRuntime.shared.sync(features)
             }
             .store(in: &cancellables)
 
-        // The Trash can only be watched once Full Disk Access is granted.
-        Permissions.shared.$fullDiskAccess
+        // Folder access can change without a change to Full Disk Access.
+        Permissions.shared.$diskAccess
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in FeatureRuntime.shared.sync([.uninstaller]) }
@@ -328,11 +335,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         UserDefaults.standard.removeObject(forKey: DefaultsKey.startupDidNotFinish)
     }
 
+    /// The installer is already waiting for our exit, or uninstall has
+    /// already removed our data. Only this request may skip the video delay.
+    static func terminateForBundleChange() {
+        let delegate = NSApp.delegate as? AppDelegate
+        delegate?.quittingForBundleChange = true
+        defer { delegate?.quittingForBundleChange = false }
+        NSApp.terminate(nil)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let bundleChange = quittingForBundleChange
+        quittingForBundleChange = false
         if terminationPreparationPending { return .terminateLater }
+        // Video delivery needs the main queue and may open an editor. Decline
+        // this quit before AppKit enters its modal wait or we close admission.
+        if !bundleChange, ScreenRecorderService.shared.shouldCancelTerminationForVideo() {
+            FeatureRuntime.shared.cancelRelaunch()
+            return .terminateCancel
+        }
         let finderPending = FinderNewFileService.beginTermination()
+        _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
-        if !finderPending && !audioPending && !CommandBarService.shared.hasBorrowedInputSource {
+        if !finderPending && !audioPending && InputSourceBorrow.restoreTo == nil {
             guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
                 FinderNewFileService.cancelTermination()
                 ScreenRecorderService.shared.cancelTermination()
@@ -345,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // on the main run loop in its ordinary and modal modes.
         ScreenRecorderService.shared.finishAudioBeforeTermination { [weak self] in
             FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
-                CommandBarService.shared.restoreBorrowedInputSource()
+                InputSourceBorrow.restore()
                 let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
                 if !accepted {
                     FinderNewFileService.cancelTermination()
@@ -360,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
-        CommandBarService.shared.restoreBorrowedInputSource()
+        InputSourceBorrow.restore()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()
@@ -1956,7 +1981,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Edit menu, so text fields in Settings respond to the editing shortcuts.
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: strings.menuEdit)
+        let editMenu = NSMenu(title: Strings.editMenuTitle(L10n.shared.language))
         editMenuItem.submenu = editMenu
 
         editMenu.addItem(NSMenuItem(title: strings.menuUndo, action: Selector(("undo:")), keyEquivalent: "z"))

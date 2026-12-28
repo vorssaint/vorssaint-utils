@@ -67,11 +67,14 @@ extension FeatureStrings {
     static func brightness(_ language: AppLanguage) -> BrightnessFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -137,6 +140,59 @@ extension BrightnessFeatureStrings {
         speakersMinimumCaption: "The volume down key stops here. The mute key works only on monitors with a mute control.",
         speakersMaximum: "Maximum volume",
         speakersMaximumCaption: "Volume up stops here."
+    )
+
+    static let nl = BrightnessFeatureStrings(
+        pageTitle: "Beeldschermen",
+        hubDescription: "Helderheid en aan/uit-bediening voor elk beeldscherm",
+        enable: "Bedien beeldschermen",
+        enableCaption: "Helderheid en aan/uit-bediening voor ingebouwde en externe beeldschermen, hier en in het menubalkpaneel.",
+        externalCaption: "Externe beeldschermen worden via hetzelfde protocol als hun eigen knoppen aangestuurd. Als de verbinding dit niet ondersteunt, zoals bij HDMI-adapters, dimt de schuifknop het beeld. Zo blijft helderheidsregeling beschikbaar.",
+        noDisplays: "Geen beeldscherm gevonden.",
+        displayOff: "Uit",
+        turnOffDisplay: "Schakel beeldscherm uit",
+        turnOnDisplay: "Schakel beeldscherm in",
+        lastDisplayCaption: "Er moet minstens één beeldscherm aanblijven.",
+        switchUnavailable: "Het schakelen van beeldschermen is niet beschikbaar op deze Mac.",
+        switchFailed: "Dit beeldscherm kon niet worden aangepast.",
+        openLidToEnable: "Open het beeldscherm van je Mac om het ingebouwde beeldscherm in te schakelen.",
+        keysToggle: "Helderheidstoetsen volgen de aanwijzer",
+        keysCaption: "De helderheidstoetsen wijzigen het beeldscherm onder de aanwijzer.",
+        keyStep: "Stappen voor helderheidstoetsen",
+        keyStepCaption: "Kleinere stappen bij elke druk op de helderheidstoetsen en sneltoetsen voor beeldschermhelderheid.",
+        keyStepStandard: "Standaard",
+        keyStepHalf: "Halve stappen",
+        keyStepQuarter: "Kwartstappen",
+        osdToggle: "Toon helderheid bij aanpassen",
+        osdCaption: "Toont het helderheidspercentage wanneer je de helderheidstoetsen of schuifknoppen gebruikt.",
+        displayBrightnessShortcuts: "Gebruik sneltoetsen voor beeldschermhelderheid",
+        displayBrightnessShortcutCaption: "Sneltoetsen passen het hoofdbeeldscherm aan, of het beeldscherm onder de aanwijzer als volgen is ingeschakeld.",
+        displayBrightnessDecrease: "Verlaag beeldschermhelderheid",
+        displayBrightnessIncrease: "Verhoog beeldschermhelderheid",
+        keyboardLight: "Toetsenbordverlichting",
+        keyboardLightCaption: "Schakelt de toetsenbordverlichting in of uit.",
+        volumeToggle: "Beeldschermluidsprekers",
+        volumeCaption: "Beeldschermen met eigen luidsprekers krijgen hier een volumeschuifknop, die via hetzelfde protocol als de knoppen op het beeldscherm werkt. Beeldschermen zonder luidsprekers tonen geen volumeschuifknop.",
+        volumeLabel: "Volume",
+        mute: "Geluid uit",
+        unmute: "Geluid aan",
+        mutedState: "Geluid uit",
+        volumeKeysToggle: "Bedien beeldschermluidsprekers met de volumetoetsen",
+        volumeKeysCaption: "Als het geluid via een beeldscherm wordt afgespeeld, passen de volumetoetsen het volume van dat beeldscherm aan in plaats van een volume dat macOS niet kan wijzigen.",
+        keyboardBrightnessShortcuts: "Gebruik sneltoetsen voor toetsenbordhelderheid",
+        keyboardBrightnessDecrease: "Verlaag toetsenbordhelderheid",
+        keyboardBrightnessIncrease: "Verhoog toetsenbordhelderheid",
+        softwareDimming: "Dim het beeld",
+        extendedDimming: "Extra dimmen",
+        islandPromptTitle: "Helderheid tonen in Dynamic Island?",
+        islandPromptMessage: "Dynamic Island toont helderheidswijzigingen alleen als ‘Bedien beeldschermen’ is ingeschakeld in de beeldscherminstellingen.",
+        islandPromptKeepOff: "Laat uitgeschakeld",
+        speakersStep: "Volumestap",
+        speakersStepStandard: "Standaard (6,25%)",
+        speakersMinimum: "Minimumvolume",
+        speakersMinimumCaption: "De toets voor volume omlaag stopt bij deze waarde. De toets voor geluid uit werkt alleen op beeldschermen die een dempfunctie hebben.",
+        speakersMaximum: "Maximumvolume",
+        speakersMaximumCaption: "Het volume kan niet verder worden verhoogd dan deze waarde."
     )
 
     static let ptBR = BrightnessFeatureStrings(
@@ -351,6 +407,59 @@ extension BrightnessFeatureStrings {
         speakersMaximumCaption: "Subir el volumen se detiene aquí."
     )
 
+    static let ca = BrightnessFeatureStrings(
+        pageTitle: "Pantalles",
+        hubDescription: "Controls de brillantor i d’encesa per a cada pantalla",
+        enable: "Controla les pantalles",
+        enableCaption: "Controls de brillantor i d’encesa o apagada per a la pantalla integrada i les externes, aquí i al tauler de la barra de menús.",
+        externalCaption: "Les pantalles externes s’ajusten amb el mateix protocol que els seus propis botons. Quan la connexió no el pot transmetre, com passa amb els adaptadors HDMI, el regulador enfosqueix la imatge, de manera que el control de brillantor funciona igualment.",
+        noDisplays: "No s’ha trobat cap pantalla.",
+        displayOff: "Apagada",
+        turnOffDisplay: "Apaga la pantalla",
+        turnOnDisplay: "Encén la pantalla",
+        lastDisplayCaption: "Com a mínim una pantalla ha de continuar encesa.",
+        switchUnavailable: "Aquest Mac no permet encendre ni apagar pantalles.",
+        switchFailed: "No s’ha pogut canviar l’estat d’aquesta pantalla.",
+        openLidToEnable: "Obre la tapa per encendre la pantalla integrada.",
+        keysToggle: "Les tecles de brillantor segueixen el punter",
+        keysCaption: "Les tecles de brillantor del teclat ajusten la pantalla on és el punter.",
+        keyStep: "Passos de les tecles de brillantor",
+        keyStepCaption: "Passos més petits cada vegada que prems les tecles de brillantor o fas servir les dreceres de brillantor de la pantalla.",
+        keyStepStandard: "Estàndard",
+        keyStepHalf: "Mitjos passos",
+        keyStepQuarter: "Quarts de pas",
+        osdToggle: "Mostra la brillantor en ajustar-la",
+        osdCaption: "Mostra el percentatge de brillantor quan fas servir les tecles o els reguladors de brillantor.",
+        displayBrightnessShortcuts: "Utilitza les dreceres de brillantor de la pantalla",
+        displayBrightnessShortcutCaption: "Les dreceres ajusten la pantalla principal, o la pantalla on és el punter si el seguiment del punter està activat.",
+        displayBrightnessDecrease: "Redueix la brillantor de la pantalla",
+        displayBrightnessIncrease: "Augmenta la brillantor de la pantalla",
+        keyboardLight: "Llum del teclat",
+        keyboardLightCaption: "Activa o desactiva la retroil·luminació del teclat.",
+        volumeToggle: "Altaveus del monitor",
+        volumeCaption: "Els monitors amb altaveus propis mostren aquí un regulador de volum, que fa servir el mateix canal que els seus botons. Les pantalles sense altaveus no en mostren cap.",
+        volumeLabel: "Volum",
+        mute: "Silencia",
+        unmute: "Activa el so",
+        mutedState: "Silenciat",
+        volumeKeysToggle: "Tecles de volum als altaveus del monitor",
+        volumeKeysCaption: "Mentre el so surt per un monitor, les tecles de volum del teclat ajusten aquest monitor en lloc d’un nivell que el macOS no pot canviar.",
+        keyboardBrightnessShortcuts: "Utilitza les dreceres de brillantor del teclat",
+        keyboardBrightnessDecrease: "Redueix la brillantor del teclat",
+        keyboardBrightnessIncrease: "Augmenta la brillantor del teclat",
+        softwareDimming: "Enfosqueix la imatge",
+        extendedDimming: "Enfosquiment extra",
+        islandPromptTitle: "Vols mostrar la brillantor a la Dynamic Island?",
+        islandPromptMessage: "La Dynamic Island només mostra els canvis de brillantor mentre “Controla les pantalles” està activat a la configuració de Pantalles.",
+        islandPromptKeepOff: "Deixa-ho desactivat",
+        speakersStep: "Pas del volum",
+        speakersStepStandard: "Estàndard (6,25\u{00A0}%)",
+        speakersMinimum: "Volum mínim",
+        speakersMinimumCaption: "La tecla per abaixar el volum s’atura aquí. La tecla de silenciar només funciona en monitors amb control de silenci.",
+        speakersMaximum: "Volum màxim",
+        speakersMaximumCaption: "El volum no puja per sobre d’aquí."
+    )
+
     static let sk = BrightnessFeatureStrings(
         pageTitle: "Displeje",
         hubDescription: "Jas a zapínanie pre všetky displeje",
@@ -402,6 +511,59 @@ extension BrightnessFeatureStrings {
         speakersMinimumCaption: "Tlačidlom zníženia hlasitosti sa dostanete najnižšie na túto úroveň. Tlačidlo stlmenia funguje len na monitoroch, ktoré podporujú stlmenie zvuku.",
         speakersMaximum: "Maximálna hlasitosť",
         speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu."
+    )
+
+    static let cs = BrightnessFeatureStrings(
+        pageTitle: "Displeje",
+        hubDescription: "Jas a zapínání všech displejů",
+        enable: "Ovládat displeje",
+        enableCaption: "Ovládání jasu a zapínání vestavěného displeje a externích monitorů, zde i v panelu na liště.",
+        externalCaption: "Externí monitory se upravují stejným protokolem jako jejich vlastní tlačítka. Když ho připojení nedokáže přenést, například u HDMI adaptérů, posuvník místo toho ztmaví obraz, takže ovládání jasu funguje vždy.",
+        noDisplays: "Nebyl nalezen žádný displej.",
+        displayOff: "Vypnutý",
+        turnOffDisplay: "Vypnout displej",
+        turnOnDisplay: "Zapnout displej",
+        lastDisplayCaption: "Alespoň jeden displej musí zůstat zapnutý.",
+        switchUnavailable: "Přepínání displejů není na tomto Macu dostupné.",
+        switchFailed: "Tento displej se nepodařilo změnit.",
+        openLidToEnable: "Otevřete víko, abyste zapnuli vestavěný displej.",
+        keysToggle: "Klávesy jasu sledují kurzor",
+        keysCaption: "Klávesy jasu na klávesnici mění displej pod kurzorem.",
+        keyStep: "Krok kláves jasu",
+        keyStepCaption: "Menší kroky při každém stisknutí kláves jasu a klávesových zkratek pro jas displeje.",
+        keyStepStandard: "Standardní",
+        keyStepHalf: "Poloviční krok",
+        keyStepQuarter: "Čtvrtinový krok",
+        osdToggle: "Zobrazit jas při úpravě",
+        osdCaption: "Zobrazuje procento jasu při použití kláves nebo posuvníků jasu.",
+        displayBrightnessShortcuts: "Používat klávesové zkratky pro jas displeje",
+        displayBrightnessShortcutCaption: "Zkratky upravují hlavní displej, nebo displej pod kurzorem, pokud je zapnuté sledování kurzoru.",
+        displayBrightnessDecrease: "Snížit jas displeje",
+        displayBrightnessIncrease: "Zvýšit jas displeje",
+        keyboardLight: "Podsvícení klávesnice",
+        keyboardLightCaption: "Zapíná nebo vypíná podsvícení klávesnice.",
+        volumeToggle: "Reproduktory monitoru",
+        volumeCaption: "Monitory s vlastními reproduktory tu dostanou posuvník hlasitosti přes stejný kanál, jaký používají jejich tlačítka. Displeje bez reproduktorů žádný nezobrazují.",
+        volumeLabel: "Hlasitost",
+        mute: "Ztlumit",
+        unmute: "Zrušit ztlumení",
+        mutedState: "Zvuk je ztlumený",
+        volumeKeysToggle: "Klávesy hlasitosti ovládají reproduktory monitoru",
+        volumeKeysCaption: "Dokud zvuk jde z monitoru, klávesy hlasitosti na klávesnici upravují tento monitor místo úrovně, kterou macOS nemůže změnit.",
+        keyboardBrightnessShortcuts: "Používat klávesové zkratky pro jas klávesnice",
+        keyboardBrightnessDecrease: "Snížit jas klávesnice",
+        keyboardBrightnessIncrease: "Zvýšit jas klávesnice",
+        softwareDimming: "Ztmavit obraz",
+        extendedDimming: "Další ztmavení",
+        islandPromptTitle: "Zobrazovat jas v Dynamic Island?",
+        islandPromptMessage: "Dynamic Island zobrazuje změny jasu, jen když je v nastavení Displeje zapnuto „Ovládat displeje“.",
+        islandPromptKeepOff: "Nechat vypnuté",
+        speakersStep: "Krok hlasitosti",
+        speakersStepStandard: "Standardní (6,25 %)",
+        speakersMinimum: "Minimální hlasitost",
+        speakersMinimumCaption: "Tlačítkem snížení hlasitosti se dostanete nejníže na tuto úroveň. Tlačítko ztlumení funguje jen na monitorech, které ztlumení zvuku podporují.",
+        speakersMaximum: "Maximální hlasitost",
+        speakersMaximumCaption: "Zvyšování hlasitosti se zastaví zde."
     )
 
     static let de = BrightnessFeatureStrings(

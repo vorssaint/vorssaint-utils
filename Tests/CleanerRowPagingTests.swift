@@ -6,8 +6,8 @@ import Combine
 import SwiftUI
 
 /// The production result rows and selection bindings over thousands of
-/// sample finds, inside the panel's kind of scroll host. Nothing is scanned
-/// and no file exists: the finds only name paths under a temporary folder.
+/// sample finds, inside the panel's kind of scroll host. Developer rows
+/// come from the eligibility tests' temporary home.
 enum CleanerRowPagingTests {
     typealias Item = CleanerEligibilityTests.Item
 
@@ -75,6 +75,38 @@ enum CleanerRowPagingTests {
         host.rootView = rows
         scroll.layoutSubtreeIfNeeded()
         _ = host.fittingSize
+    }
+
+    static func checkDeveloperSelection(_ suite: TestSuite, items: [Item], expected: Set<String>) {
+        let cleaner = Cleaner()
+        cleaner.items = items
+        let model = Model()
+        let rows = Rows(cleaner: cleaner, model: model)
+        func selected() -> Set<String> { Set(cleaner.items.filter(\.include).map(\.name)) }
+        let optional = Set(items.map(\.name)).subtracting(expected)
+        rows.expansionBinding(.developer).wrappedValue = true
+        rows.expansionBinding(.optionalDeveloper).wrappedValue = true
+        let host = NSHostingView(rootView: rows)
+        _ = host.fittingSize
+        suite.expect(model.drawn == Set(items.map(\.url))
+                     && Rows.DisplayGroup.developer.isSafe && !Rows.DisplayGroup.optionalDeveloper.isSafe
+                     && Set(rows.items(for: .developer).map(\.name)) == expected
+                     && Set(rows.items(for: .optionalDeveloper).map(\.name)) == optional
+                     && selected() == expected,
+                     "expanding the developer groups keeps the initial selection and separates optional folders")
+        rows.groupBinding(.developer).wrappedValue = false
+        rows.groupBinding(.developer).wrappedValue = true
+        suite.expect(selected() == expected, "the safe group cannot select optional Xcode folders")
+        for item in items where optional.contains(item.name) {
+            rows.includeBinding(item).wrappedValue = true
+            rows.expansionBinding(.optionalDeveloper).wrappedValue = false
+            rows.expansionBinding(.optionalDeveloper).wrappedValue = true
+            suite.expect(selected() == expected.union([item.name])
+                         && rows.items(for: .optionalDeveloper).contains { $0.id == item.id && $0.include },
+                         "manually selecting \(item.name) survives reopening the optional group")
+            rows.includeBinding(item).wrappedValue = false
+            suite.expect(selected() == expected, "unchecking \(item.name) restores the original selection")
+        }
     }
 
     static func run(_ suite: TestSuite) {

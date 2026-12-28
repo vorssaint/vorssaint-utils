@@ -12,18 +12,21 @@ struct NotchButtonStyle: ButtonStyle {
     var lifts = true
     /// A light wash under the pointer.
     var highlights = true
+    /// A shortcut keeps the full row clickable even when its label is short.
+    var hitHeight: CGFloat?
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let active = enabled && hovered
-        configuration.label
+        let highlighted = configuration.label
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.white.opacity(active && highlights ? 0.09 : 0))
                     .allowsHitTesting(false)
             }
+        hitArea(highlighted)
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
             .scaleEffect(reduceMotion || !lifts ? 1
                          : configuration.isPressed ? 0.965 : (active ? 1.022 : 1))
@@ -31,6 +34,15 @@ struct NotchButtonStyle: ButtonStyle {
                        value: configuration.isPressed)
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.75), value: hovered)
             .onHover { hovered = $0 }
+    }
+
+    @ViewBuilder private func hitArea<Content: View>(_ content: Content) -> some View {
+        if let hitHeight {
+            content.frame(height: hitHeight, alignment: .top)
+                .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
+        } else {
+            content
+        }
     }
 }
 

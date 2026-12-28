@@ -48,12 +48,18 @@ final class FinderNewFileExtension: FIFinderSync {
             guard let directory, FinderNewFileRequest.isLocalDirectoryURL(directory) else { return nil }
         }
         let strings = FinderNewFileStrings.localized(snapshot.language)
+        // Finder owns this menu and follows the Mac's appearance, not the
+        // app's own light/dark preference. Finder also re-encodes extension
+        // menu images and drops the template flag, so resolve the menu's
+        // appearance once and bake that tone into every image.
+        let dark = NSApplication.shared.effectiveAppearance
+            .bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if actions.count > 256 { actions.removeAll() }
         let submenu = NSMenu()
         for entry in snapshot.entries {
             guard nextTag < Int.max else { break }
             let item = NSMenuItem(title: entry.title, action: #selector(create(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+            item.image = Self.menuImage(entry.symbol, dark: dark)
             item.target = self
             item.tag = nextTag
             actions[nextTag] = Action(id: entry.id, directory: directory)
@@ -63,10 +69,21 @@ final class FinderNewFileExtension: FIFinderSync {
         if menuKind == .toolbarItemMenu { return submenu }
         let menu = NSMenu()
         let parent = NSMenuItem(title: strings.title, action: nil, keyEquivalent: "")
-        parent.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        parent.image = Self.menuImage("doc.badge.plus", dark: dark)
         parent.submenu = submenu
         menu.addItem(parent)
         return menu
+    }
+
+    /// Finder stops honoring `isTemplate` when it re-encodes extension menu
+    /// images, so a plain template symbol would stay black in a dark menu.
+    /// Bake the tone into the symbol's palette and clear the template flag.
+    static func menuImage(_ name: String, dark: Bool) -> NSImage? {
+        let color: NSColor = dark ? .white : .black
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(paletteColors: [color]))
+        image?.isTemplate = false
+        return image
     }
 
     static func destination(for kind: FIMenuKind, snapshot: FinderNewFileSnapshot,
@@ -129,44 +146,73 @@ final class FinderNewFileVolumeWatcher {
     // mount, unmount and mount point rename.
     static let kernelEvents = [kNotifyVFSMount, kNotifyVFSUnmount, kNotifyVFSUpdate]
 
-    private let workspace: NotificationCenter
+    private var workspace: NotificationCenter?
     private let mountedVolumes: () -> [URL]
     private let apply: (Set<URL>) -> Void
     private var workspaceObservers: [NSObjectProtocol] = []
     private var kernelTokens: [Int32] = []
     private var observed: Set<URL>?
+    private enum RefreshState { case idle, refreshing, pending }
+    // A notification during registration is covered by the first snapshot.
+    private var refreshState = RefreshState.refreshing
 
-    init(workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+    init(workspace: NotificationCenter? = nil,
          kernelEvents: [String] = FinderNewFileVolumeWatcher.kernelEvents,
          mountedVolumes: @escaping () -> [URL] = FinderNewFileVolumeWatcher.visibleMountPoints,
          apply: @escaping (Set<URL>) -> Void) {
-        self.workspace = workspace
         self.mountedVolumes = mountedVolumes
         self.apply = apply
-        refresh()
+        Self.onMain { [weak self] in
+            self?.start(workspace: workspace ?? NSWorkspace.shared.notificationCenter, kernelEvents: kernelEvents)
+        }
+    }
+
+    // Keep startup and updates on the same thread without making a posting
+    // thread wait for Finder. Preserve synchronous delivery on main.
+    private static func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func start(workspace: NotificationCenter, kernelEvents: [String]) {
+        self.workspace = workspace
+        let update: () -> Void = { [weak self] in self?.refresh() }
         for name in Self.workspaceEvents {
-            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.refresh()
+            workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: nil) { _ in
+                Self.onMain(update)
             })
         }
         for name in kernelEvents {
             var token = NOTIFY_TOKEN_INVALID
-            let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in self?.refresh() }
+            let status = notify_register_dispatch(name, &token, .main) { _ in update() }
             if status == NOTIFY_STATUS_OK { kernelTokens.append(token) }
         }
+        // Subscribe to both sources before taking the first snapshot.
+        refreshState = .idle
+        refresh()
     }
 
     deinit {
-        workspaceObservers.forEach(workspace.removeObserver)
+        if let workspace { workspaceObservers.forEach(workspace.removeObserver) }
         kernelTokens.forEach { notify_cancel($0) }
     }
 
     /// One mount is reported by both sources; Finder is told once.
     private func refresh() {
-        let urls = Self.observedDirectoryURLs(mountedVolumes: mountedVolumes())
-        guard urls != observed else { return }
-        observed = urls
-        apply(urls)
+        // A synchronous notification during a read or apply must not let
+        // the older snapshot overwrite the newer one.
+        guard refreshState == .idle else {
+            refreshState = .pending
+            return
+        }
+        repeat {
+            refreshState = .refreshing
+            let urls = Self.observedDirectoryURLs(mountedVolumes: mountedVolumes())
+            if urls != observed {
+                observed = urls
+                apply(urls)
+            }
+        } while refreshState == .pending
+        refreshState = .idle
     }
 
     static func observedDirectoryURLs(mountedVolumes: [URL]) -> Set<URL> {

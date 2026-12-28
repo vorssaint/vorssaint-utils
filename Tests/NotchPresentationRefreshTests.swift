@@ -10,8 +10,9 @@ import Combine
 /// they alter computed geometry without publishing a service property.
 enum NotchPresentationRefreshContract {
     typealias DispatchQueue = NotchScreenRefreshContract.DispatchQueue
-    enum NSEvent {
-        case moved
+    final class NSEvent {
+        let type: EventTypeMask
+        init(_ type: EventTypeMask) { self.type = type }
         static var mouseLocation = CGPoint.zero
         static var pressedMouseButtons = 0
         static var monitorRemovals = 0
@@ -22,28 +23,39 @@ enum NotchPresentationRefreshContract {
         struct EventTypeMask: OptionSet {
             let rawValue: Int
             static let mouseMoved = EventTypeMask(rawValue: 1), leftMouseDragged = EventTypeMask(rawValue: 2)
+            static let leftMouseUp = EventTypeMask(rawValue: 4), rightMouseUp = EventTypeMask(rawValue: 8)
+            static let otherMouseUp = EventTypeMask(rawValue: 16)
         }
         final class Monitor {
-            let hear: () -> Void
-            init(_ hear: @escaping () -> Void) { self.hear = hear }
+            let mask: EventTypeMask
+            let local: Bool
+            let hear: (NSEvent) -> NSEvent?
+            init(_ mask: EventTypeMask, local: Bool, _ hear: @escaping (NSEvent) -> NSEvent?) {
+                self.mask = mask
+                self.local = local
+                self.hear = hear
+            }
         }
-        /// The moves being followed, wherever on screen they happen.
         static var monitors: [Monitor] = []
         static func addGlobalMonitorForEvents(matching mask: EventTypeMask, handler: @escaping (NSEvent) -> Void) -> Any? {
-            let monitor = Monitor { handler(.moved) }
+            let monitor = Monitor(mask, local: false) { handler($0); return $0 }
             monitors.append(monitor)
             return monitor
         }
         static func addLocalMonitorForEvents(matching mask: EventTypeMask, handler: @escaping (NSEvent) -> NSEvent?) -> Any? {
-            let monitor = Monitor { _ = handler(.moved) }
+            let monitor = Monitor(mask, local: true, handler)
             monitors.append(monitor)
             return monitor
         }
-        /// One move reaches one monitor: this app's own, or another app's.
-        static func move(to point: CGPoint) {
+        /// Only the matching monitor hears the event. A local event must pass through unchanged.
+        @discardableResult
+        static func send(_ type: EventTypeMask, at point: CGPoint, local: Bool) -> Bool {
             mouseLocation = point
-            monitors.first?.hear()
+            let event = NSEvent(type)
+            let monitor = monitors.first { $0.local == local && $0.mask.contains(type) }
+            return monitor?.hear(event) === event
         }
+        static func move(to point: CGPoint) { send(.mouseMoved, at: point, local: false) }
     }
     enum NSWorkspace {
         static var shared = Accessibility()
@@ -156,6 +168,9 @@ enum NotchPresentationRefreshContract {
         // In flight, the window spans the bounds it started from as well.
         var frame: CGRect = .zero { didSet { panel.frame = animatingFrame.map { $0.union(frame) } ?? frame } }
         var isAnimating: Bool { animatingFrame != nil }
+        func restsAtCamera(_ camera: CGRect) -> Bool {
+            !isAnimating && !hidesWhenSettled && frame == camera && panel.frame == camera
+        }
         var settledActions: [() -> Void] = []
         func settle() {
             animatingFrame = nil; panel.frame = frame
@@ -292,11 +307,12 @@ enum NotchPresentationRefreshContract {
         var homeControls: [NotchControlItem] = []
         var expandedGeometry: NotchGeometry { geometry }
         var compactActivityGeometry: NotchGeometry { geometry.compactTimerGeometry(showsDownloads: false) }
+        var showsIdleContent = true
         var surfaceSize: CGSize {
             if fullscreenCompact { return geometry.restingSize(showsContent: false) }
             if captureControls != nil { return captureControlsCollapsed ? geometry.collapsed : geometry.peek }
             if !expanded, compactActivityIsVisible { return compactActivityGeometry.compactActivitySize }
-            if !expanded { return geometry.collapsed }
+            if !expanded { return geometry.restingSize(showsContent: showsIdleContent) }
             return expandedGeometry.expandedSize(module: selected, capturePreviewHeight: captureContent == nil ? nil : captureContentHeight,
                                          timerHasSession: session.hasSession,
                                          timerMode: session.hasSession ? session.mode : mode)
@@ -327,7 +343,9 @@ enum NotchPresentationRefreshContract {
         var checkedStatusItemFrame: CGRect?
         var cgStatusItems: [CGRect] = []
         var statusItemPointerMonitors: [Any] = []
+        var awaitingStatusItemMove = false
         var displayHasMenuBar = true
+        var hoverOpeningEnabled = true
         var watchesHiddenHover = false
         var menuSpaceReadings = 0
         func readMenuSpace() { menuSpaceReadings += 1 }
@@ -363,6 +381,93 @@ enum NotchPresentationRefreshContract {
         /// As in the island, a panel that passes its clicks on takes none at the edge.
         func syncScreenEdgeClicks() { edgeClicksEnabled = panel?.ignoresMouseEvents == false }
         func removeScreenEdgeClickMonitors() { edgeClicksEnabled = false }
+    }
+
+    private static func restingCameraChecks(_ suite: TestSuite) {
+        let service = Service()
+        let host = service.windowHost!
+        service.expanded = false
+        service.showsIdleContent = false
+        let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let bare = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179,
+                                 physicalCameraX: 645.5, menuBarHeight: 33, compactSideRoom: 64)
+        service.geometry = bare
+        service.refreshPresentation(animated: false)
+        let cameraLevel: Int
+        if #available(macOS 27, *) { cameraLevel = NotchPanel.normalLevel }
+        else { cameraLevel = NotchPanel.restingLevel }
+        suite.expect(host.panel.frame == bare.physicalCamera && host.panel.level == cameraLevel && !host.panel.ignoresMouseEvents,
+                     "a camera-sized island receives hover above a hosted bar, keeping the old order on earlier systems")
+        service.hoverOpeningEnabled = false
+        service.syncRestingMousePolicy()
+        suite.expect(host.panel.level == cameraLevel, "refreshing click-through alone never reorders the panel")
+        service.refreshPresentation(animated: false)
+        suite.expect(service.panel?.level == NotchPanel.restingLevel,
+                     "click-only mode leaves the resting panel behind status items")
+        service.hoverOpeningEnabled = true
+        service.displayHasMenuBar = false
+        service.refreshPresentation(animated: false)
+        suite.expect(host.panel.level == NotchPanel.restingLevel,
+                     "a display without a menu bar keeps the original resting order")
+        service.displayHasMenuBar = true
+        service.showsIdleContent = true
+        service.refreshPresentation(animated: false)
+        let wings = host.frame
+        suite.expect(wings.width > 179 && service.panel?.level == NotchPanel.restingLevel,
+                     "a wing leaves even an unmeasured status item above the island")
+        service.expanded = true
+        service.refreshPresentation(animated: false)
+        host.animatingFrame = host.frame
+        var closingLevel: Int?
+        host.onPresent = { [weak host] _ in closingLevel = host?.panel.level }
+        service.expanded = false
+        service.showsIdleContent = false
+        service.refreshPresentation()
+        host.onPresent = nil
+        suite.expect(closingLevel == NotchPanel.restingLevel && host.panel.level == NotchPanel.restingLevel
+                     && host.panel.frame.width > wings.width && host.isAnimating,
+                     "the open panel drops behind the bar before the closing animation reserves its bounds")
+        host.settle()
+        suite.expect(service.panel?.level == cameraLevel,
+                     "finishing the close restores camera hover without waiting for another refresh")
+        let external = NotchGeometry(screen: CGRect(x: 1470, y: -100, width: 1920, height: 1080),
+                                     safeAreaTop: 0, cameraWidth: 0, compactSideRoom: 0)
+        func moveToExternalDisplay() {
+            service.displayID = 2
+            service.geometry = external
+            var arrivalLevel: Int?
+            host.onPresent = { [weak host] _ in arrivalLevel = host?.panel.level }
+            service.refreshPresentation(animated: false)
+            host.onPresent = nil
+            host.settle()
+            suite.expect(arrivalLevel == NotchPanel.restingLevel && host.panel.level == NotchPanel.restingLevel,
+                         "a simulated cutout is behind the bar before arrival and after any pending close")
+        }
+        moveToExternalDisplay()
+        service.displayID = 1
+        for adjusted in [
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, physicalCameraX: 648),
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, menuBarHeight: 33, hideMenuBarGap: true),
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, outline: true),
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, cameraFit: NotchCameraFit(width: 4, height: 2))
+        ] {
+            service.geometry = adjusted
+            service.refreshPresentation(animated: false)
+            suite.expect(adjusted.physicalCamera?.contains(host.frame) == false && host.panel.level == NotchPanel.restingLevel,
+                         "manual fit, outline, offset and the strip below the camera leave status items in front")
+        }
+        service.geometry = bare
+        host.animatingFrame = wings
+        service.refreshPresentation()
+        moveToExternalDisplay()
+        service.displayID = 1
+        service.geometry = bare
+        host.animatingFrame = wings
+        service.refreshPresentation()
+        service.hoverOpeningEnabled = false
+        host.settle()
+        suite.expect(host.panel.level == NotchPanel.restingLevel,
+                     "a pending close cannot raise the panel after hover was disabled")
     }
 
     /// Issues #4796 and #4803: a status item under the resting island kept it
@@ -404,6 +509,9 @@ enum NotchPresentationRefreshContract {
         suite.expect(notched.inside && !notched.statusItemOverlap && notched.windowHost?.frame == whole
                      && !NSEvent.monitors.isEmpty,
                      "the pointer on the island clear of the item keeps the wings, and its moves are followed from there")
+        NSEvent.send(.leftMouseUp, at: onItem, local: true)
+        suite.expect(!notched.statusItemOverlap && notched.hovers == [true],
+                     "a release alone cannot start yielding to an item or trigger a hover")
         NSEvent.move(to: onItem)
         suite.expect(notched.statusItemOverlap && notched.geometry.compactSideRoom == nil
                      && notched.windowHost?.frame.width == bare && notched.statusItemOverlapHold == whole,
@@ -432,6 +540,59 @@ enum NotchPresentationRefreshContract {
         suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && !notched.inside
                      && Array(notched.hovers[heard...]) == [false] && NSEvent.monitors.isEmpty,
                      "leaving the item away from the island returns it, tells it the pointer left and stops following moves")
+        NSEvent.mouseLocation = onItem
+        notched.hover(true)
+        heard = notched.hovers.count
+        readings = notched.menuSpaceReadings
+        NSEvent.send(.leftMouseUp, at: onItem, local: true)
+        NSEvent.send(.rightMouseUp, at: CGPoint(x: item.minX - 3, y: item.midY), local: false)
+        suite.expect(notched.statusItemOverlap && notched.hovers.count == heard && notched.menuSpaceReadings == readings,
+                     "releasing on the item or just beside it keeps the wings aside without a new measurement")
+        // The entry that yielded to the item can still have an opening due.
+        let clock = NotchScreenRefreshContract.Scheduler()
+        var openings = 0
+        let pending = DispatchWorkItem { openings += 1 }
+        notched.hoverWork = pending
+        clock.asyncAfter(deadline: .init(seconds: 0.25), execute: pending)
+        NSEvent.pressedMouseButtons = 4
+        NSEvent.send(.leftMouseUp, at: onWing, local: false)
+        suite.expect(notched.statusItemOverlap && !pending.isCancelled,
+                     "a release with another button down does not finish the drag")
+        NSEvent.pressedMouseButtons = 0
+        NSEvent.send(.otherMouseUp, at: onWing, local: true)
+        clock.advance(0.3)
+        suite.expect(!notched.statusItemOverlap && notched.windowHost?.frame == whole && notched.hovers.count == heard,
+                     "the wing returns under a release without turning it into a hover opening")
+        suite.expect(openings == 0 && notched.hoverWork == nil,
+                     "the entry's pending opening cannot fire over the wing that returned on release")
+        let nearby = CGPoint(x: onWing.x, y: onWing.y - 3)
+        NSEvent.pressedMouseButtons = 1
+        NSEvent.send(.leftMouseDragged, at: nearby, local: false)
+        NSEvent.pressedMouseButtons = 0
+        NSEvent.send(.leftMouseUp, at: nearby, local: false)
+        suite.expect(notched.hovers.count == heard,
+                     "another drag within the returning wing and its release do not begin a hover")
+        NSEvent.move(to: onWing)
+        NSEvent.move(to: nearby)
+        suite.expect(Array(notched.hovers[heard...]) == [true],
+                     "the first unpressed move within the returned wing starts one fresh hover without an exit")
+        let deliberate = DispatchWorkItem { openings += 1 }
+        notched.hoverWork = deliberate
+        clock.asyncAfter(deadline: .init(seconds: 0.55), execute: deliberate)
+        NSEvent.send(.leftMouseUp, at: onWing, local: false)
+        clock.advance(0.3)
+        suite.expect(openings == 1, "a release without a yield leaves a deliberate hover alone")
+        notched.hoverWork = nil
+        NSEvent.move(to: onItem)
+        notched.hover(false)
+        heard = notched.hovers.count
+        NSEvent.send(.rightMouseUp, at: onWing, local: false)
+        suite.expect(!notched.inside && notched.hovers.count == heard && NSEvent.monitors.count == 2,
+                     "after a tracking exit the returned wing waits for a move without opening")
+        NSEvent.send(.mouseMoved, at: nearby, local: true)
+        NSEvent.move(to: .zero)
+        suite.expect(Array(notched.hovers[heard...]) == [true, false] && NSEvent.monitors.isEmpty,
+                     "moving inside the wing after a tracking exit resumes hover and leaving ends it")
         // On a display stacked above this one, over the item's column.
         NSEvent.mouseLocation = CGPoint(x: onItem.x, y: notched.geometry.screen.maxY + 10)
         slots([item.offsetBy(dx: 2, dy: 0)], on: notched)
@@ -499,6 +660,36 @@ enum NotchPresentationRefreshContract {
         suite.expect(!simulated.statusItemOverlap && presents == 2 && simulated.windowHost?.frame == pill
                      && simulated.geometry.compactSideRoom == 64 && !simulated.inside && NSEvent.monitors.isEmpty,
                      "it returns to view once the pointer leaves the menu bar, and follows no more moves")
+
+        // The host's slots stay put. No new measurement or move follows the release.
+        let buttons: [(Int, NSEvent.EventTypeMask)] = [(1, .leftMouseUp), (2, .rightMouseUp), (4, .otherMouseUp)]
+        for local in [false, true] {
+            for (button, release) in buttons {
+                let away = CGPoint(x: pill.midX, y: local ? simulated.geometry.screen.maxY + 1 : pill.minY - 40)
+                NSEvent.mouseLocation = CGPoint(x: pill.midX, y: pill.midY)
+                simulated.hover(true)
+                let before = presents
+                let arrivals = simulated.hovers.filter { $0 }.count
+                NSEvent.pressedMouseButtons = button | 1
+                NSEvent.send(.leftMouseDragged, at: away, local: local)
+                if local { simulated.hover(false) }
+                if button != 1 {
+                    NSEvent.pressedMouseButtons = button
+                    NSEvent.send(.leftMouseUp, at: away, local: local)
+                }
+                suite.expect(simulated.statusItemOverlap && simulated.panel?.isVisible == false
+                             && NSEvent.monitors.count == 2 && presents == before,
+                             "holding any button keeps the island aside with one pair of monitors")
+                NSEvent.pressedMouseButtons = 0
+                let delivered = NSEvent.send(release, at: away, local: local)
+                suite.expect(delivered && !simulated.statusItemOverlap && simulated.statusItemOverlapHold == nil
+                             && simulated.statusItemOverlapScreen == nil && simulated.panel?.isVisible == true
+                             && simulated.panel?.ignoresMouseEvents == false && presents == before + 1
+                             && !simulated.inside && simulated.hovers.filter { $0 }.count == arrivals
+                             && NSEvent.monitors.isEmpty,
+                             "button \(button) up (local: \(local)) passes through and restores the island without a move")
+            }
+        }
     }
 
     /// The music strip naming its song eases to its width in place and keeps
@@ -697,6 +888,7 @@ enum NotchPresentationRefreshContract {
     }
 
     static func run(_ suite: TestSuite) {
+        restingCameraChecks(suite)
         statusItemYieldChecks(suite)
         compactMusicDepartureChecks(suite)
         mascotYieldChecks(suite)
@@ -849,12 +1041,18 @@ enum NotchPresentationRefreshContract {
         fullscreenSimulated.hiddenInFullscreen = true
         UserDefaults.standard.coversMenus = false
         fullscreenSimulated.refreshPresentation(animated: false)
-        suite.expect(fullscreenSimulated.panel?.isVisible == false && !fullscreenSimulated.edgeClicksEnabled
-                     && fullscreenSimulated.acceptsUserInteraction,
+        suite.expect(fullscreenSimulated.restingMenuSpaceFrame == nil && fullscreenSimulated.panel?.isVisible == false
+                     && !fullscreenSimulated.edgeClicksEnabled && fullscreenSimulated.acceptsUserInteraction,
                      "a simulated cutout with no camera to cover stays out of full-screen content")
+        fullscreenSimulated.peeking = true
+        fullscreenSimulated.refreshPresentation(animated: false)
+        suite.expect(fullscreenSimulated.restingMenuSpaceFrame == nil
+                     && fullscreenSimulated.panel?.level == NotchPanel.fullscreenLevel,
+                     "a simulated preview in fullscreen still yields to the menu bar")
+        fullscreenSimulated.peeking = false
         fullscreenSimulated.expanded = true
         fullscreenSimulated.refreshPresentation(animated: false)
-        suite.expect(fullscreenSimulated.panel?.isVisible == true
+        suite.expect(fullscreenSimulated.restingMenuSpaceFrame == nil && fullscreenSimulated.panel?.isVisible == true
                      && fullscreenSimulated.panel?.level == NotchPanel.fullscreenLevel,
                      "a simulated island opened by a shortcut yields to the menu bar in fullscreen")
         fullscreenSimulated.collapse()

@@ -244,12 +244,15 @@ final class SmoothScrollService: ObservableObject {
         }
         // Apps on this feature's exception list get their wheel raw: the
         // glide would arrive as a much longer move inside apps that read the
-        // wheel themselves (issue #358).
+        // wheel themselves (issue #358). The annotated receiver is exact even
+        // when a hit test cannot name its window.
+        let targetProcessID = event.getIntegerValueField(.eventTargetUnixProcessID)
         let exceptions = MouseAppExceptions.shared
         guard !exceptions.excludesPointerTarget(
                 .smoothScroll,
                 at: event.location,
-                sourceProcessID: sourceProcessID) else {
+                sourceProcessID: sourceProcessID,
+                targetProcessID: targetProcessID) else {
             stopGlide()
             return Unmanaged.passUnretained(event)
         }
@@ -270,7 +273,7 @@ final class SmoothScrollService: ObservableObject {
         // Our panels, including clipboard history (#3780), handle the original
         // notch. The fast capture loupe uses glide frames to zoom. Stepped
         // zoom already took the raw event above.
-        guard let processID = pid_t(exactly: event.getIntegerValueField(.eventTargetUnixProcessID)),
+        guard let processID = pid_t(exactly: targetProcessID),
               processID > 0,
               // AppKit translates Shift-wheel to horizontal on the CGEvent it wraps.
               // Read the window from the replay copy so the modifier sees the original axes.

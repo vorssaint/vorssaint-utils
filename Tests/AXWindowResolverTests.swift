@@ -64,6 +64,9 @@ enum AXWindowResolverTests {
                     isMinimized: { minimizedTags[windowID] ?? isMinimized() })
             }
         }
+        /// The app each pid belongs to, answered from a table.
+        static var bundleIdentifiers: [pid_t: String] = [:]
+        static func bundleIdentifier(of pid: pid_t) -> String? { bundleIdentifiers[pid] }
         static var published: [Element] = []
         static var main: Element?
         static var focused: Element?
@@ -76,6 +79,7 @@ enum AXWindowResolverTests {
 
         static func reset() {
             ProcessInfo.processInfo = ProcessInfo()
+            bundleIdentifiers = [:]
             published = []
             main = nil
             focused = nil
@@ -176,6 +180,39 @@ enum AXWindowResolverTests {
         Resolver.focused = target
         suite.expect(Resolver.element(for: 77, in: app) === target && Resolver.tokens.isEmpty,
                      "a main reference with the wrong role does not hide the exact focused window root")
+
+        // A few media apps give their main window the layout area role
+        // (issue #2231). In any other app a layout area is a child like any
+        // other, and it reports its containing window's id.
+        let layoutArea = Element(windowID: 77)
+        layoutArea.role = "AXLayoutArea"
+        for owner in [nil, "com.example.editor", "com.electron.lark"] as [String?] {
+            Resolver.reset()
+            Resolver.bundleIdentifiers[10] = owner
+            Resolver.published = [layoutArea, target]
+            suite.expect(Resolver.element(for: 77, in: app, pid: 10) === target && Resolver.tokens.isEmpty,
+                         "a published layout area of an unknown or unrelated app cannot replace its window root")
+            Resolver.published = [layoutArea]
+            Resolver.main = layoutArea
+            Resolver.focused = layoutArea
+            suite.expect(Resolver.element(for: 77, in: app) == nil,
+                         "a layout area alone is no action target outside the supported media apps")
+        }
+        Resolver.reset()
+        Resolver.bundleIdentifiers[10] = "com.adobe.PremierePro.26"
+        Resolver.published = [sibling, layoutArea]
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === layoutArea && Resolver.tokens.isEmpty
+                        && layoutArea.timeout == Float(0.35),
+                     "a supported media app's published layout area resolves as its window")
+        Resolver.published = []
+        Resolver.focused = layoutArea
+        suite.expect(Resolver.element(for: 77, in: app) === layoutArea,
+                     "a supported media app's focused layout area resolves as its window")
+        Resolver.reset()
+        Resolver.bundleIdentifiers[10] = "com.adobe.PremierePro.26"
+        Resolver.published = [publishedChild, target]
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10) === target,
+                     "a supported media app's other child roles still cannot replace a window root")
 
         Resolver.reset()
         let unansweredRole = Element(windowID: 77)
@@ -280,23 +317,48 @@ enum AXWindowResolverTests {
         let slow = Element(windowID: 88)
         slow.windowDuration = 0.06
         Resolver.remoteDefault = slow
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3,
-                     "the remote deadline is checked per candidate instead of after hundreds of messages")
-        let slowCalls = Resolver.calls.filter { $0.element === slow }
-        suite.expect(slowCalls.count == 3 && slowCalls.last?.timeout.map { $0 > 0 && $0 < 0.031 } == true,
-                     "the last candidate receives only the remaining budget")
+        func slowLookup(searchesLonger: Bool, budget: TimeInterval) -> Bool {
+            Resolver.tokens = []
+            Resolver.calls = []
+            let candidates = Int((budget / 0.06).rounded(.up))
+            let found = Resolver.element(for: 77, in: app, pid: 10, searchesLonger: searchesLonger)
+            let last = Resolver.calls.last { $0.element === slow }?.timeout
+            return found == nil && Resolver.tokens.count == candidates && last.map { $0 > 0 && $0 < 0.031 } == true
+        }
+        suite.expect(slowLookup(searchesLonger: false, budget: Resolver.remoteLookupBudget)
+                        && slowLookup(searchesLonger: true, budget: Resolver.chosenWindowBudget),
+                     "the remote deadline is checked per candidate and the last one receives only the remaining budget")
+
+        // A window the user picked can sit behind more elements than the
+        // switcher's shared title budget reaches: Safari's private window
+        // answered after 0.17 s on 26.7. A close that polls must not block
+        // the main thread for that long on every try.
+        for searchesLonger in [true, false] {
+            Resolver.reset()
+            let older = Element(windowID: 88)
+            older.windowDuration = 0.03
+            Resolver.remoteDefault = older
+            Resolver.remote[10] = target
+            let found = Resolver.element(for: 77, in: app, pid: 10, searchesLonger: searchesLonger)
+            suite.expect(searchesLonger ? found === target : found == nil,
+                         searchesLonger ? "the chosen window is found past the switcher's shared title budget"
+                            : "a lookup that can repeat keeps the short budget")
+        }
 
         Resolver.reset()
         let expired = Element(windowID: 77)
-        expired.windowDuration = 0.2
+        expired.windowDuration = Resolver.chosenWindowBudget + 0.05
         Resolver.remoteDefault = expired
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: true) == nil
                         && !Resolver.calls.contains { $0.element === expired && $0.operation == kAXRoleAttribute as String },
                      "a spent deadline prevents a role query and never publishes a partial match")
 
-        Resolver.reset()
-        suite.expect(Resolver.element(for: 77, in: app, pid: 10) == nil && Resolver.tokens.count == 3000,
-                     "fast absent candidates still stop at the bounded probe count")
+        for (searchesLonger, limit) in [(false, Resolver.remoteElementIDLimit), (true, Resolver.chosenWindowIDLimit)] {
+            Resolver.reset()
+            suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: searchesLonger) == nil
+                            && Resolver.tokens.count == Int(limit),
+                         "fast absent candidates still stop at the bounded probe count")
+        }
 
         // Issue #4939. An app stops listing a window it closed, yet keeps the
         // window and its element alive. Measured on macOS 27.2: the window

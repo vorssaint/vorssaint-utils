@@ -423,6 +423,14 @@ enum SpaceWindowBridge {
         return unsafeBitCast(symbol, to: ProcessForPIDFunction.self)
     }()
 
+    // On macOS 27 the server can accept a focus record without giving
+    // the window keyboard focus. Keep the workaround out of explicit
+    // selections and older systems.
+    private static let needsFocusPress: Bool = {
+        if #available(macOS 27, *) { return true }
+        return false
+    }()
+
     /// Asks the window server to bring the process forward with this exact
     /// window as the one that comes up front, marked as user-initiated. Older
     /// macOS also travels to the window's Space; current macOS ignores the
@@ -473,20 +481,77 @@ enum SpaceWindowBridge {
     /// verifiably holds it.
     static func focusWithoutRaise(_ windowID: CGWindowID, ownerPID: pid_t,
                                   replacing focusedWindowID: CGWindowID?,
+                                  readDesktopFocus: ((@escaping (Bool, Bool) -> Void) -> Void)? = nil,
                                   while isCurrent: @escaping () -> Bool,
+                                  canFocus: @escaping (CGWindowID) -> Bool = { _ in true },
                                   completion: @escaping (Bool) -> Void) {
         // The no-raise activation is optional. The focus-record handoff still
         // needs the process and the event transport.
-        guard isCurrent(), processForPID != nil, postEventRecord != nil else {
+        guard isCurrent(), processForPID != nil, postEventRecord != nil,
+              !needsFocusPress || canFocus(windowID) else {
             completion(false)
             return
         }
+        if let readDesktopFocus {
+            // Finder does not list the desktop in AXWindows. Only its original
+            // focus and the on-screen desktop can justify this handoff.
+            func inFront() -> Bool {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID
+            }
+            guard let desktopID = focusedWindowID, desktopID != windowID,
+                  inFront(), canFocus(desktopID), canFocus(windowID),
+                  postFocusRecord(desktopID, ownerPID: ownerPID, gained: false) else {
+                completion(false)
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                guard inFront(), canFocus(desktopID) else {
+                    completion(false)
+                    return
+                }
+                readDesktopFocus { stillFocused, targetListed in
+                    guard stillFocused, inFront(), canFocus(desktopID) else {
+                        completion(false)
+                        return
+                    }
+                    let deliver = isCurrent() && targetListed && canFocus(windowID)
+                    let destination = deliver ? windowID : desktopID
+                    let sent = needsFocusPress
+                        ? makeKeyWithPress(destination, ownerPID: ownerPID, handoff: true) == .delivered
+                        : makeKeyWithoutRaise(destination, ownerPID: ownerPID)
+                    guard deliver, !sent, inFront(), canFocus(desktopID) else {
+                        completion(deliver && sent)
+                        return
+                    }
+                    // The attempt itself may have moved focus. Read it again.
+                    // A failed press or release must never trigger another down.
+                    readDesktopFocus { stillFocused, _ in
+                        if stillFocused, inFront(), canFocus(desktopID) {
+                            postFocusRecord(desktopID, ownerPID: ownerPID, gained: true)
+                        }
+                        completion(false)
+                    }
+                }
+            }
+            return
+        }
         guard let focusedWindowID else {
-            completion(makeKeyWithoutRaise(windowID, ownerPID: ownerPID))
+            if needsFocusPress {
+                completion(makeKeyWithPress(windowID, ownerPID: ownerPID, handoff: false) == .delivered)
+            } else {
+                completion(makeKeyWithoutRaise(windowID, ownerPID: ownerPID))
+            }
             return
         }
         guard postFocusRecord(focusedWindowID, ownerPID: ownerPID, gained: false) else {
             completion(false)
+            return
+        }
+        if needsFocusPress {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                finishFocusHandoff(windowID, ownerPID: ownerPID, replacing: focusedWindowID,
+                                   while: isCurrent, canFocus: canFocus, completion: completion)
+            }
             return
         }
         let restoreFocus = {
@@ -522,6 +587,97 @@ enum SpaceWindowBridge {
             }
         }
         return postFocusRecord(windowID, ownerPID: ownerPID, gained: true)
+    }
+
+    /// The pointer can still hit a closing window throughout the delay.
+    /// Check the app's published list again before either half of a recovery.
+    /// Moving the pointer cancels the target but may still require restoring
+    /// the old window. A disabled feature or a newer activation cancels both.
+    private static func finishFocusHandoff(_ windowID: CGWindowID, ownerPID: pid_t,
+                                           replacing oldID: CGWindowID,
+                                           while isCurrent: @escaping () -> Bool,
+                                           canFocus: @escaping (CGWindowID) -> Bool,
+                                           completion: @escaping (Bool) -> Void) {
+        func inFront() -> Bool {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID
+        }
+        guard inFront(), canFocus(windowID) || canFocus(oldID) else {
+            completion(false)
+            return
+        }
+        func restore(_ focused: CGWindowID?, _ listed: Set<CGWindowID>, after attempt: FocusAttempt? = nil) {
+            if listed.contains(oldID), canFocus(oldID),
+               FocusFollowsMouseSupport.shouldRestoreFocus(to: oldID, reportedFocusedWindowID: focused,
+                                                           appIsFrontmost: inFront()) {
+                // Never send a second down while a release is unconfirmed.
+                if attempt == .releaseFailed {
+                    postFocusRecord(oldID, ownerPID: ownerPID, gained: true)
+                } else {
+                    _ = makeKeyWithPress(oldID, ownerPID: ownerPID, handoff: true)
+                }
+            }
+            completion(false)
+        }
+        WindowActivator.readFocusWindows(for: ownerPID) { focused, listed in
+            guard isCurrent(), inFront(), canFocus(windowID), listed.contains(windowID),
+                  focused == nil || focused == oldID else {
+                restore(focused, listed)
+                return
+            }
+            let attempt = makeKeyWithPress(windowID, ownerPID: ownerPID, handoff: true)
+            if attempt == .delivered {
+                completion(true)
+            } else {
+                // The request itself may have moved focus. Never restore from
+                // the snapshot taken before that request.
+                WindowActivator.readFocusWindows(for: ownerPID) { restore($0, $1, after: attempt) }
+            }
+        }
+    }
+
+    private enum FocusAttempt {
+        case delivered, failed, releaseFailed
+    }
+
+    /// Within one app the focus gain precedes activation. If activation is
+    /// unavailable, use that result once, without sending another gain.
+    private static func makeKeyWithPress(_ windowID: CGWindowID, ownerPID: pid_t, handoff: Bool) -> FocusAttempt {
+        guard let app = NSRunningApplication(processIdentifier: ownerPID),
+              !app.isTerminated, !app.isHidden else { return .failed }
+        let gained = handoff ? postFocusRecord(windowID, ownerPID: ownerPID, gained: true) : nil
+        var psn = ProcessSerialNumber()
+        let userGenerated: UInt32 = 0x200
+        guard let setFrontProcess, let processForPID,
+              processForPID(ownerPID, &psn) == noErr,
+              setFrontProcess(&psn, windowID, userGenerated) == .success else {
+            let delivered = gained ?? postFocusRecord(windowID, ownerPID: ownerPID, gained: true)
+            return delivered ? .delivered : .failed
+        }
+        guard SwitcherSupport.usesActivationClick(executablePath: app.executableURL?.path,
+                                                  localizedName: app.localizedName) else { return .delivered }
+        return postKeyPress(windowID, psn: &psn)
+    }
+
+    /// Both the screen and the window coordinates must miss the content
+    /// and resize border. Release only a delivered press, on the same PSN.
+    private static func postKeyPress(_ windowID: CGWindowID, psn: inout ProcessSerialNumber) -> FocusAttempt {
+        guard let postEventRecord else { return .failed }
+        var targetID = windowID
+        var farPoint = CGPoint(x: 300_000, y: 300_000)
+        for type: UInt8 in [0x01, 0x02] {
+            var record = [UInt8](repeating: 0, count: 0x100)
+            record[0x04] = 0xf8
+            record[0x08] = type
+            record[0x3a] = 0x10
+            withUnsafeBytes(of: &targetID) { record.replaceSubrange(0x3c..<0x3c + $0.count, with: $0) }
+            for offset in [0x10, 0x20] {
+                withUnsafeBytes(of: &farPoint) { record.replaceSubrange(offset..<offset + $0.count, with: $0) }
+            }
+            guard postEventRecord(&psn, &record) == .success else {
+                return type == 0x02 ? .releaseFailed : .failed
+            }
+        }
+        return .delivered
     }
 
     @discardableResult
