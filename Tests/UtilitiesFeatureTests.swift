@@ -1538,7 +1538,7 @@ enum UtilitiesFeatureTests {
         typealias RunningApp = (pid: Int, identifier: String?, path: String?)
         let relocated: RunningApp = (1, "com.example.chat", "/Users/me/Library/chat/app-2/Chat.app")
         let unrelated: RunningApp = (2, "com.example.mail", "/Applications/Mail.app")
-        let unnamed: RunningApp = (3, nil, nil)
+        let withoutIdentity: RunningApp = (3, nil, nil)
         var dockListReads = 0
         func appBehindLauncher(_ running: [RunningApp], identifier: String? = "com.example.chat",
                                tilePaths: [String]? = ["/Applications/Chat.app", "/Applications/Mail.app"]) -> Int? {
@@ -1546,11 +1546,11 @@ enum UtilitiesFeatureTests {
                                           identifier: { $0.identifier }, path: { $0.path },
                                           tilePaths: { dockListReads += 1; return tilePaths })?.pid
         }
-        suite.expect(appBehindLauncher([unnamed, unrelated, relocated]) == 1,
+        suite.expect(appBehindLauncher([withoutIdentity, unrelated, relocated]) == 1,
                      "a tile naming a launcher stands for the app it runs from another folder (issue #5486)")
         dockListReads = 0
-        suite.expect(appBehindLauncher([unnamed, unrelated]) == nil
-                        && appBehindLauncher([unnamed, relocated], identifier: nil) == nil
+        suite.expect(appBehindLauncher([withoutIdentity, unrelated]) == nil
+                        && appBehindLauncher([withoutIdentity, relocated], identifier: nil) == nil
                         && dockListReads == 0,
                      "a tile whose app is not running stands for none, with no read of the other tiles")
         suite.expect(appBehindLauncher([relocated, (4, "com.example.chat", "/tmp/Chat.app")]) == nil,
