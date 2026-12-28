@@ -142,8 +142,12 @@ final class ExitCountryService: ObservableObject {
         }
     }
 
+    var canRefresh: Bool {
+        reachable && state != .checking && state != .idle
+    }
+
     func refresh() {
-        guard reachable, state != .checking else { return }
+        guard canRefresh else { return }
         check(debounce: false)
     }
 

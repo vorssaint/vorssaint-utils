@@ -42,6 +42,7 @@ enum ExitCountryTests {
         notify?(true)
         notify?(false)
         suite.expect(service.state == .unavailable && starts == 1, "both surfaces share one path observer")
+        suite.expect(!service.canRefresh, "there is no usable route for another request")
         notify?(true)
         waitForResult(service)
         suite.expect(service.state == country.map(ExitCountryService.State.known) && calls == 1,
@@ -50,6 +51,7 @@ enum ExitCountryTests {
         service.refresh()
         waitForResult(service)
         suite.expect(service.state == .unavailable && calls == 2, "failed manual refresh drops the old flag")
+        suite.expect(service.canRefresh, "a failed lookup with a usable route can be retried")
         let oldRoute = notify
         notify?(true)
         service.setPinned(false)

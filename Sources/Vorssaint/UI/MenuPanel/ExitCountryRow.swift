@@ -34,7 +34,7 @@ struct ExitCountryRow: View {
                     Image(systemName: "arrow.clockwise").frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
-                .disabled(service.state == .checking || service.state == .idle)
+                .disabled(!service.canRefresh)
                 .help(strings.refresh)
                 .accessibilityLabel(strings.refresh)
             }
