@@ -224,7 +224,6 @@ struct MenuPanelView: View {
         }
         .padding(12)
         .frame(width: 332, height: navigablePanelHeight)
-        .panelGlassSurface()
     }
 
     private var metricPanel: some View {
@@ -247,7 +246,6 @@ struct MenuPanelView: View {
         }
         .padding(12)
         .frame(width: 332, height: metricPanelHeight)
-        .panelGlassSurface()
     }
 
     /// The major sections in the user's saved order. Reading `sectionOrderRaw`

@@ -3080,29 +3080,34 @@ enum SwitcherModelFeatureTests {
                    && fullSizeGateCode.contains("return false"),
                "full-size popover content is limited to macOS 26, where AppKit fills the balloon with it")
         let panelGlassCode = stripCommentLines((panelThemeSource
-            .components(separatedBy: "private struct PanelGlassSurface: View {").last ?? "")
+            .components(separatedBy: "struct PanelGlassSurface: View {").last ?? "")
             .components(separatedBy: "\n}").first ?? "")
-        suite.expect(panelGlassCode.contains("} else if PanelSurface.popoverHostsFullSizeContent {\n            surface.ignoresSafeArea()\n        } else {\n            Color.clear"),
-               "a full-size panel fills the arrow; an inset panel leaves the native popover material visible")
-        suite.expect(!panelGlassCode.isEmpty
-                   && !panelGlassCode.contains("RoundedRectangle")
-                   && !panelGlassCode.contains("cornerRadius")
-                   && !panelGlassCode.contains("strokeBorder"),
-               "the panel leaves the corners and rim to the popover, without a second rounded outline (#2225)")
-        suite.expect(panelGlassCode.contains(".glassEffect(.regular, in: Rectangle())")
-                   && panelGlassCode.contains("Rectangle()\n            .fill(.regularMaterial)"),
-               "both the standard and the Liquid Glass surface fill the whole balloon, no shape of their own")
-        let panelViewSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift",
-            encoding: .utf8)) ?? ""
+        suite.expect(panelGlassCode.contains(".glassEffect(.regular, in: shape)")
+                   && panelGlassCode.contains(".fill(.regularMaterial)")
+                   && panelGlassCode.contains("!reduceTransparency"),
+               "the live menu backdrop respects the glass preference and Reduce Transparency")
+        let transitionSource = (try? String(contentsOfFile: "Sources/Vorssaint/App/MenuPanelTransition.swift", encoding: .utf8)) ?? ""
+        let panelViewSource = (try? String(contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift", encoding: .utf8)) ?? ""
+        suite.expect(transitionSource.contains("NSHostingView(rootView: PanelGlassSurface(")
+                   && !transitionSource.contains("transitionCard.backgroundColor")
+                   && !panelViewSource.contains(".panelGlassSurface()"),
+               "the transition caches foreground controls without flattening the backdrop into the bitmap")
+        let completeOpeningCode = stripCommentLines((transitionSource
+            .components(separatedBy: "private func completeOpening() {").last ?? "")
+            .components(separatedBy: "\n    }").first ?? "")
+        let displayIdx = completeOpeningCode.range(of: "window.displayIfNeeded()")?.lowerBound
+        let releaseIdx = completeOpeningCode.range(of: "releaseTransitionCard()")?.lowerBound
+        suite.expect(transitionSource.contains("layer.opacity = animated ? 0 : 1")
+                   && displayIdx != nil && releaseIdx != nil && displayIdx! < releaseIdx!,
+               "the opening transition hides the foreground layer instead of the window and flushes live display before releasing the snapshot")
+        suite.expect(transitionSource.contains("window.contentView?.appearance = targetAppearance")
+                   && transitionSource.contains("NSAppearance(named: dark ? .darkAqua : .aqua)"),
+               "the foreground content view uses a non-vibrant appearance when the glass backdrop is hosted in shadowPanel")
+
         let panelBodyCode: (String) -> String = { header in
             stripCommentLines((panelViewSource.components(separatedBy: header).last ?? "")
                 .components(separatedBy: "\n    }").first ?? "")
         }
-        suite.expect(panelBodyCode("private var navigablePanel: some View {").contains(".panelGlassSurface()")
-                   && panelBodyCode("private var metricPanel: some View {").contains(".panelGlassSurface()"),
-               "both the navigable panel and the metric panel wear that surface")
-
         // The popover window is the panel plus 13 pt for the arrow and 13 pt
         // below it. A window taller than the usable height opens beside the
         // icon (issue #2225), so the height cap has to leave at least 26 pt.
