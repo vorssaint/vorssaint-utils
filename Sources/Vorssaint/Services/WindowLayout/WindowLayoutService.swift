@@ -92,6 +92,7 @@ final class WindowLayoutService: ObservableObject {
     private var edgeSnapPreviewGeneration = 0
     private var customZonesShiftDown = false
     private var customZonePanels: [String: NSPanel] = [:]
+    private var customZoneCache = WindowCustomZoneCache()
     private var highlightedCustomZone: WindowCustomZoneTarget?
     private var customZoneDisplayObserver: NSObjectProtocol?
     private var assistiveModeSuspensions: [CGWindowID: EnhancedUserInterfaceSuspension] = [:]
@@ -2245,8 +2246,8 @@ final class WindowLayoutService: ObservableObject {
         customZonePanels.removeAll()
         guard customZonesShiftDown, edgeSnapDrag?.isMoving == true,
               customZonesEnabled, pointerTapDemand.contains(.edgeSnap) else { return }
-        let layouts = WindowCustomZoneLayouts(
-            storageValue: UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
+        let layouts = customZoneCache.resolve(
+            UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
         for screen in NSScreen.screens {
             let id = WindowCustomZoneLayouts.id(for: screen)
             let visibleFrame = screen.windowLayoutVisibleFrame
@@ -2280,8 +2281,8 @@ final class WindowLayoutService: ObservableObject {
         let screens = NSScreen.screens.map {
             WindowCustomZoneScreen(id: WindowCustomZoneLayouts.id(for: $0), visibleFrame: $0.windowLayoutVisibleFrame)
         }
-        let layouts = WindowCustomZoneLayouts(
-            storageValue: UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
+        let layouts = customZoneCache.resolve(
+            UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
         return WindowCustomZoneLayouts.target(at: appKitPoint, screens: screens, layouts: layouts)
     }
 

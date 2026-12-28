@@ -1752,7 +1752,12 @@ enum WindowLayoutFeatureTests {
         ]
         var capped = WindowCustomZoneLayouts(storageValue: nil)
         for index in 0..<16 { capped.set(custom, for: String(index)) }
+        var cache = WindowCustomZoneCache()
         let full = capped.storageValue
+        suite.expect(cache.resolve(full).zones(for: "0", aspectRatio: 2) == custom,
+                     "drag cache reads saved layouts")
+        suite.expect(cache.resolve(nil).zones(for: "0", aspectRatio: 2).count == 2,
+                     "clearing the preference restores default targets")
         capped.set(custom, for: "extra")
         suite.expect(capped.storageValue == full, "a seventeenth display cannot evict saved layouts")
         capped.set(WindowCustomZoneLayouts.columns(1), for: "0")

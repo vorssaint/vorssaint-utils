@@ -319,6 +319,7 @@ enum WindowEdgeSnapRuntimeTests {
         var edgeSnapResolving = false
         var edgeSnapLastPointer: CGPoint?
         var edgeSnapTrail = WindowEdgeSnapPointerTrail()
+        var customZoneCache = WindowCustomZoneCache()
         var customZonesShiftDown = false
         var customZonesEnabled = false
         var edgeSnapFollowsMoveGesture = false

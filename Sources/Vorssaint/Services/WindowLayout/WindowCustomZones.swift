@@ -54,6 +54,20 @@ struct WindowCustomZoneTarget: Equatable {
     let visibleFrame: CGRect
 }
 
+/// Share one decoded snapshot between overlay creation and drag hit testing.
+struct WindowCustomZoneCache {
+    private var source: String?
+    private var layouts = WindowCustomZoneLayouts(storageValue: nil)
+
+    mutating func resolve(_ value: String?) -> WindowCustomZoneLayouts {
+        if source != value {
+            layouts = WindowCustomZoneLayouts(storageValue: value)
+            source = value
+        }
+        return layouts
+    }
+}
+
 /// Only overrides are persisted; disconnected displays retain their layouts.
 /// Missing displays receive a two-column layout, or three on ultrawides.
 struct WindowCustomZoneLayouts {
