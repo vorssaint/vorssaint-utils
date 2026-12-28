@@ -133,6 +133,7 @@ final class MenuPanelTransition {
     private let shadowHost = CALayer()
     private let shadowCard = CALayer()
     private let transitionCard = CALayer()
+    private var cardNeedsRefresh = false
     private var baseShadowOpacity: Float = 0
     private let shadowCutout = CAShapeLayer()
     private var source = CGRect.zero
@@ -447,7 +448,13 @@ final class MenuPanelTransition {
                 backdrop?.frame = cardFrame
                 backdrop?.layoutSubtreeIfNeeded()
             }
-            if transitionCard.superlayer != nil { transitionCard.frame = cardFrame }
+            if transitionCard.superlayer != nil, transitionCard.frame != cardFrame {
+                // SwiftUI reports its measured height asynchronously. Don't
+                // redraw inside AppKit's resize notification or stretch the
+                // old controls while waiting for layout to settle.
+                cardNeedsRefresh = true
+                transitionCard.frame = cardFrame
+            }
             baseShadowOpacity = dark ? 0.45 : 0.20
             shadowCard.shadowOpacity = baseShadowOpacity
             let cardPath = CGPath(roundedRect: cardFrame,
@@ -470,7 +477,9 @@ final class MenuPanelTransition {
     /// Cache only the controls. The live material underneath stays in the same
     /// window through opening, interaction, reversals and closing.
     private func captureTransitionCard(window: NSWindow, content: NSView, surface: NSView) {
-        guard transitionCard.superlayer == nil, let cardHost else { return }
+        guard let cardHost, transitionCard.superlayer == nil || cardNeedsRefresh else { return }
+        cardNeedsRefresh = false
+        content.layoutSubtreeIfNeeded()
         let card = cardRect(in: window, surface: surface)
         let rect = content.convert(card, from: surface).intersection(content.bounds)
         guard rect.width > 1, rect.height > 1,
@@ -484,17 +493,19 @@ final class MenuPanelTransition {
         // AppKit can reorder the hosting view's layer on its first layout.
         // Keep the controls above the glass even on flights without an icon.
         transitionCard.zPosition = 1
+        transitionCard.contentsGravity = .top
         transitionCard.cornerRadius = Self.cardCornerRadius
         transitionCard.cornerCurve = .continuous
         transitionCard.masksToBounds = true
         transitionCard.borderColor = borderView?.layer?.borderColor
         transitionCard.borderWidth = borderView?.layer?.borderWidth ?? 0
         transitionCard.frame = shadowCard.frame
-        cardHost.addSublayer(transitionCard)
+        if transitionCard.superlayer == nil { cardHost.addSublayer(transitionCard) }
         CATransaction.commit()
     }
 
     private func releaseTransitionCard() {
+        cardNeedsRefresh = false
         guard transitionCard.superlayer != nil else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -682,6 +693,9 @@ final class MenuPanelTransition {
                 let frame = window.frame
                 if frame.size != self.animatedFrame.size || abs(frame.minX - self.animatedFrame.minX) > 0.5 {
                     self.attachCardTransformAnimation(window: window, surface: surface, surfaceLayer: surfaceLayer)
+                }
+                if self.cardNeedsRefresh, let content = window.contentView {
+                    self.captureTransitionCard(window: window, content: content, surface: surface)
                 }
             }
             let time = max(0, timestamp - began) / duration
