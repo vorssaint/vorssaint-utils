@@ -12,28 +12,30 @@ enum MenuBarHiderAccessibility {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.03)
         let deadline = Date().addingTimeInterval(0.25)
-        var pending: [AXUIElement] = [app]
+        // Inspect each MenuBarAgent window independently so coordinates from
+        // two different displays can never be compared against each other.
+        let roots = (value(app, kAXWindowsAttribute) as? [AXUIElement]).map { Array($0.prefix(8)) } ?? [app]
         var visited = 0
-        var normal: CGRect?
-        var permanent: CGRect?
-        while !pending.isEmpty, visited < 160, Date() < deadline {
-            let element = pending.removeLast()
-            // The timeout is per element; children otherwise wait seconds.
-            AXUIElementSetMessagingTimeout(element, 0.03)
-            visited += 1
-            let labels = [kAXHelpAttribute, kAXDescriptionAttribute, kAXTitleAttribute]
-                .compactMap { value(element, $0) as? String }
-            if labels.contains(normalHelp) || labels.contains(permanentHelp),
-               let frame = frame(element) {
-                if labels.contains(normalHelp) { normal = frame }
-                if labels.contains(permanentHelp) { permanent = frame }
-                if let normal, let permanent, normal != permanent { return (normal, permanent) }
-            }
-            if let children = value(element, kAXChildrenAttribute) as? [AXUIElement] {
-                pending.append(contentsOf: children.prefix(64))
-            }
-            if visited == 1, let windows = value(element, kAXWindowsAttribute) as? [AXUIElement] {
-                pending.append(contentsOf: windows.prefix(8))
+        for root in roots where visited < 160 && Date() < deadline {
+            var pending: [AXUIElement] = [root]
+            var normal: CGRect?
+            var permanent: CGRect?
+            while !pending.isEmpty, visited < 160, Date() < deadline {
+                let element = pending.removeLast()
+                // The timeout is per element; children otherwise wait seconds.
+                AXUIElementSetMessagingTimeout(element, 0.03)
+                visited += 1
+                let labels = [kAXHelpAttribute, kAXDescriptionAttribute, kAXTitleAttribute]
+                    .compactMap { value(element, $0) as? String }
+                if labels.contains(normalHelp) || labels.contains(permanentHelp),
+                   let frame = frame(element) {
+                    if labels.contains(normalHelp) { normal = frame }
+                    if labels.contains(permanentHelp) { permanent = frame }
+                    if let normal, let permanent, normal != permanent { return (normal, permanent) }
+                }
+                if let children = value(element, kAXChildrenAttribute) as? [AXUIElement] {
+                    pending.append(contentsOf: children.prefix(64))
+                }
             }
         }
         return nil
