@@ -1156,7 +1156,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Белы",
         backgroundBlack: "Чорны",
         preserveDate: "Захаваць зыходную дату змянення",
-        saveInSubfolder: "Захаваць у падтэчцы «Пераўтворанае»",
+        saveInSubfolder: "Захаваць у падтэчцы «Converted»",
         moreOptions: "Больш варыянтаў",
         tooLarge: "Гэтыя памеры занадта вялікія для бяспечнай апрацоўкі. Выберыце меншы памер.",
         copySummary: "Скапіяваць зводку",

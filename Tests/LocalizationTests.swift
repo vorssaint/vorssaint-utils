@@ -87,8 +87,6 @@ enum LocalizationTests {
                      && strings.musicBlockCaption.contains("knop") && strings.musicBlockCaption.contains("opzet"),
                      "Dutch Music blocking describes the key, permission and wireless headphone exceptions")
         let image = MediaImageConverterStrings.localized(.nl)
-        suite.expect(image.saveInSubfolder.contains("Converted"),
-                     "Dutch names the actual Converted folder, got \(image.saveInSubfolder)")
         let saved = String(format: image.savedBytesFormat, "2 MB")
         suite.expect(saved == "2 MB bespaard" && String(format: image.grewBytesFormat, "2 MB") == "2 MB groter",
                      "Dutch distinguishes space saved from an increase, got \(saved)")
@@ -364,6 +362,8 @@ enum LocalizationTests {
         catalanChecks(suite)
         czechChecks(suite)
         dutchChecks(suite)
+        suite.expect(Strings.localized(.be).mediaStartText == "Распазнаць тэкст",
+                     "Belarusian labels the OCR action as recognition, not deletion")
         suite.expect(Set(languages.map { $0.0 }) == Set(AppLanguage.allCases)
                      && languages.count == AppLanguage.allCases.count,
                      "the base strings cover each app language exactly once")
@@ -376,6 +376,9 @@ enum LocalizationTests {
         suite.expect(diskEnglish == ["Disk display", "Used percentage", "Available space", "Used space"],
                      "disk picker uses a dedicated label and complete option names")
         for (language, strings) in languages {
+            let subfolder = MediaImageConverterStrings.localized(language).saveInSubfolder
+            suite.expect(subfolder.contains("Converted"),
+                         "Image conversion names the actual Converted folder in \(language.rawValue), got \(subfolder)")
             if language != .cs {
                 suite.expect(Strings.editMenuTitle(language) == strings.menuEdit,
                              "The Edit menu keeps its existing label in \(language.rawValue)")
