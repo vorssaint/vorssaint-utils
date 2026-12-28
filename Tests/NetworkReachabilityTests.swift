@@ -25,6 +25,7 @@ enum NetworkReachabilityTests {
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.networkIndicator(language)
             suite.expect(!strings.colors.isEmpty && !strings.indicator.isEmpty
+                         && TestFormat.parse(strings.captionFormat)?.conversions == ["d"]
                          && strings.caption.contains("Cloudflare") && strings.caption.contains("60"),
                          "the provider and check interval are disclosed in \(language)")
             suite.expect(!strings.decimalPlaces.isEmpty && !strings.resetColors.isEmpty,
@@ -292,6 +293,17 @@ enum NetworkReachabilityTests {
                         + 0.0722 * linear(rgb.blueComponent)
                     return name == .aqua ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05
                 }
+                func pickerHex(_ color: NSColor) -> String {
+                    let rgb = color.usingColorSpace(.sRGB)!
+                    return MenuBarUsageBarSupport.hex(red: Double(rgb.redComponent), green: Double(rgb.greenComponent),
+                                                      blue: Double(rgb.blueComponent))
+                }
+                let sameAsUp = RateStyle(colored: true, downloadHex: pickerHex(NetworkTint.upload))
+                let sameAsDown = RateStyle(colored: true, uploadHex: pickerHex(NetworkTint.download))
+                suite.expect(sameAsUp.showsArrows && sameAsDown.showsArrows,
+                             "directions stay distinct when a custom color matches the other adaptive shade in \(name)")
+                suite.expect(!RateStyle(colored: true, uploadHex: "#FF00FF").showsArrows,
+                             "a distinct custom color keeps the compact colored layout")
                 let green = NetworkTint.dot(.online).usingColorSpace(.sRGB)!
                 let red = NetworkTint.dot(.offline).usingColorSpace(.sRGB)!
                 let yellow = NetworkTint.dot(.checking).usingColorSpace(.sRGB)!

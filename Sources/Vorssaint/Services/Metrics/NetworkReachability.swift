@@ -11,6 +11,7 @@ import Network
 /// portal. A failed check cannot distinguish an outage from a blocked host.
 final class NetworkReachability: ObservableObject {
     static let shared = NetworkReachability()
+    static let checkIntervalSeconds = 60
 
     enum Status: String {
         case checking, online, unverified, offline
@@ -145,7 +146,7 @@ final class NetworkReachability: ObservableObject {
             self.request = nil
             let result: Status = reached ? .online : .unverified
             if self.status != result { self.status = result }
-            self.schedule(after: 60)
+            self.schedule(after: TimeInterval(Self.checkIntervalSeconds))
         }
     }
 
