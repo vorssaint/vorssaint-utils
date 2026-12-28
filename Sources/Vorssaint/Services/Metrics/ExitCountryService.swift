@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Combine
 import Foundation
 import Network
@@ -15,8 +16,10 @@ struct ExitCountry: Equatable {
         let fields = text.split(whereSeparator: \.isNewline).filter { $0.hasPrefix("loc=") }
         guard fields.count == 1, let field = fields.first else { return nil }
         let code = String(field.dropFirst(4))
-        guard code.utf8.count == 2, code.utf8.allSatisfy({ (65...90).contains($0) }),
-              Locale.Region.isoRegions.contains(Locale.Region(code)) else { return nil }
+        guard code.utf8.count == 2, code.utf8.allSatisfy({ (65...90).contains($0) }) else { return nil }
+        // Foundation also lists groups of countries such as EU, EZ and UN.
+        let region = Locale.Region(code)
+        guard Locale.Region.isoRegions.contains(region), region.subRegions.isEmpty else { return nil }
         self.code = code
     }
 
@@ -30,8 +33,8 @@ struct ExitCountry: Equatable {
 
     static let limit = 4096
 
-    static func lookup() async -> ExitCountry? {
-        let configuration = URLSessionConfiguration.ephemeral
+    static func lookup(configuration: URLSessionConfiguration = .ephemeral) async -> ExitCountry? {
+        guard !Task.isCancelled else { return nil }
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
@@ -41,22 +44,21 @@ struct ExitCountry: Equatable {
         defer { session.invalidateAndCancel() }
         let url = URL(string: "https://speed.cloudflare.com/cdn-cgi/trace")!
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
-        return await withTaskCancellationHandler {
-            do {
-                let (bytes, response) = try await session.bytes(for: request)
-                guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "text/plain",
-                      response.expectedContentLength <= limit else { return nil }
-                var data = Data()
-                for try await byte in bytes {
-                    guard data.count < limit, !Task.isCancelled else { return nil }
-                    data.append(byte)
-                }
-                return ExitCountry(trace: data)
-            } catch {
-                return nil
+        do {
+            // URLSession handles task cancellation, including while reading the
+            // body. Invalidating the session on cancellation can race creation
+            // of the data task and raise an Objective-C exception.
+            let (bytes, response) = try await session.bytes(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "text/plain",
+                  response.expectedContentLength <= limit else { return nil }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < limit, !Task.isCancelled else { return nil }
+                data.append(byte)
             }
-        } onCancel: {
-            session.invalidateAndCancel()
+            return ExitCountry(trace: data)
+        } catch {
+            return nil
         }
     }
 
@@ -90,7 +92,8 @@ final class ExitCountryService: ObservableObject {
 
     typealias WatchPath = (@escaping (Bool) -> Void) -> AnyCancellable
     private let watchPath: WatchPath
-    private let lookup: () async -> ExitCountry?
+    private let lookup: @MainActor () async -> ExitCountry?
+    private let wait: @MainActor (Duration) async -> Void
     private let allowed: () -> Bool
 
     init(allowed: @escaping () -> Bool = {
@@ -99,10 +102,20 @@ final class ExitCountryService: ObservableObject {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { notify($0.status == .satisfied) }
         monitor.start(queue: .main)
-        return AnyCancellable { monitor.cancel() }
-    }, lookup: @escaping () async -> ExitCountry? = ExitCountry.lookup) {
+        // A tunnel may reconnect to a different exit during sleep without
+        // changing the local path. Reuse the same debounce as a route change.
+        let wake = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { _ in notify(monitor.currentPath.status == .satisfied) }
+        return AnyCancellable {
+            wake.cancel()
+            monitor.cancel()
+        }
+    }, wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+         lookup: @escaping @MainActor () async -> ExitCountry? = { await ExitCountry.lookup() }) {
         self.allowed = allowed
         self.watchPath = watchPath
+        self.wait = wait
         self.lookup = lookup
     }
 
@@ -154,14 +167,15 @@ final class ExitCountryService: ObservableObject {
     private func check(debounce: Bool) {
         work?.cancel()
         state = .checking
-        work = Task { @MainActor [weak self] in
-            if debounce { try? await Task.sleep(for: .milliseconds(750)) }
+        work = Task { @MainActor [weak self, wait] in
+            if debounce { await wait(.milliseconds(750)) }
             while !Task.isCancelled, self?.allowed() == true {
+                if self?.state != .checking { self?.state = .checking }
                 let value = await self?.lookup()
                 guard !Task.isCancelled, self?.allowed() == true else { return }
                 self?.state = value.map(State.known) ?? .unavailable
                 // Some VPNs change exit nodes without changing the local path.
-                try? await Task.sleep(for: .seconds(300))
+                await wait(.seconds(300))
             }
         }
     }
