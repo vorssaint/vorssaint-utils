@@ -111,6 +111,25 @@ enum NotchAgentLimitReadingTests {
             nodes.contains { $0.accessibilityLabel?() == reading || readingText($0) == reading }
         }
 
+        let west = TimeZone(secondsFromGMT: -8 * 3_600)!
+        let profile = CodexAccountTokenActivity(days: [
+            .init(date: "2026-12-27", tokens: 2_105_071_903)
+        ])
+        let profileDay = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: west,
+                                        year: 2026, month: 12, day: 27).date!
+        let account = profile.activitySnapshot(now: profileDay, timeZone: west)
+        suite.expect(account.days.count == 91 && account.days.last?.start == profileDay
+                        && account.historyTotal.tokens.total == 2_105_071_903
+                        && account.historyTotal.requests == 0 && account.periods.isEmpty,
+                     "profile counts keep the service's calendar day and do not create local requests or totals")
+        let profileNodes = nodes(NotchAgentActivityCard(snapshot: account, text: text, isAccount: true))
+        suite.expect(announces(profileNodes, text.tokens(AgentFormat.tokens(2_105_071_903, locale: locale)))
+                        && announces(profileNodes, text.busiestDay),
+                     "profile activity reads as tokens without relying on local request counts or pricing")
+        let emptyProfile = CodexAccountTokenActivity(days: []).activitySnapshot(now: profileDay, timeZone: west)
+        suite.expect(emptyProfile.days.count == 91 && emptyProfile.historyTotal.tokens.total == 0,
+                     "an available profile with no daily usage renders an empty calendar")
+
         let earlier = today.addingTimeInterval(-4 * 86_400)
         let earlierReply = reply(.cursor, "fixture", earlier, 1.25)
         let undated = CursorTranscriptActivity(project: "fixture", undatedThrough: now)

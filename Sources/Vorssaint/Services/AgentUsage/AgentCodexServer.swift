@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreFoundation
 import Darwin
 import Foundation
 
@@ -24,6 +25,18 @@ struct AgentCodexResetSummary: Equatable {
     var nextExpiry: Date? { resets.lazy.compactMap(\.expiresAt).min() }
 }
 
+/// Daily token totals returned by the signed-in ChatGPT profile.
+public struct CodexAccountTokenActivity: Equatable, Sendable {
+    public struct Day: Equatable, Sendable {
+        /// The profile's civil date in YYYY-MM-DD form, without a time zone conversion.
+        public let date: String
+        public let tokens: Int
+    }
+
+    /// Oldest first. An empty array is a valid response with no daily buckets.
+    public let days: [Day]
+}
+
 /// Codex's own server, started for one short conversation at a time, answers
 /// for the account. It signs in with Codex's credentials, which Vorssaint
 /// never reads, and hears only the questions asked here.
@@ -34,7 +47,7 @@ enum AgentCodexServer {
         /// Codex is signed out, or signed in with a key or a cloud account,
         /// which have no plan and so no resets.
         case needsSignIn
-        /// A Codex from before resets could be read from outside it.
+        /// A Codex that does not recognize the request.
         case outdated
         /// No answer that says what happened: it stopped, ran out of time or
         /// answered in words this version does not know.
@@ -59,7 +72,8 @@ enum AgentCodexServer {
     /// npm put it, then along a shell's PATH when one was asked for.
     static func candidates(apps: [URL], home: URL, searchPath: String? = nil) -> [URL] {
         let bundled = apps.flatMap { app in
-            ["Contents/Resources/codex-cli/bin/codex", "Contents/Resources/codex"].map {
+            ["Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+             "Contents/Resources/codex-cli/bin/codex", "Contents/Resources/codex"].map {
                 app.appending(path: $0, directoryHint: .notDirectory)
             }
         }
@@ -112,6 +126,22 @@ enum AgentCodexServer {
             .flatMap { _ in conversation.summary() }
     }
 
+    /// Reads the profile's daily buckets using Codex's signed-in account.
+    static func readActivity(_ executable: URL, environment: [String: String],
+                             cancellation: BoundedProcessCancellation? = nil) -> Result<CodexAccountTokenActivity, Failure> {
+        guard let conversation = AgentCodexConversation(executable, environment: environment, timeout: checkTimeout,
+                                                        cancellation: cancellation ?? BoundedProcessCancellation()) else {
+            return .failure(.unreachable)
+        }
+        defer { conversation.end() }
+        return conversation.start()
+            .flatMap { _ in conversation.ask("account/usage/read") }
+            .flatMap { result in
+                guard let usage = activity(result) else { return .failure(.unreachable) }
+                return .success(usage)
+            }
+    }
+
     /// Uses one reset, the one `credit` names or else the account's next,
     /// and reads the account again, which a lost reply may have changed too.
     /// The same `key` for a second try of one use never spends two.
@@ -132,6 +162,35 @@ enum AgentCodexServer {
     }
 
     // MARK: Answers
+
+    static func activity(_ result: [String: Any]) -> CodexAccountTokenActivity? {
+        guard let buckets = result["dailyUsageBuckets"] as? [[String: Any]] else { return nil }
+        var byDate: [String: Int] = [:]
+        for bucket in buckets {
+            guard let date = bucket["startDate"] as? String, isCivilDate(date),
+                  let number = bucket["tokens"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  // Reject values decoded as floating point, even if they were rounded to an integer.
+                  !["f", "d", "D"].contains(String(cString: number.objCType)),
+                  let tokens = Int(number.stringValue), tokens >= 0 else { return nil }
+            if let previous = byDate[date], previous != tokens { return nil }
+            byDate[date] = tokens
+        }
+        let days = byDate.sorted { $0.key < $1.key }
+            .map { CodexAccountTokenActivity.Day(date: $0.key, tokens: $0.value) }
+        return CodexAccountTokenActivity(days: days)
+    }
+
+    private static func isCivilDate(_ date: String) -> Bool {
+        let parts = date.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.map({ $0.utf8.count }) == [4, 2, 2],
+              parts.allSatisfy({ $0.utf8.allSatisfy { (48...57).contains($0) } }),
+              let year = Int(parts[0]), year > 0,
+              let month = Int(parts[1]), (1...12).contains(month),
+              let day = Int(parts[2]), day > 0 else { return false }
+        let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
+        let daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        return day <= daysInMonth[month - 1]
+    }
 
     /// Nil while the account has a plan.
     static func signInFailure(_ result: [String: Any]) -> Failure? {

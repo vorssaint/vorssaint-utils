@@ -95,6 +95,32 @@ struct CursorTranscriptActivity {
     var undatedThrough: Date?
 }
 
+extension CodexAccountTokenActivity {
+    /// Profile buckets are calendar dates, not instants to convert from UTC.
+    /// Place each date directly on the corresponding day of the heatmap.
+    func activitySnapshot(now: Date, timeZone: TimeZone = .current) -> AgentUsageSnapshot {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = calendar.startOfDay(for: now)
+        let end = max(today, days.last.flatMap { formatter.date(from: $0.date) } ?? today)
+        let totals = Dictionary(uniqueKeysWithValues: days.map { ($0.date, $0.tokens) })
+        var snapshot = AgentUsageSnapshot(loaded: true, now: now)
+        snapshot.days = (0..<AgentUsageSnapshot.dayCount).compactMap { index in
+            guard let date = calendar.date(byAdding: .day, value: index - (AgentUsageSnapshot.dayCount - 1), to: end)
+            else { return nil }
+            guard let count = totals[formatter.string(from: date)] else { return AgentBucket(start: date) }
+            // The service supplies a token total, without input/output or request counts.
+            return AgentBucket(start: date, byProvider: [.codex: AgentTotals(tokens: AgentTokens(input: count))])
+        }
+        return snapshot
+    }
+}
+
 struct AgentUsageSnapshot: Equatable {
     static let dayCount = 91
     static let historyDuration = TimeInterval(dayCount) * 86_400

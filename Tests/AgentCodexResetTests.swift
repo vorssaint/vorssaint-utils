@@ -3,11 +3,12 @@
 
 import Foundation
 
-/// Codex's banked resets: the answers its server gives, where the tool is
-/// found, and whole conversations with a stand-in server.
+/// Codex account reads and banked resets, executable discovery, and whole
+/// conversations with a stand-in server.
 enum AgentCodexResetTests {
     static func run(_ suite: TestSuite) {
         answers(suite)
+        activityAnswers(suite)
         discovery(suite)
         conversations(suite)
     }
@@ -99,17 +100,51 @@ enum AgentCodexResetTests {
                      "a log read late never replaces the account's newer reading, and a newer log line does")
     }
 
+    private static func activityAnswers(_ suite: TestSuite) {
+        let activity = AgentCodexServer.activity(json("""
+        {"dailyUsageBuckets":[
+           {"startDate":"2028-02-29","tokens":9007199254740993},
+           {"startDate":"2026-12-27","tokens":2100000000},
+           {"startDate":"2026-12-26","tokens":0},
+           {"startDate":"2026-12-27","tokens":2100000000}
+        ]}
+        """))
+        suite.expect(activity?.days == [
+            .init(date: "2026-12-26", tokens: 0),
+            .init(date: "2026-12-27", tokens: 2_100_000_000),
+            .init(date: "2028-02-29", tokens: 9_007_199_254_740_993),
+        ], "the profile preserves civil dates and exact token counts, sorted once without identical duplicates")
+        suite.expect(AgentCodexServer.activity(json(#"{"dailyUsageBuckets":[]}"#))?.days == []
+                        && AgentCodexServer.activity(json(#"{"dailyUsageBuckets":null}"#)) == nil
+                        && AgentCodexServer.activity(json(#"{"summary":{}}"#)) == nil,
+                     "an explicit empty history is different from unavailable daily buckets")
+        let invalid = [
+            #"{"startDate":"2026-02-29","tokens":100}"#,
+            #"{"startDate":"2026-12-27T00:00:00Z","tokens":100}"#,
+            #"{"startDate":"2026-2-09","tokens":100}"#,
+            #"{"startDate":"2026-12-27","tokens":-1}"#,
+            #"{"startDate":"2026-12-27","tokens":1.5}"#,
+            #"{"startDate":"2026-12-27","tokens":true}"#,
+            #"{"startDate":"2026-12-27","tokens":"50"}"#,
+            #"{"startDate":"2026-12-27","tokens":9223372036854775808}"#,
+            #"{"startDate":"2026-12-27","tokens":40},{"startDate":"2026-12-27","tokens":50}"#,
+        ]
+        suite.expect(invalid.allSatisfy { AgentCodexServer.activity(json("{\"dailyUsageBuckets\":[\($0)]}")) == nil },
+                     "malformed counts, dates and conflicting bucket duplicates cannot masquerade as an exact total")
+    }
+
     // MARK: Discovery
 
     private static func discovery(_ suite: TestSuite) {
         let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
         let app = URL(fileURLWithPath: "/Applications/Agent.app", isDirectory: true)
         suite.expect(AgentCodexServer.candidates(apps: [app], home: home, searchPath: "/shell/bin:relative:/more").map(\.path)
-                        == ["/Applications/Agent.app/Contents/Resources/codex-cli/bin/codex",
+                        == ["/Applications/Agent.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                            "/Applications/Agent.app/Contents/Resources/codex-cli/bin/codex",
                             "/Applications/Agent.app/Contents/Resources/codex",
                             "/Users/someone/.local/bin/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
                             "/shell/bin/codex", "/more/codex"],
-                     "the desktop app's copy comes first, in its current then its earlier layout, then the installers' folders and the shell's")
+                     "the desktop app's copy comes first, including the nested CLI app, before the installers' folders and the shell's")
 
         let root = FileManager.default.temporaryDirectory.appending(path: "vorss-codex-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -132,6 +167,10 @@ enum AgentCodexResetTests {
         tool(bundled)
         suite.expect(AgentCodexServer.executable(apps: [fakeApp], home: fakeHome) == bundled,
                      "the desktop app's own copy wins over an installed one")
+        let nested = fakeApp.appending(path: "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+        tool(nested)
+        suite.expect(AgentCodexServer.executable(apps: [fakeApp], home: fakeHome) == nested,
+                     "the current desktop app's nested CLI is found before legacy copies")
 
         let environment = AgentCodexServer.environment(for: URL(fileURLWithPath: "/tool/bin/codex"), searchPath: nil,
                                                        base: ["PATH": "/usr/bin:/bin", "HOME": "/Users/someone"])
@@ -170,6 +209,22 @@ enum AgentCodexResetTests {
                 printf '%s\n' 'not json' '{"method":"account/rateLimits/updated","params":{}}' \
                   '{"id":3,"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":0,"windowDurationMins":10080,"resetsAt":4102444800}}},"rateLimitResetCredits":{"availableCount":1,"credits":[{"id":"only","status":"available","expiresAt":4102444800}]}}}'
               fi ;;
+            *'"method":"account/usage/read"'*)
+              case "$STAND_IN" in
+                profile)
+                  printf '%s\n' '{"method":"account/rateLimits/updated","params":{}}' \
+                    '{"id":2,"result":{"summary":{},"dailyUsageBuckets":[{"startDate":"2026-12-27","tokens":2100000000}]}}' ;;
+                profileEmpty)
+                  printf '%s\n' '{"id":2,"result":{"summary":{},"dailyUsageBuckets":[]}}' ;;
+                profileUnavailable)
+                  printf '%s\n' '{"id":2,"result":{"summary":{},"dailyUsageBuckets":null}}' ;;
+                profileMalformed)
+                  printf '%s\n' '{"id":2,"result":{"dailyUsageBuckets":[{"startDate":"2026-12-31","tokens":false}]}}' ;;
+                signedOut)
+                  printf '%s\n' '{"id":2,"error":{"code":-32600,"message":"ChatGPT authentication required to read token usage"}}' ;;
+                *)
+                  printf '%s\n' '{"id":2,"error":{"code":-32601,"message":"Method not found"}}' ;;
+              esac ;;
             *'"method":"account/rateLimitResetCredit/consume"'*)
               case "$line" in
                 *'"idempotencyKey":"use-1"'*'"creditId":"only"'* | *'"creditId":"only"'*'"idempotencyKey":"use-1"'*)
@@ -209,6 +264,21 @@ enum AgentCodexResetTests {
         suite.expect(AgentCodexServer.check(server, environment: environment("signedOut")) == .failure(.needsSignIn)
                         && AgentCodexServer.check(server, environment: environment("old")) == .failure(.outdated),
                      "a signed-out account and a Codex without resets say so")
+
+        let profile = AgentCodexServer.readActivity(server, environment: environment("profile"))
+        suite.expect((try? profile.get())?.days == [.init(date: "2026-12-27", tokens: 2_100_000_000)]
+                        && (try? AgentCodexServer.readActivity(server, environment: environment("profileEmpty")).get())?.days == [],
+                     "a profile read asks for daily account usage and accepts an explicitly empty history")
+        suite.expect(AgentCodexServer.readActivity(server, environment: environment("profileUnavailable")) == .failure(.unreachable)
+                        && AgentCodexServer.readActivity(server, environment: environment("profileMalformed")) == .failure(.unreachable)
+                        && AgentCodexServer.readActivity(server, environment: environment("signedOut")) == .failure(.needsSignIn)
+                        && AgentCodexServer.readActivity(server, environment: environment("old")) == .failure(.outdated),
+                     "the profile distinguishes unavailable or invalid data from sign-in and compatibility errors")
+        let cancelled = BoundedProcessCancellation()
+        cancelled.cancel()
+        suite.expect(AgentCodexServer.readActivity(server, environment: environment("silent"),
+                                                   cancellation: cancelled) == .failure(.unreachable),
+                     "a cancelled profile read does not wait for the server")
 
         let used = AgentCodexServer.redeem(server, environment: environment("plan"), credit: "only", key: "use-1")
         suite.expect(used.outcome == .success(.reset) && used.summary?.available == 1,
