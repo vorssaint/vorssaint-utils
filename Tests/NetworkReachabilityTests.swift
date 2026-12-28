@@ -7,6 +7,8 @@ import Foundation
 import Network
 
 enum NetworkReachabilityTests {
+    private typealias RateStyle = NetworkTint.RateStyle
+
     static func run(_ suite: TestSuite) {
         let domain = "vorss.tests.networkReachability.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: domain)!
@@ -25,17 +27,20 @@ enum NetworkReachabilityTests {
             suite.expect(!strings.colors.isEmpty && !strings.indicator.isEmpty
                          && strings.caption.contains("Cloudflare") && strings.caption.contains("60"),
                          "the provider and check interval are disclosed in \(language)")
+            suite.expect(!strings.decimalPlaces.isEmpty && !strings.resetColors.isEmpty,
+                         "network appearance controls are labeled in \(language)")
             let labels = Set([strings.label(for: .checking), strings.label(for: .offline),
                               strings.label(for: .unverified), strings.label(for: .online)])
             suite.expect(labels.count == 4 && !labels.contains(""), "each state has a label in \(language)")
         }
 
+        checkRatePreferences(suite, defaults: defaults)
         checkRateUnits(suite)
         for colored in [false, true] {
             for differentiate in [false, true] {
-                let style = NetworkTint.RateStyle(colored: colored, differentiateWithoutColor: differentiate)
-                let down = NetworkTint.rate(118 * 1024, colored: colored, inBits: false)
-                let up = NetworkTint.rate(16 * 1024, colored: colored, inBits: false)
+                let style = RateStyle(colored: colored, differentiateWithoutColor: differentiate)
+                let down = style.rate(118 * 1024, inBits: false, compactWhenPlain: true)
+                let up = style.rate(16 * 1024, inBits: false, compactWhenPlain: true)
                 let rates = style.lines(down: down, up: up, uploadFirst: false)
                 let reversed = style.lines(down: down, up: up, uploadFirst: true)
                 let arrows = !colored || differentiate
@@ -49,7 +54,7 @@ enum NetworkReachabilityTests {
                              "the row color stays with the rate when upload moves to the top")
             }
         }
-        let missing = NetworkTint.RateStyle.colored.lines(down: "-", up: "-", uploadFirst: false)
+        let missing = RateStyle(colored: true).lines(down: "-", up: "-", uploadFirst: false)
         suite.expect(missing.map(\.0) == ["-", "-"] && missing[0].1 != missing[1].1,
                      "unavailable rates keep direction colors without arrows")
         checkColors(suite)
@@ -176,43 +181,101 @@ enum NetworkReachabilityTests {
                      && !accepted(200, error: URLError(.timedOut)), "only completed responses from the endpoint count")
     }
 
+    private static func checkRatePreferences(_ suite: TestSuite, defaults: UserDefaults) {
+        let down = DefaultsKey.networkDownloadColor
+        let up = DefaultsKey.networkUploadColor
+        let places = DefaultsKey.networkDecimalPlaces
+        suite.expect(Defaults.registeredDefaults[down] as? String == ""
+                     && Defaults.registeredDefaults[up] as? String == ""
+                     && Defaults.registeredDefaults[places] as? Int == 2,
+                     "an upgrade keeps adaptive direction colors and two decimal places")
+        defaults.set(true, forKey: DefaultsKey.networkDirectionColors)
+        let original = RateStyle.current(in: defaults)
+        defaults.set("#FF0000", forKey: down)
+        let first = RateStyle.current(in: defaults)
+        defaults.set("#00FF00", forKey: up)
+        let both = RateStyle.current(in: defaults)
+        defaults.set(0, forKey: places)
+        let custom = RateStyle.current(in: defaults)
+        suite.expect(first.download == NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+                     && first.upload == original.upload && both.download == first.download
+                     && both.upload == NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1),
+                     "each color can be customized independently")
+        suite.expect(Set([original.cacheKey, first.cacheKey, both.cacheKey, custom.cacheKey]).count == 4,
+                     "changes in either color or precision invalidate stationary menu bar readings")
+        let lines = custom.lines(down: "-", up: "-", uploadFirst: true)
+        suite.expect(custom.colored && !custom.showsArrows && custom.decimalPlaces == 0
+                     && lines[0].1 == custom.upload && lines[1].1 == custom.download,
+                     "upload-first placeholders follow custom colors even at zero decimal places")
+        let payload = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let restored = SettingsBackupSupport.sanitizedSettings(from: payload)
+        suite.expect(restored?[down] as? String == "#FF0000" && restored?[up] as? String == "#00FF00"
+                     && restored?[places] as? Int == 0, "a settings backup preserves colors and zero precision")
+
+        defaults.set("#ff0000", forKey: up)
+        suite.expect(RateStyle.current(in: defaults).showsArrows, "equal colors retain direction arrows")
+        defaults.set("", forKey: down)
+        defaults.set("", forKey: up)
+        let reset = RateStyle.current(in: defaults)
+        suite.expect(reset.download == NetworkTint.download && reset.upload == NetworkTint.upload
+                     && reset.decimalPlaces == 0, "resetting colors leaves precision alone")
+        defaults.set("broken", forKey: down)
+        defaults.set(4, forKey: places)
+        let invalid = RateStyle.current(in: defaults)
+        suite.expect(invalid.download == NetworkTint.download && invalid.decimalPlaces == 2
+                     && RateStyle(colored: true, decimalPlaces: -1).decimalPlaces == 2,
+                     "invalid color and precision values fall back to defaults")
+        for key in [down, up, places, DefaultsKey.networkDirectionColors] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     private static func checkRateUnits(_ suite: TestSuite) {
         let original = MetricFormat.locale
         defer { MetricFormat.locale = original }
         MetricFormat.locale = Locale(identifier: "en_US_POSIX")
-        func bytes(_ value: Double) -> String {
-            NetworkTint.rate(value, colored: true, inBits: false)
-        }
-        func bits(_ value: Double) -> String {
-            NetworkTint.rate(value, colored: true, inBits: true)
-        }
+        let plain = RateStyle(colored: false, decimalPlaces: 3)
+        let colored = RateStyle(colored: true)
+        func bytes(_ value: Double) -> String { colored.rate(value, inBits: false) }
+        func bits(_ value: Double) -> String { colored.rate(value, inBits: true) }
         suite.expect(bytes(16.21 * 1024) == "16.21 KB/s" && bytes(117.55 * 1024) == "117.55 KB/s",
-                     "the menu bar preserves hundredths above ten and a hundred kilobytes")
+                     "the menu bar preserves hundredths by default")
         suite.expect(bytes(118 * 1024) == "118.00 KB/s" && bytes(4_300_000) == "4.10 MB/s"
                      && bytes(0) == "0.00 B/s", "colored rates keep trailing zeros")
-        suite.expect(bytes(1023.60 * 1024) == "1023.60 KB/s" && bytes(1023.996 * 1024) == "1.00 MB/s",
-                     "byte rates promote when hundredths round to 1024")
-        suite.expect(bits(999.60 * 125) == "999.60 Kbps" && bits(999.996 * 125) == "1.00 Mbps",
-                     "bit rates promote when hundredths round to 1000")
         suite.expect(bytes(.nan) == "0.00 B/s" && bytes(-1) == "0.00 B/s" && bits(.infinity) == "0.00 bps",
                      "invalid samples cannot display non-finite or negative rates")
-        suite.expect(bits(1_500_000) == "12.00 Mbps"
-                     && NetworkTint.rate(118 * 1024, colored: false, inBits: false) == "118K"
-                     && NetworkTint.rate(40_000, colored: false, inBits: true) == "320Kb",
-                     "the selected unit and original monochrome format are preserved")
-        MetricFormat.locale = Locale(identifier: "pt_BR")
-        suite.expect(bytes(4_300_000) == "4,10 MB/s" && bytes(1023.99 * 1024) == "1023,99 KB/s",
-                     "colored rates use the regional decimal separator")
+        suite.expect(bits(1_500_000) == "12.00 Mbps" && plain.rate(118 * 1024, inBits: false) == "118 KB/s"
+                     && plain.rate(118 * 1024, inBits: false, compactWhenPlain: true) == "118K"
+                     && plain.rate(40_000, inBits: true, compactWhenPlain: true) == "320Kb",
+                     "monochrome readings keep the original panel and menu bar formats")
 
-        for style in [NetworkTint.RateStyle.plain, .colored, .coloredWithArrows] {
-            let reserved = style.widthSamples.map(\.count).max() ?? 0
-            for inBits in [false, true] {
-                for sample in [0.0, 1023.4, 1023.6, 1023.99 * 1024, 999.99 * 125_000, 124_999_999, 1e12] {
-                    let text = NetworkTint.rate(sample, colored: style != .plain, inBits: inBits)
-                    let rows = style.lines(down: text, up: text, uploadFirst: false)
-                    suite.expect(rows.allSatisfy { $0.0.count <= reserved },
-                                 "the menu bar reserves room for \(text) and any direction marks")
-                }
+        for (digits, one) in ["1", "1.0", "1.00", "1.000"].enumerated() {
+            let style = RateStyle(colored: true, decimalPlaces: digits)
+            let step = pow(10.0, -Double(digits))
+            suite.expect(style.rate((1024 - step * 0.4) * 1024, inBits: false) == one + " MB/s"
+                         && style.rate((1024 - step * 0.6) * 1024, inBits: false).hasSuffix(" KB/s"),
+                         "byte rates promote at the chosen precision of \(digits)")
+            suite.expect(style.rate((1000 - step * 0.4) * 125, inBits: true) == one + " Mbps"
+                         && style.rate((1000 - step * 0.6) * 125, inBits: true).hasSuffix(" Kbps"),
+                         "bit rates promote at the chosen precision of \(digits)")
+            checkRateWidth(suite, style)
+            checkRateWidth(suite, RateStyle(colored: true, differentiateWithoutColor: true, decimalPlaces: digits))
+        }
+        checkRateWidth(suite, plain)
+        MetricFormat.locale = Locale(identifier: "pt_BR")
+        suite.expect(bytes(4_300_000) == "4,10 MB/s" && bytes(1023.99 * 1024) == "1023,99 KB/s"
+                     && RateStyle(colored: true, decimalPlaces: 3).rate(1024, inBits: false) == "1,000 KB/s",
+                     "the selected precision uses the regional decimal separator")
+    }
+
+    private static func checkRateWidth(_ suite: TestSuite, _ style: RateStyle) {
+        let reserved = style.widthSamples.map(\.count).max() ?? 0
+        for inBits in [false, true] {
+            for sample in [0.0, 1023.4, 1023.6, 1023.4 * 1024, 1023.999 * 1024, 999.999 * 125_000, 1e12] {
+                let text = style.rate(sample, inBits: inBits, compactWhenPlain: true)
+                let rows = style.lines(down: text, up: text, uploadFirst: false)
+                suite.expect(rows.allSatisfy { $0.0.count <= reserved },
+                             "the menu bar reserves room for \(text) and any direction marks")
             }
         }
     }

@@ -148,7 +148,7 @@ struct MetricDetailView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var speed = SpeedTest.shared
-    @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
+    private var networkRates = NetworkRatePreferences()
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
     @AppStorage(DefaultsKey.monitorInterval) private var monitorInterval = 2
@@ -196,7 +196,8 @@ struct MetricDetailView: View {
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        let rates = networkRates.style
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: kind.symbolName)
                     .font(.system(size: 15, weight: .semibold))
@@ -204,12 +205,12 @@ struct MetricDetailView: View {
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(primaryValue)
-                        .foregroundStyle(kind == .network && directionColors ? Color(nsColor: NetworkTint.download) : .primary)
+                        .foregroundStyle(kind == .network && rates.colored ? Color(nsColor: rates.download) : .primary)
                         .font(.system(size: 28, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                     Text(secondaryValue)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(kind == .network && directionColors ? Color(nsColor: NetworkTint.upload) : .secondary)
+                        .foregroundStyle(kind == .network && rates.colored ? Color(nsColor: rates.upload) : .secondary)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -262,6 +263,7 @@ struct MetricDetailView: View {
 
     @ViewBuilder
     private var networkGraph: some View {
+        let rates = networkRates.style
         let down = monitor.snapshot.netDownHistory
         let up = monitor.snapshot.netUpHistory
         if down.count >= 2 || up.count >= 2 {
@@ -269,10 +271,10 @@ struct MetricDetailView: View {
             let peak = MetricFormat.networkGraphCeiling(max(down.max() ?? 0, up.max() ?? 0, 1),
                                                         inBits: inBits)
             ZStack {
-                Sparkline(values: down, color: directionColors ? Color(nsColor: NetworkTint.download) : .accentColor,
+                Sparkline(values: down, color: rates.colored ? Color(nsColor: rates.download) : .accentColor,
                           maxValue: peak, showsZeroBaseline: true)
                 Sparkline(values: up,
-                          color: directionColors ? Color(nsColor: NetworkTint.upload) : PanelMetricColor.green(for: colorScheme),
+                          color: rates.colored ? Color(nsColor: rates.upload) : PanelMetricColor.green(for: colorScheme),
                           maxValue: peak,
                           fillOpacity: 0.08)
             }
@@ -403,16 +405,17 @@ struct MetricDetailView: View {
             }
             return rows
         case .network:
+            let rates = networkRates.style
             func rate(_ value: Double) -> String {
-                MetricFormat.networkRate(value, inBits: speedUnit == .bits, precise: directionColors)
+                rates.rate(value, inBits: speedUnit == .bits)
             }
             return [
                 row(l10n.s.networkDownload,
                     snapshot.netDownBytesPerSec.map(rate) ?? l10n.s.networkMeasuring,
-                    tint: directionColors ? Color(nsColor: NetworkTint.download) : .primary),
+                    tint: rates.colored ? Color(nsColor: rates.download) : .primary),
                 row(l10n.s.networkUpload,
                     snapshot.netUpBytesPerSec.map(rate) ?? l10n.s.networkMeasuring,
-                    tint: directionColors ? Color(nsColor: NetworkTint.upload) : .primary),
+                    tint: rates.colored ? Color(nsColor: rates.upload) : .primary),
                 row(l10n.s.networkThisSession, sessionNetworkText(snapshot)),
             ]
         case .disk:
@@ -507,7 +510,7 @@ struct MetricDetailView: View {
             return MetricFormat.percent(Double(used) / Double(total))
         case .network:
             return snapshot.netDownBytesPerSec.map {
-                NetworkTint.rate($0, colored: directionColors, inBits: speedUnit == .bits)
+                networkRates.style.rate($0, inBits: speedUnit == .bits, compactWhenPlain: true)
             } ?? "-"
         case .disk:
             return primaryDisk(from: snapshot.disk).map { MetricFormat.percent($0.usedFraction) } ?? "-"
@@ -541,7 +544,7 @@ struct MetricDetailView: View {
             return "\(formatMemory(used)) / \(formatMemory(total))"
         case .network:
             let up = snapshot.netUpBytesPerSec.map {
-                NetworkTint.rate($0, colored: directionColors, inBits: speedUnit == .bits)
+                networkRates.style.rate($0, inBits: speedUnit == .bits, compactWhenPlain: true)
             } ?? "-"
             return "\(l10n.s.networkUpload) \(up)"
         case .disk:

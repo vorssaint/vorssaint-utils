@@ -263,11 +263,16 @@ enum MetricFormat {
         UserDefaults.standard.string(forKey: DefaultsKey.networkSpeedUnit) == NetworkSpeedUnit.bits.rawValue
     }
 
-    /// Full units for live speeds and graph labels. Only live colored rates
-    /// ask for hundredths, leaving graph labels and disk formatting alone.
+    static let networkDecimalRange = 0...3
+
+    static func networkDecimals(_ value: Int) -> Int {
+        networkDecimalRange.contains(value) ? value : 2
+    }
+
+    /// A nil precision preserves the original panel and graph formatting.
     static func networkRate(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits,
-                            precise: Bool = false) -> String {
-        guard precise else {
+                            decimalPlaces: Int? = nil) -> String {
+        guard let decimalPlaces else {
             return inBits ? bitsPerSec(bytesPerSecond) : bytesPerSec(bytesPerSecond)
         }
         let units = inBits ? ["bps", "Kbps", "Mbps", "Gbps", "Tbps", "Pbps"]
@@ -276,13 +281,14 @@ enum MetricFormat {
         let rate = inBits ? bytesPerSecond * 8 : bytesPerSecond
         var value = rate.isFinite ? max(0, rate) : 0
         var index = 0
-        // Promote at the precision we display. For example, 1023.60 KB/s
-        // still fits in KB/s, while 1023.996 KB/s rounds up to 1.00 MB/s.
-        while index < units.count - 1, (value * 100).rounded() >= step * 100 {
+        let digits = networkDecimals(decimalPlaces)
+        let factor = pow(10.0, Double(digits))
+        // Promote at the selected precision so rounding never prints 1024 KB/s.
+        while index < units.count - 1, (value * factor).rounded() >= step * factor {
             value /= step
             index += 1
         }
-        let number = value.formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(locale))
+        let number = value.formatted(.number.precision(.fractionLength(digits)).grouping(.never).locale(locale))
         return "\(number) \(units[index])"
     }
 

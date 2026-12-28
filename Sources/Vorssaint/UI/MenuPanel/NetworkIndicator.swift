@@ -3,6 +3,20 @@
 
 import SwiftUI
 
+/// Observe the same preferences in open panels, the island and Settings.
+struct NetworkRatePreferences: DynamicProperty {
+    @AppStorage(DefaultsKey.networkDirectionColors) var colored = false
+    @AppStorage(DefaultsKey.networkDownloadColor) var downloadHex = ""
+    @AppStorage(DefaultsKey.networkUploadColor) var uploadHex = ""
+    @AppStorage(DefaultsKey.networkDecimalPlaces) var decimalPlaces = 2
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
+    var style: NetworkTint.RateStyle {
+        NetworkTint.RateStyle(colored: colored, differentiateWithoutColor: differentiateWithoutColor,
+                              downloadHex: downloadHex, uploadHex: uploadHex, decimalPlaces: decimalPlaces)
+    }
+}
+
 struct NetworkIndicator: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = NetworkReachability.shared

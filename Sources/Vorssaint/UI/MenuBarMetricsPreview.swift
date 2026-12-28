@@ -34,8 +34,7 @@ struct MenuBarMetricsPreview: View {
     @AppStorage(DefaultsKey.menuBarUsageBarHighThreshold) private var usageBarHighThreshold = 90
     @AppStorage(DefaultsKey.menuBarLabelStyle) private var labelStyle = "compact"
     @ObservedObject private var reachability = NetworkReachability.shared
-    @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    private var networkRates = NetworkRatePreferences()
     @AppStorage(DefaultsKey.menuBarNetworkUploadFirst) private var networkUploadFirst = false
     @AppStorage(DefaultsKey.menuBarMemoryStyle) private var memoryStyle = "percent"
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
@@ -176,14 +175,14 @@ struct MenuBarMetricsPreview: View {
                           style: style,
                           pressure: pressure)
         case let .networkBlock(down, up, style):
-            let rates = NetworkTint.RateStyle(colored: directionColors, differentiateWithoutColor: differentiateWithoutColor)
+            let rates = networkRates.style
             let lines = rates.lines(down: down, up: up, uploadFirst: networkUploadFirst)
             HStack(spacing: 3) {
                 VStack(alignment: .trailing, spacing: -0.6) {
                     ForEach(lines.indices, id: \.self) { index in
                         let isUpload = (index == 0) == networkUploadFirst
                         Text(lines[index].0)
-                            .foregroundStyle(directionColors ? Color(nsColor: lines[index].1) : .white)
+                            .foregroundStyle(rates.colored ? Color(nsColor: lines[index].1) : .white)
                             .accessibilityLabel(isUpload ? l10n.s.networkUpload : l10n.s.networkDownload)
                             .accessibilityValue(isUpload ? up : down)
                     }

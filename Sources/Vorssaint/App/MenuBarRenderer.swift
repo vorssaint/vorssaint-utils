@@ -472,10 +472,10 @@ enum MenuBarRenderer {
                 }
             case .network:
                 if let down = snapshot.netDownBytesPerSec, let up = snapshot.netUpBytesPerSec {
-                    let colored = UserDefaults.standard.bool(forKey: DefaultsKey.networkDirectionColors)
+                    let rates = NetworkTint.RateStyle.current()
                     let inBits = MetricFormat.networkSpeedInBits
-                    groups.append([.networkBlock(down: NetworkTint.rate(down, colored: colored, inBits: inBits),
-                                                 up: NetworkTint.rate(up, colored: colored, inBits: inBits),
+                    groups.append([.networkBlock(down: rates.rate(down, inBits: inBits, compactWhenPlain: true),
+                                                 up: rates.rate(up, inBits: inBits, compactWhenPlain: true),
                                                  style: style)])
                 } else if NetworkReachability.shared.status != nil {
                     // Losing an interface can invalidate both rate samples.
@@ -1031,12 +1031,11 @@ enum MenuBarRenderer {
 
     private static func networkBlockImage(down: String, up: String, style: MenuBarBlockStyle) -> NSImage {
         let uploadFirst = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarNetworkUploadFirst)
-        let rates = NetworkTint.RateStyle(
-            colored: UserDefaults.standard.bool(forKey: DefaultsKey.networkDirectionColors),
+        let rates = NetworkTint.RateStyle.current(
             differentiateWithoutColor: NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
         )
         let status = NetworkReachability.shared.status
-        let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)|\(rates)|\(status?.rawValue ?? "")" as NSString
+        let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)|\(rates.cacheKey)|\(status?.rawValue ?? "")" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
         let lines = rates.lines(down: down, up: up, uploadFirst: uploadFirst)

@@ -724,8 +724,10 @@ final class StatusItemController {
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: DefaultsKey.networkDirectionColors),
            let down = snapshot.netDownBytesPerSec, let up = snapshot.netUpBytesPerSec {
-            let received = "\(strings.networkDownload) \(MetricFormat.networkRate(down, precise: true))"
-            let sent = "\(strings.networkUpload) \(MetricFormat.networkRate(up, precise: true))"
+            let rates = NetworkTint.RateStyle.current(in: defaults)
+            let inBits = MetricFormat.networkSpeedInBits
+            let received = "\(strings.networkDownload) \(rates.rate(down, inBits: inBits))"
+            let sent = "\(strings.networkUpload) \(rates.rate(up, inBits: inBits))"
             lines = defaults.bool(forKey: DefaultsKey.menuBarNetworkUploadFirst) ? [sent, received] : [received, sent]
         }
         if let status = NetworkReachability.shared.status {

@@ -25,32 +25,59 @@ enum NetworkTint {
         }
     }
 
-    // Use the panel's units for colored readings. Leave the original compact
-    // layout intact for people who haven't enabled direction colors.
-    static func rate(_ bytesPerSecond: Double, colored: Bool, inBits: Bool) -> String {
-        colored ? MetricFormat.networkRate(bytesPerSecond, inBits: inBits, precise: true)
-                : MetricFormat.networkRateCompact(bytesPerSecond, inBits: inBits)
-    }
+    /// One snapshot for sizing, coloring and formatting a pair of live rates.
+    struct RateStyle {
+        let colored: Bool
+        let showsArrows: Bool
+        let decimalPlaces: Int
+        let download: NSColor
+        let upload: NSColor
+        let cacheKey: String
 
-    enum RateStyle {
-        case plain, colored, coloredWithArrows
-
-        init(colored: Bool, differentiateWithoutColor: Bool) {
-            self = colored ? (differentiateWithoutColor ? .coloredWithArrows : .colored) : .plain
+        init(colored: Bool, differentiateWithoutColor: Bool = false,
+             downloadHex: String = "", uploadHex: String = "", decimalPlaces: Int = 2) {
+            self.colored = colored
+            self.decimalPlaces = MetricFormat.networkDecimals(decimalPlaces)
+            let down = MenuBarUsageBarSupport.normalizedColorHex(downloadHex)
+            let up = MenuBarUsageBarSupport.normalizedColorHex(uploadHex)
+            download = down.map(Self.color) ?? NetworkTint.download
+            upload = up.map(Self.color) ?? NetworkTint.upload
+            // A matching pair of custom colors cannot identify the direction on its own.
+            showsArrows = !colored || differentiateWithoutColor || (down != nil && down == up)
+            cacheKey = colored ? "\(down ?? "")|\(up ?? "")|\(self.decimalPlaces)|\(showsArrows)" : "plain"
         }
 
-        var showsArrows: Bool { self != .colored }
+        static func current(in defaults: UserDefaults = .standard,
+                            differentiateWithoutColor: Bool = false) -> Self {
+            Self(colored: defaults.bool(forKey: DefaultsKey.networkDirectionColors),
+                 differentiateWithoutColor: differentiateWithoutColor,
+                 downloadHex: defaults.string(forKey: DefaultsKey.networkDownloadColor) ?? "",
+                 uploadHex: defaults.string(forKey: DefaultsKey.networkUploadColor) ?? "",
+                 decimalPlaces: defaults.object(forKey: DefaultsKey.networkDecimalPlaces) as? Int ?? 2)
+        }
 
-        // Keep the same width across samples, including missing values.
-        // The precise formatter omits thousands separators.
+        private static func color(_ hex: String) -> NSColor {
+            let rgb = MenuBarUsageBarSupport.rgb(for: hex, fallback: hex)
+            return NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+        }
+
+        func rate(_ bytesPerSecond: Double, inBits: Bool, compactWhenPlain: Bool = false) -> String {
+            if !colored && compactWhenPlain {
+                return MetricFormat.networkRateCompact(bytesPerSecond, inBits: inBits)
+            }
+            return MetricFormat.networkRate(bytesPerSecond, inBits: inBits,
+                                             decimalPlaces: colored ? decimalPlaces : nil)
+        }
+
         var widthSamples: [String] {
-            let samples = self == .plain ? ["999Kb", "1023M"] : ["1023.99 MB/s", "999.99 Mbps"]
+            let fraction = decimalPlaces == 0 ? "" : "." + String(repeating: "9", count: decimalPlaces)
+            let samples = colored ? ["1023\(fraction) MB/s", "999\(fraction) Mbps"] : ["999Kb", "1023M"]
             return showsArrows ? samples.flatMap { ["↓" + $0, "↑" + $0] } : samples
         }
 
         func lines(down: String, up: String, uploadFirst: Bool) -> [(String, NSColor)] {
-            let received = (showsArrows ? "↓\(down)" : down, self == .plain ? NSColor.labelColor : download)
-            let sent = (showsArrows ? "↑\(up)" : up, self == .plain ? NSColor.labelColor : upload)
+            let received = (showsArrows ? "↓\(down)" : down, colored ? download : NSColor.labelColor)
+            let sent = (showsArrows ? "↑\(up)" : up, colored ? upload : NSColor.labelColor)
             return uploadFirst ? [sent, received] : [received, sent]
         }
     }

@@ -508,6 +508,9 @@ enum DefaultsKey {
     static let monitorNetAddresses = "monitorNetAddresses"
     static let monitorNetTest = "monitorNetTest"
     static let networkDirectionColors = "networkDirectionColors"
+    static let networkDownloadColor = "networkDownloadColor" // empty uses the adaptive color
+    static let networkUploadColor = "networkUploadColor"
+    static let networkDecimalPlaces = "networkDecimalPlaces"
     static let networkConnectionIndicator = "networkConnectionIndicator"
     static let networkSpeedUnit = "networkSpeedUnit" // bytes | bits, for every live network speed readout
     static let monitorDiskUsage = "monitorDiskUsage"
@@ -1826,6 +1829,9 @@ enum Defaults {
         DefaultsKey.monitorNetAddresses: true,
         DefaultsKey.monitorNetTest: true,
         DefaultsKey.networkDirectionColors: false,
+        DefaultsKey.networkDownloadColor: "",
+        DefaultsKey.networkUploadColor: "",
+        DefaultsKey.networkDecimalPlaces: 2,
         DefaultsKey.networkConnectionIndicator: false,
         DefaultsKey.networkSpeedUnit: NetworkSpeedUnit.bytes.rawValue,
         DefaultsKey.monitorDiskUsage: true,
