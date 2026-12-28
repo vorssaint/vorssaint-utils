@@ -263,9 +263,27 @@ enum MetricFormat {
         UserDefaults.standard.string(forKey: DefaultsKey.networkSpeedUnit) == NetworkSpeedUnit.bits.rawValue
     }
 
-    /// A network speed in the chosen unit. Used in the panel.
-    static func networkRate(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits) -> String {
-        inBits ? bitsPerSec(bytesPerSecond) : bytesPerSec(bytesPerSecond)
+    /// Full units for live speeds and graph labels. Only live colored rates
+    /// ask for hundredths, leaving graph labels and disk formatting alone.
+    static func networkRate(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits,
+                            precise: Bool = false) -> String {
+        guard precise else {
+            return inBits ? bitsPerSec(bytesPerSecond) : bytesPerSec(bytesPerSecond)
+        }
+        let units = inBits ? ["bps", "Kbps", "Mbps", "Gbps", "Tbps", "Pbps"]
+                           : ["B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s"]
+        let step = inBits ? 1000.0 : 1024.0
+        let rate = inBits ? bytesPerSecond * 8 : bytesPerSecond
+        var value = rate.isFinite ? max(0, rate) : 0
+        var index = 0
+        // Promote at the precision we display. For example, 1023.60 KB/s
+        // still fits in KB/s, while 1023.996 KB/s rounds up to 1.00 MB/s.
+        while index < units.count - 1, (value * 100).rounded() >= step * 100 {
+            value /= step
+            index += 1
+        }
+        let number = value.formatted(.number.precision(.fractionLength(2)).grouping(.never).locale(locale))
+        return "\(number) \(units[index])"
     }
 
     /// A compact network speed in the chosen unit, for the menu bar and lists.

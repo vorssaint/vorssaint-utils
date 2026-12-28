@@ -180,22 +180,34 @@ enum NetworkReachabilityTests {
         let original = MetricFormat.locale
         defer { MetricFormat.locale = original }
         MetricFormat.locale = Locale(identifier: "en_US_POSIX")
-        suite.expect(NetworkTint.rate(118 * 1024, colored: true, inBits: false) == "118 KB/s"
-                     && NetworkTint.rate(4_300_000, colored: true, inBits: false) == "4.1 MB/s"
-                     && NetworkTint.rate(0, colored: true, inBits: false) == "0 B/s",
-                     "colored byte rates carry the same per-second units as the panel")
-        suite.expect(NetworkTint.rate(1_500_000, colored: true, inBits: true) == "12 Mbps"
+        func bytes(_ value: Double) -> String {
+            NetworkTint.rate(value, colored: true, inBits: false)
+        }
+        func bits(_ value: Double) -> String {
+            NetworkTint.rate(value, colored: true, inBits: true)
+        }
+        suite.expect(bytes(16.21 * 1024) == "16.21 KB/s" && bytes(117.55 * 1024) == "117.55 KB/s",
+                     "the menu bar preserves hundredths above ten and a hundred kilobytes")
+        suite.expect(bytes(118 * 1024) == "118.00 KB/s" && bytes(4_300_000) == "4.10 MB/s"
+                     && bytes(0) == "0.00 B/s", "colored rates keep trailing zeros")
+        suite.expect(bytes(1023.60 * 1024) == "1023.60 KB/s" && bytes(1023.996 * 1024) == "1.00 MB/s",
+                     "byte rates promote when hundredths round to 1024")
+        suite.expect(bits(999.60 * 125) == "999.60 Kbps" && bits(999.996 * 125) == "1.00 Mbps",
+                     "bit rates promote when hundredths round to 1000")
+        suite.expect(bytes(.nan) == "0.00 B/s" && bytes(-1) == "0.00 B/s" && bits(.infinity) == "0.00 bps",
+                     "invalid samples cannot display non-finite or negative rates")
+        suite.expect(bits(1_500_000) == "12.00 Mbps"
                      && NetworkTint.rate(118 * 1024, colored: false, inBits: false) == "118K"
                      && NetworkTint.rate(40_000, colored: false, inBits: true) == "320Kb",
                      "the selected unit and original monochrome format are preserved")
         MetricFormat.locale = Locale(identifier: "pt_BR")
-        suite.expect(NetworkTint.rate(4_300_000, colored: true, inBits: false) == "4,1 MB/s",
+        suite.expect(bytes(4_300_000) == "4,10 MB/s" && bytes(1023.99 * 1024) == "1023,99 KB/s",
                      "colored rates use the regional decimal separator")
 
         for style in [NetworkTint.RateStyle.plain, .colored, .coloredWithArrows] {
             let reserved = style.widthSamples.map(\.count).max() ?? 0
             for inBits in [false, true] {
-                for sample in [0.0, 1023.4, 1023.6, 1023.0 * 1024, 9.99 * 125_000, 124_999_999, 1e12] {
+                for sample in [0.0, 1023.4, 1023.6, 1023.99 * 1024, 999.99 * 125_000, 124_999_999, 1e12] {
                     let text = NetworkTint.rate(sample, colored: style != .plain, inBits: inBits)
                     let rows = style.lines(down: text, up: text, uploadFirst: false)
                     suite.expect(rows.allSatisfy { $0.0.count <= reserved },

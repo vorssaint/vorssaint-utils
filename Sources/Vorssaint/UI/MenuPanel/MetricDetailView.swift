@@ -403,12 +403,15 @@ struct MetricDetailView: View {
             }
             return rows
         case .network:
+            func rate(_ value: Double) -> String {
+                MetricFormat.networkRate(value, inBits: speedUnit == .bits, precise: directionColors)
+            }
             return [
                 row(l10n.s.networkDownload,
-                    snapshot.netDownBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring,
+                    snapshot.netDownBytesPerSec.map(rate) ?? l10n.s.networkMeasuring,
                     tint: directionColors ? Color(nsColor: NetworkTint.download) : .primary),
                 row(l10n.s.networkUpload,
-                    snapshot.netUpBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring,
+                    snapshot.netUpBytesPerSec.map(rate) ?? l10n.s.networkMeasuring,
                     tint: directionColors ? Color(nsColor: NetworkTint.upload) : .primary),
                 row(l10n.s.networkThisSession, sessionNetworkText(snapshot)),
             ]

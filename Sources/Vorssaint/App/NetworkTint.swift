@@ -28,7 +28,7 @@ enum NetworkTint {
     // Use the panel's units for colored readings. Leave the original compact
     // layout intact for people who haven't enabled direction colors.
     static func rate(_ bytesPerSecond: Double, colored: Bool, inBits: Bool) -> String {
-        colored ? MetricFormat.networkRate(bytesPerSecond, inBits: inBits)
+        colored ? MetricFormat.networkRate(bytesPerSecond, inBits: inBits, precise: true)
                 : MetricFormat.networkRateCompact(bytesPerSecond, inBits: inBits)
     }
 
@@ -41,10 +41,10 @@ enum NetworkTint {
 
         var showsArrows: Bool { self != .colored }
 
-        // Allow a localized thousands separator and a decimal rounding up to
-        // 10.0. Keep the same width across samples, including missing values.
+        // Keep the same width across samples, including missing values.
+        // The precise formatter omits thousands separators.
         var widthSamples: [String] {
-            let samples = self == .plain ? ["999Kb", "1023M"] : ["1,023 MB/s", "10.0 Mbps"]
+            let samples = self == .plain ? ["999Kb", "1023M"] : ["1023.99 MB/s", "999.99 Mbps"]
             return showsArrows ? samples.flatMap { ["↓" + $0, "↑" + $0] } : samples
         }
 

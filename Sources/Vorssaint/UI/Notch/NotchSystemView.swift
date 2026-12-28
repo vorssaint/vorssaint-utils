@@ -55,10 +55,12 @@ struct NotchSystemView: View {
         }
         if AppFeature.monitorNetwork.isAvailable {
             // The observed unit, so a switch redraws the card at once, not on the next sample.
-            let inBits = networkSpeedUnit == .bits
+            func rate(_ value: Double) -> String {
+                MetricFormat.networkRate(value, inBits: networkSpeedUnit == .bits, precise: directionColors)
+            }
             cards.append(Card(kind: .network, title: l10n.s.networkSection, symbol: "network",
-                              value: snapshot.netDownBytesPerSec.map { MetricFormat.networkRate($0, inBits: inBits) },
-                              detail: snapshot.netUpBytesPerSec.map { MetricFormat.networkRate($0, inBits: inBits) }))
+                              value: snapshot.netDownBytesPerSec.map(rate),
+                              detail: snapshot.netUpBytesPerSec.map(rate)))
         }
         if AppFeature.monitorDisk.isAvailable {
             let disk = snapshot.disk?.devices.first(where: { $0.mountPath == "/" })
@@ -146,7 +148,7 @@ struct NotchSystemView: View {
                 if let detail = card.detail {
                     Text(arrows ? "↑ " + detail : detail).font(.system(size: 11)).monospacedDigit()
                         .foregroundStyle(colored ? Color(nsColor: NetworkTint.upload) : .secondary)
-                        .lineLimit(1)
+                        .lineLimit(1).minimumScaleFactor(colored ? 0.75 : 1)
                 } else if let level = card.level {
                     NotchMeter(value: level, tint: card.wantsAttention ? .orange : .white)
                 }

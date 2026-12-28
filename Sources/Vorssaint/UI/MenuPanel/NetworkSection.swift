@@ -239,8 +239,12 @@ struct NetworkSection: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(value.map { MetricFormat.networkRate($0, inBits: speedInBits) } ?? l10n.s.networkMeasuring)
+                Text(value.map {
+                    MetricFormat.networkRate($0, inBits: speedInBits, precise: directionColors)
+                } ?? l10n.s.networkMeasuring)
                     .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .monospacedDigit()
                     .foregroundStyle(directionColors ? color : .primary)
                     .contentTransition(.numericText())
