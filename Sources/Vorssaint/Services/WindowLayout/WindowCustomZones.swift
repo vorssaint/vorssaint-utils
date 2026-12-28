@@ -57,6 +57,7 @@ struct WindowCustomZoneTarget: Equatable {
 /// Only overrides are persisted; disconnected displays retain their layouts.
 /// Missing displays receive a two-column layout, or three on ultrawides.
 struct WindowCustomZoneLayouts {
+    private static let maxDisplays = 16
     private var byDisplay: [String: [WindowCustomZone]] = [:]
 
     init(storageValue: String?) {
@@ -65,7 +66,7 @@ struct WindowCustomZoneLayouts {
               let decoded = try? JSONDecoder().decode([String: [WindowCustomZone]].self, from: data)
         else { return }
         for (id, zones) in decoded where !id.isEmpty && id.count <= 128 {
-            guard byDisplay.count < 16, !zones.isEmpty, zones.count <= 16,
+            guard byDisplay.count < Self.maxDisplays, !zones.isEmpty, zones.count <= 16,
                   zones.allSatisfy(\.isValid) else { continue }
             byDisplay[id] = zones
         }
@@ -84,7 +85,8 @@ struct WindowCustomZoneLayouts {
     }
 
     mutating func set(_ zones: [WindowCustomZone], for displayID: String) {
-        guard !displayID.isEmpty, displayID.count <= 128, !zones.isEmpty,
+        guard byDisplay[displayID] != nil || byDisplay.count < Self.maxDisplays,
+              !displayID.isEmpty, displayID.count <= 128, !zones.isEmpty,
               zones.count <= 16, zones.allSatisfy(\.isValid) else { return }
         byDisplay[displayID] = zones
     }

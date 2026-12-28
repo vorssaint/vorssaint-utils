@@ -15,7 +15,8 @@ struct WindowCustomZoneEditor: View {
     private var text: WindowCustomZoneStrings { .localized(l10n.language) }
     private var displayID: String { WindowCustomZoneLayouts.id(for: screen) }
     private var aspectRatio: CGFloat {
-        screen.visibleFrame.width / max(screen.visibleFrame.height, 1)
+        let frame = screen.windowLayoutVisibleFrame
+        return frame.width / max(frame.height, 1)
     }
     private var zones: [WindowCustomZone] {
         WindowCustomZoneLayouts(storageValue: storageValue)

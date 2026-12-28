@@ -1750,6 +1750,15 @@ enum WindowLayoutFeatureTests {
             WindowCustomZone(x: 0.6, y: 0, width: 0.4, height: 0.5),
             WindowCustomZone(x: 0.6, y: 0.5, width: 0.4, height: 0.5),
         ]
+        var capped = WindowCustomZoneLayouts(storageValue: nil)
+        for index in 0..<16 { capped.set(custom, for: String(index)) }
+        let full = capped.storageValue
+        capped.set(custom, for: "extra")
+        suite.expect(capped.storageValue == full, "a seventeenth display cannot evict saved layouts")
+        capped.set(WindowCustomZoneLayouts.columns(1), for: "0")
+        let reloaded = WindowCustomZoneLayouts(storageValue: capped.storageValue)
+        suite.expect(reloaded.zones(for: "0", aspectRatio: 2).count == 1 && reloaded.storageValue == capped.storageValue,
+                     "existing displays remain editable at capacity and round-trip")
         layouts.set(custom, for: "ultrawide")
         let restored = WindowCustomZoneLayouts(storageValue: layouts.storageValue)
         suite.expect(restored.zones(for: "ultrawide", aspectRatio: 3.55) == custom

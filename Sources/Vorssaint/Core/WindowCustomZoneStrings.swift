@@ -26,6 +26,9 @@ struct WindowCustomZoneStrings {
     static func localized(_ language: AppLanguage) -> Self {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
@@ -53,6 +56,30 @@ extension WindowCustomZoneStrings {
         tile: "Tile", addTile: "Add tile", remove: "Remove",
         left: "Left", top: "Top", width: "Width", height: "Height",
         editTile: "Edit tile %d", tilePreview: "Tile preview for %@")
+    static let nl = Self(
+        section: "Aangepaste tegels per beeldscherm", enabled: "Toon tegelzones bij slepen met Shift (⇧)",
+        instructions: "Houd Shift ingedrukt terwijl je een venster sleept en laat het los op een zone. Elk beeldscherm heeft een eigen indeling.",
+        preset: "Voorinstelling", twoColumns: "Twee kolommen", threeColumns: "Drie kolommen",
+        fourColumns: "Vier kolommen", fourTiles: "Vier tegels (2 × 2)", sixTiles: "Zes tegels (3 × 2)",
+        tile: "Tegel", addTile: "Tegel toevoegen", remove: "Verwijder",
+        left: "Links", top: "Boven", width: "Breedte", height: "Hoogte",
+        editTile: "Bewerk tegel %d", tilePreview: "Tegelvoorbeeld voor %@")
+    static let cs = Self(
+        section: "Vlastní dlaždice pro každý displej", enabled: "Zobrazit zóny při tažení se Shiftem (⇧)",
+        instructions: "Při tažení okna podržte Shift a pusťte okno na zónu. Každý displej má vlastní rozložení.",
+        preset: "Předvolba", twoColumns: "Dva sloupce", threeColumns: "Tři sloupce",
+        fourColumns: "Čtyři sloupce", fourTiles: "Čtyři dlaždice (2 × 2)", sixTiles: "Šest dlaždic (3 × 2)",
+        tile: "Dlaždice", addTile: "Přidat dlaždici", remove: "Odstranit",
+        left: "Vlevo", top: "Nahoře", width: "Šířka", height: "Výška",
+        editTile: "Upravit dlaždici %d", tilePreview: "Náhled dlaždic pro %@")
+    static let ca = Self(
+        section: "Mosaics personalitzats per pantalla", enabled: "Mostra les zones en arrossegar amb Majúscules (⇧)",
+        instructions: "Mantén premuda la tecla Majúscules mentre arrossegues una finestra i deixa-la anar sobre una zona. Cada pantalla té la seva distribució.",
+        preset: "Predefinit", twoColumns: "Dues columnes", threeColumns: "Tres columnes",
+        fourColumns: "Quatre columnes", fourTiles: "Quatre mosaics (2 × 2)", sixTiles: "Sis mosaics (3 × 2)",
+        tile: "Mosaic", addTile: "Afegeix un mosaic", remove: "Elimina",
+        left: "Esquerra", top: "Superior", width: "Amplada", height: "Alçada",
+        editTile: "Edita el mosaic %d", tilePreview: "Previsualització dels mosaics de %@")
     static let ptBR = Self(
         section: "Áreas personalizadas por tela", enabled: "Mostrar áreas ao segurar Shift (⇧)",
         instructions: "Segure Shift para ver as áreas, arraste uma janela para uma delas e solte. Cada tela tem seu próprio layout.",
