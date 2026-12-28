@@ -2135,7 +2135,7 @@ def main():
         "    var surfaceSize:", "    var surfaceShift:", "    func collapse(",
         "    private func detachCaptureIfClosingOnCollapse(", "    func endCaptureControls(",
         "    private func syncVisibleConsumers(", "    private func releaseMonitor("])
-    for call in ["NotchSupport.controls", "NotchSupport.watchesMusicActivity", "NotchSupport.idleContent",
+    for call in ["NotchLyricsSupport.compactEnabled", "NotchSupport.controls", "NotchSupport.watchesMusicActivity", "NotchSupport.idleContent",
                  "NotchSupport.hiddenShowsActivity"]:
         music_visibility = music_visibility.replace(call + "()", call + "(in: ReviewDefaults.current)")
     music_visibility = music_visibility.replace("NotchSupport.routes(.track)",
@@ -3015,6 +3015,10 @@ def main():
     lyrics = "Sources/Vorssaint/Services/Notch/NotchLyricsService.swift"
     lyrics_playback = (declaration(lyrics, "    private struct SpotifyStart {")
                        + "private var spotifyStart: SpotifyStart?\n"
+                       + "var panelVisible = false, stripVisible = false\n"
+                       + declaration(lyrics, "    func syncedLyrics(")
+                       + declaration(lyrics, "    func setStripVisible(")
+                       + declaration(lyrics, "    private func reconcile(")
                        + declaration(lyrics, "    private func isShortened("))
     write("NotchLyricsLifecycle.swift", "import Foundation\nimport UniformTypeIdentifiers\n\nextension NotchLyricsContract {\n"
           + "final class Service {\nvar memory = NotchLyricsMemory()\n"

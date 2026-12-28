@@ -330,6 +330,8 @@ enum NotchPresentationRefreshContract {
         }
         var musicStripPointer: NotchMusicStripPart?
         var musicNamingWork: DispatchWorkItem?
+        let menuLyrics = NotchScreenRefreshContract.Lyrics()
+        func updateLyricFootprint() {}
         var menuSpaceSyncs = 0
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
         func syncHostedStatusMonitoring() {}

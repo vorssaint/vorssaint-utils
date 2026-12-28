@@ -375,6 +375,7 @@ final class FeatureRuntime: ObservableObject {
         },
         .notchLyrics: {
             if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
+            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
         },
         .notchQueue: { NotchMusicService.shared.syncQueuePreference() },
         .notchLiveEqualizer: { NotchAudioLevelService.shared.syncWithPreferences() },

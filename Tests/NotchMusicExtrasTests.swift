@@ -625,6 +625,22 @@ enum NotchMusicExtrasTests {
         suite.expect(lines.last?.text == "Repeated verse\nSecond voice" && lines[2].text.isEmpty,
                "simultaneous voices share one stable line and blank timed lines end a verse")
         let lyrics = NotchLyrics(lines: lines, plain: "", instrumental: false)
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchCompactLyrics] as? Bool == false,
+                     "compact lyrics are opt-in")
+        suite.expect(lyrics.compactLine(at: 0, offset: 0) == nil && lyrics.compactLine(at: 25, offset: 0) == nil,
+                     "the compact strip falls back to the title before singing and in gaps")
+        suite.expect(lyrics.compactLine(at: 12.25, offset: 0) == "First verse"
+                     && lyrics.compactLine(at: 12.25, offset: 0.5) == nil,
+                     "compact lyrics use the same boundaries and offset as the full player")
+        suite.expect(lyrics.compactLine(at: 30, offset: 0) == "Repeated verse · Second voice",
+                     "simultaneous voices stay on one line")
+        suite.expect(lyrics.menuLines(at: 0, offset: 0) == (nil, "First verse")
+                     && lyrics.menuLines(at: 12.25, offset: 0) == ("First verse", "Repeated verse"),
+                     "title and upcoming line at the intro give way to two synced lines")
+        suite.expect(lyrics.menuLines(at: 25, offset: 0) == (nil, "Repeated verse · Second voice")
+                     && lyrics.menuLines(at: 30, offset: 0) == ("Repeated verse · Second voice", nil)
+                     && lyrics.menuLines(at: 12.25, offset: 1).current == nil,
+                     "an instrumental gap, final line and user offsets keep the correct pair")
         suite.expect(lyrics.activeIndex(at: 0) == nil && lyrics.activeIndex(at: 12.249) == nil
                && lyrics.activeIndex(at: 12.25) == 0 && lyrics.activeIndex(at: 19.875) == 1,
                "lyrics wait for the first timestamp and switch exactly at each line boundary")
@@ -722,6 +738,32 @@ enum NotchMusicExtrasTests {
                .flatMap { NotchLyricsSupport.decode($0, for: identity) } == nil,
                "an album the player does report still has to name the same release")
 
+        let display = CGRect(x: -1470, y: 40, width: 1470, height: 956)
+        let icon = CGRect(x: -90, y: 965, width: 34, height: 30)
+        func strip(_ end: CGFloat, _ items: [CGRect], height: CGFloat = 32) -> CGRect? {
+            let menus = CGRect(x: display.minX, y: 965, width: end - display.minX, height: 30)
+            return NotchMenuBarLayout.lyricFrame(screen: display, barHeight: height, islandLeft: -825,
+                                                 menuItems: [menus], statusItems: items)
+        }
+        suite.expect(strip(-1150, [icon]) == CGRect(x: -1055, y: 964, width: 222, height: 32),
+                     "short menus leave a two-line area beside the island on an offset display")
+        suite.expect(strip(-980, [icon])?.width == 133 && strip(-953, [icon]) == nil,
+                     "the lyric shrinks then disappears before touching a wide app menu")
+        func pill(_ x: CGFloat) -> CGRect? {
+            NotchMenuBarLayout.rightLyricFrame(screen: display, barHeight: 32, islandRight: -645,
+                menuItems: [CGRect(x: -1470, y: 965, width: 360, height: 30)],
+                statusItems: [CGRect(x: x, y: 965, width: 25, height: 30)])
+        }
+        suite.expect(pill(-90) == CGRect(x: -637, y: 964, width: 222, height: 32),
+                     "right pill follows the island on an offset screen with an eight point gap")
+        suite.expect(pill(-500)?.width == 129 && pill(-560)?.width == 34 && pill(-610) == nil,
+                     "the pill shrinks to a single line, then bars, then yields the slot")
+        let overflow = CGRect(x: -878, y: 966, width: 24, height: 27)
+        suite.expect(strip(-1150, [icon, overflow]) == nil, "a status icon that crossed the notch wins the lyric slot")
+        suite.expect(strip(-1150, [icon, CGRect(x: -1000, y: 966, width: 20, height: 27)])?.width == 133,
+                     "an overflow item reduces the remaining gap from its actual edge")
+        suite.expect(strip(-1150, []) == nil && strip(-1150, [icon], height: 0) == nil
+                     && strip(-1470, [icon]) == nil, "unreadable, hidden and missing menus fail closed")
         let request = UUID()
         var queue: [String: Any] = ["queueRequest": request.uuidString, "queueAvailable": true,
                                     "currentIdentifier": "current-item", "pid": Int32(42), "queueCanPlay": true,
@@ -880,6 +922,9 @@ enum NotchMusicExtrasTests {
         defaults.set(true, forKey: DefaultsKey.notchQueueEnabled)
         suite.expect(NotchLyricsSupport.isEnabled(in: defaults) && !NotchLyricsSupport.onlineEnabled(in: defaults)
                && NotchQueueSupport.isEnabled(in: defaults), "local lyrics and the native queue do not grant online lookup")
+        defaults.set(true, forKey: DefaultsKey.notchCompactLyrics)
+        suite.expect(NotchLyricsSupport.compactEnabled(in: defaults) && !NotchLyricsSupport.onlineEnabled(in: defaults),
+                     "the compact display cannot grant online consent")
         defaults.set(true, forKey: DefaultsKey.notchLyricsOnline)
         suite.expect(NotchLyricsSupport.onlineEnabled(in: defaults), "online lyrics require a separate explicit choice")
         defaults.set(false, forKey: AppFeature.notchLyrics.availabilityKey)
@@ -891,14 +936,15 @@ enum NotchMusicExtrasTests {
         defaults.set("music", forKey: DefaultsKey.notchHiddenModules)
         suite.expect(!NotchLyricsSupport.onlineEnabled(in: defaults) && !NotchQueueSupport.isEnabled(in: defaults),
                "hidden music does not retain an optional lyrics or queue subscription")
+        suite.expect(!NotchLyricsSupport.compactEnabled(in: defaults), "hidden music cannot request compact lyrics")
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchLyricsEnabled, DefaultsKey.notchLyricsOnline,
-                                                                 DefaultsKey.notchBrowserCovers,
+                                                                 DefaultsKey.notchCompactLyrics, DefaultsKey.notchLyricsOnLeft, DefaultsKey.notchBrowserCovers,
                                                                  DefaultsKey.notchQueueEnabled, DefaultsKey.notchLiveEqualizer, AppFeature.notchLyrics.availabilityKey,
                                                                  AppFeature.notchQueue.availabilityKey]),
                "music feature choices and online consent are accounted for by settings backup")
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: FeatureStrings.notchMusicExtras(language)).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 45 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 46 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "music extras have complete user-facing strings in \(language.rawValue)")
         }
     }

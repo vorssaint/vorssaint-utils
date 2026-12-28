@@ -58,6 +58,29 @@ struct NotchLyrics: Equatable {
         return dates
     }
 
+    /// Gaps, instrumentals and unsynced text leave the title in place.
+    func compactLine(at position: Double, offset: Double) -> String? {
+        guard let index = activeIndex(at: position, offset: offset) else { return nil }
+        return menuLine(index)
+    }
+
+    private func menuLine(_ index: Int) -> String? {
+        guard !instrumental, lines.indices.contains(index) else { return nil }
+        let line = lines[index].text.split(whereSeparator: { $0.isNewline }).joined(separator: " · ")
+            .trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : line
+    }
+
+    /// The next sung line can follow an empty timestamp marking a musical gap.
+    func menuLines(at position: Double, offset: Double) -> (current: String?, next: String?) {
+        guard position.isFinite, offset.isFinite, !instrumental else { return (nil, nil) }
+        let index = activeIndex(at: position, offset: offset) ?? -1
+        for next in (index + 1)..<lines.count {
+            if let text = menuLine(next) { return (menuLine(index), text) }
+        }
+        return (menuLine(index), nil)
+    }
+
     func activeIndex(at position: Double, offset: Double = 0) -> Int? {
         guard position.isFinite, offset.isFinite else { return nil }
         let time = position - offset
@@ -120,6 +143,10 @@ enum NotchLyricsSupport {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchLyrics.isAvailable(in: defaults)
             && defaults.bool(forKey: DefaultsKey.notchLyricsEnabled)
             && NotchSupport.modules(in: defaults).contains(.music)
+    }
+
+    static func compactEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchCompactLyrics) && isEnabled(in: defaults)
     }
 
     static func onlineEnabled(in defaults: UserDefaults = .standard) -> Bool {

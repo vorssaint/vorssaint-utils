@@ -28,6 +28,8 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
     @AppStorage(DefaultsKey.notchWatchEnabled) private var watchEnabled = true
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
+    @AppStorage(DefaultsKey.notchLyricsOnLeft) private var lyricsOnLeft = false
+    @AppStorage(DefaultsKey.notchCompactLyrics) private var compactLyrics = false
     @AppStorage(DefaultsKey.notchLyricsOnline) private var lyricsOnline = false
     @AppStorage(DefaultsKey.notchBrowserCovers) private var browserCovers = false
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
@@ -125,7 +127,7 @@ struct NotchSettings: View {
         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
          String(calendarTimeLeft), String(calendarJoinButton),
          String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
-         String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
+         String(lyricsEnabled), String(compactLyrics), String(lyricsOnLeft), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
          String(cameraEnabled), String(accessoriesEnabled), String(outlineEnabled), String(hideMenuBarGap),
@@ -182,6 +184,7 @@ struct NotchSettings: View {
             }
         }
         .padding(.horizontal, 22).padding(.top, 22)
+        .onChange(of: permissions.accessibility) { _, _ in if compactLyrics { sync() } }
         .onChange(of: configuration) { _, _ in sync() }
         .onChange(of: accessData) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: browserCovers) { _, _ in NotchMusicService.shared.syncBrowserCovers() }
@@ -465,6 +468,25 @@ struct NotchSettings: View {
             }
             SettingsFeatureSwitchRow(symbol: "text.quote", title: music.enableLyrics, isOn: $lyricsEnabled, feature: .notchLyrics)
             if lyricsEnabled, AppFeature.notchLyrics.isAvailable {
+                switchRow("menubar.rectangle", music.compactLyrics, isOn: $compactLyrics)
+                    .padding(.leading, settingsRowTextInset)
+                if compactLyrics {
+                    let side = FeatureStrings.notchMascot(l10n.language)
+                    HStack {
+                        Picker(side.side, selection: $lyricsOnLeft) {
+                            Text(side.left).tag(true)
+                            Text(side.right).tag(false)
+                        }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 170)
+                        Spacer()
+                        Button(editor.preview) { MenuBarLyricsController.shared.preview() }
+                            .disabled(lyricsOnLeft && !permissions.accessibility)
+                    }.padding(.leading, settingsRowTextInset)
+                    if lyricsOnLeft && !permissions.accessibility {
+                        Text(text.menuBarAccessHint).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        PermissionRow(kind: .accessibility)
+                    }
+                }
                 switchRow("globe", music.online, caption: music.onlineHint, isOn: $lyricsOnline)
                     .padding(.leading, settingsRowTextInset)
             }

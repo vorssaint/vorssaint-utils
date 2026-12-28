@@ -125,7 +125,13 @@ enum NotchScreenRefreshContract {
         }
         func cancelRelocation() { relocationPending = false }
     }
+    final class Lyrics {
+        var needsRoom = false
+        var hides = 0
+        func place(_ frame: CGRect?) { if frame == nil { hides += 1 } }
+    }
     class State {
+        let menuLyrics = Lyrics()
         var hiddenInFullscreen = false
         func fullscreenEnvironmentDidChange() {}
         var running = true
@@ -328,6 +334,17 @@ enum NotchScreenRefreshContract {
         suite.expect(service.preferenceSyncs == 2 && DispatchQueue.main.pending == 0,
                "stopping the island makes queued and later screen notifications inert")
 
+        let lyrics = Service()
+        lyrics.hiddenUntilHover = true
+        lyrics.menuLyrics.needsRoom = true
+        lyrics.coversMenus = true
+        lyrics.syncMenuSpaceMonitoring()
+        suite.expect(lyrics.menuSpaceTimer != nil, "left lyrics always measure even when the island may cover menus")
+        lyrics.applicationDidActivate()
+        suite.expect(lyrics.menuLyrics.hides > 0, "an app switch immediately withdraws stale lyric clearance")
+        lyrics.menuLyrics.needsRoom = false
+        lyrics.syncMenuSpaceMonitoring()
+        suite.expect(lyrics.menuSpaceTimer == nil, "a paused strip keeps no measurement timer")
         let fullscreen = Service()
         fullscreen.syncMenuSpaceMonitoring()
         let fullscreenTimer = fullscreen.menuSpaceTimer

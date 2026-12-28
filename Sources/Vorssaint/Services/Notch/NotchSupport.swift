@@ -3206,6 +3206,45 @@ struct NotchGlassFade: Equatable {
 /// Free room on both sides of the camera, in Cocoa screen coordinates.
 /// Unknown/occupied camera space is distinct from a known zero-width wing.
 enum NotchMenuBarLayout {
+    /// Leave a gap beside the island and another before the first app icon.
+    /// When a line no longer fits, keep only the five bars in a small capsule.
+    static func rightLyricFrame(screen: CGRect, barHeight: CGFloat, islandRight: CGFloat,
+                                menuItems: [CGRect], statusItems: [CGRect]) -> CGRect? {
+        guard barHeight.isFinite, barHeight >= 21, islandRight.isFinite,
+              islandRight >= screen.midX, islandRight < screen.maxX else { return nil }
+        let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
+        guard menuItems.contains(where: { !$0.intersection(bar).isEmpty }),
+              statusItems.contains(where: { !$0.intersection(bar).isEmpty }) else { return nil }
+        let start = ceil(islandRight + 8)
+        var end = screen.maxX
+        for rect in menuItems + statusItems where !rect.intersection(bar).isEmpty && rect.maxX > islandRight {
+            end = min(end, rect.minX)
+        }
+        let space = min(222, floor(end - 8) - start)
+        guard space >= 34 else { return nil }
+        return CGRect(x: start, y: bar.minY, width: space < 118 ? 34 : space, height: barHeight)
+    }
+
+    /// The left edge belongs to the app menus. A manager may move status
+    /// icons to this side too. Only use the contiguous space by the island.
+    static func lyricFrame(screen: CGRect, barHeight: CGFloat, islandLeft: CGFloat,
+                           menuItems: [CGRect], statusItems: [CGRect]) -> CGRect? {
+        guard screen.width.isFinite, screen.width > 0, barHeight.isFinite, barHeight >= 21,
+              islandLeft.isFinite, islandLeft > screen.minX, islandLeft <= screen.midX else { return nil }
+        let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
+        let menus = menuItems.filter { !$0.intersection(bar).isEmpty }
+        guard !menus.isEmpty, statusItems.contains(where: { !$0.intersection(bar).isEmpty }) else { return nil }
+        let end = floor(islandLeft - 8)
+        var start = screen.minX
+        for rect in menus + statusItems where !rect.intersection(bar).isEmpty && rect.minX < islandLeft {
+            start = max(start, rect.maxX)
+        }
+        // Never move across a newly arrived slot or use the other side.
+        let width = min(222, end - ceil(start + 14))
+        guard width >= 118 else { return nil }
+        return CGRect(x: end - width, y: bar.minY, width: width, height: bar.height)
+    }
+
     /// A successful AX read can contain menu items from another display.
     /// Without an item on this display, its menu space remains unknown.
     /// Only status windows actually centered inside this display's bar are evidence about its icons.

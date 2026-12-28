@@ -195,6 +195,7 @@ final class NotchService: ObservableObject {
     /// Set by the open island while a level reading shows below its page.
     @Published private var levelRowVisible = false
 
+    private let menuLyrics = MenuBarLyricsController.shared
     private var windowHost: NotchWindowHost?
     private var panel: NotchPanel? { windowHost?.panel }
     private var captureControlsCancel: (() -> Void)?
@@ -1407,6 +1408,7 @@ final class NotchService: ObservableObject {
     }
 
     private func tearDownPresentation() {
+        menuLyrics.stop()
         cancelRelocation()
         screenRefreshWork?.cancel(); screenRefreshWork = nil
         stopAppFullscreenMonitoring()
@@ -2852,6 +2854,7 @@ final class NotchService: ObservableObject {
     }
 
     func refreshPresentation(animated: Bool = true, transitionContent: NotchContentTransition = .none) {
+        if menuLyrics.needsRoom { updateLyricFootprint() }
         // A notice with a new reading, or the music strip naming its song,
         // fits its new width in place.
         let fitsInPlace = noticeFitsInPlace && notice != nil && !noticeExpanded
@@ -3734,7 +3737,50 @@ final class NotchService: ObservableObject {
         screenEdgePress = nil
     }
 
+    // The left strip shares the existing menu measurement, even if the
+    // island itself is hidden until hover or allowed to cover menus.
+    func lyricsVisibilityChanged() {
+        guard running, !suspended else { return }
+        syncMenuSpaceMonitoring()
+        if menuLyrics.needsRoom { readMenuSpace() }
+    }
+
+    private func updateLyricFootprint() {
+        guard !expanded, !peeking, !hiddenInFullscreen, notice == nil, captureControls == nil,
+              !dragPlaceholder, !showsCompactActivityPicker else { menuLyrics.place(nil); return }
+        if !hiddenUntilHover {
+            menuLyrics.yield(to: geometry.frame(for: surfaceSize).offsetBy(dx: surfaceShift, dy: 0))
+        }
+    }
+
+    private func positionMenuLyrics(_ measurement: NotchMenuBarSpace.Measurement?) {
+        guard menuLyrics.needsRoom, let measurement, !expanded, !peeking, notice == nil,
+              captureControls == nil, !dragPlaceholder, !showsCompactActivityPicker,
+              !hiddenInFullscreen, displayHasMenuBar,
+              let screen = NSScreen.screens.first(where: { $0.frame == geometry.screen }) else {
+            menuLyrics.place(nil)
+            return
+        }
+        let screenTop = geometry.screen.maxY
+        let height = min(geometry.menuBarHeight, screenTop - screen.visibleFrame.maxY)
+        if !menuLyrics.left {
+            let camera = geometry.physicalCamera?.maxX ?? geometry.screen.midX + geometry.cameraWidth / 2
+            let edge = hiddenUntilHover ? camera : max(camera, geometry.frame(for: surfaceSize).maxX + surfaceShift)
+            menuLyrics.place(NotchMenuBarLayout.rightLyricFrame(
+                screen: geometry.screen, barHeight: height, islandRight: edge,
+                menuItems: measurement.menuItems, statusItems: measurement.statusItems))
+            return
+        }
+        let cameraLeft = geometry.physicalCamera?.minX ?? geometry.screen.midX - geometry.cameraWidth / 2
+        let islandLeft = hiddenUntilHover ? cameraLeft :
+            min(cameraLeft, geometry.frame(for: surfaceSize).minX + surfaceShift)
+        menuLyrics.place(NotchMenuBarLayout.lyricFrame(
+            screen: geometry.screen, barHeight: height, islandLeft: islandLeft,
+            menuItems: measurement.menuItems, statusItems: measurement.statusItems))
+    }
+
     private func stopMenuSpaceTimer() {
+        menuLyrics.place(nil)
         menuSpaceTimer?.invalidate()
         menuSpaceTimer = nil
         menuSpaceGeneration += 1
@@ -3773,18 +3819,20 @@ final class NotchService: ObservableObject {
         // The cover preference leaves an idle simulated island visible even
         // when AX is slow or unavailable. Only an actual status item under
         // the pointer moves it aside.
-        if NotchSupport.coversMenus() || !hasBar {
-            stopMenuSpaceTimer()
+        let needsLyrics = hasBar && menuLyrics.needsRoom && !expanded && captureControls == nil
+        let covers = NotchSupport.coversMenus() || !hasBar
+        if covers {
+            if !needsLyrics { stopMenuSpaceTimer() }
             applyMenuSpace(NotchMenuBarLayout.sideRoom(screen: geometry.screen, cameraWidth: geometry.cameraWidth,
                                                        barHeight: geometry.menuBarHeight, occupied: []))
-            return
+            if !needsLyrics { return }
         }
-        let wanted = (!hiddenUntilHover || NotchSupport.hiddenShowsActivity()) && !expanded && captureControls == nil
+        let wanted = needsLyrics || (!hiddenUntilHover || NotchSupport.hiddenShowsActivity()) && !expanded && captureControls == nil
             && (idleContent != .none || compactActivity != nil || !geometry.isNotched || mascotWantsRoom)
         guard wanted else { stopMenuSpaceTimer(); return }
         guard AXIsProcessTrusted() else {
             stopMenuSpaceTimer()
-            applyMenuSpace(nil)
+            if !covers { applyMenuSpace(nil) }
             return
         }
         guard menuSpaceTimer == nil else { return }
@@ -3796,12 +3844,14 @@ final class NotchService: ObservableObject {
     }
 
     private func invalidateMenuSpace() {
+        menuLyrics.place(nil)
         menuSpaceGeneration += 1
         // Keep a settled layout during a brief remeasurement; a slow read withdraws the old clearance.
         readMenuSpace()
     }
 
     private func screenParametersDidChange() {
+        menuLyrics.place(nil)
         screenEdgePress = nil
         guard running, !suspended else { return }
         screenRefreshWork?.cancel()
@@ -3816,6 +3866,11 @@ final class NotchService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
     }
 
+    private func acceptMenuMeasurement(_ measurement: NotchMenuBarSpace.Measurement?) {
+        if !NotchSupport.coversMenus() { applyMenuSpace(measurement?.sideRoom) }
+        positionMenuLyrics(measurement)
+    }
+
     private func readMenuSpace() {
         // The displayed menus belong to the menu bar's owner, which is not the
         // frontmost application while an accessory app such as a launcher has
@@ -3823,20 +3878,21 @@ final class NotchService: ObservableObject {
         // Settings has focus, the menu owner can briefly be nil.
         guard menuSpaceTimer != nil, !menuSpaceReading else { return }
         guard let pid = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
-            ?? (NSApp.isActive ? getpid() : nil) else { applyMenuSpace(nil); return }
+            ?? (NSApp.isActive ? getpid() : nil) else { acceptMenuMeasurement(nil); return }
         menuSpaceReading = true
         let generation = menuSpaceGeneration
         let geometry = geometry
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY
         let window = panel?.windowNumber ?? -1
+        let lyricWindow = menuLyrics.windowNumber
         let timeout = DispatchWorkItem { [weak self] in
             guard let self, self.menuSpaceTimer != nil, self.menuSpaceReading, self.menuSpaceGeneration == generation else { return }
-            self.applyMenuSpace(nil)
+            self.acceptMenuMeasurement(nil)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: timeout)
         menuSpaceQueue.async { [weak self] in
             let room = NotchMenuBarSpace.measure(pid: pid, geometry: geometry,
-                                                primaryTop: primaryTop, ownWindow: window)
+                                                primaryTop: primaryTop, ownWindow: window, lyricWindow: lyricWindow)
             DispatchQueue.main.async {
                 timeout.cancel()
                 guard let self else { return }
@@ -3845,9 +3901,10 @@ final class NotchService: ObservableObject {
                 guard self.menuSpaceGeneration == generation,
                       (NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
                         ?? (NSApp.isActive ? getpid() : nil)) == pid else {
+                    self.menuLyrics.place(nil)
                     self.readMenuSpace(); return
                 }
-                self.applyMenuSpace(room)
+                self.acceptMenuMeasurement(room)
             }
         }
     }
@@ -4276,6 +4333,7 @@ final class NotchService: ObservableObject {
         // A new camera or bar, such as a notch fit being adjusted, measures the
         // menus again at once rather than leaving the wings off until the timer.
         if !sameMenuBar {
+            menuLyrics.place(nil)
             resetStatusItemOverlap()
             menuSpaceRoom = nil
             updateStatusItemOverlap()
@@ -5249,6 +5307,8 @@ final class NotchService: ObservableObject {
     private func syncVisibleConsumers() {
         syncMenuSpaceMonitoring()
         guard running, !suspended else { releaseMonitor(); return }
+        let wantsMenuLyrics = !hiddenInFullscreen && modules.contains(.music) && NotchLyricsSupport.compactEnabled()
+        menuLyrics.sync(enabled: wantsMenuLyrics)
         if fullscreenCompact {
             CameraPreviewService.shared.hideEmbedded()
             // A copy on another display still shows the song playing.
@@ -5261,7 +5321,7 @@ final class NotchService: ObservableObject {
             appPanel: showingAppPanel, captureControls: captureControls != nil) {
             CameraPreviewService.shared.hideEmbedded()
         }
-        let musicWanted = modules.contains(.music) && ((expanded && (selected == .music || (selected == .controls && NotchSupport.controls().contains(.music)))
+        let musicWanted = wantsMenuLyrics || modules.contains(.music) && ((expanded && (selected == .music || (selected == .controls && NotchSupport.controls().contains(.music)))
             && !showingAppPanel && !showingSections && !showingCommandBar)
             || ((!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
                 && (NotchSupport.watchesMusicActivity() || NotchSupport.routes(.track))))

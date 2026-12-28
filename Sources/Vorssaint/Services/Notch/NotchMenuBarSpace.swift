@@ -7,8 +7,15 @@ import ApplicationServices
 /// Geometry only: never reads menu titles, opens menus or requests permission.
 /// Run off-main. Missing geometry fails closed rather than covering a menu.
 enum NotchMenuBarSpace {
+    struct Measurement {
+        let sideRoom: CGFloat?
+        let menuItems: [CGRect]
+        let statusItems: [CGRect]
+    }
+
     static func measure(pid: pid_t, geometry: NotchGeometry, primaryTop: CGFloat,
-                        ownWindow: Int, hasAccessibility: () -> Bool = AXIsProcessTrusted) -> CGFloat? {
+                        ownWindow: Int, lyricWindow: Int = -1,
+                        hasAccessibility: () -> Bool = AXIsProcessTrusted) -> Measurement? {
         guard hasAccessibility() else { return nil }
         let reader = NotchMenuBarAXReader(primaryTop: primaryTop)
         let app = AXUIElementCreateApplication(pid)
@@ -19,7 +26,7 @@ enum NotchMenuBarSpace {
         var statusItems: [CGRect] = []
         guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
         for window in windows {
-            guard let number = window[kCGWindowNumber as String] as? Int, number != ownWindow,
+            guard let number = window[kCGWindowNumber as String] as? Int, number != ownWindow, number != lyricWindow,
                   let layer = window[kCGWindowLayer as String] as? Int,
                   layer >= Int(CGWindowLevelForKey(.statusWindow)),
                   layer <= Int(CGWindowLevelForKey(.statusWindow)) + 1,
@@ -39,9 +46,10 @@ enum NotchMenuBarSpace {
                 NotchStatusItemOwners.shared.frames(reader: reader, modernBar: requiresExtras ? bar : nil)
             }),
               reader.timeRemaining > 0 else { return nil }
-        return NotchMenuBarLayout.measuredSideRoom(screen: geometry.screen, cameraWidth: geometry.cameraWidth,
+        let room = NotchMenuBarLayout.measuredSideRoom(screen: geometry.screen, cameraWidth: geometry.cameraWidth,
                                                    barHeight: geometry.menuBarHeight, menuItems: menuItems,
                                                    statusItems: measured, physicalCamera: geometry.physicalCamera)
+        return Measurement(sideRoom: room, menuItems: menuItems, statusItems: measured)
     }
 
     /// On modern systems Window Server may expose a single window for the bar.
