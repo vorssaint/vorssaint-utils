@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Accelerate
 import CoreAudio
 import Foundation
 
@@ -25,6 +26,14 @@ struct BoostLimiter {
     /// Loudest sample the limiter lets out, about half a decibel below full
     /// scale so the device never receives a sample at the very edge.
     static let ceiling: Float = 0.944
+
+    /// Round the linked gain down if multiplying it back would put the
+    /// loudest channel one representable sample above the ceiling.
+    static func limitingGain(forPeak peak: Float) -> Float {
+        guard peak > ceiling else { return 1 }
+        let gain = ceiling / peak
+        return gain * peak > ceiling ? gain.nextDown : gain
+    }
 
     /// How long the gain takes to recover after a peak, chosen so speech and
     /// music breathe naturally instead of pumping.
@@ -62,7 +71,7 @@ struct BoostLimiter {
             // Instant attack, exponential decay toward the current level.
             envelope = peak > envelope ? peak : peak + (envelope - peak) * release
             if envelope > ceiling {
-                let gain = ceiling / envelope
+                let gain = Self.limitingGain(forPeak: envelope)
                 for channel in 0..<channels {
                     samples[base + channel] *= gain
                 }
@@ -88,7 +97,9 @@ final class BoostLookaheadLimiter {
     private var gain: Float = 1
     private var targetGain: Float = 1
     private var attackFrames = 0
-    private var attackStep: Float = 0
+    // A small step may round to zero in Float for the entire attack.
+    private var attackGain: Double = 1
+    private var attackStep: Double = 0
     private var holdFrames = 0
 
     init(channels: Int) {
@@ -115,7 +126,6 @@ final class BoostLookaheadLimiter {
             holdFrames = 0
             activeChannels = channels
         }
-        let ceiling = BoostLimiter.ceiling
         var inputBase = 0
         for _ in 0..<frames {
             var peak: Float = 0
@@ -123,11 +133,12 @@ final class BoostLookaheadLimiter {
                 let magnitude = abs(samples[inputBase + channel])
                 if magnitude > peak { peak = magnitude }
             }
-            let requiredGain = peak > ceiling ? ceiling / peak : 1
+            let requiredGain = BoostLimiter.limitingGain(forPeak: peak)
             let isOverCeiling = requiredGain < 1
             if requiredGain < targetGain {
                 targetGain = requiredGain
-                let nextStep = (targetGain - gain) / Float(Self.lookaheadFrames)
+                if attackFrames == 0 { attackGain = Double(gain) }
+                let nextStep = (Double(targetGain) - attackGain) / Double(Self.lookaheadFrames)
                 attackStep = attackFrames > 0 ? min(attackStep, nextStep) : nextStep
                 // Restarting the deadline cannot violate an earlier one: the
                 // existing, faster ramp is retained whenever that is needed.
@@ -136,9 +147,10 @@ final class BoostLookaheadLimiter {
             if isOverCeiling { holdFrames = Self.lookaheadFrames }
 
             if attackFrames > 0 {
-                gain += attackStep
+                attackGain += attackStep
+                gain = Float(attackGain)
                 attackFrames -= 1
-                if gain <= targetGain {
+                if attackFrames == 0 || gain <= targetGain {
                     gain = targetGain
                     attackFrames = 0
                 }
@@ -173,23 +185,51 @@ final class BoostLookaheadLimiter {
 /// Non-interleaved stereo and wider devices must receive one linked gain;
 /// limiting each buffer independently moves the stereo image. Storage is
 /// allocated with the engine, never in the realtime callback.
+///
+/// The callback touches only raw pointers: the delay line and the per-call
+/// list of buffers live in memory made in `init`, so no Array access, no
+/// generic iterator and no allocation reaches the audio thread.
+///
+/// While the envelope is at rest and every sample of a block is inside the
+/// ceiling, the full pass would only delay that block, so that is all this
+/// does: one peak scan and one copy instead of the per-frame envelope.
 final class BoostLookaheadBufferListLimiter {
     private let channelCapacity: Int
-    private var delay: ContiguousArray<Float>
+    private let delay: UnsafeMutablePointer<Float>
+    /// Per call: the data pointer and channel count of each usable buffer.
+    private let bufferData: UnsafeMutablePointer<UnsafeMutablePointer<Float>>
+    private let bufferChannels: UnsafeMutablePointer<Int>
     private var position = 0
     private var filledFrames = 0
     private var activeChannels = 0
     private var gain: Float = 1
     private var targetGain: Float = 1
     private var attackFrames = 0
-    private var attackStep: Float = 0
+    // A small step may round to zero in Float for the entire attack.
+    private var attackGain: Double = 1
+    private var attackStep: Double = 0
     private var holdFrames = 0
+
+    /// How close to unity the recovering gain may come before it is taken as
+    /// unity. Repeated multiplication cannot reach 1 from below: once the
+    /// remaining step is under half an ulp it rounds back to where it
+    /// started, so the gain used to stall about 2e-4 short of 1 for good
+    /// (0.002 dB) and the idle path could never engage.
+    private static let unityTolerance: Float = 5e-4
 
     init(channelCapacity: Int) {
         self.channelCapacity = max(1, channelCapacity)
-        delay = ContiguousArray(repeating: 0,
-                                count: BoostLookaheadLimiter.lookaheadFrames
-                                    * self.channelCapacity)
+        let count = BoostLookaheadLimiter.lookaheadFrames * self.channelCapacity
+        delay = .allocate(capacity: count)
+        delay.initialize(repeating: 0, count: count)
+        bufferData = .allocate(capacity: self.channelCapacity)
+        bufferChannels = .allocate(capacity: self.channelCapacity)
+    }
+
+    deinit {
+        delay.deallocate()
+        bufferData.deallocate()
+        bufferChannels.deallocate()
     }
 
     /// Called only by the IO callback. The next valid buffer clears the
@@ -198,18 +238,34 @@ final class BoostLookaheadBufferListLimiter {
         activeChannels = 0
     }
 
+    /// Whether the envelope is at rest: no gain reduction applied, pending or
+    /// held. Only then can a block that stays inside the ceiling be delayed
+    /// without running the per-frame state.
+    var isIdle: Bool {
+        gain == 1 && targetGain == 1 && attackFrames == 0 && holdFrames == 0
+    }
+
     @discardableResult
     func process(_ buffers: UnsafeMutableAudioBufferListPointer,
                  frames: Int,
                  release: Float) -> Bool {
-        let channels = buffers.reduce(0) { partial, buffer in
-            partial + (buffer.mData == nil ? 0 : Int(buffer.mNumberChannels))
+        guard frames > 0 else { return false }
+        var channels = 0
+        for index in 0..<buffers.count where buffers[index].mData != nil {
+            channels += Int(buffers[index].mNumberChannels)
         }
-        guard frames > 0, channels > 0, channels <= channelCapacity else { return false }
+        guard channels > 0, channels <= channelCapacity else { return false }
+        var used = 0
+        for index in 0..<buffers.count {
+            let count = Int(buffers[index].mNumberChannels)
+            guard let data = buffers[index].mData, count > 0 else { continue }
+            bufferData[used] = data.assumingMemoryBound(to: Float.self)
+            bufferChannels[used] = count
+            used += 1
+        }
+        let lookahead = BoostLookaheadLimiter.lookaheadFrames
         if channels != activeChannels {
-            delay.withUnsafeMutableBufferPointer {
-                $0.baseAddress?.update(repeating: 0, count: $0.count)
-            }
+            delay.update(repeating: 0, count: lookahead * channelCapacity)
             position = 0
             filledFrames = 0
             gain = 1
@@ -221,61 +277,99 @@ final class BoostLookaheadBufferListLimiter {
         }
 
         let ceiling = BoostLimiter.ceiling
+        // Nothing to limit: delay the block and leave the envelope alone. The
+        // peak scan answers "not a number" for a buffer that holds one, even
+        // next to a sample over the ceiling. That answer fails the comparison,
+        // so the block takes the full pass, which skips that one sample as it
+        // always did and still limits the rest.
+        var restsInsideCeiling = filledFrames >= lookahead && isIdle
+        if restsInsideCeiling {
+            for index in 0..<used {
+                var bufferPeak: Float = 0
+                vDSP_maxmgv(bufferData[index], 1, &bufferPeak,
+                            vDSP_Length(frames * bufferChannels[index]))
+                guard bufferPeak <= ceiling else {
+                    restsInsideCeiling = false
+                    break
+                }
+            }
+        }
+
         for frame in 0..<frames {
+            let delayedBase = position * channelCapacity
+            if restsInsideCeiling {
+                var channelIndex = delayedBase
+                for index in 0..<used {
+                    let count = bufferChannels[index]
+                    let samples = bufferData[index] + frame * count
+                    for channel in 0..<count {
+                        let delayed = delay[channelIndex]
+                        delay[channelIndex] = samples[channel]
+                        samples[channel] = delayed
+                        channelIndex += 1
+                    }
+                }
+                position += 1
+                if position == lookahead { position = 0 }
+                continue
+            }
+
             var peak: Float = 0
-            for buffer in buffers {
-                let count = Int(buffer.mNumberChannels)
-                guard count > 0,
-                      let samples = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-                let base = frame * count
+            for index in 0..<used {
+                let count = bufferChannels[index]
+                let samples = bufferData[index] + frame * count
                 for channel in 0..<count {
-                    peak = max(peak, abs(samples[base + channel]))
+                    peak = max(peak, abs(samples[channel]))
                 }
             }
 
-            let requiredGain = peak > ceiling ? ceiling / peak : 1
+            let requiredGain = BoostLimiter.limitingGain(forPeak: peak)
             let isOverCeiling = requiredGain < 1
             if requiredGain < targetGain {
                 targetGain = requiredGain
-                let nextStep = (targetGain - gain)
-                    / Float(BoostLookaheadLimiter.lookaheadFrames)
+                if attackFrames == 0 { attackGain = Double(gain) }
+                let nextStep = (Double(targetGain) - attackGain) / Double(lookahead)
                 attackStep = attackFrames > 0 ? min(attackStep, nextStep) : nextStep
-                attackFrames = BoostLookaheadLimiter.lookaheadFrames
+                // Restarting the deadline cannot violate an earlier one: the
+                // existing, faster ramp is retained whenever that is needed.
+                attackFrames = lookahead
             }
-            if isOverCeiling { holdFrames = BoostLookaheadLimiter.lookaheadFrames }
+            if isOverCeiling { holdFrames = lookahead }
 
             if attackFrames > 0 {
-                gain += attackStep
+                attackGain += attackStep
+                gain = Float(attackGain)
                 attackFrames -= 1
-                if gain <= targetGain {
+                if attackFrames == 0 || gain <= targetGain {
                     gain = targetGain
                     attackFrames = 0
                 }
-            } else if !isOverCeiling, holdFrames > 0 {
+            } else if isOverCeiling {
+                // Keep the full hold window; this frame is emitted only after
+                // that window has elapsed.
+            } else if holdFrames > 0 {
                 holdFrames -= 1
-            } else if !isOverCeiling {
+            } else {
                 gain = 1 + (gain - 1) * release
+                if 1 - gain < Self.unityTolerance { gain = 1 }
                 targetGain = gain
             }
 
-            let delayedBase = position * channelCapacity
-            var channelIndex = 0
-            for buffer in buffers {
-                let count = Int(buffer.mNumberChannels)
-                guard count > 0,
-                      let samples = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-                let base = frame * count
+            let isFilled = filledFrames >= lookahead
+            var channelIndex = delayedBase
+            for index in 0..<used {
+                let count = bufferChannels[index]
+                let samples = bufferData[index] + frame * count
                 for channel in 0..<count {
-                    let delayed = filledFrames >= BoostLookaheadLimiter.lookaheadFrames
-                        ? delay[delayedBase + channelIndex] : 0
-                    delay[delayedBase + channelIndex] = samples[base + channel]
-                    samples[base + channel] = delayed * gain
+                    let delayed = isFilled ? delay[channelIndex] : 0
+                    delay[channelIndex] = samples[channel]
+                    samples[channel] = delayed * gain
                     channelIndex += 1
                 }
             }
             position += 1
-            if position == BoostLookaheadLimiter.lookaheadFrames { position = 0 }
-            if filledFrames < BoostLookaheadLimiter.lookaheadFrames { filledFrames += 1 }
+            if position == lookahead { position = 0 }
+            if filledFrames < lookahead { filledFrames += 1 }
         }
         return true
     }
@@ -301,7 +395,7 @@ struct BoostBufferListLimiter {
             }
             envelope = peak > envelope ? peak : peak + (envelope - peak) * release
             guard envelope > BoostLimiter.ceiling else { continue }
-            let gain = BoostLimiter.ceiling / envelope
+            let gain = BoostLimiter.limitingGain(forPeak: envelope)
             for buffer in buffers {
                 let channels = Int(buffer.mNumberChannels)
                 guard channels > 0,

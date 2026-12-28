@@ -3020,7 +3020,7 @@ struct KeepAwakeCard: View {
     private var statusLine: some View {
         Group {
             if awake.isActive {
-                if awake.sessionTrigger == .automation {
+                if awake.sessionTrigger == .automation || awake.waitingForPower {
                     Text(automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                         waitingForPower: awake.waitingForPower))
                 } else if let end = awake.endDate {
@@ -3096,11 +3096,14 @@ struct KeepAwakeCard: View {
     private func batteryNote(_ percent: Int) -> String {
         switch l10n.language {
         case .enUS: return "Battery at \(percent)%. Plug in or lower the battery limit to start"
+        case .nl: return "Batterij op \(percent)%. Sluit de netvoeding aan of verlaag de batterijlimiet om te starten"
         case .ptBR: return "Bateria em \(percent)%. Conecte o carregador ou reduza o limite de bateria para iniciar"
         case .tr: return "Pil %\(percent). Başlatmak için şarja takın veya pil sınırını düşürün"
         case .ru: return "Заряд \(percent)%. Подключите питание или снизьте порог заряда, чтобы начать"
         case .es: return "Batería al \(percent) %. Conecta el cargador o baja el límite de batería para empezar"
+        case .ca: return "Bateria al \(percent)\u{00A0}%. Connecta el carregador o abaixa el límit de bateria per començar"
         case .sk: return "Batéria na \(percent) %. Pripojte napájanie alebo znížte limit batérie a spustite"
+        case .cs: return "Baterie je na \(percent) %. Pro spuštění připojte napájení nebo snižte limit baterie"
         case .de: return "Batterie bei \(percent) %. Zum Starten Netzteil anschließen oder Batteriegrenze senken"
         case .fr: return "Batterie à \(percent)\u{00A0}%. Brancher le chargeur ou baisser la limite de batterie pour démarrer"
         case .it: return "Batteria al \(percent)%. Collega l’alimentatore o abbassa il limite della batteria per iniziare"
@@ -3115,11 +3118,14 @@ struct KeepAwakeCard: View {
     private var chipHint: String {
         switch l10n.language {
         case .enUS: return "Click a chip to start. Click it again to stop"
+        case .nl: return "Klik op een knop om te starten. Klik opnieuw om te stoppen"
         case .ptBR: return "Clique em um chip para iniciar. Clique de novo para parar"
         case .tr: return "Başlatmak için bir çipe tıklayın. Durdurmak için tekrar tıklayın"
         case .ru: return "Нажмите на чип, чтобы начать. Нажмите снова, чтобы остановить"
         case .es: return "Haz clic en un chip para empezar. Vuelve a hacer clic para detener"
+        case .ca: return "Fes clic a un xip per començar. Torna-hi a fer clic per aturar-lo"
         case .sk: return "Kliknutím na čip spustíte. Ďalším kliknutím zastavíte"
+        case .cs: return "Kliknutím na tlačítko spustíte bdělý režim. Dalším kliknutím ho zastavíte"
         case .de: return "Chip anklicken zum Starten. Erneut anklicken zum Beenden"
         case .fr: return "Cliquer sur une puce pour démarrer. Cliquer à nouveau pour arrêter"
         case .it: return "Fai clic su un chip per iniziare. Fai di nuovo clic per fermare"

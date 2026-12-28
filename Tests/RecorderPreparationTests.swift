@@ -13,7 +13,8 @@ enum RecorderPreparationTests {
     }
     struct UserDefaults {
         static let standard = Self()
-        func integer(forKey key: String) -> Int { 30 }
+        static var delay = 3
+        func integer(forKey key: String) -> Int { key == DefaultsKey.recorderCountdown ? Self.delay : 30 }
         func bool(forKey key: String) -> Bool { false }
     }
     struct Permissions {
@@ -34,10 +35,32 @@ enum RecorderPreparationTests {
     }
     enum QuickToolHUD {
         static var messages = 0
+        static var countdownEnds = 0
+        static var cancel: (() -> Void)?
+        static var ticks: [Int] = []
+        static func showCountdown(_ value: Int, for tool: ScreenCaptureTool, onCancel: @escaping () -> Void) {
+            ticks.append(value)
+            cancel = onCancel
+            if ScreenshotCountdownTests.QuickToolHUD.usePanel {
+                ScreenshotCountdownTests.LiveHUD.showCountdown(value, for: tool, onCancel: onCancel)
+            }
+        }
         static func show(icon: String, message: String) { messages += 1 }
+        static func endCountdown(for tool: ScreenCaptureTool) {
+            countdownEnds += 1
+            if ScreenshotCountdownTests.QuickToolHUD.usePanel {
+                ScreenshotCountdownTests.LiveHUD.endCountdown(for: tool)
+            }
+        }
     }
+    struct RecorderSelectionAudioOptions {
+        let microphone: Bool
+    }
+    typealias RecorderIndicator = Indicator
     final class Indicator {
         var hidden = false
+        init(onPause: @escaping () -> Void = {}, onStop: @escaping () -> Void = {}) {}
+        func showRegionGuide(for region: RecorderSupport.Region) {}
         func hide() { hidden = true }
     }
     final class RecorderTakeStore {
@@ -95,9 +118,13 @@ enum RecorderPreparationTests {
         var isAwaitingMicrophone = false
         var isPreparingRecording = false
         var countdown: DispatchWorkItem?
+        var countdownRemaining = 0
         var pendingStartGeneration = 1
         var starts = 0
-        struct Strings { let recordFailed = "failed" }
+        struct Strings {
+            let recordFailed = "failed"
+            let microphoneUnavailableHUD = "unavailable"
+        }
         let strings = Strings()
         func startPreparedRecording(_ session: RecorderSession, frameRate: Int,
                                     capturesSystemAudio: Bool, generation: Int) {
@@ -105,6 +132,7 @@ enum RecorderPreparationTests {
             starts += 1
         }
         func stop() {}
+        func togglePause() {}
         func refreshRecoverableAudio() {}
         func reportNoSpace() {}
         func report(_ failure: RecorderFailure) { QuickToolHUD.messages += 1 }
@@ -123,8 +151,14 @@ enum RecorderPreparationTests {
             RecorderTakeStore.shared.made = []
             RecorderTakeStore.shared.deleted = []
             QuickToolHUD.messages = 0
+            QuickToolHUD.countdownEnds = 0
+            QuickToolHUD.cancel = nil
+            QuickToolHUD.ticks = []
+            UserDefaults.delay = 3
         }
         defer { reset() }
+
+        checkQuitDuringVideoDelivery(suite)
 
         for sources in [(true, false), (false, true), (true, true)] {
             reset()
@@ -154,6 +188,7 @@ enum RecorderPreparationTests {
         Permissions.microphoneState = .undetermined
         let permission = Service()
         permission.recordAudio(systemAudio: false, microphone: true)
+        suite.expect(!permission.countdownIsPending, "an audio-only prompt does not reserve a video countdown")
         suite.expect(permission.hasActiveCapture && permission.stopOrCancelActiveCapture(),
                      "a pending audio permission request can be cancelled")
         Permissions.microphoneState = .granted
@@ -280,5 +315,214 @@ enum RecorderPreparationTests {
         suite.expect(!failed.hasActiveCapture && failed.starts == 0 && failed.indicator == nil
                      && RecorderTakeStore.shared.deleted.count == 1 && QuickToolHUD.messages == 1,
                      "failed preparation releases its take and UI and reports failure once")
+
+        reset()
+        let counting = Service()
+        let countdownGuide = counting.indicator!
+        let clock = ScreenshotCountdownTests.Clock.main
+        counting.prepareCountdown(for: region, wantsMicrophone: false, generation: 1)
+        let firstCancel = QuickToolHUD.cancel
+        suite.expect(counting.countdownIsPending, "a recording that is counting down holds the countdown")
+        suite.expect(counting.stopOrCancelActiveCapture() && counting.countdown == nil
+                     && countdownGuide.hidden && QuickToolHUD.countdownEnds == 1 && counting.prepareForSelection(),
+                     "cancelling a start during its countdown takes the countdown off screen with its guide")
+        counting.indicator = Indicator()
+        counting.prepareCountdown(for: region, wantsMicrophone: false, generation: counting.pendingStartGeneration)
+        firstCancel?()
+        clock.advance()
+        suite.expect(counting.countdownIsPending && QuickToolHUD.ticks == [3, 3, 2]
+                     && QuickToolHUD.countdownEnds == 1 && counting.indicator?.hidden == false,
+                     "an old click and queued tick cannot cancel or advance the next countdown")
+        let cancel = QuickToolHUD.cancel
+        cancel?()
+        cancel?()
+        for _ in 0..<3 { clock.advance() }
+        suite.expect(!counting.hasActiveCapture && counting.indicator == nil && QuickToolHUD.countdownEnds == 2
+                     && RecorderWriter.replies.isEmpty && RecorderTakeStore.shared.made.isEmpty,
+                     "cancelling twice removes one guide and never prepares a recording")
+
+        reset()
+        let completed = Service()
+        completed.prepareCountdown(for: region, wantsMicrophone: false, generation: 1)
+        let lateCancel = QuickToolHUD.cancel
+        for _ in 0..<3 { clock.advance() }
+        lateCancel?()
+        suite.expect(QuickToolHUD.ticks == [3, 2, 1] && QuickToolHUD.countdownEnds == 1
+                     && completed.isPreparingRecording && !completed.countdownIsPending
+                     && RecorderWriter.replies.count == 1,
+                     "expiry removes the HUD and a late click cannot cancel preparation")
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+        lateCancel?()
+        suite.expect(completed.starts == 1 && completed.session != nil && completed.indicator?.hidden == false
+                     && completed.pendingStartGeneration == 1 && QuickToolHUD.countdownEnds == 1,
+                     "a stale countdown callback leaves a started session and indicator intact")
+
+        reset()
+        let immediate = Service()
+        UserDefaults.delay = 0
+        immediate.prepareCountdown(for: region, wantsMicrophone: false, generation: 1)
+        suite.expect(immediate.isPreparingRecording && QuickToolHUD.ticks.isEmpty && QuickToolHUD.countdownEnds == 0,
+                     "zero delay begins preparation without claiming or ending a countdown")
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+
+        reset()
+        let prompted = Service()
+        Permissions.microphoneState = .undetermined
+        prompted.prepareCountdown(for: region, wantsMicrophone: true, generation: 1)
+        suite.expect(prompted.countdownIsPending && QuickToolHUD.ticks.isEmpty && prompted.stopOrCancelActiveCapture(),
+                     "video can cancel its pending start while the permission reply is pending")
+        prompted.prepareCountdown(for: region, wantsMicrophone: false, generation: prompted.pendingStartGeneration)
+        Permissions.microphoneReplies.removeFirst()(true)
+        suite.expect(QuickToolHUD.ticks == [3] && !prompted.beginTermination() && !prompted.countdownIsPending
+                     && !prompted.prepareForSelection() && QuickToolHUD.countdownEnds == 1,
+                     "a stale prompt cannot restart a countdown and quitting cancels the current one")
+        clock.advance()
+        suite.expect(clock.pending.isEmpty && RecorderTakeStore.shared.made.isEmpty,
+                     "no queued start survives termination")
+
+        reset()
+        let switchedOff = Service()
+        switchedOff.prepareCountdown(for: region, wantsMicrophone: false, generation: 1)
+        AppFeature.available = false
+        clock.advance()
+        suite.expect(!switchedOff.hasActiveCapture && switchedOff.indicator == nil
+                     && QuickToolHUD.countdownEnds == 1 && RecorderTakeStore.shared.made.isEmpty,
+                     "a disabled recorder releases the countdown even before preferences finish syncing")
+
+        reset()
+        let preparing = Service()
+        preparing.beginRecording(region: region, generation: 1)
+        preparing.invalidatePendingStart()
+        suite.expect(!counting.countdownIsPending && !preparing.countdownIsPending,
+                     "a cancelled countdown and a start past its countdown leave the countdown free")
+        suite.expect(QuickToolHUD.countdownEnds == 0,
+                     "cancelling a start that has no countdown leaves the countdown panel alone")
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+
+        for order in StartOrder.allCases {
+            reset()
+            checkOverlap(order, region: region, suite: suite)
+        }
+    }
+
+    // Exercise the delegate's real quit decision using the same inert AppKit,
+    // Finder and restart fixtures as the audio termination tests.
+    private static func checkQuitDuringVideoDelivery(_ suite: TestSuite) {
+        typealias Quit = CommandBarTerminationContract
+        let host = Quit.Host()
+        let app = Quit.Application()
+        let recorder = Quit.Recorder.shared
+        let runtime = Quit.Runtime.shared
+        let closing = Quit.Finder.closing
+        defer {
+            Quit.Recorder.shared = recorder
+            Quit.Runtime.shared = runtime
+            Quit.Finder.closing = closing
+        }
+        func beginVideoStop() -> Quit.Recorder {
+            Quit.Finder.closing = false
+            Quit.Runtime.shared = Quit.Runtime()
+            let video = Quit.Recorder()
+            video.phase = .finishingVideo
+            Quit.Recorder.shared = video
+            return video
+        }
+
+        let video = beginVideoStop()
+        let start = video.now
+        for seconds in [0, 1, 12, 19] {
+            video.now = start + .seconds(seconds)
+            Quit.Runtime.shared.relaunchRequested = seconds > 0
+            suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                         && !Quit.Runtime.shared.relaunchRequested && Quit.Runtime.shared.preparationCount == 0
+                         && !video.closing && !Quit.Finder.closing
+                         && !host.terminationPreparationPending && app.replies.isEmpty,
+                         "quit during video delivery cancels any restart without starting shutdown")
+        }
+        video.now = start + .seconds(20)
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && Quit.Runtime.shared.preparationCount == 1 && app.replies.isEmpty,
+                     "a fresh quit can interrupt a stalled video at twenty awake seconds")
+
+        let next = beginVideoStop()
+        host.quittingForBundleChange = true
+        Quit.Runtime.shared.relaunchAllowed = false
+        suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                     && Quit.Runtime.shared.preparationCount == 1 && next.videoQuitDeadline == nil
+                     && !next.closing && !Quit.Finder.closing,
+                     "a committed bundle change skips only the video delay and can still be refused")
+        Quit.Runtime.shared.relaunchAllowed = true
+        suite.expect(host.applicationShouldTerminate(app) == .terminateCancel
+                     && Quit.Runtime.shared.preparationCount == 1 && !next.closing && !Quit.Finder.closing,
+                     "a refused bundle change cannot bypass protection on a normal quit")
+        next.phase = .idle
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && Quit.Runtime.shared.preparationCount == 2 && app.replies.isEmpty,
+                     "a fresh quit after delivery proceeds normally")
+
+        let updating = beginVideoStop()
+        host.quittingForBundleChange = true
+        suite.expect(host.applicationShouldTerminate(app) == .terminateNow
+                     && updating.closing && Quit.Finder.closing && updating.videoQuitDeadline == nil,
+                     "an installer waiting for exit can proceed during video delivery")
+    }
+
+    private enum StartOrder: CaseIterable { case beforeRecord, duringPrompt, duringCountdown }
+
+    private static func checkOverlap(_ order: StartOrder, region: RecorderSupport.Region, suite: TestSuite) {
+        typealias Capture = ScreenshotCountdownTests
+        _ = NSApplication.shared
+        let clock = Capture.Clock.main
+        let screenshot = Capture.ScreenshotService.shared
+        let before = screenshot.captures
+        let recorder = Service()
+        let original = Capture.screen
+        Capture.defaults.set(3, forKey: DefaultsKey.screenshotDelay)
+        Capture.QuickToolHUD.usePanel = true
+        defer {
+            _ = Capture.ScreenCaptureService.shared.cancelCountdownIfActive()
+            recorder.invalidatePendingStart()
+            Capture.QuickToolHUD.usePanel = false
+            clock.advance()
+            Capture.screen = original
+            Capture.defaults.removePersistentDomain(forName: Capture.suiteName)
+        }
+        Capture.ScreenshotSelectionController.isSessionOnScreen = true
+        screenshot.captureFullScreen()
+        Capture.ScreenshotSelectionController.isSessionOnScreen = false
+        suite.expect(clock.pending.isEmpty, "a full-screen press cannot interrupt an on-screen selection")
+        if order == .beforeRecord { screenshot.captureFullScreen() }
+        if order == .duringPrompt { Permissions.microphoneState = .undetermined }
+        recorder.record(region, audioOptions: RecorderSelectionAudioOptions(microphone: order == .duringPrompt))
+        if order != .beforeRecord { screenshot.captureFullScreen() }
+        if order == .duringPrompt {
+            suite.expect(recorder.isAwaitingMicrophone && Capture.LiveHUD.countdowns[.screenshot] != nil,
+                         "a pending microphone reply leaves the delayed screenshot available")
+            Permissions.microphoneState = .granted
+            Permissions.microphoneReplies.removeFirst()(true)
+        }
+        guard let photo = Capture.LiveHUD.countdowns[.screenshot]?.panel,
+              let video = Capture.LiveHUD.countdowns[.recording]?.panel else {
+            suite.expect(false, "both pending actions have a countdown")
+            return
+        }
+        Capture.screen.origin.x -= 1600
+        clock.advance()
+        clock.advance()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        suite.expect(photo.isVisible && video.isVisible && !photo.frame.intersects(video.frame)
+                     && photo.frame.midX == Capture.screen.midX && video.frame.midX == Capture.screen.midX
+                     && Set(Capture.LiveHUD.currentCountdownWindowNumbers) == [photo.windowNumber, video.windowNumber],
+                     "two separate buttons follow the new display and both are excluded from capture")
+        let cancelVideo = order != .beforeRecord
+        Capture.click(NSPoint(x: 41, y: 41), in: cancelVideo ? video : photo)
+        suite.expect(video.isVisible == !cancelVideo && photo.isVisible == cancelVideo,
+                     "a last-second click retires only the requested countdown")
+        clock.advance()
+        suite.expect(clock.pending.isEmpty && Capture.LiveHUD.countdowns.isEmpty
+                     && screenshot.captures == before + (cancelVideo ? 1 : 0)
+                     && RecorderWriter.replies.count == (cancelVideo ? 0 : 1),
+                     "only the uncancelled action reaches capture or writer preparation")
+        if let reply = RecorderWriter.replies.first { reply(RecorderWriter()) }
     }
 }
