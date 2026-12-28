@@ -23,6 +23,8 @@ enum NetworkReachabilityTests {
                          "network presentation choices are portable")
         }
         for language in AppLanguage.allCases {
+            suite.expect(NetworkIndicatorStrings.supportedCodes.contains(language.rawValue),
+                         "the network catalog covers \(language.rawValue)")
             let strings = FeatureStrings.networkIndicator(language)
             suite.expect(!strings.colors.isEmpty && !strings.indicator.isEmpty
                          && TestFormat.parse(strings.captionFormat)?.conversions == ["d"]
