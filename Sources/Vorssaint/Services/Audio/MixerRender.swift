@@ -65,6 +65,16 @@ enum MixerRender {
         return Int(bytes) / (MemoryLayout<Float>.size * Int(channels))
     }
 
+    /// Inspect only complete source frames the callback actually rendered.
+    /// Even very quiet audio on one channel is evidence of a working tap.
+    static func containsSignal(_ source: AudioBuffer, frames: Int) -> Bool {
+        guard frames > 0, frames <= self.frames(bytes: source.mDataByteSize, channels: source.mNumberChannels),
+              let samples = source.mData?.assumingMemoryBound(to: Float.self) else { return false }
+        var peak: Float = 0
+        vDSP_maxmgv(samples, 1, &peak, vDSP_Length(frames * Int(source.mNumberChannels)))
+        return peak.isFinite && peak > 0
+    }
+
     /// Which input buffer carries the tap.
     ///
     /// An aggregate presents what its sub-device records first and the tap

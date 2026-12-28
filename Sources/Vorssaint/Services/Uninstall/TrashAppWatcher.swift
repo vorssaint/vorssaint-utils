@@ -19,8 +19,11 @@ final class TrashAppWatcher {
         precondition(Thread.isMainThread)
         let wanted = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerWatchesTrash)
-            && Permissions.shared.fullDiskAccess
-        wanted ? start() : stop()
+        let permissions = Permissions.shared
+        permissions.setTrashMonitoring(wanted)
+        let allowed = permissions.diskAccess.trash.permitsWatching(
+            alreadyWatching: stream != nil, fullDiskAccess: permissions.fullDiskAccess)
+        wanted && allowed ? start() : stop()
     }
 
     private func start() {

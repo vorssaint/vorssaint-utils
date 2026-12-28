@@ -5,6 +5,12 @@ import AppKit
 import ImageIO
 import UniformTypeIdentifiers
 
+/// AppKit can read the original NSURL directly. Its Swift overlay takes a path URL.
+@objc private protocol ScreenshotFileImageReader {
+    @objc(imageRepsWithContentsOfURL:)
+    static func representationsForFile(_ file: NSURL) -> [NSImageRep]?
+}
+
 /// Reads encoded dimensions before decoding, so declining a large file allocates no bitmap.
 struct ScreenshotImageImport {
     static let maximumDimension = 6_000
@@ -47,12 +53,27 @@ struct ScreenshotImageImport {
     }
 
     init?(url: URL) {
-        if let source = CGImageSourceCreateWithURL(url as CFURL,
+        self.init(file: url as NSURL)
+    }
+
+    init?(file: NSURL) {
+        if let source = CGImageSourceCreateWithURL(file as CFURL,
             [kCGImageSourceShouldCache: false] as CFDictionary),
            let input = Self(source: source) {
             self = input
         } else {
-            guard let data = NSImage(contentsOf: url)?.tiffRepresentation else { return nil }
+            let image: NSImage?
+            if file.isFileReferenceURL() {
+                // Avoid copying the entire file just to find out whether AppKit can read it.
+                let reader: AnyClass = NSImageRep.self
+                guard let reps = reader.representationsForFile?(file), let first = reps.first else { return nil }
+                let result = NSImage(size: first.size)
+                result.addRepresentations(reps)
+                image = result
+            } else {
+                image = NSImage(contentsOf: file as URL)
+            }
+            guard let data = image?.tiffRepresentation else { return nil }
             self.init(data: data)
         }
     }

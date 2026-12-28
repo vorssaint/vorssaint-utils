@@ -106,6 +106,35 @@ enum ShelfFeatureTests {
             sourceBundleIdentifier: nil,
             excludedBundleIdentifiers: ["com.example.Browser"]),
                "shelf automatic opening does not false-block an unknown drag source")
+
+        var gesture = ShelfDragGesture.tracking
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: false) { true },
+               "shelf Shift trigger ignores a drag without Shift")
+        suite.expect(gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger opens when Shift goes down during a content drag")
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger opens once per press, so closing it while holding Shift keeps it closed")
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: false) { true }
+                && gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger opens again after Shift is released and pressed")
+        // The watchdog closed the previous gesture without a mouse-up.
+        // The next mouse-dragged event begins a gesture without a mouse-down.
+        gesture = .idle
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "a closed shelf gesture ignores Shift until another drag starts")
+        gesture = .tracking
+        suite.expect(gesture.shouldOpenWithShift(shiftDown: true) { true }
+                && !gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "a drag after a watchdog close opens once with Shift already held")
+        gesture = .tracking
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: true) { false }
+                && gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger waits for content while Shift is held, so a window move never opens it")
+        gesture = .tracking
+        var checkedContent = false
+        _ = gesture.shouldOpenWithShift(shiftDown: false) { checkedContent = true; return true }
+        suite.expect(!checkedContent,
+               "shelf Shift trigger skips the pasteboard check while Shift is up")
         suite.expect(ShelfInteractionSupport.shouldCloseAfterDrag(
             dropAccepted: true, draggedItemCount: 2, closeAfterDrop: true, pinned: false),
                "shelf closes after a real accepted external drag")
@@ -206,6 +235,60 @@ enum ShelfFeatureTests {
             companionPositions: [0, 2], receiverIndices: [0, 0, 1], promisePositions: [1])
         suite.expect(mixedDropOrder == [0, 2, 3, 1, 4],
                "a mixed drop keeps promised files where they were dropped (got \(mixedDropOrder))")
+        // Chromium writes a promised image but never completes the promise,
+        // so its inline bytes stand in for the promise when they match it.
+        let chromiumImageTypes = ["org.chromium.chromium-initiated-drag",
+                                  "org.chromium.chromium-renderer-initiated-drag", "public.url",
+                                  "org.webmproject.webp", "public.jpeg",
+                                  "com.apple.pasteboard.promised-file-url",
+                                  "com.apple.pasteboard.promised-file-content-type"]
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["org.webmproject.webp"]) == "org.webmproject.webp",
+               "a Chromium image drag keeps the inline bytes of its promised WebP")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["public.jpeg"]) == "public.jpeg",
+               "a Chromium image drag keeps the inline bytes of its promised JPEG")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes.filter { !$0.hasPrefix("org.chromium.") },
+            promisedTypes: ["public.jpeg"]) == nil,
+               "a promise from another app is still received, even with matching inline data")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["public.png"]) == nil,
+               "inline data of another type never replaces the promised file")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes, promisedTypes: ["public.jpeg", "public.jpeg"]) == nil,
+               "an item promising more than one file is still received")
+        suite.expect(ShelfPasteboardSupport.chromiumInlineImageType(
+            itemTypes: chromiumImageTypes + ["com.adobe.pdf"], promisedTypes: ["com.adobe.pdf"]) == nil,
+               "only promised images use the inline bytes")
+        let inlineNames: [(String?, String, String)] = [
+            ("https://example.com/wiki/SMRR_60.webp", "org.webmproject.webp", "SMRR_60.webp"),
+            ("https://example.com/a/photo.jpg?w=200#top", "public.jpeg", "photo.jpg"),
+            ("https://example.com/a/my%20pic.png", "public.png", "my pic.png"),
+            ("https://example.com/image", "public.jpeg", "image.jpeg"),
+            ("https://example.com/show.php", "org.webmproject.webp", "show.php.webp"),
+            ("https://example.com/Yonah_II_display_2.jpg", "org.webmproject.webp", "Yonah_II_display_2.webp"),
+            ("https://example.com/photo.JPG", "public.jpeg", "photo.JPG"),
+            ("https://example.com/", "public.png", "Image.png"),
+            ("https://example.com/.hidden.jpg", "public.jpeg", "Image.jpeg"),
+            ("data:image/png;base64,AAAA", "public.png", "Image.png"),
+            ("https://example.com/a%2Fb.png", "public.png", "Image.png"),
+            ("https://example.com/a%00b.png", "public.png", "Image.png"),
+            ("https://example.com/a%3Ab.png", "public.png", "Image.png"),
+            ("https://example.com/a%5Cb.png", "public.png", "Image.png"),
+            ("https://example.com/a%252Fb.png", "public.png", "Image.png"),
+            ("https://example.com/a%E2%80%AEgnp.app", "public.png", "Image.png"),
+            ("https://example.com/a.png/", "public.png", "Image.png"),
+            ("file:///tmp/image.jpg", "public.jpeg", "Image.jpeg"),
+            ("https://example.com/" + String(repeating: "x", count: 240) + ".png", "public.png", "Image.png"),
+            (nil, "org.webmproject.webp", "Image.webp")
+        ]
+        for (source, type, expected) in inlineNames {
+            let name = ShelfPasteboardSupport.inlineImageFileName(
+                sourceURL: source.flatMap(URL.init(string:)), type: type, fallbackBase: "Image")
+            suite.expect(name == expected,
+                   "an inline image from \(source ?? "no URL") is named \(expected) (got \(name ?? "nil"))")
+        }
         suite.expect(!ShelfPasteboardSupport.isFilePromiseType("public.file-url"),
                "ordinary file URLs are not classified as file promises")
         suite.expect(ShelfPasteboardSupport.isDroppablePasteboardType(
@@ -219,6 +302,8 @@ enum ShelfFeatureTests {
         suite.expect(!ShelfPasteboardSupport.isDroppablePasteboardType(
             "com.vorssaint.tests.not-a-real-pasteboard-type"),
                "unrelated pasteboard types do not activate the shelf")
+        ShelfContextMenuRequestTests.run(suite)
+        ShelfFileResolutionTests.run(suite)
         ShelfFilePromiseTests.run(suite)
         ShelfDropRoutingTests.run(suite)
 
@@ -465,6 +550,38 @@ enum ShelfFeatureTests {
                                               distance: ShelfEdgeDragSupport.retreatDistance),
                "the shipped retreat distance comfortably covers the peeking panel's own on-screen strip")
 
+        // MARK: Shelf tile click (#4433)
+
+        ShelfDragCompletionTests.tileClickOpening(suite)
+
+        func tileClick(_ clickCount: Int, isBatch: Bool = false,
+                       holdsFile: Bool = false, extending: Bool = false) -> ShelfTileClickAction {
+            ShelfInteractionSupport.tileClickAction(clickCount: clickCount,
+                                                    isBatch: isBatch,
+                                                    holdsFile: holdsFile,
+                                                    modifiers: extending ? [.shift] : [])
+        }
+        suite.expect(tileClick(1, holdsFile: true) == .toggleSelection,
+               "one click on a file tile only selects it")
+        suite.expect(tileClick(2, holdsFile: true) == .openFile,
+               "a double click on a file tile opens the file")
+        suite.expect(tileClick(2, holdsFile: true, extending: true) == .extendSelection,
+               "shift keeps a double click a selection gesture")
+        suite.expect(tileClick(2) == .toggleSelection,
+               "a link keeps its own double click behaviour, with no file to open")
+        suite.expect(tileClick(2, isBatch: true, holdsFile: true) == .toggleBatchExpansion,
+               "a pile still expands on a double click instead of opening its files")
+        suite.expect(tileClick(1, isBatch: true) == .toggleSelection,
+               "one click on a pile still selects it")
+        suite.expect(tileClick(1, isBatch: true, extending: true) == .extendSelection,
+               "shift still extends a pile's selection on one click")
+        suite.expect(tileClick(3, holdsFile: true) == .ignore,
+               "the third mouse-up of a triple click does not open the file again")
+        suite.expect(tileClick(4, holdsFile: true) == .ignore,
+               "a longer click sequence does not open the file on every extra click")
+        suite.expect(tileClick(3, holdsFile: true, extending: true) == .extendSelection,
+               "shift still keeps a longer click sequence a selection gesture")
+
         // MARK: Shelf dock drag support
 
         suite.expect(ShelfDockDragSupport.dwell == 0.15, "dock drag dwell is 150ms")
@@ -662,16 +779,12 @@ enum ShelfFeatureTests {
         let bookmarkedShelfFile = ShelfPersistedItem(id: shelfFile.id, kind: .file,
                                                      title: "notes.pdf", path: "/tmp/notes.pdf",
                                                      bookmark: Data([1, 2, 3]))
-        let healedShelf = ShelfPersistenceSupport.sanitized(
+        let unverified = ShelfPersistenceSupport.sanitized(
             [bookmarkedShelfFile],
             fileExists: { $0 == "/tmp/moved/renamed.pdf" },
             resolveBookmark: { _ in "/tmp/moved/renamed.pdf" })
-        suite.expect(healedShelf.count == 1
-                && healedShelf.first?.path == "/tmp/moved/renamed.pdf"
-                && healedShelf.first?.title == "renamed.pdf"
-                && healedShelf.first?.id == shelfFile.id
-                && healedShelf.first?.bookmark == bookmarkedShelfFile.bookmark,
-               "a moved shelf file heals through its bookmark with its new path and name")
+        suite.expect(unverified == [bookmarkedShelfFile],
+               "an unverifiable move keeps the saved item unchanged for a later retry")
         suite.expect(ShelfPersistenceSupport.sanitized(
                    [bookmarkedShelfFile],
                    fileExists: { _ in false },
@@ -834,11 +947,24 @@ enum ShelfFeatureTests {
             suite.expect(slovakStrings.form(for: count) == wanted,
                    "a language that reads the whole number asks for the right form at \(count)")
         }
-        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .uk]
+        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .cs, .uk]
                && AppLanguage.ru.countAgreement == .byLastDigits
                && AppLanguage.uk.countAgreement == .byLastDigits
-               && AppLanguage.sk.countAgreement == .byWholeNumber,
-               "Russian, Slovak and Ukrainian are the three languages of the fifteen that ask for the middle form, each by its own rule")
+               && AppLanguage.sk.countAgreement == .byWholeNumber
+               && AppLanguage.cs.countAgreement == .byWholeNumber,
+               "Russian and Ukrainian use the last digits for agreement, Slovak and Czech use the whole number")
+        let cs = Strings.localized(.cs)
+        let czech = ShelfTooltipStrings(
+            itemsFormat: cs.shelfTooltipItemsFormat, itemsFew: cs.shelfTooltipItemsFew,
+            imageSingular: cs.shelfTooltipImageSingular, imageFew: cs.shelfTooltipImageFew, imagePlural: cs.shelfTooltipImagePlural,
+            fileSingular: cs.shelfTooltipFileSingular, fileFew: cs.shelfTooltipFileFew, filePlural: cs.shelfTooltipFilePlural,
+            noteSingular: cs.shelfTooltipNoteSingular, noteFew: cs.shelfTooltipNoteFew, notePlural: cs.shelfTooltipNotePlural,
+            linkSingular: cs.shelfTooltipLinkSingular, linkFew: cs.shelfTooltipLinkFew, linkPlural: cs.shelfTooltipLinkPlural,
+            agreement: AppLanguage.cs.countAgreement)
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(images: 1, files: 2), strings: czech),
+                    "3 položky: 1 obrázek, 2 soubory", "a small Czech pile uses singular and few forms")
+        expectEqual(ShelfTooltipSupport.text(forPile: .init(files: 21, notes: 4, links: 22), strings: czech),
+                    "47 položek: 21 souborů, 4 poznámky, 22 odkazů", "Czech counts whole numbers even above twenty")
 
         expectEqual(ShelfTooltipSupport.text(forFileNamed: "risaPOGCHAMP.gif", resolvedKind: "GIF Image"),
                     "risaPOGCHAMP.gif\nGIF Image",

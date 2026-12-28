@@ -103,7 +103,9 @@ enum NotchMusicVisibilityTests {
         var watchStripWing: CGFloat = 60
         func watchStripWing(in geometry: NotchGeometry) -> CGFloat { watchStripWing }
         var calendarStripWing: CGFloat = 120
-        func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { calendarStripWing }
+        var calendarStripShowsJoin = false
+        func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry,
+                               showsJoin: Bool) -> CGFloat { calendarStripWing }
         var keepAwakeStripWing: CGFloat = 44
         func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat { keepAwakeStripWing }
         var notchNeedsMonitor = false
@@ -427,6 +429,14 @@ enum NotchMusicVisibilityTests {
         suite.expect(service.compactGeometry(for: .calendar, companion: .music).compactActivityWingWidth == 66
                      && service.compactGeometry(for: .calendar).compactActivityWingWidth == 72,
                      "an event beside music takes the wings its pair needs, and alone keeps room for its title")
+
+        service.geometry.compactSideRoom = 160
+        service.calendarStripWing = 180
+        suite.expect(service.compactGeometry(for: .calendar).compactActivityWingWidth == 120,
+                     "a long title keeps the original wing limit without a Join button")
+        service.calendarStripShowsJoin = true
+        suite.expect(service.compactGeometry(for: .calendar).compactActivityWingWidth == 140,
+                     "the Join button can use the extra wing width")
 
         // The music strip naming its song reaches further on its cover's side
         // only, and the camera keeps the gap between its sides.
