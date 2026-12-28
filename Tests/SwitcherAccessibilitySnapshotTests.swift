@@ -140,11 +140,14 @@ enum SwitcherAccessibilitySnapshotTests {
                                                 screenFrames: screenFrames, isCancelled: isCancelled)
         }
         func keeps(_ id: CGWindowID, in answer: Reader.AccessibilityWindowSnapshotList?,
-                   excluded: Bool = false, onHiddenSpace: Bool = false, appHidden: Bool = false) -> Bool {
+                   excluded: Bool = false, onHiddenSpace: Bool = false, appHidden: Bool = false,
+                   onScreen: Bool = false) -> Bool {
             return SwitcherSupport.keepsSurface(witness: answer?.witness(for: id), keepsUnmatched: {
                 SwitcherSupport.keepsUnmatchedWindow(isOnHiddenSpace: onHiddenSpace,
                     isConfirmedHiddenAppWindow: appHidden, isExcludedFromWindowCycle: excluded,
-                    isOrderedIn: onHiddenSpace ? true : nil, allowsUnverifiedHiddenSpace: answer?.ordered.isEmpty == true)
+                    isOrderedIn: onHiddenSpace ? true : nil, allowsUnverifiedHiddenSpace: answer?.ordered.isEmpty == true,
+                    isOmittedWindow: onScreen && answer?.listOmitsOwnWindow == true
+                        && answer?.rejectedWindowIDs.contains(id) == false)
             }, isExcludedFromWindowCycle: { excluded }, isLeftover: { false })
         }
 
@@ -170,6 +173,25 @@ enum SwitcherAccessibilitySnapshotTests {
         suite.expect(ordinary?.everyWindowUnanswered == false && keeps(1, in: ordinary)
                         && !keeps(2, in: ordinary),
                      "fully answered snapshots still reject unmatched current-space surfaces")
+        // Finder can answer with an empty list and no error while two of its
+        // windows are on screen and its focused window still resolves.
+        Reader.main = Window(1)
+        Reader.focused = Reader.main
+        let omitted = snapshot([])
+        suite.expect(keeps(1, in: omitted) && keeps(2, in: omitted, onScreen: true),
+                     "an empty list beside a real focused window keeps the app's other visible window")
+        suite.expect(!keeps(2, in: omitted) && !keeps(2, in: omitted, excluded: true, onScreen: true),
+                     "an empty list brings back neither off-screen leftovers nor cycle-excluded helpers")
+        let listed = snapshot([Window(1)])
+        suite.expect(!keeps(2, in: listed, onScreen: true),
+                     "a list that names a window still rejects an unmatched visible surface")
+        Reader.main = nil
+        Reader.focused = nil
+        let windowless = snapshot([])
+        suite.expect(windowless?.listIsEmpty == true && listed?.listIsEmpty == false,
+                     "an empty list is told apart from one that names a window")
+        suite.expect(!keeps(2, in: windowless, onScreen: true),
+                     "an empty list without a main or focused window keeps its verdict")
         let panel = Window(3, attributes: [kAXSubroleAttribute as String: "AXFloatingWindow"])
         Reader.windows = [Window(1), panel, Window(4, .unanswered)]
         Reader.main = Reader.windows[0]

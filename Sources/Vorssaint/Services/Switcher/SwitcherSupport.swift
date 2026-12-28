@@ -1460,14 +1460,18 @@ enum SwitcherSupport {
 
     /// A partial Accessibility list cannot veto windows on another desktop.
     /// Still reject unmatched visible surfaces and helpers excluded from cycling.
+    /// `isOmittedWindow` is the exception: the app returned an empty list that
+    /// its own main or focused window, or the Dock's minimized tag, disproves.
     static func keepsUnmatchedWindow(isOnHiddenSpace: Bool,
                                      isConfirmedHiddenAppWindow: Bool,
                                      isExcludedFromWindowCycle: Bool,
                                      isOrderedIn: Bool?,
-                                     allowsUnverifiedHiddenSpace: Bool) -> Bool {
+                                     allowsUnverifiedHiddenSpace: Bool,
+                                     isOmittedWindow: Bool = false) -> Bool {
         guard !isExcludedFromWindowCycle else { return false }
         // Hiding an app orders its windows out without closing them.
         if isConfirmedHiddenAppWindow { return true }
+        if isOmittedWindow { return true }
         guard isOnHiddenSpace else { return false }
         // Preserve the earlier empty-Accessibility and fullscreen exceptions:
         // ordering out can also mean minimized, not closed. Only broaden that

@@ -203,6 +203,10 @@ enum SwitcherFullscreenScopeTests {
         static var memberships: [CGWindowID: [UInt64]] = [:]
         static var orderedOut: Set<CGWindowID> = []
         static var hiddenWithApp: Set<CGWindowID>?
+        static var parents: [CGWindowID: CGWindowID] = [:]
+        static func parentWindowID(of id: CGWindowID) -> CGWindowID? { parents[id] }
+        static var minimized: Set<CGWindowID>? = []
+        static func minimizedState(of id: CGWindowID) -> Bool? { minimized.map { $0.contains(id) } }
         static let canResolveSpaces = true
         static func topology(displayIDsByUUID: [String: CGDirectDisplayID]) -> Topology? {
             Topology(visibleSpaces: [1], fullscreenSpaces: [3])
@@ -246,6 +250,8 @@ enum SwitcherFullscreenScopeTests {
             Bridge.getWindowTags = nil
             Bridge.orderedOut = []
             Bridge.hiddenWithApp = nil
+            Bridge.parents = [:]
+            Bridge.minimized = []
             Resolver.titles = [:]
             Resolver.lookups = []
             Resolver.titleReads = []
@@ -522,6 +528,65 @@ enum SwitcherFullscreenScopeTests {
             suite.expect(Set(listed().compactMap(\.windowID)) == [40, 42],
                          "the switcher retains another desktop's window and vetoes its confirmed watermark, even after a timeout")
         }
+        // Finder answered with an empty window list while both of its windows
+        // were on screen on this desktop. Only the focused one resolved.
+        Bridge.memberships[41] = [1]
+        surfaceBeside([40, 41], described: [40])
+        Enumerator.raw = Enumerator.raw.map {
+            $0.merging([kCGWindowIsOnscreen as String: NSNumber(value: true)]) { _, new in new }
+        }
+        suite.expect(listed().compactMap(\.windowID) == [40],
+                     "a list that names a window still vetoes an unmatched surface on this desktop")
+        Enumerator.answers[1]?.listIsEmpty = true
+        suite.expect(Set(listed().compactMap(\.windowID)) == [40, 41],
+                     "an empty list beside a real focused window keeps the app's other visible window")
+        Enumerator.answers[1]?.rejectedWindowIDs = [41]
+        suite.expect(listed().compactMap(\.windowID) == [40],
+                     "a window the app described as ineligible stays out beside an empty list")
+        Enumerator.answers[1]?.rejectedWindowIDs = []
+        Bridge.parents = [41: 40]
+        suite.expect(listed().compactMap(\.windowID) == [40],
+                     "a popover attached to the focused window stays out beside an empty list")
+        Bridge.parents = [:]
+        // Off screen, only the window server's minimized tag tells a window
+        // in the Dock from one that was closed.
+        surfaceBeside([40, 41], described: [40])
+        Bridge.orderedOut = [41]
+        Bridge.minimized = [41]
+        suite.expect(listed().compactMap(\.windowID) == [40],
+                     "a list that names a window still vetoes an unmatched minimized surface")
+        Enumerator.answers[1]?.listIsEmpty = true
+        let minimized = listed()
+        suite.expect(Set(minimized.compactMap(\.windowID)) == [40, 41]
+                        && minimized.first { $0.windowID == 41 }?.isMinimized == true
+                        && minimized.first { $0.windowID == 40 }?.isMinimized == false,
+                     "an empty list keeps the app's untitled minimized window and marks it minimized")
+        Preferences.standard.values[DefaultsKey.switcherMinimizedPlacement] = "hidden"
+        let withoutMinimized = Enumerator.enumerateSwitcherWindows(groupByApp: false, preservingGroupedWindows: false,
+                                                                   snapshot: snapshot)
+        suite.expect(withoutMinimized.items.compactMap(\.windowID) == [40],
+                     "hiding minimized windows also hides one the empty list left out")
+        Preferences.standard.values[DefaultsKey.switcherMinimizedPlacement] = nil
+        for state in [Set<CGWindowID>(), nil] {
+            Bridge.minimized = state
+            suite.expect(listed().compactMap(\.windowID) == [40],
+                         "an empty list does not bring back a closed window, nor one with an unknown state")
+        }
+        // With every window in the Dock the app has no main or focused window.
+        surfaceBeside([41], described: [])
+        Enumerator.answers[1]?.listIsEmpty = true
+        Bridge.minimized = [41]
+        suite.expect(listed().map(\.windowID) == [41] && listed().allSatisfy(\.isMinimized),
+                     "an empty list keeps the only window of an app when it is minimized")
+        Bridge.minimized = []
+        suite.expect(listed().isEmpty, "an empty list still vetoes the closed window of a windowless app")
+        Enumerator.raw = Enumerator.raw.map {
+            $0.merging([kCGWindowIsOnscreen as String: NSNumber(value: true)]) { _, new in new }
+        }
+        suite.expect(listed().isEmpty,
+                     "an empty list without a main or focused window still vetoes a visible surface")
+        Bridge.orderedOut = []
+        Bridge.memberships[41] = [2]
         surfaceBeside([40, 41], described: [40])
         Bridge.windowServerTags[41] = windowTags([0, 18, 19, 30, 32])
         Bridge.windowQuery = nil
