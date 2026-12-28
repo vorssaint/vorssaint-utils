@@ -7,18 +7,21 @@ import SwiftUI
 struct DiskCapacityGraph: View {
     typealias Point = DiskCapacityHistory.Point
     typealias Period = DiskCapacityHistory.Period
+    typealias Plot = DiskCapacityHistory.Plot
 
     let points: [Point]
     @ObservedObject private var l10n = L10n.shared
     @State private var period = Period.hour
-    @State private var hover: Double?
+    @State private var hover: (x: CGFloat, width: CGFloat)?
 
     private var locale: Locale { l10n.language.formattingLocale() }
 
     var body: some View {
         if let latest = points.last {
             let segments = DiskCapacityHistory.segments(points, period: period)
-            let selected = pointedSample(in: segments, end: latest.date)
+            let selected = hover.flatMap {
+                Plot(width: $0.width, end: latest.date, period: period).sample(at: $0.x, in: segments)
+            }
             VStack(spacing: 6) {
                 Picker(l10n.s.monitorItemDiskUsage, selection: $period) {
                     ForEach(Period.allCases, id: \.self) { span in
@@ -33,7 +36,7 @@ struct DiskCapacityGraph: View {
                         .contentShape(Rectangle())
                         .onContinuousHover { phase in
                             if case .active(let position) = phase, geometry.size.width > 0 {
-                                hover = position.x / geometry.size.width
+                                hover = (position.x, geometry.size.width)
                             } else {
                                 hover = nil
                             }
@@ -45,7 +48,7 @@ struct DiskCapacityGraph: View {
                 .accessibilityLabel(l10n.s.monitorItemDiskUsage)
                 .accessibilityValue(readout(selected ?? latest))
                 HStack(spacing: 4) {
-                    if let selected = selected ?? (points.count == 1 ? latest : nil) {
+                    if let selected = selected ?? (hover == nil && points.count == 1 ? latest : nil) {
                         Text(readout(selected))
                             .foregroundStyle(.primary)
                     } else {
@@ -81,33 +84,12 @@ struct DiskCapacityGraph: View {
         return "\(date)  ·  \(percent) \(l10n.s.diskUsed)"
     }
 
-    private func pointedSample(in segments: [[Point]], end: Date) -> Point? {
-        guard let hover else { return nil }
-        let target = end.addingTimeInterval((hover - 1) * period.duration)
-        // Snap to an isolated point, but don't report a reading inside a gap.
-        let tolerance = period.duration * 0.015
-        var nearest: Point?
-        for segment in segments {
-            guard let start = segment.first, let stop = segment.last,
-                  target.timeIntervalSince(start.date) >= -tolerance,
-                  target.timeIntervalSince(stop.date) <= tolerance else { continue }
-            for point in segment {
-                if let nearest, abs(nearest.date.timeIntervalSince(target)) <= abs(point.date.timeIntervalSince(target)) {
-                    continue
-                }
-                nearest = point
-            }
-        }
-        return nearest
-    }
-
     private func plot(_ segments: [[Point]], end: Date, selected: Point?) -> some View {
         Canvas { context, size in
-            let width = max(size.width - 6, 0)
+            let plot = Plot(width: size.width, end: end, period: period)
             let height = max(size.height - 6, 0)
             func position(_ point: Point) -> CGPoint {
-                CGPoint(x: 3 + CGFloat(1 + point.date.timeIntervalSince(end) / period.duration) * width,
-                        y: 3 + CGFloat(1 - point.fraction) * height)
+                CGPoint(x: plot.x(point), y: 3 + CGFloat(1 - point.fraction) * height)
             }
             let baseline = height + 3
             var grid = Path()
@@ -134,9 +116,11 @@ struct DiskCapacityGraph: View {
                     startPoint: .zero, endPoint: CGPoint(x: 0, y: baseline)))
                 context.stroke(line, with: .color(tint), lineWidth: 1.5)
                 // A fresh history or a short mount still has a visible mark.
-                if stop.x - start.x < 2 {
+                let radius = Plot.dotRadius
+                if stop.x - start.x < radius {
                     context.stroke(area, with: .color(tint.opacity(0.55)), lineWidth: 2)
-                    context.fill(Path(ellipseIn: CGRect(x: stop.x - 2, y: stop.y - 2, width: 4, height: 4)),
+                    context.fill(Path(ellipseIn: CGRect(x: stop.x - radius, y: stop.y - radius,
+                                                        width: radius * 2, height: radius * 2)),
                                  with: .color(tint))
                 }
             }

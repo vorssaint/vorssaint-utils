@@ -10,6 +10,8 @@ struct DiskCapacityHistory {
     struct Point: Codable, Equatable {
         let date: Date
         let fraction: Double
+        // Only set after a missed minute. Older caches omit this field.
+        var gapBefore: Bool?
     }
 
     enum Period: Int, CaseIterable {
@@ -27,16 +29,33 @@ struct DiskCapacityHistory {
         self.cache = cache
     }
 
-    /// A mount path is not a persistent identity: a replacement disk can have
-    /// the same name. Keep these samples in memory only, until unmounted.
-    private static func key(_ disk: DiskDeviceReading) -> String {
-        guard let uuid = disk.volumeUUID, !uuid.isEmpty else { return "mount:" + disk.id }
-        return Data(SHA256.hash(data: Data(uuid.utf8))).base64EncodedString()
+    /// A volume may be replaced at the same path while sampling is paused.
+    mutating func didUnmount(at path: String) {
+        for key in volumes.keys where key.hasPrefix("mount:") && key.hasSuffix(":" + path) {
+            volumes[key] = nil
+        }
+    }
+
+    /// Cloned volumes can share a UUID. Once a collision is observed there is
+    /// no safe owner for the old series. Keep each mount separate and in memory
+    /// until it disappears, even when the other clone disconnects first.
+    private mutating func volumeKeys(for devices: [DiskDeviceReading]) -> [String] {
+        let counts = Dictionary(grouping: devices.compactMap(\.volumeUUID), by: { $0 })
+        return devices.map { disk in
+            guard let uuid = disk.volumeUUID, !uuid.isEmpty else { return "mount:" + disk.id }
+            let key = Data(SHA256.hash(data: Data(uuid.utf8))).base64EncodedString()
+            let temporary = "mount:" + key + ":" + disk.id
+            if counts[uuid]?.count != 1 {
+                volumes[key] = nil
+                return temporary
+            }
+            return volumes[temporary] == nil ? key : temporary
+        }
     }
 
     mutating func record(_ reading: inout DiskReading, at now: Date) {
-        let keys = reading.devices.map(Self.key)
         if lastTrim == nil { restore() }
+        let keys = volumeKeys(for: reading.devices)
         if lastTrim.map({ !Self.sameMinute($0, now) || now < $0 }) ?? true {
             volumes = volumes.compactMapValues { points in
                 let kept = Self.retained(points, at: now)
@@ -50,9 +69,14 @@ struct DiskCapacityHistory {
 
         for index in reading.devices.indices {
             let key = keys[index]
-            let point = Point(date: now, fraction: reading.devices[index].usedFraction)
-            if let last = volumes[key]?.last, Self.sameMinute(last.date, now) {
-                volumes[key]?.removeLast()
+            var point = Point(date: now, fraction: reading.devices[index].usedFraction)
+            if let last = volumes[key]?.last {
+                if Self.sameMinute(last.date, now) {
+                    point.gapBefore = last.gapBefore
+                    volumes[key]?.removeLast()
+                } else if !Self.sameMinute(last.date.addingTimeInterval(60), now) {
+                    point.gapBefore = true
+                }
             }
             volumes[key, default: []].append(point)
             reading.devices[index].capacityHistory = volumes[key] ?? []
@@ -60,10 +84,15 @@ struct DiskCapacityHistory {
         // Keep recently attached disks across remounts, with a fixed upper
         // bound even if many different disk images were opened this month.
         if volumes.count > Self.volumeLimit {
-            let oldest = volumes.keys.sorted {
-                (volumes[$0]?.last?.date ?? .distantPast) < (volumes[$1]?.last?.date ?? .distantPast)
+            // All live readings have the same timestamp. Respect the sampler's
+            // internal-first order rather than evicting a random active disk.
+            let active = Set(keys.prefix(Self.volumeLimit))
+            let oldest = volumes.keys.filter { !active.contains($0) }.sorted {
+                let a = volumes[$0]?.last?.date ?? .distantPast
+                let b = volumes[$1]?.last?.date ?? .distantPast
+                return a == b ? $0 < $1 : a < b
             }
-            for key in oldest.dropLast(Self.volumeLimit) { volumes[key] = nil }
+            for key in oldest.prefix(volumes.count - Self.volumeLimit) { volumes[key] = nil }
         }
         if lastSave.map({ now.timeIntervalSince($0) >= 900 || now < $0 }) ?? true {
             save()
@@ -91,6 +120,8 @@ struct DiskCapacityHistory {
             let step = resolution(age: age)
             if let next = kept.last,
                floor(point.date.timeIntervalSinceReferenceDate / step) >= floor(next.date.timeIntervalSinceReferenceDate / step) {
+                // The last sample in a bucket inherits all breaks in that bucket.
+                if point.gapBefore == true { kept[kept.count - 1].gapBefore = true }
                 continue
             }
             kept.append(point)
@@ -104,7 +135,7 @@ struct DiskCapacityHistory {
         guard let end = points.last?.date else { return [] }
         var segments: [[Point]] = []
         for point in points where end.timeIntervalSince(point.date) <= period.duration {
-            if let previous = segments.last?.last {
+            if point.gapBefore != true, let previous = segments.last?.last {
                 let step = resolution(age: end.timeIntervalSince(previous.date))
                 let delta = floor(point.date.timeIntervalSinceReferenceDate / step)
                     - floor(previous.date.timeIntervalSinceReferenceDate / step)
@@ -116,6 +147,42 @@ struct DiskCapacityHistory {
             segments.append([point])
         }
         return segments
+    }
+
+    /// Hit test in the exact same coordinates as the rendered line. Only a
+    /// short run's visible dot extends its hit area past the sample dates.
+    struct Plot {
+        let width: CGFloat
+        let end: Date
+        let period: Period
+        static let dotRadius: CGFloat = 2
+        private let inset: CGFloat = 3
+        private var span: CGFloat { max(0, width - 2 * inset) }
+
+        func x(_ point: Point) -> CGFloat {
+            inset + CGFloat(1 + point.date.timeIntervalSince(end) / period.duration) * span
+        }
+
+        func sample(at position: CGFloat, in segments: [[Point]]) -> Point? {
+            guard span > 0 else { return nil }
+            let target = min(max(position, inset), inset + span)
+            var nearest: Point?
+            var distance = CGFloat.infinity
+            for segment in segments {
+                guard let first = segment.first, let last = segment.last else { continue }
+                let left = x(first), right = x(last)
+                let onDot = right - left < Self.dotRadius && abs(target - right) <= Self.dotRadius
+                guard onDot || (left...right).contains(target) else { continue }
+                for point in segment {
+                    let delta = abs(target - x(point))
+                    if delta < distance {
+                        distance = delta
+                        nearest = point
+                    }
+                }
+            }
+            return nearest
+        }
     }
 
     private static var cacheURL: URL? {

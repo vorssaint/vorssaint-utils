@@ -181,6 +181,8 @@ enum DiskCapacityTests {
         suite.expect(sample([external]).isEmpty, "a zero total is not a measurable volume")
 
         capacityHistory(suite, sample: sample)
+        historyGaps(suite, sample: sample)
+        historyVolumes(suite, sample: sample)
         alertTiming(suite, sample: sample)
         alertVolumes(suite, sample: sample)
         alertDelivery(suite, sample: sample)
@@ -230,6 +232,9 @@ enum DiskCapacityTests {
         suite.expect(record([disk], at: 1140).count == 2, "an unidentified volume has an in-memory history")
         _ = record([], at: 1200)
         suite.expect(record([disk], at: 1260).count == 1, "an unmount forgets a temporary mount identity")
+        history.didUnmount(at: disk.path)
+        suite.expect(record([disk], at: 1320).count == 1,
+                     "reusing the same path during a sampling pause starts fresh without an empty sample")
         disk.values.volumeUUIDString = "external-volume"
         suite.expect(record([disk], at: 60).map(\.fraction) == [1, 0], "rolling the clock back drops future points")
         try? Data("truncated".utf8).write(to: cache)
@@ -250,7 +255,79 @@ enum DiskCapacityTests {
             let span = end.timeIntervalSince(sections.first?.first?.date ?? end)
             suite.expect(span <= period.duration && span >= 0.99 * period.duration,
                          "the selected period shows only its own samples")
+            let plot = History.Plot(width: 300, end: end, period: period)
+            let middle = History.Point(date: end.addingTimeInterval(-period.duration / 2), fraction: 0.25)
+            let first = sections[0][0]
+            suite.expect(plot.sample(at: 297, in: sections) == all.last
+                         && plot.sample(at: plot.x(first), in: sections) == first,
+                         "the first and last plotted positions select their actual samples")
+            suite.expect(plot.sample(at: 151, in: [[middle]]) == middle
+                         && plot.sample(at: 153, in: [[middle]]) == nil,
+                         "only a visible dot can snap to the pointer outside its time span")
+            suite.expect(plot.sample(at: 294, in: [[middle], [all.last!]]) == nil,
+                         "hovering inside a gap does not select a distant point")
         }
+    }
+
+    private static func historyGaps(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {
+        typealias History = DiskCapacityHistory
+        let folder = Foundation.FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? Foundation.FileManager.default.removeItem(at: folder) }
+        let cache = folder.appendingPathComponent("test.plist")
+        var history = History(cache: cache)
+        var reading = sample([URL()])
+        func record(_ seconds: Int) -> [Int] {
+            history.record(&reading, at: Date(timeIntervalSinceReferenceDate: Double(seconds)))
+            return History.segments(reading.devices[0].capacityHistory, period: .month).map(\.count)
+        }
+
+        // Both sides of each gap land in adjacent buckets at lower resolution.
+        _ = record(0)
+        _ = record(1_080)
+        _ = record(1_090)
+        _ = record(1_140)
+        suite.expect(record(4_800) == [1, 1, 1], "coalescing a ten-minute bucket preserves a gap")
+        _ = record(4_860)
+        _ = record(5_700)
+        history = History(cache: cache)
+        suite.expect(record(94_000) == [1, 1, 1], "hourly samples preserve breaks through a cache reload")
+
+        let legacy = ["date": Date(timeIntervalSinceReferenceDate: 0), "fraction": 0.5] as [String: Any]
+        let data = try? PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0)
+        let point = data.flatMap { try? PropertyListDecoder().decode(History.Point.self, from: $0) }
+        suite.expect(point?.fraction == 0.5, "records written before gap markers still load")
+    }
+
+    private static func historyVolumes(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {
+        var history = DiskCapacityHistory(cache: nil)
+        func record(_ disks: [URL], at minute: Int) -> [DiskDeviceReading] {
+            var reading = sample(disks)
+            history.record(&reading, at: Date(timeIntervalSinceReferenceDate: Double(minute * 60)))
+            return reading.devices
+        }
+        let first = URL(path: "/Volumes/First")
+        var clone = URL(path: "/Volumes/Clone")
+        clone.values.volumeAvailableCapacity = 0
+        _ = record([first], at: 0)
+        _ = record([first, clone], at: 1)
+        let both = record([clone, first], at: 2)
+        suite.expect(both.allSatisfy { $0.capacityHistory.map(\.fraction) == [$0.usedFraction, $0.usedFraction] },
+                     "simultaneous mounts with a shared UUID never mix capacity series")
+        suite.expect(record([clone], at: 3).first?.capacityHistory.map(\.fraction) == [1, 1, 1],
+                     "the remaining clone keeps only its own readings")
+
+        var disks = (1...18).map { index in
+            var disk = URL(path: "/Volumes/Disk \(index)")
+            disk.values.volumeName = "Disk \(index)"
+            disk.values.volumeUUIDString = "uuid-\(index)"
+            return disk
+        }
+        disks[17].values.volumeIsInternal = true
+        for minute in 4...8 { _ = record(disks, at: minute) }
+        let live = record(disks, at: 9)
+        suite.expect(live.first?.isInternal == true && live.prefix(16).allSatisfy { $0.capacityHistory.count == 6 }
+                     && live.suffix(2).allSatisfy { $0.capacityHistory.count == 1 },
+                     "the same 16 volumes retain history and overflow volumes still show current usage")
     }
 
     private static func alertTiming(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Combine
 import Darwin
 import Foundation
@@ -224,6 +225,7 @@ final class SystemMonitor: ObservableObject {
     private var netDownHistory: MetricHistory
     private var netUpHistory: MetricHistory
     private var diskCapacityHistory = DiskCapacityHistory()
+    private var diskUnmountObserver: NSObjectProtocol?
     private var diskReadHistory: MetricHistory
     private var diskWriteHistory: MetricHistory
     private var powerHistory: MetricHistory
@@ -254,12 +256,28 @@ final class SystemMonitor: ObservableObject {
     }
 
     deinit {
+        if let diskUnmountObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(diskUnmountObserver)
+        }
         if let powerSourceRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), powerSourceRunLoopSource, .defaultMode)
         }
     }
 
     // MARK: - Lifecycle
+
+    /// Keep tracking unmounts after the last panel closes, without polling.
+    private func observeDiskUnmountsIfNeeded() {
+        guard diskUnmountObserver == nil else { return }
+        diskUnmountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didUnmountNotification, object: nil, queue: nil
+        ) { [weak self] notification in
+            guard let url = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
+            self?.queue.async { [weak self] in
+                self?.diskCapacityHistory.didUnmount(at: url.path)
+            }
+        }
+    }
 
     /// The same system notification used by the reference battery monitor.
     /// It removes the normal background sampling delay after unplugging,
@@ -752,6 +770,7 @@ final class SystemMonitor: ObservableObject {
         tickCount &+= scheduledWakeTicks
         let recordCapacity = plan.needDisk && defaults.bool(forKey: DefaultsKey.monitorDiskUsage)
             && defaults.bool(forKey: DefaultsKey.monitorGraphDiskUsage)
+        if recordCapacity { observeDiskUnmountsIfNeeded() }
         let forcePeripheralSample = plan.needPeripheralBattery && peripheralSampleDue
         if forcePeripheralSample { peripheralSampleDue = false }
         queue.async { [weak self] in
