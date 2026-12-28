@@ -414,7 +414,14 @@ extension NotchAgentStrings {
         resetsSignIn: "Log in bij Codex met een abonnement om herstelmomenten te zien",
         resetsUpdate: "Werk Codex bij om hier herstelmomenten te gebruiken",
         resetsCheckFailed: "Herstelmomenten controleren mislukt",
-        resetsHelp: "Een herstelmoment vernieuwt de Codex-sessie- en weeklimieten tegelijk. Codex controleert je herstelmomenten met eigen inloggegevens die Vorssaint nooit leest.")
+        resetsHelp: "Een herstelmoment vernieuwt de Codex-sessie- en weeklimieten tegelijk. Codex controleert je herstelmomenten met eigen inloggegevens die Vorssaint nooit leest.",
+        antigravityLimitsTitle: "Antigravity-limieten",
+        antigravityLimitsPrivacy: "De agy-CLI controleert je accountquota met zijn eigen inloggegevens, die Vorssaint nooit leest. Lokale sessieactiviteit wordt gelezen uit de samenvattingsdatabase van Antigravity; token- en kostentotalen worden niet weergegeven.",
+        antigravityMissing: "De agy-CLI is niet gevonden op deze Mac.",
+        antigravitySignedOut: "Log in op Antigravity zodat je quota kan worden gecontroleerd.",
+        antigravityOutdated: "Werk de agy-CLI bij zodat je quota kan worden gecontroleerd.",
+        antigravityUnreachable: "Antigravity kon je quota niet controleren. Het probeert het later opnieuw.",
+        openAntigravity: "Antigravity openen")
 
     static let uk = NotchAgentStrings(
         title: "ШІ-агенти",
@@ -832,7 +839,14 @@ extension NotchAgentStrings {
         resetsSignIn: "Inicia la sessió al Codex amb un pla per veure els restabliments",
         resetsUpdate: "Actualitza el Codex per fer servir els restabliments aquí",
         resetsCheckFailed: "No s’han pogut comprovar els restabliments",
-        resetsHelp: "Un restabliment renova alhora els límits de la sessió i de la setmana del Codex. El Codex comprova els restabliments amb el seu propi inici de sessió, que el Vorssaint no llegeix mai.")
+        resetsHelp: "Un restabliment renova alhora els límits de la sessió i de la setmana del Codex. El Codex comprova els restabliments amb el seu propi inici de sessió, que el Vorssaint no llegeix mai.",
+        antigravityLimitsTitle: "Límits d’Antigravity",
+        antigravityLimitsPrivacy: "La CLI agy comprova la quota del teu compte amb el seu propi inici de sessió, que Vorssaint mai no llegeix. L’activitat de la sessió local es llegeix de la base de resums de l’Antigravity; els totals de tokens i de cost no es mostren.",
+        antigravityMissing: "No s’ha trobat la CLI agy en aquest Mac.",
+        antigravitySignedOut: "Inicia sessió a l’Antigravity perquè pugui comprovar la teva quota.",
+        antigravityOutdated: "Actualitza la CLI agy perquè pugui comprovar la teva quota.",
+        antigravityUnreachable: "L’Antigravity no ha pogut comprovar la teva quota. Ho tornarà a provar més tard.",
+        openAntigravity: "Obre l’Antigravity")
 
     static let sk = NotchAgentStrings(
         title: "AI agenti",
@@ -1037,7 +1051,14 @@ extension NotchAgentStrings {
         resetsSignIn: "Přihlaste se do Codexu s plánem, abyste viděli obnovení",
         resetsUpdate: "Aktualizujte Codex, abyste zde mohli používat obnovení",
         resetsCheckFailed: "Obnovení se nepodařilo zkontrolovat",
-        resetsHelp: "Obnovení najednou obnoví limity relace i týdne v Codexu. Codex kontroluje vaše obnovení vlastním přihlášením, které Vorssaint nikdy nečte.")
+        resetsHelp: "Obnovení najednou obnoví limity relace i týdne v Codexu. Codex kontroluje vaše obnovení vlastním přihlášením, které Vorssaint nikdy nečte.",
+        antigravityLimitsTitle: "Limity Antigravity",
+        antigravityLimitsPrivacy: "CLI agy kontroluje kvótu vašeho účtu vlastním přihlášením, které Vorssaint nikdy nečte. Aktivita místní relace se čte ze souhrnné databáze Antigravity; součty tokenů a nákladů nejsou zveřejněny.",
+        antigravityMissing: "CLI agy nebylo na tomto Macu nalezeno.",
+        antigravitySignedOut: "Přihlaste se do Antigravity, aby mohla zkontrolovat vaši kvótu.",
+        antigravityOutdated: "Aktualizujte CLI agy, aby mohla zkontrolovat vaši kvótu.",
+        antigravityUnreachable: "Antigravity nemohl zkontrolovat vaši kvótu. Zkusí to později znovu.",
+        openAntigravity: "Otevřít Antigravity")
 
     static let de = NotchAgentStrings(
         title: "KI-Agenten",
