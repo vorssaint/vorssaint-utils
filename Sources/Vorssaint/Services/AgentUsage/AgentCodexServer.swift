@@ -126,6 +126,23 @@ enum AgentCodexServer {
             .flatMap { _ in conversation.summary() }
     }
 
+    /// A user-initiated retry can use the login shell's PATH for discovery and execution.
+    static func readProfileActivity(apps: [URL], home: URL, shellPath: String?, searchingShell: Bool,
+                                    cancellation: BoundedProcessCancellation, loginPath: () -> String? = loginShellPath,
+                                    findExecutable: ([URL], URL, String?) -> URL? = executable)
+        -> (reading: Result<CodexAccountTokenActivity, Failure>, shellPath: String?) {
+        guard !cancellation.isCancelled else { return (.failure(.unreachable), shellPath) }
+        let path = searchingShell ? loginPath() ?? shellPath : shellPath
+        guard !cancellation.isCancelled else { return (.failure(.unreachable), path) }
+        guard let executable = findExecutable(apps, home, path) else {
+            return (.failure(.missing), path)
+        }
+        let environment = CodexAccountUsageReader.environment(
+            directory: home.appending(path: ".codex", directoryHint: .isDirectory),
+            executable: executable, searchPath: path)
+        return (readActivity(executable, environment: environment, cancellation: cancellation), path)
+    }
+
     /// Reads the profile's daily buckets using Codex's signed-in account.
     static func readActivity(_ executable: URL, environment: [String: String],
                              cancellation: BoundedProcessCancellation? = nil) -> Result<CodexAccountTokenActivity, Failure> {
@@ -166,13 +183,19 @@ enum AgentCodexServer {
     static func activity(_ result: [String: Any]) -> CodexAccountTokenActivity? {
         guard let buckets = result["dailyUsageBuckets"] as? [[String: Any]] else { return nil }
         var byDate: [String: Int] = [:]
+        var total = 0
         for bucket in buckets {
             guard let date = bucket["startDate"] as? String, isCivilDate(date),
                   let number = bucket["tokens"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
                   // Reject values decoded as floating point, even if they were rounded to an integer.
                   !["f", "d", "D"].contains(String(cString: number.objCType)),
                   let tokens = Int(number.stringValue), tokens >= 0 else { return nil }
-            if let previous = byDate[date], previous != tokens { return nil }
+            if let previous = byDate[date] {
+                guard previous == tokens else { return nil }
+                continue
+            }
+            guard tokens <= Int.max - total else { return nil }
+            total += tokens
             byDate[date] = tokens
         }
         let days = byDate.sorted { $0.key < $1.key }

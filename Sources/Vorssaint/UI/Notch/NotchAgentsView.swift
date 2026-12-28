@@ -42,14 +42,10 @@ struct NotchAgentsView: View {
     private var rows: [[NotchAgentTile]] {
         // The strings are read here so a change in Settings redraws the page.
         _ = (cardOrder, hiddenCards)
-        let cards = NotchAgentSupport.cards()
-        if providers.isEmpty {
-            return codex && !preview && cards.contains(.activity) ? [[NotchAgentTile(card: .activity, provider: nil)]] : []
-        }
-        return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: cards, providers: providers,
+        return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
                                                               codexAccounts: codexAccounts.map(\.id),
                                                               claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
-                                                              snapshot: usage.snapshot),
+                                                              snapshot: usage.snapshot, showsAccountActivity: codex && !preview),
                                       width: size.width)
     }
 
@@ -827,17 +823,26 @@ private struct NotchAgentShareCard: View {
 // MARK: Activity
 
 private struct NotchAgentActivitySourceCard: View {
+    private struct Refresh: Equatable, Sendable {
+        let id = UUID()
+        var searchingShell = false
+    }
+
+    /// Reopening the island can recreate the view, but need not rediscover the CLI.
+    @MainActor private static var knownShellPath: String?
+
     let snapshot: AgentUsageSnapshot
     let text: NotchAgentStrings
     let language: AppLanguage
     let showsAccount: Bool
     @AppStorage(DefaultsKey.notchAgentsChatGPTActivity) private var prefersAccount = false
-    @State private var refreshID = UUID()
+    @State private var refresh = Refresh()
     @State private var reading: Result<CodexAccountTokenActivity, AgentCodexServer.Failure>?
 
     private var usingAccount: Bool { prefersAccount && showsAccount }
 
     var body: some View {
+        let currentRefresh = usingAccount ? refresh : nil
         Group {
             if usingAccount {
                 switch reading {
@@ -854,9 +859,10 @@ private struct NotchAgentActivitySourceCard: View {
                                        sourceControl: showsAccount ? AnyView(sourceMenu) : nil)
             }
         }
-        .task(id: usingAccount ? refreshID : nil) {
+        .task(id: currentRefresh) {
+            guard !Task.isCancelled else { return }
             reading = nil
-            if usingAccount { await readAccount() }
+            if let currentRefresh { await readAccount(currentRefresh) }
         }
     }
 
@@ -867,7 +873,7 @@ private struct NotchAgentActivitySourceCard: View {
             NotchMenuItem(title: text.activityChatGPTProfile, checked: usingAccount) {
                 reading = nil
                 prefersAccount = true
-                refreshID = UUID()
+                refresh = Refresh()
             }
         ]) {
             HStack(spacing: 4) {
@@ -891,7 +897,8 @@ private struct NotchAgentActivitySourceCard: View {
                         .foregroundStyle(.secondary)
                     Button(FeatureStrings.notchMusicExtras(language).retry) {
                         reading = nil
-                        refreshID = UUID()
+                        refresh = Refresh(searchingShell: failure == .missing
+                                          || (failure == .unreachable && Self.knownShellPath == nil))
                     }
                     .buttonStyle(NotchButtonStyle(cornerRadius: 6))
                 } else {
@@ -910,27 +917,23 @@ private struct NotchAgentActivitySourceCard: View {
         }
     }
 
-    @MainActor private func readAccount() async {
+    @MainActor private func readAccount(_ request: Refresh) async {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let apps = AgentCodexServer.appIdentifiers.flatMap { NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0) }
-        guard let executable = AgentCodexServer.executable(apps: apps, home: home) else {
-            reading = .failure(.missing)
-            return
-        }
-        let environment = CodexAccountUsageReader.environment(
-            directory: home.appending(path: ".codex", directoryHint: .isDirectory),
-            executable: executable, searchPath: nil)
+        let knownPath = Self.knownShellPath
         let cancellation = BoundedProcessCancellation()
-        let response: Result<CodexAccountTokenActivity, AgentCodexServer.Failure> = await withTaskCancellationHandler(operation: {
+        let attempt = await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
-                    continuation.resume(returning: AgentCodexServer.readActivity(
-                        executable, environment: environment, cancellation: cancellation))
+                    continuation.resume(returning: AgentCodexServer.readProfileActivity(
+                        apps: apps, home: home, shellPath: knownPath, searchingShell: request.searchingShell,
+                        cancellation: cancellation))
                 }
             }
         }, onCancel: { cancellation.cancel() })
-        guard !Task.isCancelled else { return }
-        reading = response
+        guard !Task.isCancelled, usingAccount, refresh == request else { return }
+        if let path = attempt.shellPath { Self.knownShellPath = path }
+        reading = attempt.reading
     }
 }
 

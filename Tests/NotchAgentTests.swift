@@ -3338,6 +3338,23 @@ enum NotchAgentTests {
         suite.expect(cursorCards.map(\.card) == [.live] && NotchAgentSupport.contentHeight([cursorCards]) == NotchAgentSupport.cardHeight
                         && NotchAgentSupport.tiles(cards: [.spend, .projects], providers: [.cursor]).isEmpty,
                      "Cursor alone shows the Now card at its ordinary height and respects hiding it")
+        let activityFirst: [NotchAgentCard] = [.activity, .limits, .live, .spend]
+        let profileWithoutLocalLogs = NotchAgentSupport.tiles(cards: activityFirst, providers: [], showsAccountActivity: true)
+        suite.expect(profileWithoutLocalLogs.map(\.card) == [.activity]
+                        && NotchAgentSupport.contentHeight(NotchAgentSupport.rows(profileWithoutLocalLogs, width: 424))
+                            == NotchAgentSupport.chartHeight
+                        && NotchAgentSupport.tiles(cards: activityFirst, providers: []).isEmpty,
+                     "the profile source has room for its chart without local providers and stays absent when unavailable")
+        let cursorWithProfile = NotchAgentSupport.tiles(cards: activityFirst, providers: [.cursor], showsAccountActivity: true)
+        suite.expect(cursorWithProfile.map(\.card) == [.activity, .live]
+                        && NotchAgentSupport.contentHeight(NotchAgentSupport.rows(cursorWithProfile, width: 424))
+                            == NotchAgentSupport.chartHeight + NotchAgentSupport.spacing + NotchAgentSupport.cardHeight,
+                     "unmetered Cursor keeps the profile chart in the selected order without adding unrelated cards")
+        let activityHidden: [NotchAgentCard] = [.limits, .live, .spend]
+        suite.expect(NotchAgentSupport.tiles(cards: activityHidden, providers: [], showsAccountActivity: true).isEmpty
+                        && NotchAgentSupport.tiles(cards: activityHidden, providers: [.cursor], showsAccountActivity: true)
+                            .map(\.card) == [.live],
+                     "the profile source respects hiding Activity with and without local providers")
         var cursorHistory = AgentUsageSnapshot()
         let usage = AgentTotals(tokens: AgentTokens(output: 7), requests: 1)
         cursorHistory.days = [AgentBucket(start: Date(), byProvider: [.claude: usage])]

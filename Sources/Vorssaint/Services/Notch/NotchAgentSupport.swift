@@ -314,9 +314,18 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
-                      snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
-        let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
-        let shown = activityOnly ? cards.filter { $0 == .live } : cards
+                      snapshot: AgentUsageSnapshot = AgentUsageSnapshot(),
+                      showsAccountActivity: Bool = false) -> [NotchAgentTile] {
+        // The profile source remains available without a local usage history.
+        if providers.isEmpty {
+            return showsAccountActivity && cards.contains(.activity)
+                ? [NotchAgentTile(card: .activity, provider: nil)] : []
+        }
+        let unmeteredCursorOnly = providers == [.cursor]
+            && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
+        let shown = unmeteredCursorOnly
+            ? cards.filter { $0 == .live || (showsAccountActivity && $0 == .activity) }
+            : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in

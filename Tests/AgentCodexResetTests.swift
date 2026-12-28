@@ -10,6 +10,7 @@ enum AgentCodexResetTests {
         answers(suite)
         activityAnswers(suite)
         discovery(suite)
+        profileDiscovery(suite)
         conversations(suite)
     }
 
@@ -127,6 +128,7 @@ enum AgentCodexResetTests {
             #"{"startDate":"2026-12-27","tokens":true}"#,
             #"{"startDate":"2026-12-27","tokens":"50"}"#,
             #"{"startDate":"2026-12-27","tokens":9223372036854775808}"#,
+            #"{"startDate":"2026-12-26","tokens":9223372036854775807},{"startDate":"2026-12-27","tokens":1}"#,
             #"{"startDate":"2026-12-27","tokens":40},{"startDate":"2026-12-27","tokens":50}"#,
         ]
         suite.expect(invalid.allSatisfy { AgentCodexServer.activity(json("{\"dailyUsageBuckets\":[\($0)]}")) == nil },
@@ -182,6 +184,62 @@ enum AgentCodexResetTests {
     }
 
     // MARK: Conversations
+
+    private static func profileDiscovery(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-codex-path-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let home = folder.appending(path: "home", directoryHint: .isDirectory)
+        let bin = folder.appending(path: "custom-bin", directoryHint: .isDirectory)
+        let dependencies = folder.appending(path: "dependencies", directoryHint: .isDirectory)
+        let codex = bin.appending(path: "codex")
+        let probe = dependencies.appending(path: "vorss-profile-dependency")
+        for directory in [bin, dependencies] {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let fakeCodex = #"""
+            #!/bin/sh
+            [ "$CODEX_HOME" = "${0%/*/*}/home/.codex" ] && command -v vorss-profile-dependency >/dev/null || exit 2
+            while IFS= read -r line; do
+              case "$line" in
+                *'"method":"initialize"'*) printf '%s\n' '{"id":1,"result":{}}' ;;
+                *'"method":"account/usage/read"'*) printf '%s\n' '{"id":2,"result":{"dailyUsageBuckets":[]}}' ;;
+              esac
+            done
+            """#
+        guard FileManager.default.createFile(atPath: codex.path, contents: Data(fakeCodex.utf8),
+                                             attributes: [.posixPermissions: 0o755]),
+              FileManager.default.createFile(atPath: probe.path, contents: Data("#!/bin/sh\n".utf8),
+                                             attributes: [.posixPermissions: 0o755]) else {
+            suite.expect(false, "the custom-PATH Codex fixture is written")
+            return
+        }
+
+        // Resolve only the fixture so an installed Codex cannot be run by this test.
+        func discover(_ apps: [URL], _ home: URL, _ path: String?) -> URL? {
+            AgentCodexServer.candidates(apps: apps, home: home, searchPath: path).first { $0 == codex }
+        }
+        let expectedPath = "\(bin.path):\(dependencies.path)"
+        var shellReads = 0
+        func loginPath() -> String? {
+            shellReads += 1
+            return expectedPath
+        }
+        let initial = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, searchingShell: false,
+                                                          cancellation: BoundedProcessCancellation(),
+                                                          loginPath: loginPath, findExecutable: discover)
+        suite.expect(initial.reading == .failure(.missing) && shellReads == 0,
+                     "opening profile activity does not start the login shell")
+        let retried = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, searchingShell: true,
+                                                          cancellation: BoundedProcessCancellation(),
+                                                          loginPath: loginPath, findExecutable: discover)
+        suite.expect((try? retried.reading.get())?.days == [] && retried.shellPath == expectedPath && shellReads == 1,
+                     "retry finds the CLI and its dependency using the login shell's PATH and the default Codex home")
+        let refreshed = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: retried.shellPath,
+                                                            searchingShell: false, cancellation: BoundedProcessCancellation(),
+                                                            loginPath: loginPath, findExecutable: discover)
+        suite.expect((try? refreshed.reading.get())?.days == [] && shellReads == 1,
+                     "refresh can reuse a previously discovered PATH without running the shell again")
+    }
 
     /// Answers each question by its method, with a notification, a request
     /// of its own and a line that is not JSON along the way, the way the real
