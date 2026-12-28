@@ -37,6 +37,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -246,6 +247,19 @@ extension CameraPreviewFeatureStrings {
         permName: "相機",
         permExplain: "只在預覽視窗中顯示相機畫面，讓你在通話前確認自己的狀態。不會錄製任何內容，也不會離開你的 Mac。"
     )
+
+    static let be = CameraPreviewFeatureStrings(
+        pageTitle: "Папярэдні прагляд камеры",
+        hubDescription: "Адкрывае плаваючае люстэрка з камерай",
+        panelCaption: "Праверце, як вы выглядаеце перад званком.",
+        openButton: "Адкрыць папярэдні прагляд",
+        cameraMenuLabel: "Камера",
+        deniedMessage: "Доступ камеры для Vorssaint адключаны ў наладах сістэмы.",
+        noCameraMessage: "Камеры не знойдзена",
+        permName: "Камера",
+        permExplain: "Паказвае камеру толькі ў акне папярэдняга прагляду, каб вы маглі праверыць, як вы выглядаеце перад званком. Нічога не запісваецца і не пакідае ваш Mac."
+    )
+
     static let uk = CameraPreviewFeatureStrings(
         pageTitle: "Попередній перегляд камери",
         hubDescription: "Відкриває плаваюче дзеркало з вашою камерою",

@@ -82,6 +82,7 @@ struct MediaImageConverterStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -1106,6 +1107,67 @@ extension MediaImageConverterStrings {
         batchSummaryHeaderFormat: "已儲存 %d 張，%d 張失敗",
         batchSummaryItemFormat: "%@ -> %@"
     )
+
+    static let be = MediaImageConverterStrings(
+        filesSelectedFormat: "%d файлы выбраны",
+        profile: "Профіль",
+        noProfile: "Няма профілю",
+        profileName: "Назва профілю",
+        saveAsNew: "Захаваць новы",
+        updateProfile: "Абнаўленне",
+        deleteProfile: "Выдаліць профіль",
+        profileModified: "Зменена",
+        profileDefaultNameFormat: "Профіль %d",
+        presetWeb: "Вэб",
+        presetSocial: "Сацыяльны",
+        presetDocs: "Дакументы",
+        resize: "Змяніць памер",
+        resizeNone: "Без змен",
+        resizeMax: "Макс бок",
+        resizeWidth: "Шырыня",
+        resizeHeight: "Рост",
+        resizeExact: "Наладжванне",
+        exactStretch: "Расцягніся",
+        exactFit: "Падыходзіць",
+        exactFill: "Напоўніць",
+        height: "Рост",
+        watermark: "Вадзяны знак",
+        watermarkOff: "Выключана",
+        watermarkText: "Тэкст",
+        watermarkLogo: "Логатып",
+        watermarkBoth: "Тэкст + лагатып",
+        watermarkTextPlaceholder: "Тэкст вадзянога знака",
+        noLogo: "У лагатыпе",
+        chooseLogo: "Выберыце лагатып",
+        position: "Пазіцыя",
+        topLeft: "Уверсе злева",
+        topRight: "Уверсе справа",
+        center: "Цэнтр",
+        bottomLeft: "Унізе злева",
+        bottomRight: "Унізе справа",
+        opacity: "Непразрыстасць",
+        margin: "Маржа",
+        scale: "Шкала",
+        rename: "Перайменаваць",
+        preview: "Папярэдні прагляд",
+        outputName: "Вывад",
+        background: "Перадмова",
+        backgroundTransparent: "Празрысты",
+        backgroundWhite: "Белы",
+        backgroundBlack: "Чорны",
+        preserveDate: "Захаваць арыгінальную змененую дату",
+        saveInSubfolder: "Захаваць у падтэчцы «Пераўтворанае»",
+        moreOptions: "Больш варыянтаў",
+        tooLarge: "Гэтыя памеры занадта вялікія для бяспечнай апрацоўкі. Выберыце меншы памер.",
+        copySummary: "Скапіраваць рэзюмэ",
+        savedBytesFormat: "%@ захавана",
+        grewBytesFormat: "%@ большы",
+        batchSavedFormat: "%d выявы захаваны",
+        batchPartialFormat: "%d захавана, %d няўдалося",
+        batchSummaryHeaderFormat: "%d захавана, %d няўдалося",
+        batchSummaryItemFormat: "%@ -> %@"
+    )
+
     static let uk = MediaImageConverterStrings(
         filesSelectedFormat: "Вибрано файлів: %d",
         profile: "Профіль",

@@ -33,6 +33,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -190,6 +191,16 @@ extension FinderRenameFeatureStrings {
         caption: "快捷鍵只會在 Finder 生效，不會影響文字欄位。F2 會當作一般按鍵使用；如果它用來調校亮度，請按 Fn-F2 或選擇其他快捷鍵。",
         shortcutLabel: "重新命名"
     )
+
+    static let be = FinderRenameFeatureStrings(
+        pageTitle: "Спалучэнні клавіш Finder",
+        hubTitle: "Спалучэнне клавіш для перайменавання",
+        hubDescription: "Пераймяноўвайце выбраны файл або папку сваім спалучэннем клавіш.",
+        enableLabel: "Пераймяноўваць спалучэннем клавіш",
+        caption: "Спалучэнне працуе толькі ў Finder і не закранае тэкставыя палі. F2 працуе як звычайная клавіша. Калі на вашай клавіятуры F2 кіруе яркасцю, выкарыстоўвайце Fn-F2 або выберыце іншае спалучэнне.",
+        shortcutLabel: "Перайменаваць"
+    )
+
     static let uk = FinderRenameFeatureStrings(
         pageTitle: "Клавіатурні скорочення Finder",
         hubTitle: "Клавіатурне скорочення для перейменування",

@@ -68,6 +68,10 @@ struct MixerScreenSharingStrings {
             allowVolumeControl: "Дозволити регулювання гучності",
             protectedCaption: "Регулювання гучності вимкнено, щоб уникнути відлуння під час передавання звуку.",
             sharingWarning: "Вимкніть регулювання гучності перед передаванням звуку, щоб уникнути відлуння.")
+        case .be: return .init(
+            allowVolumeControl: "Дазволіць кіраванне гучнасцю",
+            protectedCaption: "Кіраванне гучнасцю адключана для прадухілення эха пры абмене аўдыя.",
+            sharingWarning: "Перад тым як падзяліцца аўдыя, выключыце рэгулятар гучнасці, каб пазбегнуць эха.")
         case .zhHans: return .init(
             allowVolumeControl: "允许音量控制",
             protectedCaption: "音量控制已关闭，以防止共享音频时产生回声。",

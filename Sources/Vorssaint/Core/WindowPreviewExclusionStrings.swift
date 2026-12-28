@@ -33,6 +33,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -190,6 +191,16 @@ extension WindowPreviewExclusionStrings {
         removeButton: "移除",
         caption: "當其中一個 App 位於前景時，視窗縮圖會暫停更新。"
     )
+
+    static let be = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Гэты спіс вызначае, якія значкі Dock паказваюць папярэдні прагляд акна пры навядзенні курсора.",
+        sectionTitle: "Мініяцюры вокнаў",
+        listTitle: "Паўза ў гэтых праграмах",
+        addButton: "Дадаць дадатак…",
+        removeButton: "Выдаліць",
+        caption: "Мініяцюры вокнаў спыняюцца, калі адна з гэтых праграм знаходзіцца ў актыўнасці."
+    )
+
     static let uk = WindowPreviewExclusionStrings(
         dockAppScopeCaption: "Цей список визначає, під час наведення на які іконки в Dock з’являється попередній перегляд вікон.",
         sectionTitle: "Мініатюри вікон",

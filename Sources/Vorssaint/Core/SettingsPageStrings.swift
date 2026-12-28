@@ -36,6 +36,7 @@ extension FeatureStrings {
         case .ja: return .ja
         case .ko: return .ko
         case .uk: return .uk
+        case .be: return .be
         case .zhHans: return .zhHans
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
@@ -69,6 +70,20 @@ extension SettingsPageStrings {
         switcherLayoutIcons: "Large icons",
         switcherLayoutSimple: "Simple list"
     )
+
+    static let be = SettingsPageStrings(
+        energyDescription: "Захоўвайце Mac прачнутым, кіруйце экранамі і эканомце батарэю.",
+        monitorDescription: "Што паказваюць радок меню і панэль пра вашага Mac і калі яны папярэджваюць вас.",
+        mouseDescription: "Дадайце новыя функцыі колу, бакавым кнопкам і трэкпаду.",
+        switcherDescription: "Пераключайцеся паміж праграмамі і вокнамі так, як вам зручна.",
+        dockTitle: "Dock",
+        dockDescription: "Праглядзіце вокны праграмы з яе значка Dock і выберыце, што адбываецца пры націсканні на яго.",
+        switcherLayoutWindows: "Папярэдні прагляд вокнаў",
+        switcherLayoutWindowsCaption: "Адзін папярэдні прагляд у кожным акне, уключаючы мінімізаваныя.",
+        switcherLayoutIcons: "Вялікія значкі",
+        switcherLayoutSimple: "Просты спіс"
+    )
+
 
     static let nl = SettingsPageStrings(
         energyDescription: "Houd de Mac wakker, bedien je beeldschermen en bespaar batterij.",

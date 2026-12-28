@@ -66,6 +66,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -733,6 +734,46 @@ extension QuickToggleFeatureStrings {
         screenSaverCaption: "在所有顯示器上立即啟動。",
         actionFailed: "無法完成。"
     )
+
+    static let be = QuickToggleFeatureStrings(
+        pageTitle: "Хуткія пераключальнікі",
+        hubDescription: "Дзеянні адным пстрычкам, такія як рэжым цемры і Сметнік",
+        panelCaption: "Дзеянні сістэмы адным пстрычкам у панэлі радка меню і ў хуткай панэлі.",
+        darkModeToDark: "Перайсці да цёмнага рэжыму",
+        darkModeToLight: "Перайсці ў просты рэжым",
+        darkModeCaption: "Змяняе выгляд усёй сістэмы.",
+        emptyTrashTitle: "Вычысціць кошык",
+        emptyTrashCaption: "Выдаляе ўсё са смецця.",
+        emptyTrashConfirmTitle: "Выкінуць смецце?",
+        emptyTrashConfirmMessage: "Усе элементы ў смецці будуць выдалены. Гэтага нельга будзе адмяніць.",
+        emptyTrashConfirmButton: "Вычысціць кошык",
+        quitAllTitle: "Закрыць усе праграмы",
+        quitOthersTitle: "Закрыйце ўсе праграмы, акрамя актыўнай.",
+        quitAppsHeader: "Адкрыць праграмы",
+        quitAppsQuitAll: "Спыніць усё",
+        quitAppsQuitAllExcept: "Спыніце ўсе, акрамя %@",
+        quitAppsQuitOne: "Выйсці %@",
+        quitAppsFrontBadge: "Фронт",
+        quitAppsKeptBadge: "Захоўваўся",
+        quitAppsEmpty: "Іншых праграм не адкрыта.",
+        exceptionsTitle: "Захаваныя праграмы",
+        exceptionsCaption: "Закрыйце ўсе ўкладкі, якія пакідаюць гэтыя праграмы працуючымі. Finder, Vorssaint і Phone заўсёды застаюцца. Вы ўсё яшчэ можаце закрыць праграму з захаваным станам з яе радка.",
+        ejectTitle: "Выкіньце ўсе дыскі",
+        ejectCaption: "Бяспечна выдаляе кожны знешні дыск.",
+        hiddenFilesShow: "Паказаць схаваныя файлы",
+        hiddenFilesHide: "Схаваць схаваныя файлы",
+        desktopIconsHide: "Схаваць значкі на працоўным стале",
+        desktopIconsShow: "Паказаць значкі на працоўным стале",
+        finderRestartCaption: "Finder перазапускае прымяненне.",
+        lockScreenTitle: "Заблакіраваць экран",
+        lockScreenCaption: "Патрабуе пароль для вяртання.",
+        displayOffTitle: "Выключыць дысплей",
+        displayOffCaption: "Mac працягвае працаваць з выключаным экранам.",
+        screenSaverTitle: "Запусціць ахоўнік экрана",
+        screenSaverCaption: "Пачынаецца адразу на любым экране.",
+        actionFailed: "Не ўдалося завяршыць."
+    )
+
     static let uk = QuickToggleFeatureStrings(
         pageTitle: "Швидкі перемикачі",
         hubDescription: "Дії в один клік, як-от темний режим і Смітник",

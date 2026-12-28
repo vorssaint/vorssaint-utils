@@ -47,6 +47,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -442,6 +443,30 @@ extension DiskImageInstallerStrings {
         installedKeptDownloadBodyFormat: "%@ 已可在%@中使用。磁碟映像檔已退出，下載檔案已保留。",
         installingFormat: "正在安裝 %@…"
     )
+
+    static let be = DiskImageInstallerStrings(
+        title: "Усталёўшчык вобраза дыска",
+        hubDescription: "Усталюйце адну праграму ў віртуальны вобраз дыска і прыбярыце спампоўку.",
+        useUserApplications: "Усталюйце ў папку «Праграмы» ў вашай хатняй папцы.",
+        applicationsFolder: "Закладка «Прыкладанні»",
+        userApplicationsFolder: "папка «Прыкладанні» ў вашай хатняй папцы",
+        promptTitle: "Усталяваць гэтую праграму?",
+        promptBodyFormat: "%@ будзе скапіраваны ў %@, і вобраз дыска будзе выдалены.",
+        installButton: "Усталяваць",
+        installedTitle: "Прыкладанне ўсталявана",
+        installedBodyFormat: "%@ гатовы за %@. Абразок дыска быў выдалены, а спампоўка перамешчана ў Кошык.",
+        installedKeepingMountBodyFormat: "%@ усталяваны ў %@, але вобраз дыска не быў выкінуты. Яго спампоўка захавана.",
+        installedKeepingDownloadBodyFormat: "%@ усталяваны ў %@, і вобраз дыска быў выдалены, але яго перамяшчэнне ў Кошык не ўдалося.",
+        failedTitle: "Не ўдалося ўсталяваць",
+        failedBody: "Нічога не змянілася. Вы ўсё яшчэ можаце перацягнуць праграму ў папку «Праяграмы».",
+        verificationFailedBody: "Гэты Mac не змог праверыць дадатак, таму нічога не было ўсталявана.",
+        alreadyInstalledBodyFormat: "%@ ужо ў праграмах.",
+        trashDownloadOption: "Перамясціць спампоўку ў Кошык",
+        revealAppOption: "Паказаць усталяваную праграму ў Finder",
+        installedKeptDownloadBodyFormat: "%@ гатовы за %@. Абраз дыска быў выдалены, спампоўка захавана.",
+        installingFormat: "Усталёўка %@…"
+    )
+
     static let uk = DiskImageInstallerStrings(
         title: "Інсталятор образів диска",
         hubDescription: "Встановлює окрему програму з образу диска та очищає завантаження",

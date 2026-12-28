@@ -79,6 +79,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -1001,6 +1002,61 @@ extension AppUpdateStrings {
         uncomparableVersions: "無法比較嘅版本",
         uncomparableVersionsNote: "當 App 回報嘅版本無法同目錄比較時，唔會顯示更新。請喺 App 入面檢查更新。"
     )
+
+    static let be = AppUpdateStrings(
+        pageTitle: "Абнаўленні дадатка",
+        hubDescription: "Знайдзіце і ўсталюйце абнаўленні для вашых праграм.",
+        caption: "Шукае больш новыя версіі праграм на гэтым Mac і дапамагае завяршыць кожнае абнаўленне з першакрыніцы.",
+        panelCaption: "Паглядзіце, якія праграмы маюць больш новую версію",
+        checkNow: "Праверце зараз",
+        checking: "Праверка",
+        lastCheckFormat: "Апошні раз праверана %@",
+        neverChecked: "Яшчэ не праверана",
+        upToDate: "Абнаўленняў не знойдзена",
+        partialUpToDate: "У гэтай частковай праверцы абнаўленняў не знойдзена.",
+        coverageNote: "Правярае арыгінальныя крыніцы ўсталяваных праграм і публічны каталог. Абнаўленні ўсталёўваюцца праз іх арыгінальную крыніцу.",
+        selectAll: "Выбраць усё",
+        clearSelection: "Выразны",
+        updateSelectedFormat: "Абнаўленне %d",
+        updateOne: "Абнаўленне",
+        openAppStore: "Адкрыць App Store",
+        appStoreBadge: "Крама дадаткаў",
+        storeHint: "Адкрывае App Store, дзе ўсталявана гэтае абнаўленне",
+        frequencyLabel: "Праверыць у фонавым рэжыме",
+        frequencyOff: "Выключана",
+        frequencyDaily: "Кожны дзень",
+        frequencyWeekly: "Кожны тыдзень",
+        nextCheckFormat: "Наступная праверка %@",
+        notifyToggle: "Скажыце, калі дадатак абнавіцца",
+        includeStoreToggle: "Уключыць дадаткі з App Store",
+        includeStoreCaption: "Правярае версіі крамы з дапамогай рэгіёна гэтага Mac. Apple ўсталёўвае гэтыя абнаўленні.",
+        packageMissing: "Homebrew не ўсталяваны, таму праграмы пакуль нельга абнавіць адсюль.",
+        notificationBodyFormat: "%@ праграм маюць больш новую версію.",
+        notificationBodyOne: "У аднаго дадатку ёсць больш новая версія.",
+        showInPanel: "Паказаць у панэлі",
+        homebrewBadge: "Homebrew",
+        sourcesTitle: "Крыніцы",
+        includeHomebrewToggle: "Уключыць Homebrew дадаткі",
+        onlineBadge: "Анлайн",
+        openApp: "Адкрыць",
+        openAppHint: "Адкрывае дадатак, каб яго ўласны абнаўляльнік мог завяршыць працу.",
+        includeOnlineToggle: "Уключыць іншыя ўсталяваныя праграмы",
+        includeOnlineCaption: "Калі гэта падтрымліваецца, правярае непасрэдна ў распрацоўшчыкаў дадатку, а затым выкарыстоўвае публічны каталог. Абнаўленне ўсталёўваецца ўласнымі сродкамі абнаўлення дадатку.",
+        incompleteCheck: "Праверыць няпоўны",
+        onlineUnavailable: "Аплата анлайн не была завершана. Іншыя вынікі ўсё яшчэ паказваюцца.",
+        skipVersionFormat: "Пераскочыць версію %@",
+        excludeApp: "Не правярайце гэты дадатак",
+        rulesTitle: "Абнавіць выключэнні",
+        addException: "Дадайце праграму, якую не трэба правяраць",
+        skippedVersionFormat: "Прапушчаная версія %@",
+        excludedApp: "Не праверана, пакуль гэтае правіла не будзе выдалена",
+        removeRule: "Выдаліць",
+        rulesHint: "Прапуск версіі ўсё яшчэ дазваляе новыя рэлізы. Пасля выдалення выключэння для праграмы выкарыстайце «Праверыць зараз», каб абнавіць яго.",
+        noVisibleUpdates: "Ніякіх абнаўленняў па-за межамі вашых правілаў",
+        uncomparableVersions: "Версіі не параўноўваліся",
+        uncomparableVersionsNote: "Абнаўленні не паказваюцца, калі ўласная версія праграмы не можа быць параўнатана з каталогам. Праверце наяўнасць абнаўленняў у самой праграме."
+    )
+
     static let uk = AppUpdateStrings(
         pageTitle: "Оновлення програм",
         hubDescription: "Знаходьте та встановлюйте оновлення для ваших програм",

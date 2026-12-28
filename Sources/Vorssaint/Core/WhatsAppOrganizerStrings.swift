@@ -55,6 +55,7 @@ struct WhatsAppOrganizerStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -620,6 +621,40 @@ extension WhatsAppOrganizerStrings {
         notificationFormat: "已整理 %1$d 個檔案。處理了 %2$d 個重複下載。%3$d 個失敗。",
         privacyNote: "為辨識完全相同的重複檔案，檔案內容僅在本機計算加密摘要時被讀取。內容與聊天絕不會被儲存或上傳。"
     )
+
+    static let be = WhatsAppOrganizerStrings(
+        title: "Аўтаматычная арганізацыя",
+        experimental: "Эксперыментальны",
+        description: "Перамяшчае спампоўкі са стабільнай WhatsApp папкі ў спецыяльную папку і выяўляе дакладныя паўторныя спампоўкі.",
+        enabled: "Арганізаваць аўтаматычна",
+        enabledCaption: "WhatsApp можа спампаваць перамешчаны файл зноў. Vorssaint не можа прадухіліць сеткавае спампоўванне, але можа выявіць і адкінуць ідэнтычную дадатковую копію.",
+        destination: "Метавая папка",
+        chooseFolder: "Выбірай…",
+        useDefault: "Выкарыстайце Загрузкі/WhatsApp",
+        invalidDestination: "Выберыце папку, акрамя самой «Спампоўкі».",
+        organization: "Структура тэчак",
+        flat: "Няма падпапак",
+        byType: "Па тыпе файла",
+        byMonth: "Па годзе і месяцы",
+        delay: "Пачакайце, перш чым рухацца",
+        minutesFormat: "%d хвіліна",
+        duplicateAction: "Калі тая ж файл спампоўваецца зноў",
+        trashDuplicate: "Перамясціць новы тэкст у Кошык",
+        keepBoth: "Захаваць абодва экзэмпляры",
+        replaceExisting: "Замяніць арганізаваны тэкст",
+        duplicateCaption: "Дублікаты пацвярджаюцца прыватным SHA-256-дыджэстам. Арганізаваная копія пераправяраецца перад тым, як другая копія будзе адкінута.",
+        organizeNow: "Арганізуйце адпаведныя файлы зараз",
+        undo: "Адмяніць апошнюю арганізацыю",
+        waiting: "Праглядаць спампоўкі",
+        working: "Арганізацыя файлаў WhatsApp…",
+        resultFormat: "%1$d перамешчана · %2$d дублікаты · %3$d няўдала",
+        lastRunFormat: "Апошняя арганізацыя %@: %d перамешчана · %d дублікаты · %d няўдала",
+        neverRun: "Ніводная арганізацыя яшчэ не прайшла.",
+        notificationTitle: "WhatsApp арганізацыя",
+        notificationFormat: "%1$d файлы арганізаваны. %2$d апрацаваны дублікаты спамповак. %3$d няўдачы.",
+        privacyNote: "Каб вызначаць дакладныя дублікаты, байты файлаў чытаюцца лакальна толькі падчас вылічэння крыптаграфічнага хэша. Змесціва і чаты ніколі не захоўваюцца і не загружаюцца."
+    )
+
     static let uk = WhatsAppOrganizerStrings(
         title: "Автоматичне впорядкування",
         experimental: "Експериментальне",

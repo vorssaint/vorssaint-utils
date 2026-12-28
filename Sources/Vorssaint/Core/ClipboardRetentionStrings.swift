@@ -40,6 +40,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -179,6 +180,15 @@ extension ClipboardRetentionStrings {
         oneDay: "1 日",
         daysFormat: "%d 日",
         caption: "即使未達上限，較舊的項目亦會被移除。已釘選的項目一律保留。"
+    )
+
+
+    static let be = ClipboardRetentionStrings(
+        title: "Тэрмін захоўвання",
+        forever: "Без абмежавання",
+        oneDay: "1 дзень",
+        daysFormat: "%d дзён",
+        caption: "Старыя элементы выдаляюцца па заканчэнні тэрміну, нават калі ліміт колькасці не дасягнуты. Замацаваныя элементы захоўваюцца заўсёды."
     )
 
     static let uk = ClipboardRetentionStrings(

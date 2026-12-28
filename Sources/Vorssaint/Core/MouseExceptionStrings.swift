@@ -54,6 +54,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -330,6 +331,23 @@ extension MouseExceptionStrings {
         captionSuperKey: "這些 App 中任何一個開啟時，即使在背景執行，Super Key 也會暫停，所選按鍵恢復正常功能。",
         pausedSuperKey: "所選 App 開啟期間已暫停"
     )
+
+    static let be = MouseExceptionStrings(
+        listTitle: "Дадаткі, ад якіх варта адмовіцца",
+        addButton: "Дадаць дадатак…",
+        removeButton: "Выдаліць",
+        captionSmoothScroll: "Кола захоўвае свае простыя крокі ў гэтых праграмах, для праграм, якія чытаюць яго па-свойму, такіх як 3D- і дызайн-інструменты.",
+        captionLinearScroll: "Кола захоўвае тэмп macOS, які яно задае ў гэтых праграмах, для гульняў і 3D-інструментаў, што самі падлічваюць пазы.",
+        captionScrollSpeed: "Кола захоўвае сваю звычайную хуткасць у гэтых праграмах, пакуль трымаецца мадыфікатар хуткасці.",
+        captionScrollDirection: "Кола захоўвае напрамак macOS, які яно задае ў гэтых праграмах.",
+        captionNavigation: "Бакавыя кнопкі працягваюць выконваць тыя ж дзеянні, якія гэтыя праграмы ўжо выкарыстоўваюць для іх.",
+        captionButtonShortcuts: "У гэтых праграмах дадатковыя кнопкі мышы застаюцца неактыўнымі, а націсканне перадаецца замест іх націсканню.",
+        captionMiddleClick: "Клік трыма пальцамі застаецца звычайным клікам у гэтых праграмах.",
+        captionFocusFollowsMouse: "Палаючанне не змяняе фокус і не падымае акно ў гэтых праграмах.",
+        captionSuperKey: "Пакуль любая з гэтых праграм адкрыта, нават у фонавым рэжыме, Super Key прыпыняе працу, а выбраная клавіша працуе нармальна.",
+        pausedSuperKey: "Прыпынена, пакуль адкрыта выбранае прыкладанне"
+    )
+
     static let uk = MouseExceptionStrings(
         listTitle: "Програми, яких не чіпати",
         addButton: "Додати програму…",

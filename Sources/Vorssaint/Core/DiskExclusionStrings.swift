@@ -33,6 +33,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -190,6 +191,16 @@ extension DiskExclusionStrings {
         customPlaceholder: "磁碟機或宗卷名稱",
         caption: "使用「推出所有磁碟」時，此清單中的磁碟機絕不會被推出。"
     )
+
+    static let be = DiskExclusionStrings(
+        listTitle: "Выключаныя дыскі",
+        addButton: "Дадайце дыск…",
+        otherDrive: "Іншая назва дыска…",
+        removeButton: "Выдаліць",
+        customPlaceholder: "Назва дыска або аб’ёму",
+        caption: "Назапашвальнікі ў гэтым спісе ніколі не вымаюцца пры выкарыстанні каманды «Вымаць усе дыскі»."
+    )
+
     static let uk = DiskExclusionStrings(
         listTitle: "Виключені диски",
         addButton: "Додати диск…",

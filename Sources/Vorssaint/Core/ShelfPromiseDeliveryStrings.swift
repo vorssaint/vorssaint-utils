@@ -131,6 +131,13 @@ struct ShelfPromiseDeliveryStrings {
                 fullTitle: "Полиця заповнена",
                 fullBody: "Вкладення збереглося, але на полиці більше немає місця.",
                 okButton: "OK")
+        case .be:
+            return .init(
+                failedTitle: "Не ўдалося дадаць укладанне",
+                failedBody: "Не ўдалося завяршыць захаванне файла на Паліцу.",
+                fullTitle: "Паліца запоўнена",
+                fullBody: "Укладанне захавана, але на Паліцы больш няма месца.",
+                okButton: "ОК")
         }
     }
 }
@@ -155,6 +162,7 @@ enum ShelfReplacementStrings {
         case .zhHans: return "此位置已有其他文件。要打开它并更新文件架吗？"
         case .zhTW, .zhHK: return "此位置有其他檔案。要打開並更新檔案架嗎？"
         case .uk: return "Тут інший файл. Відкрити його й оновити полицю?"
+        case .be: return "Тут іншы файл. Адкрыць яго і абнавіць Паліцу?"
         }
     }
 }

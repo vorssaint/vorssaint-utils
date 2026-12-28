@@ -37,6 +37,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -262,6 +263,20 @@ extension MenuBarAppearanceStrings {
         mediumFrom: "中等起點",
         highFrom: "高負載起點"
     )
+
+    static let be = MenuBarAppearanceStrings(
+        label: "Паказанне выкарыстання",
+        values: "Каштоўнасці",
+        bars: "Бар",
+        caption: "Паласкі прымяняюцца да CPU, GPU, выкарыстання памяці і дыска. Іншыя паказчыкі застаюцца ў лічбавым выглядзе.",
+        customize: "Колеры і абмежаванні",
+        normalColor: "Нармальны колер",
+        mediumColor: "Сярэдні колер",
+        highColor: "Высокі колер",
+        mediumFrom: "Медыум ад",
+        highFrom: "П’яны ад"
+    )
+
     static let uk = MenuBarAppearanceStrings(
         label: "Відображення використання",
         values: "Значення",

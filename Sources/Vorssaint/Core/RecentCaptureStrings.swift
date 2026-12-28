@@ -35,6 +35,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -226,6 +227,18 @@ extension RecentCaptureStrings {
         remove: "從記錄移除",
         clear: "清除記錄"
     )
+
+    static let be = RecentCaptureStrings(
+        title: "Апошнія затрыманні",
+        empty: "Зрабіце скрыншот або захавайце запіс, каб знайсці яго тут.",
+        screenshot: "Здымак экрана",
+        recording: "Запіс",
+        restore: "Аднавіць",
+        open: "Адкрыць",
+        remove: "Выдаліць з гісторыі",
+        clear: "Вычысціць гісторыю"
+    )
+
     static let uk = RecentCaptureStrings(
         title: "Недавні знімки",
         empty: "Зробіть знімок екрана або збережіть запис, щоб знайти його тут.",

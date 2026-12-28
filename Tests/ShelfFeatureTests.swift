@@ -947,12 +947,13 @@ enum ShelfFeatureTests {
             suite.expect(slovakStrings.form(for: count) == wanted,
                    "a language that reads the whole number asks for the right form at \(count)")
         }
-        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .cs, .uk]
+        suite.expect(AppLanguage.allCases.filter { $0.countAgreement != .oneAndMany } == [.ru, .sk, .cs, .uk, .be]
                && AppLanguage.ru.countAgreement == .byLastDigits
                && AppLanguage.uk.countAgreement == .byLastDigits
+               && AppLanguage.be.countAgreement == .byLastDigits
                && AppLanguage.sk.countAgreement == .byWholeNumber
                && AppLanguage.cs.countAgreement == .byWholeNumber,
-               "Russian and Ukrainian use the last digits for agreement, Slovak and Czech use the whole number")
+               "Russian, Ukrainian and Belarusian use the last digits for agreement, Slovak and Czech use the whole number")
         let cs = Strings.localized(.cs)
         let czech = ShelfTooltipStrings(
             itemsFormat: cs.shelfTooltipItemsFormat, itemsFew: cs.shelfTooltipItemsFew,

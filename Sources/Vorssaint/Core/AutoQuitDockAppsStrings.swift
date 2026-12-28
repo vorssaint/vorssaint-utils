@@ -29,6 +29,7 @@ extension FeatureStrings {
         case .ja: return .ja
         case .ko: return .ko
         case .uk: return .uk
+        case .be: return .be
         case .zhHans: return .zhHans
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
@@ -147,6 +148,15 @@ extension AutoQuitDockAppsStrings {
         addButton: "앱 추가…",
         removeButton: "제거",
         emptyNote: "추가할 수 있는 메뉴 막대 앱이 없습니다."
+    )
+
+
+    static let be = AutoQuitDockAppsStrings(
+        listTitle: "Спалучэнні клавіш для закрыцця праграм",
+        caption: "Праграмы з панэлі меню па змаўчанні застаюцца адкрытымі. Праграмы, выбраныя тут, могуць закрывацца пасля закрыцця іх апошняга акна, калі яны знаходзяцца ў Dock. Выключэнні ўсё роўна пакідаюць іх адкрытымі.",
+        addButton: "Дадаць дадатак…",
+        removeButton: "Выдаліць",
+        emptyNote: "Няма даступных праграм з панэлі меню для дадання."
     )
 
     static let uk = AutoQuitDockAppsStrings(

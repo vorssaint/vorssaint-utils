@@ -52,6 +52,7 @@ extension FeatureStrings {
         case .ja: return .ja
         case .ko: return .ko
         case .uk: return .uk
+        case .be: return .be
         case .zhHans: return .zhHans
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
@@ -117,6 +118,36 @@ extension GeneralSettingsStrings {
         sectionControls: "Switches for mouse, keyboard and window features.",
         sectionToggles: "One-click actions like dark mode and muting the mic."
     )
+
+    static let be = GeneralSettingsStrings(
+        pageDescription: "Запуск і выгляд Vorssaint, а таксама змесціва панэлі ў радку меню.",
+        appearanceCaption: "Дзейнічае толькі для вокнаў і панэляў Vorssaint.",
+        launchAtLoginCaption: "Vorssaint адкрываецца аўтаматычна, калі вы ўваходзіце ў сістэму.",
+        liquidGlassCaption: "Празрыстыя панэлі з эфектам шкла.",
+        liquidGlassOtherWindows: "Іншыя вокны і панэлі",
+        panelIntro: "Націсніце значок Vorssaint у радку меню, каб адкрыць панэль. Укладкі паказваюцца ў гэтым парадку.",
+        panelReorderHint: "Перацягвайце ўкладкі, каб змяніць парадак. Адключыце непатрэбныя.",
+        menuBarIconTitle: "Значок у радку меню",
+        menuBarIconCaption: "Выберыце значок, які паказвае Vorssaint у радку меню.",
+        menuBarIconOther: "Іншы сімвал",
+        menuBarIconOtherCaption: "Увядзіце назву любога сімвала з SF Symbols. Пакіньце поле пустым, каб выкарыстоўваць значок Vorssaint.",
+        menuBarIconUnknown: "На гэтым Mac няма сімвала з такой назвай.",
+        menuBarIconReset: "Выкарыстоўваць значок Vorssaint",
+        iconMissingTitle: "Не можаце знайсці значок?",
+        iconMissingCaption: "Запоўнены радок меню можа яго схаваць, асабліва на Mac з выемкай.",
+        sectionKeepAwake: "Не дае Mac заснуць столькі часу, колькі вам трэба.",
+        sectionDisplays: "Яркасць дысплеяў.",
+        sectionMixer: "Асобны паўзунок гучнасці для кожнай праграмы.",
+        sectionSystem: "Звесткі пра працэсар, графіку і памяць.",
+        sectionNetwork: "Хуткасць інтэрнэту і праграмы, якія ім карыстаюцца.",
+        sectionDisks: "Вольнае месца і актыўнасць дыскаў.",
+        sectionPower: "Акумулятар, зараджанне і спажыванне энергіі.",
+        sectionFanControl: "Хуткасць вентылятараў і ўласная крывая іх працы.",
+        sectionUtilities: "Здымкі экрана, ачыстка, абнаўленні і іншыя інструменты.",
+        sectionControls: "Пераключальнікі функцый мышы, клавіятуры і вокнаў.",
+        sectionToggles: "Дзеянні адным націсканнем, напрыклад цёмны рэжым і выключэнне мікрафона."
+    )
+
 
     static let nl = GeneralSettingsStrings(
         pageDescription: "Hoe Vorssaint start, eruitziet en wat het menubalkpaneel toont.",

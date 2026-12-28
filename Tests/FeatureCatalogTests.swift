@@ -403,6 +403,7 @@ enum FeatureCatalogTests {
             .ja: ("メディアキー", "ワイヤレスヘッドフォン"),
             .ko: ("미디어 키", "무선 헤드폰"),
             .uk: ("медіаклавішам", "Бездротові навушники"),
+            .be: ("медыяклавіш", "навушнік"),
             .zhHans: ("媒体键", "无线耳机"),
             .zhTW: ("媒體鍵", "無線耳機"),
             .zhHK: ("媒體鍵", "無線耳機"),
@@ -2157,6 +2158,7 @@ enum FeatureCatalogTests {
                 case .ja: return .ja
                 case .ko: return .ko
                 case .uk: return .uk
+                case .be: return .be
                 case .zhHans: return .zhHans
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
