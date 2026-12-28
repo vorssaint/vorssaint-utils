@@ -9,7 +9,7 @@ struct NotchSystemView: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.networkSpeedUnit) private var networkSpeedUnit = NetworkSpeedUnit.bytes
-    private var networkRates = NetworkRatePreferences()
+    var networkRates = NetworkRatePreferences()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Card: Identifiable {
