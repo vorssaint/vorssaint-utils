@@ -1392,7 +1392,6 @@ private final class ScreenshotOverlayView: NSView {
         rectangleCandidates = []
         rectangleSource = nil
         previewWindowSource = nil
-        windowSourceAtMouseDown = nil
         windowRectangles = [:]
         detectingWindowRectangles = false
         previewRectangle = nil
@@ -1523,7 +1522,7 @@ private final class ScreenshotOverlayView: NSView {
         controller?.setSelectionInProgress(true)
         lastDragPoint = point
         rectangleAtMouseDown = hasLockedRectangle ? selection : previewRectangle
-        windowSourceAtMouseDown = previewWindowSource
+        windowSourceAtMouseDown = hasLockedRectangle ? lockedWindowSource : previewWindowSource
         didResize = false
         resizeFrom = nil
         if hasLockedRectangle {
@@ -1563,6 +1562,8 @@ private final class ScreenshotOverlayView: NSView {
             selection.origin.y += delta.y
             dragOrigin = CGPoint(x: origin.x + delta.x, y: origin.y + delta.y)
         } else {
+            // Keep the replacement adjustable, but capture the visible desktop.
+            lockedWindowSource = nil
             selection = ScreenshotSupport.selectionRect(
                 from: origin,
                 to: point,
@@ -1579,6 +1580,7 @@ private final class ScreenshotOverlayView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard let origin = dragOrigin else { return }
         dragOrigin = nil
+        defer { windowSourceAtMouseDown = nil }
         controller.spaceIsDown = false
 
         if controller.isPickingColor {
@@ -1598,9 +1600,7 @@ private final class ScreenshotOverlayView: NSView {
         if clicked {
             if controller.offersRectangleSnapping, let rectangle = rectangleAtMouseDown {
                 controller.clearRectangleSelection(except: panel)
-                if !hasLockedRectangle {
-                    lockedWindowSource = windowSourceAtMouseDown
-                }
+                lockedWindowSource = windowSourceAtMouseDown
                 selection = rectangle
                 hasLockedRectangle = true
                 needsDisplay = true
