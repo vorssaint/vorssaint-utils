@@ -13,7 +13,7 @@ Vorssaint is built to be local-first. Core features run on your Mac, and the app
 
 ## What it reads, and where that stays
 
-Everything Vorssaint shows you, from the CPU and memory load to the temperatures, the battery details, the network rates, the window list, per app volume and the files on the Shelf, is read locally through native macOS APIs and shown to you right there. Those readings are not uploaded automatically. Optional internet status checks and online lyric and cover lookups send only what is described below.
+Everything Vorssaint shows you, from the CPU and memory load to the temperatures, the battery details, the network rates, the window list, per app volume and the files on the Shelf, is read locally through native macOS APIs and shown to you right there. Those readings are not uploaded automatically. Optional online lyric and cover lookups send only what is described below.
 
 Clipboard history, including the images and files you copy, lives in the app's local storage on your Mac and never leaves it. Content marked as confidential by its source app is never recorded. Guessing sensitive content from the text is optional and off by default; unmarked passwords can be saved when it is off. Copy text from screen recognizes the text entirely on device with Apple's Vision framework, and the temporary capture is deleted as soon as the text is read. Automatic clearing, when you switch it on, only empties the system clipboard on this Mac: nothing is sent anywhere, and items already saved to your history are left as they are.
 
