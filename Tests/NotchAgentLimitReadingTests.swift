@@ -30,6 +30,10 @@ enum NotchAgentLimitReadingTests {
         // Two cards at the pairing threshold, each with 12-point side padding.
         let smallestPairedWidth = (NotchAgentSupport.pairWidth - NotchAgentSupport.spacing) / 2 - 24
         for language in AppLanguage.allCases {
+            let source = AgentActivitySourceStrings.localized(language)
+            suite.expect(AgentActivitySourceStrings.supportedCodes.contains(language.rawValue)
+                         && !source.localLogs.isEmpty && !source.profile.isEmpty && !source.unavailable.isEmpty
+                         && source.localLogs != source.profile, "distinct profile source labels for \(language.rawValue)")
             let text = FeatureStrings.notchAgents(language)
             let locale = language.formattingLocale()
             for display in NotchAgentLimitDisplay.allCases {
@@ -131,9 +135,10 @@ enum NotchAgentLimitReadingTests {
         let formattedDay = hoveredDay.formatted(.dateTime.day().month(.abbreviated).locale(locale))
         suite.expect(announces(hoveredProfile, formattedDay + " · " + text.tokens("0")),
                      "the hovered profile day announces its own count in tokens, including zero")
+        let localLogs = AgentActivitySourceStrings.localized(language).localLogs
         let firstRun = nodes(NotchAgentActivityCard(snapshot: snapshot([]), text: text,
-                                                     sourceControl: AnyView(Text(text.activityLocalLogs))))
-        suite.expect(announces(firstRun, text.activityLocalLogs) && announces(firstRun, text.empty)
+                                                     sourceControl: AnyView(Text(localLogs))))
+        suite.expect(announces(firstRun, localLogs) && announces(firstRun, text.empty)
                         && !announces(firstRun, AgentFormat.cost(0)),
                      "the profile picker keeps the empty local history message instead of inventing a zero cost")
         let emptyProfile = CodexAccountTokenActivity(days: []).activitySnapshot(now: profileDay, timeZone: west)

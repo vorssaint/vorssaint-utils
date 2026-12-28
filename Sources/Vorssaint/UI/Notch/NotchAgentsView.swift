@@ -867,10 +867,11 @@ private struct NotchAgentActivitySourceCard: View {
     }
 
     private var sourceMenu: some View {
-        let selected = usingAccount ? text.activityChatGPTProfile : text.activityLocalLogs
+        let source = AgentActivitySourceStrings.localized(language)
+        let selected = usingAccount ? source.profile : source.localLogs
         return NotchMenuButton(title: selected, items: [
-            NotchMenuItem(title: text.activityLocalLogs, checked: !usingAccount) { prefersAccount = false },
-            NotchMenuItem(title: text.activityChatGPTProfile, checked: usingAccount) {
+            NotchMenuItem(title: source.localLogs, checked: !usingAccount) { prefersAccount = false },
+            NotchMenuItem(title: source.profile, checked: usingAccount) {
                 reading = nil
                 prefersAccount = true
                 refresh = Refresh()
@@ -913,7 +914,7 @@ private struct NotchAgentActivitySourceCard: View {
         switch failure {
         case .missing: return text.resetsNeedCodex
         case .needsSignIn: return account.signIn
-        case .outdated, .refused, .unreachable: return text.activityProfileUnavailable
+        case .outdated, .refused, .unreachable: return AgentActivitySourceStrings.localized(language).unavailable
         }
     }
 
