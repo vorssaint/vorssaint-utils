@@ -238,5 +238,57 @@ enum TrackpadGesturesTests {
         suite.expect(rightStep.continuousEvents == [.step(fingers: .three, action: .volume, delta: -1)],
                      "right-half downward drag steps volume down")
         _ = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, now: 22.15, secondsSinceLastKeyDown: 1.0)
+
+        // MARK: Palm rejection (accidental edge touch + coherent all-finger motion)
+        // 1. Palm resting in bottom-right corner while 2 fingers scroll vertically -> filtered to 2 fingers, never fires volume!
+        let palmStart = [
+            TrackpadTouchPoint(x: 0.90, y: 0.08), // palm corner
+            TrackpadTouchPoint(x: 0.65, y: 0.45),
+            TrackpadTouchPoint(x: 0.72, y: 0.45),
+        ]
+        let palmMoved = [
+            TrackpadTouchPoint(x: 0.90, y: 0.08), // stationary palm
+            TrackpadTouchPoint(x: 0.65, y: 0.65), // 2 fingers scrolling up
+            TrackpadTouchPoint(x: 0.72, y: 0.65),
+        ]
+        _ = contRec.processFrame(fingerCount: 3, center: nil, spread: nil, points: palmStart, now: 30.0, secondsSinceLastKeyDown: 1.0)
+        let palmCornerResult = contRec.processFrame(fingerCount: 3, center: nil, spread: nil, points: palmMoved, now: 30.08, secondsSinceLastKeyDown: 1.0)
+        suite.expect(palmCornerResult.continuousEvents.isEmpty && palmCornerResult.fired == nil,
+                     "palm in bottom corner + 2 scrolling fingers never triggers 3-finger volume/brightness")
+        _ = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, points: [], now: 30.12, secondsSinceLastKeyDown: 1.0)
+
+        // 2. Stationary 3rd touch even *inside* trackpad + 2 fingers moving up -> rejected because all 3 fingers did not move together!
+        let stationaryThirdStart = [
+            TrackpadTouchPoint(x: 0.60, y: 0.30), // stationary palm/thumb inside pad
+            TrackpadTouchPoint(x: 0.70, y: 0.45),
+            TrackpadTouchPoint(x: 0.77, y: 0.45),
+        ]
+        let stationaryThirdMoved = [
+            TrackpadTouchPoint(x: 0.60, y: 0.305), // barely moved
+            TrackpadTouchPoint(x: 0.70, y: 0.60),  // 2 fingers moved up
+            TrackpadTouchPoint(x: 0.77, y: 0.60),
+        ]
+        _ = contRec.processFrame(fingerCount: 3, center: nil, spread: nil, points: stationaryThirdStart, now: 31.0, secondsSinceLastKeyDown: 1.0)
+        let stationaryResult = contRec.processFrame(fingerCount: 3, center: nil, spread: nil, points: stationaryThirdMoved, now: 31.08, secondsSinceLastKeyDown: 1.0)
+        suite.expect(stationaryResult.continuousEvents.isEmpty && stationaryResult.fired == nil,
+                     "stationary 3rd touch + 2 moving fingers rejected by coherent motion rule")
+        _ = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, points: [], now: 31.12, secondsSinceLastKeyDown: 1.0)
+
+        // 3. Genuine 3-finger vertical drag where ALL 3 fingers move up together -> fires volume!
+        let realThreeStart = [
+            TrackpadTouchPoint(x: 0.62, y: 0.42),
+            TrackpadTouchPoint(x: 0.70, y: 0.45),
+            TrackpadTouchPoint(x: 0.78, y: 0.43),
+        ]
+        let realThreeMoved = [
+            TrackpadTouchPoint(x: 0.62, y: 0.50),
+            TrackpadTouchPoint(x: 0.70, y: 0.53),
+            TrackpadTouchPoint(x: 0.78, y: 0.51),
+        ]
+        _ = contRec.processFrame(fingerCount: 3, center: nil, spread: nil, points: realThreeStart, now: 32.0, secondsSinceLastKeyDown: 1.0)
+        let realThreeResult = contRec.processFrame(fingerCount: 3, center: nil, spread: nil, points: realThreeMoved, now: 32.08, secondsSinceLastKeyDown: 1.0)
+        suite.expect(realThreeResult.continuousEvents == [.begin(fingers: .three, action: .volume, initialDirection: 1)],
+                     "all 3 fingers moving up together on right half triggers volume cleanly")
+        _ = contRec.processFrame(fingerCount: 0, center: nil, spread: nil, points: [], now: 32.12, secondsSinceLastKeyDown: 1.0)
     }
 }

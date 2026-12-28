@@ -19,6 +19,7 @@ final class MultitouchTrackpadMonitor: ObservableObject {
         let centerX: Float
         let centerY: Float
         let spread: Float
+        let points: [TrackpadTouchPoint]
     }
 
     struct ContactFrame {
@@ -330,6 +331,8 @@ private enum MultitouchBridge {
     static func touchGeometry(touches: UnsafeMutableRawPointer?,
                               count: Int) -> MultitouchTrackpadMonitor.Geometry? {
         guard let touches, count > 0 else { return nil }
+        var points: [TrackpadTouchPoint] = []
+        points.reserveCapacity(count)
         var sumX: Float = 0
         var sumY: Float = 0
         for index in 0..<count {
@@ -338,22 +341,23 @@ private enum MultitouchBridge {
             let y = base.loadUnaligned(fromByteOffset: touchPositionYOffset, as: Float.self)
             guard x.isFinite, y.isFinite,
                   x >= -0.2, x <= 1.2, y >= -0.2, y <= 1.2 else { return nil }
+            points.append(TrackpadTouchPoint(x: x, y: y))
             sumX += x
             sumY += y
         }
         let centerX = sumX / Float(count)
         let centerY = sumY / Float(count)
         var spread: Float = 0
-        for index in 0..<count {
-            let base = touches.advanced(by: index * touchStride)
-            let x = base.loadUnaligned(fromByteOffset: touchPositionXOffset, as: Float.self)
-            let y = base.loadUnaligned(fromByteOffset: touchPositionYOffset, as: Float.self)
-            let dx = x - centerX
-            let dy = y - centerY
+        for point in points {
+            let dx = point.x - centerX
+            let dy = point.y - centerY
             spread += (dx * dx + dy * dy).squareRoot()
         }
         spread /= Float(count)
-        return MultitouchTrackpadMonitor.Geometry(centerX: centerX, centerY: centerY, spread: spread)
+        return MultitouchTrackpadMonitor.Geometry(centerX: centerX,
+                                                  centerY: centerY,
+                                                  spread: spread,
+                                                  points: points)
     }
 
     private static func symbol<T>(_ name: String) -> T? {

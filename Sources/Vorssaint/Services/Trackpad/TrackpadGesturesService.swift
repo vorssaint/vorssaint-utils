@@ -253,16 +253,28 @@ final class TrackpadGesturesService: ObservableObject {
         )
         let center = frame.geometry.map { ($0.centerX, $0.centerY) }
         let spread = frame.geometry?.spread
+        let points = frame.geometry?.points
+        let sanitizedCount: Int
+        let plausibleCluster: Bool
+        if let points, !points.isEmpty {
+            let sanitized = TrackpadGesturesSupport.sanitizedContacts(from: points)
+            sanitizedCount = sanitized.points.count
+            plausibleCluster = sanitized.isPlausibleCluster
+        } else {
+            sanitizedCount = frame.fingerCount
+            plausibleCluster = true
+        }
         let result = stateLock.withLock { () -> TrackpadGesturesSupport.StepResult in
             let isEnabledMultiFinger: Bool = {
-                guard frame.fingerCount >= 3,
-                      let fingers = TrackpadFingerCount(rawValue: frame.fingerCount) else {
+                guard plausibleCluster,
+                      sanitizedCount >= 3,
+                      let fingers = TrackpadFingerCount(rawValue: sanitizedCount) else {
                     return false
                 }
                 return activeConfig.hasAnyActiveBinding(for: fingers)
             }()
             scrollGate.noteContactFrame(
-                fingerCount: frame.fingerCount,
+                fingerCount: sanitizedCount,
                 isEnabledMultiFinger: isEnabledMultiFinger,
                 now: frame.uptime
             )
@@ -270,6 +282,7 @@ final class TrackpadGesturesService: ObservableObject {
                 fingerCount: frame.fingerCount,
                 center: center,
                 spread: spread,
+                points: points,
                 now: frame.uptime,
                 secondsSinceLastKeyDown: secondsSinceKeyDown
             )
@@ -277,7 +290,7 @@ final class TrackpadGesturesService: ObservableObject {
                 scrollGate.noteGestureFired(fingers: fired.fingers, now: frame.uptime)
             }
             if !step.continuousEvents.isEmpty,
-               let fingers = TrackpadFingerCount(rawValue: frame.fingerCount) {
+               let fingers = TrackpadFingerCount(rawValue: sanitizedCount) {
                 scrollGate.noteGestureFired(fingers: fingers, now: frame.uptime)
             }
             return step

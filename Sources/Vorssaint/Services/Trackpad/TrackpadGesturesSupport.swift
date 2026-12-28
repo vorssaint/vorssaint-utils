@@ -4,6 +4,12 @@
 import CoreGraphics
 import Foundation
 
+/// Normalized touch coordinate on the trackpad (x: 0 left…1 right, y: 0 bottom…1 top).
+struct TrackpadTouchPoint: Equatable {
+    let x: Float
+    let y: Float
+}
+
 /// Number of fingers supported by Trackpad Gestures.
 enum TrackpadFingerCount: Int, CaseIterable, Identifiable, Codable, Hashable {
     case two = 2
@@ -448,10 +454,107 @@ enum TrackpadGesturesSupport {
     static let palmRejectionSwipeWindow: TimeInterval = 0.14
     static let palmRejectionTapWindow: TimeInterval = 0.25
     static let appCycleSessionTimeout: TimeInterval = 2.5
+    /// Maximum distance of any finger from the group centroid for a 3- or
+    /// 4-finger gesture; a palm resting in a corner with two fingers scrolling
+    /// in the middle exceeds this easily.
+    static let maxClusterRadius: Float = 0.40
+    /// Minimum fraction of the gesture threshold that *every* individual finger
+    /// must travel in the same direction for a 3/4-finger swipe or drag to
+    /// commit. Rejects 2 scrolling fingers + 1 stationary palm/thumb touch.
+    static let coherentMotionMinRatio: Float = 0.40
     /// How long after 3/4-finger contact ends we keep suppressing trackpad
     /// momentum scroll events so inertia from a swipe never scrolls the app
     /// beneath the cursor.
     static let scrollSuppressionTail: TimeInterval = 0.50
+
+    /// Returns true when a touch sits in the palm-rest accidental edge zone
+    /// (very bottom rim, bottom-left/bottom-right palm corners, or extreme side rims).
+    static func isAccidentalEdgeTouch(_ point: TrackpadTouchPoint) -> Bool {
+        if point.y < 0.06 { return true }
+        if point.y < 0.17 && (point.x < 0.20 || point.x > 0.80) { return true }
+        if point.x < 0.05 || point.x > 0.95 { return true }
+        return false
+    }
+
+    /// Removes accidental edge/palm touches and recomputes effective finger
+    /// count, centroid, spread, and whether the cluster is geometrically tight
+    /// enough to be a real multi-finger hand gesture.
+    static func sanitizedContacts(from points: [TrackpadTouchPoint])
+        -> (points: [TrackpadTouchPoint], center: (x: Float, y: Float)?, spread: Float?, isPlausibleCluster: Bool) {
+        let filtered = points.count >= 2 ? points.filter { !isAccidentalEdgeTouch($0) } : points
+        guard !filtered.isEmpty else {
+            return ([], nil, nil, false)
+        }
+        var sumX: Float = 0
+        var sumY: Float = 0
+        for p in filtered {
+            sumX += p.x
+            sumY += p.y
+        }
+        let cx = sumX / Float(filtered.count)
+        let cy = sumY / Float(filtered.count)
+        var spread: Float = 0
+        var maxDist: Float = 0
+        for p in filtered {
+            let dx = p.x - cx
+            let dy = p.y - cy
+            let d = (dx * dx + dy * dy).squareRoot()
+            spread += d
+            if d > maxDist { maxDist = d }
+        }
+        spread /= Float(filtered.count)
+        let plausible = filtered.count < 3 || maxDist <= maxClusterRadius
+        return (filtered, (cx, cy), spread, plausible)
+    }
+
+    /// Greedy nearest-neighbor matching of `newPoints` onto `previous` so each
+    /// finger keeps its correspondence with its starting position without
+    /// relying on private touch-ID struct offsets.
+    static func matchPoints(_ newPoints: [TrackpadTouchPoint],
+                            to previous: [TrackpadTouchPoint]) -> [TrackpadTouchPoint] {
+        guard newPoints.count == previous.count, !newPoints.isEmpty else { return newPoints }
+        var remaining = Array(newPoints.indices)
+        var matched: [TrackpadTouchPoint] = []
+        matched.reserveCapacity(previous.count)
+        for prev in previous {
+            var bestRemainingIdx = 0
+            var bestDistSq = Float.greatestFiniteMagnitude
+            for (rIdx, candidateIdx) in remaining.enumerated() {
+                let c = newPoints[candidateIdx]
+                let dx = c.x - prev.x
+                let dy = c.y - prev.y
+                let distSq = dx * dx + dy * dy
+                if distSq < bestDistSq {
+                    bestDistSq = distSq
+                    bestRemainingIdx = rIdx
+                }
+            }
+            let chosen = remaining.remove(at: bestRemainingIdx)
+            matched.append(newPoints[chosen])
+        }
+        return matched
+    }
+
+    /// True when every finger individually moved at least `minPerFinger` along
+    /// `axis` in `direction` (+1 or -1). Prevents 2 moving fingers + 1
+    /// stationary palm touch from firing a 3-finger swipe or continuous drag.
+    static func allFingersMovedTogether(start: [TrackpadTouchPoint],
+                                        current: [TrackpadTouchPoint],
+                                        axis: ContinuousAxis,
+                                        direction: Int,
+                                        minPerFinger: Float) -> Bool {
+        guard start.count == current.count, !start.isEmpty else { return true }
+        let sign = Float(direction >= 0 ? 1 : -1)
+        for i in 0..<start.count {
+            let delta: Float = axis == .horizontal
+                ? (current[i].x - start[i].x) * sign
+                : (current[i].y - start[i].y) * sign
+            if delta < minPerFinger {
+                return false
+            }
+        }
+        return true
+    }
 
     /// Decides whether a trackpad `scrollWheel` event belongs to an active
     /// 3- or 4-finger gesture (or its post-lift momentum tail) and should be
@@ -548,6 +651,8 @@ enum TrackpadGesturesSupport {
         private var startUptime: TimeInterval?
         private var startCenter: (x: Float, y: Float)?
         private var startSpread: Float?
+        private var startPoints: [TrackpadTouchPoint]?
+        private var trackedPoints: [TrackpadTouchPoint]?
         private var maxMovement: Float = 0
         private var maxSpreadChange: Float = 0
         private var exceededCount = false
@@ -586,6 +691,7 @@ enum TrackpadGesturesSupport {
             fingerCount count: Int,
             center: (x: Float, y: Float)?,
             spread: Float?,
+            points: [TrackpadTouchPoint]? = nil,
             now: TimeInterval,
             secondsSinceLastKeyDown: TimeInterval
         ) -> StepResult {
@@ -596,7 +702,29 @@ enum TrackpadGesturesSupport {
                 result.fired = pending
             }
 
-            if count <= 0 {
+            // Apply accidental palm edge-zone & cluster filtering when raw
+            // per-finger points are provided.
+            let effectiveCount: Int
+            let effectiveCenter: (x: Float, y: Float)?
+            let effectiveSpread: Float?
+            let effectivePoints: [TrackpadTouchPoint]?
+            let plausibleCluster: Bool
+            if let points, !points.isEmpty {
+                let sanitized = TrackpadGesturesSupport.sanitizedContacts(from: points)
+                effectiveCount = sanitized.points.count
+                effectiveCenter = sanitized.center
+                effectiveSpread = sanitized.spread
+                effectivePoints = sanitized.points
+                plausibleCluster = sanitized.isPlausibleCluster
+            } else {
+                effectiveCount = count
+                effectiveCenter = center
+                effectiveSpread = spread
+                effectivePoints = nil
+                plausibleCluster = true
+            }
+
+            if effectiveCount <= 0 {
                 if let cont = activeContinuous {
                     activeContinuous = nil
                     result.continuousEvents.append(.end(fingers: cont.fingers, action: cont.action, commit: true))
@@ -616,15 +744,15 @@ enum TrackpadGesturesSupport {
             // lifts (e.g. 3 -> 2), commit immediately instead of letting the
             // remaining fingers' shifted centroid fire phantom extra steps.
             if var cont = activeContinuous {
-                if count != cont.fingers.rawValue {
+                if effectiveCount != cont.fingers.rawValue {
                     activeContinuous = nil
                     hasFiredInTouch = true
                     result.continuousEvents.append(.end(fingers: cont.fingers, action: cont.action, commit: true))
                     result.nextDeadline = nil
                     return result
                 }
-                if let center {
-                    let current = cont.axis == .horizontal ? center.x : center.y
+                if let effectiveCenter {
+                    let current = cont.axis == .horizontal ? effectiveCenter.x : effectiveCenter.y
                     let baseStep = config.sensitivity.continuousStep(for: cont.action)
                     let minFirstStepDelay: TimeInterval = cont.action == .switcher ? 0.09 : 0
                     var diff = current - cont.anchor
@@ -649,7 +777,7 @@ enum TrackpadGesturesSupport {
             }
 
             // More than 4 fingers cancels the whole touch sequence.
-            if count > 4 {
+            if effectiveCount > 4 {
                 exceededCount = true
                 result.nextDeadline = pendingTapDeadline
                 return result
@@ -661,22 +789,32 @@ enum TrackpadGesturesSupport {
                 return result
             }
 
-            if let candidate = TrackpadFingerCount(rawValue: count),
+            if !plausibleCluster {
+                result.nextDeadline = pendingTapDeadline
+                return result
+            }
+
+            if let candidate = TrackpadFingerCount(rawValue: effectiveCount),
                config.hasAnyActiveBinding(for: candidate) {
                 if let current = activeFingers {
                     if candidate.rawValue > current.rawValue {
                         // Promote to higher finger count while fingers are still landing,
                         // provided the lower count hasn't already moved far.
                         if maxMovement < config.sensitivity.swipeThreshold * 0.5 {
-                            beginCandidate(candidate, center: center, spread: spread, now: now)
+                            beginCandidate(candidate,
+                                           center: effectiveCenter,
+                                           spread: effectiveSpread,
+                                           points: effectivePoints,
+                                           now: now)
                         } else {
                             exceededCount = true
                         }
                     } else if candidate == current {
                         let (fired, contBegin) = advanceActiveCandidate(
                             candidate,
-                            center: center,
-                            spread: spread,
+                            center: effectiveCenter,
+                            spread: effectiveSpread,
+                            points: effectivePoints,
                             now: now,
                             secondsSinceLastKeyDown: secondsSinceLastKeyDown
                         )
@@ -689,9 +827,13 @@ enum TrackpadGesturesSupport {
                     }
                     // Lower count while lifting from a higher count: wait for pad to empty.
                 } else {
-                    beginCandidate(candidate, center: center, spread: spread, now: now)
+                    beginCandidate(candidate,
+                                   center: effectiveCenter,
+                                   spread: effectiveSpread,
+                                   points: effectivePoints,
+                                   now: now)
                 }
-            } else if let current = activeFingers, count > current.rawValue {
+            } else if let current = activeFingers, effectiveCount > current.rawValue {
                 // Extra finger landed beyond our tracked count (e.g. 4th finger when only 3 is enabled).
                 exceededCount = true
             }
@@ -739,11 +881,14 @@ enum TrackpadGesturesSupport {
         private mutating func beginCandidate(_ fingers: TrackpadFingerCount,
                                              center: (x: Float, y: Float)?,
                                              spread: Float?,
+                                             points: [TrackpadTouchPoint]?,
                                              now: TimeInterval) {
             activeFingers = fingers
             startUptime = now
             startCenter = center
             startSpread = spread
+            startPoints = points
+            trackedPoints = points
             maxMovement = 0
             maxSpreadChange = 0
             sawButtonPress = false
@@ -754,12 +899,16 @@ enum TrackpadGesturesSupport {
             _ fingers: TrackpadFingerCount,
             center: (x: Float, y: Float)?,
             spread: Float?,
+            points: [TrackpadTouchPoint]?,
             now: TimeInterval,
             secondsSinceLastKeyDown: TimeInterval
         ) -> (RecognizedGesture?, ContinuousEvent?) {
             guard let startCenter, let startSpread, let center, let spread else {
                 positionUnavailable = true
                 return (nil, nil)
+            }
+            if let points, let prev = trackedPoints, points.count == prev.count {
+                trackedPoints = TrackpadGesturesSupport.matchPoints(points, to: prev)
             }
             let dx = center.x - startCenter.x
             let dy = center.y - startCenter.y
@@ -807,21 +956,36 @@ enum TrackpadGesturesSupport {
             let absX = abs(dx)
             let absY = abs(dy)
 
+            func fingersCoherent(axis: ContinuousAxis, direction: Int, threshold: Float) -> Bool {
+                guard let s = startPoints, let t = trackedPoints, s.count == t.count else {
+                    return true
+                }
+                return TrackpadGesturesSupport.allFingersMovedTogether(
+                    start: s,
+                    current: t,
+                    axis: axis,
+                    direction: direction,
+                    minPerFinger: threshold * TrackpadGesturesSupport.coherentMotionMinRatio
+                )
+            }
+
             // Continuous horizontal drag takes precedence over discrete horizontal swipes
             if continuousCfg.hasHorizontal,
                absX >= continuousThreshold,
                absX >= absY * TrackpadGesturesSupport.swipeAxisDominance {
                 let dir = dx > 0 ? 1 : -1
-                activeContinuous = ActiveContinuous(
-                    fingers: fingers,
-                    axis: .horizontal,
-                    action: continuousCfg.horizontal,
-                    anchor: center.x,
-                    startedAt: now
-                )
-                hasFiredInTouch = true
-                clearPendingTap()
-                return (nil, .begin(fingers: fingers, action: continuousCfg.horizontal, initialDirection: dir))
+                if fingersCoherent(axis: .horizontal, direction: dir, threshold: continuousThreshold) {
+                    activeContinuous = ActiveContinuous(
+                        fingers: fingers,
+                        axis: .horizontal,
+                        action: continuousCfg.horizontal,
+                        anchor: center.x,
+                        startedAt: now
+                    )
+                    hasFiredInTouch = true
+                    clearPendingTap()
+                    return (nil, .begin(fingers: fingers, action: continuousCfg.horizontal, initialDirection: dir))
+                }
             }
 
             // Continuous vertical drag (whole pad or split left/right half)
@@ -830,37 +994,45 @@ enum TrackpadGesturesSupport {
                absY >= continuousThreshold,
                absY >= absX * TrackpadGesturesSupport.swipeAxisDominance {
                 let dir = dy > 0 ? 1 : -1
-                activeContinuous = ActiveContinuous(
-                    fingers: fingers,
-                    axis: .vertical,
-                    action: verticalContinuousAction,
-                    anchor: center.y,
-                    startedAt: now
-                )
-                hasFiredInTouch = true
-                clearPendingTap()
-                return (nil, .begin(fingers: fingers, action: verticalContinuousAction, initialDirection: dir))
+                if fingersCoherent(axis: .vertical, direction: dir, threshold: continuousThreshold) {
+                    activeContinuous = ActiveContinuous(
+                        fingers: fingers,
+                        axis: .vertical,
+                        action: verticalContinuousAction,
+                        anchor: center.y,
+                        startedAt: now
+                    )
+                    hasFiredInTouch = true
+                    clearPendingTap()
+                    return (nil, .begin(fingers: fingers, action: verticalContinuousAction, initialDirection: dir))
+                }
             }
 
             // Discrete swipe: centroid moved past threshold along a dominant axis.
             if !continuousCfg.hasHorizontal,
                absX >= swipeThreshold && absX >= absY * TrackpadGesturesSupport.swipeAxisDominance {
-                let kind: TrackpadGestureKind = dx < 0 ? .swipeLeft : .swipeRight
-                let action = config.action(for: fingers, kind: kind)
-                if !action.isNone {
-                    hasFiredInTouch = true
-                    clearPendingTap()
-                    return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
+                let dir = dx > 0 ? 1 : -1
+                if fingersCoherent(axis: .horizontal, direction: dir, threshold: swipeThreshold) {
+                    let kind: TrackpadGestureKind = dx < 0 ? .swipeLeft : .swipeRight
+                    let action = config.action(for: fingers, kind: kind)
+                    if !action.isNone {
+                        hasFiredInTouch = true
+                        clearPendingTap()
+                        return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
+                    }
                 }
             } else if verticalContinuousAction.isNone,
                       absY >= swipeThreshold && absY >= absX * TrackpadGesturesSupport.swipeAxisDominance {
-                // MultitouchSupport y=0 is bottom, y=1 is top.
-                let kind: TrackpadGestureKind = dy > 0 ? .swipeUp : .swipeDown
-                let action = config.action(for: fingers, kind: kind)
-                if !action.isNone {
-                    hasFiredInTouch = true
-                    clearPendingTap()
-                    return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
+                let dir = dy > 0 ? 1 : -1
+                if fingersCoherent(axis: .vertical, direction: dir, threshold: swipeThreshold) {
+                    // MultitouchSupport y=0 is bottom, y=1 is top.
+                    let kind: TrackpadGestureKind = dy > 0 ? .swipeUp : .swipeDown
+                    let action = config.action(for: fingers, kind: kind)
+                    if !action.isNone {
+                        hasFiredInTouch = true
+                        clearPendingTap()
+                        return (RecognizedGesture(fingers: fingers, kind: kind, action: action), nil)
+                    }
                 }
             }
 
@@ -949,6 +1121,8 @@ enum TrackpadGesturesSupport {
             startUptime = nil
             startCenter = nil
             startSpread = nil
+            startPoints = nil
+            trackedPoints = nil
             maxMovement = 0
             maxSpreadChange = 0
             exceededCount = false
