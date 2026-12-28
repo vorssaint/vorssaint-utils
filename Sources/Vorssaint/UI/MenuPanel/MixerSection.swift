@@ -234,6 +234,8 @@ struct MixerSection: View {
                 .help(l10n.s.mixerSoundEffectsOutputTooltip)
             }
 
+            SystemAlertVolumeControl()
+
             if systemSoundOutputDevices.isEmpty {
                 inputMessage(l10n.s.mixerSystemOutputNoDevices, systemImage: "bell.slash")
             }
@@ -1533,3 +1535,84 @@ private struct LiquidGlassMixerSlider: View {
     }
 }
 #endif
+
+
+// macOS stores its own relative alert volume. Standard Additions adjusts only
+// that setting, so no output gain, mute state, or audio route is rewritten.
+private enum SystemAlertVolume {
+    private static let queue = DispatchQueue(label: "Vorssaint.SystemAlertVolume")
+
+    static func readBack(afterSetting percent: Int? = nil) async -> Int? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if let percent, !(0...100).contains(percent) {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                var arguments = ["-e", "alert volume of (get volume settings)"]
+                if let percent {
+                    arguments.insert(contentsOf: ["-e", "set volume alert volume \(percent)"], at: 0)
+                }
+                let result = Shell.run("/usr/bin/osascript", arguments, maxOutputBytes: 1024)
+                let level = Int(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
+                continuation.resume(returning: result.status == 0
+                                    ? level.flatMap { (0...100).contains($0) ? $0 : nil }
+                                    : nil)
+            }
+        }
+    }
+}
+
+private struct SystemAlertVolumeControl: View {
+    @State private var level: Int?
+    @State private var requestedLevel: Int?
+    @State private var requestGeneration = 0
+
+    var body: some View {
+        Group {
+            if let level {
+                HStack {
+                    Slider(value: Binding(
+                        get: { Double(requestedLevel ?? level) },
+                        set: { value in
+                            requestedLevel = Int(value.rounded())
+                            requestGeneration += 1
+                        }), in: 0...100, step: 1) {
+                            Text("Alert volume")
+                        }
+                        .controlSize(.small)
+                    Text("\(requestedLevel ?? level)%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Alert volume unavailable")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                if requestedLevel == nil {
+                    let generation = requestGeneration
+                    let current = await SystemAlertVolume.readBack()
+                    if !Task.isCancelled, requestGeneration == generation { level = current }
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .task(id: requestGeneration) {
+            guard let requestedLevel else { return }
+            let generation = requestGeneration
+            do {
+                try await Task.sleep(for: .milliseconds(150))
+            } catch {
+                return
+            }
+            let current = await SystemAlertVolume.readBack(afterSetting: requestedLevel)
+            guard !Task.isCancelled, generation == requestGeneration else { return }
+            level = current
+            self.requestedLevel = nil
+        }
+    }
+}
