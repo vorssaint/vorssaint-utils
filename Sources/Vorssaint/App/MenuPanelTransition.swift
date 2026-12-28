@@ -481,6 +481,9 @@ final class MenuPanelTransition {
         CATransaction.setDisableActions(true)
         transitionCard.contents = pixels
         transitionCard.contentsScale = window.backingScaleFactor
+        // AppKit can reorder the hosting view's layer on its first layout.
+        // Keep the controls above the glass even on flights without an icon.
+        transitionCard.zPosition = 1
         transitionCard.cornerRadius = Self.cardCornerRadius
         transitionCard.cornerCurve = .continuous
         transitionCard.masksToBounds = true
