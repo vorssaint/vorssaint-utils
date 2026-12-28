@@ -23,6 +23,9 @@ enum ExitCountryTests {
         }
 
         for language in AppLanguage.allCases {
+            suite.expect(ExitCountryStrings.supportedCodes.contains(language.rawValue)
+                         && ExitFlagStrings.supportedCodes.contains(language.rawValue),
+                         "both country catalogs cover \(language.rawValue)")
             let strings = ExitCountryStrings.localized(language)
             suite.expect(TestFormat.parse(strings.captionFormat)?.conversions == ["d"]
                          && strings.caption.contains("Cloudflare") && strings.caption.contains("5"),
