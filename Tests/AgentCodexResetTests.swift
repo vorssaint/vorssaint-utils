@@ -9,6 +9,7 @@ enum AgentCodexResetTests {
     static func run(_ suite: TestSuite) {
         answers(suite)
         activityAnswers(suite)
+        activityWindow(suite)
         discovery(suite)
         profileDiscovery(suite)
         conversations(suite)
@@ -135,6 +136,24 @@ enum AgentCodexResetTests {
                      "malformed counts, dates and conflicting bucket duplicates cannot masquerade as an exact total")
     }
 
+    private static func activityWindow(_ suite: TestSuite) {
+        let west = TimeZone(secondsFromGMT: -8 * 3_600)!
+        let today = DateComponents(calendar: Calendar(identifier: .gregorian), timeZone: west,
+                                   year: 2026, month: 12, day: 31).date!
+        let first = CodexAccountTokenActivity.Day(date: "2026-12-31", tokens: 24)
+        let remote = CodexAccountTokenActivity.Day(date: "2027-01-01", tokens: 17)
+        let outlier = CodexAccountTokenActivity.Day(date: "2099-12-31", tokens: 52)
+        let current = CodexAccountTokenActivity(days: [first, .init(date: remote.date, tokens: 0), outlier])
+            .activitySnapshot(now: today, timeZone: west)
+        suite.expect(current.days.last?.start == today && current.historyTotal.tokens.total == 24,
+                     "an empty tomorrow and a distant future bucket cannot displace current profile activity")
+        let ahead = CodexAccountTokenActivity(days: [first, remote, outlier])
+            .activitySnapshot(now: today, timeZone: west)
+        suite.expect(ahead.days.last?.start == today.addingTimeInterval(86_400)
+                        && ahead.days.last?.total.tokens.total == 17 && ahead.historyTotal.tokens.total == 41,
+                     "the profile may already have activity on the next civil day across a year boundary")
+    }
+
     // MARK: Discovery
 
     private static func discovery(_ suite: TestSuite) {
@@ -239,6 +258,12 @@ enum AgentCodexResetTests {
                                                             loginPath: loginPath, findExecutable: discover)
         suite.expect((try? refreshed.reading.get())?.days == [] && shellReads == 1,
                      "refresh can reuse a previously discovered PATH without running the shell again")
+        let cancelled = BoundedProcessCancellation()
+        cancelled.cancel()
+        let skipped = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, searchingShell: true,
+                                                          cancellation: cancelled, loginPath: loginPath, findExecutable: discover)
+        suite.expect(skipped.reading == .failure(.unreachable) && shellReads == 1,
+                     "cancelling a profile retry before discovery also skips the login shell")
     }
 
     /// Answers each question by its method, with a notification, a request

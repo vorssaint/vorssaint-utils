@@ -126,6 +126,16 @@ enum NotchAgentLimitReadingTests {
         suite.expect(announces(profileNodes, text.tokens(AgentFormat.tokens(2_105_071_903, locale: locale)))
                         && announces(profileNodes, text.busiestDay),
                      "profile activity reads as tokens without relying on local request counts or pricing")
+        let hoveredDay = profileDay.addingTimeInterval(-86_400)
+        let hoveredProfile = nodes(NotchAgentActivityCard(snapshot: account, text: text, isAccount: true, hovered: hoveredDay))
+        let formattedDay = hoveredDay.formatted(.dateTime.day().month(.abbreviated).locale(locale))
+        suite.expect(announces(hoveredProfile, formattedDay + " · " + text.tokens("0")),
+                     "the hovered profile day announces its own count in tokens, including zero")
+        let firstRun = nodes(NotchAgentActivityCard(snapshot: snapshot([]), text: text,
+                                                     sourceControl: AnyView(Text(text.activityLocalLogs))))
+        suite.expect(announces(firstRun, text.activityLocalLogs) && announces(firstRun, text.empty)
+                        && !announces(firstRun, AgentFormat.cost(0)),
+                     "the profile picker keeps the empty local history message instead of inventing a zero cost")
         let emptyProfile = CodexAccountTokenActivity(days: []).activitySnapshot(now: profileDay, timeZone: west)
         suite.expect(emptyProfile.days.count == 91 && emptyProfile.historyTotal.tokens.total == 0,
                      "an available profile with no daily usage renders an empty calendar")

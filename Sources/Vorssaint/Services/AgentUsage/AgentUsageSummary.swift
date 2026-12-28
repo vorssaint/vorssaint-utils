@@ -101,19 +101,18 @@ extension CodexAccountTokenActivity {
     func activitySnapshot(now: Date, timeZone: TimeZone = .current) -> AgentUsageSnapshot {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
+        let civilDate = Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day()
         let today = calendar.startOfDay(for: now)
-        let end = max(today, days.last.flatMap { formatter.date(from: $0.date) } ?? today)
         let totals = Dictionary(uniqueKeysWithValues: days.map { ($0.date, $0.tokens) })
+        // A profile can already have activity for tomorrow in a different time zone.
+        // A farther future bucket must not push today's activity off the chart.
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let end = (totals[civilDate.format(tomorrow)] ?? 0) > 0 ? tomorrow : today
         var snapshot = AgentUsageSnapshot(loaded: true, now: now)
         snapshot.days = (0..<AgentUsageSnapshot.dayCount).compactMap { index in
             guard let date = calendar.date(byAdding: .day, value: index - (AgentUsageSnapshot.dayCount - 1), to: end)
             else { return nil }
-            guard let count = totals[formatter.string(from: date)] else { return AgentBucket(start: date) }
+            guard let count = totals[civilDate.format(date)] else { return AgentBucket(start: date) }
             // The service supplies a token total, without input/output or request counts.
             return AgentBucket(start: date, byProvider: [.codex: AgentTotals(tokens: AgentTokens(input: count))])
         }

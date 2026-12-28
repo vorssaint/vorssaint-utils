@@ -977,17 +977,32 @@ private struct NotchAgentActivityCard: View {
                             .accessibilityValue("\(streak)")
                     }
                 }
-                GeometryReader { proxy in
-                    let map = NotchAgentHeatmap.width(height: proxy.size.height, days: snapshot.days)
-                    HStack(alignment: .top, spacing: 14) {
-                        NotchAgentHeatmap(days: snapshot.days, byCost: byCost, hovered: $hovered)
-                            .frame(width: map, height: proxy.size.height)
-                        figures(total: total, byCost: byCost)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                if !isAccount && sourceControl != nil && snapshot.seen.isEmpty {
+                    // The source picker keeps this card visible even before the first log.
+                    Text(snapshot.loaded ? text.empty : text.loading)
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                } else {
+                    GeometryReader { proxy in
+                        let map = NotchAgentHeatmap.width(height: proxy.size.height, days: snapshot.days)
+                        HStack(alignment: .top, spacing: 14) {
+                            NotchAgentHeatmap(days: snapshot.days, byCost: byCost, hovered: $hovered)
+                                .frame(width: map, height: proxy.size.height)
+                                .help(isAccount ? pointed.map { tokenCount($0.total) } ?? "" : "")
+                            figures(total: total, byCost: byCost)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
                     }
                 }
             }
         }
+    }
+
+    private var pointed: AgentBucket? {
+        hovered.flatMap { date in snapshot.days.first { $0.start == date } }
+    }
+
+    private func tokenCount(_ total: AgentTotals) -> String {
+        text.tokens(total.tokens.total.formatted(.number.locale(locale)))
     }
 
     /// The total for the whole map, its active days and its busiest day; a
@@ -997,7 +1012,6 @@ private struct NotchAgentActivityCard: View {
         let busiest = snapshot.days.lazy
             .filter { isAccount ? hasActivity($0) : $0.total.requests > 0 }
             .max { $0.total.weight(byCost: byCost) < $1.total.weight(byCost: byCost) }
-        let pointed = hovered.flatMap { date in snapshot.days.first { $0.start == date } }
         let partial = byCost && total.hasPartialCost
         let amount = value(total, byCost: byCost, partial: partial)
         return VStack(alignment: .leading, spacing: 2) {
@@ -1007,7 +1021,7 @@ private struct NotchAgentActivityCard: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityLabel(byCost ? text.costDescription(amount, partial: partial) : text.tokens(amount))
-                .help(byCost ? amount : text.tokens(total.tokens.total.formatted(.number.locale(locale))))
+                .help(byCost ? amount : tokenCount(total))
             Text(AgentFormat.span(days: snapshot.days.count, locale: locale))
                 .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
@@ -1016,19 +1030,19 @@ private struct NotchAgentActivityCard: View {
                 let dayPartial = byCost && day.total.hasPartialCost
                 let date = day.start.formatted(.dateTime.day().month(.abbreviated).locale(locale))
                 figure(pointed == nil ? text.busiestDay : day.start.formatted(.dateTime.weekday(.wide).locale(locale)),
-                       date + " · " + value(day.total, byCost: byCost, partial: dayPartial), partial: dayPartial)
-                    .help(byCost ? value(day.total, byCost: true, partial: dayPartial)
-                          : text.tokens(day.total.tokens.total.formatted(.number.locale(locale))))
+                       date + " · " + value(day.total, byCost: byCost, partial: dayPartial), partial: dayPartial,
+                       description: isAccount ? date + " · " + tokenCount(day.total) : nil)
+                    .help(byCost ? value(day.total, byCost: true, partial: dayPartial) : tokenCount(day.total))
             }
         }
     }
 
-    private func figure(_ label: String, _ value: String, partial: Bool = false) -> some View {
+    private func figure(_ label: String, _ value: String, partial: Bool = false, description: String? = nil) -> some View {
         HStack(spacing: 6) {
             Text(label).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 4)
             Text(value).monospacedDigit().lineLimit(1)
-                .accessibilityLabel(text.costDescription(value, partial: partial))
+                .accessibilityLabel(description ?? text.costDescription(value, partial: partial))
         }
         .font(.system(size: 10, weight: .medium))
         .minimumScaleFactor(0.85)
