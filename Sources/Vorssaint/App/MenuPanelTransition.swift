@@ -5,9 +5,17 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// The transform is relative to the backing layer's anchor, which can differ
-/// between the flipped host and AppKit's unflipped popover frame.
 enum MenuPanelGeometry {
+    /// Before macOS 26 the content view already excludes the popover arrow.
+    /// Keep the frame's padding out of the card even on the first layout pass.
+    static func cardContentRect(bounds: CGRect, safeArea: CGRect, fullSize: Bool) -> CGRect? {
+        let visible = safeArea.intersection(bounds)
+        if visible.width > 1, visible.height > 1 { return visible }
+        return fullSize ? nil : bounds
+    }
+
+    /// The transform is relative to the backing layer's anchor, which can differ
+    /// between the flipped host and AppKit's unflipped popover frame.
     static func transform(scale: CGFloat, tipX: CGFloat, frame: CGRect,
                           anchor: CGPoint, flipped: Bool) -> CATransform3D {
         let x = min(frame.width, max(0, tipX - frame.minX))
@@ -152,6 +160,9 @@ final class MenuPanelTransition {
 
     func present(_ window: NSWindow, status: StatusItemController,
                  main: Bool, animated: Bool, tipX: CGFloat) {
+        // A popover can temporarily have no screen during a display change.
+        // Only hide its live controls if a display link can finish the opening.
+        let animated = animated && window.screen != nil && window.contentView != nil
         if self.status !== status || !main || !animated { reset() }
         self.status = status
         self.window = window
@@ -282,7 +293,8 @@ final class MenuPanelTransition {
     }
 
     func reopen(_ window: NSWindow) -> Bool {
-        guard linked, window === self.window, motionEnabled, displayLink != nil else { return false }
+        guard linked, window === self.window, motionEnabled, displayLink != nil,
+              window.screen != nil, window.contentView != nil else { return false }
         animate(opening: true)
         return true
     }
@@ -329,12 +341,10 @@ final class MenuPanelTransition {
     }
 
     private func cardRect(in window: NSWindow, surface: NSView) -> CGRect {
-        if let content = window.contentView {
-            let safe = content.safeAreaRect
-            if safe.width > 1, safe.height > 1 {
-                let rect = content.convert(safe, to: surface)
-                if rect.width > 1, rect.height > 1 { return rect }
-            }
+        if let content = window.contentView,
+           let rect = MenuPanelGeometry.cardContentRect(bounds: content.bounds, safeArea: content.safeAreaRect,
+                                                         fullSize: PanelSurface.popoverHostsFullSizeContent) {
+            return content.convert(rect, to: surface)
         }
         var card = surface.bounds
         card.size.height = max(1, card.size.height - Self.topGap)

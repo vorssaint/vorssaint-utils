@@ -351,6 +351,19 @@ enum MenuPanelRecoveryTests {
                    && pull.opacity >= 0 && pull.opacity <= 1 && pull.opacity <= prevPull.opacity,
                    "closing retracts monotonically without stretch or bounce")
         }
+        let bounds = CGRect(x: 0, y: 0, width: 332, height: 420)
+        let safe = bounds.insetBy(dx: 13, dy: 13)
+        expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: .zero, fullSize: false) == bounds,
+               "an inset popover keeps the complete content while its safe area is pending")
+        expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: .zero, fullSize: true) == nil,
+               "a full-size popover reserves its arrow gap until layout settles")
+        for fullSize in [false, true] {
+            expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: safe, fullSize: fullSize) == safe,
+                   "the card tracks the published safe area in both popover layouts")
+            let stale = CGRect(x: 0, y: 0, width: 332, height: 480)
+            expect(MenuPanelGeometry.cardContentRect(bounds: bounds, safeArea: stale, fullSize: fullSize) == bounds,
+                   "a stale safe area cannot extend the backdrop past the controls during resize")
+        }
         // The hosting view can change preferred height during the first frame.
         // A combined status item can put the icon well off the panel center.
         for height: CGFloat in [456, 426] {
