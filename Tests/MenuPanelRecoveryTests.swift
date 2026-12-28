@@ -160,6 +160,7 @@ enum MenuPanelRecoveryTests {
     final class NotchService {
         static let shared = NotchService()
         var acceptsSystemFeedback = false
+        func openAppPanel(toggle: Bool) {}
         func showMetric(_ metric: String, fromMenuBar reading: MenuBarMetric) {}
     }
     final class MenuPanelFocus {
@@ -167,6 +168,7 @@ enum MenuPanelRecoveryTests {
         var activeMetric: String? = "network"
         var request: String?
         func focus(_ metric: String) { activeMetric = metric; request = metric }
+        func showNormalPanel() { activeMetric = nil; request = nil }
         var switching = false
         var popoverIsVisible = false
         func setSwitchingMetricAnchor(_ value: Bool) { switching = value }
@@ -918,6 +920,27 @@ enum MenuPanelRecoveryTests {
             expect(host.popover.isShown && MenuPanelFocus.shared.activeMetric == "cpu"
                    && host.scheduledReanchors == 1,
                    "going back and clicking the same reading reopens its detail instead of closing the panel")
+        }
+        for usedBack in [true, false] {
+            let host = setup(present: false)
+            let button = host.statusController.button!
+            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"), anchoredTo: button,
+                                 anchorRect: button.bounds)
+            if usedBack {
+                MenuPanelFocus.shared.clearMetricFocus()
+                host.panelTransition.switchAnchor(main: true) // AppDelegate's focus observer
+            } else {
+                host.toggleMainPopover()
+                expect(host.popover.isShown && !host.popoverIsClosing && host.panelTransition.linked
+                       && MenuPanelFocus.shared.activeMetric == nil,
+                       "clicking the icon from an active detail switches to the main header")
+            }
+            host.toggleMainPopover()
+            expect(host.popoverIsFadingOut && host.panelTransition.linked,
+                   "the first main icon click starts the linked close after Back: \(usedBack)")
+            NSAnimationContext.finish()
+            expect(!host.popover.isShown && !host.panelTransition.linked,
+                   "the animated close restores the icon without another click after Back: \(usedBack)")
         }
         for interruptFade in [false, true] {
             let (host, source) = trackingSetup()

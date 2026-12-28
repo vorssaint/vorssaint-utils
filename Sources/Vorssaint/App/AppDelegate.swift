@@ -596,7 +596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
             NotchService.shared.openAppPanel(toggle: true); return
         }
-        let wasMetric = MenuPanelFocus.shared.activeMetric != nil || storedMetricReading != nil
+        let wasMetric = activeMetricReading != nil
         activeMetricReading = nil
         if popoverIsOpen, wasMetric {
             panelTransition.switchAnchor(main: true)
