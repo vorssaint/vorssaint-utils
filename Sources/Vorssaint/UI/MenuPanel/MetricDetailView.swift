@@ -503,7 +503,9 @@ struct MetricDetailView: View {
             guard let used = memoryValue, let total = snapshot.memoryTotal, total > 0 else { return "-" }
             return MetricFormat.percent(Double(used) / Double(total))
         case .network:
-            return snapshot.netDownBytesPerSec.map { MetricFormat.networkRateCompact($0) } ?? "-"
+            return snapshot.netDownBytesPerSec.map {
+                NetworkTint.rate($0, colored: directionColors, inBits: speedUnit == .bits)
+            } ?? "-"
         case .disk:
             return primaryDisk(from: snapshot.disk).map { MetricFormat.percent($0.usedFraction) } ?? "-"
         case .battery:
@@ -535,7 +537,10 @@ struct MetricDetailView: View {
             guard let used = memoryValue, let total = snapshot.memoryTotal else { return l10n.s.memoryPressure }
             return "\(formatMemory(used)) / \(formatMemory(total))"
         case .network:
-            return "\(l10n.s.networkUpload) \(snapshot.netUpBytesPerSec.map { MetricFormat.networkRateCompact($0) } ?? "-")"
+            let up = snapshot.netUpBytesPerSec.map {
+                NetworkTint.rate($0, colored: directionColors, inBits: speedUnit == .bits)
+            } ?? "-"
+            return "\(l10n.s.networkUpload) \(up)"
         case .disk:
             guard let disk = primaryDisk(from: snapshot.disk) else { return l10n.s.diskNoDisks }
             return "\(MetricFormat.diskBytes(disk.freeBytes)) \(l10n.s.diskAvailable)"

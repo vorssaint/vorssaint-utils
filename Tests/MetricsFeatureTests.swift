@@ -105,9 +105,8 @@ enum MetricsFeatureTests {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.networkSpeedUnit)
         }
 
-        // The menu bar sizes the rate block from five monospaced characters
-        // after the arrow, the same in both units, so no compact rate may
-        // print longer in either one.
+        // The original monochrome menu bar and process rows still need
+        // compact rates to fit in five characters after the arrow.
         var widestRate = ""
         var sweptRate = 0.1
         while sweptRate < 1e14 {

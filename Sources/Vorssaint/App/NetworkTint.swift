@@ -25,6 +25,13 @@ enum NetworkTint {
         }
     }
 
+    // Use the panel's units for colored readings. Leave the original compact
+    // layout intact for people who haven't enabled direction colors.
+    static func rate(_ bytesPerSecond: Double, colored: Bool, inBits: Bool) -> String {
+        colored ? MetricFormat.networkRate(bytesPerSecond, inBits: inBits)
+                : MetricFormat.networkRateCompact(bytesPerSecond, inBits: inBits)
+    }
+
     enum RateStyle {
         case plain, colored, coloredWithArrows
 
@@ -33,6 +40,13 @@ enum NetworkTint {
         }
 
         var showsArrows: Bool { self != .colored }
+
+        // Allow a localized thousands separator and a decimal rounding up to
+        // 10.0. Keep the same width across samples, including missing values.
+        var widthSamples: [String] {
+            let samples = self == .plain ? ["999Kb", "1023M"] : ["1,023 MB/s", "10.0 Mbps"]
+            return showsArrows ? samples.flatMap { ["↓" + $0, "↑" + $0] } : samples
+        }
 
         func lines(down: String, up: String, uploadFirst: Bool) -> [(String, NSColor)] {
             let received = (showsArrows ? "↓\(down)" : down, self == .plain ? NSColor.labelColor : download)

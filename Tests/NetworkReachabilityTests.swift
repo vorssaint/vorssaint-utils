@@ -30,13 +30,16 @@ enum NetworkReachabilityTests {
             suite.expect(labels.count == 4 && !labels.contains(""), "each state has a label in \(language)")
         }
 
+        checkRateUnits(suite)
         for colored in [false, true] {
             for differentiate in [false, true] {
                 let style = NetworkTint.RateStyle(colored: colored, differentiateWithoutColor: differentiate)
-                let rates = style.lines(down: "999Kb", up: "1023K", uploadFirst: false)
-                let reversed = style.lines(down: "999Kb", up: "1023K", uploadFirst: true)
+                let down = NetworkTint.rate(118 * 1024, colored: colored, inBits: false)
+                let up = NetworkTint.rate(16 * 1024, colored: colored, inBits: false)
+                let rates = style.lines(down: down, up: up, uploadFirst: false)
+                let reversed = style.lines(down: down, up: up, uploadFirst: true)
                 let arrows = !colored || differentiate
-                let expected = arrows ? ["↓999Kb", "↑1023K"] : ["999Kb", "1023K"]
+                let expected = arrows ? ["↓" + down, "↑" + up] : [down, up]
                 suite.expect(style.showsArrows == arrows && rates.map(\.0) == expected
                              && reversed.map(\.0) == Array(expected.reversed()),
                              "only colored speeds without Differentiate Without Color omit arrows in both orders")
@@ -171,6 +174,35 @@ enum NetworkReachabilityTests {
         suite.expect(!accepted(302) && !accepted(404) && !accepted(500), "redirects and HTTP errors are rejected")
         suite.expect(!accepted(200, url: URL(string: "https://example.com")!)
                      && !accepted(200, error: URLError(.timedOut)), "only completed responses from the endpoint count")
+    }
+
+    private static func checkRateUnits(_ suite: TestSuite) {
+        let original = MetricFormat.locale
+        defer { MetricFormat.locale = original }
+        MetricFormat.locale = Locale(identifier: "en_US_POSIX")
+        suite.expect(NetworkTint.rate(118 * 1024, colored: true, inBits: false) == "118 KB/s"
+                     && NetworkTint.rate(4_300_000, colored: true, inBits: false) == "4.1 MB/s"
+                     && NetworkTint.rate(0, colored: true, inBits: false) == "0 B/s",
+                     "colored byte rates carry the same per-second units as the panel")
+        suite.expect(NetworkTint.rate(1_500_000, colored: true, inBits: true) == "12 Mbps"
+                     && NetworkTint.rate(118 * 1024, colored: false, inBits: false) == "118K"
+                     && NetworkTint.rate(40_000, colored: false, inBits: true) == "320Kb",
+                     "the selected unit and original monochrome format are preserved")
+        MetricFormat.locale = Locale(identifier: "pt_BR")
+        suite.expect(NetworkTint.rate(4_300_000, colored: true, inBits: false) == "4,1 MB/s",
+                     "colored rates use the regional decimal separator")
+
+        for style in [NetworkTint.RateStyle.plain, .colored, .coloredWithArrows] {
+            let reserved = style.widthSamples.map(\.count).max() ?? 0
+            for inBits in [false, true] {
+                for sample in [0.0, 1023.4, 1023.6, 1023.0 * 1024, 9.99 * 125_000, 124_999_999, 1e12] {
+                    let text = NetworkTint.rate(sample, colored: style != .plain, inBits: inBits)
+                    let rows = style.lines(down: text, up: text, uploadFirst: false)
+                    suite.expect(rows.allSatisfy { $0.0.count <= reserved },
+                                 "the menu bar reserves room for \(text) and any direction marks")
+                }
+            }
+        }
     }
 
     private static func checkColors(_ suite: TestSuite) {

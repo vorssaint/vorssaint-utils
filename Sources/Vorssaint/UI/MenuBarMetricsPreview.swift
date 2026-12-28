@@ -192,7 +192,7 @@ struct MenuBarMetricsPreview: View {
                 .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
                               weight: .semibold,
                               design: .monospaced))
-                .frame(width: MenuBarRenderer.rateBlockWidth(style: style, showsPrefix: rates.showsArrows),
+                .frame(width: MenuBarRenderer.networkBlockWidth(style: style, rates: rates),
                        height: style == .readable ? 22 : 20,
                        alignment: .trailing)
                 if let status = reachability.status {
@@ -212,7 +212,7 @@ struct MenuBarMetricsPreview: View {
                           weight: .semibold,
                           design: .monospaced))
             .foregroundStyle(.white)
-            .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
+            .frame(width: MenuBarRenderer.diskActivityBlockWidth(style: style),
                    height: style == .readable ? 22 : 20,
                    alignment: .center)
         case let .batteryBlock(percent, isCharging, externalConnected, warning, style):

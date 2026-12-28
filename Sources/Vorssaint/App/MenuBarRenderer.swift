@@ -225,10 +225,6 @@ enum MenuBarRenderer {
     private static let countdownColumns = 7
     private static let glyphAndButtonChrome: CGFloat = 26
     private static let separatorWidth = 3
-    private static let rateBlockReservedLines = [
-        "↓999Kb", "↑999Kb", "R8888B", "W8888B",
-        "↓8888M", "↑8888M", "R8888M", "W8888M",
-    ]
     private static let blockImageCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 300
@@ -294,9 +290,12 @@ enum MenuBarRenderer {
         style == .readable ? 11.0 : 10.0
     }
 
-    static func rateBlockWidth(style: MenuBarBlockStyle, showsPrefix: Bool = true) -> CGFloat {
-        // The widest compact bit and byte rates still need five columns without an arrow.
-        rateBlockWidth(candidates: showsPrefix ? rateBlockReservedLines : ["999Kb", "8888M"], style: style)
+    static func networkBlockWidth(style: MenuBarBlockStyle, rates: NetworkTint.RateStyle) -> CGFloat {
+        rateBlockWidth(candidates: rates.widthSamples, style: style)
+    }
+
+    static func diskActivityBlockWidth(style: MenuBarBlockStyle) -> CGFloat {
+        rateBlockWidth(candidates: ["R8888B", "W8888B", "R8888M", "W8888M"], style: style)
     }
 
     static func usageBarSize(style: MenuBarBlockStyle, showsPressure: Bool) -> CGSize {
@@ -473,8 +472,10 @@ enum MenuBarRenderer {
                 }
             case .network:
                 if let down = snapshot.netDownBytesPerSec, let up = snapshot.netUpBytesPerSec {
-                    groups.append([.networkBlock(down: MetricFormat.networkRateCompact(down),
-                                                 up: MetricFormat.networkRateCompact(up),
+                    let colored = UserDefaults.standard.bool(forKey: DefaultsKey.networkDirectionColors)
+                    let inBits = MetricFormat.networkSpeedInBits
+                    groups.append([.networkBlock(down: NetworkTint.rate(down, colored: colored, inBits: inBits),
+                                                 up: NetworkTint.rate(up, colored: colored, inBits: inBits),
                                                  style: style)])
                 } else if NetworkReachability.shared.status != nil {
                     // Losing an interface can invalidate both rate samples.
@@ -1040,7 +1041,7 @@ enum MenuBarRenderer {
 
         let lines = rates.lines(down: down, up: up, uploadFirst: uploadFirst)
         return stackedRatesImage(lines: lines,
-                                 showsPrefix: rates.showsArrows,
+                                 textWidth: networkBlockWidth(style: style, rates: rates),
                                  cacheKey: cacheKey,
                                  style: style,
                                  dot: status.map(NetworkTint.dot))
@@ -1053,13 +1054,13 @@ enum MenuBarRenderer {
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
         return stackedRatesImage(lines: [("R\(read)", .labelColor), ("W\(write)", .labelColor)],
-                                 showsPrefix: true,
+                                 textWidth: diskActivityBlockWidth(style: style),
                                  cacheKey: cacheKey,
                                  style: style)
     }
 
     private static func stackedRatesImage(lines: [(String, NSColor)],
-                                          showsPrefix: Bool,
+                                          textWidth: CGFloat,
                                           cacheKey: NSString,
                                           style: MenuBarBlockStyle,
                                           dot: NSColor? = nil) -> NSImage {
@@ -1067,7 +1068,6 @@ enum MenuBarRenderer {
                                                weight: .semibold)
         let lineHeight = networkBlockLineHeight(style: style)
         let height: CGFloat = style == .readable ? 22 : 20
-        let textWidth = rateBlockWidth(style: style, showsPrefix: showsPrefix)
         let imageSize = NSSize(width: textWidth + (dot == nil ? 0 : 9), height: height)
         let image = NSImage(size: imageSize, flipped: false) { rect in
             NSColor.clear.setFill()
