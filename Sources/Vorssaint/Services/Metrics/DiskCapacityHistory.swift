@@ -46,7 +46,9 @@ struct DiskCapacityHistory {
             let key = Data(SHA256.hash(data: Data(uuid.utf8))).base64EncodedString()
             let temporary = "mount:" + key + ":" + disk.id
             if counts[uuid]?.count != 1 {
-                volumes[key] = nil
+                // Drop the ambiguous series from disk on this sample too. A
+                // relaunch before the next scheduled save may see just one clone.
+                if volumes.removeValue(forKey: key) != nil { lastSave = nil }
                 return temporary
             }
             return volumes[temporary] == nil ? key : temporary

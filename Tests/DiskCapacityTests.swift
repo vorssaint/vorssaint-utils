@@ -299,7 +299,10 @@ enum DiskCapacityTests {
     }
 
     private static func historyVolumes(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {
-        var history = DiskCapacityHistory(cache: nil)
+        let folder = Foundation.FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? Foundation.FileManager.default.removeItem(at: folder) }
+        let cache = folder.appendingPathComponent("test.plist")
+        var history = DiskCapacityHistory(cache: cache)
         func record(_ disks: [URL], at minute: Int) -> [DiskDeviceReading] {
             var reading = sample(disks)
             history.record(&reading, at: Date(timeIntervalSinceReferenceDate: Double(minute * 60)))
@@ -308,13 +311,26 @@ enum DiskCapacityTests {
         let first = URL(path: "/Volumes/First")
         var clone = URL(path: "/Volumes/Clone")
         clone.values.volumeAvailableCapacity = 0
-        _ = record([first], at: 0)
-        _ = record([first, clone], at: 1)
-        let both = record([clone, first], at: 2)
+        var other = URL(path: "/Volumes/Other")
+        other.values.volumeUUIDString = "other"
+        _ = record([first, other], at: 0)
+        _ = record([first, clone, other], at: 1)
+        let checkpoint = try? Data(contentsOf: cache)
+        let both = record([clone, first, other], at: 2).filter { $0.id != other.path }
         suite.expect(both.allSatisfy { $0.capacityHistory.map(\.fraction) == [$0.usedFraction, $0.usedFraction] },
                      "simultaneous mounts with a shared UUID never mix capacity series")
         suite.expect(record([clone], at: 3).first?.capacityHistory.map(\.fraction) == [1, 1, 1],
                      "the remaining clone keeps only its own readings")
+
+        suite.expect(checkpoint != nil && (try? Data(contentsOf: cache)) == checkpoint,
+                     "continued sampling after a collision still observes the normal cache interval")
+
+        history = DiskCapacityHistory(cache: cache)
+        let reloaded = record([clone, other], at: 4)
+        suite.expect(reloaded.first { $0.id == clone.path }?.capacityHistory.map(\.fraction) == [1],
+                     "a quick restart cannot give the surviving clone the original disk's cached readings")
+        suite.expect(reloaded.first { $0.id == other.path }?.capacityHistory.count == 3,
+                     "discarding an ambiguous UUID keeps the history for unrelated volumes")
 
         var disks = (1...18).map { index in
             var disk = URL(path: "/Volumes/Disk \(index)")
@@ -323,8 +339,8 @@ enum DiskCapacityTests {
             return disk
         }
         disks[17].values.volumeIsInternal = true
-        for minute in 4...8 { _ = record(disks, at: minute) }
-        let live = record(disks, at: 9)
+        for minute in 5...9 { _ = record(disks, at: minute) }
+        let live = record(disks, at: 10)
         suite.expect(live.first?.isInternal == true && live.prefix(16).allSatisfy { $0.capacityHistory.count == 6 }
                      && live.suffix(2).allSatisfy { $0.capacityHistory.count == 1 },
                      "the same 16 volumes retain history and overflow volumes still show current usage")
