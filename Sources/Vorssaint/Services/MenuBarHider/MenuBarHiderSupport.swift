@@ -234,6 +234,18 @@ enum MenuBarHiderSupport {
         }
     }
 
+    /// Glyph rendered on the standard separator button. A non-empty space keeps
+    /// `MenuBarAgent` from collapsing an expanded spacer to zero width without
+    /// drawing a centered `|` across an empty stretch of the menu bar.
+    static func separatorTitle(state: DisplayState) -> String {
+        state == .collapsed ? " " : "|"
+    }
+
+    /// Glyph rendered on the always-hidden separator button.
+    static func alwaysHiddenTitle(state: DisplayState) -> String {
+        state == .showAll ? "‖" : " "
+    }
+
     /// Grace period between the cursor leaving the toggle and the bar closing
     /// again, so brushing past on the way somewhere else does not collapse it.
     static let hoverCollapseDelay: Double = 0.8

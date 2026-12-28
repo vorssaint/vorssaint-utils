@@ -393,13 +393,15 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
             setupTrackingArea()
         }
 
+        let effectiveState: MenuBarHiderSupport.DisplayState = isReorderingItems ? .showAll : currentDisplayState
+
         // 2. Main separator (To the left of toggle)
         if let separatorButton = separatorItem?.button {
             separatorButton.target = self
             separatorButton.action = #selector(separatorClicked)
             separatorButton.sendAction(on: [.leftMouseUp])
             separatorButton.image = nil
-            separatorButton.title = "|"
+            separatorButton.title = MenuBarHiderSupport.separatorTitle(state: effectiveState)
             separatorButton.alignment = .right
             separatorButton.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
             separatorButton.toolTip = strings.tooltipSeparator
@@ -411,7 +413,7 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
             alwaysHiddenButton.action = #selector(alwaysHiddenClicked)
             alwaysHiddenButton.sendAction(on: [.leftMouseUp])
             alwaysHiddenButton.image = nil
-            alwaysHiddenButton.title = "‖"
+            alwaysHiddenButton.title = MenuBarHiderSupport.alwaysHiddenTitle(state: effectiveState)
             alwaysHiddenButton.alignment = .right
             alwaysHiddenButton.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
             alwaysHiddenButton.toolTip = strings.tooltipAlwaysHidden

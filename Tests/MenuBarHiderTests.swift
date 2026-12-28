@@ -174,6 +174,13 @@ enum MenuBarHiderTests {
                 == MenuBarHiderSupport.expansionLength(for: 790), "always-hidden stays collapsed during normal expansion")
         suite.expect(MenuBarHiderSupport.alwaysHiddenLength(state: .showAll, usableWidth: 1920, isEnabled: true) == MenuBarHiderSupport.normalAlwaysHiddenWidth, "always-hidden shows normal width on showAll")
 
+        suite.expect(MenuBarHiderSupport.separatorTitle(state: .collapsed) == " ", "collapsed separator hides its vertical bar glyph while keeping non-empty content")
+        suite.expect(MenuBarHiderSupport.separatorTitle(state: .expanded) == "|", "expanded separator shows its vertical bar glyph")
+        suite.expect(MenuBarHiderSupport.separatorTitle(state: .showAll) == "|", "showAll separator shows its vertical bar glyph")
+        suite.expect(MenuBarHiderSupport.alwaysHiddenTitle(state: .collapsed) == " ", "collapsed always-hidden separator hides its glyph")
+        suite.expect(MenuBarHiderSupport.alwaysHiddenTitle(state: .expanded) == " ", "expanded always-hidden separator hides its glyph")
+        suite.expect(MenuBarHiderSupport.alwaysHiddenTitle(state: .showAll) == "‖", "showAll always-hidden separator shows its double bar glyph")
+
         suite.expect(MenuBarHiderSupport.toggleSymbolName(isCollapsed: true, style: .chevron) == "chevron.left", "collapsed chevron toggle shows chevron.left")
         suite.expect(MenuBarHiderSupport.toggleSymbolName(isCollapsed: false, style: .chevron) == "chevron.right", "expanded chevron toggle shows chevron.right")
         suite.expect(MenuBarHiderSupport.toggleSymbolName(isCollapsed: true, style: .dots) == "ellipsis.circle", "collapsed dots toggle shows ellipsis.circle")
