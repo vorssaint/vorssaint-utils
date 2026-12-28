@@ -5146,6 +5146,23 @@ enum SwitcherModelFeatureTests {
                                                    ownProcessID: 501,
                                                    pidIsEligible: { $0 != 1001 })?.pid == 1002,
                "the click lookup carries on behind a window it was told to leave alone")
+        // An app can keep a click-through window over its own, in the same place
+        // and on the same layer. The press reached the window behind it, and a
+        // drag moves that one (issue #5501).
+        func scannedClick(receiver: CGWindowID?, ownProcessID: pid_t = 501) -> CGWindowID? {
+            WindowServerSupport.windowCandidate(in: scannedStack, at: scannedCloseButtonPoint,
+                                                receivingWindowID: receiver,
+                                                ownProcessID: ownProcessID,
+                                                pidIsEligible: { _ in true })?.windowID
+        }
+        suite.expect(scannedClick(receiver: 12) == 12,
+               "the click lookup passes over a window in front that let the click through")
+        suite.expect(scannedClick(receiver: 11) == 11,
+               "the click lookup keeps the window in front when that one took the click")
+        suite.expect(scannedClick(receiver: nil) == 11 && scannedClick(receiver: 99) == 11,
+               "the click lookup keeps to the list order when the receiver is unknown or not listed")
+        suite.expect(scannedClick(receiver: 11, ownProcessID: 1001) == 12,
+               "the click lookup still looks behind a window of ours that took the click")
 
         // Unlike the click scan, hover must stop at our interactive surfaces
         // before making any Accessibility call, even for a tiny raised panel.

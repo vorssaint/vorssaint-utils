@@ -8,11 +8,13 @@ import Foundation
 /// Cheap front-to-back WindowServer lookup used before asking another app
 /// about its Accessibility tree. This keeps ordinary mouse clicks away from
 /// cross-process waits while still pinning a later drag to the same window.
+/// Main thread only, for the hit test that names the window under the click.
 enum WindowServerWindowHitTest {
     static func candidate(at point: CGPoint,
                           pidIsEligible: (pid_t) -> Bool = { _ in true }) -> WindowServerWindowCandidate? {
         WindowServerSupport.windowCandidate(in: WindowServerSupport.onScreenWindowInfo(),
                                             at: point,
+                                            receivingWindowID: WindowServerSupport.receivingWindow(at: point),
                                             ownProcessID: getpid(),
                                             pidIsEligible: pidIsEligible)
     }

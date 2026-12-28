@@ -126,11 +126,20 @@ enum WindowServerSupport {
     /// still inside, which `CGRect.contains` would drop. Every condition is
     /// one guard: a window failing any of them is not the window being asked
     /// about, so the scan keeps going to the one behind it.
+    ///
+    /// `receivingWindowID` is the window the click reached. Whatever the list
+    /// puts in front of it let the click through, like an effect an app draws
+    /// in a second window over its own (issue #5501), so the scan starts there.
+    /// The whole list is scanned when it is unknown or no longer listed.
     static func windowCandidate(in windows: [[String: Any]],
                                 at point: CGPoint,
+                                receivingWindowID: CGWindowID? = nil,
                                 ownProcessID: pid_t,
                                 pidIsEligible: (pid_t) -> Bool) -> WindowServerWindowCandidate? {
-        for window in windows {
+        let start = receivingWindowID.flatMap { id in
+            windows.firstIndex { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == id }
+        } ?? windows.startIndex
+        for window in windows[start...] {
             guard let bounds = bounds(from: window),
                   bounds.width >= 80, bounds.height >= 80,
                   point.x >= bounds.minX, point.x <= bounds.maxX,
