@@ -97,6 +97,17 @@ enum MixerPercentKeyTests {
             suite.expect(editor.commit() && writes.isEmpty, "leaving a migrated app level untouched preserves its exact gain")
         }
 
+        for inactive in [true, false] {
+            let field = NSTextField()
+            field.stringValue = "190"
+            let delegate = Coordinator()
+            delegate.isActive = !inactive
+            delegate.isFinishing = !inactive
+            var writes = 0
+            delegate.onSubmit = { writes += 1; return true }
+            _ = delegate.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            suite.expect(writes == 0, "a queued Return cannot submit an inactive or completed percentage edit")
+        }
         for returnPressed in [false, true] {
             for replacement in [nil, "0", "0.75"] as [String?] {
                 let editor = Editor()

@@ -1080,6 +1080,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "L’ítem d’inici de sessió està registrat, però el macOS encara necessita que l’aprovis. A l’app Configuració del Sistema, permet que el Vorssaint s’obri en iniciar la sessió i s’executi en segon pla.",
         ocrRemoveLineBreaksToggle: "Elimina els salts de línia",
         ocrRemoveLineBreaksCaption: "Elimina els salts de línia perquè el text copiat s’enganxi com un sol paràgraf.",
+        ocrShowCopyConfirmationToggle: "Mostra una confirmació en copiar text",
         ocrQRToggle: "Llegeix codis QR",
         ocrQRCaption: "Si l’àrea conté un codi QR, se’n mostra el contingut per copiar-lo o obrir-lo.",
         ocrQRCopied: "Codi QR copiat",

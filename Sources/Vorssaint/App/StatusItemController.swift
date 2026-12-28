@@ -684,7 +684,7 @@ final class StatusItemController {
 
         var toolTip: String
         if manager.isActive {
-            if manager.sessionTrigger == .automation {
+            if manager.sessionTrigger == .automation || manager.waitingForPower {
                 toolTip = FeatureStrings.keepAwakeAutomation(L10n.shared.language)
                     .activeStatus(for: manager.activeAutomationConditions,
                                   waitingForPower: manager.waitingForPower)

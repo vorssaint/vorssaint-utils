@@ -13,6 +13,7 @@ enum RecorderWriterTests {
         Task.detached {
             do {
                 try await checkAudioOnly(suite)
+                try await checkFinalFrame(suite)
                 try await check(suite)
                 try await check(suite, delayedVideo: true)
                 try await check(suite, delayedVideo: true, capturesAudio: false)
@@ -30,6 +31,64 @@ enum RecorderWriterTests {
         }
         suite.expect(finished.wait(timeout: .now() + 90) == .success,
                      "recorder writer scenarios finish within their bounded fixture deadline")
+    }
+
+    private static func checkFinalFrame(_ suite: TestSuite) async throws {
+        enum Pressure { case transient, sustained, rejected }
+        for pressure in [Pressure.transient, .sustained, .rejected] {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("recorder-end-\(UUID()).mov")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let clock = RecorderPauseClock()
+            let size = CGSize(width: RecorderCaptureRateTests.width, height: RecorderCaptureRateTests.height)
+            guard let writer = RecorderWriter(url: url, pixelSize: size, frameRate: 30,
+                capturesSystemAudio: true, capturesMicrophone: false, pauseClock: clock),
+                  writer.start() else { throw RecorderCaptureRateTests.FixtureFailure.writerFailed }
+            writer.beginSession(at: time(100))
+            for index in 0..<12 {
+                let source = time(100) + CMTime(value: Int64(index), timescale: 30)
+                try await feed(RecorderCaptureRateTests.frame(index: index, at: source), kind: .video, to: writer)
+            }
+            try await feed(RecorderSampleTimingTests.audio(count: 48_000, time: time(100)),
+                           kind: .systemAudio, to: writer)
+            clock.pause(at: 101)
+
+            // Force backpressure even on a machine that has already encoded the burst.
+            var attempts: [CMTime] = []
+            var accepted = 0
+            let finished = await writer.finish(at: time(103)) { input, sample in
+                attempts.append(CMSampleBufferGetPresentationTimeStamp(sample))
+                if pressure == .rejected { return .dropped }
+                guard pressure == .transient, attempts.count > 2, input.isReadyForMoreMediaData
+                else { return .notReady }
+                guard input.append(sample) else { return .dropped }
+                accepted += 1
+                return .appended
+            }
+            suite.expect(!attempts.isEmpty && attempts.allSatisfy { $0 == time(1) },
+                         "each attempt uses the same stop time with the pause removed")
+            suite.expect(finished && !writer.didFail && writer.videoFrameCount == 12,
+                         "a busy encoder never costs the take its captured frames")
+            guard finished else { continue }
+            let levels = try await RecorderExportEncoderTests.shownLevels(url)
+            suite.expect(levels.count >= 12 && abs((levels.last ?? 0) - RecorderExportEncoderTests.level(11)) <= 7,
+                         "the last captured image is still readable under \(pressure) pressure")
+            let tracks = try await AVURLAsset(url: url).load(.tracks)
+            suite.expect(tracks.count == 2, "the take keeps both tracks under \(pressure) pressure")
+            for track in tracks {
+                if pressure == .transient || track.mediaType == .audio {
+                    let range = try await track.load(.timeRange)
+                    suite.expect(abs(range.end.seconds - 1) < 0.03, "\(track.mediaType.rawValue) lasts until the pause")
+                }
+            }
+            switch pressure {
+            case .transient:
+                suite.expect(accepted == 1 && attempts.count >= 3, "the closing frame is accepted exactly once")
+            case .sustained:
+                suite.expect(accepted == 0, "a timeout still closes the original recording")
+            case .rejected:
+                suite.expect(attempts.count == 1, "a rejected closing frame is never submitted again")
+            }
+        }
     }
 
     private static func checkAudioOnly(_ suite: TestSuite) async throws {

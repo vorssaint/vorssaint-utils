@@ -171,7 +171,7 @@ struct EnergySettings: View {
 
     private var sessionStatus: String {
         guard awake.isActive else { return l10n.s.keepAwakeNormalRules }
-        if awake.sessionTrigger == .automation {
+        if awake.sessionTrigger == .automation || awake.waitingForPower {
             return automationStrings.activeStatus(for: awake.activeAutomationConditions,
                                                   waitingForPower: awake.waitingForPower)
         }

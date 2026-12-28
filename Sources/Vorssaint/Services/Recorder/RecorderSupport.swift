@@ -238,6 +238,17 @@ final class RecorderPauseClock {
 /// decided without a stream, a writer or a window, so it can be reasoned about
 /// and tested on its own.
 enum RecorderSupport {
+    /// Only a new quit request can interrupt a stalled video. Count awake
+    /// time from the first refusal, even if the Mac sleeps after Stop.
+    static func shouldCancelVideoQuit(isFinishing: Bool, isAudioOnly: Bool?,
+                                      deadline: inout SuspendingClock.Instant?,
+                                      now: SuspendingClock.Instant = SuspendingClock.now) -> Bool {
+        guard isFinishing, isAudioOnly == false else { return false }
+        if let deadline { return now < deadline }
+        deadline = now + .seconds(20)
+        return true
+    }
+
     static func pendingStartIsAuthorized(requestGeneration: Int,
                                          currentGeneration: Int,
                                          featureIsAvailable: Bool) -> Bool {

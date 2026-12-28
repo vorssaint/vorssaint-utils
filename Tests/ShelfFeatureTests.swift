@@ -779,16 +779,12 @@ enum ShelfFeatureTests {
         let bookmarkedShelfFile = ShelfPersistedItem(id: shelfFile.id, kind: .file,
                                                      title: "notes.pdf", path: "/tmp/notes.pdf",
                                                      bookmark: Data([1, 2, 3]))
-        let healedShelf = ShelfPersistenceSupport.sanitized(
+        let unverified = ShelfPersistenceSupport.sanitized(
             [bookmarkedShelfFile],
             fileExists: { $0 == "/tmp/moved/renamed.pdf" },
             resolveBookmark: { _ in "/tmp/moved/renamed.pdf" })
-        suite.expect(healedShelf.count == 1
-                && healedShelf.first?.path == "/tmp/moved/renamed.pdf"
-                && healedShelf.first?.title == "renamed.pdf"
-                && healedShelf.first?.id == shelfFile.id
-                && healedShelf.first?.bookmark == bookmarkedShelfFile.bookmark,
-               "a moved shelf file heals through its bookmark with its new path and name")
+        suite.expect(unverified == [bookmarkedShelfFile],
+               "an unverifiable move keeps the saved item unchanged for a later retry")
         suite.expect(ShelfPersistenceSupport.sanitized(
                    [bookmarkedShelfFile],
                    fileExists: { _ in false },

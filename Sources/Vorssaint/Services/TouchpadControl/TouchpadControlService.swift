@@ -330,7 +330,11 @@ final class TouchpadControlService: ObservableObject {
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            stateLock.withLock { buttonPressed = false }
+            stateLock.withLock {
+                buttonPressed = false
+                tracker.reset()
+                scrollMomentumSuppressionUntil = 0
+            }
             let enabled = AppFeature.touchpadControl.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.touchpadControlEnabled)
             let shouldRearm = SessionActivitySupport.tapShouldRun(

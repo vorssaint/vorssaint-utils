@@ -1046,6 +1046,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "Giriş ögesi kayıtlı, ancak macOS hâlâ onayınızı bekliyor. Sistem Ayarları’nda Vorssaint’in oturum açılırken açılmasına ve arka planda çalışmasına izin verin.",
         ocrRemoveLineBreaksToggle: "Satır sonlarını kaldır",
         ocrRemoveLineBreaksCaption: "Satır sonlarını kaldırarak kopyalanan metnin tek paragraf olarak yapıştırılmasını sağlar.",
+        ocrShowCopyConfirmationToggle: "Metni kopyaladıktan sonra bildirim göster",
         ocrQRToggle: "QR kodlarını oku",
         ocrQRCaption: "Alanda bir QR kodu varsa içeriği kopyalamak veya açmak için gösterilir.",
         ocrQRCopied: "QR kodu kopyalandı",

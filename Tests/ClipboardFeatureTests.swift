@@ -147,13 +147,24 @@ enum ClipboardFeatureTests {
         }
         struct UserDefaults {
             static let standard = UserDefaults()
-            func bool(forKey key: String) -> Bool { host?.filterSecrets == true }
+            func bool(forKey key: String) -> Bool {
+                if key == DefaultsKey.clipboardHistoryEnabled { return host?.captureEnabled == true }
+                return host?.filterSecrets == true
+            }
         }
         var modalWindow: Panel?
         var activeSession = true
         var recording = false
         var cleaning = false
         var filterSecrets = false
+        var secureInput = false
+        var captureEnabled = true
+        var historyAvailable = true
+        func IsSecureEventInputEnabled() -> Bool { secureInput }
+        enum AppFeature {
+            case clipboardHistory
+            var isAvailable: Bool { host?.historyAvailable == true }
+        }
         var session: [String: Any]? = [kCGSessionOnConsoleKey as String: true]
         func CGSessionCopyCurrentDictionary() -> CFDictionary? { session as CFDictionary? }
         var plainPasteTargetPID: pid_t?

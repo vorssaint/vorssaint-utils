@@ -206,11 +206,12 @@ final class ShelfFilePromiseTransfer {
     }
 
     private func copyReceivedFile(_ url: URL) throws -> URL {
+        guard ShelfFileResolution.isLocalFile(url) else { throw CocoaError(.fileReadInvalidFileName) }
         let manager = FileManager.default
         let source = url.standardizedFileURL
         let incoming = incomingDirectory.resolvingSymlinksInPath().standardizedFileURL.path
         let resolved = source.resolvingSymlinksInPath().path
-        guard source.isFileURL, resolved.hasPrefix(incoming + "/"),
+        guard resolved.hasPrefix(incoming + "/"),
               source.lastPathComponent != ".", source.lastPathComponent != "..",
               !source.lastPathComponent.isEmpty,
               try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {

@@ -4,15 +4,35 @@
 import AppKit
 import Foundation
 
-func requestDockPreviewApplicationQuit(_ item: DockPreviewPositionTests.Item) -> Bool { false }
-
 /// Production session, menu, pointer and timer handlers. The panels, Dock,
 /// window inventory and actions are local doubles. No input is posted.
 enum DockPreviewPositionTests {
-    struct App {
+    static var quitAppOnClose = false
+    final class App: NSObject {
+        static var running = [pid_t: App]()
+        static var lookupCount = 0
+        static func lookup(_ pid: pid_t) -> App? {
+            lookupCount += 1
+            return running[pid]
+        }
         let processIdentifier: Int32
         var localizedName: String? { nil }
-        var bundleIdentifier: String? { nil }
+        var bundleIdentifier: String?
+        var isTerminated = false
+        var acceptsQuit = true
+        var quitRequests = 0
+
+        func terminate() -> Bool {
+            quitRequests += 1
+            return acceptsQuit
+        }
+
+        init(processIdentifier: pid_t, bundleIdentifier: String? = nil) {
+            self.processIdentifier = processIdentifier
+            self.bundleIdentifier = bundleIdentifier
+            super.init()
+            Self.running[processIdentifier] = self
+        }
     }
     struct DockHit {
         let app: App
@@ -44,29 +64,106 @@ enum DockPreviewPositionTests {
         func orderFrontRegardless() { isVisible = true }
         func orderOut(_ sender: Any?) { isVisible = false }
     }
-    struct Item: Equatable {
-        let pid: pid_t
-        let windowID: CGWindowID?
-        var previewWindowID: CGWindowID? { windowID }
+    typealias NSPanel = Panel
+    struct NSScreen {
+        static let screens = [NSScreen]()
+        static let withMouse: NSScreen? = nil
+        static let pointerVisibleFrame = CGRect(x: 0, y: 80, width: 1440, height: 820)
+        let frame = pointerVisibleFrame
+        let visibleFrame = pointerVisibleFrame
     }
-    struct PendingHover {
-        let token: UUID
-        let app: App
-        let iconFrame: CGRect
-        let workItem: DispatchWorkItem
-        var prefetchWorkItem: DispatchWorkItem?
-        var windows: [Item]?
+    struct NSWorkspace {
+        static let shared = NSWorkspace()
+        let frontmostApplication: App? = nil
+    }
+    enum WindowActivator {
+        static var closed: [SwitcherItem] = []
+        static var placed: [SwitcherItem] = []
+        static func place(_ item: SwitcherItem, origin: CGPoint, pointer: CGPoint) -> Bool {
+            placed.append(item)
+            return false
+        }
+        static func focusPlacedWindow(_ item: SwitcherItem) {}
+        static func closeWindowIncludingHiddenState(_ item: SwitcherItem, completion: (Bool) -> Void) {
+            closed.append(item)
+            completion(true)
+        }
+        static func activate(_ item: SwitcherItem, handoffSourcePID: pid_t?) {}
+        static func setWindowMinimized(_ value: Bool, windowID: CGWindowID, pid: pid_t) -> Bool { false }
+        static func windowIsMinimized(windowID: CGWindowID, pid: pid_t) -> Bool { false }
+    }
+    enum WindowEnumerator {
+        static var reads: [pid_t] = []
+        static var helperPID: pid_t?
+        static var onRead: (() -> Void)?
+        static func dockPreviewMayActivate(_ item: SwitcherItem) -> Bool { true }
+        static func listWindowsForDockPreview(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
+            reads.append(pid)
+            onRead?()
+            return [window(pid, id: CGWindowID(pid + 1))]
+        }
+        static func listWindows(for pid: pid_t, maximumCount: Int) -> [SwitcherItem] {
+            reads.append(pid)
+            return []
+        }
+    }
+    static func window(_ pid: pid_t, id: CGWindowID) -> SwitcherItem {
+        SwitcherItem(id: "w.\(id)", title: "Window", appName: "App", pid: pid,
+                     windowOwnerPID: WindowEnumerator.helperPID ?? pid,
+                     windowID: id, isOnScreen: true, isAppHidden: false, isMinimized: false,
+                     isFullscreen: false, isOnHiddenSpace: false, frame: .zero)
+    }
+    final class WindowPreviewProvider {
+        static let shared = WindowPreviewProvider()
+        static var keys: [String] = []
+        static var cacheReads: [CGWindowID] = []
+        static var onCapture: (() -> Void)?
+        static var completion: ((CGWindowID, CGImage) -> Void)?
+        static var lastTask: Task<Void, Never>?
+        func cachedPreview(for id: CGWindowID) -> CGImage? {
+            Self.cacheReads.append(id)
+            return nil
+        }
+        func refreshPreviews(for list: [SwitcherItem], maxPixelSize: CGFloat, excludedAppsKey: String,
+                             completion: @escaping (CGWindowID, CGImage) -> Void) -> Task<Void, Never>? {
+            Self.keys.append(excludedAppsKey)
+            Self.completion = completion
+            Self.onCapture?()
+            let task = Task<Void, Never> { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+            Self.lastTask = task
+            return task
+        }
     }
     final class Service {
+        typealias DockPreviewService = Service
         typealias DockHit = DockPreviewPositionTests.DockHit
         typealias Zone = DockPreviewPositionTests.Zone
         typealias PendingHover = DockPreviewPositionTests.PendingHover
-        typealias SwitcherItem = Item
+        typealias DockPreviewTarget = DockPreviewPositionTests.DockPreviewTarget
+        typealias DockPreviewPinnedPanel = DockPreviewPositionTests.DockPreviewPinnedPanel
+        typealias WindowPreviewProvider = DockPreviewPositionTests.WindowPreviewProvider
+        typealias WindowEnumerator = DockPreviewPositionTests.WindowEnumerator
+        typealias WindowActivator = DockPreviewPositionTests.WindowActivator
+        typealias NSScreen = DockPreviewPositionTests.NSScreen
+        typealias NSWorkspace = DockPreviewPositionTests.NSWorkspace
         let menuCenter = NotificationCenter()
         var menuObservers: [NSObjectProtocol] = []
         weak var trackingMenu: NSMenu?
         var pointerEventGeneration = 0
         var isRunning = true
+        var defaults = UserDefaults.standard
+        var featureAvailable = true
+        var permissions = (accessibility: true, screenRecording: true)
+        var currentSpaceOnly = false
+        var cachedPreferences: DockPreviewPreferences?
+        var dockAutohide = false
+        func readDockPreferences() -> DockPreviewPreferences? { revealedDockHit?.preferences }
+        func dockProcessID() -> pid_t? { 1 }
+        func startSettingsTimer() {}
+        func startTap() { isRunning = true }
+        func syncSpaceObservation() {}
+        var appFilter = DockPreviewAppFilter()
+        var pinnedPanels: [UUID: DockPreviewPinnedPanel] = [:]
         var pinnedPanelWindows: [UUID: Panel] = [:]
         var panel: Panel? = Panel()
         var eventWindow: Panel?
@@ -89,9 +186,10 @@ enum DockPreviewPositionTests {
         var activeCorridor: HoverCorridor?
         var activeIconFrame: CGRect?
         var activeDockPreferences: DockPreviewPreferences?
-        var currentSessionPID: Int32? = 20
+        var currentSession: DockPreviewTarget?
+        var sessionIsCurrent: Bool { currentSession?.isCurrent == true }
         var orientation: DockPreviewOrientation = .bottom
-        var windows = (1...3).map { Item(pid: 20, windowID: CGWindowID($0)) }
+        var windows = (1...3).map { window(20, id: CGWindowID($0)) }
         var pendingHover: PendingHover?
         var pendingHide: DispatchWorkItem?
         var lastAXMousePoint: CGPoint?
@@ -103,7 +201,8 @@ enum DockPreviewPositionTests {
         func ensurePanel() -> Panel { panel! }
         func visibleFrameForScreen(containing rect: CGRect) -> CGRect { screenVisibleFrame }
         func appKitPoint(fromAX point: CGPoint) -> CGPoint { point }
-        func isNearDock(_ point: CGPoint) -> Bool { true }
+        var nearDock = true
+        func isNearDock(_ point: CGPoint) -> Bool { nearDock }
         func dockHit(at point: CGPoint) -> DockHit? {
             dockLookups += 1
             guard let hit = revealedDockHit, hit.iconFrame.contains(point) else { return nil }
@@ -119,7 +218,7 @@ enum DockPreviewPositionTests {
         var previewCaptureTask: Task<Void, Never>?
         var pendingMinimizeConfirmations: [CGWindowID: UUID] = [:]
         var blockedReason: DockPreviewBlockedReason?
-        var closed: [Item] = []
+        var closed: [SwitcherItem] = []
         var keepDockVisible = false
         var dockAutohideHold = Hold()
         struct Hold { var isHolding = false }
@@ -127,33 +226,19 @@ enum DockPreviewPositionTests {
         func releaseDockAutohideHold() { dockAutohideHold.isHolding = false }
         func stopSettingsTimer() {}
         func stopTap() { cancelPendingHover(); cancelPendingMove() }
-        func closeAllPinnedPanels() { pinnedPanelWindows.removeAll() }
-        func createPinnedPanel(from frame: CGRect) {
-            let pinned = Panel()
-            pinned.frame = frame
-            pinned.isVisible = true
-            pinnedPanelWindows[UUID()] = pinned
-        }
-        static func previewableWindows(for pid: pid_t) -> [Item] {
-            [Item(pid: pid, windowID: CGWindowID(pid + 1))]
-        }
+        func makePinnedPanel(for pinned: DockPreviewPinnedPanel) -> Panel { Panel() }
         enum DockPreviewDragGhost {
             static let shared = Ghost()
-            struct Ghost { func end() {} }
-        }
-        enum WindowPreviewProvider {
-            static let shared = Provider()
-            struct Provider {
-                func cachedPreview(for id: CGWindowID) -> CGImage? { nil }
-                func refreshPreviews(for list: [Item], maxPixelSize: CGFloat, excludedAppsKey: String,
-                                     completion: (CGWindowID, CGImage) -> Void) -> Task<Void, Never>? { nil }
+            struct Ghost {
+                func begin(image: CGImage, at point: CGPoint) {}
+                func end() {}
             }
         }
-        func closeWindowIncludingHiddenState(_ item: Item, completion: (Bool) -> Void) {
+        var closeCompletion: ((Bool) -> Void)?
+        func closeWindowIncludingHiddenState(_ item: SwitcherItem, completion: @escaping (Bool) -> Void) {
             closed.append(item)
-            completion(false)
+            closeCompletion = completion
         }
-        func finishClosing(_ item: Item, windowID: CGWindowID, attempt: Int) {}
 
         func begin(_ menu: NSMenu, from window: Panel?) {
             eventWindow = window
@@ -171,8 +256,8 @@ enum DockPreviewPositionTests {
         }
     }
 
-    private static func hit(_ pid: pid_t, autohide: Bool = false) -> DockHit {
-        DockHit(app: App(processIdentifier: pid),
+    private static func hit(_ pid: pid_t, autohide: Bool = false, bundleIdentifier: String? = nil) -> DockHit {
+        DockHit(app: App(processIdentifier: pid, bundleIdentifier: bundleIdentifier),
                 iconFrame: CGRect(x: pid == 20 ? 680 : 760, y: 0, width: 80, height: 80),
                 preferences: DockPreviewPreferences(orientation: .bottom, autohide: autohide,
                                                      tileSize: 80, magnification: false, magnifiedTileSize: 80))
@@ -236,7 +321,7 @@ enum DockPreviewPositionTests {
         suite.expect(service.isVisible && service.pendingHide == nil && !service.panelCovers(axPoint: neighbor),
                      "closing over the panel keeps it open and releases Dock clicks")
         service.handleOnMain(type: .mouseMoved, axPoint: neighbor)
-        suite.expect(service.pendingHover?.app.processIdentifier == 30, "switching resumes after menu dismissal")
+        suite.expect(service.pendingHover?.target.pid == 30, "switching resumes after menu dismissal")
 
         service.begin(menu, from: service.panel)
         service.revealedDockHit = nil
@@ -332,8 +417,8 @@ enum DockPreviewPositionTests {
                      "tracking end does not hit-test the Dock before the card action")
         service.close(original, quitAppOnClose: false)
         suite.expect(service.closed == [original], "the menu action closes the original window exactly once")
-        settle { service.currentSessionPID == 30 }
-        suite.expect(service.currentSessionPID == 30 && service.menuObservers.count == 2
+        settle { service.currentSession?.pid == 30 }
+        suite.expect(service.currentSession?.pid == 30 && service.menuObservers.count == 2
                      && service.dockAutohideHold.isHolding,
                      "a stationary pointer switches apps after tracking and replaces the session")
         service.close(original, quitAppOnClose: false)
@@ -346,7 +431,7 @@ enum DockPreviewPositionTests {
         service.togglePinned()
         service.beginSession(hit(20))
         settle()
-        suite.expect(service.pendingHide == nil && service.currentSessionPID == 20
+        suite.expect(service.pendingHide == nil && service.currentSession?.pid == 20
                      && !service.dockAutohideHold.isHolding,
                      "pinning in the action invalidates the old pointer recheck")
         guard let pinned = service.pinnedPanelWindows.values.first else {
@@ -444,7 +529,387 @@ enum DockPreviewPositionTests {
         }
     }
 
+    private static func appFilterChecks(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.dockPreviewApps.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: domain) else {
+            suite.expect(false, "Dock Preview app rules have isolated preferences")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.dockPreviewAppScope] as? String == "all"
+                     && Defaults.registeredDefaults[DefaultsKey.dockPreviewSelectedApps] as? [String] == [],
+                     "Dock Preview starts with unrestricted app rules")
+        let selected = "com.example.Selected"
+        let other = "com.example.Other"
+        let service = Service()
+        service.screenVisibleFrame = CGRect(x: 0, y: 80, width: 1440, height: 820)
+        let selectedHit = hit(30, bundleIdentifier: selected)
+        service.revealedDockHit = selectedHit
+        service.appFilter = DockPreviewAppFilter(defaults: defaults)
+        suite.expect(service.appFilter.scope == .all && service.appFilter.bundleIDs.isEmpty
+                     && service.appFilter.allows(nil), "new and upgraded installations allow every Dock tile")
+        defaults.set("selectedOnly", forKey: DefaultsKey.dockPreviewAppScope)
+        service.appFilter = DockPreviewAppFilter(defaults: defaults)
+        service.handleMouseMoved(neighbor)
+        suite.expect(service.pendingHover == nil, "an empty allowlist never arms a hover or prefetch")
+        defaults.set([" \(selected) ", selected, ""], forKey: DefaultsKey.dockPreviewSelectedApps)
+        defaults.set([other], forKey: DefaultsKey.windowPreviewExcludedApps)
+        service.appFilter = DockPreviewAppFilter(defaults: defaults)
+        service.handleMouseMoved(neighbor)
+        suite.expect(service.pendingHover?.target.app.bundleIdentifier == selected
+                     && service.appFilter.bundleIDs == [selected] && !service.appFilter.allows(nil)
+                     && !service.appFilter.allows(other), "only an exact selected tile can start a preview")
+
+        defaults.set([selected], forKey: DefaultsKey.dockPreviewSelectedApps)
+        defaults.set("all", forKey: DefaultsKey.dockPreviewAppScope)
+        service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+        suite.expect(service.appFilter.allows(other) && service.appFilter.bundleIDs == [selected],
+                     "all apps ignores the selection without losing it")
+        service.handleMouseMoved(neighbor)
+        service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+        suite.expect(service.pendingHover != nil, "an unrelated preference change leaves a pending hover intact")
+        let otherHit = hit(40, bundleIdentifier: other)
+        service.beginSession(otherHit)
+        service.togglePinned()
+        let kept = service.pinnedPanels.values.first
+        service.beginSession(selectedHit)
+        service.togglePinned()
+        service.handleMouseMoved(neighbor)
+        defaults.set("allExceptSelected", forKey: DefaultsKey.dockPreviewAppScope)
+        service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+        suite.expect(service.pendingHover == nil && service.pinnedPanels.count == 1
+                     && service.pinnedPanels.values.first === kept && kept?.refreshTimer?.isValid == true,
+                     "changing rules cancels pending work and closes only newly excluded pins")
+
+        service.beginSession(hit(20))
+        let menu = NSMenu()
+        service.begin(menu, from: service.panel)
+        service.handleOnMain(type: .mouseMoved, axPoint: neighbor)
+        suite.expect(service.trackingMenu === menu && service.pendingHide == nil && service.pendingHover == nil,
+                     "a menu keeps the preview open even over an excluded tile")
+        service.end(menu, at: neighbor)
+        settle()
+        suite.expect(service.pendingHide != nil && service.pendingHover == nil,
+                     "closing over an excluded icon dismisses the old preview without switching to it")
+        service.revealedDockHit = otherHit
+        service.handleMouseMoved(neighbor)
+        suite.expect(service.pendingHide == nil && service.pendingHover?.target.app.bundleIdentifier == other
+                     && service.appFilter.allows(nil), "the thumbnail pause list does not prevent a Dock switch")
+        service.stop()
+
+        let backup = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let restored = SettingsBackupSupport.sanitizedSettings(from: backup)
+        suite.expect(restored?[DefaultsKey.dockPreviewAppScope] as? String == "allExceptSelected"
+                     && restored?[DefaultsKey.dockPreviewSelectedApps] as? [String] == [selected]
+                     && restored?[DefaultsKey.windowPreviewExcludedApps] as? [String] == [other],
+                     "backup keeps the Dock app rules and thumbnail pause list separate")
+        defaults.set("futureMode", forKey: DefaultsKey.dockPreviewAppScope)
+        suite.expect(DockPreviewAppFilter(defaults: defaults).allows(selected),
+                     "an unknown mode falls back to all apps")
+        defaults.set("allExceptSelected", forKey: DefaultsKey.dockPreviewAppScope)
+        defaults.removeObject(forKey: DefaultsKey.dockPreviewSelectedApps)
+        suite.expect(DockPreviewAppFilter(defaults: defaults).allows(selected),
+                     "an empty exclusion list allows every app")
+
+        let apps = DefaultsKey.dockPreviewSelectedApps
+        let mode = DefaultsKey.dockPreviewAppScope
+        let invalid = [" /synthetic/program ", "/synthetic/app", "file:///synthetic", "com..example",
+                       "bad name", "app\u{0}id", "example.🍎", "..", " \(selected) ", selected]
+        defaults.set(invalid, forKey: apps)
+        suite.expect(DockPreviewAppFilter(defaults: defaults).bundleIDs == [selected],
+                     "the Dock app picker receives only distinct bundle identifiers")
+        let exported = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let values = exported[SettingsBackupSupport.settingsKey] as? [String: Any]
+        suite.expect(values?[apps] as? [String] == [selected], "Dock selection exports no paths or malformed IDs")
+        func restore(_ settings: [String: Any]) {
+            let payload: [String: Any] = [SettingsBackupSupport.formatVersionKey: 1,
+                                          SettingsBackupSupport.settingsKey: settings]
+            guard let clean = SettingsBackupSupport.sanitizedSettings(from: payload) else {
+                suite.expect(false, "a malformed preference leaves the backup readable")
+                return
+            }
+            SettingsFileTests.Backup.apply(settings: clean, in: defaults)
+        }
+        restore([mode: "future", apps: invalid, DefaultsKey.windowPreviewExcludedApps: [other]])
+        suite.expect(defaults.stringArray(forKey: apps) == [selected]
+                     && defaults.string(forKey: mode) != "future"
+                     && DockPreviewAppFilter(defaults: defaults).scope == .all
+                     && defaults.stringArray(forKey: DefaultsKey.switcherPreviewExcludedApps) == [other],
+                     "restoring invalid rules keeps valid apps and migrates only the thumbnail pause list")
+        restore([mode: "selectedOnly", apps: [selected, 1] as [Any]])
+        suite.expect(!DockPreviewAppFilter(defaults: defaults).allows(selected),
+                     "a malformed array cannot open previews under an empty allowlist")
+        restore([mode: 42, apps: "/synthetic/app"])
+        suite.expect(DockPreviewAppFilter(defaults: defaults).scope == .all
+                     && DockPreviewAppFilter(defaults: defaults).bundleIDs.isEmpty,
+                     "incorrect preference types restore the original defaults")
+
+        let imageCapture = "com.apple.Image_Capture"
+        let add = { DockPreviewAppFilter.setSelected(true, bundleID: imageCapture, defaults: defaults) }
+        restore([mode: "selectedOnly", apps: [other]])
+        add()
+        DockPreviewAppFilter.setSelected(true, bundleID: "/synthetic/path", defaults: defaults)
+        let snapshot = SettingsBackupSupport.payload(appVersion: "test") { defaults.object(forKey: $0) }
+        let contents = snapshot[SettingsBackupSupport.settingsKey] as? [String: Any]
+        suite.expect(contents?[apps] as? [String] == [imageCapture, other],
+                     "a delayed picker result adds Image Capture to the latest selection without a path")
+        restore(contents ?? [:])
+        DockPreviewAppFilter.setSelected(false, bundleID: other, defaults: defaults)
+        let imported = DockPreviewAppFilter(defaults: defaults)
+        suite.expect(imported.scope == .selectedOnly && imported.allows(imageCapture) && !imported.allows(other)
+                     && !imported.allows("com.apple.Image-Capture"),
+                     "the restored selection matches the exact system bundle ID with an underscore")
+        checkFilterLifecycle(suite, defaults: defaults)
+        checkQuitOnClose(suite, defaults: defaults)
+    }
+
+    private static func checkQuitOnClose(_ suite: TestSuite, defaults: UserDefaults) {
+        let helper = App(processIdentifier: 901)
+        WindowEnumerator.helperPID = helper.processIdentifier
+        quitAppOnClose = true
+        defer {
+            WindowEnumerator.helperPID = nil
+            quitAppOnClose = false
+        }
+        enum Outcome: CaseIterable { case accepted, refused, middleClick, excluded, terminated, reused, reopened }
+        for detached in [false, true] {
+            for outcome in Outcome.allCases {
+                let service = Service()
+                defer { service.stop() }
+                service.screenVisibleFrame = NSScreen.pointerVisibleFrame
+                let source = hit(20, bundleIdentifier: "com.example.Host")
+                service.beginSession(source)
+                if detached { service.togglePinned() }
+                let pinned = service.pinnedPanels.values.first
+                guard let item = (pinned?.windows ?? service.windows).first,
+                      item.windowOwnerPID == helper.processIdentifier, detached == (pinned != nil) else {
+                    suite.expect(false, "the host preview includes a helper window")
+                    return
+                }
+                let owner = service.sessionOwner()
+                let action: (SwitcherItem) -> Void = outcome == .middleClick
+                    ? (pinned?.closeWindow ?? { owner()?.closeWindow($0) })
+                    : (pinned?.close ?? { owner()?.close($0) })
+                var replacement: DockHit?
+                switch outcome {
+                case .accepted, .middleClick: break
+                case .refused: source.app.acceptsQuit = false
+                case .excluded:
+                    defaults.set("selectedOnly", forKey: DefaultsKey.dockPreviewAppScope)
+                    defaults.set([String](), forKey: DefaultsKey.dockPreviewSelectedApps)
+                    service.updateAppFilter(DockPreviewAppFilter(defaults: defaults))
+                case .terminated: source.app.isTerminated = true
+                case .reused, .reopened:
+                    let new = hit(20, bundleIdentifier: source.app.bundleIdentifier)
+                    replacement = new
+                    if outcome == .reopened { service.beginSession(new) }
+                }
+                WindowActivator.closed = []
+                action(item)
+                let requested = outcome == .accepted || outcome == .refused
+                let closed = outcome == .refused || outcome == .middleClick
+                suite.expect(source.app.quitRequests == (requested ? 1 : 0)
+                             && helper.quitRequests == 0 && (replacement?.app.quitRequests ?? 0) == 0
+                             && service.closed + WindowActivator.closed == (closed ? [item] : []),
+                             "quit targets only the original host and falls back only on refusal, pinned \(detached), \(outcome)")
+                if requested {
+                    let open = detached ? !service.pinnedPanels.isEmpty : service.isVisible
+                    suite.expect(open == (outcome == .refused), "only an accepted quit immediately removes the preview")
+                }
+            }
+        }
+    }
+
+    private static func checkFilterLifecycle(_ suite: TestSuite, defaults: UserDefaults) {
+        let service = Service()
+        service.defaults = defaults
+        service.screenVisibleFrame = NSScreen.pointerVisibleFrame
+        let first = "com.example.First"
+        let second = "com.example.Second"
+        let source = hit(20, autohide: true, bundleIdentifier: first)
+        let next = hit(30, autohide: true, bundleIdentifier: second)
+        service.revealedDockHit = source
+        service.keepDockVisible = true
+        defaults.set(true, forKey: DefaultsKey.dockPreviewKeepDockVisible)
+        defaults.set(true, forKey: DefaultsKey.dockPreviewEnabled)
+        defaults.set("allExceptSelected", forKey: DefaultsKey.dockPreviewAppScope)
+        func exclude(_ apps: [String]) {
+            defaults.set(apps, forKey: DefaultsKey.dockPreviewSelectedApps)
+            service.syncWithPreferences()
+        }
+        defer {
+            service.stop()
+            WindowEnumerator.onRead = nil
+            WindowPreviewProvider.onCapture = nil
+            WindowPreviewProvider.completion = nil
+            WindowPreviewProvider.lastTask = nil
+        }
+        exclude([second])
+        WindowEnumerator.reads = []
+        WindowPreviewProvider.keys = []
+        WindowPreviewProvider.cacheReads = []
+        App.lookupCount = 0
+        service.nearDock = false
+        for _ in 0..<100 { service.handleMouseMoved(outside) }
+        suite.expect(service.dockLookups == 0, "movement away from the Dock never resolves a tile")
+        service.nearDock = true
+        service.handleMouseMoved(ownIcon)
+        let pending = service.pendingHover
+        for _ in 0..<100 { service.handleMouseMoved(ownIcon) }
+        suite.expect(service.dockLookups == 1 && App.lookupCount == 0 && pending?.token == service.pendingHover?.token,
+                     "a filtered hover reuses its timer and hit inside the icon")
+        service.revealedDockHit = next
+        service.handleMouseMoved(CGPoint(x: 761, y: 40))
+        service.beginSession(next)
+        suite.expect(pending?.prefetchWorkItem?.isCancelled == true && service.pendingHover == nil
+                     && WindowEnumerator.reads.isEmpty && WindowPreviewProvider.cacheReads.isEmpty
+                     && WindowPreviewProvider.keys.isEmpty && !service.dockAutohideHold.isHolding,
+                     "crossing the icon margin into an excluded tile cancels work before enumeration or capture")
+
+        service.revealedDockHit = source
+        service.handleMouseMoved(ownIcon)
+        WindowEnumerator.onRead = { exclude([first]) }
+        service.pendingHover?.prefetchWorkItem?.perform()
+        WindowEnumerator.onRead = nil
+        suite.expect(WindowEnumerator.reads == [20] && service.pendingHover == nil && !service.isVisible,
+                     "changing the rule during prefetch discards its result")
+        exclude([])
+        service.handleMouseMoved(ownIcon)
+        WindowEnumerator.onRead = { exclude([first]) }
+        service.pendingHover?.workItem.perform()
+        WindowEnumerator.onRead = nil
+        suite.expect(WindowEnumerator.reads == [20, 20] && !service.isVisible && WindowPreviewProvider.keys.isEmpty
+                     && WindowPreviewProvider.cacheReads.isEmpty && !service.dockAutohideHold.isHolding,
+                     "a rule changed inside the opening window read prevents cache, capture and Dock hold")
+        exclude([])
+        WindowPreviewProvider.onCapture = { exclude([first]) }
+        service.beginSession(source)
+        WindowPreviewProvider.onCapture = nil
+        suite.expect(!service.isVisible && service.windows.isEmpty && !service.dockAutohideHold.isHolding
+                     && WindowPreviewProvider.lastTask?.isCancelled == true,
+                     "a capture task returned after exclusion is cancelled without opening the panel")
+
+        exclude([second])
+        service.handleMouseMoved(ownIcon)
+        service.pendingHover?.prefetchWorkItem?.perform()
+        let reads = WindowEnumerator.reads
+        service.pendingHover?.workItem.perform()
+        let oldOwner = service.sessionOwner()
+        let oldCapture = WindowPreviewProvider.completion
+        let image = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            .makeImage()!
+        oldCapture?(21, image)
+        suite.expect(service.isVisible && service.dockAutohideHold.isHolding && WindowEnumerator.reads == reads
+                     && WindowPreviewProvider.keys.last == DefaultsKey.windowPreviewExcludedApps,
+                     "an allowed hover uses the prefetch and the independent thumbnail pause preference")
+        guard let dragged = service.windows.first else {
+            suite.expect(false, "an allowed preview provides a window for the drag")
+            return
+        }
+        service.close(dragged, quitAppOnClose: false)
+        service.beginWindowDrag(dragged)
+        service.revealedDockHit = next
+        service.handleMouseMoved(neighbor)
+        exclude([])
+        suite.expect(service.isDraggingWindow && service.currentSession?.pid == 20 && service.pendingHover == nil,
+                     "permitting another icon cannot interrupt an allowed drag")
+        exclude([first])
+        service.endWindowDrag(dragged)
+        suite.expect(!service.isDraggingWindow && !service.isVisible && !service.dockAutohideHold.isHolding
+                     && WindowActivator.placed.isEmpty,
+                     "excluding the drag source tears down the session and releases the hidden Dock")
+
+        exclude([])
+        service.beginSession(source)
+        oldOwner()?.togglePinned()
+        oldCapture?(21, image)
+        service.selectedWindowID = 21
+        service.closeCompletion?(true)
+        suite.expect(oldOwner() == nil && service.isVisible && service.selectedWindowID == 21 && service.pinnedPanels.isEmpty
+                     && service.previews.isEmpty,
+                     "old close, pin and thumbnail callbacks cannot affect a reopened session with the same window ID")
+        let menu = NSMenu()
+        service.begin(menu, from: service.panel)
+        let menuOwner = service.sessionOwner()
+        exclude([first])
+        service.end(menu, at: neighbor)
+        service.beginSession(next)
+        menuOwner()?.togglePinned()
+        settle()
+        suite.expect(service.currentSession?.pid == 30 && service.pinnedPanels.isEmpty
+                     && service.trackingMenu == nil && service.pendingHover == nil,
+                     "a late menu action cannot pin the new app after excluding the old one")
+        service.togglePinned()
+        guard let pinned = service.pinnedPanels.values.first, let timer = pinned.refreshTimer,
+              let window = pinned.windows.first else {
+            suite.expect(false, "an allowed menu action pins a real model and starts its timer")
+            return
+        }
+        App.lookupCount = 0
+        timer.fire()
+        let task = WindowPreviewProvider.lastTask
+        let completion = WindowPreviewProvider.completion
+        suite.expect(timer.isValid && task?.isCancelled == false && WindowEnumerator.reads.last == 30
+                     && App.lookupCount == 2
+                     && WindowPreviewProvider.keys.last == DefaultsKey.windowPreviewExcludedApps,
+                     "the pin timer checks identity around one read and uses the Dock pause list")
+        WindowActivator.closed = []
+        pinned.closeWindow(window)
+        let readsBeforeClose = WindowEnumerator.reads
+        exclude([second])
+        pinned.closeWindow(window)
+        pinned.refreshWindows()
+        completion?(31, image)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.23))
+        suite.expect(service.pinnedPanels.isEmpty && service.pinnedPanelWindows.isEmpty
+                     && task?.isCancelled == true && !timer.isValid && pinned.previews.isEmpty,
+                     "a retained excluded pin invalidates its timer and discards the late capture")
+        suite.expect(WindowEnumerator.reads == readsBeforeClose && WindowActivator.closed == [window],
+                     "a retained excluded pin ignores later refresh and close callbacks")
+
+        exclude([])
+        service.beginSession(source)
+        service.togglePinned()
+        let before = WindowPreviewProvider.keys.count
+        WindowEnumerator.onRead = { exclude([first]) }
+        service.pinnedPanels.values.first?.refreshTimer?.fire()
+        WindowEnumerator.onRead = nil
+        suite.expect(service.pinnedPanels.isEmpty && WindowPreviewProvider.keys.count == before,
+                     "a rule changed in the pinned window read prevents a new capture")
+        exclude([])
+        service.beginSession(next)
+        service.togglePinned()
+        let readsBeforeReuse = WindowEnumerator.reads
+        _ = hit(30, bundleIdentifier: second)
+        service.pinnedPanels.values.first?.refreshTimer?.fire()
+        suite.expect(service.pinnedPanels.isEmpty && WindowEnumerator.reads == readsBeforeReuse,
+                     "even the same bundle reusing a PID cannot inherit an old pin")
+        service.revealedDockHit = source
+        service.handleMouseMoved(ownIcon)
+        source.app.isTerminated = true
+        service.pendingHover?.prefetchWorkItem?.perform()
+        service.pendingHover?.workItem.perform()
+        suite.expect(!service.isVisible && WindowEnumerator.reads == readsBeforeReuse,
+                     "a terminated hover target cannot reach prefetch or opening")
+        let replacement = hit(20, bundleIdentifier: first)
+        service.revealedDockHit = replacement
+        service.handleMouseMoved(ownIcon)
+        service.revealedDockHit = hit(20, bundleIdentifier: second)
+        service.pendingHover?.prefetchWorkItem?.perform()
+        service.pendingHover?.workItem.perform()
+        suite.expect(!service.isVisible && WindowEnumerator.reads == readsBeforeReuse,
+                     "a different app reusing the PID cannot inherit a pending hover")
+        service.beginSession(service.revealedDockHit!)
+        service.togglePinned()
+        service.permissions.screenRecording = false
+        service.syncWithPreferences()
+        suite.expect(!service.isRunning && service.pinnedPanels.isEmpty && service.blockedReason == .missingScreenRecording,
+                     "app rules cannot bypass the existing thumbnail permission requirement")
+    }
+
     static func run(_ suite: TestSuite) {
+        appFilterChecks(suite)
         checkContextMenu(suite)
         checkObservers(suite)
         checkOwnership(suite)

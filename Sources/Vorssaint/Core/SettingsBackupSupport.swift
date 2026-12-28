@@ -260,7 +260,7 @@ enum SettingsBackupSupport {
         let media = portableMediaSettings(portableNotchDisplay(settings))
         let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(media))
         let touchpad = portableTouchpadControlSettings(exceptions)
-        return exportedAppVolumes(portableThumbnailPauseLists(touchpad))
+        return exportedAppVolumes(portableDockPreviewRules(portableThumbnailPauseLists(touchpad)))
     }
 
     /// Validates an incoming file and returns only the keys this build knows
@@ -273,9 +273,22 @@ enum SettingsBackupSupport {
         else { return nil }
         let allowed = exportKeys()
         let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
-        return portableTouchpadControlSettings(
-            portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
-                portableMouseExceptions(portableMediaSettings(filtered))))))
+        let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(portableMediaSettings(filtered)))
+        let touchpad = portableTouchpadControlSettings(portableDockPreviewRules(portableThumbnailPauseLists(exceptions)))
+        return portableNotchDisplay(touchpad)
+    }
+
+    private static func portableDockPreviewRules(_ source: [String: Any]) -> [String: Any] {
+        var settings = source
+        let scope = DefaultsKey.dockPreviewAppScope
+        let apps = DefaultsKey.dockPreviewSelectedApps
+        if (settings[scope] as? String).flatMap(DockPreviewAppFilter.Scope.init(rawValue:)) == nil {
+            settings.removeValue(forKey: scope)
+        }
+        if let stored = settings[apps] {
+            settings[apps] = (stored as? [String]).map(DockPreviewAppFilter.sanitizedSelection)
+        }
+        return settings
     }
 
     /// An explicit position in an older or hand-written file used a linear

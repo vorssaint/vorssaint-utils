@@ -12,14 +12,17 @@ final class SwitcherWindowTitles {
     private let queue = DispatchQueue(label: "com.vorssaint.switcher.titles", qos: .utility)
     private let lifecycleLock = NSLock()
     private var generation: UUID?
-    var onChange: ((pid_t) -> Void)?
+    // Only observed changes belong to a window's burst. A new subscription
+    // or an on-demand read must reconcile the owner immediately.
+    var onChange: ((pid_t, CGWindowID?) -> Void)?
 
     private static let callback: AXObserverCallback = { observer, element, _, context in
         guard let context else { return }
         let watcher = Unmanaged<SwitcherWindowTitles>.fromOpaque(context).takeUnretainedValue()
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, watcher.observers[pid] === observer else { return }
-        watcher.onChange?(pid)
+        let id = watcher.elements[pid]?.first { CFEqual($0.value, element) }?.key
+        watcher.onChange?(pid, id)
     }
 
     func update(_ current: [CGWindowID: AXUIElement]) {
@@ -73,7 +76,7 @@ final class SwitcherWindowTitles {
                         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
                         // A newly covered window may have been renamed since the snapshot.
                         // Compare window IDs so fresh AX handles from that reread cannot trigger another.
-                        if !accepted.isSubset(of: previouslyObserved) { onChange?(pid) }
+                        if !accepted.isSubset(of: previouslyObserved) { onChange?(pid, nil) }
                     }
                 }
             }
@@ -91,7 +94,7 @@ final class SwitcherWindowTitles {
                   pending[owner] != nil || observed[owner]?.contains(id) != true else { return nil }
             return owner
         })
-        for pid in owners { onChange?(pid) }
+        for pid in owners { onChange?(pid, nil) }
     }
 
     func stop() {

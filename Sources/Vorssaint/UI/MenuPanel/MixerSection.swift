@@ -981,7 +981,7 @@ private struct MixerRow: View {
                         EditableVolumePercent(currentPercent: percent,
                                               maximumPercent: Int(AppVolumeMixer.maxVolume * 100),
                                               width: 42,
-                                              editorID: "app:\(app.id)",
+                                              editorID: "app:\(app.volumeEditorID)",
                                               editingID: $editingVolumeID,
                                               accessibilityLabel: app.name, inputVolume: app.volume) {
                             HStack(spacing: 2) {
@@ -1308,6 +1308,9 @@ private struct AutofocusingVolumeTextField: NSViewRepresentable {
         func control(_ control: NSControl,
                      textView: NSTextView,
                      doCommandBy commandSelector: Selector) -> Bool {
+            // SwiftUI can rebind the delegate to the new row before AppKit
+            // finishes delivering a command from the retired field editor.
+            guard isActive, !isFinishing else { return false }
             if commandSelector == #selector(NSResponder.insertNewline(_:)) {
                 text.wrappedValue = (control as? NSTextField)?.stringValue ?? text.wrappedValue
                 if onSubmit() { isFinishing = true }

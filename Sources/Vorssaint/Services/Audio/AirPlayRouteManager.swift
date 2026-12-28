@@ -313,6 +313,11 @@ final class AirPlayRouteManager: NSObject, ObservableObject {
     private lazy var streams = AirPlayStreamRegistry(mixer: mixerSource)
     private let streamLock = NSLock()
 
+    /// A connected speaker can be paused while the tap still has a clock.
+    var hasRunningRenderer: Bool {
+        streamLock.withLock { airPlayRenderer != nil }
+    }
+
     /// Adds one engine's stream to the mix. The engine owns the returned
     /// registration and ends it when it stops; nil when no renderer could be
     /// started. Each app is heard once, through its newest live engine, and
@@ -411,9 +416,7 @@ final class AirPlayRouteManager: NSObject, ObservableObject {
     /// so updates that arrive out of order still settle on the right answer.
     private func updateStreamCheck() {
         dispatchPrecondition(condition: .onQueue(.main))
-        streamLock.lock()
-        let streaming = airPlayRenderer != nil
-        streamLock.unlock()
+        let streaming = hasRunningRenderer
         let wanted = AirPlayAvailability.runsBackupCheck(rendererRunning: streaming, mixerActive: onChange != nil,
                                                          available: isAvailable)
         if wanted, pollTimer == nil {

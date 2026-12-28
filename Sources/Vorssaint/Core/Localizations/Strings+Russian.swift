@@ -1047,6 +1047,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "Объект входа зарегистрирован, но macOS всё ещё требуется ваше разрешение. В Системных настройках разрешите Vorssaint открываться при входе и работать в фоновом режиме.",
         ocrRemoveLineBreaksToggle: "Убирать переносы строк",
         ocrRemoveLineBreaksCaption: "Удаляет переносы строк, чтобы скопированный текст вставлялся одним абзацем.",
+        ocrShowCopyConfirmationToggle: "Показывать подтверждение после копирования текста",
         ocrQRToggle: "Читать QR-коды",
         ocrQRCaption: "Если в области есть QR-код, его содержимое можно скопировать или открыть.",
         ocrQRCopied: "QR-код скопирован",

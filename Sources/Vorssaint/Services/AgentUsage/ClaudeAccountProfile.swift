@@ -18,10 +18,30 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         let organization: String?
     }
 
-    struct Reading {
+    struct Reading: Equatable {
         var identity: Identity?
         var plan: AgentPlan?
         var usageFetched: Date?
+        var rejected = false
+        fileprivate var version: FileVersion?
+    }
+
+    /// Compare the actual file descriptor, including replacements and
+    /// permission changes that preserve the content modification date.
+    struct FileVersion: Equatable {
+        private let device: dev_t
+        private let inode: ino_t
+        private let modifiedSeconds, modifiedNanoseconds: Int
+        private let changedSeconds, changedNanoseconds: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            modifiedSeconds = info.st_mtimespec.tv_sec
+            modifiedNanoseconds = info.st_mtimespec.tv_nsec
+            changedSeconds = info.st_ctimespec.tv_sec
+            changedNanoseconds = info.st_ctimespec.tv_nsec
+        }
     }
 
     static func selected(in defaults: UserDefaults = .standard) -> Self {
@@ -103,27 +123,43 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         return folders.map { $0.appending(path: "projects", directoryHint: .isDirectory) }
     }
 
-    private func profileData(home: URL) -> Data? {
-        let limit = 4 << 20
-        guard let folder = openMetadataDirectory(home: home) else { return nil }
-        defer { close(folder) }
-        guard Self.hasProfile(in: folder) else { return nil }
-        // The picker reads metadata after discovery. Revalidate the file
-        // actually opened instead of following a path that could have changed.
-        let fd = openat(folder, ".claude.json", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard fd >= 0 else { return nil }
-        defer { close(fd) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, Self.isProfile(info), info.st_size <= limit else { return nil }
-        return try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: limit + 1)
-    }
-
     /// Only account metadata and the usage timestamp survive decoding, in
     /// memory. No email, account identifier or token enters the usage archive.
-    func read(home: URL) -> Reading {
-        guard let data = profileData(home: home), data.count <= 4 << 20,
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Reading() }
+    func read(home: URL, reusing cached: Reading? = nil) -> Reading {
+        let limit = 4 << 20
+        let rejected = Reading(rejected: true)
+        guard let folder = openMetadataDirectory(home: home) else { return rejected }
+        defer { close(folder) }
+        var info = stat()
+        guard fstatat(folder, ".claude.json", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            // Desktop can be the only source when the default login is absent.
+            return errno == ENOENT && isDefault ? Reading() : rejected
+        }
+        // People who keep their dotfiles in one place link the default login's
+        // file there, and Claude follows the link. It sits in a home only its
+        // owner can change, and the file it leads to is checked once open. A
+        // chosen folder never follows one, or it could pass for the default.
+        let isLinked = isDefault && info.st_mode & S_IFMT == S_IFLNK
+        guard isLinked || Self.isProfile(info) else { return rejected }
+        // The picker reads metadata after discovery. Revalidate the file
+        // actually opened instead of following a path that could have changed.
+        let fd = openat(folder, ".claude.json", O_RDONLY | O_NONBLOCK | O_CLOEXEC | (isLinked ? 0 : O_NOFOLLOW))
+        guard fd >= 0 else { return rejected }
+        defer { close(fd) }
+        guard fstat(fd, &info) == 0, Self.isProfile(info), info.st_size <= limit else { return rejected }
+        let version = FileVersion(info)
+        if let cached, cached.version == version { return cached }
+        guard let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: limit + 1),
+              data.count == info.st_size, data.count <= limit else { return rejected }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return Reading(rejected: true, version: version)
+        }
         let account = json["oauthAccount"] as? [String: Any]
+        // Only an absent or null account means signed out. An unknown
+        // account format cannot authorize another organization's history.
+        if let value = json["oauthAccount"], !(value is NSNull), account == nil {
+            return Reading(rejected: true, version: version)
+        }
         let identity = account.map {
             Identity(account: Self.text($0["accountUuid"]), email: Self.text($0["emailAddress"]),
                      organization: Self.text($0["organizationUuid"]))
@@ -137,7 +173,7 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
             guard CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue.isFinite, value.doubleValue > 0 else { return nil }
             return Date(timeIntervalSince1970: value.doubleValue / 1_000)
         }
-        return Reading(identity: identity, plan: plan, usageFetched: date)
+        return Reading(identity: identity, plan: plan, usageFetched: date, version: version)
     }
 
     func name(defaultName: String) -> String {

@@ -44,6 +44,7 @@ enum DockAutohideHoldTests {
         var dockFrameRestoration: FrameRestoration?
         var dockFrameRestorationGeneration = 0
         var windows = [1]
+        var sessionIsCurrent = true
         var isRunning = true
         var dockHoldObservers: [NSObjectProtocol] = []
         var acceptsInputTap = true
