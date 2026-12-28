@@ -180,9 +180,77 @@ enum DiskCapacityTests {
         external.values.volumeTotalCapacity = 0
         suite.expect(sample([external]).isEmpty, "a zero total is not a measurable volume")
 
+        capacityHistory(suite, sample: sample)
         alertTiming(suite, sample: sample)
         alertVolumes(suite, sample: sample)
         alertDelivery(suite, sample: sample)
+    }
+
+    private static func capacityHistory(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {
+        typealias History = DiskCapacityHistory
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.monitorGraphDiskUsage] as? Bool == false,
+                     "persisting volume history requires the disk usage graph to be enabled")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.monitorGraphDiskUsage),
+                     "the graph preference travels with settings")
+
+        let folder = Foundation.FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? Foundation.FileManager.default.removeItem(at: folder) }
+        let cache = folder.appendingPathComponent("test.plist")
+        var history = History(cache: cache)
+        func record(_ disks: [URL], at seconds: Int) -> [History.Point] {
+            var reading = sample(disks)
+            history.record(&reading, at: Date(timeIntervalSinceReferenceDate: Double(seconds)))
+            return reading.devices.first?.capacityHistory ?? []
+        }
+
+        var disk = URL()
+        disk.values.volumeAvailableCapacityForImportantUsage = 990_000_000_000
+        let start = record([disk], at: 0)
+        suite.expect(start.map(\.fraction) == [0.1], "only the real physical sample appears at first launch")
+        disk.values.volumeAvailableCapacity = 0
+        suite.expect(record([disk], at: 40).map(\.fraction) == [1], "keep the latest reading in a minute")
+        disk.path = "/Volumes/New name"
+        disk.values.volumeAvailableCapacity = 1_000_000_000_000
+        let renamed = record([disk], at: 60)
+        suite.expect(renamed.map(\.fraction) == [1, 0], "renaming a volume preserves its history")
+        let restored = record([disk], at: 900)
+        suite.expect(History.segments(restored, period: .hour).map(\.count) == [2, 1],
+                     "no line is drawn over a gap in sampled minutes")
+        history = History(cache: cache)
+        let afterRestart = record([disk], at: 960)
+        suite.expect(afterRestart.dropLast() == restored[...], "recent samples survive a restart")
+        let bytes = (try? Data(contentsOf: cache)) ?? Data()
+        suite.expect(!bytes.isEmpty && bytes.range(of: Data(disk.path.utf8)) == nil
+                     && bytes.range(of: Data("external-volume".utf8)) == nil,
+                     "the private cache stores neither a mount path nor a raw volume UUID")
+        disk.values.volumeUUIDString = "other"
+        suite.expect(record([disk], at: 1020).count == 1, "a new volume at the same path starts fresh")
+        disk.values.volumeUUIDString = nil
+        _ = record([disk], at: 1080)
+        suite.expect(record([disk], at: 1140).count == 2, "an unidentified volume has an in-memory history")
+        _ = record([], at: 1200)
+        suite.expect(record([disk], at: 1260).count == 1, "an unmount forgets a temporary mount identity")
+        disk.values.volumeUUIDString = "external-volume"
+        suite.expect(record([disk], at: 60).map(\.fraction) == [1, 0], "rolling the clock back drops future points")
+        try? Data("truncated".utf8).write(to: cache)
+        history = History(cache: cache)
+        suite.expect(record([disk], at: 1800).count == 1, "a corrupt cache never prevents new readings")
+
+        let all = (0...44_000).map { minute in
+            History.Point(date: Date(timeIntervalSinceReferenceDate: Double(minute * 60)), fraction: 0.5)
+        }
+        let end = all.last!.date
+        let kept = History.retained(all, at: end)
+        suite.expect(kept.count < 920 && (kept.first?.date ?? end) >= end.addingTimeInterval(-30 * 86400),
+                     "a full month stays bounded and expires older readings")
+        for period in History.Period.allCases {
+            let sections = History.segments(kept, period: period)
+            suite.expect(sections.count == 1 && sections.first?.last == all.last,
+                         "continuous samples stay connected across resolution changes")
+            let span = end.timeIntervalSince(sections.first?.first?.date ?? end)
+            suite.expect(span <= period.duration && span >= 0.99 * period.duration,
+                         "the selected period shows only its own samples")
+        }
     }
 
     private static func alertTiming(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {

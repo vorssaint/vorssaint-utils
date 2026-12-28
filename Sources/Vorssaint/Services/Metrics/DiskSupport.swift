@@ -45,6 +45,7 @@ struct DiskDeviceReading: Identifiable, Equatable {
     var writeBytesPerSec: Double?
     var totalReadBytes: UInt64?
     var totalWrittenBytes: UInt64?
+    var capacityHistory: [DiskCapacityHistory.Point] = []
 
     var usedFraction: Double {
         guard totalBytes > 0 else { return 0 }

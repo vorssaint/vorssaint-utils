@@ -151,6 +151,8 @@ struct MetricDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
     @AppStorage(DefaultsKey.monitorInterval) private var monitorInterval = 2
+    @AppStorage(DefaultsKey.monitorGraphDiskUsage) private var showUsageGraph = false
+    @AppStorage(DefaultsKey.monitorDiskUsage) private var diskUsage = true
     @AppStorage(DefaultsKey.networkSpeedUnit) private var speedUnit = NetworkSpeedUnit.bytes
     let kind: MetricDetailKind
     @State private var processRows: [ProcessUsage] = []
@@ -230,6 +232,10 @@ struct MetricDetailView: View {
         case .network:
             networkGraph
         case .disk:
+            if diskUsage, showUsageGraph, let disk = primaryDisk(from: monitor.snapshot.disk) {
+                DiskUsageBar(fraction: disk.usedFraction)
+                DiskCapacityGraph(points: disk.capacityHistory)
+            }
             diskGraph
         case .battery:
             if PowerSampler.hasInternalBattery {
@@ -282,6 +288,11 @@ struct MetricDetailView: View {
         let read = monitor.snapshot.diskReadHistory
         let write = monitor.snapshot.diskWriteHistory
         if read.count >= 2 || write.count >= 2 {
+            if diskUsage, showUsageGraph {
+                Text(l10n.s.monitorItemDiskActivity)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
             let peak = MetricFormat.graphCeiling(max(read.max() ?? 0, write.max() ?? 0, 1), unitStep: 1024)
             ZStack {
                 Sparkline(values: read, color: summaryColor, maxValue: peak, showsZeroBaseline: true)

@@ -10,6 +10,7 @@ struct DiskSection: View {
     @ObservedObject private var protection = DiskProtectionService.shared
     @Environment(\.colorScheme) private var colorScheme
     var collapsible = true
+    @AppStorage(DefaultsKey.monitorGraphDiskUsage) private var showUsageGraph = false
     @AppStorage(DefaultsKey.monitorGraphDisk) private var showGraph = true
     @AppStorage(DefaultsKey.monitorDiskUsage) private var diskUsage = true
     @AppStorage(DefaultsKey.monitorDiskActivity) private var diskActivity = true
@@ -233,6 +234,9 @@ struct DiskSection: View {
                     .font(.system(size: 10))
                     .monospacedDigit()
                     .foregroundStyle(.tertiary)
+                }
+                if showUsageGraph {
+                    DiskCapacityGraph(points: disk.capacityHistory)
                 }
             }
         }
@@ -569,7 +573,7 @@ private struct DiskSelectorEjectButton: View {
     }
 }
 
-private struct DiskUsageBar: View {
+struct DiskUsageBar: View {
     @Environment(\.colorScheme) private var colorScheme
     let fraction: Double
 

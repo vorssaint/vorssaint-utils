@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import CryptoKit
+import Foundation
+
+/// Owned by the monitor's serial sampling queue. Reuse real capacity readings:
+/// never poll a disk or wake the monitor just to fill the graph.
+struct DiskCapacityHistory {
+    struct Point: Codable, Equatable {
+        let date: Date
+        let fraction: Double
+    }
+
+    enum Period: Int, CaseIterable {
+        case hour = 1, day = 24, week = 168, month = 720
+        var duration: TimeInterval { TimeInterval(rawValue) * 3600 }
+    }
+
+    private let cache: URL?
+    private var volumes: [String: [Point]] = [:]
+    private var lastSave: Date?
+    private var lastTrim: Date?
+    private static let volumeLimit = 16
+
+    init(cache: URL? = cacheURL) {
+        self.cache = cache
+    }
+
+    /// A mount path is not a persistent identity: a replacement disk can have
+    /// the same name. Keep these samples in memory only, until unmounted.
+    private static func key(_ disk: DiskDeviceReading) -> String {
+        guard let uuid = disk.volumeUUID, !uuid.isEmpty else { return "mount:" + disk.id }
+        return Data(SHA256.hash(data: Data(uuid.utf8))).base64EncodedString()
+    }
+
+    mutating func record(_ reading: inout DiskReading, at now: Date) {
+        let keys = reading.devices.map(Self.key)
+        if lastTrim == nil { restore() }
+        if lastTrim.map({ !Self.sameMinute($0, now) || now < $0 }) ?? true {
+            volumes = volumes.compactMapValues { points in
+                let kept = Self.retained(points, at: now)
+                return kept.isEmpty ? nil : kept
+            }
+            lastTrim = now
+        }
+        for key in volumes.keys where key.hasPrefix("mount:") && !keys.contains(key) {
+            volumes[key] = nil
+        }
+
+        for index in reading.devices.indices {
+            let key = keys[index]
+            let point = Point(date: now, fraction: reading.devices[index].usedFraction)
+            if let last = volumes[key]?.last, Self.sameMinute(last.date, now) {
+                volumes[key]?.removeLast()
+            }
+            volumes[key, default: []].append(point)
+            reading.devices[index].capacityHistory = volumes[key] ?? []
+        }
+        // Keep recently attached disks across remounts, with a fixed upper
+        // bound even if many different disk images were opened this month.
+        if volumes.count > Self.volumeLimit {
+            let oldest = volumes.keys.sorted {
+                (volumes[$0]?.last?.date ?? .distantPast) < (volumes[$1]?.last?.date ?? .distantPast)
+            }
+            for key in oldest.dropLast(Self.volumeLimit) { volumes[key] = nil }
+        }
+        if lastSave.map({ now.timeIntervalSince($0) >= 900 || now < $0 }) ?? true {
+            save()
+            lastSave = now
+        }
+    }
+
+    private static func sameMinute(_ a: Date, _ b: Date) -> Bool {
+        floor(a.timeIntervalSinceReferenceDate / 60) == floor(b.timeIntervalSinceReferenceDate / 60)
+    }
+
+    /// Minute samples for an hour, ten-minute samples for a day, then hourly.
+    /// Keep an actual reading and its original date, never a synthetic average.
+    private static func resolution(age: TimeInterval) -> TimeInterval {
+        if age <= Period.hour.duration { return 60 }
+        if age <= Period.day.duration { return 600 }
+        return 3600
+    }
+
+    static func retained(_ points: [Point], at now: Date) -> [Point] {
+        var kept: [Point] = []
+        for point in points.reversed() {
+            let age = now.timeIntervalSince(point.date)
+            guard (0...Period.month.duration).contains(age), (0...1).contains(point.fraction) else { continue }
+            let step = resolution(age: age)
+            if let next = kept.last,
+               floor(point.date.timeIntervalSinceReferenceDate / step) >= floor(next.date.timeIntervalSinceReferenceDate / step) {
+                continue
+            }
+            kept.append(point)
+        }
+        return kept.reversed()
+    }
+
+    /// An interval without a reading (e.g. sleep or unmount) must not look
+    /// like a steady usage level or a drop to zero.
+    static func segments(_ points: [Point], period: Period) -> [[Point]] {
+        guard let end = points.last?.date else { return [] }
+        var segments: [[Point]] = []
+        for point in points where end.timeIntervalSince(point.date) <= period.duration {
+            if let previous = segments.last?.last {
+                let step = resolution(age: end.timeIntervalSince(previous.date))
+                let delta = floor(point.date.timeIntervalSinceReferenceDate / step)
+                    - floor(previous.date.timeIntervalSinceReferenceDate / step)
+                if delta <= 1 {
+                    segments[segments.count - 1].append(point)
+                    continue
+                }
+            }
+            segments.append([point])
+        }
+        return segments
+    }
+
+    private static var cacheURL: URL? {
+        guard let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first,
+              let bundleID = Bundle.main.bundleIdentifier else { return nil }
+        return root.appendingPathComponent(bundleID, isDirectory: true)
+            .appendingPathComponent("DiskCapacity", isDirectory: true)
+            .appendingPathComponent("history.plist")
+    }
+
+    private mutating func restore() {
+        guard let cache, let size = try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              size < 2_000_000, let data = try? Data(contentsOf: cache),
+              let saved = try? PropertyListDecoder().decode([String: [Point]].self, from: data),
+              saved.count <= Self.volumeLimit else { return }
+        volumes = saved.filter { Data(base64Encoded: $0.key)?.count == 32 }
+    }
+
+    private func save() {
+        guard let cache else { return }
+        let folder = cache.deletingLastPathComponent()
+        let saved = volumes.filter { !$0.key.hasPrefix("mount:") }
+        guard let data = try? PropertyListEncoder().encode(saved),
+              PrivateFileStore.createDirectory(at: folder, container: folder) else { return }
+        PrivateFileStore.write(data, to: cache)
+    }
+}

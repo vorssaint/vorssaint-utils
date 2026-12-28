@@ -223,6 +223,7 @@ final class SystemMonitor: ObservableObject {
     private var memoryAppHistory: MetricHistory
     private var netDownHistory: MetricHistory
     private var netUpHistory: MetricHistory
+    private var diskCapacityHistory = DiskCapacityHistory()
     private var diskReadHistory: MetricHistory
     private var diskWriteHistory: MetricHistory
     private var powerHistory: MetricHistory
@@ -749,6 +750,8 @@ final class SystemMonitor: ObservableObject {
         // through the captured value.
         let tick = tickCount
         tickCount &+= scheduledWakeTicks
+        let recordCapacity = plan.needDisk && defaults.bool(forKey: DefaultsKey.monitorDiskUsage)
+            && defaults.bool(forKey: DefaultsKey.monitorGraphDiskUsage)
         let forcePeripheralSample = plan.needPeripheralBattery && peripheralSampleDue
         if forcePeripheralSample { peripheralSampleDue = false }
         queue.async { [weak self] in
@@ -831,7 +834,8 @@ final class SystemMonitor: ObservableObject {
 
             if plan.needDisk {
                 if take(.disk) {
-                    let disk = self.diskSampler.sample(now: now, refreshMetadata: foregroundSampling)
+                    var disk = self.diskSampler.sample(now: now, refreshMetadata: foregroundSampling)
+                    if recordCapacity { self.diskCapacityHistory.record(&disk, at: Date()) }
                     self.lastDiskReading = disk
                     next.disk = disk
                     let ioDevices = disk.uniqueIODevices

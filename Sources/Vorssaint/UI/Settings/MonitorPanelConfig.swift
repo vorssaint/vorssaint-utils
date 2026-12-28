@@ -54,6 +54,7 @@ struct MonitorPanelConfig: View {
     @AppStorage(DefaultsKey.monitorGraphGPU) private var graphGPU = true
     @AppStorage(DefaultsKey.monitorGraphMemory) private var graphMemory = true
     @AppStorage(DefaultsKey.monitorGraphNetwork) private var graphNetwork = true
+    @AppStorage(DefaultsKey.monitorGraphDiskUsage) private var graphDiskUsage = false
     @AppStorage(DefaultsKey.monitorGraphDisk) private var graphDisk = true
     @AppStorage(DefaultsKey.monitorGraphPower) private var graphPower = true
     @AppStorage(DefaultsKey.monitorGraphBattery) private var graphBattery = true
@@ -153,7 +154,8 @@ struct MonitorPanelConfig: View {
             itemTile(l10n.s.networkIPAddresses, symbol: "network", value: $netAddresses, available: available)
             itemTile(l10n.s.monitorItemNetTest, symbol: "gauge.with.needle", value: $netTest, available: available)
         case .disk:
-            itemTile(l10n.s.monitorItemDiskUsage, symbol: "internaldrive", value: $diskUsage, available: available)
+            itemTile(l10n.s.monitorItemDiskUsage, symbol: "internaldrive", value: $diskUsage, available: available,
+                     options: AnyView(diskUsageGraphOption), summary: chartSummary(graphDiskUsage))
             itemTile(l10n.s.monitorItemDiskActivity, symbol: "arrow.up.arrow.down", value: $diskActivity, available: available,
                      options: AnyView(chartOption($graphDisk)), summary: chartSummary(graphDisk))
             itemTile(l10n.s.monitorItemDiskSMART, symbol: "heart.text.square", value: $diskSMART, available: available)
@@ -198,6 +200,12 @@ struct MonitorPanelConfig: View {
 
     private func chartOption(_ isOn: Binding<Bool>) -> some View {
         MonitorTokenOption(symbol: "chart.xyaxis.line", title: l10n.s.monitorGraphsSection, isOn: isOn)
+    }
+
+    private var diskUsageGraphOption: some View {
+        let retention = DiskCapacityGraph.label(.month, locale: l10n.language.formattingLocale())
+        return MonitorTokenOption(symbol: "chart.xyaxis.line", title: "\(l10n.s.monitorGraphsSection) · \(retention)",
+                                  isOn: $graphDiskUsage)
     }
 
     // MARK: - Rows
