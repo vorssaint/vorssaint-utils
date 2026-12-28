@@ -92,6 +92,11 @@ enum ScreenshotRectangleDetection {
 }
 
 extension ScreenshotRectangleDetection {
+    // Space moves the drag origin with the pointer, even over long distances.
+    static func isSelectionClick(from origin: CGPoint, to end: CGPoint, didPan: Bool) -> Bool {
+        !didPan && ScreenshotSupport.isClick(from: origin, to: end)
+    }
+
     static func completesResize(from origin: CGPoint, to end: CGPoint, didDrag: Bool) -> Bool {
         didDrag || origin != end
     }

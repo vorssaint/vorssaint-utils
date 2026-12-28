@@ -45,6 +45,9 @@ enum ScreenshotFeatureTests {
         suite.expect(ScreenshotSupport.isClick(from: edgeOrigin, to: fineEnd)
             && ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: fineEnd, didDrag: true),
             "one-point handle drags are resizes even inside the ordinary click threshold")
+        suite.expect(!ScreenshotRectangleDetection.isSelectionClick(from: fineEnd, to: fineEnd, didPan: true)
+            && ScreenshotRectangleDetection.isSelectionClick(from: fineEnd, to: fineEnd, didPan: false),
+            "Space-panning moves the origin to the pointer without turning a pan into a click")
         suite.expect(!ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: edgeOrigin, didDrag: false),
             "a stationary handle click is not a resize")
         suite.expect(ScreenshotRectangleDetection.completesResize(from: edgeOrigin, to: fineEnd, didDrag: false),

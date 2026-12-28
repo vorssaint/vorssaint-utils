@@ -1172,6 +1172,7 @@ private final class ScreenshotOverlayView: NSView {
     private var previewWindowSource: ScreenshotRectangleDetection.WindowTarget?
     private var windowSourceAtMouseDown: ScreenshotRectangleDetection.WindowTarget?
     private var lockedWindowSource: ScreenshotRectangleDetection.WindowTarget?
+    private var didPan = false
     private var didResize = false
     private var resizeFrom: CGRect?
     private var rectangleAtMouseDown: CGRect?
@@ -1523,6 +1524,7 @@ private final class ScreenshotOverlayView: NSView {
         lastDragPoint = point
         rectangleAtMouseDown = hasLockedRectangle ? selection : previewRectangle
         windowSourceAtMouseDown = hasLockedRectangle ? lockedWindowSource : previewWindowSource
+        didPan = false
         didResize = false
         resizeFrom = nil
         if hasLockedRectangle {
@@ -1558,6 +1560,7 @@ private final class ScreenshotOverlayView: NSView {
         if controller.spaceIsDown, selection.width > 0 {
             // Space pans the selection instead of resizing it.
             let delta = CGPoint(x: point.x - lastDragPoint.x, y: point.y - lastDragPoint.y)
+            if delta != .zero { didPan = true }
             selection.origin.x += delta.x
             selection.origin.y += delta.y
             dragOrigin = CGPoint(x: origin.x + delta.x, y: origin.y + delta.y)
@@ -1596,7 +1599,7 @@ private final class ScreenshotOverlayView: NSView {
             needsDisplay = true
             return
         }
-        let clicked = ScreenshotSupport.isClick(from: origin, to: point)
+        let clicked = ScreenshotRectangleDetection.isSelectionClick(from: origin, to: point, didPan: didPan)
         if clicked {
             if controller.offersRectangleSnapping, let rectangle = rectangleAtMouseDown {
                 controller.clearRectangleSelection(except: panel)
