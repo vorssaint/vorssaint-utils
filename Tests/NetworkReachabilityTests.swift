@@ -8,7 +8,7 @@ import Network
 
 enum NetworkReachabilityTests {
     static func run(_ suite: TestSuite) {
-        let domain = "NetworkReachabilityTests.\(UUID().uuidString)"
+        let domain = "vorss.tests.networkReachability.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
         let enabled = DefaultsKey.networkConnectionIndicator
