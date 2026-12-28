@@ -234,7 +234,10 @@ struct MixerSection: View {
                 .help(l10n.s.mixerSoundEffectsOutputTooltip)
             }
 
-            SystemAlertVolumeControl()
+            SystemAlertVolumeControl(normalTint: normalSliderTint,
+                                     accentRevision: accentRevision,
+                                     glassEnabled: glassEnabled,
+                                     editingVolumeID: $editingVolumeID)
 
             if systemSoundOutputDevices.isEmpty {
                 inputMessage(l10n.s.mixerSystemOutputNoDevices, systemImage: "bell.slash")
@@ -1564,6 +1567,10 @@ private enum SystemAlertVolume {
 }
 
 private struct SystemAlertVolumeControl: View {
+    let normalTint: Color
+    let accentRevision: Int
+    let glassEnabled: Bool
+    @Binding var editingVolumeID: String?
     @State private var level: Int?
     @State private var requestedLevel: Int?
     @State private var requestGeneration = 0
@@ -1571,19 +1578,37 @@ private struct SystemAlertVolumeControl: View {
     var body: some View {
         Group {
             if let level {
-                HStack {
-                    Slider(value: Binding(
-                        get: { Double(requestedLevel ?? level) },
-                        set: { value in
-                            requestedLevel = Int(value.rounded())
-                            requestGeneration += 1
-                        }), in: 0...100, step: 1) {
-                            Text("Alert volume")
-                        }
-                        .controlSize(.small)
-                    Text("\(requestedLevel ?? level)%")
-                        .monospacedDigit()
+                let percent = requestedLevel ?? level
+                HStack(spacing: 8) {
+                    Image(systemName: percent == 0 ? "bell.slash.fill" : "bell.fill")
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.secondary)
+                        .frame(width: 16)
+
+                    MixerVolumeSlider(value: Binding(
+                        get: { Double(requestedLevel ?? level) / 100 },
+                        set: requestVolume),
+                                      normalTint: normalTint,
+                                      boostTint: normalTint,
+                                      isBoosting: false,
+                                      accentRevision: accentRevision,
+                                      glassEnabled: glassEnabled,
+                                      maximum: 1,
+                                      accessibilityLabel: "Alert volume")
+
+                    EditableVolumePercent(currentPercent: percent,
+                                          maximumPercent: 100,
+                                          width: 36,
+                                          editorID: "system-alerts",
+                                          editingID: $editingVolumeID,
+                                          accessibilityLabel: "Alert volume") {
+                        Text("\(percent)%")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    } onCommit: {
+                        requestVolume($0)
+                    }
                 }
             } else {
                 Text("Alert volume unavailable")
@@ -1615,4 +1640,12 @@ private struct SystemAlertVolumeControl: View {
             self.requestedLevel = nil
         }
     }
+
+    private func requestVolume(_ fraction: Double) {
+        let percent = Int((fraction * 100).rounded())
+        guard percent != (requestedLevel ?? level) else { return }
+        requestedLevel = percent
+        requestGeneration += 1
+    }
+
 }
