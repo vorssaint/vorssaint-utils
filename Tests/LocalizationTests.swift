@@ -376,9 +376,13 @@ enum LocalizationTests {
         suite.expect(diskEnglish == ["Disk display", "Used percentage", "Available space", "Used space"],
                      "disk picker uses a dedicated label and complete option names")
         for (language, strings) in languages {
-            let subfolder = MediaImageConverterStrings.localized(language).saveInSubfolder
-            suite.expect(subfolder.contains("Converted"),
-                         "Image conversion names the actual Converted folder in \(language.rawValue), got \(subfolder)")
+            let image = MediaImageConverterStrings.localized(language)
+            let folder = "100% Сям’я %@"
+            let original = image.saveInSubfolder(named: "Converted")
+            suite.expect(TestFormat.parse(image.saveInSubfolderFormat)?.conversions == ["@"]
+                         && original.contains("Converted")
+                         && image.saveInSubfolder(named: folder) == original.replacingOccurrences(of: "Converted", with: folder),
+                         "the output folder is inserted verbatim into the localized label in \(language.rawValue)")
             if language != .cs {
                 suite.expect(Strings.editMenuTitle(language) == strings.menuEdit,
                              "The Edit menu keeps its existing label in \(language.rawValue)")

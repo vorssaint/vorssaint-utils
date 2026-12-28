@@ -403,7 +403,8 @@ struct MediaWorkspaceView: View {
                 .disabled(inputURLs.isEmpty || isRunning)
             }
             if selectedTool == .imageCompressor, inputURLs.count > 1 {
-                Toggle(imageText.saveInSubfolder, isOn: $imageSaveInSubfolder)
+                Toggle(imageText.saveInSubfolder(named: Self.imageOutputSubfolderName),
+                       isOn: $imageSaveInSubfolder)
                     .toggleStyle(.checkbox)
                     .disabled(isRunning)
             }
