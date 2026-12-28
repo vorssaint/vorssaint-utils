@@ -1251,7 +1251,11 @@ enum UpdateFeatureTests {
         let fdReport = fdRoot.appendingPathComponent("report")
         // Opened WITHOUT O_CLOEXEC, the way a plain open() anywhere in the app
         // leaves it — that is the descriptor that must not travel.
-        let holderDescriptor = open(fdHolder.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
+        // It is moved to 64 or above because /bin/sh uses descriptor 10 itself,
+        // so a probe there would report a leak that did not happen.
+        let openedDescriptor = open(fdHolder.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
+        let holderDescriptor = fcntl(openedDescriptor, F_DUPFD, 64)
+        close(openedDescriptor)
         suite.expect(holderDescriptor >= 3, "fd probe holds a descriptor above stdio")
         do {
             let probe = "{ /bin/echo leaked >&\(holderDescriptor); } 2>/dev/null; INHERITED=$?; "
