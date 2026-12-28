@@ -22,6 +22,8 @@ struct GeneralSettings: View {
     // What the backend actually did with the indicator, read back from the
     // service so the page never claims a hide that macOS refused.
     @State private var indicatorMode: ProtectionIndicatorMode = ProtectionIndicatorService.shared.mode
+    /// True while the backend needs the user to grant file access.
+    @State private var indicatorNeedsAccess: Bool = false
 
     private var text: GeneralSettingsStrings { FeatureStrings.generalSettings(l10n.language) }
     private var appearanceStrings: AppearanceStrings { FeatureStrings.appearance(l10n.language) }
@@ -49,6 +51,11 @@ struct GeneralSettings: View {
             refreshLaunchAtLogin()
             ProtectionIndicatorService.shared.refresh()
             indicatorMode = ProtectionIndicatorService.shared.mode
+            indicatorNeedsAccess = ProtectionIndicatorService.shared.needsAccess
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: ProtectionIndicatorService.accessNeeded)) { _ in
+            indicatorNeedsAccess = true
         }
         .onReceive(NotificationCenter.default.publisher(
             for: LaunchAtLoginSupport.settingsRefreshRequested)) { _ in
@@ -57,10 +64,12 @@ struct GeneralSettings: View {
         .onChange(of: hideIndicator) { _, _ in
             ProtectionIndicatorService.shared.refresh()
             indicatorMode = ProtectionIndicatorService.shared.mode
+            indicatorNeedsAccess = ProtectionIndicatorService.shared.needsAccess
         }
         .onReceive(NotificationCenter.default.publisher(
             for: ProtectionIndicatorService.modeDidChange)) { _ in
             indicatorMode = ProtectionIndicatorService.shared.mode
+            indicatorNeedsAccess = ProtectionIndicatorService.shared.needsAccess
         }
     }
 
@@ -152,7 +161,8 @@ struct GeneralSettings: View {
         guard hideIndicator else { return nil }
         switch indicatorMode {
         case .suppressed: return text.hideIndicatorGuidance
-        case .unavailable, .guidanceOnly: return text.hideIndicatorUnavailable
+        case .unavailable, .guidanceOnly: return indicatorNeedsAccess
+            ? text.hideIndicatorNeedsAccess : text.hideIndicatorUnavailable
         case .inactive: return nil
         }
     }
@@ -169,11 +179,21 @@ struct GeneralSettings: View {
                 if let status = indicatorStatusText {
                     Text(status)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(indicatorNeedsAccess ? .orange : .secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Button(text.hideIndicatorOpenSettings) {
-                    NSWorkspace.shared.open(PrivacySettings.url(for: "Privacy_Accessibility"))
+                if indicatorNeedsAccess {
+                    Button(text.hideIndicatorAllowAccess) {
+                        indicatorNeedsAccess = false
+                        ProtectionIndicatorFileAccess.requestAllNeeded()
+                        ProtectionIndicatorService.shared.grantAccessAndApply()
+                        indicatorMode = ProtectionIndicatorService.shared.mode
+                        indicatorNeedsAccess = ProtectionIndicatorService.shared.needsAccess
+                    }
+                } else {
+                    Button(text.hideIndicatorOpenSettings) {
+                        NSWorkspace.shared.open(PrivacySettings.url(for: "Privacy_Accessibility"))
+                    }
                 }
             }
         }

@@ -36,20 +36,33 @@ struct ProtectionIndicatorOrigin: Codable, Equatable {
     /// Whether the any-host scope was captured. Markers written before this
     /// field existed leave it false, and restore the current-host scope only.
     var fallbackIconAnyHostCaptured: Bool = false
+    /// Whether Control Center's `trackedApplications` allowlist value for
+    /// AXVisualSupportAgent was captured.  Markers written before this field
+    /// existed leave it false, and restore leaves that list alone.
+    var controlCenterAllowlistCaptured: Bool = false
+    /// The captured allowlist value: true when the entry existed and was
+    /// allowed, false when it existed and was already disallowed, nil when
+    /// there was no entry (a restore must remove the entry Vorssaint added).
+    var controlCenterAllowlistAllowed: Bool?
 
     init(liveActivityHidden: Bool,
          fallbackIconPreference: Bool?,
          fallbackIconPreferenceAnyHost: Bool? = nil,
-         fallbackIconAnyHostCaptured: Bool = false) {
+         fallbackIconAnyHostCaptured: Bool = false,
+         controlCenterAllowlistCaptured: Bool = false,
+         controlCenterAllowlistAllowed: Bool? = nil) {
         self.liveActivityHidden = liveActivityHidden
         self.fallbackIconPreference = fallbackIconPreference
         self.fallbackIconPreferenceAnyHost = fallbackIconPreferenceAnyHost
         self.fallbackIconAnyHostCaptured = fallbackIconAnyHostCaptured
+        self.controlCenterAllowlistCaptured = controlCenterAllowlistCaptured
+        self.controlCenterAllowlistAllowed = controlCenterAllowlistAllowed
     }
 
     private enum CodingKeys: String, CodingKey {
-        case liveActivityHidden, fallbackIconPreference
-        case fallbackIconPreferenceAnyHost, fallbackIconAnyHostCaptured
+        case liveActivityHidden, fallbackIconPreference, fallbackIconPreferenceAnyHost
+        case fallbackIconAnyHostCaptured, controlCenterAllowlistCaptured
+        case controlCenterAllowlistAllowed
     }
 
     /// Decode leniently: an older marker has neither the any-host value nor its
@@ -60,6 +73,8 @@ struct ProtectionIndicatorOrigin: Codable, Equatable {
         fallbackIconPreference = try container.decodeIfPresent(Bool.self, forKey: .fallbackIconPreference)
         fallbackIconPreferenceAnyHost = try container.decodeIfPresent(Bool.self, forKey: .fallbackIconPreferenceAnyHost)
         fallbackIconAnyHostCaptured = try container.decodeIfPresent(Bool.self, forKey: .fallbackIconAnyHostCaptured) ?? false
+        controlCenterAllowlistCaptured = try container.decodeIfPresent(Bool.self, forKey: .controlCenterAllowlistCaptured) ?? false
+        controlCenterAllowlistAllowed = try container.decodeIfPresent(Bool.self, forKey: .controlCenterAllowlistAllowed)
     }
 }
 
@@ -113,10 +128,23 @@ final class ProtectionIndicatorService {
     private let lock = NSLock()
     private var defaultsObserver: NSObjectProtocol?
     private(set) var mode: ProtectionIndicatorMode = .inactive
+    /// Set by an explicit `restore()` (quit, uninstall): no later refresh may
+    /// re-apply the suppression while the process is shutting down. Without
+    /// this, a defaults-change observer tick after `applicationWillTerminate`
+    /// called restore() re-ran evaluateLocked() with the option still on and
+    /// wrote the suppression straight back.
+    private var isFinalRestore = false
 
     /// Posted on the main queue whenever `mode` changes, so the General page can
     /// show what the backend actually did.
     static let modeDidChange = Notification.Name("Vorssaint.protectionIndicatorModeDidChange")
+    /// Posted when the backend found the Live Activity write was refused and the
+    /// user should grant file access so `defaults write` can be used instead.
+    static let accessNeeded = Notification.Name("Vorssaint.protectionIndicatorAccessNeeded")
+
+    /// Set while the backend is asking the UI to grant file access; cleared
+    /// once access is granted and the write is applied.
+    private(set) var needsAccess: Bool = false
 
     init(backend: ProtectionIndicatorBackend,
          markerURL: URL,
@@ -190,11 +218,24 @@ final class ProtectionIndicatorService {
         evaluateLocked()
     }
 
+    /// Call after the user granted file access in the Open panel: re-runs the
+    /// apply so the Live Activity write uses `/usr/bin/defaults write`, which
+    /// bypasses the in-process CFPreferences cache that made the first attempt
+    /// look like a success.
+    func grantAccessAndApply() {
+        lock.lock()
+        defer { lock.unlock() }
+        needsAccess = false
+        evaluateLocked()
+    }
+
     /// Undo any foreign state Vorssaint wrote, from the marker. Idempotent and a
     /// no-op when nothing was written. Safe from any thread.
     func restore() {
         lock.lock()
         defer { lock.unlock() }
+        // This is the shutdown/uninstall restore: nothing after it may re-apply.
+        isFinalRestore = true
         restoreLocked()
     }
 
@@ -210,13 +251,16 @@ final class ProtectionIndicatorService {
     }
 
     private func evaluateLocked() {
+        guard !isFinalRestore else { return }
         guard isEnabled else {
+            needsAccess = false
             if markerExists() { restoreLocked() }
             setMode(.inactive)
             return
         }
         guard backend.isAvailable else {
             // Baseline: macOS owns the indicator, so guidance is all we offer.
+            needsAccess = false
             setMode(.guidanceOnly)
             return
         }
@@ -230,16 +274,24 @@ final class ProtectionIndicatorService {
                 appliedAt: now()))
         }
         if backend.apply(bundleID: bundleID) {
+            needsAccess = false
             setMode(.suppressed)
         } else {
             // A fresh marker with nothing hidden would restore a no-op, so drop
             // it. Keep an older marker: the surfaces may still be hidden.
             if !hadMarker { removeMarker() }
+            // The verification read found the write was refused. Ask the UI to
+            // open the access panel so the next apply can use `defaults write`.
+            needsAccess = true
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.accessNeeded, object: nil)
+            }
             setMode(.unavailable)
         }
     }
 
     private func restoreLocked() {
+        needsAccess = false
         guard let marker = readMarker() else {
             setMode(.inactive)
             return

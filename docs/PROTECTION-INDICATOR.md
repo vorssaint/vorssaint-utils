@@ -17,10 +17,16 @@ A General settings option, off by default, hides the indicator. It appears only 
 
 When you turn it on, Vorssaint hides both surfaces and keeps your permission exactly as it was:
 
-- The Live Activity is suppressed for Vorssaint through the accessibility system's per-client opt-out.
-- The fallback menu-bar status item's visibility preference is cleared.
+- The Live Activity is suppressed for Vorssaint through the accessibility system's per-client opt-out. macOS can refuse that write while reporting success, so Vorssaint reads the saved hidden-clients list back from a fresh process and falls back to `/usr/bin/defaults write` when the write did not stick.
+- The fallback menu-bar status item's visibility preference is cleared, and AXVisualSupportAgent is switched off in Control Center's menu-bar allowlist (`trackedApplications`), which decides whether the fallback icon may appear at all.
 
-Vorssaint records the state of both surfaces before it changes anything, writes that record before the first change, and puts the state back if you turn the option off, quit, or uninstall. If macOS refuses the change, the option says so and offers a button that opens the System & App Protection Override pane in System Settings.
+Vorssaint records the state of all three surfaces before it changes anything, writes that record before the first change, and puts the state back if you turn the option off, quit, or uninstall.
+
+### Allowing access
+
+macOS refuses writes to `~/Library/Preferences/com.apple.universalaccess.plist` and Control Center's group container until Vorssaint is given access to them. When the verified write is refused, General settings shows an **Allow Access…** button. It opens an Open panel for the two locations, once each; the access is remembered as a security-scoped bookmark and reapplied at launch. No Full Disk Access is required.
+
+If you dismiss the panels or the write is still refused, the option says so and offers the button that opens the System & App Protection Override pane in System Settings.
 
 ## What it does not do
 
@@ -37,7 +43,7 @@ Turning the option off restores the captured state and shows the indicator again
 ## Privacy and safety
 
 - Everything happens on your Mac. Nothing leaves it.
-- The only preferences written are the two macOS owns for the indicator itself, and both are restored on disable.
+- The only preferences written are the three macOS owns for the indicator itself, and all are restored on disable.
 - The Accessibility permission is never modified.
 
 For more about Vorssaint's other permissions, see the [permissions guide](PERMISSIONS.md).

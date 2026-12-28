@@ -207,44 +207,158 @@ enum ProtectionIndicatorTests {
                 suite.expect(backend.restoreCalls == 0 && service.mode == .inactive,
                              "restoring without a marker does nothing")
             }
+
+            // 9. An explicit restore() (quit or uninstall) is final: a
+            //    refresh landing afterwards must not re-hide the indicator
+            //    while the option is still on.
+            do {
+                let (defaults, domain) = makeDefaults(toggle: true)
+                defer { defaults.removePersistentDomain(forName: domain) }
+                let backend = FakeBackend()
+                let url = markerURL()
+                let service = makeService(backend: backend, defaults: defaults, flags: Flags(), url: url)
+                service.start()
+                suite.expect(service.mode == .suppressed && backend.applyCalls == 1,
+                             "the option applies before the quit")
+                service.restore()
+                let callsAfterRestore = backend.applyCalls
+                service.refresh()
+                suite.expect(backend.applyCalls == callsAfterRestore
+                             && service.mode == .inactive
+                             && !FileManager.default.fileExists(atPath: url.path),
+                             "explicit restore is final: a later refresh does not re-apply while quitting")
+            }
         }
 
         suite.run("protection indicator backend") {
             // A fake pair of C entry points, so no real accessibility state is
-            // read or written while the domain is a temporary one.
+            // read or written while the domains are temporary.
             ProtectionIndicatorAXFake.hidden = false
             let symbols = AXProtectionIndicatorBackend.Symbols(
                 getHidden: protectionIndicatorFakeGet,
                 setHidden: protectionIndicatorFakeSet)
-            let domain = "vorss.tests.protection-indicator." + UUID().uuidString
-            defer { CFPreferencesSetValue("NSStatusItem VisibleCC Item-0" as CFString, nil,
-                                          domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) }
+            let statusDomain = "vorss.tests.status.visiblecc." + UUID().uuidString
+            let libAccessDomain = "vorss.tests.liveactivity." + UUID().uuidString
+
+            // A fake /usr/bin/defaults that answers against an in-memory domain
+            // instead of touching real preferences.
+            final class FakeDefaults {
+                var hiddenClients: [String] = []
+
+                func run(_ args: [String]) -> Data? {
+                    if args.count >= 2, args[0] == "export" {
+                        let plist: [String: Any] = hiddenClients.isEmpty
+                            ? [:] : ["APIUsageLiveActivityHiddenClients": hiddenClients]
+                        return try? PropertyListSerialization.data(fromPropertyList: plist,
+                                                                   format: .xml, options: 0)
+                    }
+                    if args.count >= 4, args[0] == "write",
+                       args[2] == "APIUsageLiveActivityHiddenClients" {
+                        hiddenClients = Array(args.dropFirst(4))
+                        return Data()
+                    }
+                    if args.count >= 2, args[0] == "delete" { return Data() }
+                    return nil
+                }
+            }
+            let fakeDefaults = FakeDefaults()
+            let defaultsRunner: ([String]) -> Data? = { fakeDefaults.run($0) }
+
+            // Seed a temporary Control Center domain with one other app in
+            // trackedApplications, in the key/value-pair shape Control Center
+            // itself writes.
+            let ccDomain = uniqueTempPlistPath(for: "controlcenter")
+            defer {
+                CFPreferencesSetValue("trackedApplications" as CFString, nil,
+                                      ccDomain as CFString, kCFPreferencesCurrentUser,
+                                      kCFPreferencesAnyHost)
+            }
+            let otherKey: [String: Any] = ["bundle": ["_0": "com.example.other"]]
+            let otherValue: [String: Any] = ["isAllowed": true,
+                                              "location": otherKey,
+                                              "menuItemLocations": [otherKey]]
+            let seed = [otherKey, otherValue] as [Any]
+            if let seedData = try? PropertyListSerialization.data(
+                fromPropertyList: seed, format: .binary, options: 0) {
+                CFPreferencesSetValue("trackedApplications" as CFString, seedData as CFData,
+                                      ccDomain as CFString, kCFPreferencesCurrentUser,
+                                      kCFPreferencesAnyHost)
+                CFPreferencesSynchronize(ccDomain as CFString, kCFPreferencesCurrentUser,
+                                         kCFPreferencesAnyHost)
+            }
 
             let backend = AXProtectionIndicatorBackend(
-                clientID: "com.vorssaint.test", symbols: symbols, statusItemDomain: domain)
+                clientID: "com.vorssaint.test",
+                symbols: symbols,
+                statusItemDomain: statusDomain,
+                controlCenterDomainPath: ccDomain,
+                universalAccessDomain: libAccessDomain,
+                defaultsRunner: defaultsRunner)
+
             suite.expect(backend.isAvailable, "an injected symbol pair makes the backend available")
 
-            // Captures a key that never existed and one scope only.
-            CFPreferencesSetValue("NSStatusItem VisibleCC Item-0" as CFString, true as CFBoolean,
-                                  domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-            CFPreferencesSynchronize(domain as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-
+            // Fresh state: nothing hidden, no fallback icon pref, no allowlist.
             let origin = backend.currentState()
             suite.expect(origin.liveActivityHidden == false
-                         && origin.fallbackIconPreferenceAnyHost == true
-                         && origin.fallbackIconAnyHostCaptured,
-                         "the origin captures the existing fallback preference and the live-activity flag")
+                         && origin.fallbackIconPreference == nil
+                         && origin.fallbackIconAnyHostCaptured
+                         && origin.controlCenterAllowlistCaptured
+                         && origin.controlCenterAllowlistAllowed == nil,
+                         "the origin captures the initial live-activity and fallback-pref state")
 
+            // Apply: hides the Live Activity and the fallback icon preference.
+            fakeDefaults.hiddenClients = ["com.other.app"]
             suite.expect(backend.apply(bundleID: "com.vorssaint.test")
-                         && ProtectionIndicatorAXFake.hidden
-                         && backend.readVisibility(host: kCFPreferencesAnyHost) == false,
-                         "apply hides the live activity and the fallback icon preference")
+                         && ProtectionIndicatorAXFake.hidden,
+                         "apply hides the Live Activity and the preferences")
+            suite.expect(fakeDefaults.hiddenClients.contains("com.vorssaint.test"),
+                         "the live-activity hidden list persists the client id")
+            suite.expect(backend.readVisibility(host: kCFPreferencesCurrentHost) == false,
+                         "apply clears the fallback icon current-host preference")
+            suite.expect(backend.readVisibility(host: kCFPreferencesAnyHost) == false,
+                         "apply clears the fallback icon any-host preference")
 
+            func allowlistedValue() -> Bool? {
+                guard let raw = CFPreferencesCopyValue("trackedApplications" as CFString,
+                                                       ccDomain as CFString,
+                                                       kCFPreferencesCurrentUser,
+                                                       kCFPreferencesAnyHost) as? Data,
+                      let entries = (try? PropertyListSerialization.propertyList(
+                          from: raw, format: nil)) as? [Any]
+                else { return nil }
+                for index in stride(from: 0, to: entries.count - 1, by: 2) {
+                    guard let key = entries[index] as? [String: Any],
+                          (key["bundle"] as? [String: Any])?["_0"] as? String
+                            == "com.apple.accessibility.AXVisualSupportAgent",
+                          let value = entries[index + 1] as? [String: Any]
+                    else { continue }
+                    return value["isAllowed"] as? Bool
+                }
+                return nil
+            }
+            suite.expect(allowlistedValue() == false,
+                         "apply disallows AXVisualSupportAgent in Control Center's allowlist")
+
+            // Restore: puts the list back to the captured origin.
             suite.expect(backend.restore(to: origin, bundleID: "com.vorssaint.test")
-                         && !ProtectionIndicatorAXFake.hidden
-                         && backend.readVisibility(host: kCFPreferencesAnyHost) == true
-                         && backend.readVisibility(host: kCFPreferencesCurrentHost) == nil,
-                         "restore puts the captured preference back and deletes a key that was absent")
+                         && !ProtectionIndicatorAXFake.hidden,
+                         "restore shows the Live Activity again")
+            suite.expect(!fakeDefaults.hiddenClients.contains("com.vorssaint.test"),
+                         "the live-activity hidden list no longer holds the client id")
+            suite.expect(backend.readVisibility(host: kCFPreferencesCurrentHost) == nil,
+                         "restore deletes the fallback icon preference that was absent")
+            suite.expect(allowlistedValue() == nil,
+                         "restore removes the allowlist entry that was absent")
+
+            // A refused write (defaultsRunner cannot persist) makes apply
+            // report failure instead of claiming success.
+            let deniedDefaults: ([String]) -> Data? = { _ in nil }
+            let denied = AXProtectionIndicatorBackend(
+                clientID: "com.vorssaint.test", symbols: symbols,
+                statusItemDomain: statusDomain, controlCenterDomainPath: ccDomain,
+                universalAccessDomain: libAccessDomain, defaultsRunner: deniedDefaults)
+            suite.expect(!denied.apply(bundleID: "com.vorssaint.test"),
+                         "apply reports failure when the persisted list cannot be verified")
 
             // An older marker decodes leniently instead of blocking a restore.
             let legacy = "{\"liveActivityHidden\":false,\"fallbackIconPreference\":true}"
@@ -270,4 +384,13 @@ private func protectionIndicatorFakeGet(_ id: CFString) -> Bool {
 private func protectionIndicatorFakeSet(_ id: CFString, _ value: Bool) -> Bool {
     ProtectionIndicatorAXFake.hidden = value
     return true
+}
+
+/// A unique temporary file path (no `.plist` suffix) for isolated CFPreferences
+/// path-domain tests.
+private func uniqueTempPlistPath(for name: String) -> String {
+    NSString.path(withComponents: [
+        NSTemporaryDirectory(),
+        "vorss-tests-\(name)-\(UUID().uuidString)"
+    ])
 }

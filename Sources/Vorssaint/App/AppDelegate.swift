@@ -179,6 +179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         setUpPopover()
         bindManagers()
+        // Reapply any saved security-scoped grants before the service reads
+        // and writes the Live Activity / Control Center preferences.
+        ProtectionIndicatorFileAccess.restoreBookmarks()
         ProtectionIndicatorService.shared.start()
         startProtectionIndicatorReapply()
 
