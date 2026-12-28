@@ -1621,12 +1621,13 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource
+    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, water, accessory, download, agents, track, microphone, watch, inputSource
 
     var preferenceKey: String {
         switch self {
         case .microphone: return DefaultsKey.notchMicrophone
         case .track: return DefaultsKey.notchTrackChange
+        case .water: return DefaultsKey.notchWaterEnabled
         case .timer: return DefaultsKey.notchTimerEnabled
         case .watch: return DefaultsKey.notchWatchEnabled
         case .accessory: return DefaultsKey.notchAccessoriesEnabled
@@ -1648,14 +1649,14 @@ enum NotchEvent: String, CaseIterable {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
         case .capture, .timer, .watch: return 2
         case .battery, .systemNotification, .accessory, .agents: return 1
-        case .clipboard, .download, .track: return 0
+        case .clipboard, .download, .track, .water: return 0
         }
     }
 
     var duration: TimeInterval {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 1.6
-        case .systemNotification, .track: return 3
+        case .systemNotification, .track, .water: return 3
         case .timer, .download, .watch: return 6
         case .agents: return 5
         case .battery, .accessory: return 4
@@ -2061,6 +2062,7 @@ enum NotchSupport {
         guard isEnabled(in: defaults), defaults.bool(forKey: event.preferenceKey) else { return false }
         switch event {
         case .timer: return NotchTimerSupport.isEnabled(in: defaults)
+        case .water: return AppFeature.notchWater.isAvailable(in: defaults)
         case .watch: return NotchWatchSupport.isEnabled(in: defaults)
         case .accessory: return NotchAccessorySupport.isEnabled(in: defaults)
         case .download: return AppFeature.notchDownloads.isAvailable(in: defaults)

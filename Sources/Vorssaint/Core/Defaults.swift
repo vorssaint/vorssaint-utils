@@ -928,6 +928,13 @@ enum DefaultsKey {
     static let notchTimerMode = "notchTimerMode"
     static let notchTimerMinutes = "notchTimerMinutes"
     static let notchTimerSoundEnabled = "notchTimerSoundEnabled"
+    static let notchWaterEnabled = "notchWaterEnabled"
+    static let notchWaterMinutes = "notchWaterMinutes"
+    static let notchWaterSkipFullscreen = "notchWaterSkipFullscreen"
+    static let notchWaterQuietHours = "notchWaterQuietHours"
+    static let notchWaterSkipMicrophone = "notchWaterSkipMicrophone"
+    static let notchWaterSound = "notchWaterSound"
+    static let notchWaterTone = "notchWaterTone"
     static let notchHideTimerCountdown = "notchHideTimerCountdown"
     static let notchPomodoroFocusMinutes = "notchPomodoroFocusMinutes"
     static let notchPomodoroShortBreakMinutes = "notchPomodoroShortBreakMinutes"
@@ -1565,6 +1572,13 @@ enum Defaults {
         DefaultsKey.notchTimerMode: NotchTimerMode.timer.rawValue,
         DefaultsKey.notchTimerMinutes: 15,
         DefaultsKey.notchTimerSoundEnabled: true,
+        DefaultsKey.notchWaterEnabled: false,
+        DefaultsKey.notchWaterMinutes: 30,
+        DefaultsKey.notchWaterSkipFullscreen: true,
+        DefaultsKey.notchWaterQuietHours: false,
+        DefaultsKey.notchWaterSkipMicrophone: false,
+        DefaultsKey.notchWaterSound: false,
+        DefaultsKey.notchWaterTone: WaterReminderTone.sip.rawValue,
         DefaultsKey.notchHideTimerCountdown: false,
         DefaultsKey.notchPomodoroFocusMinutes: 25,
         DefaultsKey.notchPomodoroShortBreakMinutes: 5,

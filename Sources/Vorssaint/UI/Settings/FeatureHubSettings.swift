@@ -1302,6 +1302,7 @@ extension AppFeature {
         case .cameraPreview: return FeatureStrings.cameraPreview(language).pageTitle
         case .wallpaper: return FeatureStrings.wallpaper(language).pageTitle
         case .notchGestures: return FeatureStrings.notchGestures(language).title
+        case .notchWater: return WaterReminderStrings.localized(language).title
         case .notchTimer: return FeatureStrings.notchActivities(language).timer
         case .notchAccessories: return FeatureStrings.notchActivities(language).accessories
         case .notchNotifications: return FeatureStrings.notchNotifications(language).title
@@ -1390,6 +1391,7 @@ extension AppFeature {
         case .cameraPreview: return FeatureStrings.cameraPreview(L10n.shared.language).hubDescription
         case .wallpaper: return FeatureStrings.wallpaper(L10n.shared.language).hubDescription
         case .notchGestures: return FeatureStrings.notchGestures(L10n.shared.language).description
+        case .notchWater: return WaterReminderStrings.localized(L10n.shared.language).hint
         case .notchTimer: return FeatureStrings.notchActivities(L10n.shared.language).timerDescription
         case .notchAccessories: return FeatureStrings.notchActivities(L10n.shared.language).accessoryDescription
         case .notchNotifications: return FeatureStrings.notchNotifications(L10n.shared.language).description

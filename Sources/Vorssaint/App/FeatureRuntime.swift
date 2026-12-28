@@ -365,6 +365,13 @@ final class FeatureRuntime: ObservableObject {
         .notchGestures: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
         },
+        .notchWater: {
+            if AppFeature.notch.isAvailable && AppFeature.notchWater.isAvailable {
+                NotchService.shared.syncWithPreferences()
+            } else {
+                WaterReminderService.shared.stop()
+            }
+        },
         .notchTimer: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.stop() }
