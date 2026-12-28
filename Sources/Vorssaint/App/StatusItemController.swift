@@ -706,8 +706,8 @@ final class StatusItemController {
         if UserDefaults.standard.bool(forKey: DefaultsKey.micMuteMenuBarIndicator), let warning = MicMuteService.shared.warning {
             toolTip += "\n" + warning.message
         }
-        if !separateMetrics, metrics.contains(.network), let status = networkStatusLabel {
-            toolTip += "\n" + status
+        if !separateMetrics, metrics.contains(.network), let network = networkTooltip(snapshot, strings: strings) {
+            toolTip += "\n" + network
         }
         if button.toolTip != toolTip {
             button.toolTip = toolTip
@@ -719,10 +719,19 @@ final class StatusItemController {
         updateIconAppearance()
     }
 
-    private var networkStatusLabel: String? {
-        NetworkReachability.shared.status.map {
-            FeatureStrings.networkIndicator(L10n.shared.language).label(for: $0)
+    private func networkTooltip(_ snapshot: SystemSnapshot, strings: Strings) -> String? {
+        var lines: [String] = []
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: DefaultsKey.networkDirectionColors),
+           let down = snapshot.netDownBytesPerSec, let up = snapshot.netUpBytesPerSec {
+            let received = "\(strings.networkDownload) \(MetricFormat.networkRate(down))"
+            let sent = "\(strings.networkUpload) \(MetricFormat.networkRate(up))"
+            lines = defaults.bool(forKey: DefaultsKey.menuBarNetworkUploadFirst) ? [sent, received] : [received, sent]
         }
+        if let status = NetworkReachability.shared.status {
+            lines.append(FeatureStrings.networkIndicator(L10n.shared.language).label(for: status))
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private func refreshMetricStatusItems(metrics: [MenuBarMetric],
@@ -775,8 +784,8 @@ final class StatusItemController {
                 button.imagePosition = .noImage
             }
             var toolTip = group.title
-            if group.focusMetric == .network, let status = networkStatusLabel {
-                toolTip += "\n" + status
+            if group.focusMetric == .network, let network = networkTooltip(snapshot, strings: strings) {
+                toolTip += "\n" + network
             }
             if button.toolTip != toolTip {
                 button.toolTip = toolTip

@@ -30,14 +30,25 @@ enum NetworkReachabilityTests {
             suite.expect(labels.count == 4 && !labels.contains(""), "each state has a label in \(language)")
         }
 
-        let rates = NetworkTint.lines(down: "10K", up: "7K", uploadFirst: false, colored: true)
-        let reversed = NetworkTint.lines(down: "10K", up: "7K", uploadFirst: true, colored: true)
-        suite.expect(rates.map(\.0) == ["↓10K", "↑7K"] && reversed.map(\.0) == ["↑7K", "↓10K"],
-                     "switching direction order keeps arrows and rates together")
-        suite.expect(rates[0].1 != rates[1].1 && rates[0].1 == reversed[1].1 && rates[1].1 == reversed[0].1,
-                     "tints follow the direction in either order")
-        let plain = NetworkTint.lines(down: "10K", up: "7K", uploadFirst: false, colored: false)
-        suite.expect(plain.allSatisfy { $0.1 == .labelColor }, "the standard appearance keeps the system text color")
+        for colored in [false, true] {
+            for differentiate in [false, true] {
+                let style = NetworkTint.RateStyle(colored: colored, differentiateWithoutColor: differentiate)
+                let rates = style.lines(down: "999Kb", up: "1023K", uploadFirst: false)
+                let reversed = style.lines(down: "999Kb", up: "1023K", uploadFirst: true)
+                let arrows = !colored || differentiate
+                let expected = arrows ? ["↓999Kb", "↑1023K"] : ["999Kb", "1023K"]
+                suite.expect(style.showsArrows == arrows && rates.map(\.0) == expected
+                             && reversed.map(\.0) == Array(expected.reversed()),
+                             "only colored speeds without Differentiate Without Color omit arrows in both orders")
+                suite.expect(rates[0].1 == (colored ? NetworkTint.download : .labelColor)
+                             && rates[1].1 == (colored ? NetworkTint.upload : .labelColor)
+                             && rates[0].1 == reversed[1].1 && rates[1].1 == reversed[0].1,
+                             "the row color stays with the rate when upload moves to the top")
+            }
+        }
+        let missing = NetworkTint.RateStyle.colored.lines(down: "-", up: "-", uploadFirst: false)
+        suite.expect(missing.map(\.0) == ["-", "-"] && missing[0].1 != missing[1].1,
+                     "unavailable rates keep direction colors without arrows")
         checkColors(suite)
 
         var paths: [(NWPath.Status) -> Void] = []

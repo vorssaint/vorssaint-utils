@@ -294,8 +294,9 @@ enum MenuBarRenderer {
         style == .readable ? 11.0 : 10.0
     }
 
-    static func rateBlockWidth(style: MenuBarBlockStyle) -> CGFloat {
-        rateBlockWidth(candidates: rateBlockReservedLines, style: style)
+    static func rateBlockWidth(style: MenuBarBlockStyle, showsPrefix: Bool = true) -> CGFloat {
+        // The widest compact bit and byte rates still need five columns without an arrow.
+        rateBlockWidth(candidates: showsPrefix ? rateBlockReservedLines : ["999Kb", "8888M"], style: style)
     }
 
     static func usageBarSize(style: MenuBarBlockStyle, showsPressure: Bool) -> CGSize {
@@ -1029,14 +1030,17 @@ enum MenuBarRenderer {
 
     private static func networkBlockImage(down: String, up: String, style: MenuBarBlockStyle) -> NSImage {
         let uploadFirst = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarNetworkUploadFirst)
-        let colored = UserDefaults.standard.bool(forKey: DefaultsKey.networkDirectionColors)
+        let rates = NetworkTint.RateStyle(
+            colored: UserDefaults.standard.bool(forKey: DefaultsKey.networkDirectionColors),
+            differentiateWithoutColor: NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
+        )
         let status = NetworkReachability.shared.status
-        let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)|\(colored)|\(status?.rawValue ?? "")" as NSString
+        let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)|\(rates)|\(status?.rawValue ?? "")" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        let lines = NetworkTint.lines(down: down, up: up, uploadFirst: uploadFirst, colored: colored)
+        let lines = rates.lines(down: down, up: up, uploadFirst: uploadFirst)
         return stackedRatesImage(lines: lines,
-                                 reservedLines: ["↓000B", "↑000B"],
+                                 showsPrefix: rates.showsArrows,
                                  cacheKey: cacheKey,
                                  style: style,
                                  dot: status.map(NetworkTint.dot))
@@ -1049,13 +1053,13 @@ enum MenuBarRenderer {
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
         return stackedRatesImage(lines: [("R\(read)", .labelColor), ("W\(write)", .labelColor)],
-                                 reservedLines: ["R000B", "W000B"],
+                                 showsPrefix: true,
                                  cacheKey: cacheKey,
                                  style: style)
     }
 
     private static func stackedRatesImage(lines: [(String, NSColor)],
-                                          reservedLines: [String],
+                                          showsPrefix: Bool,
                                           cacheKey: NSString,
                                           style: MenuBarBlockStyle,
                                           dot: NSColor? = nil) -> NSImage {
@@ -1063,13 +1067,13 @@ enum MenuBarRenderer {
                                                weight: .semibold)
         let lineHeight = networkBlockLineHeight(style: style)
         let height: CGFloat = style == .readable ? 22 : 20
-        let textWidth = rateBlockWidth(style: style)
+        let textWidth = rateBlockWidth(style: style, showsPrefix: showsPrefix)
         let imageSize = NSSize(width: textWidth + (dot == nil ? 0 : 9), height: height)
         let image = NSImage(size: imageSize, flipped: false) { rect in
             NSColor.clear.setFill()
             rect.fill()
             var attrs = dynamicTextAttributes(font: font)
-            let textSize = ((reservedLines.first ?? "") as NSString).size(withAttributes: attrs)
+            let textSize = ("000B" as NSString).size(withAttributes: attrs)
             let contentHeight = lineHeight + textSize.height
             let bottomY = (imageSize.height - contentHeight) / 2
             if let dot {

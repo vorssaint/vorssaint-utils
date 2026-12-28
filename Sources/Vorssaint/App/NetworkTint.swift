@@ -25,10 +25,20 @@ enum NetworkTint {
         }
     }
 
-    static func lines(down: String, up: String, uploadFirst: Bool, colored: Bool) -> [(String, NSColor)] {
-        let received = ("↓\(down)", colored ? download : NSColor.labelColor)
-        let sent = ("↑\(up)", colored ? upload : NSColor.labelColor)
-        return uploadFirst ? [sent, received] : [received, sent]
+    enum RateStyle {
+        case plain, colored, coloredWithArrows
+
+        init(colored: Bool, differentiateWithoutColor: Bool) {
+            self = colored ? (differentiateWithoutColor ? .coloredWithArrows : .colored) : .plain
+        }
+
+        var showsArrows: Bool { self != .colored }
+
+        func lines(down: String, up: String, uploadFirst: Bool) -> [(String, NSColor)] {
+            let received = (showsArrows ? "↓\(down)" : down, self == .plain ? NSColor.labelColor : download)
+            let sent = (showsArrows ? "↑\(up)" : up, self == .plain ? NSColor.labelColor : upload)
+            return uploadFirst ? [sent, received] : [received, sent]
+        }
     }
 
     static func dot(_ status: NetworkReachability.Status) -> NSColor {

@@ -35,6 +35,7 @@ struct MenuBarMetricsPreview: View {
     @AppStorage(DefaultsKey.menuBarLabelStyle) private var labelStyle = "compact"
     @ObservedObject private var reachability = NetworkReachability.shared
     @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @AppStorage(DefaultsKey.menuBarNetworkUploadFirst) private var networkUploadFirst = false
     @AppStorage(DefaultsKey.menuBarMemoryStyle) private var memoryStyle = "percent"
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
@@ -175,22 +176,25 @@ struct MenuBarMetricsPreview: View {
                           style: style,
                           pressure: pressure)
         case let .networkBlock(down, up, style):
-            let lines = NetworkTint.lines(down: down, up: up, uploadFirst: networkUploadFirst,
-                                          colored: directionColors)
+            let rates = NetworkTint.RateStyle(colored: directionColors, differentiateWithoutColor: differentiateWithoutColor)
+            let lines = rates.lines(down: down, up: up, uploadFirst: networkUploadFirst)
             HStack(spacing: 3) {
                 VStack(alignment: .trailing, spacing: -0.6) {
                     ForEach(lines.indices, id: \.self) { index in
+                        let isUpload = (index == 0) == networkUploadFirst
                         Text(lines[index].0)
                             .foregroundStyle(directionColors ? Color(nsColor: lines[index].1) : .white)
+                            .accessibilityLabel(isUpload ? l10n.s.networkUpload : l10n.s.networkDownload)
+                            .accessibilityValue(isUpload ? up : down)
                     }
                 }
                 .lineLimit(1)
                 .font(.system(size: MenuBarRenderer.networkBlockFontSize(style: style),
                               weight: .semibold,
                               design: .monospaced))
-                .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
+                .frame(width: MenuBarRenderer.rateBlockWidth(style: style, showsPrefix: rates.showsArrows),
                        height: style == .readable ? 22 : 20,
-                       alignment: .center)
+                       alignment: .trailing)
                 if let status = reachability.status {
                     Circle().fill(Color(nsColor: NetworkTint.dot(status))).frame(width: 6, height: 6)
                         .accessibilityLabel(FeatureStrings.networkIndicator(l10n.language).label(for: status))
