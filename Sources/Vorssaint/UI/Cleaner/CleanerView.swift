@@ -4,6 +4,28 @@
 import SwiftUI
 import UserNotifications
 
+/// Cleanup history uses the selected app language and the Mac's date and clock conventions.
+@MainActor
+enum CleanupDateDisplay {
+    private static let absolute = makeFormatter(relative: false)
+    private static let relative = makeFormatter(relative: true)
+
+    static func formatter(language: AppLanguage, relative usesRelativeDates: Bool) -> DateFormatter {
+        let formatter = usesRelativeDates ? relative : absolute
+        let locale = language.formattingLocale()
+        if formatter.locale != locale { formatter.locale = locale }
+        return formatter
+    }
+
+    private static func makeFormatter(relative: Bool) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = relative
+        return formatter
+    }
+}
+
 /// A retained popover or Settings window can close without removing its
 /// SwiftUI content. Covering it with a dialog is still the same session.
 struct CleanupPresentation: ViewModifier {
@@ -475,10 +497,17 @@ struct CleanerView: View {
         return format.contains("a")
     }()
 
-    private static let dayPeriodSymbols: (am: String, pm: String) = {
-        let formatter = DateFormatter()
+    private var dayPeriodSymbols: (am: String, pm: String) {
+        let formatter = Self.nextRunFormatter
         return (formatter.amSymbol ?? "AM", formatter.pmSymbol ?? "PM")
-    }()
+    }
+
+    private var weekdayNames: [String] {
+        let locale = l10n.language.formattingLocale()
+        var calendar = Calendar.current
+        calendar.locale = locale
+        return calendar.standaloneWeekdaySymbols.map { $0.capitalized(with: locale) }
+    }
 
     /// The stored hour split for the twelve hour pickers: hour, then
     /// minutes, then AM or PM.
@@ -512,13 +541,9 @@ struct CleanerView: View {
         return minutes
     }
 
-    private static let nextRunFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.doesRelativeDateFormatting = true
-        return formatter
-    }()
+    private static var nextRunFormatter: DateFormatter {
+        CleanupDateDisplay.formatter(language: L10n.shared.language, relative: true)
+    }
 
     private var scheduleSummary: String {
         switch scheduleFrequency {
@@ -679,9 +704,10 @@ struct CleanerView: View {
     @ViewBuilder
     private var weekdayPicker: some View {
         if scheduleFrequency == .weekly {
+            let names = weekdayNames
             Picker("", selection: $scheduleWeekday) {
                 ForEach(1...7, id: \.self) { day in
-                    Text(Calendar.current.standaloneWeekdaySymbols[day - 1].capitalized)
+                    Text(names[day - 1])
                         .tag(day)
                 }
             }
@@ -718,9 +744,10 @@ struct CleanerView: View {
         .labelsHidden()
         .fixedSize()
         if Self.uses12HourClock {
+            let symbols = dayPeriodSymbols
             Picker("", selection: schedulePMBinding) {
-                Text(Self.dayPeriodSymbols.am).tag(false)
-                Text(Self.dayPeriodSymbols.pm).tag(true)
+                Text(symbols.am).tag(false)
+                Text(symbols.pm).tag(true)
             }
             .labelsHidden()
             .fixedSize()

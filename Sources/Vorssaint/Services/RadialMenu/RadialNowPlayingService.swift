@@ -73,6 +73,7 @@ final class RadialNowPlayingService {
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
         let panel = ensurePanel()
+        panel.title = FeatureStrings.radialMenu(L10n.shared.language).mediaNowPlaying
         panel.contentViewController = host
 
         let visibleFrame = NSScreen.screens.first(where: { $0.frame.contains(anchor) })?.visibleFrame
@@ -97,7 +98,6 @@ final class RadialNowPlayingService {
                                  styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered,
                                  defer: false)
-        panel.title = "Now Playing"
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear

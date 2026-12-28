@@ -71,7 +71,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .zhHK: return "繁體中文（香港）"
         case .zhTW: return "繁體中文（台灣）"
         case .uk: return "Українська"
-        case .be: return "Беларуская"
+        case .be: return "Беларуская (Belarusian)"
         case .ca: return "Català"
         }
     }
