@@ -102,7 +102,7 @@ enum NotchDestinationContract {
         var modules: [NotchModule] = []
         var selected = NotchModule.controls
         var selectedMetric: MetricDetailKind?
-        var menuBarReading: MenuBarMetric?
+        var menuBarReading: MenuBarReading?
         var expanded = false
         var showsKeyboardFocus = false
         var showingAppPanel = false
@@ -362,23 +362,34 @@ enum NotchDestinationContract {
         for route in ["a metric", "the app panel"] {
             let menuBar = Service()
             menuBar.open(.music)
-            if route == "a metric" { menuBar.showMetric(.cpu, fromMenuBar: .cpu) } else { menuBar.openAppPanel(toggle: true) }
+            if route == "a metric" { menuBar.showMetric(.cpu, fromMenuBar: .metric(.cpu)) } else { menuBar.openAppPanel(toggle: true) }
             let detail = menuBar.selectedMetric == .cpu || menuBar.showingAppPanel
             menuBar.stepBack()
             suite.expect(detail && !menuBar.expanded,
                          "\(route) opened from the menu bar over an open island closes on Escape like the menu panel")
         }
         let readings = Service()
-        readings.showMetric(.disk, fromMenuBar: .diskUsage)
-        readings.showMetric(.disk, fromMenuBar: .diskActivity)
-        suite.expect(readings.expanded && readings.selectedMetric == .disk && readings.menuBarReading == .diskActivity,
+        readings.showMetric(.disk, fromMenuBar: .metric(.diskUsage))
+        readings.showMetric(.disk, fromMenuBar: .metric(.diskActivity))
+        suite.expect(readings.expanded && readings.selectedMetric == .disk && readings.menuBarReading == .metric(.diskActivity),
                      "a different reading sharing the disk detail keeps the island open")
-        readings.showMetric(.disk, fromMenuBar: .diskActivity)
+        readings.showMetric(.disk, fromMenuBar: .metric(.diskActivity))
         suite.expect(!readings.expanded, "clicking the same disk reading again closes the island")
         readings.showMetric(.disk)
-        readings.showMetric(.disk, fromMenuBar: .diskActivity)
-        suite.expect(readings.expanded && readings.menuBarReading == .diskActivity,
+        readings.showMetric(.disk, fromMenuBar: .metric(.diskActivity))
+        suite.expect(readings.expanded && readings.menuBarReading == .metric(.diskActivity),
                      "a disk detail opened inside the island has no stale menu bar reading")
+
+        for first in [MenuBarReading.metric(.network), .exitCountry] {
+            let network = Service()
+            let second: MenuBarReading = first == .exitCountry ? .metric(.network) : .exitCountry
+            network.showMetric(first.detailKind, fromMenuBar: first)
+            network.showMetric(second.detailKind, fromMenuBar: second)
+            suite.expect(network.expanded && network.selectedMetric == .network && network.menuBarReading == second,
+                         "switching between traffic and the flag keeps the network detail open in the island")
+            network.showMetric(second.detailKind, fromMenuBar: second)
+            suite.expect(!network.expanded, "a second click on the same network item closes the island")
+        }
 
         let tile = Service()
         tile.open(.system)

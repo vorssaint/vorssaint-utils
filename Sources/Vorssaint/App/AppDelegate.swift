@@ -47,11 +47,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var panelActivationObservers: [NSObjectProtocol] = []
     private var popoverCloseReason: PanelCloseReason?
     private var metricAnchorSwitchSerial = 0
-    private var storedMetricReading: MenuBarMetric?
+    private var storedMetricReading: MenuBarReading?
     /// The reading last clicked in the menu bar, while its detail is what the
     /// panel shows. The detail header's back button changes the focus without
     /// telling us, so the stored reading alone would still look active.
-    private var activeMetricReading: MenuBarMetric? {
+    private var activeMetricReading: MenuBarReading? {
         get {
             guard MenuPanelFocus.shared.activeMetric != nil else { return nil }
             return storedMetricReading
@@ -149,9 +149,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self?.showContextMenu(from: button)
             }
         }
-        statusController.onMetricClick = { [weak self] metric, button, anchorRect in
+        statusController.onMetricClick = { [weak self] reading, button, anchorRect in
             self?.captureStatusClick()
-            self?.showMetricPanel(for: metric, anchoredTo: button, anchorRect: anchorRect)
+            self?.showMetricPanel(for: reading, anchoredTo: button, anchorRect: anchorRect)
         }
         statusController.onClipboardPreviewClick = {
             // No captureStatusClick() here, unlike the other click handlers:
@@ -636,16 +636,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         statusController?.containsStatusItem(at: point) == true
     }
 
-    private func showMetricPanel(for metric: MenuBarMetric,
+    private func showMetricPanel(for reading: MenuBarReading,
                                  anchoredTo button: NSStatusBarButton,
                                  anchorRect: NSRect) {
-        let detailKind = metric.detailKind
+        let detailKind = reading.detailKind
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
            NotchSupport.modules().contains(.system) {
-            NotchService.shared.showMetric(detailKind, fromMenuBar: metric); return
+            NotchService.shared.showMetric(detailKind, fromMenuBar: reading); return
         }
         if popoverIsOpen {
-            if activeMetricReading == metric,
+            if activeMetricReading == reading,
                MenuPanelFocus.shared.activeMetric == detailKind {
                 activeMetricReading = nil
                 metricAnchorSwitchSerial &+= 1
@@ -653,12 +653,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 closePopover(animated: false, reason: .statusItem)
                 return
             }
-            activeMetricReading = metric
+            activeMetricReading = reading
             MenuPanelFocus.shared.focus(detailKind)
             scheduleMetricAnchorSwitch(to: detailKind, anchoredTo: button, anchorRect: anchorRect)
             return
         }
-        activeMetricReading = metric
+        activeMetricReading = reading
         MenuPanelFocus.shared.focus(detailKind)
         showPopover(anchor: button, anchorRect: anchorRect)
     }

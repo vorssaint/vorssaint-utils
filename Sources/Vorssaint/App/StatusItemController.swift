@@ -4,6 +4,20 @@
 import AppKit
 import Combine
 
+/// Two items may open the same detail. Only another click on the very
+/// same reading should dismiss it, both in the popover and in the island.
+enum MenuBarReading: Equatable {
+    case metric(MenuBarMetric)
+    case exitCountry
+
+    var detailKind: MetricDetailKind {
+        switch self {
+        case .metric(let metric): return metric.detailKind
+        case .exitCountry: return MenuBarMetric.network.detailKind
+        }
+    }
+}
+
 /// Owns the menu bar presence: the black hole glyph, the optional countdown
 /// title and the tooltip. Click handling is delegated back to the AppDelegate.
 final class StatusItemController {
@@ -13,7 +27,7 @@ final class StatusItemController {
     var onRightClick: ((NSStatusBarButton?) -> Void)?
     /// The rect is the clicked reading's span in the button, or the whole
     /// button for a separate metric item, so the panel opens under it.
-    var onMetricClick: ((MenuBarMetric, NSStatusBarButton, NSRect) -> Void)?
+    var onMetricClick: ((MenuBarReading, NSStatusBarButton, NSRect) -> Void)?
     var onClipboardPreviewClick: (() -> Void)?
 
     private(set) var statusItem: NSStatusItem!
@@ -488,7 +502,7 @@ final class StatusItemController {
             let eventPoint = event.window != nil && event.window === button.window
                 ? button.convert(event.locationInWindow, from: nil) : nil
             if let point = drawnPoint ?? eventPoint, let hit = combinedMetric(at: point, in: button) {
-                onMetricClick?(hit.metric, button, hit.rect)
+                onMetricClick?(.metric(hit.metric), button, hit.rect)
                 return
             }
         }
@@ -904,7 +918,7 @@ final class StatusItemController {
             onLeftClick?()
             return
         }
-        onMetricClick?(metric, sender, sender.bounds)
+        onMetricClick?(.metric(metric), sender, sender.bounds)
     }
 
     private func focusMetric(from button: NSStatusBarButton) -> MenuBarMetric? {
@@ -980,7 +994,7 @@ final class StatusItemController {
         if NSApp.currentEvent?.type == .rightMouseUp {
             onRightClick?(sender)
         } else {
-            onMetricClick?(.network, sender, sender.bounds)
+            onMetricClick?(.exitCountry, sender, sender.bounds)
         }
     }
 
