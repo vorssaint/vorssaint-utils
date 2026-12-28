@@ -46,6 +46,9 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .nl: return .nl
+        case .cs: return .cs
+        case .ca: return .ca
         }
     }
 }
@@ -289,5 +292,53 @@ extension TrackpadEdgeSliderStrings {
         sensitivityLabel: "Чутливість",
         hapticsLabel: "Тактильний відгук",
         reverseLabel: "Зворотний напрям"
+    )
+
+    static let nl = TrackpadEdgeSliderStrings(
+        title: "Schuifregelaars aan de trackpadranden",
+        caption: "Schuif met één vinger langs de linker- of rechterrand van het trackpad om de helderheid of het volume te wijzigen, of langs de onderrand om door een video te spoelen.",
+        leftLabel: "Linkerrand",
+        rightLabel: "Rechterrand",
+        bottomLabel: "Onderrand",
+        actionOff: "Uit",
+        actionBrightness: "Helderheid",
+        actionVolume: "Volume",
+        actionSeek: "Door video spoelen",
+        widthLabel: "Randbreedte",
+        sensitivityLabel: "Gevoeligheid",
+        hapticsLabel: "Haptische feedback",
+        reverseLabel: "Richting omkeren"
+    )
+
+    static let cs = TrackpadEdgeSliderStrings(
+        title: "Posuvníky na okrajích trackpadu",
+        caption: "Posunutím jednoho prstu po levém nebo pravém okraji trackpadu změníte jas nebo hlasitost, po spodním okraji se posouváte ve videu.",
+        leftLabel: "Levý okraj",
+        rightLabel: "Pravý okraj",
+        bottomLabel: "Spodní okraj",
+        actionOff: "Vypnuto",
+        actionBrightness: "Jas",
+        actionVolume: "Hlasitost",
+        actionSeek: "Posun ve videu",
+        widthLabel: "Šířka okraje",
+        sensitivityLabel: "Citlivost",
+        hapticsLabel: "Haptická odezva",
+        reverseLabel: "Obrátit směr"
+    )
+
+    static let ca = TrackpadEdgeSliderStrings(
+        title: "Controls lliscants a les vores del trackpad",
+        caption: "Fes lliscar un dit per la vora esquerra o dreta del trackpad per canviar la brillantor o el volum, o per la vora inferior per avançar o retrocedir en un vídeo.",
+        leftLabel: "Vora esquerra",
+        rightLabel: "Vora dreta",
+        bottomLabel: "Vora inferior",
+        actionOff: "Desactivat",
+        actionBrightness: "Brillantor",
+        actionVolume: "Volum",
+        actionSeek: "Avança o retrocedeix el vídeo",
+        widthLabel: "Amplada de la vora",
+        sensitivityLabel: "Sensibilitat",
+        hapticsLabel: "Resposta hàptica",
+        reverseLabel: "Inverteix la direcció"
     )
 }
