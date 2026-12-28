@@ -396,6 +396,7 @@ enum LocalizationTests {
                 ("edgeSnapRestore", { WindowEdgeSnapRestoreStrings.localized($0) }),
                 ("pointerDisplay", { PointerDisplayStrings.localized($0) }),
                 ("exitCountry", { ExitCountryStrings.localized($0) }),
+                ("exitFlag", { ExitFlagStrings.localized($0) }),
                 ("graphScale", { GraphScaleStrings.localized($0) }),
                 ("notchLowBattery", { NotchLowBatteryStrings.localized($0) }),
                 ("downloadOrganizer", { WhatsAppOrganizerStrings.localized($0) }),

@@ -4,20 +4,6 @@
 import AppKit
 import Combine
 
-/// Two items may open the same detail. Only another click on the very
-/// same reading should dismiss it, both in the popover and in the island.
-enum MenuBarReading: Equatable {
-    case metric(MenuBarMetric)
-    case exitCountry
-
-    var detailKind: MetricDetailKind {
-        switch self {
-        case .metric(let metric): return metric.detailKind
-        case .exitCountry: return MenuBarMetric.network.detailKind
-        }
-    }
-}
-
 /// Owns the menu bar presence: the black hole glyph, the optional countdown
 /// title and the tooltip. Click handling is delegated back to the AppDelegate.
 final class StatusItemController {
@@ -27,7 +13,8 @@ final class StatusItemController {
     var onRightClick: ((NSStatusBarButton?) -> Void)?
     /// The rect is the clicked reading's span in the button, or the whole
     /// button for a separate metric item, so the panel opens under it.
-    var onMetricClick: ((MenuBarReading, NSStatusBarButton, NSRect) -> Void)?
+    var onMetricClick: ((MenuBarMetric, NSStatusBarButton, NSRect) -> Void)?
+    var onExitFlagClick: ((NSStatusBarButton) -> Void)?
     var onClipboardPreviewClick: (() -> Void)?
 
     private(set) var statusItem: NSStatusItem!
@@ -37,6 +24,7 @@ final class StatusItemController {
     /// rather than a SystemSnapshot reading.
     private var clipboardPreviewStatusItem: NSStatusItem?
     private var exitCountryItem: NSStatusItem?
+    private var exitFlagPopover: ExitFlagPopover?
     private var metricStatusItems: [String: NSStatusItem] = [:]
     private var metricStatusItemFocus: [String: MenuBarMetric] = [:]
     /// Ranges of the readings combined into the main item's title. Only
@@ -327,6 +315,7 @@ final class StatusItemController {
         // a block observer that outlives this instance.
         titleTimer?.invalidate()
         if let exitCountryItem {
+            exitFlagPopover?.close()
             NSStatusBar.system.removeStatusItem(exitCountryItem)
             ExitCountryService.shared.setPinned(false)
         }
@@ -502,7 +491,7 @@ final class StatusItemController {
             let eventPoint = event.window != nil && event.window === button.window
                 ? button.convert(event.locationInWindow, from: nil) : nil
             if let point = drawnPoint ?? eventPoint, let hit = combinedMetric(at: point, in: button) {
-                onMetricClick?(.metric(hit.metric), button, hit.rect)
+                onMetricClick?(hit.metric, button, hit.rect)
                 return
             }
         }
@@ -918,7 +907,7 @@ final class StatusItemController {
             onLeftClick?()
             return
         }
-        onMetricClick?(.metric(metric), sender, sender.bounds)
+        onMetricClick?(metric, sender, sender.bounds)
     }
 
     private func focusMetric(from button: NSStatusBarButton) -> MenuBarMetric? {
@@ -951,6 +940,8 @@ final class StatusItemController {
         ExitCountryService.shared.setPinned(pinned)
         guard pinned else {
             if let item = exitCountryItem {
+                exitFlagPopover?.close()
+                exitFlagPopover = nil
                 exitCountryItem = nil
                 NSStatusBar.system.removeStatusItem(item)
             }
@@ -964,7 +955,7 @@ final class StatusItemController {
         item.button?.font = .systemFont(ofSize: 16)
         item.button?.target = self
         item.button?.action = #selector(exitCountryClicked(_:))
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         renderExitCountry()
         item.isVisible = true
     }
@@ -991,11 +982,13 @@ final class StatusItemController {
     }
 
     @objc private func exitCountryClicked(_ sender: NSStatusBarButton) {
-        if NSApp.currentEvent?.type == .rightMouseUp {
-            onRightClick?(sender)
-        } else {
-            onMetricClick?(.exitCountry, sender, sender.bounds)
-        }
+        onExitFlagClick?(sender)
+    }
+
+    func toggleExitFlag(on button: NSStatusBarButton) {
+        guard exitCountryItem?.button === button, button.window != nil else { return }
+        if exitFlagPopover == nil { exitFlagPopover = ExitFlagPopover() }
+        exitFlagPopover?.toggle(on: button)
     }
 
     // MARK: - Clipboard preview item

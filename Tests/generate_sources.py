@@ -510,9 +510,8 @@ def main():
               "    private func verifyPostUpdateStatusItem(",
               "    private func iconIsOnScreen("])
           + "}\n}\n")
-    menu_reading = declaration("Sources/Vorssaint/App/StatusItemController.swift", "enum MenuBarReading:")
     write("MenuPanelRecovery.swift", "import AppKit\nimport Foundation\n"
-          + "extension MenuPanelRecoveryTests {\n" + menu_reading + "final class Host: Fixture {\n"
+          + "extension MenuPanelRecoveryTests {\nfinal class Host: Fixture {\n"
           + "".join(declaration(panel, prefix).replace("private ", "") for prefix in [
               "    private struct PanelAnchor", "    private func statusButtonMidX(",
               "    private func statusScreen(", "    private func positionSettingsWindow(",
@@ -2367,7 +2366,6 @@ def main():
           + "enum MenuBarMetric: String, CaseIterable {\n" + menu_metric_cases + "\n"
           + declaration(renderer, "    var feature: AppFeature")
           + declaration(metric_view, "    var detailKind:") + "}\n"
-          + menu_reading
           + "final class Service: State {\n"
           + "func syncWithPreferences() { presentationSyncs += 1; refreshModules(); syncVisibleConsumers(); NotchTimerService.shared.syncWithPreferences() }\n"
           + availability_declaration(notch, "    private func metricIsAvailable(")

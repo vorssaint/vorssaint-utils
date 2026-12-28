@@ -6,21 +6,42 @@ import Combine
 import Foundation
 import Network
 
-/// Read only the country attributed to the request. The trace also contains
-/// an IP address and a data center code, neither of which belongs in the UI.
+/// Shared flag and Network state contains only the country. The popover
+/// can read the address separately from the same short-lived response.
 struct ExitCountry: Equatable {
     let code: String
 
-    init?(trace: Data) {
-        guard trace.count <= Self.limit, let text = String(data: trace, encoding: .utf8) else { return nil }
-        let fields = text.split(whereSeparator: \.isNewline).filter { $0.hasPrefix("loc=") }
+    private static func field(_ prefix: String, in trace: Data) -> String? {
+        guard trace.count <= limit, let text = String(data: trace, encoding: .utf8) else { return nil }
+        let fields = text.split(whereSeparator: \.isNewline).filter { $0.hasPrefix(prefix) }
         guard fields.count == 1, let field = fields.first else { return nil }
-        let code = String(field.dropFirst(4))
-        guard code.utf8.count == 2, code.utf8.allSatisfy({ (65...90).contains($0) }) else { return nil }
+        return String(field.dropFirst(prefix.count))
+    }
+
+    init?(trace: Data) {
+        guard let code = Self.field("loc=", in: trace),
+              code.utf8.count == 2, code.utf8.allSatisfy({ (65...90).contains($0) }) else { return nil }
         // Foundation also lists groups of countries such as EU, EZ and UN.
         let region = Locale.Region(code)
         guard Locale.Region.isoRegions.contains(region), region.subRegions.isEmpty else { return nil }
         self.code = code
+    }
+
+    static func publicIP(in trace: Data) -> String? {
+        // Accept only a bare literal. System parsers also allow scope IDs,
+        // abbreviated IPv4 addresses and octets with ambiguous leading zeros.
+        guard let value = field("ip=", in: trace), value.utf8.count <= 45,
+              value.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "." || $0 == ":") }) else { return nil }
+        if value.contains(".") {
+            // An IPv6 literal may end in a dotted IPv4 address.
+            let octets = value.split(separator: ":").last?.split(separator: ".", omittingEmptySubsequences: false) ?? []
+            guard octets.count == 4, octets.allSatisfy({ part in
+                guard let byte = UInt8(part) else { return false }
+                return String(byte) == part
+            }) else { return nil }
+            if !value.contains(":") { return value }
+        }
+        return IPv6Address(value) == nil ? nil : value
     }
 
     var flag: String {
@@ -33,7 +54,7 @@ struct ExitCountry: Equatable {
 
     static let limit = 4096
 
-    static func lookup(configuration: URLSessionConfiguration = .ephemeral) async -> ExitCountry? {
+    static func lookup(configuration: URLSessionConfiguration = .ephemeral) async -> Data? {
         guard !Task.isCancelled else { return nil }
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
@@ -56,7 +77,7 @@ struct ExitCountry: Equatable {
                 guard data.count < limit, !Task.isCancelled else { return nil }
                 data.append(byte)
             }
-            return ExitCountry(trace: data)
+            return data
         } catch {
             return nil
         }
@@ -83,6 +104,8 @@ final class ExitCountryService: ObservableObject {
     }
 
     @Published private(set) var state = State.idle
+    @Published private(set) var publicIP: String?
+    private var addressVisible = false
     private var pinned = false
     private var panels = Set<UUID>()
     private var monitor: AnyCancellable?
@@ -92,7 +115,7 @@ final class ExitCountryService: ObservableObject {
 
     typealias WatchPath = (@escaping (Bool) -> Void) -> AnyCancellable
     private let watchPath: WatchPath
-    private let lookup: @MainActor () async -> ExitCountry?
+    private let lookup: @MainActor () async -> Data?
     private let wait: @MainActor (Duration) async -> Void
     private let allowed: () -> Bool
 
@@ -112,7 +135,7 @@ final class ExitCountryService: ObservableObject {
             monitor.cancel()
         }
     }, wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
-         lookup: @escaping @MainActor () async -> ExitCountry? = { await ExitCountry.lookup() }) {
+         lookup: @escaping @MainActor () async -> Data? = { await ExitCountry.lookup() }) {
         self.allowed = allowed
         self.watchPath = watchPath
         self.wait = wait
@@ -124,13 +147,28 @@ final class ExitCountryService: ObservableObject {
         sync()
     }
 
+    /// Called by the pinned flag while its address row is visible. A path
+    /// check already in progress supplies both fields without a second call.
+    func setAddressVisible(_ visible: Bool) {
+        let show = visible && pinned && allowed()
+        guard show != addressVisible else { return }
+        addressVisible = show
+        if show { refresh() } else { clearAddress() }
+    }
+
+    private func clearAddress() {
+        if publicIP != nil { publicIP = nil }
+    }
+
     func setPanel(_ id: UUID, visible: Bool) {
         if visible { panels.insert(id) } else { panels.remove(id) }
         sync()
     }
 
     private func sync() {
-        guard (pinned || !panels.isEmpty) && allowed() else {
+        let active = (pinned || !panels.isEmpty) && allowed()
+        if !active || !pinned { setAddressVisible(false) }
+        guard active else {
             generation &+= 1
             monitor = nil
             reachable = false
@@ -150,6 +188,7 @@ final class ExitCountryService: ObservableObject {
             if reachable {
                 self.check(debounce: true)
             } else {
+                self.clearAddress()
                 self.state = .unavailable
             }
         }
@@ -164,16 +203,32 @@ final class ExitCountryService: ObservableObject {
         check(debounce: false)
     }
 
+    private func beginCheck() {
+        clearAddress()
+        if state != .checking { state = .checking }
+    }
+
+    // Keep the raw trace scoped to this call, outside the five-minute sleep.
+    @MainActor private func readTrace() async {
+        let trace = await lookup()
+        guard !Task.isCancelled, allowed() else { return }
+        guard let trace, let country = ExitCountry(trace: trace) else {
+            state = .unavailable
+            return
+        }
+        if addressVisible { publicIP = ExitCountry.publicIP(in: trace) }
+        state = .known(country)
+    }
+
     private func check(debounce: Bool) {
         work?.cancel()
-        state = .checking
+        beginCheck()
         work = Task { @MainActor [weak self, wait] in
             if debounce { await wait(.milliseconds(750)) }
             while !Task.isCancelled, self?.allowed() == true {
-                if self?.state != .checking { self?.state = .checking }
-                let value = await self?.lookup()
+                if self?.state != .checking { self?.beginCheck() }
+                await self?.readTrace()
                 guard !Task.isCancelled, self?.allowed() == true else { return }
-                self?.state = value.map(State.known) ?? .unavailable
                 // Some VPNs change exit nodes without changing the local path.
                 await wait(.seconds(300))
             }

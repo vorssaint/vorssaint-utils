@@ -143,7 +143,7 @@ final class NotchService: ObservableObject {
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
     @Published private(set) var selectedMetric: MetricDetailKind?
-    private var menuBarReading: MenuBarReading?
+    private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
@@ -1565,7 +1565,7 @@ final class NotchService: ObservableObject {
     /// keyboard ownership or whether a pointer exit dismisses it.
     func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool? = true,
               appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false,
-              menuBarReading: MenuBarReading? = nil) {
+              menuBarReading: MenuBarMetric? = nil) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
         // an island opened now would wait behind them and open by itself once
@@ -2155,7 +2155,7 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func showMetric(_ metric: MetricDetailKind, fromMenuBar reading: MenuBarReading? = nil) {
+    func showMetric(_ metric: MetricDetailKind, fromMenuBar reading: MenuBarMetric? = nil) {
         guard metricIsAvailable(metric) else { return }
         if let reading, expanded, selectedMetric == metric, menuBarReading == reading,
            !showingSections, !showingCommandBar { collapse(); return }

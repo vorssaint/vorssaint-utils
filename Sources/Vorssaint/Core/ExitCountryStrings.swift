@@ -67,3 +67,150 @@ struct ExitCountryStrings {
         }
     }
 }
+
+struct ExitFlagStrings {
+    let publicIP: String
+    let copyIP: String
+    let refresh: String
+    let copied: String
+    let copyFailed: String
+    let local: String
+    let settings: String
+    let showIP: String
+    let showLocal: String
+    let ipHint: String
+    let empty: String
+    let hideIP: String
+    let revealIP: String
+
+    static func localized(_ language: AppLanguage) -> Self {
+        switch language {
+        case .enUS:
+            return .init(publicIP: "Public IP", copyIP: "Copy IP", refresh: "Refresh",
+                         copied: "Copied", copyFailed: "Copy failed", local: "Local addresses",
+                         settings: "Flag settings", showIP: "Show public IP",
+                         showLocal: "Show local addresses",
+                         ipHint: "The IP address Cloudflare sees for this connection.",
+                         empty: "None", hideIP: "Hide IP", revealIP: "Show IP")
+        case .nl:
+            return .init(publicIP: "Openbaar IP-adres", copyIP: "Kopieer IP", refresh: "Vernieuw",
+                         copied: "Gekopieerd", copyFailed: "Kopiëren mislukt", local: "Lokale adressen",
+                         settings: "Vlaginstellingen", showIP: "Toon openbaar IP-adres",
+                         showLocal: "Toon lokale adressen",
+                         ipHint: "Het IP-adres dat Cloudflare ziet voor deze verbinding.",
+                         empty: "Geen", hideIP: "Verberg IP", revealIP: "Toon IP")
+        case .ptBR:
+            return .init(publicIP: "IP público", copyIP: "Copiar IP", refresh: "Atualizar",
+                         copied: "Copiado", copyFailed: "Falha ao copiar", local: "Endereços locais",
+                         settings: "Ajustes da bandeira", showIP: "Mostrar IP público",
+                         showLocal: "Mostrar endereços locais",
+                         ipHint: "O endereço IP que a Cloudflare vê nesta conexão.",
+                         empty: "Nenhum", hideIP: "Ocultar IP", revealIP: "Mostrar IP")
+        case .tr:
+            return .init(publicIP: "Genel IP", copyIP: "IP’yi kopyala", refresh: "Yenile",
+                         copied: "Kopyalandı", copyFailed: "Kopyalanamadı", local: "Yerel adresler",
+                         settings: "Bayrak ayarları", showIP: "Genel IP adresini göster",
+                         showLocal: "Yerel adresleri göster",
+                         ipHint: "Cloudflare’in bu bağlantıda gördüğü IP adresi.",
+                         empty: "Yok", hideIP: "IP’yi gizle", revealIP: "IP’yi göster")
+        case .ru:
+            return .init(publicIP: "Публичный IP", copyIP: "Копировать IP", refresh: "Обновить",
+                         copied: "Скопировано", copyFailed: "Не удалось скопировать", local: "Локальные адреса",
+                         settings: "Настройки флага", showIP: "Показывать публичный IP",
+                         showLocal: "Показывать локальные адреса",
+                         ipHint: "IP-адрес, который видит Cloudflare при этом подключении.",
+                         empty: "Нет", hideIP: "Скрыть IP", revealIP: "Показать IP")
+        case .es:
+            return .init(publicIP: "IP pública", copyIP: "Copiar IP", refresh: "Actualizar",
+                         copied: "Copiada", copyFailed: "No se pudo copiar", local: "Direcciones locales",
+                         settings: "Ajustes de la bandera", showIP: "Mostrar IP pública",
+                         showLocal: "Mostrar direcciones locales",
+                         ipHint: "La dirección IP que ve Cloudflare en esta conexión.",
+                         empty: "Ninguna", hideIP: "Ocultar IP", revealIP: "Mostrar IP")
+        case .ca:
+            return .init(publicIP: "IP pública", copyIP: "Copia la IP", refresh: "Actualitza",
+                         copied: "Copiada", copyFailed: "No s’ha pogut copiar", local: "Adreces locals",
+                         settings: "Configuració de la bandera", showIP: "Mostra la IP pública",
+                         showLocal: "Mostra les adreces locals",
+                         ipHint: "L’adreça IP que veu Cloudflare en aquesta connexió.",
+                         empty: "Cap", hideIP: "Amaga la IP", revealIP: "Mostra la IP")
+        case .sk:
+            return .init(publicIP: "Verejná IP adresa", copyIP: "Kopírovať IP", refresh: "Obnoviť",
+                         copied: "Skopírované", copyFailed: "Kopírovanie zlyhalo", local: "Lokálne adresy",
+                         settings: "Nastavenia vlajky", showIP: "Zobraziť verejnú IP adresu",
+                         showLocal: "Zobraziť lokálne adresy",
+                         ipHint: "IP adresa, ktorú Cloudflare vidí pri tomto pripojení.",
+                         empty: "Žiadne", hideIP: "Skryť IP", revealIP: "Zobraziť IP")
+        case .cs:
+            return .init(publicIP: "Veřejná IP adresa", copyIP: "Kopírovat IP", refresh: "Obnovit",
+                         copied: "Zkopírováno", copyFailed: "Kopírování selhalo", local: "Místní adresy",
+                         settings: "Nastavení vlajky", showIP: "Zobrazit veřejnou IP adresu",
+                         showLocal: "Zobrazit místní adresy",
+                         ipHint: "IP adresa, kterou Cloudflare vidí při tomto připojení.",
+                         empty: "Žádné", hideIP: "Skrýt IP", revealIP: "Zobrazit IP")
+        case .de:
+            return .init(publicIP: "Öffentliche IP", copyIP: "IP kopieren", refresh: "Aktualisieren",
+                         copied: "Kopiert", copyFailed: "Kopieren fehlgeschlagen", local: "Lokale Adressen",
+                         settings: "Flaggeneinstellungen", showIP: "Öffentliche IP anzeigen",
+                         showLocal: "Lokale Adressen anzeigen",
+                         ipHint: "Die IP-Adresse, die Cloudflare bei dieser Verbindung sieht.",
+                         empty: "Keine", hideIP: "IP ausblenden", revealIP: "IP anzeigen")
+        case .fr:
+            return .init(publicIP: "IP publique", copyIP: "Copier l’IP", refresh: "Actualiser",
+                         copied: "Copiée", copyFailed: "Échec de la copie", local: "Adresses locales",
+                         settings: "Réglages du drapeau", showIP: "Afficher l’IP publique",
+                         showLocal: "Afficher les adresses locales",
+                         ipHint: "L’adresse IP que Cloudflare voit pour cette connexion.",
+                         empty: "Aucune", hideIP: "Masquer l’IP", revealIP: "Afficher l’IP")
+        case .it:
+            return .init(publicIP: "IP pubblico", copyIP: "Copia IP", refresh: "Aggiorna",
+                         copied: "Copiato", copyFailed: "Copia non riuscita", local: "Indirizzi locali",
+                         settings: "Impostazioni della bandiera", showIP: "Mostra IP pubblico",
+                         showLocal: "Mostra indirizzi locali",
+                         ipHint: "L’indirizzo IP che Cloudflare vede per questa connessione.",
+                         empty: "Nessuno", hideIP: "Nascondi IP", revealIP: "Mostra IP")
+        case .ja:
+            return .init(publicIP: "公開 IP アドレス", copyIP: "IP をコピー", refresh: "更新",
+                         copied: "コピーしました", copyFailed: "コピーできませんでした", local: "ローカルアドレス",
+                         settings: "国旗の設定", showIP: "公開 IP アドレスを表示",
+                         showLocal: "ローカルアドレスを表示",
+                         ipHint: "この接続で Cloudflare に表示される IP アドレスです。",
+                         empty: "なし", hideIP: "IP を隠す", revealIP: "IP を表示")
+        case .ko:
+            return .init(publicIP: "공인 IP", copyIP: "IP 복사", refresh: "새로 고침",
+                         copied: "복사됨", copyFailed: "복사 실패", local: "로컬 주소",
+                         settings: "국기 설정", showIP: "공인 IP 표시",
+                         showLocal: "로컬 주소 표시",
+                         ipHint: "이 연결에서 Cloudflare에 표시되는 IP 주소입니다.",
+                         empty: "없음", hideIP: "IP 가리기", revealIP: "IP 표시")
+        case .uk:
+            return .init(publicIP: "Публічна IP-адреса", copyIP: "Копіювати IP", refresh: "Оновити",
+                         copied: "Скопійовано", copyFailed: "Не вдалося скопіювати", local: "Локальні адреси",
+                         settings: "Параметри прапора", showIP: "Показувати публічну IP-адресу",
+                         showLocal: "Показувати локальні адреси",
+                         ipHint: "IP-адреса, яку бачить Cloudflare під час цього з’єднання.",
+                         empty: "Немає", hideIP: "Сховати IP", revealIP: "Показати IP")
+        case .zhHans:
+            return .init(publicIP: "公网 IP", copyIP: "复制 IP", refresh: "刷新",
+                         copied: "已复制", copyFailed: "复制失败", local: "本地地址",
+                         settings: "旗帜设置", showIP: "显示公网 IP",
+                         showLocal: "显示本地地址",
+                         ipHint: "Cloudflare 在此连接中看到的 IP 地址。",
+                         empty: "无", hideIP: "隐藏 IP", revealIP: "显示 IP")
+        case .zhTW:
+            return .init(publicIP: "公用 IP", copyIP: "拷貝 IP", refresh: "重新整理",
+                         copied: "已拷貝", copyFailed: "拷貝失敗", local: "本機位址",
+                         settings: "旗幟設定", showIP: "顯示公用 IP",
+                         showLocal: "顯示本機位址",
+                         ipHint: "Cloudflare 在此連線中看到的 IP 位址。",
+                         empty: "無", hideIP: "隱藏 IP", revealIP: "顯示 IP")
+        case .zhHK:
+            return .init(publicIP: "公用 IP", copyIP: "複製 IP", refresh: "重新整理",
+                         copied: "已複製", copyFailed: "複製失敗", local: "本機地址",
+                         settings: "旗幟設定", showIP: "顯示公用 IP",
+                         showLocal: "顯示本機地址",
+                         ipHint: "Cloudflare 在此連線中看到的 IP 地址。",
+                         empty: "無", hideIP: "隱藏 IP", revealIP: "顯示 IP")
+        }
+    }
+}
