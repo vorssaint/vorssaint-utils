@@ -6,15 +6,23 @@ import AppKit
 /// Tiny text needs a deeper shade on light backgrounds and a lighter shade
 /// on dark ones. Resolve at drawing time, including in cached menu bar images.
 enum NetworkTint {
-    static let download = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.38, green: 0.80, blue: 1.00, alpha: 1)
-            : NSColor(srgbRed: 0.00, green: 0.33, blue: 0.67, alpha: 1)
-    }
-    static let upload = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 1.00, green: 0.69, blue: 0.32, alpha: 1)
-            : NSColor(srgbRed: 0.65, green: 0.27, blue: 0.00, alpha: 1)
+    static let download = adaptive(light: NSColor(srgbRed: 0.00, green: 0.33, blue: 0.67, alpha: 1),
+                                   dark: NSColor(srgbRed: 0.38, green: 0.80, blue: 1.00, alpha: 1))
+    static let upload = adaptive(light: NSColor(srgbRed: 0.65, green: 0.27, blue: 0.00, alpha: 1),
+                                 dark: NSColor(srgbRed: 1.00, green: 0.69, blue: 0.32, alpha: 1))
+
+    // The light panel's deeper shades keep the six-point dots visible on white.
+    private static let green = adaptive(light: NSColor(srgbRed: 0.00, green: 0.44, blue: 0.18, alpha: 1),
+                                        dark: .systemGreen)
+    private static let yellow = adaptive(light: NSColor(srgbRed: 0.56, green: 0.36, blue: 0.00, alpha: 1),
+                                         dark: .systemYellow)
+    private static let red = adaptive(light: NSColor(srgbRed: 0.68, green: 0.08, blue: 0.10, alpha: 1),
+                                      dark: .systemRed)
+
+    private static func adaptive(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
     }
 
     static func lines(down: String, up: String, uploadFirst: Bool, colored: Bool) -> [(String, NSColor)] {
@@ -25,9 +33,9 @@ enum NetworkTint {
 
     static func dot(_ status: NetworkReachability.Status) -> NSColor {
         switch status {
-        case .online: return .systemGreen
-        case .checking, .unverified: return .systemYellow
-        case .offline: return .systemRed
+        case .online: return green
+        case .checking, .unverified: return yellow
+        case .offline: return red
         }
     }
 }

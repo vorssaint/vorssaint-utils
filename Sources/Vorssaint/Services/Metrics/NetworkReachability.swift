@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Combine
 import Foundation
 import Network
@@ -20,9 +21,14 @@ final class NetworkReachability: ObservableObject {
 
     @Published private(set) var status: Status?
     private let defaults: UserDefaults
+    private let workspace: NotificationCenter
+    private let clock: () -> TimeInterval
+    private let scheduleCheck: (TimeInterval, DispatchWorkItem) -> Void
     private let watch: Watch
     private let probe: Probe
     private var panels = Set<UUID>()
+    private var powerEvents: AnyCancellable?
+    private var sleeping = false
     private var observer: AnyCancellable?
     private var request: AnyCancellable?
     private var nextCheck: DispatchWorkItem?
@@ -31,9 +37,17 @@ final class NetworkReachability: ObservableObject {
     private var generation = 0
 
     init(defaults: UserDefaults = .standard,
+         workspace: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         scheduleCheck: @escaping (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
+             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+         },
          watch: @escaping Watch = NetworkReachability.watchPath,
          probe: @escaping Probe = NetworkReachability.check) {
         self.defaults = defaults
+        self.workspace = workspace
+        self.clock = clock
+        self.scheduleCheck = scheduleCheck
         self.watch = watch
         self.probe = probe
     }
@@ -52,20 +66,47 @@ final class NetworkReachability: ObservableObject {
     /// Called on changes to the preference, hub availability or pinned metric.
     func sync() {
         guard needed else {
-            guard observer != nil else { return }
-            observation &+= 1
-            observer = nil
-            cancelChecks()
-            status = nil
+            powerEvents = nil
+            sleeping = false
+            stopWatching()
+            if status != nil { status = nil }
             return
         }
-        guard observer == nil else { return }
-        status = .checking
+        if powerEvents == nil {
+            powerEvents = workspace.publisher(for: NSWorkspace.willSleepNotification)
+                .merge(with: workspace.publisher(for: NSWorkspace.didWakeNotification))
+                .sink { [weak self] note in
+                    self?.setSleeping(note.name == NSWorkspace.willSleepNotification)
+                }
+        }
+        guard !sleeping, observer == nil else { return }
+        if status != .checking { status = .checking }
         observation &+= 1
         observer = watch { [weak self, observation] path in
             guard let self, self.observation == observation else { return }
             self.pathChanged(path)
         }
+    }
+
+    // Uptime and the periodic timer pause during sleep. Even if macOS reports
+    // the same route after waking, only a new check can confirm access.
+    private func setSleeping(_ sleeping: Bool) {
+        guard self.sleeping != sleeping else { return }
+        self.sleeping = sleeping
+        if sleeping {
+            stopWatching()
+            lastCheck = nil
+            status = .checking
+        } else {
+            sync()
+        }
+    }
+
+    private func stopWatching() {
+        guard observer != nil else { return }
+        observation &+= 1
+        observer = nil
+        cancelChecks()
     }
 
     private func cancelChecks() {
@@ -83,7 +124,7 @@ final class NetworkReachability: ObservableObject {
         }
         status = .checking
         // Coalesce route churn and rapidly reopening the popover.
-        let elapsed = lastCheck.map { ProcessInfo.processInfo.systemUptime - $0 } ?? .infinity
+        let elapsed = lastCheck.map { clock() - $0 } ?? .infinity
         if elapsed < 5 { schedule(after: 5 - elapsed) } else { checkNow() }
     }
 
@@ -93,12 +134,12 @@ final class NetworkReachability: ObservableObject {
             self.checkNow()
         }
         nextCheck = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        scheduleCheck(seconds, work)
     }
 
     private func checkNow() {
         guard needed else { sync(); return }
-        lastCheck = ProcessInfo.processInfo.systemUptime
+        lastCheck = clock()
         request = probe { [weak self, generation] reached in
             guard let self, self.generation == generation else { return }
             self.request = nil

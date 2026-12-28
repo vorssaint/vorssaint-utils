@@ -38,15 +38,18 @@ enum NetworkReachabilityTests {
                      "tints follow the direction in either order")
         let plain = NetworkTint.lines(down: "10K", up: "7K", uploadFirst: false, colored: false)
         suite.expect(plain.allSatisfy { $0.1 == .labelColor }, "the standard appearance keeps the system text color")
-        suite.expect(NetworkTint.dot(.online) == .systemGreen && NetworkTint.dot(.offline) == .systemRed
-                     && NetworkTint.dot(.unverified) == .systemYellow && NetworkTint.dot(.checking) == .systemYellow,
-                     "only a confirmed response is green and only a missing route is red")
+        checkColors(suite)
 
         var paths: [(NWPath.Status) -> Void] = []
         var probes: [(Bool) -> Void] = []
+        var scheduled: [(delay: TimeInterval, work: DispatchWorkItem)] = []
+        let workspace = NotificationCenter()
         var cancelled = 0
         var stopped = 0
-        let service = NetworkReachability(defaults: defaults, watch: { change in
+        var now: TimeInterval = 0
+        let service = NetworkReachability(defaults: defaults, workspace: workspace, clock: { now }, scheduleCheck: {
+            scheduled.append(($0, $1))
+        }, watch: { change in
             paths.append(change)
             return AnyCancellable { stopped += 1 }
         }, probe: { finish in
@@ -55,8 +58,9 @@ enum NetworkReachabilityTests {
         })
         defaults.set(true, forKey: available)
         defaults.set(true, forKey: pinned)
+        defaults.set(true, forKey: DefaultsKey.networkDirectionColors)
         service.sync()
-        suite.expect(paths.isEmpty && service.status == nil, "pinning speeds alone never starts a check")
+        suite.expect(paths.isEmpty && service.status == nil, "pinning colored speeds alone never starts a check")
         defaults.set(false, forKey: pinned)
         defaults.set(true, forKey: enabled)
         service.sync()
@@ -75,53 +79,78 @@ enum NetworkReachabilityTests {
         guard let finish = probes.first else { return }
         finish(true)
         suite.expect(service.status == .online, "a successful check confirms access")
+        suite.expect(scheduled.count == 1 && scheduled.first?.delay == 60, "confirmed access schedules one follow-up")
         service.setPanel(card, visible: false)
         suite.expect(service.status == .online && stopped == 0, "another view still needs the result")
         service.setPanel(detail, visible: false)
-        suite.expect(service.status == nil && stopped == 1, "hiding the last view stops the watcher")
+        suite.expect(service.status == nil && stopped == 1 && scheduled.last?.work.isCancelled == true,
+                     "hiding the last view stops the watcher and cancels its follow-up")
         defaults.set(true, forKey: pinned)
+        now += 2
         service.sync()
         change(.unsatisfied)
         suite.expect(paths.count == 2 && service.status == .checking, "reopening ignores the previous watcher")
         paths.last?(.satisfied)
-        suite.expect(probes.count == 1, "rapidly reopening coalesces requests")
+        suite.expect(probes.count == 1 && scheduled.count == 2 && scheduled.last?.delay == 3,
+                     "rapidly reopening coalesces requests")
         defaults.set(false, forKey: available)
         service.sync()
-        suite.expect(stopped == 2 && service.status == nil, "uninstalling Network stops a pinned indicator")
+        suite.expect(stopped == 2 && service.status == nil && scheduled.last?.work.isCancelled == true,
+                     "uninstalling Network stops a pinned indicator and its pending retry")
 
         defaults.set(true, forKey: available)
-        let pinnedService = NetworkReachability(defaults: defaults, watch: { change in
-            paths.append(change)
-            return AnyCancellable {}
-        }, probe: { finish in
-            probes.append(finish)
-            return AnyCancellable { cancelled += 1 }
-        })
-        pinnedService.sync()
+        service.sync()
         paths.last?(.satisfied)
+        now += 3
+        scheduled.last?.work.perform()
         probes.last?(false)
-        suite.expect(pinnedService.status == .unverified, "a blocked host does not prove the network is down")
+        suite.expect(service.status == .unverified && scheduled.last?.delay == 60,
+                     "a blocked host leaves access unconfirmed and schedules a retry")
+        now += 60
+        scheduled.last?.work.perform()
+        let late = probes.last
         defaults.set(false, forKey: enabled)
-        pinnedService.sync()
-        suite.expect(pinnedService.status == nil, "disabling the option clears the current reading")
+        service.sync()
+        suite.expect(service.status == nil, "disabling the option clears the current reading")
 
         defaults.set(true, forKey: enabled)
-        let racingService = NetworkReachability(defaults: defaults, watch: { change in
-            paths.append(change)
-            return AnyCancellable {}
-        }, probe: { finish in
-            probes.append(finish)
-            return AnyCancellable { cancelled += 1 }
-        })
-        racingService.sync()
+        service.sync()
+        late?(true)
+        suite.expect(service.status == .checking, "re-enabling ignores a success from before opt-out")
         paths.last?(.satisfied)
+        now += 5
+        scheduled.last?.work.perform()
         let before = cancelled
         paths.last?(.unsatisfied)
         probes.last?(true)
-        suite.expect(cancelled == before + 1 && racingService.status == .offline,
+        suite.expect(cancelled == before + 1 && service.status == .offline,
                      "losing the route cancels the probe and ignores late success")
+        paths.last?(.satisfied)
+        now += 5
+        scheduled.last?.work.perform()
+        probes.last?(true)
+        let beforeSleep = (paths: paths.count, probes: probes.count)
+        workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+        service.sync()
+        paths.last?(.satisfied)
+        suite.expect(service.status == .checking && scheduled.last?.work.isCancelled == true
+                     && paths.count == beforeSleep.paths && probes.count == beforeSleep.probes,
+                     "sleep clears confirmed access and stops checks even when preferences change")
+        workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+        workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+        suite.expect(paths.count == beforeSleep.paths + 1 && probes.count == beforeSleep.probes,
+                     "wake waits for one fresh path before sending anything")
+        paths.last?(.satisfied)
+        suite.expect(probes.count == beforeSleep.probes + 1 && service.status == .checking,
+                     "the first usable route after sleep gets a fresh check")
+        workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+        probes.last?(true)
+        suite.expect(service.status == .checking, "a probe started before sleep cannot confirm access after it")
         defaults.set(false, forKey: enabled)
-        racingService.sync()
+        service.sync()
+        workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+        suite.expect(service.status == nil && paths.count == beforeSleep.paths + 1,
+                     "opting out while asleep prevents a wake restart")
 
         func accepted(_ code: Int, url: URL = NetworkReachability.endpoint, error: Error? = nil) -> Bool {
             let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)
@@ -131,5 +160,32 @@ enum NetworkReachabilityTests {
         suite.expect(!accepted(302) && !accepted(404) && !accepted(500), "redirects and HTTP errors are rejected")
         suite.expect(!accepted(200, url: URL(string: "https://example.com")!)
                      && !accepted(200, error: URLError(.timedOut)), "only completed responses from the endpoint count")
+    }
+
+    private static func checkColors(_ suite: TestSuite) {
+        func linear(_ x: CGFloat) -> CGFloat {
+            x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                func contrast(_ color: NSColor) -> CGFloat {
+                    let rgb = color.usingColorSpace(.sRGB)!
+                    let luminance = 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent)
+                        + 0.0722 * linear(rgb.blueComponent)
+                    return name == .aqua ? 1.05 / (luminance + 0.05) : (luminance + 0.05) / 0.05
+                }
+                let green = NetworkTint.dot(.online).usingColorSpace(.sRGB)!
+                let red = NetworkTint.dot(.offline).usingColorSpace(.sRGB)!
+                let yellow = NetworkTint.dot(.checking).usingColorSpace(.sRGB)!
+                suite.expect(green.greenComponent > green.redComponent && red.redComponent > red.greenComponent
+                             && yellow.greenComponent > red.greenComponent && yellow.redComponent > yellow.greenComponent
+                             && NetworkTint.dot(.unverified) == NetworkTint.dot(.checking),
+                             "only confirmed access is green and only a missing route is red in \(name)")
+                suite.expect([green, red, yellow].allSatisfy { contrast($0) >= 3 },
+                             "the status dots contrast with the background in \(name)")
+                suite.expect([NetworkTint.download, NetworkTint.upload].allSatisfy { contrast($0) >= 4.5 },
+                             "both rate colors contrast with the background in \(name)")
+            }
+        }
     }
 }

@@ -9,6 +9,7 @@ struct NotchSystemView: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.networkSpeedUnit) private var networkSpeedUnit = NetworkSpeedUnit.bytes
+    @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Card: Identifiable {
@@ -128,17 +129,21 @@ struct NotchSystemView: View {
     }
 
     private func cardButton(_ card: Card) -> some View {
-        Button { select(card.kind) } label: {
+        let colored = card.kind == .network && directionColors
+        return Button { select(card.kind) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Label(card.title, systemImage: card.symbol)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary).lineLimit(1)
                 Text(card.value ?? "…")
+                    .foregroundStyle(colored ? Color(nsColor: NetworkTint.download) : .primary)
                     .font(.system(size: card.detail == nil ? 22 : 15, weight: .medium, design: .rounded))
                     .monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.75)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: card.value)
                 if let detail = card.detail {
-                    Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.system(size: 11)).monospacedDigit()
+                        .foregroundStyle(colored ? Color(nsColor: NetworkTint.upload) : .secondary)
+                        .lineLimit(1)
                 } else if let level = card.level {
                     NotchMeter(value: level, tint: card.wantsAttention ? .orange : .white)
                 }
