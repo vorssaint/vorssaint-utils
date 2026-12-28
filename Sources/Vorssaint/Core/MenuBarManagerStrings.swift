@@ -24,11 +24,13 @@ extension FeatureStrings {
     static func menuBarManager(_ language: AppLanguage) -> MenuBarManagerFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -38,6 +40,7 @@ extension FeatureStrings {
         case .zhHans: return .zhHans
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
+        case .ca: return .ca
         }
     }
 }
@@ -58,6 +61,21 @@ extension MenuBarManagerFeatureStrings {
         dividerTooltip: "Icons left of this divider are hidden",
         hideTooltip: "Hide menu bar icons",
         showTooltip: "Show hidden menu bar icons")
+    static let nl = MenuBarManagerFeatureStrings(
+        title: "Verberg menubalksymbolen",
+        hubDescription: "Zet menubalksymbolen die je zelden gebruikt achter een scheidingsteken en toon ze met één klik",
+        enableCaption: "Voegt een scheidingsteken toe naast het Vorssaint-symbool.",
+        howTo: "Houd Command ingedrukt en sleep symbolen links van het scheidingsteken om ze te verbergen, of rechts ervan om ze zichtbaar te houden.",
+        arrowHint: "Klik op de pijl om ze te tonen of te verbergen.",
+        rehideLabel: "Verberg opnieuw na",
+        rehideNever: "Nooit",
+        rehideSecondsFormat: "%d seconden",
+        ownIconWarning: "Het Vorssaint-symbool staat links van het scheidingsteken. Houd Command ingedrukt en sleep het rechts van het scheidingsteken, zodat het nooit wordt verborgen.",
+        arrowWarning: "De pijl staat links van het scheidingsteken. Houd Command ingedrukt en sleep de pijl rechts van het scheidingsteken, zodat die nooit wordt verborgen.",
+        overflowNote: "Klik op de dubbele pijl van het systeem om verborgen symbolen terug te zetten op hun plek, naast de andere. Klik op de pijl om ze weer te verbergen.",
+        dividerTooltip: "Symbolen links van dit scheidingsteken zijn verborgen",
+        hideTooltip: "Verberg menubalksymbolen",
+        showTooltip: "Toon verborgen menubalksymbolen")
     static let ptBR = MenuBarManagerFeatureStrings(
         title: "Ocultar ícones da barra de menus",
         hubDescription: "Guarde atrás de um divisor os ícones da barra de menus que você pouco usa e mostre-os com um clique",
@@ -133,6 +151,21 @@ extension MenuBarManagerFeatureStrings {
         dividerTooltip: "Ikony naľavo od tohto oddeľovača sú skryté",
         hideTooltip: "Skryť ikony na lište menu",
         showTooltip: "Zobraziť skryté ikony na lište menu")
+    static let cs = MenuBarManagerFeatureStrings(
+        title: "Skrýt ikony na řádku nabídek",
+        hubDescription: "Schovejte málo používané ikony na řádku nabídek za oddělovač a zobrazte je jedním kliknutím",
+        enableCaption: "Přidá oddělovač vedle ikony Vorssaint.",
+        howTo: "Podržte Command a přetáhněte ikony nalevo od oddělovače, chcete-li je skrýt, nebo napravo od něj, mají-li zůstat viditelné.",
+        arrowHint: "Kliknutím na šipku je zobrazíte nebo skryjete.",
+        rehideLabel: "Znovu skrýt po",
+        rehideNever: "Nikdy",
+        rehideSecondsFormat: "%d sekund",
+        ownIconWarning: "Ikona Vorssaint je nalevo od oddělovače. Podržte Command a přetáhněte ji napravo od oddělovače, aby se nikdy neskryla.",
+        arrowWarning: "Šipka je nalevo od oddělovače. Podržte Command a přetáhněte ji napravo od oddělovače, aby se nikdy neskryla.",
+        overflowNote: "Kliknutím na systémové « vrátíte skryté ikony na místo vedle ostatních. Kliknutím na šipku je znovu skryjete.",
+        dividerTooltip: "Ikony nalevo od tohoto oddělovače jsou skryté",
+        hideTooltip: "Skrýt ikony na řádku nabídek",
+        showTooltip: "Zobrazit skryté ikony na řádku nabídek")
     static let de = MenuBarManagerFeatureStrings(
         title: "Menüleistensymbole ausblenden",
         hubDescription: "Selten genutzte Menüleistensymbole hinter einem Trenner verstecken und mit einem Klick einblenden",
@@ -268,4 +301,19 @@ extension MenuBarManagerFeatureStrings {
         dividerTooltip: "此分隔線左邊的圖示已隱藏",
         hideTooltip: "隱藏選單列圖示",
         showTooltip: "顯示隱藏的選單列圖示")
+    static let ca = MenuBarManagerFeatureStrings(
+        title: "Oculta les icones de la barra de menús",
+        hubDescription: "Desa darrere d’un separador les icones de la barra de menús que fas servir poc i mostra-les amb un clic",
+        enableCaption: "Afegeix un separador al costat de la icona del Vorssaint.",
+        howTo: "Mantén premuda la tecla Ordre i arrossega les icones a l’esquerra del separador per ocultar-les, o a la dreta per mantenir-les visibles.",
+        arrowHint: "Fes clic a la fletxa per mostrar-les o ocultar-les.",
+        rehideLabel: "Torna a ocultar després de",
+        rehideNever: "Mai",
+        rehideSecondsFormat: "%d segons",
+        ownIconWarning: "La icona del Vorssaint és a l’esquerra del separador. Mantén premuda la tecla Ordre i arrossega-la a la dreta del separador perquè no s’oculti mai.",
+        arrowWarning: "La fletxa és a l’esquerra del separador. Mantén premuda la tecla Ordre i arrossega-la a la dreta del separador perquè no s’oculti mai.",
+        overflowNote: "Fes clic al « del sistema per tornar les icones ocultes al seu lloc, al costat de les altres. Fes clic a la fletxa per tornar-les a ocultar.",
+        dividerTooltip: "Les icones a l’esquerra d’aquest separador estan ocultes",
+        hideTooltip: "Oculta les icones de la barra de menús",
+        showTooltip: "Mostra les icones ocultes de la barra de menús")
 }
