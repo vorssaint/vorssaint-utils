@@ -331,6 +331,7 @@ final class FeatureRuntime: ObservableObject {
         },
         .micMute: { MicMuteService.shared.syncWithPreferences() },
         .quickToggles: { QuickTogglesService.shared.syncWithPreferences() },
+        .menuBarTray: { MenuBarTrayController.shared.syncWithPreferences() },
         .quitApps: { QuickTogglesService.shared.syncWithPreferences() },
         .musicBlock: { MusicLaunchBlocker.shared.syncWithPreferences() },
         .keepAwake: {

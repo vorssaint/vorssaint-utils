@@ -10,6 +10,7 @@ struct GeneralToolSettings: View {
     let anchor: SettingsSectionAnchor
     @ObservedObject private var l10n = L10n.shared
 
+    @ObservedObject private var features = FeatureRuntime.shared
     private var text: GeneralSettingsStrings { FeatureStrings.generalSettings(l10n.language) }
 
     var body: some View {
@@ -17,19 +18,24 @@ struct GeneralToolSettings: View {
             VStack(alignment: .leading, spacing: 20) {
                 switch anchor {
                 case .panelConfiguration:
-                    SettingsCard(title: l10n.s.menuBarSection) {
-                        Text(text.panelIntro)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        PanelLayoutEditor()
-                        Divider()
-                        MenuBarIconSymbolRow()
-                        Divider()
-                        SettingsRow(symbol: nil, title: text.iconMissingTitle,
-                                    caption: text.iconMissingCaption) {
-                            Button(l10n.s.showMenuBarIcon) {
-                                appDelegate()?.reshowStatusItem()
+                    VStack(spacing: 20) {
+                        if features.isAvailable(.menuBarTray) {
+                            MenuBarTraySettings()
+                        }
+                        SettingsCard(title: l10n.s.menuBarSection) {
+                            Text(text.panelIntro)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            PanelLayoutEditor()
+                            Divider()
+                            MenuBarIconSymbolRow()
+                            Divider()
+                            SettingsRow(symbol: nil, title: text.iconMissingTitle,
+                                        caption: text.iconMissingCaption) {
+                                Button(l10n.s.showMenuBarIcon) {
+                                    appDelegate()?.reshowStatusItem()
+                                }
                             }
                         }
                     }
