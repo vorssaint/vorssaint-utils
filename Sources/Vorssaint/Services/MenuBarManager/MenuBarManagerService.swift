@@ -44,6 +44,9 @@ final class MenuBarManagerService: ObservableObject {
     /// edge, which macOS keeps when the active menu bar moves to another
     /// display.
     private var shownFromRight: CGFloat?
+    /// The display the hidden length was worked out for.
+    private var hiddenOnScreenFrame: CGRect?
+    private var followCheck: DispatchWorkItem?
     private var rehideTimer: Timer?
     /// Runs only while the divider is off a bar without room beside the
     /// camera, to bring it back once there is room again.
@@ -104,6 +107,8 @@ final class MenuBarManagerService: ObservableObject {
         pendingWork = nil
         revealCheck?.cancel()
         revealCheck = nil
+        followCheck?.cancel()
+        followCheck = nil
         unclickedReveals = 0
         cancelRehide()
         for (center, token) in observers {
@@ -241,7 +246,7 @@ final class MenuBarManagerService: ObservableObject {
             (local, local.addObserver(forName: NSWindow.didChangeScreenNotification,
                                       object: window, queue: .main) { [weak self] _ in
                                           self?.holdForLayout()
-                                          self?.followActiveMenuBar()
+                                          self?.scheduleFollow()
                                       }),
             (local, local.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
                                       object: window, queue: .main) { [weak self] _ in self?.revealIfOverflowOpened() }),
@@ -321,29 +326,31 @@ final class MenuBarManagerService: ObservableObject {
     /// and » do the showing and hiding, and it comes back to hide once there
     /// is room again.
     private func takeDividerOffBar() {
-        guard let divider,
-              let cameraMaxX = divider.button?.window?.screen?.auxiliaryTopRightArea?.minX else { return }
+        guard let divider else { return }
         Self.log.info("no room beside the camera: the system « and » show and hide the icons")
         hidesWhenOverflowCloses = false
         divider.button?.image = nil
         divider.button?.toolTip = nil
         divider.isVisible = false
         holdForLayout()
-        startRoomWatch(cameraMaxX: cameraMaxX)
+        startRoomWatch()
     }
 
     private func barHasRoomBesideCamera() -> Bool {
-        guard let cameraMaxX = divider?.button?.window?.screen?.auxiliaryTopRightArea?.minX else { return true }
-        return mainItemIsDrawn(besideCameraEndingAt: cameraMaxX)
+        guard divider?.button?.window?.screen?.auxiliaryTopRightArea != nil else { return true }
+        return mainItemHasRoom()
     }
 
-    private func mainItemIsDrawn(besideCameraEndingAt cameraMaxX: CGFloat) -> Bool {
-        guard let frame = mainItemFrame() else { return false }
+    /// Measured on the display the main icon is on now: the active menu bar
+    /// can move to one without a camera while the divider is off the bar.
+    private func mainItemHasRoom() -> Bool {
+        guard let frame = mainItemFrame(),
+              let screen = NSScreen.screens.first(where: { $0.frame.intersects(frame) }) else { return false }
         return MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: frame.minX, mainIsDrawn: mainItemIsDrawn(),
-                                                         cameraMaxX: cameraMaxX)
+                                                         cameraMaxX: screen.auxiliaryTopRightArea?.minX)
     }
 
-    private func startRoomWatch(cameraMaxX: CGFloat) {
+    private func startRoomWatch() {
         stopRoomWatch()
         var roomyLooks = 0
         roomWatch = Timer.scheduledTimer(withTimeInterval: MenuBarManagerSupport.roomWatchInterval,
@@ -352,13 +359,13 @@ final class MenuBarManagerService: ObservableObject {
             // While the divider is off the bar there is no window of ours to
             // say where it would land, only the main icon.
             guard self.layoutSettlesAt.timeIntervalSinceNow <= 0,
-                  self.mainItemIsDrawn(besideCameraEndingAt: cameraMaxX) else {
+                  self.mainItemHasRoom() else {
                 roomyLooks = 0
                 return
             }
             roomyLooks += 1
             guard roomyLooks >= MenuBarManagerSupport.roomyLooksBeforeHiding else { return }
-            Self.log.info("room beside the camera again: the divider comes back to hide the icons")
+            Self.log.info("room on the bar again: the divider comes back to hide the icons")
             self.stopRoomWatch()
             self.divider?.isVisible = true
             self.holdForLayout()
@@ -433,6 +440,7 @@ final class MenuBarManagerService: ObservableObject {
 
     private func applyHiddenLength(shownMaxX: CGFloat, screen: NSScreen?) {
         guard let divider else { return }
+        hiddenOnScreenFrame = screen?.frame
         let length = MenuBarManagerSupport.hiddenLength(
             osMajor: osMajor, shownMaxX: shownMaxX, screenFrame: screen?.frame ?? .zero,
             cameraMaxX: screen?.auxiliaryTopRightArea?.minX,
@@ -453,14 +461,27 @@ final class MenuBarManagerService: ObservableObject {
         }
     }
 
+    /// Resizing the divider can itself report a change of screen, before the
+    /// resize returns. Following right there would resize it again without
+    /// end, so the reports are gathered and answered once.
+    private func scheduleFollow() {
+        followCheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.followActiveMenuBar() }
+        followCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + MenuBarManagerSupport.followDelay, execute: item)
+    }
+
     /// The active menu bar moved to another display, taking the items with
     /// it. That display has its own room, so the length is worked out again
     /// from the same distance to its right edge.
     private func followActiveMenuBar() {
-        guard isHidden, let screen = divider?.button?.window?.screen, let shownFromRight else { return }
-        let shownMaxX = screen.frame.maxX - shownFromRight
+        guard isHidden, let window = divider?.button?.window, let shownFromRight else { return }
+        let screens = NSScreen.screens
+        guard let index = MenuBarManagerSupport.displayIndex(ofItem: window.frame, screenFrames: screens.map(\.frame)),
+              screens[index].frame != hiddenOnScreenFrame else { return }
+        let shownMaxX = screens[index].frame.maxX - shownFromRight
         self.shownMaxX = shownMaxX
-        applyHiddenLength(shownMaxX: shownMaxX, screen: screen)
+        applyHiddenLength(shownMaxX: shownMaxX, screen: screens[index])
     }
 
     /// While hidden, the divider is only drawn when the system « opens its
@@ -481,8 +502,21 @@ final class MenuBarManagerService: ObservableObject {
             scheduleRevealCheck(after: MenuBarManagerSupport.layoutSettleDelay)
             return
         }
-        unclickedReveals = 0
-        reveal(reason: "the system « opened")
+        // A click on another display's bar moves the active menu bar there and
+        // draws the divider before its window reports the new display.
+        revealCheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.isHidden, self.dividerIsDrawn else { return }
+            let settling = self.layoutSettlesAt.timeIntervalSinceNow
+            if settling > 0 {
+                self.scheduleRevealCheck(after: settling)
+                return
+            }
+            self.unclickedReveals = 0
+            self.reveal(reason: "the system « opened")
+        }
+        revealCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + MenuBarManagerSupport.displayChangeGrace, execute: item)
     }
 
     private var dividerIsDrawn: Bool {

@@ -38,6 +38,25 @@ enum MenuBarManagerTests {
             == MenuBarManagerSupport.materializationLength,
             "a divider already left of the floor never gets a negative length")
 
+        // Measured on macOS 27.3.1 with a 1920 point display: a 960 point
+        // window hid the items, and a 1016 point one was dropped.
+        let lengthNearEdge = MenuBarManagerSupport.hiddenLength(
+            osMajor: 27, shownMaxX: 1700, screenFrame: display, cameraMaxX: nil, chrome: 16)
+        suite.expect(lengthNearEdge + 16 <= 960 && lengthNearEdge + 16 >= 916,
+                     "a divider near the right edge stays within half the display")
+
+        // Three displays as measured on macOS 27.3.1, the notched one right of
+        // the main one.
+        let arrangement = [CGRect(x: 0, y: 0, width: 1920, height: 1080),
+                           CGRect(x: 1920, y: -63, width: 1352, height: 878),
+                           CGRect(x: -1920, y: -267, width: 1920, height: 1080)]
+        let holders = [CGRect(x: 1768, y: 786, width: 866, height: 29),
+                       CGRect(x: 2648, y: 786, width: 716, height: 29),
+                       CGRect(x: 459, y: 1050, width: 916, height: 30)]
+            .map { MenuBarManagerSupport.displayIndex(ofItem: $0, screenFrames: arrangement) }
+        suite.expect(holders == [1, 1, 0],
+                     "a divider reaching into the next display, or past the edge, stays with its own display")
+
         // Measured on macOS 27 with a 1135 point Sidecar display holding the
         // active menu bar: from a shown edge at -539, dividers of 150 to 350
         // points hid the items and longer ones were clamped.
@@ -81,6 +100,9 @@ enum MenuBarManagerTests {
             "a main icon in the system overflow, open or closed, shows no room beside the camera")
         suite.expect(MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: 893, mainIsDrawn: true, cameraMaxX: 848.5),
                      "a main icon drawn right of the camera shows room for the hidden items")
+        suite.expect(MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: -400, mainIsDrawn: true, cameraMaxX: nil)
+            && !MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: -400, mainIsDrawn: false, cameraMaxX: nil),
+            "on a display without a camera a drawn main icon is enough to bring the divider back")
 
         suite.expect(MenuBarManagerSupport.seedPosition(
             leftOf: CGRect(x: 1400, y: 1049, width: 129, height: 33), screenFrame: display, gap: 2) == 522,

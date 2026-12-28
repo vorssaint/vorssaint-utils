@@ -62,7 +62,10 @@ enum MenuBarManagerSupport {
         cameraMaxX ?? screenFrame.minX + (screenFrame.width * overflowFloorFraction).rounded() + overflowFloorInset
     }
 
-    /// The divider length that hides the items on its left.
+    /// The divider length that hides the items on its left. macOS 27 also
+    /// drops an item wider than half its display: measured on 27.3.1 on a
+    /// 1920 point display, a 960 point window hides and a 1016 point one
+    /// brings every hidden item back.
     ///
     /// - Parameters:
     ///   - shownMaxX: the divider's right edge while it is shown. The divider
@@ -77,7 +80,8 @@ enum MenuBarManagerSupport {
         guard usesOverflowMenu(osMajor: osMajor) else { return offscreenHiddenLength }
         let floor = estimatedOverflowFloor(screenFrame: screenFrame, cameraMaxX: cameraMaxX)
         let length = shownMaxX - floor - overflowFloorMargin - max(0, chrome)
-        return max(materializationLength, length.rounded(.down))
+        let widest = screenFrame.width / 2 - overflowFloorMargin - max(0, chrome)
+        return max(materializationLength, min(length, widest).rounded(.down))
     }
 
     /// The floor macOS 27 enforced, when the frame shows the divider was
@@ -112,6 +116,21 @@ enum MenuBarManagerSupport {
     /// of the active display. Measured on macOS 27: a display change drew
     /// the hidden divider 48 ms after its resize.
     static let layoutSettleDelay: TimeInterval = 0.8
+    /// How long reports of a change of display are gathered before following.
+    static let followDelay: TimeInterval = 0.1
+
+    /// The display whose bar holds an item. A long divider can reach into the
+    /// display on its left, so its right edge decides; one macOS dropped
+    /// spills past the right edge, and then its left edge does.
+    static func displayIndex(ofItem frame: CGRect, screenFrames: [CGRect]) -> Int? {
+        [frame.maxX - 1, frame.minX].lazy.compactMap { x in
+            screenFrames.firstIndex { $0.contains(CGPoint(x: x, y: frame.midY)) }
+        }.first
+    }
+
+    /// How long a drawn divider waits for a change of display to be reported
+    /// before it counts as a click on «.
+    static let displayChangeGrace: TimeInterval = 0.15
     /// The click on « that reveals is ignored by the » that appears under it.
     static let revealClickGrace: TimeInterval = 1.0
     static let maxUnclickedReveals = 2
@@ -126,9 +145,11 @@ enum MenuBarManagerSupport {
     /// macOS 27 keeps the items that do not fit beside the camera in its
     /// overflow: parked under the camera or behind the «, undrawn, or drawn
     /// left of the camera while the overflow is open. Only a main icon drawn
-    /// right of the camera shows room on the bar.
-    static func hasRoomBesideCamera(mainFrameMinX: CGFloat, mainIsDrawn: Bool, cameraMaxX: CGFloat) -> Bool {
-        mainIsDrawn && mainFrameMinX >= cameraMaxX
+    /// right of the camera shows room on the bar. A display without a camera
+    /// (`cameraMaxX` nil) only needs the icon drawn.
+    static func hasRoomBesideCamera(mainFrameMinX: CGFloat, mainIsDrawn: Bool, cameraMaxX: CGFloat?) -> Bool {
+        guard mainIsDrawn else { return false }
+        return cameraMaxX.map { mainFrameMinX >= $0 } ?? true
     }
 
     /// Whether a window is an open menu of another app: those sit on the pop
