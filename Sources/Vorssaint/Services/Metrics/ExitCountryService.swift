@@ -97,6 +97,7 @@ struct ExitCountry: Equatable {
 /// is scoped to the lifetime of the visible consumers.
 final class ExitCountryService: ObservableObject {
     static let shared = ExitCountryService()
+    static let refreshMinutes = 5
 
     enum State: Equatable {
         case idle, checking, unavailable
@@ -212,12 +213,13 @@ final class ExitCountryService: ObservableObject {
     @MainActor private func readTrace() async {
         let trace = await lookup()
         guard !Task.isCancelled, allowed() else { return }
-        guard let trace, let country = ExitCountry(trace: trace) else {
+        guard let trace else {
             state = .unavailable
             return
         }
+        // A valid address can have no country assignment, and vice versa.
         if addressVisible { publicIP = ExitCountry.publicIP(in: trace) }
-        state = .known(country)
+        state = ExitCountry(trace: trace).map(State.known) ?? .unavailable
     }
 
     private func check(debounce: Bool) {
@@ -230,7 +232,7 @@ final class ExitCountryService: ObservableObject {
                 await self?.readTrace()
                 guard !Task.isCancelled, self?.allowed() == true else { return }
                 // Some VPNs change exit nodes without changing the local path.
-                await wait(.seconds(300))
+                await wait(.seconds(Self.refreshMinutes * 60))
             }
         }
     }

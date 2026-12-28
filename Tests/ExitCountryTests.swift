@@ -22,6 +22,13 @@ enum ExitCountryTests {
                          "\(key) is opt-in and portable")
         }
 
+        for language in AppLanguage.allCases {
+            let strings = ExitCountryStrings.localized(language)
+            suite.expect(TestFormat.parse(strings.captionFormat)?.conversions == ["d"]
+                         && strings.caption.contains("Cloudflare") && strings.caption.contains("5"),
+                         "the country lookup identifies the provider and five-minute interval in \(language)")
+        }
+
         var allowed = false
         var notify: ((Bool) -> Void)?
         var starts = 0
@@ -89,7 +96,7 @@ enum ExitCountryTests {
     }
 
     private static func checkMenu(_ suite: TestSuite) {
-        let trace = Data("loc=DE\nip=192.0.2.1".utf8)
+        var trace = Data("loc=DE\nip=192.0.2.1".utf8)
         var notify: ((Bool) -> Void)?
         var calls = 0
         let service = ExitCountryService(allowed: { true }, watchPath: { callback in
@@ -116,8 +123,14 @@ enum ExitCountryTests {
         service.setAddressVisible(true)
         waitForResult(service)
         suite.expect(calls == 3 && service.publicIP == "192.0.2.1", "revealing during refresh reuses that check")
+        trace = Data("loc=XX\nip=2001:db8::1".utf8)
+        service.refresh()
+        waitForResult(service)
+        suite.expect(service.state == .unavailable && service.canRefresh && service.publicIP == "2001:db8::1",
+                     "an unknown country drops the old flag but leaves a valid new address available for copying")
         notify?(false)
         suite.expect(service.publicIP == nil, "losing the route clears the address")
+        trace = Data("loc=DE\nip=192.0.2.1".utf8)
         notify?(true)
         waitForResult(service)
         suite.expect(service.publicIP == "192.0.2.1", "reconnecting refreshes an open menu")
