@@ -19,6 +19,7 @@ struct NetworkSection: View {
     @AppStorage(DefaultsKey.monitorNetTest) private var netTest = true
     @AppStorage(DefaultsKey.monitorNetAddresses) private var netAddresses = true
     @AppStorage(DefaultsKey.panelNetworkOrder) private var networkOrderRaw = ""
+    @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
     @AppStorage(DefaultsKey.networkSpeedUnit) private var speedUnit = NetworkSpeedUnit.bytes
     @State private var draggingBlock: Block?
     @State private var appRows: [ProcessUsage] = []
@@ -179,16 +180,17 @@ struct NetworkSection: View {
                         PanelInlineHideButton(isVisible: $netSpeed)
                     }
                 }
+                NetworkIndicator()
                 HStack(spacing: 10) {
                     rateColumn(icon: "arrow.down",
                                label: l10n.s.networkDownload,
                                value: monitor.snapshot.netDownBytesPerSec,
-                               color: .accentColor)
+                               color: directionColors ? Color(nsColor: NetworkTint.download) : .accentColor)
                     Divider().frame(height: 28)
                     rateColumn(icon: "arrow.up",
                                label: l10n.s.networkUpload,
                                value: monitor.snapshot.netUpBytesPerSec,
-                               color: PanelMetricColor.green(for: colorScheme))
+                               color: directionColors ? Color(nsColor: NetworkTint.upload) : PanelMetricColor.green(for: colorScheme))
                     speedUnitToggle
                 }
                 if showGraph, monitor.snapshot.netDownHistory.count >= 2 {
@@ -235,6 +237,7 @@ struct NetworkSection: View {
                 Text(value.map { MetricFormat.networkRate($0, inBits: speedInBits) } ?? l10n.s.networkMeasuring)
                     .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .foregroundStyle(directionColors ? color : .primary)
                     .contentTransition(.numericText())
                 Text(label)
                     .font(.system(size: 10))
@@ -252,9 +255,10 @@ struct NetworkSection: View {
         let peak = MetricFormat.networkGraphCeiling(max(down.max() ?? 0, up.max() ?? 0, 1),
                                                     inBits: speedInBits)
         return ZStack {
-            Sparkline(values: down, color: .accentColor, maxValue: peak, showsZeroBaseline: true)
+            Sparkline(values: down, color: directionColors ? Color(nsColor: NetworkTint.download) : .accentColor,
+                      maxValue: peak, showsZeroBaseline: true)
             Sparkline(values: up,
-                      color: PanelMetricColor.green(for: colorScheme),
+                      color: directionColors ? Color(nsColor: NetworkTint.upload) : PanelMetricColor.green(for: colorScheme),
                       maxValue: peak,
                       fillOpacity: 0.08)
         }

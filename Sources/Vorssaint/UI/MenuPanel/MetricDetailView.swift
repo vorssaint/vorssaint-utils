@@ -151,6 +151,7 @@ struct MetricDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
     @AppStorage(DefaultsKey.monitorInterval) private var monitorInterval = 2
+    @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
     @AppStorage(DefaultsKey.networkSpeedUnit) private var speedUnit = NetworkSpeedUnit.bytes
     let kind: MetricDetailKind
     @State private var processRows: [ProcessUsage] = []
@@ -203,15 +204,17 @@ struct MetricDetailView: View {
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(primaryValue)
+                        .foregroundStyle(kind == .network && directionColors ? Color(nsColor: NetworkTint.download) : .primary)
                         .font(.system(size: 28, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                     Text(secondaryValue)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(kind == .network && directionColors ? Color(nsColor: NetworkTint.upload) : .secondary)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
+            if kind == .network { NetworkIndicator() }
             graph
         }
         .panelCard()
@@ -266,9 +269,10 @@ struct MetricDetailView: View {
             let peak = MetricFormat.networkGraphCeiling(max(down.max() ?? 0, up.max() ?? 0, 1),
                                                         inBits: inBits)
             ZStack {
-                Sparkline(values: down, color: .accentColor, maxValue: peak, showsZeroBaseline: true)
+                Sparkline(values: down, color: directionColors ? Color(nsColor: NetworkTint.download) : .accentColor,
+                          maxValue: peak, showsZeroBaseline: true)
                 Sparkline(values: up,
-                          color: PanelMetricColor.green(for: colorScheme),
+                          color: directionColors ? Color(nsColor: NetworkTint.upload) : PanelMetricColor.green(for: colorScheme),
                           maxValue: peak,
                           fillOpacity: 0.08)
             }
@@ -401,9 +405,11 @@ struct MetricDetailView: View {
         case .network:
             return [
                 row(l10n.s.networkDownload,
-                    snapshot.netDownBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring),
+                    snapshot.netDownBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring,
+                    tint: directionColors ? Color(nsColor: NetworkTint.download) : .primary),
                 row(l10n.s.networkUpload,
-                    snapshot.netUpBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring),
+                    snapshot.netUpBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring,
+                    tint: directionColors ? Color(nsColor: NetworkTint.upload) : .primary),
                 row(l10n.s.networkThisSession, sessionNetworkText(snapshot)),
             ]
         case .disk:
@@ -624,7 +630,7 @@ struct MetricDetailView: View {
                     Text(row.value)
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(row.tint)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -637,13 +643,15 @@ struct MetricDetailView: View {
                      _ value: String,
                      showsPressure: Bool = false,
                      wrapsValue: Bool = false,
-                     symbolName: String? = nil) -> MetricDetailRow {
+                     symbolName: String? = nil,
+                     tint: Color = .primary) -> MetricDetailRow {
         MetricDetailRow(id: id ?? title,
                         title: title,
                         value: value,
                         showsPressure: showsPressure,
                         wrapsValue: wrapsValue,
-                        symbolName: symbolName)
+                        symbolName: symbolName,
+                        tint: tint)
     }
 
     private func refreshProcessRows(force: Bool, delay: TimeInterval = 0) {
@@ -818,4 +826,5 @@ private struct MetricDetailRow: Identifiable {
     var showsPressure = false
     var wrapsValue = false
     var symbolName: String?
+    var tint: Color = .primary
 }

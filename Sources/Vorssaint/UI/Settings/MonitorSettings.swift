@@ -22,6 +22,8 @@ struct MonitorSettings: View {
     @AppStorage(DefaultsKey.monitorInterval) private var interval = 2
     @AppStorage(DefaultsKey.monitorGraphScale) private var graphScale = true
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
+    @AppStorage(DefaultsKey.networkDirectionColors) private var directionColors = false
+    @AppStorage(DefaultsKey.networkConnectionIndicator) private var connectionIndicator = false
     @AppStorage(DefaultsKey.networkSpeedUnit) private var networkSpeedUnit = NetworkSpeedUnit.bytes
     @AppStorage(DefaultsKey.monitorMemoryMetric) private var memoryMetric = "used"
     @AppStorage(DefaultsKey.panelShowFanControl) private var showFanControl = true
@@ -196,6 +198,14 @@ struct MonitorSettings: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                }
+                let network = FeatureStrings.networkIndicator(l10n.language)
+                SettingsRow(symbol: "arrow.up.arrow.down", title: network.colors) {
+                    Toggle(network.colors, isOn: $directionColors).labelsHidden()
+                }
+                SettingsRow(symbol: "globe", title: network.indicator,
+                            caption: network.caption) {
+                    Toggle(network.indicator, isOn: $connectionIndicator).labelsHidden()
                 }
             }
             if AppFeature.monitorMemory.isAvailable {

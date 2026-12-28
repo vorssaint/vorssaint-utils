@@ -475,6 +475,10 @@ enum MenuBarRenderer {
                     groups.append([.networkBlock(down: MetricFormat.networkRateCompact(down),
                                                  up: MetricFormat.networkRateCompact(up),
                                                  style: style)])
+                } else if NetworkReachability.shared.status != nil {
+                    // Losing an interface can invalidate both rate samples.
+                    // Keep the status visible precisely when the route drops.
+                    groups.append([.networkBlock(down: "-", up: "-", style: style)])
                 }
             case .diskUsage:
                 if let disk = primaryDisk(from: snapshot.disk) {
@@ -711,9 +715,8 @@ enum MenuBarRenderer {
         return segments
     }
 
-    /// The colored attributed string for the status item. Only alert/status dots
-    /// get fixed colors; text and image-backed metric blocks use dynamic system
-    /// colors so they follow the menu bar appearance over each wallpaper.
+    /// The attributed string for the status item. Text and image-backed
+    /// readings use adaptive colors to follow the menu bar appearance.
     static func attributed(for snapshot: SystemSnapshot,
                            metrics: [MenuBarMetric],
                            allowStacked: Bool = true,
@@ -1026,14 +1029,17 @@ enum MenuBarRenderer {
 
     private static func networkBlockImage(down: String, up: String, style: MenuBarBlockStyle) -> NSImage {
         let uploadFirst = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarNetworkUploadFirst)
-        let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)" as NSString
+        let colored = UserDefaults.standard.bool(forKey: DefaultsKey.networkDirectionColors)
+        let status = NetworkReachability.shared.status
+        let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)|\(colored)|\(status?.rawValue ?? "")" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        let lines = uploadFirst ? ["↑\(up)", "↓\(down)"] : ["↓\(down)", "↑\(up)"]
+        let lines = NetworkTint.lines(down: down, up: up, uploadFirst: uploadFirst, colored: colored)
         return stackedRatesImage(lines: lines,
                                  reservedLines: ["↓000B", "↑000B"],
                                  cacheKey: cacheKey,
-                                 style: style)
+                                 style: style,
+                                 dot: status.map(NetworkTint.dot))
     }
 
     private static func diskActivityBlockImage(read: String,
@@ -1042,32 +1048,40 @@ enum MenuBarRenderer {
         let cacheKey = "diskActivity|\(read)|\(write)|\(style)" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        return stackedRatesImage(lines: ["R\(read)", "W\(write)"],
+        return stackedRatesImage(lines: [("R\(read)", .labelColor), ("W\(write)", .labelColor)],
                                  reservedLines: ["R000B", "W000B"],
                                  cacheKey: cacheKey,
                                  style: style)
     }
 
-    private static func stackedRatesImage(lines: [String],
+    private static func stackedRatesImage(lines: [(String, NSColor)],
                                           reservedLines: [String],
                                           cacheKey: NSString,
-                                          style: MenuBarBlockStyle) -> NSImage {
+                                          style: MenuBarBlockStyle,
+                                          dot: NSColor? = nil) -> NSImage {
         let font = NSFont.monospacedSystemFont(ofSize: networkBlockFontSize(style: style),
                                                weight: .semibold)
         let lineHeight = networkBlockLineHeight(style: style)
         let height: CGFloat = style == .readable ? 22 : 20
-        let imageSize = NSSize(width: rateBlockWidth(style: style), height: height)
+        let textWidth = rateBlockWidth(style: style)
+        let imageSize = NSSize(width: textWidth + (dot == nil ? 0 : 9), height: height)
         let image = NSImage(size: imageSize, flipped: false) { rect in
             NSColor.clear.setFill()
             rect.fill()
-            let attrs = dynamicTextAttributes(font: font)
-            let textSize = ((reservedLines.first ?? lines.first ?? "") as NSString).size(withAttributes: attrs)
+            var attrs = dynamicTextAttributes(font: font)
+            let textSize = ((reservedLines.first ?? "") as NSString).size(withAttributes: attrs)
             let contentHeight = lineHeight + textSize.height
             let bottomY = (imageSize.height - contentHeight) / 2
-            for (index, line) in lines.enumerated() {
+            if let dot {
+                dot.setFill()
+                NSBezierPath(ovalIn: NSRect(x: textWidth + 3, y: rect.midY - 3, width: 6, height: 6)).fill()
+            }
+            for (index, row) in lines.enumerated() {
+                let (line, tint) = row
+                attrs[.foregroundColor] = tint
                 let y = bottomY + lineHeight * CGFloat(1 - index)
                 let lineSize = (line as NSString).size(withAttributes: attrs)
-                let x = max(0.5, imageSize.width - lineSize.width - 0.5)
+                let x = max(0.5, textWidth - lineSize.width - 0.5)
                 (line as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
             }
             return true

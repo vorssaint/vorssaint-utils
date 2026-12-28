@@ -231,6 +231,12 @@ final class StatusItemController {
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &cancellables)
 
+        NetworkReachability.shared.$status
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &cancellables)
+
         SystemMonitor.shared.$snapshot
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -319,6 +325,7 @@ final class StatusItemController {
         let interval = Defaults.sanitizedMonitorInterval(defaults.integer(forKey: DefaultsKey.monitorInterval))
         SystemMonitor.shared.setInterval(seconds: interval)
         SystemMonitor.shared.setMenuBarActive(MenuBarMetric.anyEnabled(in: defaults))
+        NetworkReachability.shared.sync()
     }
 
     private func syncTitleTimer(keepAwakeActive: Bool,
@@ -699,6 +706,9 @@ final class StatusItemController {
         if UserDefaults.standard.bool(forKey: DefaultsKey.micMuteMenuBarIndicator), let warning = MicMuteService.shared.warning {
             toolTip += "\n" + warning.message
         }
+        if !separateMetrics, metrics.contains(.network), let status = networkStatusLabel {
+            toolTip += "\n" + status
+        }
         if button.toolTip != toolTip {
             button.toolTip = toolTip
         }
@@ -707,6 +717,12 @@ final class StatusItemController {
         // hide only while metrics actually render), so it re-runs here — the
         // one place where title and icon can never get out of step.
         updateIconAppearance()
+    }
+
+    private var networkStatusLabel: String? {
+        NetworkReachability.shared.status.map {
+            FeatureStrings.networkIndicator(L10n.shared.language).label(for: $0)
+        }
     }
 
     private func refreshMetricStatusItems(metrics: [MenuBarMetric],
@@ -758,8 +774,12 @@ final class StatusItemController {
             if button.imagePosition != .noImage {
                 button.imagePosition = .noImage
             }
-            if button.toolTip != group.title {
-                button.toolTip = group.title
+            var toolTip = group.title
+            if group.focusMetric == .network, let status = networkStatusLabel {
+                toolTip += "\n" + status
+            }
+            if button.toolTip != toolTip {
+                button.toolTip = toolTip
             }
         }
     }
