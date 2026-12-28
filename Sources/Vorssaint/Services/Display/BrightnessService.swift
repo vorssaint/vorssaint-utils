@@ -193,9 +193,9 @@ final class BrightnessService: ObservableObject {
     private var swallowedMediaKeys = Set<Bool>()
     private var keyboardLightKeyOwnership = BrightnessSupport.KeyboardLightKeyOwnership()
     /// Set when a key press the island took could not be written: later presses go back to the
-    /// system until any keyboard light write succeeds again.
+    /// system until a keyboard light write is seen to move the light again.
     private var keyboardLightKeysFailed = false
-    /// The light before the key presses still waiting to be read back, and the level they asked for.
+    /// The light before the writes still waiting to be read back, and the level they asked for.
     private var keyboardLightKeyWrite: (start: Float, target: Float)?
     /// Second tap for keyboards that send brightness as an ordinary key
     /// press instead of a media key. Every keystroke in the session passes
@@ -451,12 +451,10 @@ final class BrightnessService: ObservableObject {
         let target = enabled
             ? BrightnessSupport.keyboardLightOnLevel(lastNonzero: lastKeyboardLightLevel)
             : 0
-        guard keyboardLightBridge.setBrightness(target) else {
+        guard writeKeyboardLight(target, using: keyboardLightBridge) else {
             refreshKeyboardLight()
             return
         }
-        keyboardLightKeysFailed = false
-        keyboardLightKeyWrite = nil
         keyboardLightLevel = target
         keyboardLightEnabled = target > 0
         showKeyboardLightNotice(target)
@@ -489,13 +487,29 @@ final class BrightnessService: ObservableObject {
 
     private func commitKeyboardLightLevel() {
         guard let target = keyboardLightLevel, let keyboardLightBridge else { return }
-        guard keyboardLightBridge.setBrightness(target) else {
+        guard writeKeyboardLight(target, using: keyboardLightBridge) else {
             refreshKeyboardLight()
             return
         }
-        keyboardLightKeysFailed = false
-        keyboardLightKeyWrite = nil
         showKeyboardLightNotice(target)
+    }
+
+    /// Every write to the light. The setter can answer yes and leave the light
+    /// where it was, so a key press the island took (`keyStart`, the level it
+    /// began at) is read back. So is any write while the keys are left to the
+    /// system: only a light that moved brings them back to the island.
+    private func writeKeyboardLight(_ target: Float, using bridge: KeyboardLightBridge, keyStart: Float? = nil) -> Bool {
+        var start: Float?
+        if keyStart != nil || keyboardLightKeysFailed {
+            start = keyboardLightKeyWrite?.start ?? keyStart ?? keyboardLightLevel(using: bridge)
+        }
+        guard bridge.setBrightness(target) else { return false }
+        guard let start else { keyboardLightKeyWrite = nil; return true }
+        // A read already on its way for something else would come too soon to judge this write.
+        if keyboardLightKeyWrite == nil { keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil }
+        scheduleKeyboardLightNotice()
+        keyboardLightKeyWrite = keyboardNoticeWork == nil ? nil : (start, target)
+        return true
     }
 
     /// The slider's own begin and end events bracket a drag. A pause while
@@ -558,24 +572,15 @@ final class BrightnessService: ObservableObject {
         finishKeyboardLightDrag()
         if current > 0 { lastKeyboardLightLevel = current }
         let target = BrightnessSupport.keyboardLightLevel(after: action, current: current, lastNonzero: lastKeyboardLightLevel)
-        guard keyboardLightBridge.setBrightness(target) else {
-            if readsBack { keyboardLightKeysFailed = true }
+        guard writeKeyboardLight(target, using: keyboardLightBridge, keyStart: readsBack ? current : nil) else {
+            if readsBack { keyboardLightKeysFailed = true; keyboardLightKeyWrite = nil }
             refreshKeyboardLight()
             return false
         }
-        keyboardLightKeysFailed = false
         keyboardLightLevel = target
         keyboardLightEnabled = target > 0
         // A level read back settles the remembered one itself.
-        if readsBack {
-            // A read already on its way for an earlier press would come too soon to judge this one.
-            if keyboardLightKeyWrite == nil { keyboardNoticeWork?.cancel(); keyboardNoticeWork = nil }
-            let start = keyboardLightKeyWrite?.start ?? current
-            scheduleKeyboardLightNotice()
-            keyboardLightKeyWrite = keyboardNoticeWork == nil ? nil : (start, target)
-            return true
-        }
-        keyboardLightKeyWrite = nil
+        if readsBack { return true }
         if target > 0 { lastKeyboardLightLevel = target }
         showKeyboardLightNotice(target)
         return true
@@ -626,14 +631,15 @@ final class BrightnessService: ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.keyboardNoticeWork = nil
-            let keyWrite = self.keyboardLightKeyWrite
-            self.keyboardLightKeyWrite = nil
+            // A slider write still on its way holds the read below back, and is judged after it lands.
+            let keyWrite = self.keyboardLevelWork == nil ? self.keyboardLightKeyWrite : nil
+            if self.keyboardLevelWork == nil { self.keyboardLightKeyWrite = nil }
             guard NotchSupport.routes(.keyboardLight), SessionActivity.shared.isActive else { return }
             self.refreshKeyboardLight()
             // The setter said yes and the light never moved: the next presses go to the system.
-            if let keyWrite, let level = self.keyboardLightLevel,
-               BrightnessSupport.keyboardLightIgnoredKeys(from: keyWrite.start, to: keyWrite.target, level: level) {
-                self.keyboardLightKeysFailed = true
+            if let keyWrite, let level = self.keyboardLightLevel {
+                self.keyboardLightKeysFailed = BrightnessSupport.keyboardLightKeysFail(
+                    from: keyWrite.start, to: keyWrite.target, level: level, failed: self.keyboardLightKeysFailed)
             }
             if let level = self.keyboardLightLevel { self.showKeyboardLightNotice(level) }
         }
