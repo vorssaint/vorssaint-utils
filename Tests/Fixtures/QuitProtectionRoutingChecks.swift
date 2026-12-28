@@ -244,3 +244,25 @@ extension QuitProtectionRoutingContract.QuitProtectionService {
         send(12, .keyUp)
     }
 }
+
+extension QuitProtectionRoutingContract.QuitProtectionService {
+    /// A refused re-arm ends the tap's lifetime, and its port is handed back a
+    /// turn later on the main queue. The service has to be able to install
+    /// again in that gap, and the notice for the tap it tore down must not
+    /// touch a tap that replaced it.
+    static func tapRecoveryChecks(_ suite: TestSuite) {
+        typealias Contract = QuitProtectionRoutingContract
+        let defaults = Contract.UserDefaults.standard
+        defaults.removePersistentDomain(forName: "vorss.tests.quit-routing")
+        defer { defaults.removePersistentDomain(forName: "vorss.tests.quit-routing") }
+        defaults.set(true, forKey: DefaultsKey.quitProtectionQuitEnabled)
+
+        var available = true
+        let service = Self(tapCreation: EventTapInstallationTests.localCreation { available })
+        defer { service.stop() }
+        EventTapInstallationTests.checkOwnerRecovery(suite, owner: "quit protection",
+            current: { service.eventTap }, running: { service.isRunning },
+            sync: service.syncWithPreferences, refused: service.tapWasRefused,
+            failNextInstall: { available = false })
+    }
+}

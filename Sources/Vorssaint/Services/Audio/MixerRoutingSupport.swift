@@ -27,6 +27,76 @@ struct MixerRowIdentity: Equatable {
     let persistenceID: String?
 }
 
+/// The part of a running tap used to route a row's gain on the main thread.
+protocol MixerGainTarget: AnyObject {
+    var gain: Float { get set }
+    var gainBox: MixerGainBox { get }
+    var tappedObjects: [AudioObjectID] { get }
+    var outputDeviceUID: String { get }
+    var hasRenderedAudio: Bool { get }
+}
+
+/// A callback can straddle a format change or a cancelled request. Only a
+/// callback begun after the latest invalidation may confirm the new gain.
+/// Odd tickets await a render. The IO thread acknowledges one with a single
+/// compare-and-swap, without spinning or blocking the hardware callback.
+final class MixerGainBox {
+    private let level: AtomicFloatBox
+    private var generation: Int64 = 1
+
+    init(_ value: Float) { level = AtomicFloatBox(value) }
+
+    var value: Float {
+        get { level.value }
+        set { level.value = newValue }
+    }
+
+    var ticket: Int64 { OSAtomicAdd64Barrier(0, &generation) }
+    var confirmed: Bool { ticket & 1 == 0 }
+
+    func requireRender() {
+        while true {
+            let current = ticket
+            if OSAtomicCompareAndSwap64Barrier(current, (current &+ 1) | 1, &generation) { return }
+        }
+    }
+
+    func confirm(_ started: Int64) {
+        if started & 1 != 0 {
+            _ = OSAtomicCompareAndSwap64Barrier(started, started &+ 1, &generation)
+        }
+    }
+
+    func updatePendingGain(_ gain: Float) {
+        guard value != gain else { return }
+        value = gain
+        requireRender()
+    }
+}
+
+/// A float the audio thread reads while another thread replaces it, one
+/// whole value at a time and without a lock.
+final class AtomicFloatBox {
+    private var bits: Int32
+
+    init(_ value: Float) {
+        bits = Int32(bitPattern: value.bitPattern)
+    }
+
+    var value: Float {
+        get {
+            Float(bitPattern: UInt32(bitPattern: OSAtomicAdd32Barrier(0, &bits)))
+        }
+        set {
+            let replacement = Int32(bitPattern: newValue.bitPattern)
+            while true {
+                let current = OSAtomicAdd32Barrier(0, &bits)
+                if OSAtomicCompareAndSwap32Barrier(current, replacement, &bits) { return }
+            }
+        }
+    }
+}
+
 /// Decides which engine build may be installed when it lands.
 ///
 /// Building a tap takes tens of milliseconds off the main thread, and the
@@ -36,37 +106,46 @@ struct MixerRowIdentity: Equatable {
 /// current one, so a late build is discarded instead of leaving a second live
 /// tap on the same app rendering the sound twice.
 struct MixerEngineBuilds {
-    private var tokens: [String: Int] = [:]
+    struct Build {
+        let token: Int
+        let configuration: MixerEngineRecovery.Configuration
+        let gainBox: MixerGainBox
+    }
+
+    private(set) var pending: [String: Build] = [:]
     private var nextToken = 1
 
-    var isEmpty: Bool { tokens.isEmpty }
+    var isEmpty: Bool { pending.isEmpty }
 
-    /// Claims the row for a build. Nil when one is already in flight, so a
-    /// slider being dragged cannot queue a build per tick.
-    mutating func begin(_ id: String) -> Int? {
-        guard tokens[id] == nil else { return nil }
-        let token = nextToken
+    /// Both engines start their callbacks before delivery to the main thread.
+    /// Keep the very same gain box writable from here until installation.
+    mutating func begin(_ id: String, configuration: MixerEngineRecovery.Configuration,
+                        volume: Double) -> Build? {
+        guard pending[id] == nil else { return nil }
+        let gain = MixerRoutingSupport.gain(forVolume: volume)
+        let build = Build(token: nextToken, configuration: configuration,
+                          gainBox: MixerGainBox(MixerRoutingSupport.engineGain(gain)))
         nextToken += 1
-        tokens[id] = token
-        return token
+        pending[id] = build
+        return build
     }
 
-    func isCurrent(_ id: String, token: Int) -> Bool { tokens[id] == token }
+    func isCurrent(_ id: String, token: Int) -> Bool { pending[id]?.token == token }
 
-    /// Frees the row for the next build. A late build that no longer owns the
-    /// row leaves the current one untouched.
+    /// Delivery transfers the box to the installed engine. A late build
+    /// must never release the replacement's box.
     mutating func finish(_ id: String, token: Int) {
-        guard tokens[id] == token else { return }
-        tokens.removeValue(forKey: id)
+        if isCurrent(id, token: token) { pending.removeValue(forKey: id) }
     }
 
-    mutating func invalidate(_ id: String) { tokens.removeValue(forKey: id) }
+    mutating func invalidate(_ id: String) {
+        pending.removeValue(forKey: id)?.gainBox.value = 0
+    }
 
-    /// Marks everything in flight as stale. Tokens are never reused, so builds
-    /// already queued can no longer be installed, while a fresh build for the
-    /// same row can start right away.
-    mutating func invalidateAll() { tokens.removeAll() }
-
+    mutating func invalidateAll() {
+        for build in pending.values { build.gainBox.value = 0 }
+        pending.removeAll()
+    }
 }
 
 /// Gives one dead audio path a replacement, then keeps that exact path
@@ -171,8 +250,26 @@ enum MixerRoutingSupport {
 
     static let systemDefaultSelectionID = "__system_default__"
     static let finderBundleIdentifier = "com.apple.finder"
+    /// Row for audio whose process has no regular-app owner, such as an iOS
+    /// Simulator running under launchd_sim (issue #4024). The id is fixed so a
+    /// saved volume, route or hidden state survives a language change; the
+    /// label shown comes from `mixerOtherAudioName`.
+    static let otherAudioPersistenceID = "__other_audio__"
+    static let otherAudioRowIdentity = MixerRowIdentity(rowID: otherAudioPersistenceID,
+                                                        persistenceID: otherAudioPersistenceID)
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
+
+    /// Split the slider's range into thirds. Unity is in the middle for
+    /// apps and at the top for the system output. Keep the usual two waves
+    /// when a device reports no level, and let its mute state take priority.
+    static func speakerSymbol(volume: Double?, maximum: Double, muted: Bool) -> String {
+        if muted { return "speaker.slash.fill" }
+        guard let volume, volume.isFinite, maximum.isFinite, maximum > 0 else { return "speaker.wave.2.fill" }
+        let fraction = volume / maximum
+        if fraction < 1.0 / 3 { return "speaker.wave.1.fill" }
+        return fraction < 2.0 / 3 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+    }
 
     /// The whole percent a slider position is shown as. A device can report a
     /// level that is not a number, and converting that to an integer traps, so
@@ -189,7 +286,17 @@ enum MixerRoutingSupport {
     }
 
     static func isUnity(_ volume: Double) -> Bool {
-        abs(volume - 1) < 0.005
+        // A saved 1.006 gain moves to about 1.003 on the slider. Test the
+        // actual gain so that a small adjustment still survives a relaunch.
+        abs(volume * volume - 1) < 0.005
+    }
+
+    /// Reserve 100% for unity. A small cut or boost can still need a tap
+    /// even though its slider position rounds to 100 on the device scale.
+    static func displayPercent(forAppVolume volume: Double) -> Int {
+        let rounded = displayPercent(forVolume: volume)
+        guard rounded == 100, !isUnity(volume) else { return rounded }
+        return volume < 1 ? 99 : 101
     }
 
     /// The gain an app's slider position is played at.
@@ -198,15 +305,18 @@ enum MixerRoutingSupport {
     /// itself keeps nearly all of its audible range in the bottom fifth: 50%
     /// was only 6 dB down and hardly sounded quieter. Squaring the position
     /// puts 50% at -12 dB and 25% at -24 dB, with silence still at 0 and an
-    /// untouched level at 100%. The boost range stays linear, so 200% is the
-    /// same +6 dB it always was.
+    /// untouched level at 100%.
+    ///
+    /// The same slope continues through 100%. Equal ratios of positions
+    /// give equal dB changes. At 200% quiet audio gets 4x (+12.04 dB)
+    /// instead of 2x (+6.02 dB). The limiter still reduces loud peaks.
     static func gain(forVolume volume: Double) -> Float {
         // Squaring would turn a level below zero into a positive gain. Such a
         // level is silence, and one that is not a number plays the app
         // untouched, the same reading a saved volume gets.
-        guard volume.isFinite else { return 1 }
+        guard volume.isFinite, volume <= 2 else { return 1 }
         let level = max(volume, 0)
-        return Float(level < 1 ? level * level : level)
+        return Float(level * level)
     }
 
     /// The slider position that plays `gain`, the inverse of the curve above.
@@ -214,9 +324,27 @@ enum MixerRoutingSupport {
     /// gain itself, and move here once so the update never changes how loud
     /// an app plays, only where its slider sits.
     static func volume(forGain gain: Double) -> Double {
+        guard gain.isFinite, gain <= Double(maximumGain) else { return 1 }
+        return max(gain, 0).squareRoot()
+    }
+
+    /// The gain the top of the slider plays, `gain(forVolume: 2)`. Engines
+    /// clamp to it, so a stray value can never play an app louder than the
+    /// slider allows.
+    static let maximumGain: Float = 4
+
+    static func engineGain(_ gain: Float) -> Float {
         guard gain.isFinite else { return 1 }
-        let level = max(gain, 0)
-        return level < 1 ? level.squareRoot() : level
+        return min(max(gain, 0), maximumGain)
+    }
+
+    /// Where a slider position saved while the boost range was linear has to
+    /// sit to play exactly as loud on the current curve. Below 100% nothing
+    /// changed; above it the saved position was the gain itself.
+    static func volume(forLinearBoostPosition position: Double) -> Double {
+        guard position.isFinite, position <= 2 else { return 1 }
+        let level = max(position, 0)
+        return level > 1 ? volume(forGain: level) : level
     }
 
     /// The most a tap is ever turned back up: four channel pairs, the widest
@@ -355,12 +483,19 @@ enum MixerRoutingSupport {
     /// Whether a level asked of the output also throws its mute switch, the
     /// way the system's own volume keys and the Control Center slider do at
     /// the bottom of the range, since some outputs still play there. A level
-    /// the percent labels show as 0% counts, the same half percent `isUnity`
-    /// allows at 100%: a key steps from the level the output reports, so a
-    /// coarse step down from a hair above one step lands just above zero.
+    /// the percent labels show as 0% counts. A key steps from the level
+    /// the output reports, so a coarse step down from a hair above one
+    /// step lands just above zero.
     /// The finest key step stays audible.
     static func mutesOutput(atVolume volume: Double) -> Bool {
         volume < 0.005
+    }
+
+    /// The level a volume key steps from. Mute keeps the stored level, so a
+    /// key continues from it and unmutes, as macOS does. Only a stored level
+    /// that is already silent starts from zero.
+    static func outputKeyStart(volume: Double, muted: Bool?) -> Double {
+        muted == true && mutesOutput(atVolume: volume) ? 0 : volume
     }
 
     /// Inactive apps with a custom volume or output remain visible so hiding
@@ -548,6 +683,22 @@ enum MixerRoutingSupport {
         }
         return universalOutputRouteUID == targetOutputDeviceUID
             && targetOutputDeviceUID == defaultOutputDeviceUID
+    }
+
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100% (issue #3536). While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet. A tap that
+    /// has only delivered zeros has no known playback to preserve.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, hasCapturedSignal: Bool,
+                                engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
+            && hasCapturedSignal
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user

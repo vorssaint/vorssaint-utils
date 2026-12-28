@@ -47,17 +47,31 @@ enum SystemShortcutTakeover {
     }
 
     /// The recorder's choice, kept as a preference so it survives a relaunch.
-    static func setTakeOver(_ storageKey: String, _ on: Bool) {
+    static func setTakeOver(_ storageKey: String, _ on: Bool, shortcut: GlobalShortcut? = nil) {
         lock.lock()
-        if on { takeOverKeys.insert(storageKey) } else { takeOverKeys.remove(storageKey) }
-        UserDefaults.standard.set(takeOverKeys.sorted(), forKey: DefaultsKey.systemShortcutTakeOverKeys)
+        if storageKey == DefaultsKey.commandBarEmojiShortcut {
+            // A declarative settings file can change the binding without the recorder.
+            // Only the combination shown in the accepted offer may take a key over.
+            UserDefaults.standard.set(on ? shortcut?.storageValue : nil, forKey: DefaultsKey.commandBarEmojiApprovedShortcut)
+        } else {
+            if on { takeOverKeys.insert(storageKey) } else { takeOverKeys.remove(storageKey) }
+            UserDefaults.standard.set(takeOverKeys.sorted(), forKey: DefaultsKey.systemShortcutTakeOverKeys)
+        }
         lock.unlock()
         refresh(storageKey)
     }
 
-    static func isTakenOver(_ storageKey: String) -> Bool {
+    static func isTakenOver(_ storageKey: String, for shortcut: GlobalShortcut? = nil) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        return hasAgreement(storageKey, for: shortcut)
+    }
+
+    private static func hasAgreement(_ storageKey: String, for shortcut: GlobalShortcut?) -> Bool {
+        if storageKey == DefaultsKey.commandBarEmojiShortcut {
+            guard let shortcut else { return false }
+            return UserDefaults.standard.string(forKey: DefaultsKey.commandBarEmojiApprovedShortcut) == shortcut.storageValue
+        }
         return takeOverKeys.contains(storageKey)
     }
 
@@ -89,7 +103,8 @@ enum SystemShortcutTakeover {
 
     private static func refresh(_ storageKey: String) {
         lock.lock()
-        let shortcut = takeOverKeys.contains(storageKey) ? claims[storageKey] : nil
+        let claimed = claims[storageKey]
+        let shortcut = hasAgreement(storageKey, for: claimed) ? claimed : nil
         lock.unlock()
         guard let shortcut else {
             setWanted([], for: storageKey)

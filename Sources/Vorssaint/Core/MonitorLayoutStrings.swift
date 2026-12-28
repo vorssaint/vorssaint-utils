@@ -15,11 +15,14 @@ extension FeatureStrings {
     static func monitorLayout(_ language: AppLanguage) -> MonitorLayoutFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -37,6 +40,11 @@ extension MonitorLayoutFeatureStrings {
     static let enUS = MonitorLayoutFeatureStrings(
         shared: "Readings and alerts",
         networkSpeedUnit: "Network speed unit"
+    )
+
+    static let nl = MonitorLayoutFeatureStrings(
+        shared: "Metingen en waarschuwingen",
+        networkSpeedUnit: "Eenheid netwerksnelheid"
     )
 
     static let ptBR = MonitorLayoutFeatureStrings(
@@ -59,9 +67,19 @@ extension MonitorLayoutFeatureStrings {
         networkSpeedUnit: "Unidad de velocidad de red"
     )
 
+    static let ca = MonitorLayoutFeatureStrings(
+        shared: "Lectures i avisos",
+        networkSpeedUnit: "Unitat de velocitat de la xarxa"
+    )
+
     static let sk = MonitorLayoutFeatureStrings(
         shared: "Hodnoty a hlásenia",
         networkSpeedUnit: "Jednotka rýchlosti siete"
+    )
+
+    static let cs = MonitorLayoutFeatureStrings(
+        shared: "Hodnoty a upozornění",
+        networkSpeedUnit: "Jednotka rychlosti sítě"
     )
 
     static let de = MonitorLayoutFeatureStrings(
