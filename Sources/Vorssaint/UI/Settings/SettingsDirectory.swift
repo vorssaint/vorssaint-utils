@@ -397,7 +397,9 @@ enum SettingsDirectory {
                                                   s.monitorIntervalLabel, s.temperatures, GraphScaleStrings.localized(language).title],
                                        featureKeywords: [
                                         (.monitorMemory, [s.monitorMemoryPressureDot, s.monitorMemoryMetricLabel]),
-                                        (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit]),
+                                        (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit,
+                                                           ExitCountryStrings.localized(language).title,
+                                                           ExitCountryStrings.localized(language).pin, "VPN"]),
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
                                        ], terms: [
                                         .init([s.monitorCombineTemperatures], when: !state.bars),
