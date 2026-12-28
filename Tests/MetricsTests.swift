@@ -45,6 +45,7 @@ struct MetricsTests {
                 KeyboardDebounceTapTests.run(suite)
                 PointerDisplayLookupContract.run(suite)
                 SuperKeyTapContract.run(suite)
+                CheatSheetTests.run(suite)
                 PointerScreenContract.run(suite)
             }),
             ("scroll-modifier", {

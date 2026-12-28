@@ -1258,6 +1258,7 @@ extension AppFeature {
         case .autoQuit: return s.autoQuitName
         case .spacesOrder: return s.spacesOrderName
         case .quitWindowProtection: return FeatureStrings.quitProtection(language).name
+        case .shortcutCheatSheet: return FeatureStrings.cheatSheet(language).name
         case .scrollInverter: return s.invertMouseScroll
         case .scrollHorizontal: return s.scrollHorizontalName
         case .scrollZoom: return s.zoomSection
@@ -1346,6 +1347,7 @@ extension AppFeature {
         case .autoQuit: return hub.descAutoQuit
         case .spacesOrder: return L10n.shared.s.spacesOrderCaption
         case .quitWindowProtection: return FeatureStrings.quitProtection(L10n.shared.language).description
+        case .shortcutCheatSheet: return FeatureStrings.cheatSheet(L10n.shared.language).description
         case .scrollInverter: return hub.descScrollInverter
         case .scrollHorizontal: return L10n.shared.s.scrollHorizontalCaption
         case .scrollZoom: return L10n.shared.s.pinchZoom

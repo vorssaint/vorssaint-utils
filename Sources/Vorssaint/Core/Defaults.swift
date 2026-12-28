@@ -220,6 +220,10 @@ enum DefaultsKey {
     static let quitProtectionCloseScope = "quitProtectionCloseScope"
     static let quitProtectionCloseExceptions = "quitProtectionCloseExceptions"
     static let quitProtectionCloseShowFeedback = "quitProtectionCloseShowFeedback"
+    // Shortcut cheat sheet: held modifiers list the front app's menu shortcuts.
+    static let cheatSheetEnabled = "cheatSheetEnabled"
+    static let cheatSheetTrigger = "cheatSheetTrigger" // CheatSheetTrigger raw value
+    static let cheatSheetDelayMs = "cheatSheetDelayMs"
     static let shelfEnabled = "shelfEnabled"
     static let shelfShortcutEnabled = "shelfShortcutEnabled"
     static let shelfShortcut = "shelfShortcut"            // GlobalShortcut storage value
@@ -1422,6 +1426,9 @@ enum Defaults {
         // it's excepted out of the box.
         DefaultsKey.autoQuitExceptions: mandatoryAutoQuitExceptionBundleIDs,
         DefaultsKey.autoQuitDockApps: [String](),
+        DefaultsKey.cheatSheetEnabled: false,
+        DefaultsKey.cheatSheetTrigger: CheatSheetTrigger.standard.rawValue,
+        DefaultsKey.cheatSheetDelayMs: CheatSheetSupport.defaultDelayMilliseconds,
         DefaultsKey.quitProtectionQuitEnabled: false,
         DefaultsKey.quitProtectionQuitMode: QuitProtectionMode.hold.rawValue,
         DefaultsKey.quitProtectionQuitHoldDurationMs: QuitProtectionSupport.defaultHoldDurationMilliseconds,

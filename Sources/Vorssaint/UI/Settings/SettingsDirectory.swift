@@ -243,6 +243,7 @@ enum SettingsDirectory {
         let categories = FeatureStrings.settingsCategories(language)
         let finderNewFile = FeatureStrings.finderNewFile(language)
         let quitProtection = FeatureStrings.quitProtection(language)
+        let cheatSheet = FeatureStrings.cheatSheet(language)
         let brightness = FeatureStrings.brightness(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
@@ -631,6 +632,11 @@ enum SettingsDirectory {
                                       keywords: SuperKeySource.allCases.map {
                                           FeatureStrings.superKey(language).sourceLabel($0)
                                       }),
+                SettingsDirectoryItem(page: .cheatSheet,
+                                      title: cheatSheet.name,
+                                      icon: AppFeature.shortcutCheatSheet.symbolName,
+                                      keywords: [cheatSheet.description, cheatSheet.trigger, cheatSheet.delay,
+                                                 "CheatSheet"]),
                 SettingsDirectoryItem(page: .textSnippets,
                                       title: FeatureStrings.snippets(language).pageTitle,
                                       icon: "text.append",
