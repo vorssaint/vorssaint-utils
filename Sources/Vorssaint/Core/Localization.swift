@@ -531,6 +531,7 @@ struct Strings {
     let uninstallerFoundTitle: String
     let uninstallerSelectedFormat: String   // + selected, total
     let uninstallerSelectAll: String
+    let uninstallerSharedFormat: String     // + names of the other apps
     let uninstallerRemove: String
     let uninstallerCancel: String
     let uninstallerConfirmationExpired: String
@@ -564,6 +565,8 @@ struct Strings {
     let uninstallerRefusedSelfFormat: String          // + Advanced tab name
     let uninstallerRefusedLinkFormat: String          // + app name
     let uninstallerRefusedUnidentifiedFormat: String  // + app name
+    let uninstallerRefusedHomebrewFormat: String      // + app name
+    let uninstallerRefusedHomebrewCheckFormat: String // + app name
     let uninstallerPickerHiddenNote: String
 
     // MARK: Feature — URL cleaner
@@ -1697,8 +1700,8 @@ extension Strings {
         uninstallerStep2: "Revise os arquivos encontrados e quanto espaço ocupam.",
         uninstallerStep3: "Mova o que quiser para a Lixeira. Nada é apagado de forma definitiva.",
         uninstallerMenuItem: "Desinstalar um app…",
-        uninstallerDropTitle: "Arraste um app aqui",
-        uninstallerDropSubtitle: "ou escolha um para analisar",
+        uninstallerDropTitle: "Arraste apps aqui",
+        uninstallerDropSubtitle: "ou escolha na lista",
         uninstallerChoose: "Escolher app…",
         uninstallerPickerTitle: "Escolher app",
         uninstallerPickerSearch: "Buscar apps",
@@ -1719,6 +1722,7 @@ extension Strings {
         uninstallerFoundTitle: "encontrado",
         uninstallerSelectedFormat: "%d de %d selecionados",
         uninstallerSelectAll: "Selecionar tudo",
+        uninstallerSharedFormat: "Também usado por %@",
         uninstallerRemove: "Mover para a Lixeira",
         uninstallerCancel: "Cancelar",
         uninstallerConfirmationExpired: "Esta confirmação não é mais válida. Revise os itens atuais e confirme de novo.",
@@ -1752,6 +1756,8 @@ extension Strings {
         uninstallerRefusedSelfFormat: "O Vorssaint não pode se desinstalar por aqui. Use Ajustes › %@.",
         uninstallerRefusedLinkFormat: "%@ não pode ser desinstalado porque é um link para um app guardado em outro lugar.",
         uninstallerRefusedUnidentifiedFormat: "%@ não pode ser desinstalado porque não foi possível identificá-lo como app.",
+        uninstallerRefusedHomebrewFormat: "%@ não pode ser desinstalado junto com outros apps porque é gerenciado pelo Homebrew. Escolha-o separadamente.",
+        uninstallerRefusedHomebrewCheckFormat: "%@ não pode ser desinstalado junto com outros apps porque não foi possível verificar se o Homebrew o gerencia. Escolha-o separadamente.",
         uninstallerPickerHiddenNote: "Apps que fazem parte do macOS ou são da Apple não aparecem na lista.",
 
         urlCleanerName: "Limpar URL",
@@ -2849,8 +2855,8 @@ extension Strings {
         uninstallerStep2: "Review the files found and how much space they take.",
         uninstallerStep3: "Move what you want to the Trash. Nothing is deleted permanently.",
         uninstallerMenuItem: "Uninstall an app…",
-        uninstallerDropTitle: "Drag an app here",
-        uninstallerDropSubtitle: "or choose one to scan",
+        uninstallerDropTitle: "Drag apps here",
+        uninstallerDropSubtitle: "or choose from the list",
         uninstallerChoose: "Choose app…",
         uninstallerPickerTitle: "Choose app",
         uninstallerPickerSearch: "Search apps",
@@ -2871,6 +2877,7 @@ extension Strings {
         uninstallerFoundTitle: "found",
         uninstallerSelectedFormat: "%d of %d selected",
         uninstallerSelectAll: "Select all",
+        uninstallerSharedFormat: "Also used by %@",
         uninstallerRemove: "Move to Trash",
         uninstallerCancel: "Cancel",
         uninstallerConfirmationExpired: "This confirmation is no longer valid. Review the current items and confirm again.",
@@ -2904,6 +2911,8 @@ extension Strings {
         uninstallerRefusedSelfFormat: "Vorssaint can’t uninstall itself here. Use Settings › %@ instead.",
         uninstallerRefusedLinkFormat: "%@ can’t be uninstalled because it’s a link to an app stored elsewhere.",
         uninstallerRefusedUnidentifiedFormat: "%@ can’t be uninstalled because it can’t be identified as an app.",
+        uninstallerRefusedHomebrewFormat: "%@ can’t be uninstalled together with other apps because Homebrew manages it. Choose it on its own.",
+        uninstallerRefusedHomebrewCheckFormat: "%@ can’t be uninstalled together with other apps because it wasn’t possible to check whether Homebrew manages it. Choose it on its own.",
         uninstallerPickerHiddenNote: "Apps that are part of macOS or made by Apple aren’t listed.",
 
         urlCleanerName: "Clean URL",

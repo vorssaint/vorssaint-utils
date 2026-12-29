@@ -61,7 +61,7 @@ enum UninstallerBulkSelectionTests {
         let appURL = root.appendingPathComponent("Editor.app", isDirectory: true)
         do {
             try UninstallerTrashTests.writeBundle(at: appURL, id: "org.vorssaint.fixture.editor")
-            uninstaller.targetSelection = UninstallerSupport.selection(for: appURL)
+            uninstaller.targetSelections = [UninstallerSupport.selection(for: appURL)].compactMap { $0 }
         } catch {
             suite.expect(false, "could not create the bulk selection fixture: \(error)")
             return
@@ -75,11 +75,15 @@ enum UninstallerBulkSelectionTests {
                              confidence: .related, include: false),
         ]
         uninstaller.items = original
-        uninstaller.target = Fixture.Target(name: "Editor", bundleID: "org.vorssaint.fixture.editor",
-                                            url: appURL, icon: NSImage())
+        uninstaller.targets = [Fixture.Target(name: "Editor", bundleID: "org.vorssaint.fixture.editor",
+                                              url: appURL, icon: NSImage())]
         func expectSelection(_ flags: [Bool], _ state: Bulk, _ count: Int, _ size: Int64, _ context: String) {
             var expected = original
-            for index in expected.indices { expected[index].include = flags[index] }
+            for index in expected.indices {
+                expected[index].include = flags[index]
+                // Only a group reads this back; UninstallerSeveralAppsTests covers it.
+                expected[index].wanted = uninstaller.items[index].wanted
+            }
             // Fixture equality also checks IDs, paths, categories, sizes and confidence.
             suite.expect(uninstaller.items == expected,
                          "\(context) changes only the requested inclusion flags on the same rows")

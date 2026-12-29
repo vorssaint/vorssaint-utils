@@ -155,6 +155,87 @@ struct UninstallRefusalNote: View {
     }
 }
 
+/// Every app the last selection turned down: the first ones with their reason,
+/// the others by name.
+struct UninstallRefusalNotes: View {
+    let refusals: [UninstallerSupport.RefusedApp]
+    var compact = false
+
+    private static let notesShown = 4
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 5 : 7) {
+            ForEach(Array(refusals.prefix(Self.notesShown).enumerated()), id: \.offset) { _, refusal in
+                UninstallRefusalNote(refusal: refusal, compact: compact)
+            }
+            if refusals.count > Self.notesShown {
+                Text(refusals.dropFirst(Self.notesShown).map(\.name).joined(separator: ", "))
+                    .font(compact ? .system(size: 10) : .caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// The apps under review on one line: their icons, then their names.
+struct UninstallTargetsLabel: View {
+    let targets: [AppUninstaller.Target]
+    let iconSize: CGFloat
+    let font: Font
+
+    private static let iconsShown = 4
+
+    var body: some View {
+        let names = targets.map(\.name).joined(separator: ", ")
+        HStack(spacing: iconSize * 0.4) {
+            HStack(spacing: -iconSize * 0.25) {
+                ForEach(targets.prefix(Self.iconsShown)) { target in
+                    Image(nsImage: target.icon).resizable().frame(width: iconSize, height: iconSize)
+                }
+            }
+            .accessibilityHidden(true)
+            if targets.count > Self.iconsShown {
+                Text(verbatim: "+\(targets.count - Self.iconsShown)")
+                    .font(font)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            Text(names)
+                .font(font)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(names)
+        }
+    }
+}
+
+/// Marks a file that several of the selected apps own, and names the others.
+struct UninstallSharedLabel: View {
+    let item: AppUninstaller.Leftover
+    var compact = false
+
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var uninstaller = AppUninstaller.shared
+
+    var body: some View {
+        let others = uninstaller.targets.filter { $0.url != item.appURL && item.sharedBy.contains($0.url) }
+        if !others.isEmpty {
+            let text = String(format: l10n.s.uninstallerSharedFormat,
+                              others.map(\.name).joined(separator: ", "))
+            if compact {
+                Image(systemName: "link")
+                    .help(text)
+                    .accessibilityLabel(text)
+            } else {
+                Label(text, systemImage: "link")
+                    .lineLimit(1)
+                    .help(text)
+            }
+        }
+    }
+}
+
 /// Translucent HUD material behind floating panels (the shelf, the switcher, the
 /// cut-feedback HUD). Mirrors the switcher's backdrop so every floating surface
 /// matches.

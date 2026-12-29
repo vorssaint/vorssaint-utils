@@ -27,9 +27,10 @@ struct PanelUninstallerView: View {
         .modifier(CleanupPresentation(presentations: uninstaller.presentations,
                                       dismissSuccess: uninstaller.endHostedSession))
         .dropDestination(for: URL.self) { urls, _ in
-            let selected = selectFirstApp(from: urls)
+            let apps = UninstallerSupport.droppedApplications(in: urls)
+            let selected = uninstaller.select(appURLs: apps, host: scanHost)
             // The empty state explains a refusal, so the list gives way to it too.
-            if selected || uninstaller.refusal != nil {
+            if selected || !uninstaller.refusals.isEmpty {
                 showingAppPicker = false
             }
             return selected
@@ -97,8 +98,8 @@ struct PanelUninstallerView: View {
         VStack(spacing: 10) {
             dropZone
 
-            if let refusal = uninstaller.refusal {
-                UninstallRefusalNote(refusal: refusal, compact: true)
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals, compact: true)
             }
 
             Button {
@@ -129,6 +130,9 @@ struct PanelUninstallerView: View {
         } onSelect: { url in
             showingAppPicker = false
             uninstaller.select(appURL: url, host: scanHost)
+        } onSelectSeveral: { urls in
+            showingAppPicker = false
+            uninstaller.select(appURLs: urls, host: scanHost)
         } loadApps: { UninstallerSupport.offeredApplications() }
         .panelCard()
     }
@@ -166,16 +170,8 @@ struct PanelUninstallerView: View {
             Text(message)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            if let target = uninstaller.target {
-                HStack(spacing: 7) {
-                    Image(nsImage: target.icon)
-                        .resizable()
-                        .frame(width: 18, height: 18)
-                    Text(target.name)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .lineLimit(1)
-                }
-            }
+            UninstallTargetsLabel(targets: uninstaller.busyTargets, iconSize: 18,
+                                  font: .system(size: 11.5, weight: .medium))
             if uninstaller.phase == .scanning {
                 Button(l10n.s.uninstallerCancel) { uninstaller.reset() }
                     .controlSize(.small)
@@ -192,6 +188,10 @@ struct PanelUninstallerView: View {
             Divider()
             leftoverList
             Divider()
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals, compact: true)
+                Divider()
+            }
             homebrewStatus
             footer
         }
@@ -214,6 +214,9 @@ struct PanelUninstallerView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+            } else {
+                UninstallTargetsLabel(targets: uninstaller.targets, iconSize: 22,
+                                      font: .system(size: 12.5, weight: .semibold))
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
@@ -234,12 +237,34 @@ struct PanelUninstallerView: View {
         }
     }
 
+    @ViewBuilder
     private var leftoverList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(AppUninstaller.Category.allCases, id: \.self) { category in
-                let group = uninstaller.items.filter { $0.category == category }
-                if !group.isEmpty {
-                    categoryGroup(group, category: category)
+        if uninstaller.targets.count > 1 {
+            // The panel lays out everything it holds, so a long list scrolls
+            // on its own and draws only the rows in view.
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(uninstaller.targets) { target in
+                        Section {
+                            ForEach(uninstaller.items.filter { $0.appURL == target.url }) { item in
+                                row(item)
+                            }
+                        } header: {
+                            UninstallTargetsLabel(targets: [target], iconSize: 14,
+                                                  font: .system(size: 11, weight: .semibold))
+                                .padding(.top, 4)
+                        }
+                    }
+                }
+            }
+            .frame(height: 235)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(AppUninstaller.Category.allCases, id: \.self) { category in
+                    let group = uninstaller.items.filter { $0.category == category }
+                    if !group.isEmpty {
+                        categoryGroup(group, category: category)
+                    }
                 }
             }
         }
@@ -262,6 +287,7 @@ struct PanelUninstallerView: View {
             Toggle("", isOn: includeBinding(item))
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .disabled(uninstaller.isHeld(item))
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable()
                 .frame(width: 17, height: 17)
@@ -277,6 +303,8 @@ struct PanelUninstallerView: View {
                             .help(l10n.s.cleanerOptionalSection)
                             .accessibilityLabel(l10n.s.cleanerOptionalSection)
                     }
+                    UninstallSharedLabel(item: item, compact: true)
+                        .foregroundStyle(.secondary)
                     Text(prettyPath(item.url))
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -440,13 +468,6 @@ struct PanelUninstallerView: View {
             get: { uninstaller.items.first(where: { $0.id == item.id })?.include ?? false },
             set: { uninstaller.setInclude($0, for: item.id) }
         )
-    }
-
-    private func selectFirstApp(from urls: [URL]) -> Bool {
-        guard let app = urls.first(where: { $0.pathExtension == "app" }) ?? urls.first else {
-            return false
-        }
-        return uninstaller.select(appURL: app, host: scanHost)
     }
 
     private func choose() {

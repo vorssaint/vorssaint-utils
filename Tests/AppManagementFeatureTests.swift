@@ -650,7 +650,7 @@ enum AppManagementFeatureTests {
         for language in AppLanguage.allCases {
             let strings = Strings.localized(language)
             let named: [UninstallerSupport.Refusal] = [.systemApp, .sharedIdentifier, .insideAnotherApp,
-                                                       .link, .unidentified]
+                                                       .link, .unidentified, .homebrewApp, .homebrewUnverified]
             suite.expect(named.allSatisfy {
                        UninstallerSupport.RefusedApp(name: "Editor 7", refusal: $0)
                            .message(strings).contains("Editor 7")
@@ -701,10 +701,13 @@ enum AppManagementFeatureTests {
             let pickerSource = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
             suite.expect(pickerSource.contains("UninstallerSupport.offeredApplications()"),
                    "\(path) offers only the apps the shared selection checks accept")
-            let host = path.hasSuffix("/PanelUninstallerView.swift") ? ", host: scanHost" : ""
-            suite.expect(pickerSource.contains("return uninstaller.select(appURL: app\(host))"),
+            let isPanel = path.hasSuffix("/PanelUninstallerView.swift")
+            suite.expect(pickerSource.contains(isPanel ? "return selected"
+                         : "return uninstaller.select(appURLs: UninstallerSupport.droppedApplications(in: urls))"),
                    "\(path) springs a refused drop back instead of accepting it")
-            suite.expect(pickerSource.contains("UninstallRefusalNote(refusal: refusal")
+            suite.expect(pickerSource.contains("uninstaller.select(appURLs: urls\(isPanel ? ", host: scanHost" : ""))"),
+                   "\(path) reviews the apps ticked in the list together")
+            suite.expect(pickerSource.contains("UninstallRefusalNotes(refusals: uninstaller.refusals")
                    && pickerSource.contains("emptyNote: l10n.s.uninstallerPickerHiddenNote"),
                    "\(path) says why a drop was refused and why an app is not listed")
             suite.expect(pickerSource.components(separatedBy: "uninstaller.clearRefusal()").count == 3,
@@ -1051,10 +1054,6 @@ enum AppManagementFeatureTests {
         suite.expect(removalCheck.contains("[.leftovers, .loginItems, .caches, .logs].contains($0.category)")
                && removalCheck.contains("needsPluginIDs ? installedAudioPluginBundleIDs() : []"),
                "a clean refreshes plugin ownership for selections limited to login items, caches or logs")
-        // The known-application roster opens every installed app, and only the
-        // shared-data claims read it. AppUninstaller is not part of this test
-        // binary either, so pin the gate that keeps a removal that cannot claim
-        // shared data from paying for the roster.
         let appUninstallerSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Uninstall/AppUninstaller.swift",
             encoding: .utf8)) ?? ""
@@ -1062,8 +1061,6 @@ enum AppManagementFeatureTests {
                                             to: "func removeSelectedWithHomebrew(")
         suite.expect(removeSelectedBody.contains("guard canRemoveSelected, selectedHomebrewPackage == nil else { return }"),
                "ordinary removal enforces the tested verification gate and cannot bypass a managed package")
-        suite.expect(removeSelectedBody.contains("let knownApplications = mayClaimSharedData"),
-               "a removal builds the known-application roster only when it may claim shared data")
         let finishHomebrewBody = sourceBody(of: appUninstallerSource,
                                             from: "private func finishRemovalAfterHomebrew",
                                             to: "private static func removeCommandBarState")

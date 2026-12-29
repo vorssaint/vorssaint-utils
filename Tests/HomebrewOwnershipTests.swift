@@ -83,11 +83,27 @@ enum HomebrewOwnershipTests {
         manager.reply(0, inventory)
         suite.expect(packageName(answer) == "editor", "retry recovers a cask installed since the last lookup")
 
+        let player = URL(fileURLWithPath: "/Applications/Player.app")
+        var answers: [Lookup] = []
+        let readsBeforeGroup = manager.commands.count
+        manager.packagesManagingApplications(at: [player, app]) { answers = $0 }
+        manager.reply(0, inventory)
+        suite.expect(manager.commands.count == readsBeforeGroup + 1 && answers.count == 2
+                     && isUnmanaged(answers.first) && packageName(answers.last) == "editor",
+                     "one fresh inventory answers for several apps, in their order")
+        manager.packagesManagingApplications(at: [player, app]) { answers = $0 }
+        manager.reply(1, inventory)
+        suite.expect(answers.count == 2 && answers.allSatisfy(isUnavailable),
+                     "a failed inventory leaves none of several apps looking unmanaged")
+
         let absent = Manager()
         absent.brewPath = nil
         absent.packageManagingApplication(at: app) { answer = $0 }
         suite.expect(isUnmanaged(answer) && absent.commands.isEmpty,
                      "a Mac without Homebrew still supports ordinary removal")
+        absent.packagesManagingApplications(at: [player, app]) { answers = $0 }
+        suite.expect(answers.count == 2 && answers.allSatisfy(isUnmanaged) && absent.commands.isEmpty,
+                     "a Mac without Homebrew still supports the ordinary removal of several apps")
 
         guard let records = try? HomebrewParser.parseInstalledCaskRecords(inventory) else {
             suite.expect(false, "valid installed metadata parses")

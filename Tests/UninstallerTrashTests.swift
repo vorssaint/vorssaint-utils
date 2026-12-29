@@ -16,6 +16,8 @@ enum UninstallerTrashTests {
     static var fixtureGroups: [URL: Set<String>] = [:]
     static var fixtureSpotlightPaths: [String] = []
     static var afterMovingApp: (() throws -> Void)?
+    /// Items that only Finder's administrator prompt can move.
+    static var fixtureProtectedItems: Set<URL> = []
 
     static func fixtureSigningIdentity(at url: URL, requireValidSignature: Bool)
         -> (teamIDs: Set<String>, groupIDs: Set<String>) {
@@ -29,7 +31,8 @@ enum UninstallerTrashTests {
 
     static func moveToFixtureTrash(_ item: URL) throws {
         let path = item.resolvingSymlinksInPath().path
-        guard path.hasPrefix(fixtureHome.path + "/Library/") || path.hasPrefix(fixtureHome.path + "/Applications/") else {
+        guard path.hasPrefix(fixtureHome.path + "/Library/") || path.hasPrefix(fixtureHome.path + "/Applications/"),
+              !fixtureProtectedItems.contains(where: { $0.path == item.path }) else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let trash = UninstallerSupport.trashURL(home: fixtureHome)
@@ -39,7 +42,9 @@ enum UninstallerTrashTests {
 
     enum InstalledApps {
         struct App { let url: URL; let bundleID: String? }
+        static var readings = 0
         static func installedApplications(includeSystemApplications: Bool, spotlightPaths: [String]) -> [App] {
+            readings += 1
             let folder = fixtureHome.appendingPathComponent("Applications")
             let apps = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             return (apps + spotlightPaths.map { URL(fileURLWithPath: $0) }).map {
@@ -51,7 +56,12 @@ enum UninstallerTrashTests {
         let bundleIdentifier: String
         let bundleURL: URL?
         init(_ id: String, url: URL? = nil) { bundleIdentifier = id; bundleURL = url }
-        func terminate() { preconditionFailure("a Trash cleanup tried to terminate an app") }
+        /// Collects the apps asked to quit. Unset while no test expects one.
+        static var quit: ((URL?) -> Void)?
+        func terminate() {
+            guard let quit = Self.quit else { preconditionFailure("a Trash cleanup tried to terminate an app") }
+            quit(bundleURL)
+        }
         static func runningApplications(withBundleIdentifier id: String) -> [NSRunningApplication] {
             NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == id }
         }
@@ -76,16 +86,29 @@ enum UninstallerTrashTests {
         }
     }
     enum AppleScriptRunner {
-        static func consentToAutomate(bundleID: String) -> Bool { preconditionFailure("unexpected Finder removal") }
+        /// Answers Finder's administrator prompt, given the paths of one
+        /// request. Unset while no test expects one.
+        static var finder: (([String]) -> Void)?
+        static func consentToAutomate(bundleID: String) -> Bool {
+            guard finder != nil else { preconditionFailure("unexpected Finder removal") }
+            return true
+        }
         static func literal(_ value: String) -> String { value }
-        static func run(_ source: String) -> Bool { false }
+        static func run(_ source: String) -> Bool {
+            let item = "set end of targets to POSIX file "
+            finder?(source.components(separatedBy: "\n").filter { $0.hasPrefix(item) }.map { String($0.dropFirst(item.count)) })
+            return true
+        }
     }
     final class CommandBarService {
         static let shared = CommandBarService()
         var mode = UninstallerFlowTests.Mode.search
         static func spotlightApplicationPaths() -> [String] { fixtureSpotlightPaths }
         func hasStoredApplicationState(bundleID: String) -> Bool { false }
-        func removeApplicationState(bundleIDs: Set<String>, urls: [URL], remainingBundleIDs: Set<String>) {}
+        static var forgotten: [URL] = []
+        func removeApplicationState(bundleIDs: Set<String>, urls: [URL], remainingBundleIDs: Set<String>) {
+            Self.forgotten += urls
+        }
     }
     final class SettingsRouter {
         enum Page { case uninstaller }
@@ -253,7 +276,7 @@ enum UninstallerTrashTests {
                 suite.expect(false, "a move between the temporary Applications folder and Trash must be recognized")
                 return
             }
-            suite.expect(!model.select(appURL: discarded) && model.refusal?.refusal == .unverifiedTrashMove,
+            suite.expect(!model.select(appURL: discarded) && model.refusals.map(\.refusal) == [.unverifiedTrashMove],
                          "manual selection of a discarded app cannot open its data for removal")
             fixtureGroups[discarded] = [groupID]
             let prefs = home.appendingPathComponent("Library/Preferences/\(id).plist")
@@ -326,6 +349,20 @@ enum UninstallerTrashTests {
             model.endHostedSession()
             suite.expect(model.phase == .done(freed: 0, failed: selected) && exists(prefs),
                          "a failed final package check preserves the data and failure list across closure")
+            model.reset()
+            Watcher.offer(move)
+            DispatchQueue.drain()
+            brew.callback?(.failure(.unavailable))
+            brew.operation = .init(action: .uninstall, package: nil, result: .running)
+            model.retryHomebrewCheck()
+            suite.expect(model.phase == .results && model.homebrewCheckFailed && !model.items.isEmpty,
+                         "refreshing while Homebrew is busy keeps the checklist")
+            brew.operation = nil
+            model.retryHomebrewCheck()
+            DispatchQueue.drain()
+            brew.callback?(.success(nil))
+            suite.expect(model.phase == .results && !model.homebrewCheckFailed && !model.items.isEmpty,
+                         "and can be tried again once Homebrew is done")
             openReview()
             confirm()
             brew.callback?(.success(HomebrewPackage(id: "editor")))

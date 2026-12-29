@@ -123,6 +123,9 @@ enum UninstallerCommandBarCleanupTests {
         let url: URL
         let category: Category
         let size: Int64
+        var wanted = true
+        var appURL = URL(fileURLWithPath: "/")
+        var sharedBy: Set<URL> = []
         var include = true
     }
     class UninstallerState {
@@ -133,6 +136,7 @@ enum UninstallerCommandBarCleanupTests {
         typealias HomebrewManager = PackageManager
         var phase: Phase = .results
         var target: Target?
+        var targets: [Target] { target.map { [$0] } ?? [] }
         var homebrewPackage: Package?
         var homebrewRemovedApplication = false
         var homebrewRemovalSize: Int64 = 0

@@ -14,6 +14,9 @@ enum UninstallerFlowTests {
         var category: Category = .app
         var size: Int64 = 0
         var confidence: UninstallerSupport.LeftoverMatch = .exact
+        var appURL = URL(fileURLWithPath: "/")
+        var sharedBy: Set<URL> = []
+        var wanted = true
         var include = true
     }
     struct Target {
@@ -56,6 +59,9 @@ enum UninstallerFlowTests {
         static let shared = Brew()
         var checkedURL: URL?
         var callback: ((Result<Package?, HomebrewOwnershipError>) -> Void)?
+        /// Every inventory asked for several apps at once.
+        var checkedTogether: [[URL]] = []
+        var togetherCallback: (([Result<Package?, HomebrewOwnershipError>]) -> Void)?
         @Published var operationStatus: Status?
         var operation: Status?
         var uninstalled: [String] = []
@@ -63,6 +69,11 @@ enum UninstallerFlowTests {
         func packageManagingApplication(at url: URL, completion: @escaping (Result<Package?, HomebrewOwnershipError>) -> Void) {
             checkedURL = url
             callback = completion
+        }
+        func packagesManagingApplications(at urls: [URL],
+                                          completion: @escaping ([Result<Package?, HomebrewOwnershipError>]) -> Void) {
+            checkedTogether.append(urls)
+            togetherCallback = completion
         }
         func uninstall(_ package: Package, fromUninstaller: Bool) {
             guard canStart, fromUninstaller else { return }
@@ -85,29 +96,24 @@ enum UninstallerFlowTests {
         typealias QuickToolHUD = HUD
         typealias L10n = Localization
         var phase: Phase = .empty
-        var target: Target?
-        var refusal: UninstallerSupport.RefusedApp?
+        var targets: [Target] = []
+        var refusals: [UninstallerSupport.RefusedApp] = []
         var homebrewPackage: Package?
         var homebrewCheckFailed = false
         var homebrewRemovalSize: Int64 = 0
         var homebrewRemovedApplication = false
         var homebrewRemovalObservation: AnyCancellable?
-        var targetSelection: UninstallerSupport.Selection?
+        var targetSelections: [UninstallerSupport.Selection] = []
         var targetTrashMove: UninstallerSupport.TrashMove?
         var allowedRemovalPaths = Set<String>()
         var items: [Leftover] = []
         var scanCancellation: UninstallerSupport.ScanCancellation?
-        static func allBundleIDs(in url: URL) -> Set<String> { [] }
-        static func knownApplicationURLs(candidateBundleIDs: Set<String>) -> [URL] { [] }
-        static func applicationBundleIdentifiers(in urls: [URL]) -> [(url: URL, bundleID: String)] { [] }
-        static func exclusiveOwnedBundleIDs(in url: URL, candidates: Set<String>, knownApplicationIDs: [(url: URL, bundleID: String)]) -> Set<String> { [] }
         static func trashMoveIsCurrent(_ move: UninstallerSupport.TrashMove) -> Bool { false }
-        static func signingIdentity(in url: URL, requireValidSignature: Bool) -> (teamIDs: Set<String>, groupIDs: Set<String>) { ([], []) }
-        static func exclusiveGroupIDs(_ ids: Set<String>, selectedURL: URL, knownApplications: [URL]) -> Set<String> { [] }
-        static var collects = 0
-        static func collect(appURL: URL, primaryBundleID: String, exclusiveBundleIDs: Set<String>, teamIDs: Set<String>, exclusiveGroupIDs: Set<String>, cancellation: UninstallerSupport.ScanCancellation) -> [Leftover] {
-            collects += 1
-            return [Leftover(url: appURL)]
+        static var scans = 0
+        static func scan(_ selections: [UninstallerSupport.Selection], witnessedInTrash: Bool,
+                         cancellation: UninstallerSupport.ScanCancellation) -> [Leftover] {
+            scans += 1
+            return selections.map { Leftover(url: $0.url, appURL: $0.url) }
         }
         func removeSelected() { if !items.isEmpty { phase = .removing } }
         var completedRemovals: [String] = []
@@ -249,11 +255,11 @@ enum UninstallerFlowTests {
             lateScan?(.success(nil))
             suite.expect(uninstaller.phase == .empty && uninstaller.target == nil,
                          "canceling while scanning prevents its late result from returning")
-            UninstallerState.collects = 0
+            UninstallerState.scans = 0
             _ = uninstaller.select(appURL: a)
             uninstaller.reset()
             Queue.drain()
-            suite.expect(UninstallerState.collects == 0 && uninstaller.phase == .empty,
+            suite.expect(UninstallerState.scans == 0 && uninstaller.phase == .empty,
                          "canceling a scan stops its background work instead of letting it run to the end")
             _ = uninstaller.select(appURL: a)
             Queue.drain()
@@ -388,15 +394,15 @@ enum UninstallerFlowTests {
             let link = root.appendingPathComponent("Link.app")
             try fm.createSymbolicLink(at: link, withDestinationURL: b)
             suite.expect(!uninstaller.select(appURL: link), "a symlink cannot be accepted as a removable bundle")
-            suite.expect(uninstaller.refusal == UninstallerSupport.RefusedApp(name: "Link", refusal: .link)
+            suite.expect(uninstaller.refusals == [UninstallerSupport.RefusedApp(name: "Link", refusal: .link)]
                          && uninstaller.phase == .empty && uninstaller.target == nil,
                          "a refused selection keeps the empty state and records why")
             uninstaller.reset()
-            suite.expect(uninstaller.refusal == nil, "a reset drops the last refusal")
-            suite.expect(!uninstaller.select(appURL: link) && uninstaller.refusal != nil,
+            suite.expect(uninstaller.refusals.isEmpty, "a reset drops the last refusal")
+            suite.expect(!uninstaller.select(appURL: link) && !uninstaller.refusals.isEmpty,
                          "the symlink is refused again before another app is chosen")
             service.beginUninstallReview(appURL: b, entryID: "b")
-            suite.expect(uninstaller.refusal == nil, "an accepted selection clears the last refusal")
+            suite.expect(uninstaller.refusals.isEmpty, "an accepted selection clears the last refusal")
             service.mode = .uninstallHomebrewConfirm(entryID: "b")
             service.uninstallFinderRequestID = UUID()
             service.query = "A new search"
@@ -438,10 +444,10 @@ enum UninstallerFlowTests {
                 uninstaller.homebrewPackage = Package(id: "second")
                 uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
                 uninstaller.homebrewPackage = Package(id: "first")
-                let shownTarget = uninstaller.target
-                uninstaller.target = Target(name: "Second", bundleID: nil, url: b, icon: NSImage())
+                let shownTargets = uninstaller.targets
+                uninstaller.targets = [Target(name: "Second", bundleID: nil, url: b, icon: NSImage())]
                 uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
-                uninstaller.target = shownTarget
+                uninstaller.targets = shownTargets
                 suite.expect(Brew.shared.uninstalled.isEmpty && HUD.messages.count == 3,
                              "a Homebrew confirmation for other rows, another package or another app runs nothing, found \(Brew.shared.uninstalled)")
                 let previous = Brew.Status(action: .uninstall, package: confirmation.package, result: .succeeded)

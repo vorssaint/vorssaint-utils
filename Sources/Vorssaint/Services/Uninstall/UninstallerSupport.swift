@@ -52,6 +52,10 @@ enum UninstallerSupport {
         /// No Info.plist or bundle identifier that says which app it is.
         case unidentified
         case unverifiedTrashMove
+        /// Managed by Homebrew, which removes its apps one at a time.
+        case homebrewApp
+        /// One of several apps, and Homebrew's records do not settle whose it is.
+        case homebrewUnverified
     }
 
     /// An app the uninstaller turned down, named the way the drop zone says it.
@@ -69,6 +73,8 @@ enum UninstallerSupport {
             case .link: return String(format: strings.uninstallerRefusedLinkFormat, name)
             case .unidentified: return String(format: strings.uninstallerRefusedUnidentifiedFormat, name)
             case .unverifiedTrashMove: return strings.uninstallerTrashUnavailable
+            case .homebrewApp: return String(format: strings.uninstallerRefusedHomebrewFormat, name)
+            case .homebrewUnverified: return String(format: strings.uninstallerRefusedHomebrewCheckFormat, name)
             }
         }
     }
@@ -243,6 +249,16 @@ enum UninstallerSupport {
                                   identity: selectedIdentity, infoIdentity: selectedInfoIdentity))
     }
 
+    /// What a drop asks to uninstall: every app in it, or its first item when
+    /// none is an app, so the refusal can say why. The items of a drop arrive
+    /// in no particular order, so the apps are sorted like the picker's.
+    static func droppedApplications(in urls: [URL]) -> [URL] {
+        let apps = urls.filter { $0.pathExtension == "app" }
+        return apps.isEmpty ? Array(urls.prefix(1)) : apps.sorted {
+            appName(at: $0).localizedCaseInsensitiveCompare(appName(at: $1)) == .orderedAscending
+        }
+    }
+
     /// The Info.plist that holds the identifier a selection verified. A Mac
     /// app keeps it in Contents. An iPhone or iPad app installed on a Mac
     /// with Apple silicon is a wrapper instead: the real bundle sits in its
@@ -354,6 +370,49 @@ enum UninstallerSupport {
         return candidatePath.hasPrefix(appPath + "/")
     }
 
+    /// Whether a bundle is this app or something embedded in it.
+    static func isBundle(_ url: URL, partOf appURL: URL) -> Bool {
+        url.standardizedFileURL.path == appURL.standardizedFileURL.path || isNestedBundle(url, in: appURL)
+    }
+
+    /// Whether a bundle is one of these files, or sits inside one, and is in
+    /// a Trash. One put back anywhere else is an installed app again.
+    static func isTrashed(_ url: URL, anyOf identities: Set<FileIdentity>) -> Bool {
+        guard !identities.isEmpty, url.pathComponents.contains(where: { [".Trash", ".Trashes"].contains($0) })
+        else { return false }
+        var current = url.standardizedFileURL
+        while current.path != "/" {
+            if let identity = fileIdentity(at: current), identities.contains(identity) { return true }
+            current = current.deletingLastPathComponent().standardizedFileURL
+        }
+        return false
+    }
+
+    /// Those of an app's identifiers that name a file on their own. A file is
+    /// credited to one of them, and another app may carry a different one.
+    static func identifiers(_ bundleIDs: Set<String>, teamIDs: Set<String>, naming names: [String]) -> [String] {
+        bundleIDs.filter { id in
+            let alone = identity(bundleIDs: [id], displayNames: [], teamIDs: teamIDs)
+            return names.contains { containerMetadataMatches($0, identity: technicalIdentity(alone)) == .exact }
+        }
+    }
+
+    /// The selected apps whose bundle or signature carries one of these
+    /// identifiers. A file matched by them belongs to every app returned.
+    static func owners(of bundleIDs: [String], groupID: String?, among selectedURLs: [URL],
+                       knownApplications: [(url: URL, bundleID: String)],
+                       groupClaims: [(url: URL, groupIDs: Set<String>)]) -> [URL] {
+        var claiming = knownApplications.filter { known in
+            bundleIDs.contains { $0.caseInsensitiveCompare(known.bundleID) == .orderedSame }
+        }.map(\.url)
+        if let groupID {
+            claiming += groupClaims.filter { $0.groupIDs.contains(groupID) }.map(\.url)
+        }
+        return selectedURLs.filter { selected in
+            claiming.contains { isBundle($0, partOf: selected) }
+        }
+    }
+
     static func sharedDataIsExclusive(selectedURL: URL,
                                       bundleID: String,
                                       knownApplications: [(url: URL, bundleID: String)]) -> Bool {
@@ -374,6 +433,13 @@ enum UninstallerSupport {
                                   bundleID: $0,
                                   knownApplications: knownApplications)
         })
+    }
+
+    static func exclusiveGroupIDs(_ candidates: Set<String>, selectedURL: URL,
+                                  claims: [(url: URL, groupIDs: Set<String>)]) -> Set<String> {
+        claims.reduce(candidates) { remaining, claim in
+            isBundle(claim.url, partOf: selectedURL) ? remaining : remaining.subtracting(claim.groupIDs)
+        }
     }
 
     static func applicationIsInTrustedInstallRoot(_ url: URL, home: URL) -> Bool {
