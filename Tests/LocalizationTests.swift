@@ -349,7 +349,32 @@ enum LocalizationTests {
         }
     }
 
+    static func networkCatalogChecks(_ suite: TestSuite) {
+        let source = URL(fileURLWithPath: "Resources/Network.xcstrings")
+        guard let data = try? Data(contentsOf: source),
+              let catalog = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = catalog["strings"] as? [String: [String: Any]] else {
+            suite.expect(false, "Network string catalog is readable")
+            return
+        }
+        let keys = NetworkStrings.Key.allCases
+        suite.expect(Set(entries.keys) == Set(keys.map(\.rawValue)), "Network keys match the catalog")
+        for language in AppLanguage.allCases {
+            let code = language == .enUS ? "en" : language.rawValue
+            let table = NetworkStrings(language)
+            let visible = fields(Strings.localized(language))
+            for key in keys {
+                let translations = entries[key.rawValue]?["localizations"] as? [String: [String: [String: String]]]
+                let expected = translations?[code]?["stringUnit"]?["value"]
+                suite.expect(expected?.isEmpty == false && table.translation(key) == expected
+                             && visible[key.rawValue] == expected,
+                             "Network \(key.rawValue) uses the selected \(code) translation without fallback")
+            }
+        }
+    }
+
     static func run(_ suite: TestSuite) {
+        networkCatalogChecks(suite)
         recorderQualityChecks(suite)
         formattingChecks(suite)
         systemLanguageChecks(suite)

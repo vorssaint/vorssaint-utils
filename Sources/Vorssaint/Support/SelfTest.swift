@@ -154,6 +154,13 @@ enum SelfTest {
         for warning in warnings {
             print("SELFTEST WARNING: \(warning)")
         }
+        for language in AppLanguage.allCases {
+            let table = NetworkStrings(language)
+            if NetworkStrings.Key.allCases.contains(where: { table.translation($0) == nil }) {
+                failures.append("missing Network strings for \(language.rawValue)")
+            }
+        }
+
         if failures.isEmpty {
             print("SELFTEST OK")
             exit(0)

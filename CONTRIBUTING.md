@@ -54,6 +54,13 @@ over a new subsystem. Keep each PR focused on one independently useful change.
   permission prompts where applicable, and coverage tests.
 - New source files retain the project's SPDX license and copyright headers.
 
+The Network panel uses manual keys in `Resources/Network.xcstrings`. Edit the
+translations there. The command-line build compiles plain labels into binary
+`Network.strings` tables for the languages in `Resources/Info.plist`. Keep
+plural and device variations out of this pilot. Run
+`./build.sh --test-suite=localization` to check the translations against
+the labels each language displays.
+
 Sensor changes should include a dump from `./build/Vorssaint --sensors` and the
 Mac model. Selection logic lives in `TemperatureSensorSelector` and `SystemMonitor`.
 
