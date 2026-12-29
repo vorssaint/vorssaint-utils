@@ -20,6 +20,7 @@ enum WindowFocusHistoryTests {
         let loading = startup.activate(2)!
         var early = startup
         early.focus(10, for: loading)
+        var partial = early
         let earlyNewer = early.activate(3)!
         early.focus(22, for: earlyNewer)
         let newer = startup.activate(3)!
@@ -27,9 +28,22 @@ enum WindowFocusHistoryTests {
         let late = [Entry(windowID: 11, pid: 1), Entry(windowID: 10, pid: 2),
                     Entry(windowID: 20, pid: 2), Entry(windowID: 22, pid: 3)]
         var beforeScan = early
+        partial.inventory([late[1]], filterPID: 2, revision: partial.revision)
+        partial.switched(to: 22, pid: 3, previous: 10)
+        partial.inventory(late, revision: partial.revision)
+        expect(partial.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [22, 10, 20, 11],
+               "switching away between startup scans preserves late siblings' original rank")
         let reactivated = beforeScan.activate(2)!
         beforeScan.focus(10, for: reactivated)
         beforeScan.reconcile(windows: [10, 11, 22], revision: beforeScan.revision)
+        for var switching in [early, beforeScan] {
+            switching.switched(to: 21, pid: 2, previous: 10)
+            let all = late + [Entry(windowID: 21, pid: 2)]
+            switching.inventory([late[1], all[4]], filterPID: 2, revision: switching.revision)
+            switching.inventory(all, revision: switching.revision)
+            expect(switching.order(all, baseline: Array(all.indices)).map { all[$0].windowID } == [21, 10, 22, 20, 11],
+                   "an explicit switch preserves the original rank across staggered startup scans")
+        }
         beforeScan.inventory(late, revision: beforeScan.revision)
         expect(beforeScan.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [10, 22, 20, 11],
                "reactivation before inventory does not move untouched siblings ahead of the previous window")

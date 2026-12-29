@@ -36,6 +36,10 @@ final class SwitcherActivationWriteGuard {
         activation.beginWrite()
     }
 
+    func cancelBeforeWrite() -> Bool {
+        activation.stopWrites()
+    }
+
     private func observe(_ event: NSEvent) {
         guard event.timestamp > startedAt,
               let cgEvent = event.cgEvent,
@@ -150,6 +154,7 @@ enum WindowActivator {
                          sourceWindowOwnerPID: pid_t? = nil,
                          windowServerSnapshot: SwitcherWindowServerSnapshot? = nil,
                          writeGuard: SwitcherActivationWriteGuard = SwitcherActivationWriteGuard()) {
+        guard writeGuard.isActive else { return }
         let generation = supersedePendingActivations(for: item.pid)
         WindowUseTracker.shared.beginActivation(writeGuard.activation)
         // The source window is staged behind the target once per activation.
@@ -224,7 +229,7 @@ enum WindowActivator {
         // inside this activation only.
         let targetWindow = SwitcherActivationTargetWindow(windowID: windowID) {
             targetWindowElement(windowID: windowID,
-                                pid: windowOwnerPID)
+                                pid: windowOwnerPID, isCancelled: { !writeGuard.isActive })
         }
         let liveMinimizedRead = activationMinimizedState(target: targetWindow,
                                                          pid: windowOwnerPID)
@@ -265,6 +270,7 @@ enum WindowActivator {
         if initialSnapshotTaken, !usedValidatedSnapshot {
             knownWindowIDs = windowIDs(ownerPID: windowOwnerPID, options: .optionAll)
         }
+        guard writeGuard.isActive else { return }
         watchTargetMinimizeIfNeeded(windowID: windowID,
                                     targetPID: item.pid,
                                     targetWindowOwnerPID: windowOwnerPID,
@@ -283,7 +289,12 @@ enum WindowActivator {
         if !targetStartedMinimized {
             prepareWindowForActivation(windowID: windowID, pid: windowOwnerPID,
                                        generation: generation,
+                                       writeGuard: writeGuard,
                                        target: targetWindow)
+        }
+        guard writeGuard.beginWrite() else {
+            if isCurrentActivation(generation) { cancelPendingMinimizeRestore() }
+            return
         }
         if sourceWasFullscreen || item.isFullscreen {
             let retryState = SwitcherWindowFocusRetryState(
@@ -513,13 +524,13 @@ enum WindowActivator {
     /// then pay the same wait again when preparation asked for the list a
     /// second time, so the element is resolved once at this timeout instead.
     private static func targetWindowElement(windowID: CGWindowID,
-                                            pid: pid_t) -> AXUIElement? {
+                                            pid: pid_t, isCancelled: () -> Bool = { false }) -> AXUIElement? {
         let axApp = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(axApp, 0.35)
         // Observation runs before a hop and on every focus retry. Leave the
         // remote scan to an explicit window action instead of repeating it here.
         return axElement(windowID: windowID,
-                         in: axApp)
+                         in: axApp, isCancelled: isCancelled)
     }
 
     /// The fresh minimized state of an activation target, and where it came
@@ -1527,7 +1538,7 @@ enum WindowActivator {
             guard isCurrent(),
                   let resolved = axElement(windowID: windowID,
                                           in: axApp,
-                                          pid: pid),
+                                          pid: pid, isCancelled: { !isCurrent() }),
                   isCurrent() else {
                 return false
             }
@@ -1537,7 +1548,7 @@ enum WindowActivator {
         var minimized: CFTypeRef?
         let minimizedResult = AXUIElementCopyAttributeValue(
             axWindow, kAXMinimizedAttribute as CFString, &minimized)
-        guard isCurrent() else { return false }
+        guard isCurrent(), writeGuard?.beginWrite() != false else { return false }
         if minimizedResult == .success, (minimized as? Bool) == true {
             AXUIElementSetAttributeValue(axWindow,
                                          kAXMinimizedAttribute as CFString,
@@ -1597,7 +1608,7 @@ enum WindowActivator {
             return .unresolved
         }
         let sourceWindow = axElement(windowID: sourceWindowID,
-                                     in: sourceApp)
+                                     in: sourceApp, isCancelled: { !isCurrent() })
         guard isCurrent() else {
             return .unresolved
         }
@@ -1605,7 +1616,7 @@ enum WindowActivator {
             return .unresolved
         }
         let targetWindow = axElement(windowID: targetWindowID,
-                                     in: targetApp)
+                                     in: targetApp, isCancelled: { !isCurrent() })
         guard isCurrent() else {
             return .unresolved
         }
@@ -1770,7 +1781,7 @@ enum WindowActivator {
         guard isCurrent(),
               let axWindow = axElement(windowID: windowID,
                                       in: axApp,
-                                      pid: pid),
+                                      pid: pid, isCancelled: { !isCurrent() }),
               isCurrent() else {
             return false
         }
@@ -1817,22 +1828,33 @@ enum WindowActivator {
         return isCurrent() && raised == .success
     }
 
-    /// Ask the exact hidden-Space window to travel before application activation
-    /// or synthetic input can select a sibling. Success acknowledges the raise;
-    /// SpaceHop still verifies arrival and falls back if no travel takes place.
-    static func raiseWindowOnHiddenSpace(windowID: CGWindowID, pid: pid_t) -> Bool {
-        guard Permissions.shared.accessibility,
-              pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return false }
+    /// Front the exact window before AXRaise so activating the app cannot
+    /// first take us to a sibling's Space.
+    static func raiseWindowOnHiddenSpace(windowID: CGWindowID, pid: pid_t,
+                                         writeGuard: SwitcherActivationWriteGuard) -> SpaceHopSupport.WindowRaise {
+        guard writeGuard.isActive, Permissions.shared.accessibility,
+              pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return .failed }
         let axApp = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(axApp, 0.35)
         guard let axWindow = axElement(windowID: windowID, in: axApp, pid: pid,
-                                       searchesLonger: true) else { return false }
+                                       searchesLonger: true, isCancelled: { !writeGuard.isActive }) else { return .failed }
         AXUIElementSetMessagingTimeout(axWindow, 0.35)
-        AXUIElementSetAttributeValue(axApp, kAXMainWindowAttribute as CFString, axWindow)
-        AXUIElementSetAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, axWindow)
-        AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, kCFBooleanTrue)
-        AXUIElementSetAttributeValue(axWindow, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        return AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString) == .success
+        guard writeGuard.beginWrite() else { return .failed }
+        let fronted = SpaceWindowBridge.frontWindow(windowID, ownerPID: pid, sendPress: false)
+        if !fronted {
+            guard writeGuard.isActive else { return .failed }
+            AXUIElementSetAttributeValue(axApp, kAXMainWindowAttribute as CFString, axWindow)
+            guard writeGuard.isActive else { return .failed }
+            AXUIElementSetAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, axWindow)
+            guard writeGuard.isActive else { return .failed }
+            AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, kCFBooleanTrue)
+            guard writeGuard.isActive else { return .failed }
+            AXUIElementSetAttributeValue(axWindow, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        }
+        guard writeGuard.isActive else { return .failed }
+        let raised = AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
+        if fronted { return .targeted }
+        return raised == .success ? .accessibilityOnly : .failed
     }
 
     /// Every window the owner has right now, in the scope the retry guard
@@ -1896,8 +1918,9 @@ enum WindowActivator {
     /// app does not describe there. A caller that only observes never supplies
     /// the pid, so an observation does not pay for the remote scan.
     private static func axElement(windowID: CGWindowID, in axApp: AXUIElement, pid: pid_t? = nil,
-                                  searchesLonger: Bool = false) -> AXUIElement? {
-        AXWindowResolver.element(for: windowID, in: axApp, pid: pid, searchesLonger: searchesLonger)
+                                  searchesLonger: Bool = false, isCancelled: () -> Bool = { false }) -> AXUIElement? {
+        AXWindowResolver.element(for: windowID, in: axApp, pid: pid, searchesLonger: searchesLonger,
+                                 isCancelled: isCancelled)
     }
 
     fileprivate static func axElementForMinimizeRestore(windowID: CGWindowID,

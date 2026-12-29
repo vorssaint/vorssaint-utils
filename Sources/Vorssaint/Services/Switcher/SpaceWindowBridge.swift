@@ -432,9 +432,9 @@ enum SpaceWindowBridge {
     }()
 
     /// Asks the window server to bring the process forward with this exact
-    /// window as the one that comes up front, marked as user-initiated. Older
-    /// macOS also travels to the window's Space; current macOS ignores the
-    /// Space part, which is why SpaceHop verifies the outcome and escalates.
+    /// window as the one that comes up front, marked as user-initiated. Space
+    /// travel is not guaranteed. SpaceHop pairs this request with AXRaise
+    /// instead of a synthetic press and verifies arrival separately.
     /// Native apps also receive a lone press to make the window key, aimed
     /// far past the bottom-right of any window. Wine must never receive this
     /// press: a game capturing the mouse treats it as a button held down. A
@@ -447,11 +447,11 @@ enum SpaceWindowBridge {
     /// Returns false when the window server did not take the request, so the
     /// caller can fall back to app-level activation.
     @discardableResult
-    static func frontWindow(_ windowID: CGWindowID, ownerPID: pid_t) -> Bool {
+    static func frontWindow(_ windowID: CGWindowID, ownerPID: pid_t, sendPress: Bool = true) -> Bool {
         guard let setFrontProcess, let processForPID else { return false }
         let app = NSRunningApplication(processIdentifier: ownerPID)
-        let usesClick = SwitcherSupport.usesActivationClick(executablePath: app?.executableURL?.path,
-                                                          localizedName: app?.localizedName)
+        let usesClick = sendPress && SwitcherSupport.usesActivationClick(executablePath: app?.executableURL?.path,
+                                                                       localizedName: app?.localizedName)
         guard !usesClick || postEventRecord != nil else { return false }
         var psn = ProcessSerialNumber()
         guard processForPID(ownerPID, &psn) == noErr else { return false }

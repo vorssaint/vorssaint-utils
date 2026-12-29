@@ -81,10 +81,10 @@ final class WindowUseTracker {
         }
     }
 
-    func beginSpaceHop(_ activation: WindowActivation) {
+    func beginSpaceHop(to target: CGWindowID, pid: pid_t, known: Set<CGWindowID>, activation: WindowActivation) {
         stateLock.withLock {
             guard recording, latestActivation === activation else { return }
-            focusHistory.beginSpaceHop(activation)
+            focusHistory.beginSpaceHop(to: target, pid: pid, known: known, activation: activation)
         }
     }
 
@@ -92,7 +92,7 @@ final class WindowUseTracker {
         let observation: (WindowFocusHistory.Request, Bool)? = stateLock.withLock {
             guard recording, latestActivation === activation, focusHistory.travel === activation else { return nil }
             let refresh = focusHistory.finishTravel()
-            focusHistory.endSpaceHop(failed: outcome != .committed, history: &windowHistory)
+            focusHistory.settlePromotion(outcome: outcome, frontmostPID: frontmostPID, history: &windowHistory)
             guard let pid = frontmostPID else { return nil }
             if let current = focusHistory.current, current.involves(pid) { return (current, refresh) }
             appHistory = WindowUseOrder.promoting(pid, in: appHistory)
@@ -127,26 +127,20 @@ final class WindowUseTracker {
         }
     }
 
-    func endNavigation() {
-        stateLock.withLock { endNavigationLocked() }
+    func endNavigation(cancelledBeforeWrite: Bool = false) {
+        let restored = stateLock.withLock {
+            if focusHistory.interruptTravel() { return false }
+            let previous = focusHistory.current
+            if cancelledBeforeWrite { focusHistory.cancelUnwrittenSwitch(history: &windowHistory) }
+            endNavigationLocked(keepConfirmation: !cancelledBeforeWrite)
+            return previous != focusHistory.current
+        }
+        if restored { observeSelection() }
     }
 
-    private func endNavigationLocked() {
-        focusHistory.endSpaceHop(failed: true, history: &windowHistory)
+    private func endNavigationLocked(keepConfirmation: Bool = false) {
         windowHistory = focusHistory.restoringNavigation(in: windowHistory)
-        focusHistory.endNavigation()
-    }
-
-    func beginSpaceHop(to target: CGWindowID, pid: pid_t, known: Set<CGWindowID>) {
-        stateLock.withLock { focusHistory.beginSpaceHop(to: target, pid: pid, known: known) }
-    }
-
-    func arrivedOnSpace(_ target: CGWindowID) {
-        stateLock.withLock { focusHistory.arrivedOnSpace(target) }
-    }
-
-    func endSpaceHop(failed: Bool) {
-        stateLock.withLock { focusHistory.endSpaceHop(failed: failed, history: &windowHistory) }
+        focusHistory.endNavigation(keepConfirmation: keepConfirmation)
     }
 
     /// Records focus observed elsewhere. `observedByAccessibility` is false
@@ -222,7 +216,7 @@ final class WindowUseTracker {
             focusHistory.switched(
                 to: windowID, pid: pid, previous: source, focusPID: focusPID,
                 sourceRequest: sourceRequest, windowHistory: windowHistory,
-                visible: visible)
+                visible: visible, activation: activation)
             windowHistory = WindowUseOrder.promoting(target: windowID,
                                                      previous: focusHistory.navigation == nil ? source : nil,
                                                      in: windowHistory)
@@ -331,10 +325,6 @@ final class WindowUseTracker {
                handoff || request.involves(pid) {
                 return handoff ? nil : request
             }
-            // An external activation can arrive without a preceding input event.
-            if !handoff, let destination = focusHistory.spaceHopPID, destination != pid {
-                focusHistory.endSpaceHop(failed: true, history: &windowHistory)
-            }
             if focusHistory.navigation != nil { endNavigationLocked() }
             return focusHistory.activate(pid, recording: !handoff, initial: initial)
         }
@@ -399,6 +389,7 @@ final class WindowUseTracker {
         // of the app the user left. Every other activation of Vorssaint, the
         // Dock icon and its own windows included, is a real use and is kept.
         let own = pid == ProcessInfo.processInfo.processIdentifier && ActivationHandoff.isHandingOff
+        if !own, SpaceHop.isIntermediateActivation(pid) { return }
         // The application half is exact and free, so it lands right away; the
         // window half needs Accessibility and happens on the watcher thread.
         let request = recordActivation(pid, handoff: own)

@@ -163,6 +163,16 @@ enum AXWindowResolverTests {
 
         Resolver.reset()
         Resolver.published = [sibling, target]
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, isCancelled: { Resolver.calls.last?.element === sibling }) == nil
+                     && Resolver.calls.count == 2 && Resolver.tokens.isEmpty,
+                     "cancelling during a published candidate skips remaining AX requests")
+        Resolver.reset()
+        suite.expect(Resolver.element(for: 77, in: app, pid: 10, searchesLonger: true,
+                                      isCancelled: { !Resolver.tokens.isEmpty }) == nil && Resolver.tokens.count == 1,
+                     "cancelling a chosen-window lookup stops the remote scan")
+
+        Resolver.reset()
+        Resolver.published = [sibling, target]
         suite.expect(Resolver.element(for: 77, in: app, pid: 10) === target && Resolver.tokens.isEmpty,
                      "a published exact window resolves without a remote probe or sibling substitution")
         suite.expect(target.timeout == Float(0.35),
