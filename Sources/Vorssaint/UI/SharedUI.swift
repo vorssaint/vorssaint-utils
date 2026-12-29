@@ -338,6 +338,7 @@ struct MixedStateCheckbox: NSViewRepresentable {
                               action: #selector(Coordinator.toggled(_:)))
         button.allowsMixedState = true
         button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentHuggingPriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         return button
     }
