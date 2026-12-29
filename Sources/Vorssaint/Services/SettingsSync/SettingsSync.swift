@@ -498,7 +498,7 @@ final class SettingsSync: ObservableObject {
             case .useShared(let value):
                 setValue(value, for: key)
             case .delete:
-                UserDefaults.standard.removeObject(forKey: key)
+                setValue(nil, for: key)
             case .keepLocal(let value):
                 toPush[key] = value
             case .agree, .agreeAbsent, .conflict:
@@ -541,9 +541,16 @@ final class SettingsSync: ObservableObject {
                 incoming: deletions,
                 newlyDeleted: localDeletions,
                 presentKeys: Set(newBaseline.keys))
+            // The incoming shared state is the merge base for this write (and
+            // for a concurrent same-revision write): record it before writing
+            // so writeToShared's pre-write snapshot is not the older baseline.
+            baselineValues = incoming
+            baselineDeletions = deletions
+            baselineRevision = incomingRevision
+            preWriteBaselineValues = incoming
             // writeToShared advances the baseline only when it lands; a
-            // revision recheck that aborts leaves the old baseline so the
-            // next reconcile merges instead of losing the push.
+            // revision recheck that aborts leaves this reconciled baseline so
+            // the next pass merges instead of losing the push.
             writeToShared(values: newBaseline, deletions: mergedDeletions,
                           baseRevision: incomingRevision)
         } else {
@@ -587,17 +594,17 @@ final class SettingsSync: ObservableObject {
 
         switch choice {
         case .keepThisMac:
-            // Keep the local value (already in defaults) and publish it,
-            // overriding the shared side. Merge just the resolved key into the
-            // existing file so keys from categories this Mac does not select,
-            // and any other unresolved conflicts, are preserved.
-            if let local = conflict.localValue { setValue(local, for: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
+            // Keep the local value and publish it, overriding the shared side.
+            // Read the current default rather than the value captured when the
+            // conflict was detected: the user may have edited the key again
+            // while the prompt was waiting, and that newer edit is what they
+            // chose to keep.
+            let localNow = UserDefaults.standard.object(forKey: key)
             let newest = newestKnownShared()
             var merged = newest.settings
             var deletions = newest.deletions
-            if let local = conflict.localValue {
-                merged[key] = local
+            if let localNow {
+                merged[key] = localNow
                 deletions.remove(key)
             } else {
                 merged.removeValue(forKey: key)
@@ -611,7 +618,7 @@ final class SettingsSync: ObservableObject {
                 setValue(shared, for: key)
                 baselineValues[key] = shared
             } else {
-                UserDefaults.standard.removeObject(forKey: key)
+                setValue(nil, for: key)
                 baselineValues.removeValue(forKey: key)
             }
         }
@@ -635,11 +642,42 @@ final class SettingsSync: ObservableObject {
         }
         for key in deletions { UserDefaults.standard.removeObject(forKey: key) }
         applyingIncoming = false
+        for key in values.keys { refreshAppearanceController(for: key) }
+        for key in deletions { refreshAppearanceController(for: key) }
     }
 
     private func setValue(_ value: Any?, for key: String) {
         if let value { UserDefaults.standard.set(value, forKey: key) }
         else { UserDefaults.standard.removeObject(forKey: key) }
+        refreshAppearanceController(for: key)
+    }
+
+    /// `AppAppearanceController` caches appearance and Liquid Glass values in
+    /// `@Published` properties and applies the app appearance itself; writing
+    /// the defaults alone leaves windows and Settings showing the old values.
+    /// Push the newly applied values through the live controller so the change
+    /// is visible during the session.
+    private func refreshAppearanceController(for key: String) {
+        guard key == DefaultsKey.appearance
+            || key == DefaultsKey.liquidGlassEnabled
+            || key == DefaultsKey.notchLiquidGlassEnabled,
+            NSApp != nil
+        else { return }
+        let defaults = UserDefaults.standard
+        let controller = AppAppearanceController.shared
+        switch key {
+        case DefaultsKey.appearance:
+            let value = AppAppearance.sanitized(defaults.string(forKey: DefaultsKey.appearance))
+            if controller.appearance != value { controller.appearance = value }
+        case DefaultsKey.liquidGlassEnabled:
+            let value = defaults.bool(forKey: DefaultsKey.liquidGlassEnabled)
+            if controller.liquidGlassEnabled != value { controller.liquidGlassEnabled = value }
+        case DefaultsKey.notchLiquidGlassEnabled:
+            let value = defaults.bool(forKey: DefaultsKey.notchLiquidGlassEnabled)
+            if controller.notchLiquidGlassEnabled != value { controller.notchLiquidGlassEnabled = value }
+        default:
+            break
+        }
     }
 
     // MARK: - Reading current values
