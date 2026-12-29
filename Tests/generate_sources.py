@@ -1157,6 +1157,12 @@ def main():
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                         "    static func selectionEntries(")
           + "}\n}\n")
+    write("CommandBarRunningApp.swift", "import AppKit\nextension CommandBarRunningAppTests {\n"
+          + "final class Service: Fixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift", prefix)
+                    .replace("private func", "func", 1) for prefix in [
+                        "    private func openApplications(", "    private func runningApplication(for"])
+          + "}\n}\n")
     write("CommandBarBrightness.swift", "import AppKit\n"
           + "extension CommandBarFeatureTests.BrightnessHost {\n"
           + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",

@@ -1021,7 +1021,9 @@ final class CommandBarService: ObservableObject {
         // it on that answer would bring it straight back. Launcher-style apps
         // can misreport isActive, so the workspace's frontmost app is the
         // tiebreaker, as for the Dock.
+        // A menu bar app keeps opening on its combination, as it always did.
         if !isVisible, let app = installedApp(for: entry), let running = runningApplication(for: app),
+           running.activationPolicy == .regular,
            CommandBarRowShortcuts.hidesAppInFront(
                isFrontmost: running.isActive
                    || NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier,
@@ -1580,8 +1582,10 @@ final class CommandBarService: ObservableObject {
     /// redo on every open, which is the only way the live dot tells the truth.
     private func rebuildRunningEntries(index: Bool = true, apps: Bool = true) {
         let bar = FeatureStrings.commandBar(L10n.shared.language)
-        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        quitEntries = CommandBarCatalog.quitEntries(running, bar: bar)
+        let running = openApplications()
+        // Menu bar apps get the dot but no "Quit" row: background helpers run
+        // under the same policy, and a row for each would bury the real apps.
+        quitEntries = CommandBarCatalog.quitEntries(running.filter { $0.activationPolicy == .regular }, bar: bar)
         if apps {
             let bundleIDs = Set(running.compactMap(\.bundleIdentifier))
             let paths = Set(running.compactMap { $0.bundleURL?.standardizedFileURL.path })
@@ -2480,10 +2484,17 @@ final class CommandBarService: ObservableObject {
         return KillProcessService.shared.entries.first { $0.pid == pid }
     }
 
+    /// Every app a person can have open, menu bar apps included. One bundle
+    /// can run twice, once in the Dock and once without it; the Dock one
+    /// comes first, so it is the one a lookup finds.
+    private func openApplications() -> [NSRunningApplication] {
+        let running = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+        return running.filter { $0.activationPolicy == .regular }
+            + running.filter { $0.activationPolicy == .accessory }
+    }
+
     private func runningApplication(for app: InstalledApps.InstalledApp) -> NSRunningApplication? {
-        let running = NSWorkspace.shared.runningApplications.filter {
-            $0.activationPolicy == .regular && !$0.isTerminated
-        }
+        let running = openApplications()
         let path = app.url.resolvingSymlinksInPath().standardizedFileURL.path
         if let exact = running.first(where: {
             $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == path
