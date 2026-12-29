@@ -136,6 +136,62 @@ enum UninstallerTrashTests {
         suite.expect(false, "the size fixture must exercise a populated directory following a symbolic link")
     }
 
+    /// What another installed app embeds keeps the files it shares, wherever
+    /// the bundle sits inside that app. Missing one would offer them.
+    private static func checkEmbeddedOwners(_ suite: TestSuite, home: URL) throws {
+        let fm = FileManager.default
+        let model = AppUninstaller.shared
+        let helperID = "org.fixture.shared.helper"
+        let groupID = "group.org.fixture.shared"
+        let apps = home.appendingPathComponent("Applications", isDirectory: true)
+        let editor = apps.appendingPathComponent("Editor.app", isDirectory: true)
+        let other = apps.appendingPathComponent("Other.app", isDirectory: true)
+        let preferences = home.appendingPathComponent("Library/Preferences/\(helperID).plist")
+        let group = home.appendingPathComponent("Library/Group Containers/\(groupID)", isDirectory: true)
+        try fm.createDirectory(at: preferences.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createDirectory(at: group, withIntermediateDirectories: true)
+        try Data("fixture".utf8).write(to: preferences)
+        try writeBundle(at: editor, id: "org.fixture.editor")
+        try writeBundle(at: editor.appendingPathComponent("Contents/PlugIns/Helper.appex"), id: helperID)
+        defer {
+            model.reset()
+            fixtureGroups = [:]
+            try? fm.removeItem(at: home.appendingPathComponent("Applications"))
+            try? fm.removeItem(at: home.appendingPathComponent("Library"))
+        }
+        for (path, isOwner) in [
+            ("Contents/PlugIns/Helper.appex", true),
+            ("Contents/Library/LoginItems/Helper.app", true),
+            ("Contents/Frameworks/Kit.framework/Versions/B/XPCServices/Helper.xpc", true),
+            ("Contents/PlugIns/Outer.appex/Contents/XPCServices/Helper.XPC", true),
+            ("Contents/Resources/Helper.app", false),
+            ("Contents/Resources/.cache/Helper.xpc", false),
+            ("Contents/Resources/Linked/Helper.xpc", false),
+        ] {
+            try? fm.removeItem(at: other)
+            try writeBundle(at: other, id: "org.fixture.other")
+            var embedded = other.appendingPathComponent(path, isDirectory: true)
+            if path.contains("Linked") {
+                let elsewhere = home.appendingPathComponent("Elsewhere", isDirectory: true)
+                try writeBundle(at: elsewhere.appendingPathComponent("Helper.xpc"), id: helperID)
+                let link = embedded.deletingLastPathComponent()
+                try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.createSymbolicLink(at: link, withDestinationURL: elsewhere)
+                embedded = elsewhere.appendingPathComponent("Helper.xpc", isDirectory: true)
+            } else {
+                try writeBundle(at: embedded, id: helperID)
+            }
+            fixtureGroups = [editor: [groupID], embedded: [groupID]]
+            model.reset()
+            _ = model.select(appURL: editor)
+            DispatchQueue.drain()
+            HomebrewManager.shared.callback?(.success(nil))
+            let offered = Set(model.items.map(\.url.path)).intersection([preferences.path, group.path])
+            suite.expect(offered.count == (isOwner ? 0 : 2),
+                         "\(path) \(isOwner ? "keeps" : "does not claim") the preferences and group it shares, offered \(offered)")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.resolvingSymlinksInPath()
@@ -162,6 +218,7 @@ enum UninstallerTrashTests {
         }
         do {
             try checkSizeBesideSymbolicLink(suite, home: home)
+            try checkEmbeddedOwners(suite, home: home)
             let id = "org.fixture.editor"
             let helperID = "org.fixture.editor.extension"
             let groupID = "group.org.fixture.editor"

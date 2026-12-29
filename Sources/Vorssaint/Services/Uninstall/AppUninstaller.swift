@@ -241,7 +241,7 @@ final class AppUninstaller: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             guard !cancellation.isCancelled else { return }
-            let ownedBundleIDs = Self.allBundleIDs(in: selectedURL, fm: .default)
+            let ownedBundleIDs = Self.allBundleIDs(in: selectedURL)
             let trusted = trashMove != nil || UninstallerSupport.applicationIsInTrustedInstallRoot(
                 selectedURL, home: FileManager.default.homeDirectoryForCurrentUser)
             let knownApplications = trusted
@@ -952,22 +952,7 @@ final class AppUninstaller: ObservableObject {
         }
         var result = codeSigningIdentity(at: appURL,
                                          requireValidSignature: requireValidSignature)
-        let fm = FileManager.default
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
-        guard let enumerator = fm.enumerator(at: appURL,
-                                             includingPropertiesForKeys: Array(keys),
-                                             options: [.skipsHiddenFiles],
-                                             errorHandler: nil) else { return result }
-        var inspected = 0
-        for case let url as URL in enumerator {
-            let values = try? url.resourceValues(forKeys: keys)
-            if values?.isSymbolicLink == true {
-                continue
-            }
-            guard values?.isDirectory == true,
-                  ownedEmbeddedCode(url, in: appURL) else { continue }
-            inspected += 1
-            guard inspected <= 256 else { break }
+        for url in ownedEmbeddedCode(in: appURL) {
             let nested = codeSigningIdentity(at: url,
                                              requireValidSignature: requireValidSignature)
             result.teamIDs.formUnion(nested.teamIDs)
@@ -1018,7 +1003,7 @@ final class AppUninstaller: ObservableObject {
                                                 requiresCurrentOwnership: Bool = true) -> Set<String> {
         var eligible = candidates
         if requiresCurrentOwnership {
-            let current = allBundleIDs(in: selectedURL, fm: .default)
+            let current = allBundleIDs(in: selectedURL)
             eligible = Set(candidates.filter { candidate in
                 current.contains(where: {
                     $0.caseInsensitiveCompare(candidate) == .orderedSame
@@ -1032,19 +1017,24 @@ final class AppUninstaller: ObservableObject {
 
     private static func applicationBundleIdentifiers(in applications: [URL])
         -> [(url: URL, bundleID: String)] {
-        // Walking every installed app's bundle is most of a scan's time.
-        // Each walk is independent, so they run side by side.
-        var bundleIDs = [Set<String>](repeating: [], count: applications.count)
+        // An extension or login item can change without modifying its
+        // parent's Info.plist. Ownership must include the current children.
+        let bundleIDs = concurrently(applications) { allBundleIDs(in: $0) }
+        return zip(applications, bundleIDs).flatMap { url, ids in ids.map { (url, $0) } }
+    }
+
+    /// Opening every installed app is most of a scan's time. Each one is read
+    /// on its own, so they run side by side and keep their order.
+    private static func concurrently<App, Reading>(_ apps: [App], _ read: (App) -> Reading) -> [Reading] {
+        var readings = [Reading?](repeating: nil, count: apps.count)
         let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: applications.count) { index in
-            // An extension or login item can change without modifying its
-            // parent's Info.plist. Ownership must include the current children.
-            let ids = allBundleIDs(in: applications[index], fm: FileManager())
+        DispatchQueue.concurrentPerform(iterations: apps.count) { index in
+            let reading = read(apps[index])
             lock.lock()
-            bundleIDs[index] = ids
+            readings[index] = reading
             lock.unlock()
         }
-        return zip(applications, bundleIDs).flatMap { url, ids in ids.map { (url, $0) } }
+        return readings.compactMap { $0 }
     }
 
     private static func exclusiveGroupIDs(_ candidates: Set<String>,
@@ -1052,15 +1042,12 @@ final class AppUninstaller: ObservableObject {
                                           knownApplications: [URL]) -> Set<String> {
         guard !candidates.isEmpty else { return [] }
         let selectedPath = selectedURL.resolvingSymlinksInPath().standardizedFileURL.path
-        var claimedElsewhere = Set<String>()
-        for url in knownApplications {
+        let others = knownApplications.filter { url in
             let path = url.resolvingSymlinksInPath().standardizedFileURL.path
-            guard path != selectedPath, !path.hasPrefix(selectedPath + "/") else { continue }
-            let groups = signingIdentity(in: url, requireValidSignature: false).groupIDs
-            claimedElsewhere.formUnion(groups.intersection(candidates))
-            if claimedElsewhere == candidates { break }
+            return path != selectedPath && !path.hasPrefix(selectedPath + "/")
         }
-        return candidates.subtracting(claimedElsewhere)
+        return concurrently(others) { signingIdentity(in: $0, requireValidSignature: false).groupIDs }
+            .reduce(candidates) { $0.subtracting($1) }
     }
 
     private static func removalIsStillSafe(_ url: URL,
@@ -1079,31 +1066,46 @@ final class AppUninstaller: ObservableObject {
         return UninstallerSupport.removalPathIsSafe(url, within: root)
     }
 
-    private static func allBundleIDs(in appURL: URL, fm: FileManager) -> Set<String> {
+    private static func allBundleIDs(in appURL: URL) -> Set<String> {
         var result = Set<String>()
         if let primary = UninstallerSupport.verifiedBundleID(UninstallerSupport.bundleIdentifier(of: appURL)) {
             result.insert(primary)
         }
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
-        guard let enumerator = fm.enumerator(at: appURL,
-                                             includingPropertiesForKeys: Array(keys),
-                                             options: [.skipsHiddenFiles],
-                                             errorHandler: nil) else { return result }
-        var inspected = 0
-        for case let url as URL in enumerator {
-            let values = try? url.resourceValues(forKeys: keys)
-            if values?.isSymbolicLink == true {
-                continue
+        for url in ownedEmbeddedCode(in: appURL) {
+            if let id = UninstallerSupport.verifiedBundleID(UninstallerSupport.bundleIdentifier(of: url)) {
+                result.insert(id)
             }
-            guard values?.isDirectory == true,
-                  ownedEmbeddedCode(url, in: appURL),
-                  let id = UninstallerSupport.verifiedBundleID(UninstallerSupport.bundleIdentifier(of: url))
-            else { continue }
-            inspected += 1
-            guard inspected <= 256 else { break }
-            result.insert(id)
         }
         return result
+    }
+
+    /// Every extension, XPC service and login item in an app, however deep:
+    /// one that goes unseen here reads as an identifier nobody else owns.
+    /// This walks all the installed apps, so it takes each entry's type from
+    /// the folder listing instead of asking Foundation about every file.
+    private static func ownedEmbeddedCode(in appURL: URL) -> [URL] {
+        var found: [URL] = []
+        var folders = [appURL.path]
+        while let folder = folders.popLast() {
+            guard let listing = opendir(folder) else { continue }
+            defer { closedir(listing) }
+            while let entry = readdir(listing) {
+                // Some file systems leave the type out of the listing.
+                let type = Int32(entry.pointee.d_type)
+                guard type == DT_DIR || type == DT_UNKNOWN else { continue }
+                let name = withUnsafeBytes(of: &entry.pointee.d_name) {
+                    String(decoding: $0.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+                }
+                let path = folder + "/" + name
+                var info = stat()
+                guard !name.hasPrefix("."), lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                      info.st_flags & UInt32(UF_HIDDEN) == 0 else { continue }
+                folders.append(path)
+                let url = URL(fileURLWithPath: path, isDirectory: true)
+                if ownedEmbeddedCode(url, in: appURL) { found.append(url) }
+            }
+        }
+        return found
     }
 
     private static func ownedEmbeddedCode(_ url: URL, in appURL: URL) -> Bool {
