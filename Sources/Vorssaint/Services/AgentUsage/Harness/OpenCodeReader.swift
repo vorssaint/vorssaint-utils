@@ -247,6 +247,16 @@ struct OpenCodeReader: AgentHarnessReader {
             state.turnOpen = false
             return entries
 
+        case "attention":
+            guard !id.isEmpty else { return [] }
+            if json["status"] as? String == "resolved" {
+                state.pendingAttention.removeValue(forKey: id)
+                return [.attentionResolved(id: id)]
+            }
+            let kind: AgentAttentionKind = json["kind"] as? String == "approval" ? .approval : .question
+            state.pendingAttention[id] = kind
+            return [.attentionNeeded(id: id, kind: kind, date: date)]
+
         default:
             return []
         }

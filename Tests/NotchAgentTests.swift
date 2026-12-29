@@ -41,6 +41,7 @@ enum NotchAgentTests {
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
         preferences(suite)
+        attention(suite)
         limitUse(suite)
         agentDefaults(suite)
         formatting(suite)
@@ -3306,7 +3307,9 @@ enum NotchAgentTests {
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
-                    DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
+                    DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum,
+                    DefaultsKey.notchAgentsAttentionAlert, DefaultsKey.notchAgentsAttentionSound,
+                    DefaultsKey.notchAgentsLimitAlert,
                     DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil } && SettingsBackupSupport.exportKeys().isSuperset(of: keys)
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
@@ -3381,6 +3384,177 @@ enum NotchAgentTests {
         let strip = geometry.compactAgentGeometry(wing: 72)
         suite.expect(!strip.compactActivityUsesFooter && strip.compactActivityWingWidth == 72,
                      "a working agent stays beside the camera")
+    }
+
+    private static func attention(_ suite: TestSuite) {
+        let start = Date(timeIntervalSince1970: 1_790_090_000)
+        let askTime = start.addingTimeInterval(10)
+        let iso = ISO8601DateFormatter()
+        let askTS = iso.string(from: askTime)
+
+        // Claude Code: AskUserQuestion and ExitPlanMode trigger attention; Bash/Edit and sidechains do not.
+        var claude = AgentLogState()
+        _ = AgentLogParser.parseClaude(line(#"{"type":"user","timestamp":"2026-09-21T23:42:40Z","sessionId":"s1","cwd":"/tmp/app","message":{"role":"user","content":"hi"}}"#), state: &claude, now: start)
+        let bash = AgentLogParser.parseClaude(line("""
+            {"type":"assistant","timestamp":"\(askTS)","sessionId":"s1","cwd":"/tmp/app","isSidechain":false,
+            "message":{"id":"m1","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t_bash","name":"Bash","input":{"command":"ls"}}]}}
+            """), state: &claude, now: askTime)
+        suite.expect(!bash.contains { if case .attentionNeeded = $0 { true } else { false } },
+                     "Claude Bash tool_use alone never triggers an approval alert")
+        let sideAsk = AgentLogParser.parseClaude(line("""
+            {"type":"assistant","timestamp":"\(askTS)","sessionId":"s1","cwd":"/tmp/app","isSidechain":true,
+            "message":{"id":"m2","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t_side","name":"AskUserQuestion","input":{"questions":[]}}]}}
+            """), state: &claude, now: askTime)
+        suite.expect(!sideAsk.contains { if case .attentionNeeded = $0 { true } else { false } },
+                     "a Claude sidechain question never alerts the main turn")
+        let ask = AgentLogParser.parseClaude(line("""
+            {"type":"assistant","timestamp":"\(askTS)","sessionId":"s1","cwd":"/tmp/app","isSidechain":false,
+            "message":{"id":"m3","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t_ask","name":"AskUserQuestion","input":{"questions":[]}}]}}
+            """), state: &claude, now: askTime)
+        suite.expect(ask.contains(.attentionNeeded(id: "t_ask", kind: .question, date: askTime)),
+                     "Claude AskUserQuestion emits a question attention entry")
+        let answered = AgentLogParser.parseClaude(line("""
+            {"type":"user","timestamp":"\(askTS)","sessionId":"s1","cwd":"/tmp/app","isSidechain":false,
+            "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t_ask","content":"ok"}]}}
+            """), state: &claude, now: askTime)
+        suite.expect(answered.contains(.attentionResolved(id: "t_ask")),
+                     "Claude tool_result resolves its matching question")
+        let plan = AgentLogParser.parseClaude(line("""
+            {"type":"assistant","timestamp":"\(askTS)","sessionId":"s1","cwd":"/tmp/app","isSidechain":false,
+            "message":{"id":"m4","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t_plan","name":"ExitPlanMode","input":{}}]}}
+            """), state: &claude, now: askTime)
+        suite.expect(plan.contains(.attentionNeeded(id: "t_plan", kind: .approval, date: askTime)),
+                     "Claude ExitPlanMode emits an approval attention entry")
+        let ended = AgentLogParser.parseClaude(line("""
+            {"type":"assistant","timestamp":"\(askTS)","sessionId":"s1","cwd":"/tmp/app","isSidechain":false,
+            "message":{"id":"m5","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}
+            """), state: &claude, now: askTime)
+        suite.expect(ended.contains(.attentionResolved(id: "")),
+                     "ending a Claude turn clears any pending attention")
+
+        // Codex: approval events and blocking request_user_input alert; async variant and subagents do not.
+        var codex = AgentLogState()
+        _ = AgentLogParser.parseCodex(line(#"{"type":"session_meta","payload":{"id":"t1","cwd":"/tmp/app"}}"#), state: &codex, now: start)
+        let execReq = AgentLogParser.parseCodex(line("""
+            {"type":"event_msg","timestamp":"\(askTS)","payload":{"type":"exec_approval_request","call_id":"c1"}}
+            """), state: &codex, now: askTime)
+        suite.expect(execReq.contains(.attentionNeeded(id: "c1", kind: .approval, date: askTime)),
+                     "Codex exec_approval_request triggers approval attention")
+        let execBegin = AgentLogParser.parseCodex(line("""
+            {"type":"event_msg","timestamp":"\(askTS)","payload":{"type":"exec_command_begin","call_id":"c1"}}
+            """), state: &codex, now: askTime)
+        suite.expect(execBegin.contains(.attentionResolved(id: "c1")),
+                     "Codex exec_command_begin resolves its matching approval")
+        let asyncInput = AgentLogParser.parseCodex(line("""
+            {"type":"response_item","timestamp":"\(askTS)","payload":{"type":"function_call","name":"request_user_input_async","call_id":"c_async"}}
+            """), state: &codex, now: askTime)
+        suite.expect(asyncInput.isEmpty, "Codex request_user_input_async never triggers a blocking question alert")
+        let syncInput = AgentLogParser.parseCodex(line("""
+            {"type":"response_item","timestamp":"\(askTS)","payload":{"type":"function_call","name":"request_user_input","call_id":"c_sync"}}
+            """), state: &codex, now: askTime)
+        suite.expect(syncInput.contains(.attentionNeeded(id: "c_sync", kind: .question, date: askTime)),
+                     "Codex blocking request_user_input triggers question attention")
+        let syncOut = AgentLogParser.parseCodex(line("""
+            {"type":"response_item","timestamp":"\(askTS)","payload":{"type":"function_call_output","call_id":"c_sync","output":"ok"}}
+            """), state: &codex, now: askTime)
+        suite.expect(syncOut.contains(.attentionResolved(id: "c_sync")),
+                     "Codex function_call_output resolves its matching question")
+
+        var codexSub = AgentLogState()
+        _ = AgentLogParser.parseCodex(line(#"{"type":"session_meta","payload":{"id":"t2","source":{"subagent":"x"}}}"#), state: &codexSub, now: start)
+        suite.expect(AgentLogParser.parseCodex(line(#"{"type":"event_msg","payload":{"type":"exec_approval_request","call_id":"cs1"}}"#),
+                                               state: &codexSub, now: askTime).isEmpty,
+                     "Codex subagent approvals are ignored")
+
+        // Copilot: permission and user_input requests alert and resolve; subagents ignored.
+        var copilot = AgentLogState()
+        let permReq = AgentLogParser.parseCopilot(line("""
+            {"type":"permission.requested","timestamp":"\(askTS)","data":{"requestId":"p1"}}
+            """), state: &copilot, now: askTime)
+        suite.expect(permReq.contains(.attentionNeeded(id: "p1", kind: .approval, date: askTime)),
+                     "Copilot permission.requested triggers approval attention")
+        let permDone = AgentLogParser.parseCopilot(line("""
+            {"type":"permission.completed","timestamp":"\(askTS)","data":{"requestId":"p1"}}
+            """), state: &copilot, now: askTime)
+        suite.expect(permDone.contains(.attentionResolved(id: "p1")),
+                     "Copilot permission.completed resolves its approval")
+        let inputReq = AgentLogParser.parseCopilot(line("""
+            {"type":"user_input.requested","timestamp":"\(askTS)","data":{"requestId":"u1"}}
+            """), state: &copilot, now: askTime)
+        suite.expect(inputReq.contains(.attentionNeeded(id: "u1", kind: .question, date: askTime)),
+                     "Copilot user_input.requested triggers question attention")
+        suite.expect(AgentLogParser.parseCopilot(line("""
+            {"type":"permission.requested","agentId":"sub","timestamp":"\(askTS)","data":{"requestId":"p2"}}
+            """), state: &copilot, now: askTime).isEmpty,
+                     "Copilot subagent permission requests are ignored")
+
+        // OpenCode: synthetic attention rows emit and resolve.
+        var opencode = AgentLogState()
+        let ocPending = AgentLogParser.parseOpenCode(line("""
+            {"role":"attention","id":"q1","session_id":"oc1","kind":"question","status":"pending","time_created":1790090010000}
+            """), state: &opencode, now: askTime)
+        suite.expect(ocPending.contains(.attentionNeeded(id: "q1", kind: .question, date: askTime)),
+                     "OpenCode pending question triggers attention")
+        let ocResolved = AgentLogParser.parseOpenCode(line("""
+            {"role":"attention","id":"q1","session_id":"oc1","kind":"question","status":"resolved","time_created":1790090020000}
+            """), state: &opencode, now: askTime)
+        suite.expect(ocResolved.contains(.attentionResolved(id: "q1")),
+                     "OpenCode resolved question clears attention")
+
+        // AgentUsageStore: no replay alerts, live dedupe, approval precedence, idle retention, and clearing.
+        let store = AgentUsageStore()
+        let file = "/logs/a.jsonl"
+        store.apply([.turnBegan(start), .turnContext(model: "", project: "vorssaint")], file: file, provider: .claude,
+                    tracksTurns: true, modified: start, now: start)
+        let replay = store.apply([.attentionNeeded(id: "old", kind: .question, date: start)], file: file, provider: .claude,
+                                 tracksTurns: true, modified: start, now: askTime)
+        suite.expect(replay.isEmpty, "initial history replay never emits attention events")
+        store.reportsTransitions = true
+        let qEvents = store.apply([.attentionNeeded(id: "q1", kind: .question, date: askTime)], file: file, provider: .claude,
+                                  tracksTurns: true, modified: askTime, now: askTime)
+        suite.expect(qEvents == [.needsAttention(provider: .claude, kind: .question, project: "vorssaint")]
+                        && store.live.first?.attention == .question,
+                     "a new live question emits an event and marks the session")
+        let dupEvents = store.apply([.attentionNeeded(id: "q1", kind: .question, date: askTime)], file: file, provider: .claude,
+                                    tracksTurns: true, modified: askTime, now: askTime)
+        suite.expect(dupEvents.isEmpty, "a repeated line for the same pending request never double-alerts")
+        let aEvents = store.apply([.attentionNeeded(id: "a1", kind: .approval, date: askTime.addingTimeInterval(2))],
+                                  file: file, provider: .claude, tracksTurns: true, modified: askTime, now: askTime.addingTimeInterval(2))
+        suite.expect(aEvents == [.needsAttention(provider: .claude, kind: .approval, project: "vorssaint")]
+                        && store.live.first?.attention == .approval,
+                     "approval takes precedence over a concurrent question")
+        store.closeIdleTurns(now: askTime.addingTimeInterval(NotchAgentSupport.idleTurn + 60), after: NotchAgentSupport.idleTurn)
+        suite.expect(store.live.count == 1 && store.live.first?.attention == .approval,
+                     "an attention-waiting turn stays visible past the idle timeout")
+        store.apply([.attentionResolved(id: "a1")], file: file, provider: .claude, tracksTurns: true, modified: askTime, now: askTime)
+        suite.expect(store.live.first?.attention == .question,
+                     "resolving approval falls back to the remaining pending question")
+        store.apply([.attentionResolved(id: "")], file: file, provider: .claude, tracksTurns: true, modified: askTime, now: askTime)
+        suite.expect(store.live.first?.attention == nil && store.live.first?.attentionSince == nil,
+                     "clearing all pending requests restores normal running state")
+
+        // Support helpers, notice priority, and localization coverage.
+        let s1 = AgentLiveSession(id: "1", provider: .claude, started: start, lastActivity: start,
+                                  model: "", project: "", tokens: AgentTokens(), cost: 0, attention: .question)
+        let s2 = AgentLiveSession(id: "2", provider: .codex, started: start, lastActivity: start,
+                                  model: "", project: "", tokens: AgentTokens(), cost: 0, attention: .approval)
+        suite.expect(NotchAgentSupport.highestAttention([]) == nil
+                        && NotchAgentSupport.highestAttention([s1]) == .question
+                        && NotchAgentSupport.highestAttention([s1, s2]) == .approval,
+                     "highestAttention picks approval ahead of question")
+        suite.expect(NotchSupport.shouldReplace(.battery, currentPriority: NotchEvent.battery.priority,
+                                                with: .agents, incomingPriority: 2)
+                        && !NotchSupport.shouldReplace(.agents, currentPriority: 2,
+                                                       with: .battery, incomingPriority: NotchEvent.battery.priority),
+                     "an urgent agent attention notice replaces lower-priority notices and resists being replaced by them")
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.notchAgents(language)
+            suite.expect(!text.approvalShort.isEmpty && !text.questionShort.isEmpty
+                            && !text.attentionAlert.isEmpty && !text.attentionSound.isEmpty
+                            && text.needsApproval("Claude").contains("Claude")
+                            && text.needsInput("Codex").contains("Codex"),
+                         "attention strings are complete in \(language.rawValue)")
+        }
     }
 
     private static func formatting(_ suite: TestSuite) {

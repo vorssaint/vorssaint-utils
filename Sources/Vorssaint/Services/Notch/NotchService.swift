@@ -17,6 +17,12 @@ struct NotchNotice: Equatable {
     var notificationID: UUID? = nil
     /// The agent an AI notice is about, which tints its mark.
     var agent: AgentProvider? = nil
+    /// Set when an AI notice alerts the person that an agent needs approval or input.
+    var agentAttention: AgentAttentionKind? = nil
+    /// Overrides the event's default priority when a specific notice is more urgent.
+    var priorityOverride: Int? = nil
+    /// Overrides the event's default display duration when a specific notice needs longer.
+    var durationOverride: TimeInterval? = nil
     /// With the companion on, it takes the symbol's place in the notice and
     /// plays this, so the notice itself is its reaction.
     var mascot: NotchMascotReaction? = nil
@@ -25,6 +31,9 @@ struct NotchNotice: Equatable {
     var minimumWings = NotchNoticeWings.zero
     /// A centered preview must still cover the point on the banner that opened it.
     var minimumPreviewWidth: CGFloat = 0
+
+    var effectivePriority: Int { priorityOverride ?? event.priority }
+    var effectiveDuration: TimeInterval { durationOverride ?? event.duration }
 
     enum ClickTarget: Hashable {
         case event(NotchEvent, title: String, detail: String?)
@@ -883,19 +892,28 @@ final class NotchService: ObservableObject {
     private func agentStripWing(in geometry: NotchGeometry) -> CGFloat {
         let provisional = geometry.compactAgentGeometry(wing: NotchAgentSupport.stripWingRange.lowerBound)
         let size = NotchAgentSupport.stripTextSize(height: provisional.compactActivityContentHeight)
-        let shape = NotchAgentSupport.readingShape(NotchAgentSupport.stripReading(
-            AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
-            display: NotchAgentSupport.limitDisplay(), focus: NotchAgentSupport.limitFocus(), now: Date()))
+        let snapshot = AgentUsageService.shared.snapshot
+        let shape: String
+        if let attention = NotchAgentSupport.highestAttention(snapshot.live) {
+            let text = FeatureStrings.notchAgents(L10n.shared.language)
+            shape = NotchAgentSupport.attentionStripText(attention, text: text)
+        } else {
+            shape = NotchAgentSupport.readingShape(NotchAgentSupport.stripReading(
+                snapshot, readout: NotchAgentSupport.readout(),
+                display: NotchAgentSupport.limitDisplay(), focus: NotchAgentSupport.limitFocus(), now: Date()))
+        }
         let width = (shape as NSString).size(withAttributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
         ]).width
-        let reading = width.rounded(.up) + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
+        let extraIcon: CGFloat = NotchAgentSupport.highestAttention(snapshot.live) != nil ? 12 : 0
+        let reading = width.rounded(.up) + extraIcon + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
         // The marks on the other side, drawn as the strip draws them: two
         // working agents share a smaller size, each in a frame wider than it.
-        let working = Set(AgentUsageService.shared.snapshot.live.map(\.provider)).count
+        let working = Set(snapshot.live.map(\.provider)).count
         let mark = CGFloat(working > 1 ? 11 : 14)
         let frame = mark * 1.45 + 1
         let marks = CGFloat(max(1, working)) * frame + CGFloat(max(0, working - 1))
+            + (NotchAgentSupport.highestAttention(snapshot.live) != nil ? 10 : 0)
             + provisional.compactActivityEdgeInset(boxHeight: mark + 4, radius: (mark + 4) / 2)
         return max(reading, marks) + NotchAgentSupport.stripCameraGap
     }
@@ -1191,9 +1209,15 @@ final class NotchService: ObservableObject {
             return layout.downloadSurface(name: download?.name ?? FeatureStrings.notchFiles(language).downloadsTitle,
                                           hasProgress: download?.fraction != nil, geometry: geometry, language: language)
         case .agents:
-            let reading = NotchAgentSupport.stripReading(AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
+            let snapshot = AgentUsageService.shared.snapshot
+            let reading: String
+            if let attention = NotchAgentSupport.highestAttention(snapshot.live) {
+                reading = NotchAgentSupport.attentionStripText(attention, text: FeatureStrings.notchAgents(language)) + "  "
+            } else {
+                reading = NotchAgentSupport.stripReading(snapshot, readout: NotchAgentSupport.readout(),
                                                          display: NotchAgentSupport.limitDisplay(),
                                                          focus: NotchAgentSupport.limitFocus(), now: Date())
+            }
             return layout.agentSurface(reading: reading, working: working, geometry: geometry)
         case .calendar:
             guard let countdown = NotchCalendarService.shared.countdown else { return geometry.restingSize(showsContent: false) }
@@ -2528,7 +2552,9 @@ final class NotchService: ObservableObject {
     @discardableResult
     func show(_ incoming: NotchNotice) -> Bool {
         guard showsSystemFeedback, NotchSupport.routes(incoming.event),
-              NotchSupport.shouldReplace(notice?.event, with: incoming.event, held: noticeExpanded) else { return false }
+              NotchSupport.shouldReplace(notice?.event, currentPriority: notice?.effectivePriority ?? 0,
+                                         with: incoming.event, incomingPriority: incoming.effectivePriority,
+                                         held: noticeExpanded) else { return false }
         // A replacement can see the pointer outside before the old banner's
         // tracking exit. Its pending opening must not restart the new timer.
         if inside, holdsNotification, !noticeExpanded {
@@ -2561,9 +2587,9 @@ final class NotchService: ObservableObject {
         if let id = incoming.notificationID, holdsNotification, windowHost?.containsHover(NSEvent.mouseLocation) == true {
             hoverWork?.cancel(); hoverWork = nil
             inside = true
-            if !holdNotification(id) { scheduleNoticeDismissal(after: incoming.event.duration) }
+            if !holdNotification(id) { scheduleNoticeDismissal(after: incoming.effectiveDuration) }
         } else {
-            scheduleNoticeDismissal(after: incoming.event.duration)
+            scheduleNoticeDismissal(after: incoming.effectiveDuration)
         }
         return true
     }
@@ -4923,7 +4949,8 @@ final class NotchService: ObservableObject {
             // ending, the first read landing, which agents have cards, and
             // which are working, since each one's mark widens the strip.
             AgentUsageService.shared.$snapshot
-                .map { ($0.loaded, $0.live.isEmpty, $0.seen, $0.cursorProjectsFound, Set($0.live.map(\.provider))) }
+                .map { ($0.loaded, $0.live.isEmpty, $0.seen, $0.cursorProjectsFound,
+                        Set($0.live.map(\.provider)), NotchAgentSupport.highestAttention($0.live)) }
                 .removeDuplicates(by: ==)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
@@ -5032,6 +5059,21 @@ final class NotchService: ObservableObject {
                              symbol: provider.symbol, agent: provider))
             // After the notice, the companion cheers the finished task.
             reactMascot(.celebrate)
+        case .needsAttention(let provider, let kind, let project):
+            let title = kind == .approval ? text.needsApproval(provider.displayName) : text.needsInput(provider.displayName)
+            let fallback = kind == .approval ? text.approvalShort : text.questionShort
+            let shown = show(NotchNotice(event: .agents, title: title,
+                                         detail: project.isEmpty ? fallback : project,
+                                         symbol: NotchAgentSupport.attentionSymbol(kind),
+                                         agent: provider, agentAttention: kind,
+                                         priorityOverride: 2, durationOverride: 12,
+                                         mascot: .surprised))
+            reactMascot(.surprised)
+            if shown, NotchAgentSupport.attentionSoundEnabled() {
+                let chime = NSSound(named: NSSound.Name("Tink")) ?? NSSound(named: NSSound.Name("Glass"))
+                chime?.stop()
+                chime?.play()
+            }
         case .limitWarning(let provider, let limit):
             show(NotchNotice(event: .agents, title: "\(provider.displayName) · \(window(limit))",
                              detail: NotchAgentSupport.limitShare(limit, display: NotchAgentSupport.limitDisplay(),

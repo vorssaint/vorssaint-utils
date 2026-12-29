@@ -195,6 +195,39 @@ enum NotchAgentSupport {
         return value.isFinite ? min(3600, max(0, value)) : defaultFinishMinimum
     }
 
+    /// Whether the island alerts when an agent needs approval or asks a question.
+    static func attentionAlertEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.notchAgentsAttentionAlert) as? Bool ?? true
+    }
+
+    /// Whether an attention alert also plays a single subtle chime.
+    static func attentionSoundEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.notchAgentsAttentionSound) as? Bool ?? false
+    }
+
+    /// The most urgent pending request across active sessions (approval before question).
+    static func highestAttention(_ live: [AgentLiveSession]) -> AgentAttentionKind? {
+        if live.contains(where: { $0.attention == .approval }) { return .approval }
+        if live.contains(where: { $0.attention == .question }) { return .question }
+        return nil
+    }
+
+    /// Short label for the closed strip while an agent waits on the person.
+    static func attentionStripText(_ kind: AgentAttentionKind, text: NotchAgentStrings) -> String {
+        switch kind {
+        case .approval: return text.approvalShort
+        case .question: return text.questionShort
+        }
+    }
+
+    /// SF Symbol representing a pending approval or question.
+    static func attentionSymbol(_ kind: AgentAttentionKind) -> String {
+        switch kind {
+        case .approval: return "exclamationmark.shield.fill"
+        case .question: return "questionmark.bubble.fill"
+        }
+    }
+
     /// Percent used that earns a warning; nil while warnings are off.
     static func limitThreshold(in defaults: UserDefaults = .standard) -> Double? {
         guard defaults.object(forKey: DefaultsKey.notchAgentsLimitAlert) as? Bool ?? true else { return nil }

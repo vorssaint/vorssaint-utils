@@ -10,7 +10,9 @@ enum AgentUsageEventDeliveryTests {
         static var minimum: TimeInterval? = 10
         static var threshold: Double? = 0.2
         static var budget: Double? = 1
+        static var attentionAlert = true
         static func finishMinimum() -> TimeInterval? { minimum }
+        static func attentionAlertEnabled() -> Bool { attentionAlert }
         static func limitThreshold() -> Double? { threshold }
         static func dailyBudget() -> Double? { budget }
     }
@@ -44,15 +46,17 @@ enum AgentUsageEventDeliveryTests {
             NotchAgentSupport.minimum = 10
             NotchAgentSupport.threshold = 0.2
             NotchAgentSupport.budget = 1
+            NotchAgentSupport.attentionAlert = true
         }
         let host = Host()
         let finished = AgentUsageEvent.finished(provider: .claude, duration: 20, cost: 0.5,
                                                   tokens: 30, project: "example")
         let window = AgentLimitWindow(id: "test", kind: .session, minutes: 300, scope: nil,
                                       usedPercent: 90, resetsAt: nil)
+        let attention = AgentUsageEvent.needsAttention(provider: .claude, kind: .approval, project: "example")
         let events: [AgentUsageEvent] = [finished, .limitWarning(provider: .claude, window: window),
                                        .limitReset(provider: .claude, window: window),
-                                       .budgetReached(spent: 2, budget: 1, partial: false)]
+                                       .budgetReached(spent: 2, budget: 1, partial: false), attention]
         for event in events { host.report(event) }
         // Stop/restart can finish on main before any queued event is delivered.
         host.session += 1
@@ -142,6 +146,8 @@ enum AgentUsageEventDeliveryTests {
         host.report(events[2])
         NotchAgentSupport.budget = nil
         host.report(events[3])
+        NotchAgentSupport.attentionAlert = false
+        host.report(attention)
         drain()
         suite.expect(host.events.values.isEmpty, "duration and disabled-alert preferences still filter current events")
     }

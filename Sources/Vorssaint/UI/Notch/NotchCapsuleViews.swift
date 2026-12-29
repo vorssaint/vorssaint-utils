@@ -73,8 +73,10 @@ struct NotchCapsuleNoticeView: View {
 
     private var tint: Color {
         switch notice.event {
-        // A warning reads as one in any agent's color; other AI notices wear it.
-        case .agents: return notice.symbol.hasPrefix("exclamationmark") ? .orange : notice.agent?.tint ?? .white
+        // A warning or attention request reads as orange regardless of agent color.
+        case .agents:
+            return notice.agentAttention != nil || notice.symbol.hasPrefix("exclamationmark")
+                ? .orange : notice.agent?.tint ?? .white
         case .timer: return .orange
         default: return .white
         }
@@ -126,9 +128,9 @@ struct NotchCapsuleNoticeView: View {
     private var messageRow: some View {
         HStack(spacing: CapsuleLayout.spacing) {
             mark
-            // A timer's notice keeps the orange its strip wears.
+            // A timer's or attention notice keeps the orange its strip wears.
             Text(notice.title).capsuleTitle().layoutPriority(1)
-                .foregroundStyle(notice.event == .timer ? Color.orange : .white)
+                .foregroundStyle(notice.event == .timer || notice.agentAttention != nil ? Color.orange : .white)
             if !notice.detail.isEmpty {
                 Text(notice.detail).capsuleDetail()
                     .truncationMode(notice.event == .accessory ? .middle : .tail)
@@ -458,26 +460,44 @@ struct NotchCapsuleAgentStrip: View {
 
     @ViewBuilder private func row(live: [AgentLiveSession]) -> some View {
         let working = working(live)
+        let attention = NotchAgentSupport.highestAttention(live)
+        let text = FeatureStrings.notchAgents(l10n.language)
         NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
             HStack(spacing: CapsuleLayout.spacing) {
-                NotchCapsuleAgentMarks(providers: working)
-                NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
-                    let text = reading(at: date, live: live)
-                    Text(text)
-                        .font(Font(CapsuleLayout.readingFont as CTFont))
-                        .foregroundStyle(working.first?.tint ?? .white)
-                        .lineLimit(1).fixedSize()
-                        // A reading that gains a digit, like an hour passing,
-                        // widens the capsule; the service measures the same.
-                        .onChange(of: NotchAgentSupport.readingShape(text)) { _, _ in
-                            DispatchQueue.main.async { service.refreshPresentation() }
-                        }
+                HStack(spacing: 3) {
+                    NotchCapsuleAgentMarks(providers: working)
+                    if attention != nil {
+                        NotchAgentPulse(tint: .orange, size: 4)
+                    }
+                }
+                if let attention {
+                    HStack(spacing: 3) {
+                        Image(systemName: NotchAgentSupport.attentionSymbol(attention))
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(NotchAgentSupport.attentionStripText(attention, text: text))
+                            .font(Font(CapsuleLayout.readingFont as CTFont))
+                            .lineLimit(1).fixedSize()
+                    }
+                    .foregroundStyle(.orange)
+                } else {
+                    NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                        let readingText = reading(at: date, live: live)
+                        Text(readingText)
+                            .font(Font(CapsuleLayout.readingFont as CTFont))
+                            .foregroundStyle(working.first?.tint ?? .white)
+                            .lineLimit(1).fixedSize()
+                            // A reading that gains a digit, like an hour passing,
+                            // widens the capsule; the service measures the same.
+                            .onChange(of: NotchAgentSupport.readingShape(readingText)) { _, _ in
+                                DispatchQueue.main.async { service.refreshPresentation() }
+                            }
+                    }
                 }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(reading(at: Date(), live: live))
+        .accessibilityValue(attention.map { NotchAgentSupport.attentionStripText($0, text: text) } ?? reading(at: Date(), live: live))
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
 

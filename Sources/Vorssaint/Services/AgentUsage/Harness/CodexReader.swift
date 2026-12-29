@@ -15,6 +15,9 @@ struct CodexReader: AgentHarnessReader {
         case "token_usage_record", "turn_context", "session_meta": break
         case "event_msg":
             guard let event = AgentLogParser.firstType(line, from: kind.end), AgentLogParser.codexEvents.contains(event.name) else { return [] }
+        case "response_item":
+            guard AgentLogParser.contains(line, #""request_user_input""#)
+                    || (!state.pendingAttention.isEmpty && AgentLogParser.contains(line, #""function_call_output""#)) else { return [] }
         default: return []
         }
         guard let json = AgentLogParser.object(line), let payload = json["payload"] as? [String: Any] else { return [] }
@@ -56,6 +59,27 @@ struct CodexReader: AgentHarnessReader {
                                responseTier: payload["service_tier"] as? String, state: state)]
         case "event_msg":
             return codexEvent(payload, eventDate: eventDate, now: now, state: &state)
+        case "response_item":
+            return codexResponseItem(payload, eventDate: eventDate, now: now, state: &state)
+        default:
+            return []
+        }
+    }
+
+    private func codexResponseItem(_ payload: [String: Any], eventDate: Date?, now: Date, state: inout AgentLogState) -> [AgentLogEntry] {
+        guard !state.codexSubagent else { return [] }
+        let date = eventDate ?? now
+        switch payload["type"] as? String {
+        case "function_call":
+            // Only the blocking request_user_input waits on the person; the
+            // async variant returns immediately with a tool output.
+            guard payload["name"] as? String == "request_user_input" else { return [] }
+            let id = (payload["call_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "codex-input:\(date.timeIntervalSince1970)"
+            state.pendingAttention[id] = .question
+            return [.attentionNeeded(id: id, kind: .question, date: date)]
+        case "function_call_output":
+            guard let id = payload["call_id"] as? String, state.pendingAttention.removeValue(forKey: id) != nil else { return [] }
+            return [.attentionResolved(id: id)]
         default:
             return []
         }
@@ -104,16 +128,49 @@ struct CodexReader: AgentHarnessReader {
                 state.serviceTier = AgentLogParser.serviceTier(tier)
             }
             return []
+        case "exec_approval_request":
+            guard !state.codexSubagent else { return [] }
+            let id = (payload["call_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "codex-exec-approval"
+            state.pendingAttention[id] = .approval
+            return [.attentionNeeded(id: id, kind: .approval, date: date)]
+        case "apply_patch_approval_request":
+            guard !state.codexSubagent else { return [] }
+            let id = (payload["call_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "codex-patch-approval"
+            state.pendingAttention[id] = .approval
+            return [.attentionNeeded(id: id, kind: .approval, date: date)]
+        case "request_user_input":
+            guard !state.codexSubagent else { return [] }
+            let id = (payload["call_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "codex-input"
+            state.pendingAttention[id] = .question
+            return [.attentionNeeded(id: id, kind: .question, date: date)]
+        case "exec_command_begin", "patch_apply_begin":
+            let fallback = payload["type"] as? String == "exec_command_begin" ? "codex-exec-approval" : "codex-patch-approval"
+            let id = (payload["call_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if let id, state.pendingAttention.removeValue(forKey: id) != nil {
+                return [.attentionResolved(id: id)]
+            }
+            if state.pendingAttention.removeValue(forKey: fallback) != nil {
+                return [.attentionResolved(id: fallback)]
+            }
+            return []
         case "task_started":
             state.turnOpen = true
-            return [.turnBegan(AgentLogParser.seconds(payload["started_at"]) ?? date)]
+            let hadAttention = !state.pendingAttention.isEmpty
+            state.pendingAttention.removeAll()
+            var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+            entries.append(.turnBegan(AgentLogParser.seconds(payload["started_at"]) ?? date))
+            return entries
         case "task_complete", "turn_aborted":
             let open = state.turnOpen
             state.turnOpen = false
-            guard open else { return [] }
+            let hadAttention = !state.pendingAttention.isEmpty
+            state.pendingAttention.removeAll()
+            guard open else { return hadAttention ? [.attentionResolved(id: "")] : [] }
             let duration = (payload["duration_ms"] as? NSNumber).map { $0.doubleValue / 1000 }
-            return [.turnEnded(AgentLogParser.seconds(payload["completed_at"]) ?? date,
-                               completed: payload["type"] as? String == "task_complete", duration: duration)]
+            var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+            entries.append(.turnEnded(AgentLogParser.seconds(payload["completed_at"]) ?? date,
+                                      completed: payload["type"] as? String == "task_complete", duration: duration))
+            return entries
         default:
             return []
         }

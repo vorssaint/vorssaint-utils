@@ -20,7 +20,12 @@ struct ClaudeReader: AgentHarnessReader {
             guard json["isSidechain"] as? Bool != true else { return [] }
             let open = state.turnOpen
             state.turnOpen = false
-            return open ? [.turnEnded(nil, completed: false, duration: nil)] : []
+            state.runningCommands.removeAll()
+            let hadAttention = !state.pendingAttention.isEmpty
+            state.pendingAttention.removeAll()
+            var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+            if open { entries.append(.turnEnded(nil, completed: false, duration: nil)) }
+            return entries
         }
         // A tool that ends the turn, like the structured output a scripted
         // session returns, gets no reply after its result: the session is done.
@@ -28,7 +33,12 @@ struct ClaudeReader: AgentHarnessReader {
            json["toolEndsTurn"] as? Bool == true, json["isSidechain"] as? Bool != true {
             let open = state.turnOpen
             state.turnOpen = false
-            return open ? [.turnEnded(AgentLogParser.timestamp(json["timestamp"]) ?? now, completed: true, duration: nil)] : []
+            state.runningCommands.removeAll()
+            let hadAttention = !state.pendingAttention.isEmpty
+            state.pendingAttention.removeAll()
+            var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+            if open { entries.append(.turnEnded(AgentLogParser.timestamp(json["timestamp"]) ?? now, completed: true, duration: nil)) }
+            return entries
         }
         // /clear resets the context and may have no reply. A project command
         // uses the same tags and starts work as soon as the user invokes it.
@@ -42,14 +52,20 @@ struct ClaudeReader: AgentHarnessReader {
                 let wasOpen = state.turnOpen
                 state.turnOpen = false
                 state.runningCommands.removeAll()
-                if wasOpen { return [.turnEnded(nil, completed: false, duration: nil)] }
+                let hadAttention = !state.pendingAttention.isEmpty
+                state.pendingAttention.removeAll()
+                var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+                if wasOpen { entries.append(.turnEnded(nil, completed: false, duration: nil)) }
+                return entries
             }
             return []
         }
         // Tool results arrive inside a turn and can be large; while a turn is
         // open, the line only has to say that work goes on.
         if state.turnOpen {
-            if !state.runningCommands.isEmpty, let json = AgentLogParser.object(line), json["type"] as? String == "user",
+            var resolved: [AgentLogEntry] = []
+            if (!state.runningCommands.isEmpty || !state.pendingAttention.isEmpty),
+               let json = AgentLogParser.object(line), json["type"] as? String == "user",
                json["isMeta"] as? Bool != true, json["isSidechain"] as? Bool != true {
                 let content = (json["message"] as? [String: Any])?["content"]
                 let results = (content as? [[String: Any]] ?? []).filter { $0["type"] as? String == "tool_result" }
@@ -57,15 +73,24 @@ struct ClaudeReader: AgentHarnessReader {
                     // A result can quote other commands or contain a log.
                     // Only its own call identifier completes that command.
                     for result in results {
-                        if let id = result["tool_use_id"] as? String { state.runningCommands.remove(id) }
+                        if let id = result["tool_use_id"] as? String {
+                            state.runningCommands.remove(id)
+                            if state.pendingAttention.removeValue(forKey: id) != nil {
+                                resolved.append(.attentionResolved(id: id))
+                            }
+                        }
                     }
                 } else {
                     // A prompt inside an open turn, as when a session killed
                     // in the middle of a command resumes, leaves it behind.
                     state.runningCommands = []
+                    if !state.pendingAttention.isEmpty {
+                        state.pendingAttention.removeAll()
+                        resolved.append(.attentionResolved(id: ""))
+                    }
                 }
             }
-            return [.turnActive(nil)]
+            return resolved + [.turnActive(nil)]
         }
         // A subagent's prompts and tool output never open a turn, and its
         // tool output can be large: no need to decode it to know that.
@@ -75,7 +100,11 @@ struct ClaudeReader: AgentHarnessReader {
         adopt(json, into: &state)
         state.turnOpen = true
         state.runningCommands = []
-        return [.turnBegan(AgentLogParser.timestamp(json["timestamp"]) ?? now)]
+        let hadAttention = !state.pendingAttention.isEmpty
+        state.pendingAttention.removeAll()
+        var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+        entries.append(.turnBegan(AgentLogParser.timestamp(json["timestamp"]) ?? now))
+        return entries
     }
 
     private func claudeAssistant(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
@@ -119,12 +148,25 @@ struct ClaudeReader: AgentHarnessReader {
             // An error written in place of a reply, like a spent limit, stops
             // the turn without finishing it.
             let failed = json["isApiErrorMessage"] as? Bool == true || model.hasPrefix("<")
+            if !state.pendingAttention.isEmpty {
+                state.pendingAttention.removeAll()
+                entries.append(.attentionResolved(id: ""))
+            }
             if state.turnOpen { entries.append(.turnEnded(date, completed: !failed, duration: nil)) }
             state.turnOpen = false
         default:
-            for block in message["content"] as? [[String: Any]] ?? []
-            where block["type"] as? String == "tool_use" && block["name"] as? String == "Bash" {
-                if let id = block["id"] as? String { state.runningCommands.insert(id) }
+            for block in message["content"] as? [[String: Any]] ?? [] where block["type"] as? String == "tool_use" {
+                let name = block["name"] as? String ?? ""
+                guard let id = block["id"] as? String, !id.isEmpty else { continue }
+                if name == "Bash" {
+                    state.runningCommands.insert(id)
+                } else if name == "AskUserQuestion" {
+                    state.pendingAttention[id] = .question
+                    entries.append(.attentionNeeded(id: id, kind: .question, date: date))
+                } else if name == "ExitPlanMode" {
+                    state.pendingAttention[id] = .approval
+                    entries.append(.attentionNeeded(id: id, kind: .approval, date: date))
+                }
             }
             // Ahead of the usage, so a reply that opens the turn again, as
             // after an offline end, counts toward it.
