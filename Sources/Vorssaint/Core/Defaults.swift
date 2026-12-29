@@ -1300,7 +1300,7 @@ enum Defaults {
         DefaultsKey.lockOnLidClose: false,
         DefaultsKey.lockWhenIdle: false,
         DefaultsKey.idleLockMinutes: 5,
-        DefaultsKey.keepAwakeAllowDisplaySleep: false,
+        DefaultsKey.keepAwakeAllowDisplaySleep: true,
         DefaultsKey.keepAwakeExternalDisplay: false,
         DefaultsKey.keepAwakeConnectedToPower: false,
         DefaultsKey.keepAwakePowerDisconnectDelay: 0,

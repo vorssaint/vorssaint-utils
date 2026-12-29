@@ -67,6 +67,18 @@ enum KeepAwakeDimmingTests {
         expect(session.idleTimer == nil, "locked sessions stop idle work")
         session.screenLockStateDidChange(locked: false)
         expect(session.idleTimer != nil && locker.calls == 3, "unlock starts a new idle period")
+        let pending = session.idleTimer
+        prefs.set(false, forKey: C.DefaultsKey.lockWhenIdle)
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakeAllowDisplaySleep)
+        prefs.set(true, forKey: C.DefaultsKey.lockOnLidClose)
+        session.syncWithPreferences()
+        expect(pending?.isValid == false && session.idleTimer == nil && session.wakeObserver == nil,
+               "following macOS cancels the custom countdown")
+        expect(session.hasSystemAssertion && !session.hasDisplayAssertion && session.lockLid,
+               "system mode leaves display sleep to macOS and preserves lid lock and background work")
+        prefs.set(true, forKey: C.DefaultsKey.lockWhenIdle)
+        session.syncLocks()
+        expect(session.idleMinutes == 1 && session.idleTimer != nil, "custom mode restores the saved delay")
         prefs.set(true, forKey: C.DefaultsKey.keepAwakeMouseJiggleEnabled)
         session.syncLocks()
         expect(session.idleTimer == nil && session.wakeObserver == nil, "imported jiggle setting suppresses idle lock")

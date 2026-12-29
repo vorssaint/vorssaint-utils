@@ -167,3 +167,26 @@ struct KeepAwakeLockDelayPicker: View {
         .controlSize(.small)
     }
 }
+
+/// Reuse the existing opt-in so saved custom deadlines survive upgrades.
+/// The system option releases the display assertion, never edits macOS settings.
+struct KeepAwakeLockModePicker: View {
+    let strings: KeepAwakeLockStrings
+    let customAvailable: Bool
+    @Binding var custom: Bool
+    @Binding var allowDisplaySleep: Bool
+
+    var body: some View {
+        let selection = Binding(get: { custom }, set: { enabled in
+            custom = enabled
+            if !enabled { allowDisplaySleep = true }
+        })
+        Picker(strings.idle, selection: selection) {
+            Text(strings.system).tag(false)
+            Text(strings.custom).tag(true).disabled(!customAvailable)
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+    }
+}

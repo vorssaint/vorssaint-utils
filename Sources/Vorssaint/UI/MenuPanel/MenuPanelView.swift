@@ -2720,7 +2720,7 @@ struct KeepAwakeCard: View {
     @AppStorage(DefaultsKey.lockOnLidClose) private var lockLid = false
     @AppStorage(DefaultsKey.lockWhenIdle) private var lockIdle = false
     @AppStorage(DefaultsKey.idleLockMinutes) private var lockMinutes = 5
-    @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
+    @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = true
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
     @AppStorage(DefaultsKey.keepAwakeConnectedToPower) private var keepAwakeConnectedToPower = false
     @AppStorage(DefaultsKey.keepAwakeRunningApps) private var keepAwakeRunningApps = false
@@ -2872,12 +2872,20 @@ struct KeepAwakeCard: View {
                     let locks = KeepAwakeLockStrings.localized(l10n.language)
                     compactOptionToggle(icon: "laptopcomputer", title: locks.lid, isOn: $lockLid)
                         .disabled(!lockLid && (keepAwakePauseWhenLocked || !QuickTogglesService.canLockSession))
-                    compactOptionToggle(icon: "lock", title: locks.idle, isOn: $lockIdle)
-                        .disabled(!lockIdle && (keepAwakePauseWhenLocked || keepAwakeMouseJiggle || !QuickTogglesService.canLockSession))
+                    HStack(spacing: 7) {
+                        Image(systemName: "lock").foregroundStyle(.secondary).frame(width: 15)
+                        Text(locks.idle).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        KeepAwakeLockModePicker(strings: locks,
+                            customAvailable: !keepAwakePauseWhenLocked && !keepAwakeMouseJiggle && QuickTogglesService.canLockSession,
+                            custom: $lockIdle, allowDisplaySleep: $keepAwakeAllowDisplaySleep)
+                            .controlSize(.small)
+                    }
+                    .font(.system(size: 11, weight: .medium))
                     if lockIdle {
                         KeepAwakeLockDelayPicker(title: locks.delay, minutes: $lockMinutes).font(.caption).padding(.leading, 22)
                     }
-                    if awake.lockFailed || !QuickTogglesService.canLockSession {
+                    if awake.lockFailed || ((lockIdle || lockLid) && !QuickTogglesService.canLockSession) {
                         Text(locks.failure).font(.caption).foregroundStyle(.red)
                     }
                     compactOptionToggle(
