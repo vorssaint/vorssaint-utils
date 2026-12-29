@@ -113,6 +113,7 @@ final class SwitcherWindowInventory {
     private var sessionActive = false
 
     var onReady: (([SwitcherItem]) -> Void)?
+    var onRefresh: (([SwitcherItem], [pid_t: String]) -> Void)?
     enum Removal: Hashable {
         case window(CGWindowID)
         case process(pid_t)
@@ -747,5 +748,6 @@ final class SwitcherWindowInventory {
         titles.update(updated.accessibilityElements)
         isReady = true
         onReady?(refreshedItems)
+        onRefresh?(refreshedItems, updated.bundleIdentifiers)
     }
 }

@@ -732,6 +732,31 @@ def main():
                                    "    static func playerApplication(", "    static func open("])
           + "}\n")
     preview_provider = "Sources/Vorssaint/Services/Switcher/WindowPreviewProvider.swift"
+    icons = "Sources/Vorssaint/Services/Switcher/BrowserWindowIcons.swift"
+    reader = declaration(icons, "actor BrowserWindowIcons {").split("    @MainActor", 1)[0]
+    write("BrowserWindowIconsContract.swift", "import AppKit\nimport ApplicationServices\n"
+          + reader.replace("private static func loader", "static func loader")
+              .replace("NotificationCenter.default", "BrowserFaviconCacheTests.center")
+              .replace("UserDefaults.standard.bool(forKey: DefaultsKey.browserFavicons)", "BrowserFaviconCacheTests.enabled")
+          + declaration(icons, "    private nonisolated var isCurrent:").replace("private nonisolated", "nonisolated")
+          + "}\n"
+          + "extension BrowserFaviconCacheTests.IconsFixture {\n"
+          + declaration(icons, "    private struct WarmWindow {")
+              .replace("private struct", "struct", 1)
+          + declaration(icons, "    private func resolveHiddenWindows(")
+              .replace("private func", "func", 1)
+          + declaration(icons, "    private func windowElement(")
+              .replace("private func", "func", 1)
+          + declaration(icons, "    private func webAreaURL(")
+              .replace("private func", "func", 1)
+          + declaration(icons, "    private func lookup(")
+              .replace("private func", "func", 1)
+          + "}\nextension BrowserFaviconCacheTests.CacheFixture {\n"
+          + declaration(icons, "    private func cachedImage(")
+              .replace("private func", "func", 1)
+              .replace("BrowserFaviconCache(browser,", "BrowserFaviconCache(.firefox, library: library, "
+                       "snapshotRoot: snapshots, volumeIsLocal: checkVolume,")
+          + "}\n")
     write("WindowServerCapture.swift", "import CoreGraphics\nimport CoreImage\nimport Foundation\nimport ScreenCaptureKit\n"
           + "extension WindowServerCaptureContract.Provider {\n"
           + declaration(preview_provider, "    private func warmPreviews(").replace("private func", "func", 1)

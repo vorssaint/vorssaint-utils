@@ -35,9 +35,11 @@ struct BrowserFaviconResult {
     }
     let status: Status
     let image: CGImage?
+    let refreshStatus: Status
 
-    init(_ status: Status, _ image: CGImage? = nil) {
+    init(_ status: Status, _ image: CGImage? = nil, refreshStatus: Status? = nil) {
         self.status = status
+        self.refreshStatus = refreshStatus ?? status
         self.image = image
     }
 }
@@ -69,19 +71,24 @@ final class BrowserFaviconHistory: @unchecked Sendable {
             // Inventory polls still check AX for tab changes. Only an open
             // card refreshes a known icon or retries a recent miss promptly.
             let fresh = loaded + .seconds(300) > now
-            switch result.status {
+            switch result.refreshStatus {
             case .favicon, .touchIcon: return prefetch || fresh
+            case .missing where result.image != nil:
+                return prefetch ? fresh : loaded + .seconds(30) > now
             default: return prefetch && fresh
             }
         }
     }
     private let bindings = ThumbnailCache<BrowserFaviconTarget, Binding>(byteBudget: 128, countLimit: 128)
     private let pages = ThumbnailCache<SHA256.Digest, Entry>(byteBudget: 10 * 1024 * 1024, countLimit: 128)
-    private let updates = PassthroughSubject<(target: BrowserFaviconTarget, titleHash: Int, result: BrowserFaviconResult), Never>()
+    private let updates = PassthroughSubject<(target: BrowserFaviconTarget, page: SHA256.Digest?), Never>()
 
     func images(for target: BrowserFaviconTarget, title: String) -> AnyPublisher<BrowserFaviconResult, Never> {
-        let titleHash = title.hashValue
-        return updates.filter { $0.target == target && $0.titleHash == titleHash }.map(\.result)
+        updates.compactMap { [weak self] update -> BrowserFaviconResult? in
+            guard let self, update.target == target ||
+                    (update.page != nil && bindings.value(for: target)?.page == update.page) else { return nil }
+            return cached(target, title: title)
+        }
             .removeDuplicates(by: { $0.image === $1.image && $0.status == $1.status })
             .eraseToAnyPublisher()
     }
@@ -89,7 +96,7 @@ final class BrowserFaviconHistory: @unchecked Sendable {
     func cached(_ target: BrowserFaviconTarget, title: String) -> BrowserFaviconResult? {
         guard let binding = bindings.value(for: target), binding.titleHash == title.hashValue else { return nil }
         if let page = binding.page, let entry = pages.value(for: page) {
-            return BrowserFaviconResult(binding.status, entry.result.image)
+            return binding.status == .noPage ? BrowserFaviconResult(.noPage, entry.result.image) : entry.result
         }
         return binding.status == .favicon || binding.status == .touchIcon ? nil : BrowserFaviconResult(binding.status)
     }
@@ -97,6 +104,7 @@ final class BrowserFaviconHistory: @unchecked Sendable {
     func update(_ target: BrowserFaviconTarget, title: String, page: String?, prefetch: Bool = false,
                 now: ContinuousClock.Instant = .now, load: (String) -> BrowserFaviconResult?) -> BrowserFaviconResult? {
         let result: BrowserFaviconResult
+        var refreshed: SHA256.Digest?
         if let page, !page.isEmpty {
             let digest = SHA256.hash(data: Data(page.utf8))
             let previous = pages.value(for: digest)
@@ -105,9 +113,11 @@ final class BrowserFaviconHistory: @unchecked Sendable {
             } else {
                 // A cancelled load must not change the binding or notify open cards.
                 guard let loaded = load(page) else { return nil }
-                result = BrowserFaviconResult(loaded.status, loaded.image ?? previous?.result.image)
+                result = BrowserFaviconResult(loaded.status, loaded.image ?? previous?.result.image,
+                                              refreshStatus: loaded.refreshStatus)
                 let cost = result.image.map { Downsampler.cost(of: $0) } ?? 1
                 pages.insert(Entry(result, now: now), cost: cost, for: digest)
+                refreshed = digest
             }
             bindings.insert(Binding(page: digest, title: title, status: result.status), cost: 1, for: target)
         } else {
@@ -116,7 +126,7 @@ final class BrowserFaviconHistory: @unchecked Sendable {
             let page = old?.titleHash == title.hashValue ? old?.page : nil
             bindings.insert(Binding(page: page, title: title, status: .noPage), cost: 1, for: target)
         }
-        updates.send((target, title.hashValue, result))
+        updates.send((target, refreshed))
         return result
     }
 }
@@ -170,6 +180,8 @@ final class BrowserFaviconCache {
     private let workspace: PrivateTemporaryWorkspace?
     private let browser: FaviconBrowser
     private let databases: [Database]
+    private let incomplete: Bool
+    var hasDatabases: Bool { !databases.isEmpty }
     private let touchIcons: URL
     private let paths: LocalPaths?
     private let volumeIsLocal: (URL) -> Bool?
@@ -189,6 +201,7 @@ final class BrowserFaviconCache {
         guard let paths, canRead() else {
             workspace = nil
             databases = []
+            incomplete = true
             return
         }
         if let ancestor = try? paths.resolve(snapshotRoot, existingAncestor: true),
@@ -197,9 +210,11 @@ final class BrowserFaviconCache {
         } else {
             workspace = nil
         }
-        databases = Self.openDatabases(browser, library: library, snapshots: workspace?.folder,
+        var retry = false
+        databases = Self.openDatabases(browser, library: library, snapshots: workspace?.folder, retry: &retry,
                                        budget: snapshotBudget, deadline: snapshotDeadline,
                                        paths: paths, volumeIsLocal: volumeIsLocal, canRead: canRead)
+        incomplete = retry
     }
 
     deinit {
@@ -214,21 +229,30 @@ final class BrowserFaviconCache {
         func permitted() -> Bool { active() && canRead() }
         var searches: [(String, Match)] = [(page, .page)]
         let plain = String(page.prefix { $0 != "#" })
-        if plain != page { searches.append((plain, .page)) }
-        if plain.hasSuffix("/") && !plain.contains("?") { searches.append((String(plain.dropLast()), .page)) }
-        searches += [(site + "/", .page), (site, .page)]
+        if plain != page { searches.append((plain, .fallback)) }
+        // Only an origin's empty path and "/" are interchangeable.
+        if plain == site || plain == site + "/" {
+            searches.append((plain == site ? site + "/" : site, plain == page ? .page : .fallback))
+        } else {
+            if plain.hasSuffix("/") && !plain.contains("?") {
+                searches.append((String(plain.dropLast()), .fallback))
+            }
+            searches += [(site + "/", .fallback), (site, .fallback)]
+        }
         if browser == .firefox { searches.append((site + "/favicon.ico", .root)) }
         let pattern = site.replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_") + "/%"
         searches.append((pattern, .site))
-        var failure: BrowserFaviconResult.Status = databases.isEmpty ? .unavailable : .missing
+        var failure: BrowserFaviconResult.Status = !hasDatabases || incomplete ? .unavailable : .missing
         // Share one budget across all profiles and fallback searches.
         for (value, match) in searches {
             for db in databases {
                 guard permitted() else { return BrowserFaviconResult(.timeout) }
                 if let image = query(db, value: value, match: match, active: active,
                                      permitted: permitted, failure: &failure) {
-                    return BrowserFaviconResult(.favicon, image)
+                    // An exact match is definitive even if another profile is
+                    // unavailable. Site fallbacks keep the page's retry policy.
+                    return BrowserFaviconResult(.favicon, image, refreshStatus: match == .page ? .favicon : failure)
                 }
             }
         }
@@ -236,12 +260,14 @@ final class BrowserFaviconCache {
         if browser == .safari, permitted(), let url = URL(string: site), let host = url.host,
            url.port == nil || url.port == (url.scheme == "https" ? 443 : 80) {
             let file = touchIcons.appendingPathComponent(Self.fileName(host.lowercased()) + ".png", isDirectory: false)
-            if let image = fileImage(file, permitted: permitted) { return BrowserFaviconResult(.touchIcon, image) }
+            if let image = fileImage(file, permitted: permitted) {
+                return BrowserFaviconResult(.touchIcon, image, refreshStatus: failure)
+            }
         }
         return BrowserFaviconResult(failure)
     }
 
-    private enum Match { case page, root, site }
+    private enum Match { case page, fallback, root, site }
 
     private func query(_ db: Database, value: String, match: Match, active: @escaping () -> Bool,
                        permitted: () -> Bool, failure: inout BrowserFaviconResult.Status) -> CGImage? {
@@ -285,19 +311,19 @@ final class BrowserFaviconCache {
                     failure = code == SQLITE_INTERRUPT ? .timeout : .unavailable
                     return nil
                 }
-                failure = .unreadable
                 switch browser {
                 case .safari:
-                    guard let uuid = sqlite3_column_text(stmt, 0) else { continue }
+                    guard let uuid = sqlite3_column_text(stmt, 0) else { break }
                     let name = Self.fileName(String(cString: uuid))
                     let file = db.directory.appendingPathComponent("favicons/" + name, isDirectory: false)
                     if let image = fileImage(file, permitted: permitted) { return image }
                 case .firefox:
                     let count = Int(sqlite3_column_bytes(stmt, 0))
-                    guard (1...262144).contains(count), let bytes = sqlite3_column_blob(stmt, 0) else { continue }
+                    guard (1...262144).contains(count), let bytes = sqlite3_column_blob(stmt, 0) else { break }
                     let data = Data(bytes: bytes, count: count)
                     if let image = Self.decode(data) { return image }
                 }
+                if failure == .missing { failure = .unreadable }
             }
             failure = .timeout
             return nil
@@ -326,21 +352,36 @@ final class BrowserFaviconCache {
         return Downsampler.thumbnail(source: source, maxPixelSize: 144)?.cgImage
     }
 
-    private static func openDatabases(_ browser: FaviconBrowser, library: URL, snapshots: URL?,
+    private static func openDatabases(_ browser: FaviconBrowser, library: URL, snapshots: URL?, retry: inout Bool,
                                       budget: Int, deadline: ContinuousClock.Instant,
                                       paths: LocalPaths, volumeIsLocal: (URL) -> Bool?, canRead: () -> Bool) -> [Database] {
         func canSnapshot() -> Bool { .now < deadline && canRead() }
         guard canSnapshot(), let snapshots, volumeIsLocal(snapshots) == true else { return [] }
         var remaining = budget
+        // A profile can be registered before its directory or database exists.
+        // Policy exclusions are permanent; an incomplete acquisition is not.
+        func acquire<T>(_ operation: () throws -> T) -> T? {
+            do {
+                return try operation()
+            } catch CocoaError.fileReadTooLarge, CocoaError.fileReadNoPermission {
+                return nil
+            } catch {
+                retry = true
+                return nil
+            }
+        }
         func open(_ file: URL) -> Database? {
-            guard canSnapshot(), let source = try? paths.resolve(file),
-                  let copy = try? snapshot(source, in: snapshots, remaining: &remaining,
-                                           paths: paths, volumeIsLocal: volumeIsLocal, canRead: canSnapshot),
-                  canSnapshot() else { return nil }
+            guard let source = acquire({ try paths.resolve(file) }),
+                  let copy = acquire({
+                      try snapshot(source, in: snapshots, remaining: &remaining,
+                                   paths: paths, volumeIsLocal: volumeIsLocal, canRead: canSnapshot)
+                  }) else { return nil }
+            guard canSnapshot() else { retry = true; return nil }
             var handle: OpaquePointer?
             guard sqlite3_open_v2(copy.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
                   let handle else {
                 sqlite3_close(handle)
+                retry = true
                 return nil
             }
             sqlite3_busy_timeout(handle, 20)
@@ -358,9 +399,12 @@ final class BrowserFaviconCache {
         var seen = Set<String>()
         var databases: [Database] = []
         for profile in profiles(in: registry, root: root, canRead: canSnapshot) {
-            guard remaining > 0, canSnapshot() else { break }
-            guard let resolved = try? paths.resolve(profile),
-                  seen.insert(resolved.path).inserted, volumeIsLocal(resolved) == true,
+            guard remaining > 0 else { break }
+            guard canSnapshot() else { retry = true; break }
+            guard let resolved = acquire({ try paths.resolve(profile) }),
+                  seen.insert(resolved.path).inserted else { continue }
+            guard let local = volumeIsLocal(resolved) else { retry = true; continue }
+            guard local,
                   let database = open(resolved.appendingPathComponent("favicons.sqlite", isDirectory: false))
             else { continue }
             databases.append(database)
@@ -505,9 +549,10 @@ final class BrowserFaviconCache {
         let directory = snapshots.appendingPathComponent(UUID().uuidString, isDirectory: true)
         func copy(_ source: URL, info: stat) throws {
             guard canRead() else { throw CancellationError() }
-            guard info.st_mode & S_IFMT == S_IFREG, try unchanged(source, since: info),
-                  volumeIsLocal(source) == true
-            else { throw CocoaError(.fileReadNoPermission) }
+            guard try unchanged(source, since: info) else { throw CocoaError(.fileReadUnknown) }
+            guard info.st_mode & S_IFMT == S_IFREG else { throw CocoaError(.fileReadNoPermission) }
+            guard let local = volumeIsLocal(source) else { throw CocoaError(.fileReadUnknown) }
+            guard local else { throw CocoaError(.fileReadNoPermission) }
             let destination = directory.appendingPathComponent(source.lastPathComponent, isDirectory: false)
             try copySnapshot(source, to: destination, remaining: &remaining, canRead: canRead)
         }
@@ -524,7 +569,7 @@ final class BrowserFaviconCache {
         let journal = database.path + "-journal"
         let wal = URL(fileURLWithPath: database.path + "-wal", isDirectory: false)
         // Do not read a potentially uncommitted database without its rollback journal.
-        guard canRead(), try paths.metadata(journal) == nil else { throw CocoaError(.fileReadNoPermission) }
+        guard canRead(), try paths.metadata(journal) == nil else { throw CocoaError(.fileReadUnknown) }
         // A checkpoint can rewrite the database and recycle the WAL without
         // changing their sizes. Check both files across the entire acquisition.
         guard let databaseInfo = try paths.metadata(database.path) else { throw POSIXError(.ENOENT) }

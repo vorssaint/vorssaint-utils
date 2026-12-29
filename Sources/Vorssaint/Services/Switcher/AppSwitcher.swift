@@ -247,6 +247,7 @@ final class AppSwitcher: ObservableObject {
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
+        windowInventory.onRefresh = BrowserWindowIcons.prefetch
         windowInventory.onReady = { [weak self] items in
             guard let self else { return }
             if let generation = self.routeLock.withLock({ self.routePendingSessionStart?.generation }) {
