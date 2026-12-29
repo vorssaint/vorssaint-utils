@@ -101,6 +101,33 @@ so save again after changing settings in the app, or the next launch brings
 the saved values back. A read-only target, such as a
 Nix store link, is left unchanged and the save reports that it failed.
 Export to a separate path to review changes to a hand-maintained file.
+
+## Syncing settings across Macs
+
+Settings > Advanced > **Sync selected settings** keeps chosen preferences the
+same on more than one Mac through a file in a folder you already sync (iCloud
+Drive, Dropbox, Syncthing, git). The app provides no sync service or account;
+each Mac opts in separately and sync works offline.
+
+1. On the first Mac, turn on sync and choose or create a sync file.
+2. Pick the categories to share. Text snippets are separate and off by default
+   because the file stores them in readable form.
+3. Publish this Mac's settings to the file.
+4. On the next Mac, choose the same file and either **Use Shared Settings** or
+   **Publish This Mac's Settings**. A snapshot of the local settings is saved
+   first, either way.
+
+Only the categories you select are written. Machine-specific state, paths,
+permissions, Keychain items, clipboard and Shelf contents never are. When a
+setting changes on both Macs before they sync, Vorssaint keeps both versions and
+asks which to use; it does not silently pick one.
+
+The sync file is readable and may be uploaded by your provider, so treat it like
+any other synced document. Shared-folder sync cannot be atomic across offline
+provider replicas: if two Macs write while offline, recovery depends on the
+provider keeping a conflict copy. Keep the file in a provider that does, and
+review the pre-sync snapshot if a change looks wrong. Turning sync off stops all
+watching and writing and leaves local settings and the file untouched.
 The Import button and `--import-settings FILE` restore the backup. On the next
 launch, values declared in the XDG file take precedence over the imported ones.
 Quit the app before importing from a script.

@@ -10,6 +10,7 @@ Vorssaint is built to be local-first. Core features run on your Mac, and the app
 - **No Vorssaint analytics or tracking.** There are no analytics kits, no ad networks and no third party tracking anywhere in the app.
 - **No data selling.** Vorssaint never sells personal information or shared screenshots and recordings.
 - **Your settings stay put.** Preferences and saved state live in the app's own local storage on your Mac and are never uploaded. You can also supply a settings file in your XDG config folder; the app reads it at launch and writes it only when you choose Save to settings file. A settings export includes your text snippets. Vorssaint saves these files only where it can enforce owner-only access, including when replacing an existing file.
+- **Settings sync is opt-in and uses a file you choose.** If you turn on Settings > Advanced > Sync selected settings, Vorssaint reads and writes a sync file in a folder you select. Vorssaint provides no sync service or account; whatever your folder-sync provider does with that file is between you and the provider, and the file is readable rather than encrypted. Only the categories you select are written. Text snippets require separate consent because their text is stored in the file. Credentials, Keychain items, clipboard and Shelf contents, permissions, security-scoped bookmarks, local paths, device identifiers and machine-specific recovery state are never synced. Each Mac opts in separately, and turning sync off stops all reading and writing.
 
 ## What it reads, and where that stays
 

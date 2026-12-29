@@ -76,6 +76,8 @@ struct AdvancedSettings: View {
                 }
             }
 
+            SettingsSyncSection()
+
             Section(l10n.s.advancedResetSection) {
                 Text(l10n.s.advancedResetDescription)
                     .font(.caption)
