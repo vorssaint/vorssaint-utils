@@ -35,11 +35,10 @@ enum FanControlResumeContract {
         weak var client: Fixture?
         var tolerance: TimeInterval = 0
         private var tick: ((Invalidating) -> Void)?
-        static func scheduledTimer(withTimeInterval: TimeInterval, repeats: Bool,
-                                   block: @escaping (Invalidating) -> Void) -> Invalidating {
-            let timer = Invalidating()
-            timer.tick = block
-            return timer
+        var modes: [Foundation.RunLoop.Mode] = []
+        init() {}
+        init(timeInterval: TimeInterval, repeats: Bool, block: @escaping (Invalidating) -> Void) {
+            tick = block
         }
         func fire() { if !invalidated { tick?(self) } }
         func invalidate() {
@@ -51,11 +50,19 @@ enum FanControlResumeContract {
             client.map(ExitProxy.init)
         }
     }
+    enum RunLoop {
+        static let main = Loop()
+        final class Loop {
+            func add(_ timer: Invalidating, forMode mode: Foundation.RunLoop.Mode) { timer.modes.append(mode) }
+            func run(until date: Date) { Foundation.RunLoop.main.run(until: date) }
+        }
+    }
     typealias Timer = Invalidating
     typealias NSXPCConnection = Invalidating
     typealias FanControlXPCProtocol = ExitProxy
     struct ExitProxy {
         unowned let client: Fixture
+        func heartbeat(_ reply: @escaping (Data) -> Void) { client.keepAliveBeats += 1 }
         func restoreOwnedControl(_ reply: @escaping (Data) -> Void) {
             client.send({ proxy, complete in proxy.restoreOwnedControl(withReply: complete) }) { response in
                 if let response { reply(FanControlIPC.encode(response)) }
@@ -164,7 +171,11 @@ enum FanControlResumeContract {
         let proxy = StatusProxy()
         var tickCount = 0
         var activeConfiguration: FanControlConfiguration?
-        var supportsOwnedRestore: Bool?
+        var supportsOwnedRestore: Bool? { didSet { updateKeepAlive() } }
+        var uptime: TimeInterval = 1_000
+        var keepAliveBeats = 0
+        lazy var keepAlive = FanControlKeepAlive(interval: 2, uptime: { [unowned self] in uptime })
+        func updateKeepAlive() {}
         var workspaceIsSleeping = false
         var recoveryPollInterval = 2
         var checkingUnregister = false
@@ -206,7 +217,65 @@ enum FanControlResumeContract {
         }
     }
 
+    /// The helper drops a session whose heartbeat is older than its limit, so a
+    /// busy main thread must not silence the app and a hung one eventually must.
+    private static func checkKeepAlive(_ suite: TestSuite) {
+        UserDefaults.standard.values = [:]
+        Environment.available = true
+        let service = Service()
+        service.connection = Invalidating()
+        var cooling = FanControlSnapshot.empty
+        cooling.isCooling = true
+        service.statusResponse = .success(cooling, supportsOwnedRestore: true)
+        service.sendConfiguration(.manual(level: 100), resuming: false)
+        suite.expect(service.timer?.modes == [.common],
+                     "the heartbeat timer also runs while a menu or drag is tracked")
+        for _ in 0..<10 {
+            service.uptime += 1
+            service.timer?.fire()
+            service.keepAlive.tick()
+        }
+        suite.expect(service.keepAliveBeats == 0, "a responsive main thread needs no extra heartbeats")
+
+        var longestGap: TimeInterval = 0
+        var lastBeat = service.uptime
+        for _ in 0..<7 { // A 14-second stall, twice the helper's limit.
+            service.uptime += 2
+            let before = service.keepAliveBeats
+            service.keepAlive.tick()
+            if service.keepAliveBeats > before {
+                longestGap = max(longestGap, service.uptime - lastBeat)
+                lastBeat = service.uptime
+            }
+        }
+        longestGap = max(longestGap, service.uptime - lastBeat)
+        suite.expect(service.keepAliveBeats > 0 && longestGap < FanControlPolicy.heartbeatLimit,
+                     "a stalled main thread keeps the helper's session inside its heartbeat limit")
+
+        service.uptime += FanControlKeepAlive.mainThreadGrace
+        let beats = service.keepAliveBeats
+        service.keepAlive.tick()
+        suite.expect(service.keepAliveBeats == beats, "an app that stays hung lets the helper restore the fans")
+
+        service.timer?.fire()
+        service.statusResponse = .success(.empty)
+        service.timer?.fire()
+        service.uptime += 3
+        service.keepAlive.tick()
+        suite.expect(service.supportsOwnedRestore == nil && service.keepAliveBeats == beats,
+                     "a session the helper ended sends no further heartbeats")
+
+        let real = FanControlKeepAlive(interval: 0.05)
+        let lock = NSLock()
+        var count = 0
+        real.start { lock.withLock { count += 1 } }
+        Thread.sleep(forTimeInterval: 1) // Block this thread as a stalled app would.
+        real.stop()
+        suite.expect(lock.withLock { count } > 0, "the timer fires while the calling thread is blocked")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkKeepAlive(suite)
         var service: Service { Service.shared }
         let defaults = UserDefaults.standard
         let manual = FanControlConfiguration.manual(level: 100)

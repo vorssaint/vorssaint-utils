@@ -44,7 +44,10 @@ final class FanControlService: ObservableObject {
     private var resumeAttempt: DispatchWorkItem?
     private var resumeFailures = 0
     // Only an accepted Apply on this connection establishes ownership.
-    private var supportsOwnedRestore: Bool?
+    private var supportsOwnedRestore: Bool? {
+        didSet { updateKeepAlive() }
+    }
+    private let keepAlive = FanControlKeepAlive()
     private var activeConfiguration: FanControlConfiguration?
     private var workspaceIsSleeping = false
     private var hadActiveControl: Bool {
@@ -727,6 +730,19 @@ final class FanControlService: ObservableObject {
         }
     }
 
+    /// Follows ownership, so every path that ends our session also ends this.
+    /// The reply is ignored: the next poll reads the state on the main thread.
+    private func updateKeepAlive() {
+        guard hadActiveControl, let connection else {
+            keepAlive.stop()
+            return
+        }
+        keepAlive.start {
+            let proxy = connection.remoteObjectProxyWithErrorHandler { _ in } as? FanControlXPCProtocol
+            proxy?.heartbeat { _ in }
+        }
+    }
+
     private func heartbeat() {
         guard snapshot.isCooling, requestInFlight == nil, !isWorking else { return }
         let generation = beginRequest()
@@ -1067,17 +1083,21 @@ final class FanControlService: ObservableObject {
         startObservingSystemState()
         if awaitingSystemControl || checkingUnregister { isWorking = true }
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.poll()
         }
         // The helper drops cooling once a heartbeat is `heartbeatLimit` seconds
         // old, so a second's cadence has six to spare; matching the leeway the
         // helper's own watchdog already takes lets these wakes coalesce with
         // everything else on the run loop instead of standing alone.
-        timer?.tolerance = 0.1
+        timer.tolerance = 0.1
+        // Common modes keep the heartbeat running while a menu or drag is tracked.
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     private func poll() {
+        keepAlive.mainThreadDidRun()
         tickCount += 1
         if awaitingSystemControl || checkingUnregister {
             guard requestInFlight == nil, tickCount.isMultiple(of: recoveryPollInterval) else { return }
