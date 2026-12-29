@@ -10,7 +10,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
 | Microphone | Yes | Microphone audio in audio-only and screen recordings, only when you turn it on |
-| Camera | Yes | The camera preview mirror, floating or inside the notch |
+| Camera | Yes | The camera preview mirror, floating, under its menu bar icon or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
 | Files and Folders | Yes | Monitoring downloads in a folder you choose |
@@ -84,7 +84,7 @@ If you select both sources for an audio-only recording and only one provides aud
 
 **Why it comes up.** macOS asks before any app can show the camera image.
 
-**What uses it.** Camera preview, either in its floating mirror or inside the notch. The camera starts only from an explicit action and stops when the preview closes, its notch section is hidden, the feature is disabled or the Mac locks.
+**What uses it.** Camera preview, in its floating mirror, under its menu bar icon or inside the notch. The camera starts only from an explicit action and stops when the preview closes, its notch section is hidden, the feature is disabled or the Mac locks.
 
 **If you say no.** The preview window explains the state and offers the System Settings shortcut. Everything else in the app carries on as normal.
 

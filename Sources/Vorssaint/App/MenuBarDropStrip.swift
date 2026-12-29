@@ -84,7 +84,8 @@ final class MenuBarDropStrip {
         }
 
         override func draw(_ dirtyRect: NSRect) {
-            NSColor.controlAccentColor.withAlphaComponent(isTargeted ? 0.85 : 0.45).setFill()
+            // Dark enough for the white label over any wallpaper and accent.
+            NSColor.selectedContentBackgroundColor.withAlphaComponent(isTargeted ? 1 : 0.8).setFill()
             bounds.fill()
         }
 

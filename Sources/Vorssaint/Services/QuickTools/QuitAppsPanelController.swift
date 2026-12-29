@@ -30,6 +30,8 @@ final class QuitAppsPanelController {
 
     private init() {}
 
+    var isOpen: Bool { panel != nil }
+
     func show(scope: QuitAppsScope, frontmostPID: pid_t?) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { self.show(scope: scope, frontmostPID: frontmostPID) }
@@ -220,12 +222,13 @@ final class QuitAppsPanelController {
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            if event.window !== self?.panel { self?.close() }
+            if event.window !== self?.panel, !PinnedStatusItem.takesPress(event, for: "action.quitAllApps") { self?.close() }
             return event
         }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            if !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation) { self?.close() }
+            matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            if !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation),
+               !PinnedStatusItem.takesPress(event, for: "action.quitAllApps") { self?.close() }
         }
     }
 }

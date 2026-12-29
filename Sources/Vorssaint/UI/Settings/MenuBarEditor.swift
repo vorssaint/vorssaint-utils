@@ -63,7 +63,7 @@ struct MenuBarEditor: View {
                     if layout.items.count < 4 {
                         Label(strings.dropHere, systemImage: "plus")
                             .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(barIsTargeted ? 0.9 : 0.45))
+                            .foregroundStyle(.white.opacity(barIsTargeted ? 0.95 : 0.7))
                             .padding(.leading, 6)
                     }
                     Spacer(minLength: 0)
@@ -148,10 +148,15 @@ struct MenuBarEditor: View {
                 DisclosureGroup(isExpanded: $showsFeatures) {
                     tiles(switches).padding(.top, 8)
                 } label: {
-                    Text(hub.pageTitle)
-                        .font(.headline)
-                        .contentShape(Rectangle())
-                        .onTapGesture { showsFeatures.toggle() }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(hub.pageTitle).font(.headline)
+                        // Says there is more in here, and how much of it is in use.
+                        Text("\(switches.filter(isShown).count)/\(switches.count)")
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { showsFeatures.toggle() }
                 }
             }
         }
@@ -429,6 +434,7 @@ private struct MenuBarEditorTile: View {
         VStack(spacing: 7) {
             MenuBarEditorSymbol(item: item, size: 17)
                 .foregroundStyle(shown ? Color.accentColor : .primary)
+                .opacity(needsInstall ? 0.5 : 1)
                 .frame(height: 24)
             Text(title)
                 .font(.system(size: 11, weight: .medium))
@@ -436,7 +442,6 @@ private struct MenuBarEditorTile: View {
                 .multilineTextAlignment(.center)
                 .frame(height: 28, alignment: .top)
         }
-        .opacity(needsInstall ? 0.5 : 1)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 8)
         .padding(.top, 14)

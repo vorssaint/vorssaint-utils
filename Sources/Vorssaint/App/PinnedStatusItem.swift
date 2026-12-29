@@ -15,14 +15,15 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
     var beforeMenu: (@escaping () -> Void) -> Void = { $0() }
 
     /// The app's own rows, which end every item's menu: with the app icon
-    /// hidden this menu is the way back to Settings and Quit.
-    private let appCommands: () -> [MenuBarControlCommand]
+    /// hidden this menu is the way back to Settings and Quit. One list per
+    /// group; the first follows the unpin row.
+    private let appCommands: () -> [[MenuBarControlCommand]]
     private let item: NSStatusItem
     private var visibility: NSKeyValueObservation?
     private weak var openMenu: NSMenu?
     private var isRemoved = false
 
-    init(control: MenuBarControl, appCommands: @escaping () -> [MenuBarControlCommand]) {
+    init(control: MenuBarControl, appCommands: @escaping () -> [[MenuBarControlCommand]]) {
         self.appCommands = appCommands
         // Square, so switching symbols never moves the neighbors.
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -47,6 +48,14 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
                 self.onUnpin?()
             }
         }
+    }
+
+    /// A plain press on a tool's own button. The click it starts closes the
+    /// tool, so the tool must not close by itself first as if the press were
+    /// outside it: the click would find it closed and open it again.
+    static func takesPress(_ event: NSEvent, for id: String) -> Bool {
+        event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+            && (NSApp.delegate as? AppDelegate)?.isOverPinnedItem(id, NSEvent.mouseLocation) == true
     }
 
     /// What a panel opened from this item hangs from.
@@ -130,15 +139,16 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
         guard !isRemoved, let button = item.button else { return }
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for command in commands?() ?? [] {
-            menu.addItem(menuItem(command.title, checked: command.isChecked, run: command.run))
-        }
-        if !menu.items.isEmpty { menu.addItem(.separator()) }
-        menu.addItem(menuItem(FeatureStrings.menuBarPins(L10n.shared.language).unpin) { [weak self] in
+        let unpin = MenuBarControlCommand(title: FeatureStrings.menuBarPins(L10n.shared.language).unpin) { [weak self] in
             self?.onUnpin?()
-        })
-        for command in appCommands() {
-            menu.addItem(menuItem(command.title, run: command.run))
+        }
+        var groups = appCommands()
+        groups[0].insert(unpin, at: 0)
+        for group in [commands?() ?? []] + groups where !group.isEmpty {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group {
+                menu.addItem(menuItem(command.title, checked: command.isChecked, run: command.run))
+            }
         }
         openMenu = menu
         item.menu = menu

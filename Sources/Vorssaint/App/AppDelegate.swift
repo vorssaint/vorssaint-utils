@@ -65,6 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var cancellables = Set<AnyCancellable>()
     private var pinnedControls: PinnedControlsController?
     private let pinnedItems = NSMapTable<NSString, PinnedStatusItem>.strongToWeakObjects()
+    /// The pinned button the camera mirror was last opened from. Nil leaves
+    /// its service alone, which a feature nobody uses never starts.
+    private var cameraMirrorControlID: String?
     /// The tab whose pinned button the open panel hangs from.
     private var pinnedPanelSection: PanelSectionID? {
         get { MenuPanelFocus.shared.pinnedSection }
@@ -212,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self?.closePinnedPanel(unlessIn: live)
             },
             makePresenter: { [weak self] control in
-                let item = PinnedStatusItem(control: control) { self?.pinnedItemAppCommands(for: control.id) ?? [] }
+                let item = PinnedStatusItem(control: control) { self?.pinnedItemAppCommands(for: control.id) ?? [[]] }
                 item.beforeMenu = { self?.afterClosingPanel($0) }
                 self?.pinnedItems.setObject(item, forKey: control.id as NSString)
                 return item
@@ -666,6 +669,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    /// A click on the pinned camera: its image opens under its own button.
+    func toggleCameraMirror(from controlID: String) {
+        guard let button = pinnedItems.object(forKey: controlID as NSString)?.button else { return }
+        closePopover(preservingNotch: true)
+        cameraMirrorControlID = controlID
+        CameraPreviewService.shared.toggle(under: button)
+    }
+
     private var islandShowsPanel: Bool {
         let island = NotchService.shared
         return island.expanded && island.showingAppPanel && !island.showingSections && !island.showingCommandBar
@@ -673,6 +684,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     /// A section that hangs from its own button goes when the button does.
     private func closePinnedPanel(unlessIn live: Set<String>) {
+        if let id = cameraMirrorControlID, !live.contains(id) {
+            cameraMirrorControlID = nil
+            CameraPreviewService.shared.hidePopover()
+        }
         guard let section = pinnedPanelSection, !live.contains(section.menuBarControlID) else { return }
         if popover.isShown || islandShowsPanel { closePopover(animated: false) }
         pinnedPanelSection = nil
@@ -680,6 +695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     /// A menu would open behind the panel, so the panel leaves first.
     private func afterClosingPanel(_ open: @escaping () -> Void) {
+        if cameraMirrorControlID != nil { CameraPreviewService.shared.hidePopover() }
         if popover.isShown { closePopover(completion: open) } else { open() }
     }
 
@@ -740,10 +756,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func isOverPinnedItem(_ point: NSPoint) -> Bool {
+        (pinnedItems.objectEnumerator()?.allObjects as? [PinnedStatusItem] ?? []).contains { isOver($0, point) }
+    }
+
+    func isOverPinnedItem(_ controlID: String, _ point: NSPoint) -> Bool {
+        pinnedItems.object(forKey: controlID as NSString).map { isOver($0, point) } == true
+    }
+
+    private func isOver(_ item: PinnedStatusItem, _ point: NSPoint) -> Bool {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return false }
-        return (pinnedItems.objectEnumerator()?.allObjects as? [PinnedStatusItem] ?? []).contains { item in
-            item.button.flatMap { statusController?.localPoint(point, on: screen, in: $0) } != nil
-        }
+        return item.button.flatMap { statusController?.localPoint(point, on: screen, in: $0) } != nil
     }
 
     private func showMetricPanel(for metric: MenuBarMetric,
@@ -2017,17 +2039,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         openSettingsWindow()
     }
 
-    /// The rows a pinned button's menu shares with the app icon's.
-    private func pinnedItemAppCommands(for controlID: String) -> [MenuBarControlCommand] {
+    /// The rows a pinned button's menu shares with the app icon's, in groups.
+    private func pinnedItemAppCommands(for controlID: String) -> [[MenuBarControlCommand]] {
         let strings = L10n.shared.s
         let pinStrings = FeatureStrings.menuBarPins(L10n.shared.language)
         return [
-            MenuBarControlCommand(title: pinStrings.openPanel) { [weak self] in self?.openPanel(from: controlID) },
-            MenuBarControlCommand(title: pinStrings.customize) { [weak self] in
-                self?.menuCustomizeMenuBar()
-            },
-            MenuBarControlCommand(title: strings.menuSettings) { [weak self] in self?.openSettingsWindow() },
-            MenuBarControlCommand(title: strings.menuQuit) { [weak self] in self?.quitApp() },
+            [MenuBarControlCommand(title: pinStrings.customize) { [weak self] in self?.menuCustomizeMenuBar() }],
+            [MenuBarControlCommand(title: pinStrings.openPanel) { [weak self] in self?.openPanel(from: controlID) },
+             MenuBarControlCommand(title: strings.menuSettings) { [weak self] in
+                 // Straight to the settings of what was clicked.
+                 if let feature = MenuBarControlCatalog.shared.control(for: controlID)?.feature {
+                     SettingsRouter.shared.request(feature.settingsDestination)
+                 }
+                 self?.openSettingsWindow()
+             }],
+            [MenuBarControlCommand(title: strings.menuQuit) { [weak self] in self?.quitApp() }],
         ]
     }
 

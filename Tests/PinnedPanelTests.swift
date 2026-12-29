@@ -42,6 +42,32 @@ enum PinnedPanelTests {
             showingAppPanel = true
         }
     }
+    enum AppFeature {
+        case cameraPreview
+        static var available = true
+        var isAvailable: Bool { Self.available }
+    }
+    final class SessionActivity {
+        static let shared = SessionActivity()
+        let isActive = true
+    }
+    /// The mirror without a camera: where it is shown, and nothing else.
+    class MirrorFixture {
+        var popover: Button?
+        var floating = false
+        var isEmbeddedPresented = false
+        var islandShowsCamera = false
+        func presentPopover(under button: Button) { popover = button }
+        func showInNotchIfEnabled() -> Bool {
+            guard islandShowsCamera else { return false }
+            NotchService.shared.expanded = true
+            isEmbeddedPresented = true
+            return true
+        }
+        func hideEmbedded() { isEmbeddedPresented = false }
+        func hide() { popover = nil; floating = false; isEmbeddedPresented = false }
+    }
+    typealias NSStatusBarButton = Button
     final class Button { let bounds = CGRect.zero }
     final class Item { let button: Button? = Button() }
     final class Items {
@@ -63,6 +89,7 @@ enum PinnedPanelTests {
         let statusController: StatusController? = StatusController()
         var popoverIsOpen: Bool { popover.isShown }
         var activeMetricReading: String?
+        var cameraMirrorControlID: String?
         /// What the popover hangs from; nil for the app icon.
         var anchor: Button?
         var settingsOpened = 0
@@ -77,7 +104,8 @@ enum PinnedPanelTests {
         }
         func reanchorPopover(to button: Button, anchorRect: CGRect) { anchor = button }
         func reanchorMainPopover() { anchor = nil }
-        func closePopover(animated: Bool = true, reason: CloseReason = .action, completion: (() -> Void)? = nil) {
+        func closePopover(animated: Bool = true, preservingNotch: Bool = false, reason: CloseReason = .action,
+                          completion: (() -> Void)? = nil) {
             popover.isShown = false
             // The app forgets the section when the popover has closed.
             MenuPanelFocus.shared.pinnedSection = nil
@@ -85,14 +113,18 @@ enum PinnedPanelTests {
         }
     }
 
+    private static let camera = "action.cameraPreview"
+
     private static func host() -> Host {
         MenuPanelFocus.shared = MenuPanelFocus()
         NotchService.shared = NotchService()
         SettingsRouter.shared = SettingsRouter()
+        CameraPreviewService.shared = CameraPreviewService()
+        AppFeature.available = true
         PanelLayout.closed = nil
         NotchSupport.routes = false
         let host = Host()
-        for id in ["panel.mixer", "panel.network", "panel.brightness"] { host.pinnedItems.known[id] = Item() }
+        for id in ["panel.mixer", "panel.network", "panel.brightness", camera] { host.pinnedItems.known[id] = Item() }
         return host
     }
 
@@ -158,5 +190,48 @@ enum PinnedPanelTests {
         host.togglePanel(at: .mixer, from: "panel.mixer")
         suite.expect(NotchService.shared.expanded && !NotchService.shared.showingSections && pinned() == .mixer,
                      "the island's list of sections gives way to the tab")
+        runCamera(suite)
+    }
+
+    private static func runCamera(_ suite: TestSuite) {
+        var host = host()
+        var mirror: CameraPreviewService { .shared }
+        func button() -> Button? { host.pinnedItems.known[camera]?.button }
+
+        host.togglePanel(at: .mixer, from: "panel.mixer")
+        host.toggleCameraMirror(from: camera)
+        suite.expect(mirror.popover === button() && button() != nil && !host.popover.isShown,
+                     "the pinned camera opens under its own button and the panel makes room")
+        host.toggleCameraMirror(from: camera)
+        suite.expect(mirror.popover == nil, "a second click closes the mirror")
+
+        mirror.floating = true
+        host.toggleCameraMirror(from: camera)
+        suite.expect(mirror.popover != nil && !mirror.floating, "the floating mirror gives way to the pinned one")
+        host.closePinnedPanel(unlessIn: [camera])
+        suite.expect(mirror.popover != nil, "another button leaving does not touch the mirror")
+        host.closePinnedPanel(unlessIn: ["panel.mixer"])
+        suite.expect(mirror.popover == nil, "unpinning the camera closes its mirror")
+
+        host.toggleCameraMirror(from: camera)
+        var closedFirst = false
+        host.afterClosingPanel { closedFirst = mirror.popover == nil }
+        suite.expect(closedFirst, "a button's menu waits for the mirror to leave")
+        mirror.floating = true
+        host.afterClosingPanel {}
+        suite.expect(mirror.floating, "a mirror floating on its own stays through that")
+
+        AppFeature.available = false
+        mirror.hide()
+        host.toggleCameraMirror(from: camera)
+        suite.expect(mirror.popover == nil, "an uninstalled camera preview opens nothing")
+
+        host = self.host()
+        mirror.islandShowsCamera = true
+        host.toggleCameraMirror(from: camera)
+        suite.expect(mirror.isEmbeddedPresented && mirror.popover == nil, "an island with a camera section shows it there")
+        host.toggleCameraMirror(from: camera)
+        suite.expect(!mirror.isEmbeddedPresented && !NotchService.shared.expanded,
+                     "and a second click closes the island")
     }
 }

@@ -6,12 +6,14 @@ import Combine
 
 /// The app's tools as menu bar items. A click does what the tool's Command
 /// Bar row does, so what it checks or asks first stays in one place. A tool
-/// that lives on a Settings page of its own opens that page.
+/// that lives on a Settings page of its own opens that page, and the camera
+/// hangs from its button. A second click closes what the first one opened.
 struct ToolMenuBarControls: MenuBarControlProvider {
     private enum Target {
         case commandBarRow
         case page(SettingsPage)
         case commandBar
+        case cameraMirror
     }
 
     private struct Tool {
@@ -21,6 +23,8 @@ struct ToolMenuBarControls: MenuBarControlProvider {
         var target = Target.commandBarRow
         /// Nil for a tool that goes by its feature's name.
         var title: (() -> String)?
+        /// For a tool with a window of its own, which the row only opens.
+        var toggle: (() -> Void)?
     }
 
     private static let tools: [Tool] = [
@@ -32,17 +36,22 @@ struct ToolMenuBarControls: MenuBarControlProvider {
         Tool(id: "action.screenQR", feature: .screenOCR, symbolName: "qrcode",
              title: { L10n.shared.s.qrScanName }),
         Tool(id: "action.colorPicker", feature: .colorPicker, symbolName: "eyedropper"),
-        Tool(id: "action.clipboardWindow", feature: .clipboardHistory, symbolName: "doc.on.clipboard"),
+        Tool(id: "action.clipboardWindow", feature: .clipboardHistory, symbolName: "doc.on.clipboard",
+             toggle: { ClipboardHistoryService.shared.toggleHistoryWindow() }),
         Tool(id: "action.snippetLibrary", feature: .textSnippets, symbolName: "text.append",
-             title: { FeatureStrings.snippets(L10n.shared.language).libraryTitle }),
-        Tool(id: "action.scratchpad", feature: .scratchpad, symbolName: "note.text"),
-        Tool(id: "action.cameraPreview", feature: .cameraPreview, symbolName: "web.camera"),
-        Tool(id: "action.shelf", feature: .shelf, symbolName: "tray.full"),
+             title: { FeatureStrings.snippets(L10n.shared.language).libraryTitle },
+             toggle: { SnippetLibraryService.shared.toggle() }),
+        Tool(id: "action.scratchpad", feature: .scratchpad, symbolName: "note.text",
+             toggle: { ScratchpadService.shared.toggle(focusesFirst: false) }),
+        Tool(id: "action.cameraPreview", feature: .cameraPreview, symbolName: "web.camera", target: .cameraMirror),
+        Tool(id: "action.shelf", feature: .shelf, symbolName: "tray.full",
+             toggle: { ShelfService.shared.toggle() }),
         Tool(id: "action.pastePlain", feature: .pastePlain, symbolName: "doc.plaintext"),
         Tool(id: "action.cleanURL", feature: .urlCleaner, symbolName: "link",
              title: { FeatureStrings.commandBar(L10n.shared.language).actionCleanURL }),
-        Tool(id: "action.cleaningMode", feature: .cleaningMode, symbolName: "keyboard"),
-        Tool(id: "action.quickLauncher", feature: .quickLauncher, symbolName: "square.grid.3x3"),
+        Tool(id: "action.cleaningMode", feature: .cleaningMode, symbolName: "bubbles.and.sparkles"),
+        Tool(id: "action.quickLauncher", feature: .quickLauncher, symbolName: "square.grid.3x3",
+             toggle: { QuickLauncherService.shared.toggle() }),
         Tool(id: "open.commandBar", feature: .commandBar, symbolName: "command", target: .commandBar),
         Tool(id: "action.cleaner", feature: .cleaner, symbolName: "sparkle"),
         Tool(id: "action.uninstaller", feature: .uninstaller, symbolName: "trash"),
@@ -77,7 +86,7 @@ struct ToolMenuBarControls: MenuBarControlProvider {
     }
 
     func makeBinding(for control: MenuBarControl) -> MenuBarControlBinding {
-        let target = tool(for: control)?.target
+        let tool = tool(for: control)
         return MenuBarControlBinding(
             changes: Empty().eraseToAnyPublisher(),
             state: { MenuBarControlState(value: .none, symbolName: control.symbolName) },
@@ -85,10 +94,12 @@ struct ToolMenuBarControls: MenuBarControlProvider {
                 let app = NSApp.delegate as? AppDelegate
                 // An open panel would cover what the tool works on. Settings
                 // is meant to be used beside it.
-                switch target {
+                switch tool?.target {
                 case .commandBarRow:
-                    app?.closePopover()
-                    CommandBarCatalog.perform(actionID: control.id)
+                    // A window may be open in the Dynamic Island, which has to
+                    // be there still for the second click to close it.
+                    app?.closePopover(preservingNotch: tool?.toggle != nil)
+                    CommandBarCatalog.perform(actionID: control.id, toggle: tool?.toggle)
                 case .page(let page):
                     SettingsRouter.shared.page = page
                     app?.openSettingsWindow()
@@ -96,6 +107,8 @@ struct ToolMenuBarControls: MenuBarControlProvider {
                     // It may be open in the Dynamic Island, which toggles it.
                     app?.closePopover(preservingNotch: true)
                     CommandBarService.shared.toggle()
+                case .cameraMirror:
+                    app?.toggleCameraMirror(from: control.id)
                 case nil: break
                 }
             })

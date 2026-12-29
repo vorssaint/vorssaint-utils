@@ -1981,7 +1981,7 @@ final class ClipboardHistoryService: ObservableObject {
             guard let self, let panel, panel.isVisible else { return event }
             // The note dialog is app-modal: clicks in it are no click outside.
             if !Self.window(event.window, belongsTo: panel), !Self.mouseIsInside(panel),
-               NSApp.modalWindow == nil {
+               NSApp.modalWindow == nil, !PinnedStatusItem.takesPress(event, for: "action.clipboardWindow") {
                 self.hideHistoryWindow()
             }
             return event
@@ -1989,6 +1989,7 @@ final class ClipboardHistoryService: ObservableObject {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible else { return }
             if event.windowNumber != panel.windowNumber, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.clipboardWindow"),
                // Every key on the Accessibility Keyboard is a click outside this
                // panel. Dismissing on those makes the panel impossible to type into.
                !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation) {

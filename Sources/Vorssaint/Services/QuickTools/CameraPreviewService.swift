@@ -8,8 +8,9 @@ import SwiftUI
 
 /// A quick mirror before video calls: a small floating panel with the live
 /// camera image, summoned from the panel, the quick panel or a global
-/// shortcut. The capture session exists only while the panel is on screen,
-/// so the camera light and every resource die the moment it closes.
+/// shortcut. Pinned to the menu bar, it hangs from its own button instead.
+/// The capture session exists only while the image is on screen, so the
+/// camera light and every resource die the moment it closes.
 final class CameraPreviewService: ObservableObject {
     static let shared = CameraPreviewService()
 
@@ -35,6 +36,9 @@ final class CameraPreviewService: ObservableObject {
     /// here and only state lands back on the main thread.
     private let sessionQueue = DispatchQueue(label: "com.vorssaint.utils.camera-preview")
     private var panel: NSPanel?
+    /// The mirror under a pinned button, kept only while it is open.
+    private var popover: NSPopover?
+    private var popoverCloseObserver: NSObjectProtocol?
     private var keyMonitor: Any?
     private var localClickMonitor: Any?
     private var outsideClickMonitor: Any?
@@ -70,7 +74,7 @@ final class CameraPreviewService: ObservableObject {
     }
 
     var isVisible: Bool {
-        panel?.isVisible == true
+        panel?.isVisible == true || popover != nil
     }
 
     private var isPresented: Bool { isVisible || isEmbeddedPresented }
@@ -104,6 +108,29 @@ final class CameraPreviewService: ObservableObject {
         } else {
             show()
         }
+    }
+
+    /// A click on the pinned button: the mirror opens under it, or in the
+    /// island when that shows the camera, and a second click closes it.
+    func toggle(under button: NSStatusBarButton) {
+        guard AppFeature.cameraPreview.isAvailable, SessionActivity.shared.isActive else { return }
+        if isEmbeddedPresented {
+            NotchService.shared.collapse()
+            hideEmbedded()
+            return
+        }
+        if popover != nil {
+            hide()
+            return
+        }
+        if showInNotchIfEnabled() { return }
+        hide()
+        presentPopover(under: button)
+    }
+
+    /// Closes the mirror that hangs from the pinned button and no other.
+    func hidePopover() {
+        if popover != nil { hide() }
     }
 
     func show() {
@@ -143,6 +170,7 @@ final class CameraPreviewService: ObservableObject {
         removeDeviceObservers()
         stopSession()
         panel?.orderOut(nil)
+        closePopover()
         state = .idle
         devices = []
         selectedDeviceID = nil
@@ -196,6 +224,7 @@ final class CameraPreviewService: ObservableObject {
         }
         selectedDeviceID = device.uniqueID
         let session = AVCaptureSession()
+        let sharp = popover != nil
         let request = CameraPreviewRequest()
         sessionRequest = request
         self.session = session
@@ -209,13 +238,7 @@ final class CameraPreviewService: ObservableObject {
         }
         sessionQueue.async { [weak self] in
             guard !request.isCancelled else { return }
-            session.beginConfiguration()
-            if session.canSetSessionPreset(.medium) { session.sessionPreset = .medium }
-            if let input = try? AVCaptureDeviceInput(device: device),
-               session.canAddInput(input) {
-                session.addInput(input)
-            }
-            session.commitConfiguration()
+            Self.connect(device, to: session, sharp: sharp)
             let hasInput = !session.inputs.isEmpty
             if hasInput, !request.isCancelled {
                 session.startRunning()
@@ -227,6 +250,19 @@ final class CameraPreviewService: ObservableObject {
                 if !isRunning { self.stopSession() }
             }
         }
+    }
+
+    /// The mirror under a button is larger than the floating one, where the
+    /// medium preset would look soft. Medium comes first either way: a camera
+    /// without the sharper preset could not be added while it is set.
+    private static func connect(_ device: AVCaptureDevice, to session: AVCaptureSession, sharp: Bool) {
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        session.inputs.forEach(session.removeInput)
+        if session.canSetSessionPreset(.medium) { session.sessionPreset = .medium }
+        guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return }
+        session.addInput(input)
+        if sharp, session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
     }
 
     private func stopSession() {
@@ -265,17 +301,10 @@ final class CameraPreviewService: ObservableObject {
             AVCaptureDevice.userPreferredCamera = device
         }
         guard let session, let request = sessionRequest else { return }
+        let sharp = popover != nil
         sessionQueue.async { [weak self] in
             guard !request.isCancelled else { return }
-            session.beginConfiguration()
-            for input in session.inputs {
-                session.removeInput(input)
-            }
-            if let input = try? AVCaptureDeviceInput(device: device),
-               session.canAddInput(input) {
-                session.addInput(input)
-            }
-            session.commitConfiguration()
+            Self.connect(device, to: session, sharp: sharp)
             let hasInput = !session.inputs.isEmpty
             let isRunning = hasInput && session.isRunning
             DispatchQueue.main.async {
@@ -395,6 +424,46 @@ final class CameraPreviewService: ObservableObject {
                        animate: false)
     }
 
+    // MARK: - Popover
+
+    private func presentPopover(under button: NSStatusBarButton) {
+        let popover = NSPopover()
+        // The monitors below decide, so the permission prompt cannot close it.
+        popover.behavior = .applicationDefined
+        popover.hasFullSizeContent = PanelSurface.popoverHostsFullSizeContent
+        // The image sits on black in either system look.
+        popover.appearance = NSAppearance(named: .darkAqua)
+        let host = NSHostingController(rootView: CameraPreviewView(size: CameraPreviewLayout.popoverSize,
+                                                                   fillsSurface: true))
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        guard popover.isShown, let window = host.view.window else { return }
+        window.collectionBehavior.insert([.fullScreenAuxiliary, .canJoinAllSpaces])
+        (window as? NSPanel)?.hidesOnDeactivate = false
+        window.makeKey()
+        self.popover = popover
+        // macOS closes it by itself when the button goes away. The camera must
+        // not outlive the image.
+        popoverCloseObserver = NotificationCenter.default.addObserver(
+            forName: NSPopover.didCloseNotification, object: popover, queue: .main
+        ) { [weak self] _ in self?.hidePopover() }
+        installMonitors(for: window)
+        beginCapture()
+    }
+
+    private func closePopover() {
+        if let popoverCloseObserver {
+            NotificationCenter.default.removeObserver(popoverCloseObserver)
+            self.popoverCloseObserver = nil
+        }
+        guard let popover else { return }
+        self.popover = nil
+        // At once, like the camera; an animated close would fade out a spinner.
+        popover.animates = false
+        popover.close()
+    }
+
     // MARK: - Monitors
 
     /// While the system permission prompt may be up, an outside click or the
@@ -403,7 +472,7 @@ final class CameraPreviewService: ObservableObject {
         state != .waitingPermission
     }
 
-    private func installMonitors(for panel: NSPanel) {
+    private func installMonitors(for panel: NSWindow) {
         removeMonitors()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak panel] event in
             guard let self, let panel, event.window === panel else { return event }
@@ -416,7 +485,8 @@ final class CameraPreviewService: ObservableObject {
         let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible, self.dismissesOnOutsideInteraction else { return event }
-            if event.window !== panel, !Self.mouseIsInside(panel) {
+            if event.window !== panel, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.cameraPreview") {
                 self.hide()
             }
             return event
@@ -424,6 +494,7 @@ final class CameraPreviewService: ObservableObject {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible, self.dismissesOnOutsideInteraction else { return }
             if event.windowNumber != panel.windowNumber, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.cameraPreview"),
                // Every key on the Accessibility Keyboard is a click outside this
                // panel. Dismissing on those makes the panel impossible to type into.
                !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation) {
@@ -468,7 +539,7 @@ final class CameraPreviewService: ObservableObject {
         }
     }
 
-    private static func mouseIsInside(_ panel: NSPanel) -> Bool {
+    private static func mouseIsInside(_ panel: NSWindow) -> Bool {
         panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
     }
 }

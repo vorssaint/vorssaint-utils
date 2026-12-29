@@ -85,14 +85,15 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
 
     /// The shortcut is a strict toggle only while the pad has the keyboard:
     /// visible but unfocused, it grabs focus instead of closing, so one press
-    /// always lands the caret in the text.
-    func toggle() {
+    /// always lands the caret in the text. A click on its menu bar button asks
+    /// to close what is there, focused or not.
+    func toggle(focusesFirst: Bool = true) {
         guard !modalInteractionActive else { return }
         if NotchService.shared.showScratchpad(toggle: true) {
             if isVisible { hide() }
             return
         }
-        if isVisible, panel?.isKeyWindow == true {
+        if isVisible, !focusesFirst || panel?.isKeyWindow == true {
             hide()
         } else {
             show()
@@ -626,7 +627,8 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
         let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible, self.dismissesOnOutsideClick else { return event }
-            if event.window !== panel, !Self.mouseIsInside(panel) {
+            if event.window !== panel, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.scratchpad") {
                 self.hide()
             }
             return event
@@ -634,6 +636,7 @@ final class ScratchpadService: NSObject, ObservableObject, NSWindowDelegate {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible, self.dismissesOnOutsideClick else { return }
             if event.windowNumber != panel.windowNumber, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.scratchpad"),
                // Every key on the Accessibility Keyboard is a click outside this
                // panel. Dismissing on those makes the panel impossible to type into.
                !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation) {

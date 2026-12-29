@@ -116,7 +116,9 @@ struct QuickToggleMenuBarControls: MenuBarControlProvider {
             },
             perform: {
                 switch action {
-                case .quitAllApps: toggles.showQuitApps()
+                case .quitAllApps:
+                    let window = QuitAppsPanelController.shared
+                    if window.isOpen { window.close() } else { toggles.showQuitApps() }
                 case .ejectDisks: toggles.ejectAllDisks()
                 case .lockScreen: toggles.lockScreen()
                 case .displayOff: toggles.turnDisplayOff()

@@ -323,8 +323,9 @@ enum CommandBarCatalog {
     // MARK: - App actions
 
     /// Runs one row from outside the bar. A row that needs an argument or a
-    /// confirmation has nowhere to ask for it there and does nothing.
-    static func perform(actionID: String) {
+    /// confirmation has nowhere to ask for it there and does nothing. `toggle`
+    /// stands in for the row's action where a second click has to undo it.
+    static func perform(actionID: String, toggle: (() -> Void)? = nil) {
         let language = L10n.shared.language
         guard let entry = actionEntries(L10n.shared.s, language: language,
                                         bar: FeatureStrings.commandBar(language), automationDenied: false)
@@ -332,7 +333,7 @@ enum CommandBarCatalog {
         if case .needsSetup(_, let page) = entry.trouble {
             openSettings(at: page)
         } else if entry.confirmationPrompt == nil, entry.numericRange == nil {
-            entry.run(nil)
+            if let toggle { afterBeat { toggle() } } else { entry.run(nil) }
         }
     }
 

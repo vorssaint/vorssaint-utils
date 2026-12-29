@@ -320,7 +320,8 @@ final class SnippetLibraryService: ObservableObject {
         let mouseEvents: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible else { return event }
-            if event.window !== panel, !Self.mouseIsInside(panel) {
+            if event.window !== panel, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.snippetLibrary") {
                 self.hide()
             }
             return event
@@ -328,6 +329,7 @@ final class SnippetLibraryService: ObservableObject {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: mouseEvents) { [weak self, weak panel] event in
             guard let self, let panel, panel.isVisible else { return }
             if event.windowNumber != panel.windowNumber, !Self.mouseIsInside(panel),
+               !PinnedStatusItem.takesPress(event, for: "action.snippetLibrary"),
                // Every key on the Accessibility Keyboard is a click outside this
                // panel. Dismissing on those makes the panel impossible to type into.
                !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation) {

@@ -65,6 +65,10 @@ enum QuitAppsRuntimeTests {
         static var ownsPoint = false
         static func ownsCocoaPoint(_ point: CGPoint) -> Bool { ownsPoint }
     }
+    enum PinnedStatusItem {
+        static var ownButton = false
+        static func takesPress(_ event: NSEvent, for id: String) -> Bool { ownButton && id == "action.quitAllApps" }
+    }
     struct NSEvent {
         typealias ModifierFlags = AppKit.NSEvent.ModifierFlags
         typealias EventTypeMask = AppKit.NSEvent.EventTypeMask
@@ -187,6 +191,11 @@ enum QuitAppsRuntimeTests {
         Array(NSEvent.globals.values).forEach { $0(NSEvent(keyCode: 0)) }
         suite.expect(controller.model != nil, "clicking the accessibility keyboard leaves the confirmation open")
         AssistiveKeyboard.ownsPoint = false
+        PinnedStatusItem.ownButton = true
+        Array(NSEvent.globals.values).forEach { $0(NSEvent(keyCode: 0)) }
+        Array(NSEvent.locals.values.filter { $0.0.contains(.leftMouseDown) }).forEach { _ = $0.1(NSEvent(keyCode: 0)) }
+        suite.expect(controller.isOpen, "a press on its own menu bar button leaves the window to that button's click")
+        PinnedStatusItem.ownButton = false
         Array(NSEvent.globals.values).forEach { $0(NSEvent(keyCode: 0)) }
         suite.expect(controller.model == nil && NSEvent.locals.isEmpty && NSEvent.globals.isEmpty,
                      "an ordinary outside click still dismisses and removes monitors")

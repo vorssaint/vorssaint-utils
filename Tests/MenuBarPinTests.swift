@@ -363,6 +363,31 @@ enum MenuBarPinTests {
         let dead = ids.filter { $0.hasPrefix("action.") && !rows.contains("id: \"\($0)\"") }
         suite.expect(ids.count > 15 && dead.isEmpty, "every tool button has its Command Bar row, missing \(dead)")
         suite.expect(Set(ids).count == ids.count, "no two tools share a pin")
+
+        // A tool that closes on a click outside must not count its own button
+        // as outside, or the click that should close it opens it again.
+        let toggled = ["action.quickLauncher": "Services/QuickTools/QuickLauncherService.swift",
+                       "action.scratchpad": "Services/QuickTools/ScratchpadService.swift",
+                       "action.snippetLibrary": "Services/Snippets/SnippetLibraryService.swift",
+                       "action.clipboardWindow": "Services/Clipboard/ClipboardHistoryService.swift",
+                       "action.cameraPreview": "Services/QuickTools/CameraPreviewService.swift",
+                       "action.quitAllApps": "Services/QuickTools/QuitAppsPanelController.swift",
+                       "open.commandBar": "Services/CommandBar/CommandBarService.swift"]
+        for (id, file) in toggled {
+            suite.expect(source(file).components(separatedBy: "!PinnedStatusItem.takesPress(event, for: \"\(id)\")").count == 3,
+                         "\(id) leaves a press on its own button alone, in this app and in others")
+        }
+        suite.expect(source("Services/CommandBar/ToolMenuBarControls.swift").contains("ScratchpadService.shared.toggle(focusesFirst: false)")
+                     && source("Services/QuickTools/ScratchpadService.swift").contains("if isVisible, !focusesFirst || panel?.isKeyWindow == true {"),
+                     "a click on the Scratchpad's button closes it with the keyboard elsewhere, while its shortcut focuses it first")
+
+        let symbols = source("Services/CommandBar/ToolMenuBarControls.swift")
+            .components(separatedBy: "symbolName: \"").dropFirst()
+            .compactMap { $0.components(separatedBy: "\"").first }
+        let switches = AppFeature.allCases.filter { $0.soleSwitchKey != nil && !source("Services/CommandBar/ToolMenuBarControls.swift").contains("feature: .\($0.rawValue),") }
+        suite.expect(symbols.count == ids.count && Set(symbols).count == symbols.count
+                     && Set(symbols).isDisjoint(with: switches.map(\.symbolName)),
+                     "two buttons side by side never look the same")
     }
 
     /// The app icon may only go while something else leads back to the app.
@@ -409,6 +434,8 @@ enum MenuBarPinTests {
         suite.expect(commands.contains("openPanel(from: controlID)") && commands.contains("menuSettings") && commands.contains("openSettingsWindow()")
                      && commands.contains("menuQuit") && commands.contains("quitApp()"),
                      "every pinned button's menu leads to the panel, Settings and Quit")
+        suite.expect(commands.contains("request(feature.settingsDestination)"),
+                     "and Settings opens at what was clicked")
     }
 
     private static func alternatives(_ suite: TestSuite) {
