@@ -13,6 +13,7 @@ final class TransientPaste {
     static let shared = TransientPaste()
 
     private static let restoreDelay: TimeInterval = 0.5
+    private static let settleDelay: TimeInterval = 0.06
 
     private var pendingRestore: (snapshot: [NSPasteboardItem], changeCount: Int)?
     private var restoreWork: DispatchWorkItem?
@@ -328,7 +329,7 @@ final class TransientPaste {
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) {
                 // A copy made while waiting belongs to the user, not this
                 // operation. Do not paste it or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
@@ -376,15 +377,29 @@ final class TransientPaste {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        func send() {
+            // Re-stamp after any settle wait so Command-V sorts after the
+            // trigger's backspaces instead of carrying the pre-prepare time.
+            let timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            keyDown.timestamp = timestamp
+            keyUp.timestamp = timestamp
+            willPost?()
+            keyDown.post(tap: .cghidEventTap)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                keyUp.post(tap: .cghidEventTap)
+                didPost?()
+                completion()
+            }
+        }
+        guard let prepare else {
+            send()
+            return
+        }
         // A cancelled snippet must restore the clipboard without sending
         // either the shortcut or a fallback key to another app.
-        guard prepare?() != false else { completion(); return }
-        willPost?()
-        keyDown.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            keyUp.post(tap: .cghidEventTap)
-            didPost?()
-            completion()
-        }
+        guard prepare() else { completion(); return }
+        // Let the front app process the trigger's backspaces before Command-V;
+        // WebKit editors can otherwise run the Paste menu command ahead of them.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: send)
     }
 }
