@@ -119,7 +119,7 @@ enum SwitcherRememberedSelectionTests {
             }
             static var physicalOrder: [CGWindowID]?
             var windows: [CGWindowID] { Tracker.shared.history }
-            func endNavigation() { Self.history.focusHistory.endNavigation() }
+            func endNavigation() { Self.history.endNavigation() }
             struct FrontToBack {
                 let windows: [CGWindowID]
                 let apps: [pid_t]
@@ -132,6 +132,13 @@ enum SwitcherRememberedSelectionTests {
             }
             func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
+            }
+            func resolvingFocus(_ confirmed: CGWindowID?, in snapshot: WindowFocusHistory.FrontAppFocus)
+                -> WindowFocusHistory.FrontAppFocus {
+                Self.history.windowHistory = windows
+                let result = Self.history.resolvingFocus(confirmed, in: snapshot)
+                Tracker.shared.history = Self.history.windowHistory
+                return result
             }
             func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
                               sourceRequest: WindowFocusHistory.Request? = nil, visible: Bool = true,

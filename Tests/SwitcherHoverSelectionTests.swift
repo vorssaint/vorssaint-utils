@@ -244,11 +244,12 @@ enum SwitcherHoverSelectionTests {
             observed?.groupedSource(frontmostPID: frontmostPID, representative: representative)
         }
         func selection(for generation: UInt64, scope: SwitcherSessionScope, frontmostPID: pid_t,
-                       displayScope: SwitcherFullscreenScopeTests.Enumerator.DisplayScope?, confirmedFocus: CGWindowID? = nil)
+                       displayScope: SwitcherFullscreenScopeTests.Enumerator.DisplayScope?,
+                       source: SwitcherWindowInventory.SelectionSource? = nil)
             -> (list: SwitcherFullscreenScopeTests.Enumerator.WindowList, focusedWindowID: CGWindowID?)? {
             if let observed {
                 return observed.selection(for: generation, scope: scope, frontmostPID: frontmostPID,
-                                          displayScope: displayScope, confirmedFocus: confirmedFocus)
+                                          displayScope: displayScope, source: source)
             }
             return items.map { (.init(items: $0, sourceItems: $0), nil) }
         }
@@ -2181,7 +2182,8 @@ enum SwitcherHoverSelectionTests {
     }
 
     private enum GlobalWindowGesture: CaseIterable {
-        case repeatBeforeRefresh, repeatBeforeMain, repeatDuringActivation, typeDuringWait, typeAfterTwoReleases
+        case repeatBeforeRefresh, repeatBeforeMain, repeatDuringActivation, repeatAfterNonKeyRaise
+        case typeDuringWait, typeAfterTwoReleases
         case repeatWithOtherShortcut, typeOnConfirmedTarget, typeOnUnfocusedTarget, typeInOtherApp
         case typeWithoutEventPID, typeWithForeignEventPID
         case hold, heldEscape, closedWindow
@@ -2290,11 +2292,18 @@ enum SwitcherHoverSelectionTests {
                          "\(label) gives the original W only to the selected window that has keyboard focus")
             return
         }
-        if [.repeatBeforeRefresh, .repeatBeforeMain, .repeatDuringActivation, .repeatWithOtherShortcut].contains(gesture) {
+        if [.repeatBeforeRefresh, .repeatBeforeMain, .repeatDuringActivation, .repeatAfterNonKeyRaise,
+            .repeatWithOtherShortcut].contains(gesture) {
             Desktop.WindowActivator.focusedWindow = b.windowID
             let previousActivation = Activator.onActivation
             defer { Activator.onActivation = previousActivation }
-            if gesture == .repeatDuringActivation {
+            if gesture == .repeatAfterNonKeyRaise {
+                Activator.onActivation = { item in
+                    Activator.onActivation = nil
+                    suite.expect(item.id == a.id, "\(label) raises A before the queued return")
+                    Desktop.WindowUseTracker.shared.recordObservedFocus(windowID: b.windowID!, pid: b.pid)
+                }
+            } else if gesture == .repeatDuringActivation {
                 Activator.onActivation = { item in
                     Activator.onActivation = nil
                     let wasBusy = Queue.mainIsBusy, waits = Queue.waitsWhileBusy
@@ -2323,6 +2332,11 @@ enum SwitcherHoverSelectionTests {
             suite.expect(Activator.activated == before + [a.id, b.id] && service.recordedIDs == [a.id, b.id]
                          && Activator.lastSourceWindowID == a.windowID && !service.keyboardInputOwnership.isOwned,
                          "\(label) preserves both released gestures from B to A and back to B")
+            if gesture == .repeatAfterNonKeyRaise {
+                let focus = Desktop.WindowUseTracker.shared.frontAppFocus(for: b.pid)
+                suite.expect(focus.navigation?.cursor == b.windowID && focus.navigation?.keyFocus?.windowID == b.windowID,
+                             "\(label) the queued destination is not evidence that A took keyboard focus")
+            }
             typeLetter()
             settleFocus()
             suite.expect(delivered == [b.id] && commands.isEmpty && Activator.activated == before + [a.id, b.id],
