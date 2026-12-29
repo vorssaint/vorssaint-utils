@@ -953,20 +953,24 @@ struct PermissionsPortalSections: View {
     @ObservedObject private var permissions = Permissions.shared
     let hub: FeatureHubStrings
     let visiblePermissions: [AppPermission]
+    let showsUsage: Bool
     @State private var automation: [Permissions.AutomationTarget: Permissions.AutomationStatus] = [:]
     @State private var pollingDemandID = UUID()
 
     init(hub: FeatureHubStrings,
-         visiblePermissions: [AppPermission] = AppPermission.allCases) {
+         visiblePermissions: [AppPermission] = AppPermission.allCases,
+         showsUsage: Bool = true) {
         self.hub = hub
         self.visiblePermissions = visiblePermissions
+        self.showsUsage = showsUsage
     }
 
     var body: some View {
         ForEach(visiblePermissions, id: \.self) { permission in
             PermissionPortalRow(permission: permission,
                                 hub: hub,
-                                status: status(for: permission))
+                                status: status(for: permission),
+                                showsUsage: showsUsage)
             if permission != visiblePermissions.last {
                 Divider().padding(.leading, 42)
             }
@@ -983,6 +987,7 @@ struct PermissionsPortalSections: View {
                 || visiblePermissions.contains(.screenRecording) {
                 permissions.setActivePermissionSurface(pollingDemandID, visible: true)
             }
+            guard visiblePermissions.contains(.automationFinder) else { return }
             DispatchQueue.global(qos: .userInitiated).async {
                 let finder = Permissions.automationStatus(for: .finder)
                 DispatchQueue.main.async {
@@ -1070,6 +1075,8 @@ private struct PermissionPortalRow: View {
     let permission: AppPermission
     let hub: FeatureHubStrings
     let status: Status
+    let showsUsage: Bool
+    @AppStorage(DefaultsKey.browserFavicons) private var browserFavicons = false
 
     private var guide: PermissionGuideStrings { FeatureStrings.permissionGuide(l10n.language) }
 
@@ -1098,16 +1105,18 @@ private struct PermissionPortalRow: View {
                         .fontWeight(.medium)
                     statusChip
                 }
-                Text(permission.explainer(hub))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(usedByLine)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if status == .granted, activeFeatures.isEmpty {
-                    unusedCard
+                if showsUsage {
+                    Text(explanation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(usedByLine)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if status == .granted, activeFeatures.isEmpty {
+                        unusedCard
+                    }
                 }
                 if let scopedInstructions {
                     Text(scopedInstructions)
@@ -1126,6 +1135,13 @@ private struct PermissionPortalRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var explanation: String {
+        let text = permission.explainer(hub)
+        guard browserFavicons, permission == .accessibility || permission == .fullDiskAccess,
+              activeFeatures.contains(.switcher) || activeFeatures.contains(.dockPreview) else { return text }
+        return text + "\n" + FeatureStrings.windowPreviewExclusions(l10n.language).browserFaviconsCaption
     }
 
     private var activeFeatures: [AppFeature] {

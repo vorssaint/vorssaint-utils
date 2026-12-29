@@ -12,6 +12,7 @@ struct SwitcherSettings: View {
     @ObservedObject private var secureInput = SecureInputMonitor.shared
     @State private var switcherCoversSecureInput = AppSwitcher.shared.coversSecureInput
     @AppStorage(DefaultsKey.switcherEnabled) private var switcherEnabled = true
+    @AppStorage(DefaultsKey.browserFavicons) private var browserFavicons = false
     @AppStorage(DefaultsKey.switcherShortcut) private var switcherShortcutStorage = GlobalShortcut.switcherDefault.storageValue
     @AppStorage(DefaultsKey.switcherAllWindowsShortcutEnabled) private var allWindowsShortcutEnabled = false
     @AppStorage(DefaultsKey.switcherTakeOverSystemShortcuts) private var switcherTakeOverSystemShortcuts = false
@@ -73,7 +74,7 @@ struct SwitcherSettings: View {
                                        excludedAppsKey: DefaultsKey.switcherPreviewExcludedApps)
                 }
                 if switcherEngaged {
-                    if !permissions.accessibility {
+                    if !browserFavicons, !permissions.accessibility {
                         SettingsCard(title: l10n.s.permissionRequired) {
                             PermissionRow(kind: .accessibility)
                         }
@@ -397,10 +398,11 @@ struct SwitcherSettings: View {
 }
 
 /// The window previews card on the Switcher and Dock pages: each page has its
-/// own preview size and paused apps, while the minimal look is shared.
+/// own preview size and paused apps, while minimal previews and favicons are shared.
 struct WindowPreviewsCard: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.minimalWindowPreviews) private var minimalPreviews = false
+    @AppStorage(DefaultsKey.browserFavicons) private var browserFavicons = false
     @AppStorage private var previewSize: String
     private let excludedAppsKey: String
 
@@ -410,7 +412,8 @@ struct WindowPreviewsCard: View {
     }
 
     var body: some View {
-        SettingsCard(title: FeatureStrings.windowPreviewExclusions(l10n.language).sectionTitle) {
+        let strings = FeatureStrings.windowPreviewExclusions(l10n.language)
+        SettingsCard(title: strings.sectionTitle) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(l10n.s.previewSizeLabel)
                     .font(.subheadline.weight(.medium))
@@ -424,6 +427,18 @@ struct WindowPreviewsCard: View {
             SettingsRow(symbol: "rectangle.dashed", title: l10n.s.minimalWindowPreviews,
                         caption: l10n.s.minimalWindowPreviewsCaption) {
                 Toggle(l10n.s.minimalWindowPreviews, isOn: $minimalPreviews).labelsHidden()
+            }
+            SettingsRow(symbol: "globe", title: strings.browserFavicons, caption: strings.browserFaviconsCaption) {
+                Toggle(strings.browserFavicons, isOn: Binding(get: { browserFavicons }, set: { enabled in
+                    browserFavicons = enabled
+                    if enabled { Permissions.shared.requestAccessibility() }
+                }))
+                .labelsHidden()
+            }
+            if browserFavicons {
+                PermissionsPortalSections(hub: FeatureStrings.hub(l10n.language),
+                                          visiblePermissions: [.accessibility, .fullDiskAccess],
+                                          showsUsage: false)
             }
             WindowPreviewExclusionsList(key: excludedAppsKey)
         }
