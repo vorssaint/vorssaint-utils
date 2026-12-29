@@ -57,13 +57,18 @@ enum SpaceHopSupport {
         return focusedWindowID() != targetWindowID
     }
 
+    // Missing membership or topology proves neither arrival nor parking.
+    static func hasArrived(windowSpaces: [UInt64], visibleSpaces: Set<UInt64>) -> Bool {
+        !visibleSpaces.isDisjoint(with: windowSpaces)
+    }
+
     /// A window the window server places on at least one Space, none of which
     /// is visible right now, is a real window parked elsewhere. A window on no
     /// Space at all is a leftover surface (the ghosts the Accessibility veto
     /// exists for), and a window on a visible Space needs no special handling.
     static func isParkedOnHiddenSpace(windowSpaces: [UInt64], visibleSpaces: Set<UInt64>) -> Bool {
         guard !windowSpaces.isEmpty, !visibleSpaces.isEmpty else { return false }
-        return !windowSpaces.contains { visibleSpaces.contains($0) }
+        return !hasArrived(windowSpaces: windowSpaces, visibleSpaces: visibleSpaces)
     }
 
     /// Whether at least one Space assigned to a window is a native fullscreen

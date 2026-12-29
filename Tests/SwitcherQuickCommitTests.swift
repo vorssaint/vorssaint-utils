@@ -403,6 +403,22 @@ enum SwitcherQuickCommitTests {
                          "third-window AX confirmation preserves the dialog rank with WindowServer first: \(windowServerFirst)")
         }
 
+        for handoff in [false, true] {
+            let destination = HistoryFixture()
+            destination.windowHistory = [1, 2, 3]
+            _ = destination.recordActivation(10)
+            destination.recordObservedFocus(windowID: 1, pid: 10)
+            destination.recordSwitch(to: 3, pid: 20, from: 1)
+            let request = destination.focusHistory.current
+            if handoff { _ = destination.recordActivation(99, handoff: true) }
+            let activated = destination.recordActivation(20)
+            destination.recordObservedFocus(windowID: 2, pid: 20)
+            let focus = destination.focusHistory.frontAppFocus(for: 20)
+            suite.expect(request == activated && destination.apps.first == 20 && destination.windows == [2, 1, 3]
+                         && focus.observedWindows == [2, 1] && focus.navigation?.cursor == 3,
+                         "destination activation preserves cross-app dialog confirmation (handoff: \(handoff))")
+        }
+
         let external = repeatRaise()
         _ = external.recordActivation(11)
         external.recordObservedFocus(windowID: 3, pid: 11)
@@ -428,10 +444,97 @@ enum SwitcherQuickCommitTests {
                      "returning after confirmed focus keeps the visited window next in both histories")
     }
 
+    private static func checkSpaceHop(_ suite: TestSuite) {
+        let travel = HistoryFixture()
+        travel.windowHistory = [1, 2, 3]
+        _ = travel.focusHistory.activate(10)
+        travel.recordObservedFocus(windowID: 1, pid: 10)
+        travel.recordSwitch(to: 3, pid: 20, from: 1, visible: false)
+        travel.focusHistory.beginSpaceHop(to: 3, pid: 20, known: [2, 3])
+        for arrived in [false, true] {
+            let external = HistoryFixture()
+            external.windowHistory = travel.windows
+            external.focusHistory = travel.focusHistory
+            if arrived { external.focusHistory.arrivedOnSpace(3) }
+            _ = external.recordActivation(30)
+            external.recordObservedFocus(windowID: 4, pid: 30)
+            external.endSpaceHop(failed: true)
+            suite.expect(external.windows == (arrived ? [4, 3, 1, 2] : [4, 1, 2, 3])
+                         && external.focusHistory.frontAppFocus(for: 30).observedWindows == (arrived ? [4, 3, 1] : [4, 1]),
+                         "an unrelated activation retains only a reached Space (arrived: \(arrived))")
+        }
+        let handoff = HistoryFixture()
+        handoff.windowHistory = travel.windows
+        handoff.focusHistory = travel.focusHistory
+        _ = handoff.recordActivation(99, handoff: true)
+        handoff.endSpaceHop(failed: true)
+        suite.expect(handoff.windows == [1, 2, 3] && handoff.focusHistory.current == nil
+                     && handoff.focusHistory.frontAppFocus(for: 20).observedWindows == [1],
+                     "a stalled hop during self-activation rolls back without inventing destination focus")
+        let browser = travel.recordActivation(20)!
+        travel.recordObservedFocus(windowID: 2, pid: 20, observedByAccessibility: false)
+        travel.recordObservedFocus(windowID: 2, pid: 20)
+        for input in [false, true] {
+            let unchanged = HistoryFixture()
+            unchanged.windowHistory = [1, 2, 3]
+            _ = unchanged.focusHistory.activate(20)
+            unchanged.recordObservedFocus(windowID: 1, pid: 20)
+            unchanged.recordSwitch(to: 3, pid: 20, from: 1, visible: false)
+            unchanged.focusHistory.beginSpaceHop(to: 3, pid: 20, known: [1, 2, 3])
+            if input { unchanged.endNavigation() }
+            unchanged.endSpaceHop(failed: true)
+            let fallback = unchanged.focusHistory.frontAppFocus(for: 20)
+            suite.expect(unchanged.windows == [1, 2, 3] && fallback.windowID == 1
+                         && fallback.latest?.observedByAccessibility == false && fallback.observedWindows == [1],
+                         "unchanged same-app focus needs no callback on a stalled hop (user input: \(input))")
+            let stalled = HistoryFixture()
+            stalled.windowHistory = travel.windows
+            stalled.focusHistory = travel.focusHistory
+            stalled.focusHistory.beginFocusRead(for: browser)
+            if input { stalled.endNavigation() }
+            stalled.endSpaceHop(failed: true)
+            let actual = stalled.focusHistory.frontAppFocus(for: 20)
+            suite.expect(stalled.windows == [2, 1, 3] && actual.windowID == 2 && actual.observedWindows == [2, 1],
+                         "a stalled hop accepts the sibling without another callback (user input: \(input))")
+            suite.expect(!stalled.focusHistory.finishFocusRead(3, for: browser)
+                         && stalled.focusHistory.beginFocusRead(for: browser)
+                         && stalled.focusHistory.finishFocusRead(2, for: browser),
+                         "rollback rejects the outstanding AX reply but accepts fresh focus (input: \(input))")
+        }
+        var interrupted = travel.focusHistory
+        interrupted.endNavigation()
+        suite.expect(interrupted.focus(2, for: browser),
+                     "user input during Space travel lets the desktop window take focus")
+        var opened = travel.focusHistory
+        suite.expect(opened.focus(4, for: browser) && opened.focus(2, for: browser),
+                     "opening a new browser window ends the Space handoff")
+        travel.recordObservedFocus(windowID: 3, pid: 20)
+        let premature = HistoryFixture()
+        premature.windowHistory = travel.windows
+        premature.focusHistory = travel.focusHistory
+        premature.endSpaceHop(failed: true)
+        suite.expect(premature.windows == [2, 1, 3]
+                     && premature.focusHistory.frontAppFocus(for: 20).observedWindows == [2, 1],
+                     "early AX target focus does not commit a visit to a Space that never arrived")
+        let arrived = HistoryFixture()
+        arrived.windowHistory = travel.windows
+        arrived.focusHistory = travel.focusHistory
+        arrived.focusHistory.arrivedOnSpace(3)
+        arrived.endNavigation()
+        suite.expect(arrived.windows == [3, 1, 2] && arrived.focusHistory.frontAppFocus(for: 20).windowID == 3,
+                     "input during the arrival pulses keeps a visibly reached target first")
+        travel.endSpaceHop(failed: false)
+        suite.expect(travel.windows == [3, 1, 2] && travel.focusHistory.frontAppFocus(for: 20).observedWindows == [3, 1],
+                     "a desktop browser window focused en route to fullscreen does not displace the source app")
+        travel.recordObservedFocus(windowID: 2, pid: 20)
+        suite.expect(travel.windows == [2, 3, 1], "a real sibling switch after Space travel still counts")
+    }
+
     static func run(_ suite: TestSuite) {
         checkAppOnlySelection(suite)
         checkObserverReconciliation(suite)
         checkRaiseConfirmation(suite)
+        checkSpaceHop(suite)
         defer {
             Enumerator.raw = []
             Enumerator.answers = [:]

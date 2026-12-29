@@ -65,6 +65,7 @@ final class SpaceHop {
                            sourcePID: sourcePID, focusState: focusState, app: app, writeGuard: writeGuard)
         current = hop
         WindowUseTracker.shared.beginSpaceHop(writeGuard.activation)
+        WindowUseTracker.shared.beginSpaceHop(to: windowID, pid: appPID, known: focusState.knownWindowIDs)
         writeGuard.activation.onInterruption { [weak hop] in
             DispatchQueue.main.async { [weak hop] in hop?.finish() }
         }
@@ -160,9 +161,10 @@ final class SpaceHop {
                 completion(.stalled)
                 return
             }
-            if !SpaceWindowBridge.isParkedOnHiddenSpace(self.windowID, visibleSpaces: visibleNow) {
+            if SpaceHopSupport.hasArrived(windowSpaces: SpaceWindowBridge.spaces(of: self.windowID),
+                                          visibleSpaces: visibleNow) {
                 completion(.arrived)
-            } else if visibleNow != visibleBefore {
+            } else if !visibleNow.isEmpty, visibleNow != visibleBefore {
                 completion(.landedShort)
             } else if .now() < deadline {
                 self.waitForTravel(from: visibleBefore, deadline: deadline, then: completion)
@@ -260,13 +262,18 @@ final class SpaceHop {
     /// first one raises unconditionally; the others retry unless the target's
     /// Space is visible and it is the focused window of the process that owns it, with that process in front.
     private func focusOnArrival() {
-        if windowSpaceIsVisible() { writeGuard.activation.recordArrival() }
+        if windowSpaceIsVisible() {
+            writeGuard.activation.recordArrival()
+            WindowUseTracker.shared.arrivedOnSpace(windowID)
+        }
         for (index, delay) in [0.15, 0.45, 0.9].enumerated() {
             schedule(after: delay) { [writeGuard] in
                 guard !self.cancelled, writeGuard.isActive, !self.app.isTerminated else { return }
+                let visible = self.windowSpaceIsVisible()
+                if visible { WindowUseTracker.shared.arrivedOnSpace(self.windowID) }
                 guard SpaceHopSupport.arrivalPulseShouldFocus(
                     isFirstPulse: index == 0,
-                    targetSpaceIsVisible: self.windowSpaceIsVisible(),
+                    targetSpaceIsVisible: visible,
                     targetWindowID: self.windowID,
                     windowOwnerPID: self.windowOwnerPID,
                     frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -288,7 +295,7 @@ final class SpaceHop {
     /// Whether some visible Space now contains the target window.
     private func windowSpaceIsVisible() -> Bool {
         guard let visible = SpaceWindowBridge.topology()?.visibleSpaces else { return false }
-        return !visible.isDisjoint(with: SpaceWindowBridge.spaces(of: windowID))
+        return SpaceHopSupport.hasArrived(windowSpaces: SpaceWindowBridge.spaces(of: windowID), visibleSpaces: visible)
     }
 
     /// An on-screen window (layer 0, visible) means the app is present on a

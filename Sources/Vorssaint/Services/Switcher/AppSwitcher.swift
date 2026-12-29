@@ -904,6 +904,13 @@ final class AppSwitcher: ObservableObject {
         if passThrough { return Unmanaged.passUnretained(event) }
         if !active {
             guard canStartSession else { return Unmanaged.passUnretained(event) }
+            func endNavigationForUserInput() {
+                // Our own activation clicks and Space shortcuts are part of the handoff.
+                let source = event.getIntegerValueField(.eventSourceUnixProcessID)
+                if source != Int64(ProcessInfo.processInfo.processIdentifier) {
+                    WindowUseTracker.shared.endNavigation()
+                }
+            }
             if type == .flagsChanged {
                 let stillInactive = routeLock.withLock { () -> Bool in
                     guard !routeHasInteractiveSession else { return false }
@@ -940,7 +947,7 @@ final class AppSwitcher: ObservableObject {
                     !routeHasInteractiveSession && (routePendingSessionStart != nil || secureInputReplays.hasPending)
                 }
                 let clickPressedAKey = startPending && AssistiveKeyboard.ownsPoint(event.location)
-                if !clickPressedAKey { WindowUseTracker.shared.endNavigation() }
+                if !clickPressedAKey { endNavigationForUserInput() }
                 let stillInactive = routeLock.withLock { () -> Bool in
                     guard !routeHasInteractiveSession else { return false }
                     if !clickPressedAKey {
@@ -961,7 +968,7 @@ final class AppSwitcher: ObservableObject {
                                                        windowShortcut: windowShortcut,
                                                        allWindowsShortcut: allWindowsShortcut)
             guard match != nil || hasPendingStart else {
-                WindowUseTracker.shared.endNavigation()
+                endNavigationForUserInput()
                 return Unmanaged.passUnretained(event)
             }
             let isEscape = hasPendingStart && event.getIntegerValueField(.keyboardEventKeycode) == KeyCode.escape
