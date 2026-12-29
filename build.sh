@@ -435,6 +435,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Recorder/RecorderGIFWriter.swift
         Sources/Vorssaint/Services/Recorder/RecorderFastGIFWriter.swift
         Sources/Vorssaint/Services/Recorder/RecorderGIFWorkspace.swift
+        Sources/Vorssaint/Services/PrivateTemporaryWorkspace.swift
         Sources/Vorssaint/Services/Recorder/RecorderComposition.swift
         Sources/Vorssaint/Services/Recorder/RecordingSharingSupport.swift
         Sources/Vorssaint/Services/PrivateFileStore.swift

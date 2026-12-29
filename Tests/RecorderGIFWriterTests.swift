@@ -204,6 +204,18 @@ enum RecorderGIFWriterTests {
         suite.expect(!manager.fileExists(atPath: orphan.path),
                      "released crash scratch is swept immediately without an age threshold")
 
+        let interrupted = try RecorderGIFWorkspace(root: root)
+        try Data("unfinished".utf8).write(to: interrupted.fileURL)
+        try manager.setAttributes([.immutable: true], ofItemAtPath: interrupted.fileURL.path)
+        interrupted.discard()
+        RecorderGIFWorkspace.sweep(root: root)
+        try manager.setAttributes([.immutable: false], ofItemAtPath: interrupted.fileURL.path)
+        suite.expect(manager.fileExists(atPath: interrupted.folder.appendingPathComponent(".lease").path),
+                     "failed disposal and sweeping preserve the lease for another attempt")
+        RecorderGIFWorkspace.sweep(root: root)
+        suite.expect(!manager.fileExists(atPath: interrupted.folder.path),
+                     "a later sweep retries cleanup when the payload can be removed")
+
         // A crash between mkdir and acquiring the lease is also recoverable.
         let unfinished = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: unfinished, withIntermediateDirectories: false)
@@ -211,7 +223,19 @@ enum RecorderGIFWriterTests {
         try manager.createDirectory(at: unrelated, withIntermediateDirectories: false)
         let link = root.appendingPathComponent(UUID().uuidString)
         try manager.createSymbolicLink(at: link, withDestinationURL: unrelated)
+        let unleased = root.appendingPathComponent(UUID().uuidString)
+        try manager.createDirectory(at: unleased, withIntermediateDirectories: false)
+        let keep = unleased.appendingPathComponent("keep")
+        try Data().write(to: keep)
         RecorderGIFWorkspace.sweep(root: root)
+        suite.expect(manager.fileExists(atPath: keep.path),
+                     "a UUID name alone does not authorize recursive cleanup")
+        let redirected = root.deletingLastPathComponent().appendingPathComponent("redirected")
+        try manager.createSymbolicLink(at: redirected, withDestinationURL: root)
+        try Data().write(to: unleased.appendingPathComponent(".lease"))
+        RecorderGIFWorkspace.sweep(root: redirected)
+        suite.expect((try? RecorderGIFWorkspace(root: redirected)) == nil && manager.fileExists(atPath: keep.path),
+                     "neither creation nor sweeping follows a redirected workspace root")
         suite.expect(!manager.fileExists(atPath: unfinished.path)
                 && manager.fileExists(atPath: unrelated.path) && manager.fileExists(atPath: link.path),
                      "sweep removes only export folders and never follows symlinks")
