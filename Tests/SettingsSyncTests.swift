@@ -64,6 +64,17 @@ enum SettingsSyncTests {
         }
         let union = SettingsSyncSupport.keys(for: Set(SettingsSyncSupport.SyncCategory.allCases))
         suite.expect(union == portable, "the union of categories equals the portable set")
+        let categorySets = SettingsSyncSupport.SyncCategory.allCases.map {
+            SettingsSyncSupport.keys(for: $0)
+        }
+        for i in categorySets.indices {
+            for j in categorySets.indices where j > i {
+                suite.expect(categorySets[i].isDisjoint(with: categorySets[j]),
+                             "categories do not share keys")
+            }
+        }
+        suite.expect(!SettingsSyncSupport.keys(for: .windowLayout).contains(DefaultsKey.appearance),
+                     "app appearance is only in the appearance category")
     }
 
     private static func deletionsAreUnambiguous(_ suite: TestSuite) {
@@ -185,6 +196,26 @@ enum SettingsSyncTests {
             settings: [DefaultsKey.textSnippets: "not data"])
         suite.expect(SettingsSyncSupport.sanitizedEnvelope(from: snippetEnvelope)?[DefaultsKey.textSnippets] == nil,
                      "a wrong-typed snippet payload never survives sanitizing")
+
+        // Revisions that cannot be incremented are rejected instead of trapping
+        // on the next local change.
+        let huge = SettingsSyncSupport.envelope(
+            appVersion: "1", revision: Int.max, baseRevision: 0,
+            categories: [.appearance], settings: [DefaultsKey.appearance: "light"])
+        suite.expect(!SettingsSyncSupport.revisionIsUsable(huge),
+                     "a revision at Int.max is not usable")
+        suite.expect(SettingsSyncSupport.sanitizedEnvelope(from: huge) == nil,
+                     "a sync file with an increment-unusable revision is rejected")
+        let top = SettingsSyncSupport.envelope(
+            appVersion: "1", revision: SettingsSyncSupport.maximumRevision, baseRevision: 0,
+            categories: [.appearance], settings: [DefaultsKey.appearance: "light"])
+        suite.expect(SettingsSyncSupport.revisionIsUsable(top),
+                     "the largest incrementable revision is accepted")
+        let negative = SettingsSyncSupport.envelope(
+            appVersion: "1", revision: -1, baseRevision: 0,
+            categories: [.appearance], settings: [DefaultsKey.appearance: "light"])
+        suite.expect(!SettingsSyncSupport.revisionIsUsable(negative),
+                     "a negative revision is rejected")
     }
 
     private static func snippetsCompareByContent(_ suite: TestSuite) {

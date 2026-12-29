@@ -73,6 +73,9 @@ final class SettingsSync: ObservableObject {
     /// against it.
     private var baselineValues: [String: Any] = [:]
     private var baselineRevision = 0
+    /// Tombstones that belong to the baseline shared state, kept so a write
+    /// based on the baseline carries deletions a stale replica may lack.
+    private var baselineDeletions: Set<String> = []
 
     /// The write this Mac last made, used to recognise our own echo and to
     /// detect a same-revision write by a different Mac.
@@ -107,6 +110,7 @@ final class SettingsSync: ObservableObject {
         self.isEnabled = true
         self.baselineValues = [:]
         self.baselineRevision = 0
+        self.baselineDeletions = []
         self.lastWriteRevision = nil
         self.lastWriteID = nil
         self.preWriteBaselineValues = [:]
@@ -166,6 +170,7 @@ final class SettingsSync: ObservableObject {
     private func convenienceResetBaseline() {
         baselineValues = [:]
         baselineRevision = 0
+        baselineDeletions = []
         lastWriteRevision = nil
         lastWriteID = nil
         preWriteBaselineValues = [:]
@@ -184,7 +189,11 @@ final class SettingsSync: ObservableObject {
         syncURL = URL(fileURLWithPath: path)
         categories = cats
         isEnabled = true
-        baselineRevision = state["baselineRevision"] as? Int ?? 0
+        baselineRevision = min(max(state["baselineRevision"] as? Int ?? 0, 0),
+                               SettingsSyncSupport.maximumRevision)
+        if let deletions = state["baselineDeletions"] as? [String] {
+            baselineDeletions = Set(deletions)
+        }
         if let data = state["baseline"] as? Data,
            let values = try? PropertyListSerialization.propertyList(
                from: data, options: [], format: nil) as? [String: Any] {
@@ -211,13 +220,26 @@ final class SettingsSync: ObservableObject {
                                        sharedValue: hasShared ? item["shared"] : nil)
             }
         }
-        // A conflict that was waiting for the user's choice before the app quit
-        // stays pending: resuming into `.syncing` would let the held baseline
-        // publish the local side without an explicit decision.
-        status = pendingConflicts.isEmpty ? .syncing : .pendingConflict
+        // An onboarding choice made before the app quit stays pending: without
+        // it, resuming would sync values the user never chose to use or publish.
+        let pendingChoice = state["pendingChoice"] as? String
+        if pendingChoice == "chooseUseOrPublish" {
+            status = .chooseUseOrPublish
+        } else if pendingChoice == "readyToPublish" {
+            status = .readyToPublish
+        } else if !pendingConflicts.isEmpty {
+            // A conflict that was waiting for the user's choice before the app
+            // quit stays pending: resuming into `.syncing` would let the held
+            // baseline publish the local side without an explicit decision.
+            status = .pendingConflict
+        } else {
+            status = .syncing
+        }
         if let url = syncURL { startWatching(url) }
         startObservingLocalChanges()
-        if pendingConflicts.isEmpty { scheduleSync() }
+        // Only resume automatic reconciliation once setup and conflicts are
+        // resolved.
+        if status == .syncing { scheduleSync() }
     }
 
     private func persistState() {
@@ -231,9 +253,15 @@ final class SettingsSync: ObservableObject {
             "path": syncURL?.path ?? "",
             "categories": categories.map(\.rawValue),
             "baselineRevision": baselineRevision,
+            "baselineDeletions": baselineDeletions.sorted(),
             "lastWriteRevision": lastWriteRevision ?? -1,
             "lastWriteID": lastWriteID ?? "",
         ]
+        switch status {
+        case .chooseUseOrPublish: state["pendingChoice"] = "chooseUseOrPublish"
+        case .readyToPublish: state["pendingChoice"] = "readyToPublish"
+        default: break
+        }
         if let data = try? PropertyListSerialization.data(fromPropertyList: baselineValues,
                                                           format: .binary, options: 0) {
             state["baseline"] = data
@@ -282,10 +310,14 @@ final class SettingsSync: ObservableObject {
         let scoped = settings.filter { allowed.contains($0.key) }
         let deletions = SettingsSyncSupport.deletions(from: payload)
             .intersection(allowed)
+        let allDeletions = SettingsSyncSupport.deletions(from: payload)
         applyValues(scoped, deleting: deletions)
-        baselineValues = scoped
+        // The baseline stays the whole shared file so later merges keep keys
+        // from categories this Mac does not select.
+        baselineValues = settings
+        baselineDeletions = allDeletions
         baselineRevision = SettingsSyncSupport.revision(from: payload) ?? 0
-        preWriteBaselineValues = scoped
+        preWriteBaselineValues = settings
         status = .syncing
         persistState()
     }
@@ -493,6 +525,7 @@ final class SettingsSync: ObservableObject {
                 mergeBase: mergeBase,
                 conflictKeys: Set(conflicts.map(\.key)))
             baselineValues = held
+            baselineDeletions = deletions.filter { held[$0] == nil }
             baselineRevision = incomingRevision
             preWriteBaselineValues = mergeBase
             persistState()
@@ -515,6 +548,7 @@ final class SettingsSync: ObservableObject {
                           baseRevision: incomingRevision)
         } else {
             baselineValues = newBaseline
+            baselineDeletions = deletions.filter { newBaseline[$0] == nil }
             baselineRevision = incomingRevision
             preWriteBaselineValues = mergeBase
             status = .syncing
@@ -531,10 +565,12 @@ final class SettingsSync: ObservableObject {
             }
         }
         guard !changed.isEmpty else { status = .syncing; return }
-        // Start from the actual shared file so keys from categories this Mac
-        // does not select, and existing tombstones, survive the merge.
-        var merged = existingSharedSettings()
-        var deletions = existingSharedDeletions()
+        // Merge into the newest shared state this Mac knows: if the file on disk
+        // is a stale replica (older than the accepted baseline), basing the
+        // rewrite on it would drop newer shared values or tombstones.
+        let newest = newestKnownShared()
+        var merged = newest.settings
+        var deletions = newest.deletions
         for (key, value) in changed {
             if let value { merged[key] = value; deletions.remove(key) }
             else { merged.removeValue(forKey: key); deletions.insert(key) }
@@ -557,8 +593,9 @@ final class SettingsSync: ObservableObject {
             // and any other unresolved conflicts, are preserved.
             if let local = conflict.localValue { setValue(local, for: key) }
             else { UserDefaults.standard.removeObject(forKey: key) }
-            var merged = existingSharedSettings()
-            var deletions = existingSharedDeletions()
+            let newest = newestKnownShared()
+            var merged = newest.settings
+            var deletions = newest.deletions
             if let local = conflict.localValue {
                 merged[key] = local
                 deletions.remove(key)
@@ -628,10 +665,13 @@ final class SettingsSync: ObservableObject {
             // Revision recheck: only write if the file has not advanced past our
             // base since we last read it (an out-of-band write would be merged
             // on the next reconcile instead).
+            // Clamp revisions to a range that can still be incremented, so a
+            // crafted or damaged file can never trap the counter.
+            let ceiling = SettingsSyncSupport.maximumRevision - 1
             var fileRevision = 0
             if let existing = readPayload(url) {
                 if let revision = SettingsSyncSupport.revision(from: existing) {
-                    fileRevision = revision
+                    fileRevision = min(max(revision, 0), ceiling)
                 }
                 if fileRevision > (lastWriteRevision ?? 0), fileRevision > baseRevision {
                     // Someone else advanced the file; do not clobber it. The
@@ -641,7 +681,7 @@ final class SettingsSync: ObservableObject {
                 }
             }
 
-            let newRevision = max(fileRevision, baseRevision) + 1
+            let newRevision = max(fileRevision, min(max(baseRevision, 0), ceiling)) + 1
             let writeID = UUID().uuidString
             preWriteBaselineValues = baselineValues
 
@@ -662,6 +702,7 @@ final class SettingsSync: ObservableObject {
                 lastWriteID = writeID
                 baselineRevision = newRevision
                 baselineValues = values
+                baselineDeletions = deletions
                 wrote = true
                 persistState()
             }
@@ -756,6 +797,10 @@ final class SettingsSync: ObservableObject {
         let key = snapshotKey()
         let snapshot = currentValues()
         UserDefaults.standard.set(snapshot, forKey: key)
+        // Record which keys the snapshot covers so a category added later is
+        // never mistaken for a key that was absent when the snapshot was taken.
+        UserDefaults.standard.set(SettingsSyncSupport.keys(for: categories).sorted(),
+                                  forKey: key + ".coverage")
     }
 
     func restoreLocalSnapshot() -> [String: Any]? {
@@ -773,15 +818,18 @@ final class SettingsSync: ObservableObject {
     @discardableResult
     func restoreSnapshot() -> Bool {
         guard let snapshot = restoreLocalSnapshot() else { return false }
-        let allowed = SettingsSyncSupport.keys(for: categories)
+        // Clear only the keys the snapshot actually covered. A snapshot taken
+        // before a category was added says nothing about that category's keys.
+        let recorded = Set(UserDefaults.standard.stringArray(forKey: snapshotKey() + ".coverage") ?? [])
+        let covered = recorded.isEmpty ? Set(snapshot.keys) : recorded
         applyingIncoming = true
-        // The snapshot is sparse: a key that was absent before syncing (such as
-        // unset snippets) must be removed again, not left holding the imported
-        // value, or restoring would not bring back the pre-sync state.
-        for key in allowed where snapshot[key] == nil {
+        // The snapshot is sparse: a covered key that was absent before syncing
+        // (such as unset snippets) must be removed again, not left holding the
+        // imported value, or restoring would not bring back the pre-sync state.
+        for key in covered where snapshot[key] == nil {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        for (key, value) in snapshot where allowed.contains(key) {
+        for (key, value) in snapshot where covered.contains(key) {
             UserDefaults.standard.set(value, forKey: key)
         }
         applyingIncoming = false
@@ -789,20 +837,31 @@ final class SettingsSync: ObservableObject {
         return true
     }
 
-    /// The shared file's current settings across every category, or the local
-    /// baseline when the file cannot be read. Used for merges that must not drop
-    /// keys outside this Mac's selected categories.
-    private func existingSharedSettings() -> [String: Any] {
-        guard let url = syncURL, let payload = readPayload(url),
-              let settings = SettingsSyncSupport.sanitizedEnvelope(from: payload)
-        else { return baselineValues }
-        return settings
+    /// A complete shared-file state: settings across every category and the
+    /// tombstones that go with them.
+    private struct SharedState {
+        var settings: [String: Any]
+        var deletions: Set<String>
+        var revision: Int
     }
 
-    /// The shared file's explicit deletions.
-    private func existingSharedDeletions() -> Set<String> {
-        guard let url = syncURL, let payload = readPayload(url) else { return [] }
-        return SettingsSyncSupport.deletions(from: payload)
+    /// The newest shared state this Mac knows about. A readable file at or
+    /// beyond the accepted baseline wins; otherwise (a missing or stale provider
+    /// replica) the baseline is used so a merge cannot drop newer shared values
+    /// or tombstones.
+    private func newestKnownShared() -> SharedState {
+        if let url = syncURL, let payload = readPayload(url),
+           SettingsSyncSupport.revisionIsUsable(payload),
+           let fileRevision = SettingsSyncSupport.revision(from: payload),
+           fileRevision >= baselineRevision,
+           let settings = SettingsSyncSupport.sanitizedEnvelope(from: payload) {
+            return SharedState(settings: settings,
+                               deletions: SettingsSyncSupport.deletions(from: payload),
+                               revision: fileRevision)
+        }
+        return SharedState(settings: baselineValues,
+                           deletions: baselineDeletions,
+                           revision: baselineRevision)
     }
 
     private func snapshotKey() -> String {

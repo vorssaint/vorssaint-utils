@@ -70,7 +70,6 @@ enum SettingsSyncSupport {
             ]
         case .windowLayout:
             return [
-                DefaultsKey.appearance,
                 DefaultsKey.dockPreviewEnabled,
                 DefaultsKey.dockPreviewBackgroundOpacity,
                 DefaultsKey.dockPreviewOpenDelay,
@@ -188,9 +187,28 @@ enum SettingsSyncSupport {
     static func sanitizedEnvelope(from payload: [String: Any]) -> [String: Any]? {
         guard let version = formatVersion(from: payload),
               version >= 1, version <= envelopeVersion,
+              revisionIsUsable(payload),
               payload[settingsKey] is [String: Any]
         else { return nil }
         return sanitizedSettings(from: payload)
+    }
+
+    /// The largest revision this build will accept or advance. A revision at or
+    /// above this could not be incremented without overflowing, so such a file
+    /// is rejected instead of trapping when the next local change is written.
+    static let maximumRevision = Int.max - 1
+
+    /// Whether the envelope's revisions are present, non-negative and leave
+    /// room to increment.
+    static func revisionIsUsable(_ payload: [String: Any]) -> Bool {
+        guard let revision = revision(from: payload),
+              revision >= 0, revision <= maximumRevision
+        else { return false }
+        if let base = baseRevision(from: payload),
+           base < 0 || base > maximumRevision {
+            return false
+        }
+        return true
     }
 
     /// Whether the payload declares a future, unreadable schema version.
