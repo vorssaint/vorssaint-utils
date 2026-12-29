@@ -228,6 +228,38 @@ enum KeepAwakeLidSleepTests {
             C.drain()
             expect(!session.isActive && C.calls == 1, "Wi-Fi expiry sleeps with lid open")
         }
+        for restoring in [true, false] {
+            let removed = C.reset()
+            removed.isActive = true
+            removed.clamshellActive = restoring
+            C.BrightnessService.lid = false
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+            removed.syncWiFi()
+            if !restoring { C.results = [1, 0] }
+            removed.wifiExpired()
+            let attempts = restoring ? 0 : 1
+            expect(!removed.isActive && removed.wifiSleepPending && C.calls == attempts,
+                   "Wi-Fi expiry leaves an inactive session waiting for restoration or retry")
+            C.AppFeature.keepAwake.isAvailable = false
+            removed.syncWithFeatures()
+            expect(!removed.wifiSleepPending && removed.wifiWatch.minutes == nil,
+                   "removing Keep Awake cancels pending Wi-Fi sleep and observation")
+            C.drain()
+            C.DispatchQueue.main.advance()
+            expect(C.calls == attempts && !removed.clamshellRestorePending,
+                   "feature removal lets restoration finish without sleeping an open Mac")
+        }
+        let queued = C.reset()
+        queued.isActive = true
+        C.BrightnessService.lid = false
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+        C.results = [1, 0]
+        queued.wifiExpired()
+        C.AppFeature.keepAwake.isAvailable = false
+        // The retry may run before the hub delivers syncWithFeatures().
+        C.DispatchQueue.main.advance()
+        expect(C.calls == 1 && !queued.wifiSleepPending,
+               "a retry rechecks feature availability before requesting sleep")
         let reconnect = C.reset()
         reconnect.isActive = true
         reconnect.clamshellActive = true

@@ -122,7 +122,7 @@ final class KeepAwakeManager: ObservableObject {
 
     private func syncWiFi() {
         let prefs = UserDefaults.standard
-        let enabled = prefs.bool(forKey: DefaultsKey.sleepWithoutWiFi)
+        let enabled = AppFeature.keepAwake.isAvailable && prefs.bool(forKey: DefaultsKey.sleepWithoutWiFi)
         if wifiSleepPending && enabled { return }
         wifiSleepPending = false
         let active = isActive && !sessionPausedForScreenLock && !isTerminating
@@ -131,7 +131,7 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func wifiExpired() {
-        guard isActive, !isTerminating, !sessionPausedForScreenLock,
+        guard AppFeature.keepAwake.isAvailable, isActive, !isTerminating, !sessionPausedForScreenLock,
               UserDefaults.standard.bool(forKey: DefaultsKey.sleepWithoutWiFi) else { return }
         automationSuppressedUntilConditionsClear = automationConditionsHold()
         wifiSleepPending = true
@@ -241,6 +241,8 @@ final class KeepAwakeManager: ObservableObject {
     /// (saved duration, tint, shortcut setting) stays for its return.
     func syncWithFeatures() {
         guard AppFeature.keepAwake.isAvailable else {
+            // Wi-Fi expiry ends the session before restoration or a retry completes.
+            cancelWiFiSleep()
             launchActivationPending = false
             stopAutomationMonitoring()
             if isActive {
@@ -1082,7 +1084,9 @@ final class KeepAwakeManager: ObservableObject {
         guard !isActive || sessionPausedForScreenLock, !clamshellActive else { return }
         // The Wi-Fi option explicitly requests idle-independent sleep even
         // with an open lid. Revalidate on every retry after restoring pmset.
-        if wifiSleepPending && !wifiWatch.canSleep { cancelWiFiSleep() }
+        if wifiSleepPending && (!AppFeature.keepAwake.isAvailable || !wifiWatch.canSleep) {
+            cancelWiFiSleep()
+        }
         guard wifiSleepPending || (BrightnessService.lidClosed() == true && Self.lidSleepIsAllowed()) else { return }
         let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
         guard rootDomain != 0 else { cancelWiFiSleep(); return }
