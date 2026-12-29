@@ -94,6 +94,14 @@ enum SettingsSyncTests {
             suite.expect(false, "a tombstone deletes an unchanged key")
         }
 
+        // Both sides deleting the same key agree; it is not a nil-vs-nil conflict.
+        let bothDeleted = SettingsSyncSupport.decision(
+            for: DefaultsKey.appearance, baseline: "dark", local: nil, incoming: nil,
+            baselineHadKey: true, sharedHadKey: false, sharedDeleted: true)
+        if case .agreeAbsent = bothDeleted {} else {
+            suite.expect(false, "matching deletions agree instead of conflicting")
+        }
+
         // A tombstone for a key the baseline never held is a no-op.
         let pointless = SettingsSyncSupport.decision(
             for: DefaultsKey.appearance, baseline: nil, local: nil, incoming: nil,

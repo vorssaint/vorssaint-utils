@@ -374,6 +374,10 @@ enum SettingsSyncSupport {
                 if let local { return .keepLocal(local) }
                 return .agreeAbsent
             }
+            // Both sides deleting the same key is agreement, not a conflict.
+            if local == nil {
+                return .agreeAbsent
+            }
             if same(local, baseline, key: key) {
                 return .delete
             }

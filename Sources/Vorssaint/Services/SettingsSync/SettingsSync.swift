@@ -150,6 +150,16 @@ final class SettingsSync: ObservableObject {
         persistState()
     }
 
+    /// The onboarding state while the first explicit choice is still pending,
+    /// or nil once setup has completed.
+    private var onboardingGate: Status? {
+        switch pendingOnboardingChoice {
+        case "chooseUseOrPublish": return .chooseUseOrPublish
+        case "readyToPublish": return .readyToPublish
+        default: return nil
+        }
+    }
+
     /// The keys sync currently owns, or none when it is off. The launch config
     /// uses this so a stale dotfile can never overwrite a synced preference.
     var syncedKeysIfEnabled: Set<String> {
@@ -342,17 +352,19 @@ final class SettingsSync: ObservableObject {
     func useSharedSettings() {
         guard let url = syncURL, isEnabled else { return }
         guard let payload = readPayload(url) else {
-            status = .error(SettingsSyncStrings.current.errorUnreadable)
+            // A failed import keeps the first-choice gate: the user can retry or
+            // choose Publish instead of falling through into reconciliation.
+            status = onboardingGate ?? .error(SettingsSyncStrings.current.errorUnreadable)
             return
         }
         if SettingsSyncSupport.isFutureVersion(payload) {
-            status = .error(SettingsSyncStrings.current.errorFuture)
+            status = onboardingGate ?? .error(SettingsSyncStrings.current.errorFuture)
             return
         }
         // Full envelope validation: a backup plist carries a `settings` key too
         // but a different version key, so it must be rejected, not imported.
         guard let settings = SettingsSyncSupport.sanitizedEnvelope(from: payload) else {
-            status = .error(SettingsSyncStrings.current.errorUnreadable)
+            status = onboardingGate ?? .error(SettingsSyncStrings.current.errorUnreadable)
             return
         }
         preserveLocalSnapshot()
@@ -457,9 +469,21 @@ final class SettingsSync: ObservableObject {
     private func startWatching(_ url: URL) {
         directoryObserver?.stop()
         directoryObserver = DirectoryObserver(url: url) { [weak self] in
-            self?.scheduleSync()
+            self?.directoryChanged()
         }
         directoryObserver?.start()
+    }
+
+    /// A watcher installed on an ancestor while the selected directory did not
+    /// exist yet re-arms onto the real directory once it appears.
+    private func directoryChanged() {
+        if let url = syncURL {
+            let target = url.deletingLastPathComponent().path
+            if directoryObserver?.watchedPath != target {
+                startWatching(url)
+            }
+        }
+        scheduleSync()
     }
 
     private func stopWatching() {
@@ -473,7 +497,9 @@ final class SettingsSync: ObservableObject {
     /// when the shared file changes on disk.
     func synchronize() {
         guard isEnabled, let url = syncURL else { return }
-        // Before the first explicit choice, do nothing automatically.
+        // Before the first explicit choice, do nothing automatically, however
+        // the status got here (a failed shared import must not fall through).
+        guard pendingOnboardingChoice == nil else { return }
         switch status {
         case .syncing, .error:
             break
@@ -1049,15 +1075,27 @@ final class DirectoryObserver {
     private var source: DispatchSourceFileSystemObject?
     private let queue = DispatchQueue(label: "com.vorssaint.utils.settingsSync.directory")
 
+    /// The directory actually being watched. It may be an ancestor of the
+    /// selected file's directory while that directory does not exist yet.
+    private(set) var watchedPath: String?
+
     init(url: URL, handler: @escaping () -> Void) {
         self.url = url
         self.handler = handler
     }
 
     func start() {
-        let directory = url.deletingLastPathComponent()
+        // A provider folder may not exist yet (or be temporarily unavailable).
+        // Watch the nearest existing ancestor so creating the missing folders
+        // still produces an event and the caller can re-arm on the real path.
+        var directory = url.deletingLastPathComponent()
+        while !FileManager.default.fileExists(atPath: directory.path),
+              directory.path != "/" {
+            directory = directory.deletingLastPathComponent()
+        }
         let fd = open(directory.path, O_EVTONLY)
         guard fd >= 0 else { return }
+        watchedPath = directory.path
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd,
                                                                eventMask: .write,
                                                                queue: queue)
