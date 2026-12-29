@@ -2717,6 +2717,7 @@ struct KeepAwakeCard: View {
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration: Int = 0
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
+    @AppStorage(DefaultsKey.sleepWithoutWiFi) private var sleepWithoutWiFi = false
     @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
     @AppStorage(DefaultsKey.keepAwakeConnectedToPower) private var keepAwakeConnectedToPower = false
@@ -2866,6 +2867,12 @@ struct KeepAwakeCard: View {
                         title: displaySleepStrings.allowDisplaySleep,
                         isOn: $keepAwakeAllowDisplaySleep
                     )
+                    compactOptionToggle(icon: "wifi.slash",
+                                        title: KeepAwakeWiFiStrings.localized(l10n.language).title,
+                                        isOn: $sleepWithoutWiFi)
+                    if sleepWithoutWiFi {
+                        KeepAwakeWiFiDelay(language: l10n.language).font(.caption).padding(.leading, 22)
+                    }
                     compactOptionToggle(
                         icon: "play.circle",
                         title: l10n.s.keepAwakeAutoStart,

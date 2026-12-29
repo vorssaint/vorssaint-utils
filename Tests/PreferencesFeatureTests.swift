@@ -161,6 +161,17 @@ enum PreferencesFeatureTests {
                "running-apps Keep Awake preference follows settings backups")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.keepAwakeRunningAppBundleIDs),
                "running-apps Keep Awake app list follows settings backups")
+        suite.expect(registeredDefaults[DefaultsKey.sleepWithoutWiFi] as? Bool == false
+            && registeredDefaults[DefaultsKey.wifiLossMinutes] as? Int == 5,
+            "Wi-Fi sleep is opt-in with a five-minute grace period")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.sleepWithoutWiFi)
+            && SettingsBackupSupport.exportKeys().contains(DefaultsKey.wifiLossMinutes),
+            "Wi-Fi settings follow backups")
+        for language in AppLanguage.allCases {
+            let wifi = KeepAwakeWiFiStrings.localized(language)
+            suite.expect(!wifi.title.isEmpty && !wifi.delay.isEmpty && !wifi.ended.isEmpty,
+                         "localized Wi-Fi sleep controls and notification")
+        }
         suite.expect(registeredDefaults[DefaultsKey.keepAwakePauseWhenLocked] as? Bool == false,
                "pausing Keep Awake on screen lock is opt-in")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.keepAwakePauseWhenLocked),

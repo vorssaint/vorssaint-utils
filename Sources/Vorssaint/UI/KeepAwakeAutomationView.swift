@@ -149,3 +149,21 @@ struct KeepAwakeAutomationEditor: View {
     }
 
 }
+
+struct KeepAwakeWiFiDelay: View {
+    let language: AppLanguage
+    @AppStorage(DefaultsKey.wifiLossMinutes) private var minutes = 5
+
+    var body: some View {
+        let selection = Binding(get: { KeepAwakeDelay.minutes(minutes) }, set: { minutes = $0 })
+        Stepper(value: selection, in: 1...240) {
+            HStack {
+                Text(KeepAwakeWiFiStrings.localized(language).delay)
+                Spacer()
+                Text(Duration.seconds(selection.wrappedValue * 60).formatted(.units(allowed: [.minutes], width: .abbreviated)))
+                    .monospacedDigit()
+            }
+        }
+        .controlSize(.small)
+    }
+}

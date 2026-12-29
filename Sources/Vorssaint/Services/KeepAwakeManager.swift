@@ -15,7 +15,7 @@ final class KeepAwakeManager: ObservableObject {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                     category: "keep-awake")
 
-    enum EndReason { case manual, timer, battery, quit }
+    enum EndReason { case manual, timer, battery, wifi, quit }
     enum SessionTrigger { case manual, launch, automation }
 
     @Published private(set) var isActive = false
@@ -89,6 +89,8 @@ final class KeepAwakeManager: ObservableObject {
     private var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var lastExternalDisplayConnected: Bool?
     private var lastExternalPowerConnected = false
+    private let wifiWatch = KeepAwakeWiFiWatch()
+    private var wifiSleepPending = false
     private var screenLocked = false
     private var sessionPausedForScreenLock = false
     private var automationSuppressedUntilConditionsClear = false
@@ -118,9 +120,35 @@ final class KeepAwakeManager: ObservableObject {
     /// A reply to a settings change already waiting for the next run loop turn.
     private var preferenceSyncScheduled = false
 
+    private func syncWiFi() {
+        let prefs = UserDefaults.standard
+        let enabled = prefs.bool(forKey: DefaultsKey.sleepWithoutWiFi)
+        if wifiSleepPending && enabled { return }
+        wifiSleepPending = false
+        let active = isActive && !sessionPausedForScreenLock && !isTerminating
+        wifiWatch.configure(minutes: active && enabled
+            ? KeepAwakeDelay.minutes(prefs.integer(forKey: DefaultsKey.wifiLossMinutes)) : nil)
+    }
+
+    private func wifiExpired() {
+        guard isActive, !isTerminating, !sessionPausedForScreenLock,
+              UserDefaults.standard.bool(forKey: DefaultsKey.sleepWithoutWiFi) else { return }
+        automationSuppressedUntilConditionsClear = automationConditionsHold()
+        wifiSleepPending = true
+        deactivate(reason: .wifi)
+        if !clamshellNeedsRestore { sleepIfLidAlreadyClosed() }
+    }
+
+    private func cancelWiFiSleep() {
+        guard wifiSleepPending else { return }
+        wifiSleepPending = false
+        wifiWatch.configure(minutes: nil)
+    }
+
     private init() {
         clamshellPreferred = UserDefaults.standard.bool(forKey: DefaultsKey.clamshellPreferred)
         dimScreenOnLidClose = UserDefaults.standard.bool(forKey: DefaultsKey.dimScreenOnLidClose)
+        wifiWatch.expired = { [weak self] in self?.wifiExpired() }
         refreshPasswordlessStatus()
         // Every settings write announces itself, including the ones made from
         // inside this class, so a burst folds into a single reply on the next
@@ -157,6 +185,7 @@ final class KeepAwakeManager: ObservableObject {
     /// without asking for the rule again: a rule that is still installed rearms
     /// the current session, and a removed one is requested by the next session.
     func resumeAfterSystemTeardown() {
+        cancelWiFiSleep()
         let restorePending = clamshellRestorePending
         if !restorePending { clamshellOperationGeneration &+= 1 }
         // An installation prompt may already be open. Its existing reply can
@@ -230,6 +259,7 @@ final class KeepAwakeManager: ObservableObject {
         syncAutomationMonitoring()
         if isActive, !sessionPausedForScreenLock, !applyAssertions() { return }
         syncMouseJiggleTimer()
+        syncWiFi()
     }
 
     /// Called by automation controls so a deliberate preference change can
@@ -276,6 +306,7 @@ final class KeepAwakeManager: ObservableObject {
     private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil,
                           assertionFailureReason: EndReason = .manual, battery: BatteryInfo? = nil) {
         guard !isTerminating, AppFeature.keepAwake.isAvailable else { return }
+        cancelWiFiSleep()
         clearPowerDisconnectGrace()
         lidSleepGeneration &+= 1
         lidSleepAttemptsRemaining = 0
@@ -313,6 +344,7 @@ final class KeepAwakeManager: ObservableObject {
         if !sessionPausedForScreenLock { startBatteryWatch(battery: initialBattery) }
         guard isActive else { return }
         syncMouseJiggleTimer()
+        syncWiFi()
         if clamshellPreferred, !sessionPausedForScreenLock {
             applyClamshellPreference()
         }
@@ -372,6 +404,7 @@ final class KeepAwakeManager: ObservableObject {
     func deactivate(reason: EndReason) {
         // A stop during asynchronous recovery takes precedence over start-at-launch.
         launchActivationPending = false
+        if reason != .wifi { cancelWiFiSleep() }
         let hadSession = isActive
         clearPowerDisconnectGrace()
         if reason == .quit {
@@ -393,6 +426,7 @@ final class KeepAwakeManager: ObservableObject {
         sessionMinutes = nil
         activeAutomationConditions.removeAll()
         isActive = false
+        syncWiFi()
         sessionPausedForScreenLock = false
         stopBatteryWatch()
         stopMouseJiggleTimer()
@@ -473,6 +507,7 @@ final class KeepAwakeManager: ObservableObject {
         guard isActive, !sessionPausedForScreenLock, screenLocked,
               UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) else { return }
         sessionPausedForScreenLock = true
+        syncWiFi()
         releaseAssertions()
         if clamshellNeedsRestore { disableClamshell(synchronous: false) }
         stopBatteryWatch()
@@ -639,6 +674,7 @@ final class KeepAwakeManager: ObservableObject {
                 startBatteryWatch(battery: battery)
                 guard isActive, applyAssertions(automationMatched: satisfied) else { return }
                 syncMouseJiggleTimer()
+                syncWiFi()
                 if clamshellPreferred { applyClamshellPreference() }
             }
         case .activate:
@@ -997,6 +1033,7 @@ final class KeepAwakeManager: ObservableObject {
                         self.finishClamshellRestore(ok: true, usedPasswordless: true,
                                                    generation: generation, synchronous: false)
                     } else {
+                        self.cancelWiFiSleep() // Authorization can outlive the disconnect.
                         // Never wait for a prompt on Sudoers' native queue:
                         // quit drains that queue while running on the main thread.
                         Sudoers.restoreSleepWithAuthorization(
@@ -1022,7 +1059,7 @@ final class KeepAwakeManager: ObservableObject {
         if !usedPasswordless { passwordlessClamshell = false }
         // Keep the recovery marker on failure; never request sleep while the
         // system-wide override may still be set.
-        guard ok else { return }
+        guard ok else { cancelWiFiSleep(); return }
         UserDefaults.standard.set(false, forKey: DefaultsKey.sleepDisabledFlag)
         if !isTerminating, isActive, clamshellPreferred, !sessionPausedForScreenLock {
             enableClamshell()
@@ -1043,12 +1080,15 @@ final class KeepAwakeManager: ObservableObject {
         guard generation == lidSleepGeneration else { return }
         lidSleepAttemptsRemaining = 0
         guard !isActive || sessionPausedForScreenLock, !clamshellActive else { return }
-        guard BrightnessService.lidClosed() == true, Self.lidSleepIsAllowed() else { return }
+        // The Wi-Fi option explicitly requests idle-independent sleep even
+        // with an open lid. Revalidate on every retry after restoring pmset.
+        if wifiSleepPending && !wifiWatch.canSleep { cancelWiFiSleep() }
+        guard wifiSleepPending || (BrightnessService.lidClosed() == true && Self.lidSleepIsAllowed()) else { return }
         let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
-        guard rootDomain != 0 else { return }
+        guard rootDomain != 0 else { cancelWiFiSleep(); return }
         let result = IOPMSleepSystem(rootDomain)
         IOServiceClose(rootDomain)
-        guard result != kIOReturnSuccess, attemptsLeft > 1 else { return }
+        guard result != kIOReturnSuccess, attemptsLeft > 1 else { cancelWiFiSleep(); return }
         if synchronous {
             // The existing bounded retry must finish before quit returns.
             // Re-read the lid and external protections after every refusal.

@@ -618,3 +618,68 @@ extension KeepAwakeAutomationStrings {
         automationCaptionAll: "Запускається лише коли всі обрані умови активні."
     )
 }
+
+struct KeepAwakeWiFiStrings {
+    let title: String
+    let delay: String
+    let ended: String
+
+    static func localized(_ language: AppLanguage) -> Self {
+        switch language {
+        case .enUS:
+            return Self(title: "Sleep after Wi-Fi loss", delay: "Time without Wi-Fi",
+                        ended: "Keep Awake ended because Wi-Fi did not reconnect.")
+        case .fr:
+            return Self(title: "Mettre en veille après perte du Wi-Fi", delay: "Délai sans Wi-Fi",
+                        ended: "La session a pris fin car le Wi-Fi ne s’est pas reconnecté.")
+        case .de:
+            return Self(title: "Ruhezustand bei WLAN-Verlust", delay: "Zeit ohne WLAN",
+                        ended: "Die Sitzung endete, weil das WLAN getrennt blieb.")
+        case .nl:
+            return Self(title: "Sluimer bij wegvallen van wifi", delay: "Tijd zonder wifi",
+                        ended: "De sessie is beëindigd omdat wifi niet terugkwam.")
+        case .ptBR:
+            return Self(title: "Repousar após perder o Wi-Fi", delay: "Tempo sem Wi-Fi",
+                        ended: "A sessão terminou porque o Wi-Fi não voltou.")
+        case .es:
+            return Self(title: "Reposo al perder la conexión wifi", delay: "Tiempo sin wifi",
+                        ended: "La sesión terminó porque no se recuperó la conexión wifi.")
+        case .ca:
+            return Self(title: "Repòs en perdre la connexió wifi", delay: "Temps sense wifi",
+                        ended: "La sessió ha acabat perquè no s’ha recuperat la connexió wifi.")
+        case .it:
+            return Self(title: "Stop dopo la perdita del Wi-Fi", delay: "Tempo senza Wi-Fi",
+                        ended: "La sessione è terminata perché il Wi-Fi non si è riconnesso.")
+        case .tr:
+            return Self(title: "Wi-Fi kesilince uyut", delay: "Wi-Fi olmadan geçen süre",
+                        ended: "Wi-Fi yeniden bağlanmadığı için oturum sona erdi.")
+        case .ru:
+            return Self(title: "Сон при потере Wi-Fi", delay: "Время без Wi-Fi",
+                        ended: "Сеанс завершён, так как Wi-Fi не восстановлен.")
+        case .uk:
+            return Self(title: "Сон після втрати Wi-Fi", delay: "Час без Wi-Fi",
+                        ended: "Сеанс завершено, бо Wi-Fi не відновлено.")
+        case .sk:
+            return Self(title: "Uspať po strate Wi-Fi", delay: "Čas bez Wi-Fi",
+                        ended: "Relácia sa skončila, pretože Wi-Fi sa neobnovilo.")
+        case .cs:
+            return Self(title: "Uspat po ztrátě Wi-Fi", delay: "Čas bez Wi-Fi",
+                        ended: "Relace skončila, protože Wi-Fi se neobnovila.")
+        case .ja:
+            return Self(title: "Wi-Fi 切断後にスリープ", delay: "Wi-Fi 切断時間",
+                        ended: "Wi-Fi に再接続できなかったためセッションを終了しました。")
+        case .ko:
+            return Self(title: "Wi-Fi 연결이 끊기면 잠자기", delay: "Wi-Fi 연결 대기 시간",
+                        ended: "Wi-Fi에 다시 연결되지 않아 세션이 종료되었습니다.")
+        case .zhHans:
+            return Self(title: "Wi-Fi 断开后睡眠", delay: "断开等待时间",
+                        ended: "Wi-Fi 未重新连接，保持唤醒已结束。")
+        case .zhTW:
+            return Self(title: "Wi-Fi 中斷後進入睡眠", delay: "中斷等待時間",
+                        ended: "Wi-Fi 未重新連線，保持喚醒已結束。")
+        case .zhHK:
+            return Self(title: "Wi-Fi 中斷後進入睡眠", delay: "中斷等候時間",
+                        ended: "Wi-Fi 未重新連線，保持喚醒已結束。")
+        }
+    }
+}
