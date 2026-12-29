@@ -23,9 +23,11 @@ enum DiskCapacityTests {
     struct URL {
         var path = "/Volumes/External"
         var values = ResourceValues()
+        var mountFlags = UInt32(MNT_LOCAL)
         var lastPathComponent: String { (path as NSString).lastPathComponent }
 
         func resourceValues(forKeys keys: Set<URLResourceKey>) throws -> ResourceValues {
+            Fixture.resourceReads.insert(path)
             if keys.contains(.volumeAvailableCapacityForImportantUsageKey) {
                 Fixture.importantReads.append(path)
             }
@@ -33,22 +35,18 @@ enum DiskCapacityTests {
         }
     }
 
-    struct FileManager {
-        static let `default` = FileManager()
-        func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey],
-                               options: Foundation.FileManager.VolumeEnumerationOptions) -> [URL]? {
-            Fixture.volumes
-        }
-    }
-
     class Fixture {
         static var volumes: [URL] = []
+        static var resourceReads: Set<String> = []
         static var importantReads: [String] = []
         static var metadataReads = 0
         static let metadataRefreshInterval: TimeInterval = 30
         static let backgroundMetadataRefreshInterval: TimeInterval = 3600
         var metadataCache: [String: (metadata: Sampler.DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
 
+        static func mountPoints(where include: (UInt32) -> Bool) -> [URL] {
+            volumes.filter { include($0.mountFlags) }
+        }
         static func diskutilInfo(for path: String) -> Sampler.DiskMetadata {
             metadataReads += 1
             return Sampler.DiskMetadata()
@@ -77,6 +75,7 @@ enum DiskCapacityTests {
     static func run(_ suite: TestSuite) {
         defer {
             Fixture.volumes = []
+            Fixture.resourceReads = []
             Fixture.importantReads = []
             Fixture.metadataReads = 0
         }
@@ -138,6 +137,18 @@ enum DiskCapacityTests {
                      && purgeable.devices.first?.purgeableBytes == 180_000_000_000,
                      "APFS retains reclaimable space without subtracting it from physical usage")
         suite.expect(lowDisk(purgeable) == nil, "reclaimable space still prevents a premature APFS alert")
+
+        var remote = URL(path: "/Volumes/Remote")
+        remote.mountFlags = 0
+        remote.values.volumeIsLocal = false
+        var hidden = URL(path: "/System/Volumes/Hidden")
+        hidden.mountFlags |= UInt32(MNT_DONTBROWSE)
+        Fixture.resourceReads = []
+        let mounted = sample([remote, internalVolume, hidden, external])
+        suite.expect(Fixture.resourceReads == [internalVolume.path, external.path],
+                     "a remote or hidden mount must never receive a resource query on the monitor queue")
+        suite.expect(mounted.devices.map(\.mountPath) == [internalVolume.path, external.path],
+                     "the startup disk and visible local external disks still report capacity")
 
         let mixed = sample([external, internalVolume])
         suite.expect(mixed.devices.first?.name == "Internal" && lowDisk(mixed) == "External",
