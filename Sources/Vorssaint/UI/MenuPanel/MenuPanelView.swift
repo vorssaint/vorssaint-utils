@@ -2717,6 +2717,9 @@ struct KeepAwakeCard: View {
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration: Int = 0
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
+    @AppStorage(DefaultsKey.lockOnLidClose) private var lockLid = false
+    @AppStorage(DefaultsKey.lockWhenIdle) private var lockIdle = false
+    @AppStorage(DefaultsKey.idleLockMinutes) private var lockMinutes = 5
     @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
     @AppStorage(DefaultsKey.keepAwakeConnectedToPower) private var keepAwakeConnectedToPower = false
@@ -2866,6 +2869,17 @@ struct KeepAwakeCard: View {
                         title: displaySleepStrings.allowDisplaySleep,
                         isOn: $keepAwakeAllowDisplaySleep
                     )
+                    let locks = KeepAwakeLockStrings.localized(l10n.language)
+                    compactOptionToggle(icon: "laptopcomputer", title: locks.lid, isOn: $lockLid)
+                        .disabled(!lockLid && (keepAwakePauseWhenLocked || !QuickTogglesService.canLockSession))
+                    compactOptionToggle(icon: "lock", title: locks.idle, isOn: $lockIdle)
+                        .disabled(!lockIdle && (keepAwakePauseWhenLocked || keepAwakeMouseJiggle || !QuickTogglesService.canLockSession))
+                    if lockIdle {
+                        KeepAwakeLockDelayPicker(title: locks.delay, minutes: $lockMinutes).font(.caption).padding(.leading, 22)
+                    }
+                    if awake.lockFailed || !QuickTogglesService.canLockSession {
+                        Text(locks.failure).font(.caption).foregroundStyle(.red)
+                    }
                     compactOptionToggle(
                         icon: "play.circle",
                         title: l10n.s.keepAwakeAutoStart,
@@ -2878,6 +2892,7 @@ struct KeepAwakeCard: View {
                         isOn: $keepAwakeMouseJiggle,
                         errorText: mouseJiggleNeedsAccessibility ? mouseJiggleCaption : nil
                     )
+                    .disabled(!keepAwakeMouseJiggle && lockIdle)
                     if keepAwakeMouseJiggle {
                         mouseJiggleIntervalRow
                         if mouseJiggleNeedsAccessibility {
@@ -2926,6 +2941,7 @@ struct KeepAwakeCard: View {
                         title: automationStrings.pauseWhenLockedToggle,
                         isOn: $keepAwakePauseWhenLocked
                     )
+                    .disabled(!keepAwakePauseWhenLocked && (lockLid || lockIdle))
                 }
                 .padding(.leading, 22)
             }

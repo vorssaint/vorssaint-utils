@@ -10,6 +10,10 @@ extension KeepAwakeLidSleepContract {
         enum keepAwake { static var isAvailable = true }
     }
     enum DefaultsKey {
+        static let lockOnLidClose = "lockLid"
+        static let lockWhenIdle = "lockIdle"
+        static let idleLockMinutes = "idleMinutes"
+        static let keepAwakeMouseJiggleEnabled = "jiggle"
         static let clamshellPreferred = "preferred"
         static let sleepDisabledFlag = "disabled"
         static let keepAwakePauseWhenLocked = "pause"
@@ -40,6 +44,16 @@ extension KeepAwakeLidSleepContract {
         static var battery: (isOnBattery: Bool, percent: Int)?
         static func batterySnapshot() -> (isOnBattery: Bool, percent: Int)? { battery }
     }
+    enum NSWorkspace {
+        static let shared = Workspace()
+        static let didWakeNotification = Notification.Name("test.wake")
+        struct Workspace { let notificationCenter = NotificationCenter() }
+    }
+    enum CGEventSource {
+        enum State { case hidSystemState }
+        static func secondsSinceLastEventType(_ state: State, eventType: CGEventType) -> Double { 600 }
+    }
+    enum CGEventType: UInt32 { case any = 0xffffffff }
     struct RunLoop {
         static let main = RunLoop()
         // Tests fire the timers explicitly, without scheduling work on the host.

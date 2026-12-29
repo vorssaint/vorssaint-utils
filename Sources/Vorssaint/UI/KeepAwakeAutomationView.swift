@@ -149,3 +149,21 @@ struct KeepAwakeAutomationEditor: View {
     }
 
 }
+
+struct KeepAwakeLockDelayPicker: View {
+    let title: String
+    @Binding var minutes: Int
+
+    var body: some View {
+        let selection = Binding(get: { KeepAwakeLockDelay.minutes(minutes) }, set: { minutes = $0 })
+        Stepper(value: selection, in: 1...240) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(Duration.seconds(selection.wrappedValue * 60).formatted(.units(allowed: [.minutes], width: .abbreviated)))
+                    .monospacedDigit()
+            }
+        }
+        .controlSize(.small)
+    }
+}

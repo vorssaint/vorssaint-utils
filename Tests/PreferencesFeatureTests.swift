@@ -161,6 +161,17 @@ enum PreferencesFeatureTests {
                "running-apps Keep Awake preference follows settings backups")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.keepAwakeRunningAppBundleIDs),
                "running-apps Keep Awake app list follows settings backups")
+        suite.expect(registeredDefaults[DefaultsKey.lockWhenIdle] as? Bool == false
+            && registeredDefaults[DefaultsKey.lockOnLidClose] as? Bool == false
+            && registeredDefaults[DefaultsKey.idleLockMinutes] as? Int == 5,
+            "automatic locking is opt-in")
+        suite.expect([DefaultsKey.lockWhenIdle, DefaultsKey.lockOnLidClose, DefaultsKey.idleLockMinutes]
+            .allSatisfy { SettingsBackupSupport.exportKeys().contains($0) }, "lock settings follow backups")
+        for language in AppLanguage.allCases {
+            let locks = KeepAwakeLockStrings.localized(language)
+            suite.expect(!locks.lid.isEmpty && !locks.idle.isEmpty && !locks.failure.isEmpty && !locks.delay.isEmpty,
+                         "localized automatic lock options")
+        }
         suite.expect(registeredDefaults[DefaultsKey.keepAwakePauseWhenLocked] as? Bool == false,
                "pausing Keep Awake on screen lock is opt-in")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.keepAwakePauseWhenLocked),
