@@ -49,7 +49,7 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.vorssaint.window-capture", qos: .userInitiated)
     private let lock = NSLock()
     private let now: () -> TimeInterval
-    private let checkPermission: () -> Void
+    private let checkPermission: (() -> Void)?
     private var pendingCount = 0
     private var turnStartedAt: TimeInterval?
     private var pausedUntil: TimeInterval = 0
@@ -59,14 +59,14 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     /// `checkPermission` asks the question every capture makes the system
     /// ask, with nothing else waiting on the answer.
     init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         checkPermission: @escaping () -> Void = {}) {
+         checkPermission: (() -> Void)? = nil) {
         self.now = now
         self.checkPermission = checkPermission
     }
 
     func capture<Value>(waitingForOtherCaptures: Bool = true,
                         _ operation: @escaping () -> Value?) async -> Value? {
-        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { finish in
+        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { _, finish in
             finish(autoreleasepool(invoking: operation))
         }
     }
@@ -76,18 +76,24 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     /// which would wait on its own turn.
     func perform<Value>(waitingForOtherCaptures: Bool = true,
                         _ operation: @escaping () async -> Value?) async -> Value? {
-        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { finish in
+        await perform(waitingForOtherCaptures: waitingForOtherCaptures) { _ in await operation() }
+    }
+
+    func perform<Value>(waitingForOtherCaptures: Bool = true,
+                        _ operation: @escaping (_ cancelled: @escaping () -> Bool) async -> Value?) async -> Value? {
+        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { cancelled, finish in
             // The next turn waits for this one to return, not for this block.
             self.queue.suspend()
             Task.detached(priority: .userInitiated) {
-                finish(await operation())
+                finish(await operation(cancelled))
                 self.queue.resume()
             }
         }
     }
 
     private func submit<Value>(waitingForOtherCaptures: Bool,
-                               _ run: @escaping (_ finish: @escaping (Value?) -> Void) -> Void) async -> Value? {
+                               _ run: @escaping (_ cancelled: @escaping () -> Bool,
+                                                _ finish: @escaping (Value?) -> Void) -> Void) async -> Value? {
         guard !Task.isCancelled else { return nil }
         let request = Request<Value>()
         return await withTaskCancellationHandler {
@@ -108,7 +114,7 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
                         request.finish(nil)
                         return
                     }
-                    run { value in
+                    run({ request.isFinished }) { value in
                         self.endTurn(startedAt: start)
                         request.finish(value)
                     }
@@ -131,6 +137,18 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     /// what it last saw instead of reading a refusal as a missing window.
     var acceptsCaptures: Bool { lock.withLock { acceptsTurns(at: now()) } }
 
+    // Unlike a new turn, a retry cannot renew an expired preflight.
+    var acceptsRetry: Bool {
+        lock.withLock {
+            let time = now()
+            return turnStartedAt != nil && acceptsTurns(at: time) && hasFreshCheck(at: time)
+        }
+    }
+
+    private func hasFreshCheck(at time: TimeInterval) -> Bool {
+        promptCheckAt.map { time - $0 < Self.permissionCheckLifetime } ?? false
+    }
+
     /// Starts a turn, asking the check again first when its last prompt
     /// answer is old. Nil leaves the turn without a capture.
     private func beginTurn(unlessCancelled cancelled: () -> Bool) -> TimeInterval? {
@@ -139,10 +157,10 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
             let time = now()
             guard time >= pausedUntil else { return nil }
             turnStartedAt = time
-            return promptCheckAt.map { time - $0 >= Self.permissionCheckLifetime } ?? true
+            return !hasFreshCheck(at: time)
         }
         guard let checkIsDue else { return nil }
-        if checkIsDue {
+        if checkIsDue, let checkPermission {
             let asked = now()
             checkPermission()
             let answered = now()

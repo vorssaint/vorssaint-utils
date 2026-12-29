@@ -174,8 +174,22 @@ final class WindowPreviewProvider {
                 configuration.showsCursor = false
 
                 let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-                guard let image = await Self.windowServerCaptures.perform({
-                    try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                guard let image = await Self.windowServerCaptures.perform({ cancelled in
+                    await Self.captureScreenshot(allowed: {
+                        guard !cancelled() else { return false }
+                        let allowed = await MainActor.run {
+                            Permissions.shared.screenRecording && !Self.captureIsPaused(excludedAppsKey: excludedAppsKey)
+                        }
+                        return allowed && !cancelled()
+                    }) {
+                        try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                    } retry: {
+                        let sample = try await SCScreenshotManager.captureSampleBuffer(
+                            contentFilter: filter, configuration: configuration)
+                        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return nil }
+                        let image = CIImage(cvPixelBuffer: pixels)
+                        return Self.rectifyContext.createCGImage(image, from: image.extent)
+                    }
                 }) else { continue }
                 guard !Task.isCancelled else { return }
 
@@ -205,6 +219,18 @@ final class WindowPreviewProvider {
                     onUpdate(target.id, copy.image)
                 }
             }
+        }
+    }
+
+    static func captureScreenshot(allowed: () async -> Bool, screenshot: () async throws -> CGImage,
+                                  retry: () async throws -> CGImage?) async -> CGImage? {
+        do {
+            return try await screenshot()
+        } catch let error as SCStreamError where error.code == .internalError {
+            guard await allowed(), windowServerCaptures.acceptsRetry else { return nil }
+            return try? await retry()
+        } catch {
+            return nil
         }
     }
 
@@ -238,7 +264,7 @@ final class WindowPreviewProvider {
     /// Cancelling a caller must not let another capture overlap its
     /// unfinished system call.
     private static let windowServerCaptures = WindowServerCaptureQueue(
-        checkPermission: WindowServerCaptureQueue.screenRecordingCheck ?? {})
+        checkPermission: WindowServerCaptureQueue.screenRecordingCheck)
 
     /// ScreenCaptureKit captures that run on their own, like Watch's
     /// readings, take their turn with the window-server ones.

@@ -285,7 +285,7 @@ enum WindowServerCaptureContract {
         WindowServerCaptureQueue.screenRecordingCheck?()
         let provider = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Switcher/WindowPreviewProvider.swift",
                                     encoding: .utf8)) ?? ""
-        suite.expect(provider.contains("WindowServerCaptureQueue(\n        checkPermission: WindowServerCaptureQueue.screenRecordingCheck ?? {})"),
+        suite.expect(provider.contains("WindowServerCaptureQueue(\n        checkPermission: WindowServerCaptureQueue.screenRecordingCheck)"),
                      "the shared capture queue asks tccd before its turns")
         suite.expect(provider.components(separatedBy: "Self.screenIsInView(),").count == 4
                      && provider.contains("displaysAsleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0)"),
@@ -444,6 +444,61 @@ enum WindowServerCaptureContract {
 
     /// ScreenCaptureKit requests make the same check, so they take the same turns.
     private static func runScreenCaptureKitTurns(_ suite: TestSuite, finished: DispatchSemaphore) {
+        Fake.reset()
+        Task.detached {
+            var retries = 0
+            for (code, allowed) in [(SCStreamError.Code.internalError, true), (.internalError, false), (.userDeclined, true)] {
+                let result = await Provider.windowServerCaptures.perform {
+                    await Provider.captureScreenshot(allowed: { allowed }) {
+                        throw NSError(domain: SCStreamError.errorDomain, code: code.rawValue)
+                    } retry: {
+                        retries += 1
+                        return Fake.image
+                    }
+                }
+                suite.expect((result === Fake.image) == (allowed && code == .internalError),
+                             "only a live, permitted internal screenshot failure uses the sample buffer")
+            }
+            suite.expect(retries == 1, "the sample buffer is requested once")
+            Fake.advance(by: WindowServerCaptureQueue.permissionCheckLifetime - 0.25)
+            let expired = await Provider.windowServerCaptures.perform {
+                await Provider.captureScreenshot(allowed: { true }) {
+                    Fake.advance(by: 0.25)
+                    throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
+                } retry: {
+                    retries += 1
+                    return Fake.image
+                }
+            }
+            suite.expect(expired == nil && retries == 1, "the preflight must still be fresh when a screenshot retries")
+            let unchecked = WindowServerCaptureQueue(checkPermission: nil)
+            let retryAllowed = await unchecked.perform { unchecked.acceptsRetry }
+            suite.expect(retryAllowed == false, "without preflight the first capture can run but cannot retry")
+            finished.signal()
+        }
+        suite.expect(wait(finished), "screenshot retries finish")
+        Fake.reset()
+        let screenshotStarted = DispatchSemaphore(value: 0)
+        let releaseScreenshot = DispatchSemaphore(value: 0)
+        let retried = Fake.Flag()
+        let capture = Task.detached {
+            _ = await Provider.windowServerCaptures.perform { cancelled in
+                defer { finished.signal() }
+                return await Provider.captureScreenshot(allowed: { !cancelled() }) {
+                    screenshotStarted.signal()
+                    _ = releaseScreenshot.wait(timeout: .now() + 3)
+                    throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
+                } retry: {
+                    retried.set()
+                    return Fake.image
+                }
+            }
+        }
+        suite.expect(wait(screenshotStarted), "the screenshot starts before the panel closes")
+        capture.cancel()
+        releaseScreenshot.signal()
+        suite.expect(wait(finished) && !retried.isSet, "closing the panel prevents a detached capture from retrying")
+
         Fake.reset(holding: [50])
         let started = DispatchSemaphore(value: 0)
         let gate = DispatchSemaphore(value: 0)
@@ -476,10 +531,16 @@ enum WindowServerCaptureContract {
 
         Fake.reset()
         Task.detached {
-            _ = await Provider.windowServerCaptures.perform { () async -> Int? in
-                Fake.advance(by: WindowServerCaptureQueue.slowCapture)
-                return 1
+            let image = await Provider.windowServerCaptures.perform {
+                await Provider.captureScreenshot(allowed: { true }) {
+                    Fake.advance(by: WindowServerCaptureQueue.slowCapture)
+                    throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
+                } retry: {
+                    retried.set()
+                    return Fake.image
+                }
             }
+            suite.expect(image == nil && !retried.isSet, "a slow screenshot failure cannot retry within the same turn")
             finished.signal()
         }
         suite.expect(wait(finished), "a slow ScreenCaptureKit turn finishes")
