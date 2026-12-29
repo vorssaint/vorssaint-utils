@@ -130,6 +130,23 @@ enum NotchAgentLimitReadingTests {
         suite.expect(announces(profileNodes, text.tokens(AgentFormat.tokens(2_105_071_903, locale: locale)))
                         && announces(profileNodes, text.busiestDay),
                      "profile activity reads as tokens without relying on local request counts or pricing")
+        // A profile streak can predate both the chart and the available daily buckets.
+        let dayStyle = Date.ISO8601FormatStyle(timeZone: west).year().month().day()
+        let buckets = (0..<91).map { offset -> [String: Any] in
+            let day = profileDay.addingTimeInterval(-Double(offset) * 86_400)
+            return ["startDate": dayStyle.format(day), "tokens": 1]
+        }
+        let summary = ["currentStreakDays": 145, "longestStreakDays": 203]
+        let profileHistory = AgentCodexServer.activity(["summary": summary, "dailyUsageBuckets": buckets])
+        if let chart = profileHistory?.activitySnapshot(now: profileDay, timeZone: west) {
+            let card = nodes(NotchAgentActivityCard(snapshot: chart, text: text, isAccount: true))
+            suite.expect(chart.days.count == 91 && chart.historyTotal.tokens.total == 91
+                         && announces(card, "91") && card.contains {
+                            $0.accessibilityLabel?() == text.streak && readingText($0) == "145"
+                         }, "the flame announces the current profile streak independently of the 91 active days on the map")
+        } else {
+            suite.expect(false, "valid daily buckets with a profile summary are readable")
+        }
         let hoveredDay = profileDay.addingTimeInterval(-86_400)
         let hoveredProfile = nodes(NotchAgentActivityCard(snapshot: account, text: text, isAccount: true, hovered: hoveredDay))
         let formattedDay = hoveredDay.formatted(.dateTime.day().month(.abbreviated).locale(locale))

@@ -35,6 +35,13 @@ public struct CodexAccountTokenActivity: Equatable, Sendable {
 
     /// Oldest first. An empty array is a valid response with no daily buckets.
     public let days: [Day]
+    /// The profile can report a streak longer than its available daily history.
+    public let currentStreakDays: Int?
+
+    init(days: [Day], currentStreakDays: Int? = nil) {
+        self.days = days
+        self.currentStreakDays = currentStreakDays
+    }
 }
 
 /// Codex's own server, started for one short conversation at a time, answers
@@ -186,10 +193,7 @@ enum AgentCodexServer {
         var total = 0
         for bucket in buckets {
             guard let date = bucket["startDate"] as? String, isCivilDate(date),
-                  let number = bucket["tokens"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
-                  // Reject values decoded as floating point, even if they were rounded to an integer.
-                  !["f", "d", "D"].contains(String(cString: number.objCType)),
-                  let tokens = Int(number.stringValue), tokens >= 0 else { return nil }
+                  let tokens = activityCount(bucket["tokens"]) else { return nil }
             if let previous = byDate[date] {
                 guard previous == tokens else { return nil }
                 continue
@@ -200,7 +204,16 @@ enum AgentCodexServer {
         }
         let days = byDate.sorted { $0.key < $1.key }
             .map { CodexAccountTokenActivity.Day(date: $0.key, tokens: $0.value) }
-        return CodexAccountTokenActivity(days: days)
+        let summary = result["summary"] as? [String: Any]
+        return CodexAccountTokenActivity(days: days, currentStreakDays: activityCount(summary?["currentStreakDays"]))
+    }
+
+    private static func activityCount(_ value: Any?) -> Int? {
+        // Reject booleans and floating-point values, even if rounded to an integer.
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              !["f", "d", "D"].contains(String(cString: number.objCType)),
+              let count = Int(number.stringValue), count >= 0 else { return nil }
+        return count
     }
 
     private static func isCivilDate(_ date: String) -> Bool {

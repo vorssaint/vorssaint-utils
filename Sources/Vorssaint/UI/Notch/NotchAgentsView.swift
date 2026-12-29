@@ -953,6 +953,7 @@ private struct NotchAgentActivityCard: View {
 
     /// Days in a row with any use, counting today only once it has some.
     private var streak: Int {
+        if isAccount, let days = snapshot.profileStreakDays { return days }
         var count = 0
         for day in snapshot.days.reversed() {
             if hasActivity(day) { count += 1 }

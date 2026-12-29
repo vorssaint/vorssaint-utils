@@ -108,7 +108,23 @@ extension CodexAccountTokenActivity {
         // A farther future bucket must not push today's activity off the chart.
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
         let end = (totals[civilDate.format(tomorrow)] ?? 0) > 0 ? tomorrow : today
+        // With no current streak in the reply, use every available civil day.
+        // An empty today is allowed. Any earlier gap ends the run.
+        func inferredStreak() -> Int {
+            var count = 0
+            for offset in 0...totals.count {
+                guard let date = calendar.date(byAdding: .day, value: -offset, to: end) else { break }
+                if (totals[civilDate.format(date)] ?? 0) > 0 {
+                    count += 1
+                } else if offset > 0 {
+                    break
+                }
+            }
+            return count
+        }
+
         var snapshot = AgentUsageSnapshot(loaded: true, now: now)
+        snapshot.profileStreakDays = currentStreakDays ?? inferredStreak()
         snapshot.days = (0..<AgentUsageSnapshot.dayCount).compactMap { index in
             guard let date = calendar.date(byAdding: .day, value: index - (AgentUsageSnapshot.dayCount - 1), to: end)
             else { return nil }
@@ -129,6 +145,8 @@ struct AgentUsageSnapshot: Equatable {
     var periods: [AgentPeriod: AgentPeriodUsage] = [:]
     /// Oldest first, ending with today.
     var days: [AgentBucket] = []
+    /// Current ChatGPT streak, independent of the visible heatmap. Nil for local logs.
+    var profileStreakDays: Int?
     /// Today's hours, from midnight.
     var hours: [AgentBucket] = []
     var limits: [AgentProvider: AgentLimits] = [:]

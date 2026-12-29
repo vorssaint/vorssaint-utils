@@ -10,6 +10,7 @@ enum AgentCodexResetTests {
         answers(suite)
         activityAnswers(suite)
         activityWindow(suite)
+        profileStreak(suite)
         discovery(suite)
         profileDiscovery(suite)
         conversations(suite)
@@ -152,6 +153,47 @@ enum AgentCodexResetTests {
         suite.expect(ahead.days.last?.start == today.addingTimeInterval(86_400)
                         && ahead.days.last?.total.tokens.total == 17 && ahead.historyTotal.tokens.total == 41,
                      "the profile may already have activity on the next civil day across a year boundary")
+    }
+
+    private static func profileStreak(_ suite: TestSuite) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let today = calendar.date(from: DateComponents(year: 2027, month: 1, day: 1))!
+        let style = Date.ISO8601FormatStyle(timeZone: calendar.timeZone).year().month().day()
+        // Cross a year boundary and the fall clock change without assuming 24-hour days.
+        let days = (0..<145).map { offset in
+            let date = calendar.date(byAdding: .day, value: -offset, to: today)!
+            return CodexAccountTokenActivity.Day(date: style.format(date), tokens: 1)
+        }
+        func chart(_ input: [CodexAccountTokenActivity.Day]) -> AgentUsageSnapshot {
+            CodexAccountTokenActivity(days: input).activitySnapshot(now: today, timeZone: calendar.timeZone)
+        }
+        let full = chart(days)
+        suite.expect(full.profileStreakDays == 145 && full.days.count == 91 && full.historyTotal.tokens.total == 91,
+                     "a streak inferred from all available dates does not widen the chart or increase its total")
+        var gap = days
+        gap.remove(at: 109)
+        suite.expect(chart(gap).profileStreakDays == 109, "a missing date outside the chart breaks the run")
+        gap[92] = .init(date: gap[92].date, tokens: 0)
+        suite.expect(chart(gap).profileStreakDays == 92, "an explicit zero outside the chart breaks the run")
+        suite.expect(chart(Array(days.dropFirst())).profileStreakDays == 144
+                     && chart(Array(days.dropFirst(2))).profileStreakDays == 0,
+                     "only today can be skipped at the end of a streak")
+        let ahead = days + [.init(date: "2027-01-02", tokens: 1), .init(date: "2099-12-31", tokens: 1)]
+        suite.expect(chart(ahead).profileStreakDays == 146, "the fallback uses the chart’s bounded profile date")
+
+        func fromServer(_ value: String) -> Int? {
+            let result = json("""
+            {"summary":{"currentStreakDays":\(value),"longestStreakDays":230},
+             "dailyUsageBuckets":[{"startDate":"2027-01-01","tokens":6}]}
+            """)
+            return AgentCodexServer.activity(result)?.activitySnapshot(now: today, timeZone: calendar.timeZone)
+                .profileStreakDays
+        }
+        suite.expect(fromServer("145") == 145 && fromServer("0") == 0,
+                     "the current streak, including zero, takes priority over history and the record")
+        suite.expect(["null", "-1", "true", "5.5", #""145""#, "9223372036854775808"].allSatisfy { fromServer($0) == 1 },
+                     "a missing or invalid optional streak still allows a daily fallback")
     }
 
     // MARK: Discovery
