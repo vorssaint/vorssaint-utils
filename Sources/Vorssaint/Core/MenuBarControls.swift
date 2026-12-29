@@ -34,6 +34,9 @@ struct MenuBarControl: Hashable, Identifiable {
     var group = Group.button
     /// Features that keep the control useful without `feature`.
     var alternatives: [AppFeature] = []
+    /// False for a collection of other features, where installing one of them
+    /// would be an arbitrary pick.
+    var offersInstall = true
 
     func isAvailable(using isAvailable: (AppFeature) -> Bool = { $0.isAvailable }) -> Bool {
         isAvailable(feature) || alternatives.contains(where: isAvailable)

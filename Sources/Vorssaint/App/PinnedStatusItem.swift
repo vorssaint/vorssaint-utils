@@ -11,6 +11,8 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
     var onPrimaryClick: (() -> Void)?
     var commands: (() -> [MenuBarControlCommand])?
     var onUnpin: (() -> Void)?
+    /// Makes room for the menu, then opens it.
+    var beforeMenu: (@escaping () -> Void) -> Void = { $0() }
 
     /// The app's own rows, which end every item's menu: with the app icon
     /// hidden this menu is the way back to Settings and Quit.
@@ -35,13 +37,6 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
             button.action = #selector(clicked)
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.identifier = NSUserInterfaceItemIdentifier("\(Self.autosavePrefix).\(control.id)")
-            // Assistive technology has no secondary click on a status item.
-            button.setAccessibilityCustomActions([
-                NSAccessibilityCustomAction(name: L10n.shared.s.keepAwakeOptions) { [weak self] in
-                    DispatchQueue.main.async { self?.showMenu() }
-                    return true
-                },
-            ])
         }
         // Dragged out of the bar with Command held: the person removed it, so
         // the pin goes too instead of coming back on the next launch.
@@ -73,6 +68,13 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
         let description = [label, state.problem].compactMap { $0 }.joined(separator: "\n")
         button.toolTip = description
         button.setAccessibilityLabel(description)
+        // Assistive technology has no secondary click on a status item.
+        button.setAccessibilityCustomActions([
+            NSAccessibilityCustomAction(name: L10n.shared.s.keepAwakeOptions) { [weak self] in
+                DispatchQueue.main.async { self?.showMenu() }
+                return true
+            },
+        ])
     }
 
     private static func image(for state: MenuBarControlState) -> NSImage? {
@@ -121,6 +123,10 @@ final class PinnedStatusItem: NSObject, PinnedControlPresenter {
     }
 
     private func showMenu() {
+        beforeMenu { [weak self] in self?.presentMenu() }
+    }
+
+    private func presentMenu() {
         guard !isRemoved, let button = item.button else { return }
         let menu = NSMenu()
         menu.autoenablesItems = false

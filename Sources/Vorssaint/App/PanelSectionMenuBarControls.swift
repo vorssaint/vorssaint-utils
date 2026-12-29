@@ -6,7 +6,7 @@ import Combine
 
 extension PanelSectionID {
     /// The menu bar control a panel tab stands for. Keep Awake has a button of
-    /// its own; every other tab gets one that opens the panel right there.
+    /// its own; every other tab gets one that opens that tab alone.
     var menuBarControlID: String {
         self == .keepAwake ? KeepAwakeMenuBarControl.id : "panel.\(rawValue)"
     }
@@ -21,7 +21,8 @@ struct PanelSectionMenuBarControls: MenuBarControlProvider {
             guard let feature = section.featureGate.first else { return nil }
             return MenuBarControl(id: section.menuBarControlID, feature: feature, kind: .action,
                                   symbolName: section.symbolName, group: .panelTab,
-                                  alternatives: Array(section.featureGate.dropFirst()))
+                                  alternatives: Array(section.featureGate.dropFirst()),
+                                  offersInstall: section != .utilities && section != .controls)
         }
     }
 

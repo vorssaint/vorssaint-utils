@@ -25,17 +25,23 @@ final class MenuBarDropStrip {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
+            // The drag can start while another app is in front.
+            panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.contentView = StripView(label: label, drop: drop)
             panel.orderFrontRegardless()
             return panel
         }
         // The drag runs its own event loop and tells nobody here when it ends.
-        let watch = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+        let watch = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
             guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
-            self?.watch?.invalidate()
-            // Lets the drop itself arrive first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self?.end() }
+            timer.invalidate()
+            // Lets the drop itself arrive first. By then another drag may
+            // have put up a strip of its own.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                guard let self, self.watch === timer else { return }
+                self.end()
+            }
         }
         RunLoop.main.add(watch, forMode: .common)
         self.watch = watch

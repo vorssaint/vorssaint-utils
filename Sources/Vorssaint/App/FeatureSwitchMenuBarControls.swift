@@ -8,9 +8,12 @@ import Foundation
 /// the way the Command Bar does it, so a feature added tomorrow can be pinned
 /// without touching this file.
 struct FeatureSwitchMenuBarControls: MenuBarControlProvider {
-    /// The control for a feature's own switch; nil when it has none or several.
+    /// The control for a feature's own switch; nil when it has none or several,
+    /// or when a tool or a panel tab already stands for the feature.
     static func id(for feature: AppFeature) -> String? {
-        feature.soleSwitchKey == nil ? nil : "toggle.\(feature.rawValue)"
+        guard feature.soleSwitchKey != nil, ToolMenuBarControls.id(for: feature) == nil,
+              !PanelSectionID.allCases.contains(where: { $0.featureGate == [feature] }) else { return nil }
+        return "toggle.\(feature.rawValue)"
     }
 
     var controls: [MenuBarControl] {

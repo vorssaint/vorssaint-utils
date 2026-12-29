@@ -104,7 +104,7 @@ struct MenuBarEditor: View {
     private var iconNote: some View {
         if layout.iconIsNeeded {
             note(strings.iconStays, symbol: "info.circle")
-        } else if !layout.showsIcon {
+        } else if !layout.showsIcon, !layout.items.isEmpty {
             note(strings.iconHidden, symbol: "info.circle")
         }
     }
@@ -121,7 +121,7 @@ struct MenuBarEditor: View {
     private var tray: some View {
         // A feature that is not installed still shows what it could add.
         let offered = Dictionary(grouping: catalog.controls.filter {
-            $0.isAvailable() || $0.feature.installBlockedReason == nil
+            $0.isAvailable() || ($0.offersInstall && $0.feature.installBlockedReason == nil)
         }, by: \.group).mapValues { $0.map { MenuBarEditorItem.control($0.id) } }
         let metrics = MenuBarMetric.order(in: .standard).filter {
             ($0.feature.isAvailable || $0.feature.installBlockedReason == nil) && $0.isAvailableOnCurrentHardware
@@ -236,7 +236,7 @@ struct MenuBarEditor: View {
     }
 
     /// An icon that only stays because the bar would be empty reads as off:
-    /// that is what was chosen, and the note under the bar says why it stays.
+    /// that is what was chosen, and the note below the tiles says why it stays.
     private func isShown(_ item: MenuBarEditorItem) -> Bool {
         item == .appIcon ? layout.showsIcon && !layout.iconIsNeeded : layout.items.contains(item)
     }

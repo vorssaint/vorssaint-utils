@@ -82,12 +82,20 @@ struct ToolMenuBarControls: MenuBarControlProvider {
             changes: Empty().eraseToAnyPublisher(),
             state: { MenuBarControlState(value: .none, symbolName: control.symbolName) },
             perform: {
+                let app = NSApp.delegate as? AppDelegate
+                // An open panel would cover what the tool works on. Settings
+                // is meant to be used beside it.
                 switch target {
-                case .commandBarRow: CommandBarCatalog.perform(actionID: control.id)
+                case .commandBarRow:
+                    app?.closePopover()
+                    CommandBarCatalog.perform(actionID: control.id)
                 case .page(let page):
                     SettingsRouter.shared.page = page
-                    (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
-                case .commandBar: CommandBarService.shared.toggle()
+                    app?.openSettingsWindow()
+                case .commandBar:
+                    // It may be open in the Dynamic Island, which toggles it.
+                    app?.closePopover(preservingNotch: true)
+                    CommandBarService.shared.toggle()
                 case nil: break
                 }
             })

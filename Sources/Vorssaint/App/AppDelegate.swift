@@ -66,7 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var pinnedControls: PinnedControlsController?
     private let pinnedItems = NSMapTable<NSString, PinnedStatusItem>.strongToWeakObjects()
     /// The tab whose pinned button the open panel hangs from.
-    private var pinnedPanelSection: PanelSectionID?
+    private var pinnedPanelSection: PanelSectionID? {
+        get { MenuPanelFocus.shared.pinnedSection }
+        set { MenuPanelFocus.shared.pinnedSection = newValue }
+    }
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
     private var feedbackWindow: NSWindow?
@@ -204,9 +207,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // binding it stands for has already been written and run.
             availabilityChanges: FeatureRuntime.shared.$revision.dropFirst().map { _ in }.eraseToAnyPublisher(),
             titleChanges: L10n.shared.$language.dropFirst().map { _ in }.eraseToAnyPublisher(),
-            liveChanged: { [weak self] in self?.statusController?.pinnedControlIDs = $0 },
+            liveChanged: { [weak self] live in
+                self?.statusController?.pinnedControlIDs = live
+                self?.closePinnedPanel(unlessIn: live)
+            },
             makePresenter: { [weak self] control in
-                let item = PinnedStatusItem(control: control) { self?.pinnedItemAppCommands() ?? [] }
+                let item = PinnedStatusItem(control: control) { self?.pinnedItemAppCommands(for: control.id) ?? [] }
+                item.beforeMenu = { self?.afterClosingPanel($0) }
                 self?.pinnedItems.setObject(item, forKey: control.id as NSString)
                 return item
             })
@@ -492,6 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if self.iconIsOnScreen(), !self.popover.isShown {
+                MenuPanelFocus.shared.showNormalPanel()
                 self.togglePopover()
             }
             if !self.popover.isShown {
@@ -593,7 +601,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func toggleMainPopover() {
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
-            NotchService.shared.openAppPanel(toggle: true); return
+            if pinnedPanelSection != nil, islandShowsPanel {
+                MenuPanelFocus.shared.showNormalPanel()
+            } else {
+                NotchService.shared.openAppPanel(toggle: true)
+            }
+            return
         }
         let wasMetric = MenuPanelFocus.shared.activeMetric != nil || pinnedPanelSection != nil
         activeMetricReading = nil
@@ -613,22 +626,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         togglePopover(anchorRect: statusController?.mainItemAnchorRect())
     }
 
-    /// A click on a pinned tab: opens the panel there, under that button, and
+    /// A click on a pinned tab: opens that section alone under its button, and
     /// closes it again. With the panel open elsewhere, it moves over.
     func togglePanel(at section: PanelSectionID, from controlID: String) {
-        // Asking for a tab that was hidden from the panel brings it back.
-        if !PanelLayout.isShown(section) { PanelLayout.setShown(true, for: section) }
-        guard PanelLayout.isVisibleInPanel(section) else {
-            // Only the display controls can still be off, on their own page.
-            SettingsRouter.shared.page = .energy
+        guard PanelLayout.canOpen(section) else {
+            // Installed but switched off, which the display controls can be.
+            if let feature = section.featureGate.first { SettingsRouter.shared.request(feature.settingsDestination) }
             openSettingsWindow()
             return
         }
         captureStatusClick()
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
-            let isShowing = MenuPanelFocus.shared.request?.target == .section(section)
-            NotchService.shared.openAppPanel(toggle: isShowing)
-            MenuPanelFocus.shared.focus(section)
+            let isShowing = islandShowsPanel
+            if isShowing, pinnedPanelSection == section {
+                NotchService.shared.collapse()
+                pinnedPanelSection = nil
+                return
+            }
+            if !isShowing { NotchService.shared.openAppPanel(toggle: true) }
+            MenuPanelFocus.shared.focusPinned(section)
             return
         }
         guard let button = pinnedItems.object(forKey: controlID as NSString)?.button else { return }
@@ -638,16 +654,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return
         }
         let isMoving = popoverIsOpen
-        MenuPanelFocus.shared.focus(section)
-        pinnedPanelSection = section
+        MenuPanelFocus.shared.focusPinned(section)
         guard isMoving else {
             showPopover(anchor: button, anchorRect: button.bounds)
             return
         }
+        // Waits for the new content's size, as the app icon's own click does.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self, weak button] in
             guard let self, let button, self.pinnedPanelSection == section else { return }
             self.reanchorPopover(to: button, anchorRect: button.bounds)
         }
+    }
+
+    private var islandShowsPanel: Bool {
+        let island = NotchService.shared
+        return island.expanded && island.showingAppPanel && !island.showingSections && !island.showingCommandBar
+    }
+
+    /// A section that hangs from its own button goes when the button does.
+    private func closePinnedPanel(unlessIn live: Set<String>) {
+        guard let section = pinnedPanelSection, !live.contains(section.menuBarControlID) else { return }
+        if popover.isShown || islandShowsPanel { closePopover(animated: false) }
+        pinnedPanelSection = nil
+    }
+
+    /// A menu would open behind the panel, so the panel leaves first.
+    private func afterClosingPanel(_ open: @escaping () -> Void) {
+        if popover.isShown { closePopover(completion: open) } else { open() }
+    }
+
+    /// The whole panel under a pinned button, for when the app icon is hidden.
+    private func openPanel(from controlID: String) {
+        if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
+            NotchService.shared.openAppPanel()
+            return
+        }
+        guard let button = pinnedItems.object(forKey: controlID as NSString)?.button else { return }
+        activeMetricReading = nil
+        MenuPanelFocus.shared.showNormalPanel()
+        showPopover(anchor: button, anchorRect: button.bounds)
     }
 
     /// Moves an open panel from a reading to the main status icon without
@@ -1973,10 +2018,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     /// The rows a pinned button's menu shares with the app icon's.
-    private func pinnedItemAppCommands() -> [MenuBarControlCommand] {
+    private func pinnedItemAppCommands(for controlID: String) -> [MenuBarControlCommand] {
         let strings = L10n.shared.s
+        let pinStrings = FeatureStrings.menuBarPins(L10n.shared.language)
         return [
-            MenuBarControlCommand(title: FeatureStrings.menuBarPins(L10n.shared.language).customize) { [weak self] in
+            MenuBarControlCommand(title: pinStrings.openPanel) { [weak self] in self?.openPanel(from: controlID) },
+            MenuBarControlCommand(title: pinStrings.customize) { [weak self] in
                 self?.menuCustomizeMenuBar()
             },
             MenuBarControlCommand(title: strings.menuSettings) { [weak self] in self?.openSettingsWindow() },

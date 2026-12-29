@@ -120,6 +120,7 @@ enum MenuBarPinTests {
         wording(suite)
         editor(suite)
         hiddenIcon(suite)
+        PinnedPanelTests.run(suite)
         genericItemCode(suite)
         alternatives(suite)
         tools(suite)
@@ -297,7 +298,7 @@ enum MenuBarPinTests {
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.menuBarPins(language)
             let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
-            suite.expect(values.count == 15 && values.allSatisfy { !$0.isEmpty && !$0.contains("\u{2014}") },
+            suite.expect(values.count == 16 && values.allSatisfy { !$0.isEmpty && !$0.contains("\u{2014}") },
                          "the pin wording is complete (\(language.rawValue))")
             suite.expect(strings.pin != strings.unpin && strings.stateOn != strings.stateOff,
                          "opposite pin wording differs (\(language.rawValue))")
@@ -391,16 +392,23 @@ enum MenuBarPinTests {
             fixture.items.last?.onUnpin?()
             suite.expect(fixture.liveChanges == [[synthetic.id], []], "and its removal brings the icon back")
         }
+        let panel = (try? String(contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift",
+                                 encoding: .utf8)) ?? ""
+        let pinned = panel.components(separatedBy: "func pinnedPanel(").last?
+            .components(separatedBy: "\n    }").first ?? ""
+        suite.expect(pinned.contains("section(for: id") && !pinned.contains("sectionNavigation")
+                     && !pinned.contains("footer") && !pinned.contains("header"),
+                     "a pinned tab's icon opens that section alone, with no way to another one")
         let glyph = (try? String(contentsOfFile: "Sources/Vorssaint/App/StatusItemController.swift",
                                  encoding: .utf8)) ?? ""
         suite.expect(glyph.components(separatedBy: "!pinnedControlIDs.contains(KeepAwakeMenuBarControl.id)").count == 3,
                      "with the cup pinned, a session neither swaps the logo for a second cup nor brings it back")
         let source = (try? String(contentsOfFile: "Sources/Vorssaint/App/AppDelegate.swift", encoding: .utf8)) ?? ""
-        let commands = source.components(separatedBy: "func pinnedItemAppCommands()").last?
+        let commands = source.components(separatedBy: "func pinnedItemAppCommands(").last?
             .components(separatedBy: "\n    }").first ?? ""
-        suite.expect(commands.contains("menuSettings") && commands.contains("openSettingsWindow()")
+        suite.expect(commands.contains("openPanel(from: controlID)") && commands.contains("menuSettings") && commands.contains("openSettingsWindow()")
                      && commands.contains("menuQuit") && commands.contains("quitApp()"),
-                     "every pinned button's menu leads to Settings and Quit")
+                     "every pinned button's menu leads to the panel, Settings and Quit")
     }
 
     private static func alternatives(_ suite: TestSuite) {

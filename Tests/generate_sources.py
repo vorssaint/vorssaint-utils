@@ -541,6 +541,18 @@ def main():
           + "var popoverAnchor: PanelAnchor?\nvar lastGoodPanelAnchor: PanelAnchor?\n"
           + "var panelPresentation: PanelPresentation?\nvar panelPresentationSerial = 0\nvar panelPresentationObservers: [NSObjectProtocol] = []\n"
           + "}\n}\n")
+    write("PinnedPanel.swift", "import Combine\nimport Foundation\n"
+          + "extension PinnedPanelTests {\n"
+          + "".join(declaration("Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift", prefix) for prefix in [
+              "struct MenuPanelFocusRequest:", "enum MenuPanelFocusTarget:",
+              "final class MenuPanelFocus:"]).replace("    private init()", "    init()").replace("static let shared", "static var shared")
+          + "final class Host: Fixture {\n"
+          + "".join(declaration(panel, prefix).replace("private ", "", 1) for prefix in [
+              "    private var pinnedPanelSection:", "    private func toggleMainPopover(",
+              "    func togglePanel(at", "    private var islandShowsPanel:",
+              "    private func closePinnedPanel(", "    private func afterClosingPanel(",
+              "    private func openPanel(from"])
+          + "}\n}\n")
     write("MenuPanelKey.swift", "import Foundation\nimport Carbon.HIToolbox\n"
           + "extension MenuPanelKeyTests {\nfinal class Host: Fixture {\n"
           + "".join(declaration(panel, prefix).replace("private ", "", 1) for prefix in [

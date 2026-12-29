@@ -70,7 +70,8 @@ struct MenuBarMetricsPreview: View {
         // The steady state of the hide option: a pending update, a running
         // Keep Awake or a muted microphone brings the real icon back, and the
         // preview does not pretend to know about any of them.
-        let iconHidden = hideIconWithMetrics && (!lines.isEmpty || !items.isEmpty)
+        let iconHidden = hideIconWithMetrics
+            && (!lines.isEmpty || !items.isEmpty || !MenuBarEditorLayout.current.controls.isEmpty)
 
         HStack(spacing: 12) {
             Spacer()

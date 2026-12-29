@@ -20,6 +20,7 @@ struct MenuBarPinStrings {
     let iconHidden: String
     let panelTabs: String
     let panelTabsCaption: String
+    let openPanel: String
 }
 
 extension FeatureStrings {
@@ -63,7 +64,8 @@ extension MenuBarPinStrings {
         iconStays: "The Vorssaint icon leaves as soon as something else is in the menu bar.",
         iconHidden: "The Vorssaint icon is hidden. Right-click any of its other items in the menu bar for Settings.",
         panelTabs: "Panel tabs",
-        panelTabsCaption: "A click opens the panel at that tab. You can also drag a tab out of the panel onto the menu bar."
+        panelTabsCaption: "A click opens just that tab. You can also drag a tab out of the panel onto the menu bar.",
+        openPanel: "Open Panel"
     )
 
     static let nl = MenuBarPinStrings(
@@ -81,7 +83,8 @@ extension MenuBarPinStrings {
         iconStays: "Het Vorssaint-symbool verdwijnt zodra er iets anders in de menubalk staat.",
         iconHidden: "Het Vorssaint-symbool is verborgen. Klik met de rechtermuisknop op een ander onderdeel van Vorssaint in de menubalk voor de instellingen.",
         panelTabs: "Paneeltabbladen",
-        panelTabsCaption: "Een klik opent het paneel op dat tabblad. Je kunt een tabblad ook vanuit het paneel naar de menubalk slepen."
+        panelTabsCaption: "Een klik opent alleen dat tabblad. Je kunt een tabblad ook vanuit het paneel naar de menubalk slepen.",
+        openPanel: "Open paneel"
     )
 
     static let ptBR = MenuBarPinStrings(
@@ -99,7 +102,8 @@ extension MenuBarPinStrings {
         iconStays: "O ícone do Vorssaint sai assim que houver outra coisa na barra de menus.",
         iconHidden: "O ícone do Vorssaint está oculto. Clique com o botão direito em outro item dele na barra de menus para abrir os Ajustes.",
         panelTabs: "Abas do painel",
-        panelTabsCaption: "Um clique abre o painel nessa aba. Você também pode arrastar uma aba do painel para a barra de menus."
+        panelTabsCaption: "Um clique abre só essa aba. Você também pode arrastar uma aba do painel para a barra de menus.",
+        openPanel: "Abrir painel"
     )
 
     static let tr = MenuBarPinStrings(
@@ -117,7 +121,8 @@ extension MenuBarPinStrings {
         iconStays: "Menü çubuğunda başka bir şey olduğunda Vorssaint simgesi kalkar.",
         iconHidden: "Vorssaint simgesi gizli. Ayarlar için menü çubuğundaki başka bir Vorssaint öğesine sağ tıklayın.",
         panelTabs: "Panel sekmeleri",
-        panelTabsCaption: "Tıklamak paneli o sekmede açar. Bir sekmeyi panelden menü çubuğuna da sürükleyebilirsiniz."
+        panelTabsCaption: "Tıklamak yalnızca o sekmeyi açar. Bir sekmeyi panelden menü çubuğuna da sürükleyebilirsiniz.",
+        openPanel: "Paneli Aç"
     )
 
     static let ru = MenuBarPinStrings(
@@ -135,7 +140,8 @@ extension MenuBarPinStrings {
         iconStays: "Значок Vorssaint исчезнет, как только в строке меню появится что-то ещё.",
         iconHidden: "Значок Vorssaint скрыт. Чтобы открыть настройки, щёлкните правой кнопкой другой элемент Vorssaint в строке меню.",
         panelTabs: "Вкладки панели",
-        panelTabsCaption: "Щелчок открывает панель на этой вкладке. Вкладку также можно перетащить из панели в строку меню."
+        panelTabsCaption: "Щелчок открывает только эту вкладку. Вкладку также можно перетащить из панели в строку меню.",
+        openPanel: "Открыть панель"
     )
 
     static let es = MenuBarPinStrings(
@@ -153,7 +159,8 @@ extension MenuBarPinStrings {
         iconStays: "El icono de Vorssaint se va en cuanto haya otra cosa en la barra de menús.",
         iconHidden: "El icono de Vorssaint está oculto. Haz clic derecho en otro de sus elementos en la barra de menús para abrir los ajustes.",
         panelTabs: "Pestañas del panel",
-        panelTabsCaption: "Un clic abre el panel en esa pestaña. También puedes arrastrar una pestaña del panel a la barra de menús."
+        panelTabsCaption: "Un clic abre solo esa pestaña. También puedes arrastrar una pestaña del panel a la barra de menús.",
+        openPanel: "Abrir panel"
     )
 
     static let ca = MenuBarPinStrings(
@@ -171,7 +178,8 @@ extension MenuBarPinStrings {
         iconStays: "La icona de Vorssaint desapareix quan hi ha alguna altra cosa a la barra de menús.",
         iconHidden: "La icona de Vorssaint està oculta. Fes clic dret en un altre dels seus elements a la barra de menús per obrir la configuració.",
         panelTabs: "Pestanyes del tauler",
-        panelTabsCaption: "Un clic obre el tauler en aquesta pestanya. També pots arrossegar una pestanya del tauler a la barra de menús."
+        panelTabsCaption: "Un clic obre només aquesta pestanya. També pots arrossegar una pestanya del tauler a la barra de menús.",
+        openPanel: "Obre el tauler"
     )
 
     static let sk = MenuBarPinStrings(
@@ -189,7 +197,8 @@ extension MenuBarPinStrings {
         iconStays: "Ikona Vorssaint zmizne, keď bude v lište niečo iné.",
         iconHidden: "Ikona Vorssaint je skrytá. Nastavenia otvoríte kliknutím pravým tlačidlom na inú položku Vorssaint v lište.",
         panelTabs: "Karty panela",
-        panelTabsCaption: "Kliknutie otvorí panel na danej karte. Kartu môžete aj presunúť z panela na lištu."
+        panelTabsCaption: "Kliknutie otvorí iba danú kartu. Kartu môžete aj presunúť z panela na lištu.",
+        openPanel: "Otvoriť panel"
     )
 
     static let cs = MenuBarPinStrings(
@@ -207,7 +216,8 @@ extension MenuBarPinStrings {
         iconStays: "Ikona Vorssaint zmizí, jakmile bude v řádku nabídek něco jiného.",
         iconHidden: "Ikona Vorssaint je skrytá. Nastavení otevřete kliknutím pravým tlačítkem na jinou položku Vorssaint v řádku nabídek.",
         panelTabs: "Karty panelu",
-        panelTabsCaption: "Kliknutí otevře panel na dané kartě. Kartu můžete také přetáhnout z panelu na řádek nabídek."
+        panelTabsCaption: "Kliknutí otevře jen danou kartu. Kartu můžete také přetáhnout z panelu na řádek nabídek.",
+        openPanel: "Otevřít panel"
     )
 
     static let de = MenuBarPinStrings(
@@ -225,7 +235,8 @@ extension MenuBarPinStrings {
         iconStays: "Das Vorssaint-Symbol verschwindet, sobald etwas anderes in der Menüleiste ist.",
         iconHidden: "Das Vorssaint-Symbol ist ausgeblendet. Klicke mit der rechten Maustaste auf ein anderes Vorssaint-Objekt in der Menüleiste, um die Einstellungen zu öffnen.",
         panelTabs: "Tabs des Panels",
-        panelTabsCaption: "Ein Klick öffnet das Panel bei diesem Tab. Du kannst einen Tab auch aus dem Panel in die Menüleiste ziehen."
+        panelTabsCaption: "Ein Klick öffnet nur diesen Tab. Du kannst einen Tab auch aus dem Panel in die Menüleiste ziehen.",
+        openPanel: "Panel öffnen"
     )
 
     static let fr = MenuBarPinStrings(
@@ -243,7 +254,8 @@ extension MenuBarPinStrings {
         iconStays: "L’icône Vorssaint disparaît dès qu’il y a autre chose dans la barre des menus.",
         iconHidden: "L’icône Vorssaint est masquée. Faites un clic droit sur un autre de ses éléments dans la barre des menus pour ouvrir les réglages.",
         panelTabs: "Onglets du panneau",
-        panelTabsCaption: "Un clic ouvre le panneau sur cet onglet. Vous pouvez aussi faire glisser un onglet du panneau vers la barre des menus."
+        panelTabsCaption: "Un clic ouvre uniquement cet onglet. Vous pouvez aussi faire glisser un onglet du panneau vers la barre des menus.",
+        openPanel: "Ouvrir le panneau"
     )
 
     static let it = MenuBarPinStrings(
@@ -261,7 +273,8 @@ extension MenuBarPinStrings {
         iconStays: "L’icona di Vorssaint scompare appena c’è altro nella barra dei menu.",
         iconHidden: "L’icona di Vorssaint è nascosta. Fai clic destro su un altro dei suoi elementi nella barra dei menu per aprire le impostazioni.",
         panelTabs: "Schede del pannello",
-        panelTabsCaption: "Un clic apre il pannello su quella scheda. Puoi anche trascinare una scheda dal pannello alla barra dei menu."
+        panelTabsCaption: "Un clic apre solo quella scheda. Puoi anche trascinare una scheda dal pannello alla barra dei menu.",
+        openPanel: "Apri pannello"
     )
 
     static let ja = MenuBarPinStrings(
@@ -279,7 +292,8 @@ extension MenuBarPinStrings {
         iconStays: "Vorssaintのアイコンは、メニューバーにほかの項目が入ると消えます。",
         iconHidden: "Vorssaintのアイコンは隠れています。設定を開くには、メニューバーにあるほかのVorssaintの項目を右クリックします。",
         panelTabs: "パネルのタブ",
-        panelTabsCaption: "クリックするとパネルがそのタブで開きます。パネルのタブをメニューバーにドラッグすることもできます。"
+        panelTabsCaption: "クリックするとそのタブだけが開きます。パネルのタブをメニューバーにドラッグすることもできます。",
+        openPanel: "パネルを開く"
     )
 
     static let ko = MenuBarPinStrings(
@@ -297,7 +311,8 @@ extension MenuBarPinStrings {
         iconStays: "메뉴 막대에 다른 항목이 있으면 Vorssaint 아이콘이 사라집니다.",
         iconHidden: "Vorssaint 아이콘이 숨겨져 있습니다. 설정을 열려면 메뉴 막대의 다른 Vorssaint 항목을 오른쪽 클릭하세요.",
         panelTabs: "패널 탭",
-        panelTabsCaption: "클릭하면 해당 탭에서 패널이 열립니다. 패널의 탭을 메뉴 막대로 드래그할 수도 있습니다."
+        panelTabsCaption: "클릭하면 해당 탭만 열립니다. 패널의 탭을 메뉴 막대로 드래그할 수도 있습니다.",
+        openPanel: "패널 열기"
     )
 
     static let zhHans = MenuBarPinStrings(
@@ -315,7 +330,8 @@ extension MenuBarPinStrings {
         iconStays: "菜单栏中有其他项目后，Vorssaint 图标就会消失。",
         iconHidden: "Vorssaint 图标已隐藏。右键点按菜单栏中 Vorssaint 的其他项目即可打开设置。",
         panelTabs: "面板标签页",
-        panelTabsCaption: "点按即可在该标签页打开面板。你也可以将标签页从面板拖到菜单栏。"
+        panelTabsCaption: "点按即可只打开该标签页。你也可以将标签页从面板拖到菜单栏。",
+        openPanel: "打开面板"
     )
 
     static let zhTW = MenuBarPinStrings(
@@ -333,7 +349,8 @@ extension MenuBarPinStrings {
         iconStays: "選單列有其他項目後，Vorssaint 圖示就會消失。",
         iconHidden: "Vorssaint 圖示已隱藏。以右鍵按一下選單列中 Vorssaint 的其他項目即可打開設定。",
         panelTabs: "面板標籤頁",
-        panelTabsCaption: "按一下即可在該標籤頁開啟面板。你也可以將標籤頁從面板拖到選單列。"
+        panelTabsCaption: "按一下即可只開啟該標籤頁。你也可以將標籤頁從面板拖到選單列。",
+        openPanel: "開啟面板"
     )
 
     static let zhHK = MenuBarPinStrings(
@@ -351,7 +368,8 @@ extension MenuBarPinStrings {
         iconStays: "選單列有其他項目後，Vorssaint 圖示就會消失。",
         iconHidden: "Vorssaint 圖示已隱藏。以右鍵按一下選單列中 Vorssaint 的其他項目即可打開設定。",
         panelTabs: "面板分頁",
-        panelTabsCaption: "按一下即可在該分頁開啟面板。你亦可將分頁從面板拖到選單列。"
+        panelTabsCaption: "按一下即可只開啟該分頁。你亦可將分頁從面板拖到選單列。",
+        openPanel: "開啟面板"
     )
 
     static let uk = MenuBarPinStrings(
@@ -369,6 +387,7 @@ extension MenuBarPinStrings {
         iconStays: "Значок Vorssaint зникне, щойно в рядку меню з’явиться щось інше.",
         iconHidden: "Значок Vorssaint приховано. Щоб відкрити налаштування, клацніть правою кнопкою інший елемент Vorssaint у рядку меню.",
         panelTabs: "Вкладки панелі",
-        panelTabsCaption: "Клацання відкриває панель на цій вкладці. Вкладку також можна перетягнути з панелі на рядок меню."
+        panelTabsCaption: "Клацання відкриває лише цю вкладку. Вкладку також можна перетягнути з панелі на рядок меню.",
+        openPanel: "Відкрити панель"
     )
 }
