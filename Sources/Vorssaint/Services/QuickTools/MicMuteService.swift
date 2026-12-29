@@ -188,6 +188,12 @@ final class MicMuteService: ObservableObject {
     /// Restore claims survive disconnects by UID. Control observations on the
     /// serial audio queue belong only to the current device connection.
     private var quietInputs: [InputDevice: InputControls] = [:]
+    /// Unconfirmed inputs that only count while something may record them.
+    private var captureWatchedInputs: Set<InputDevice> = []
+    /// The ones whose capture listener is missing. They count until it exists.
+    private var unwatchedInputs: Set<InputDevice> = []
+    /// The ones last left out of the warning, to announce if they come into use.
+    private var unusedInputs: Set<InputDevice> = []
     /// An ignored mute write can echo through another control on the same
     /// input. Keep its UID and address until that control also reads closed.
     private struct UnverifiedWrite {
@@ -757,12 +763,14 @@ final class MicMuteService: ObservableObject {
             // Before announcing the first mute, establish call-following baselines
             // with listeners in place, or repair any reading invalidated before registration.
             if checkAfterRegistration && effectiveMute && !Self.releasePending,
-               !outcome.quietInputs.isEmpty || !Self.readingsStillHold(outcome),
+               !outcome.quietInputs.isEmpty || !Self.readingsStillHold(outcome, unwatched: self.unwatchedInputs),
                connection == self.currentAudioGeneration,
                self.inputVolumeLock.withLock({ self.sweepRequest == request }) {
                 let checked = self.sweep(muted: true, audioGeneration: connection, request: request)
-                outcome.confirmedInputRevision = Self.readingsStillHold(checked) ? checked.confirmedInputRevision : nil
+                outcome.confirmedInputRevision = Self.readingsStillHold(checked, unwatched: self.unwatchedInputs)
+                    ? checked.confirmedInputRevision : nil
                 outcome.failed = checked.failed
+                outcome.unusedInputActivated = outcome.unusedInputActivated || checked.unusedInputActivated
                 outcome.checkNewInputs = outcome.checkNewInputs || checked.checkNewInputs
             }
             DispatchQueue.main.async { [outcome] in
@@ -1212,8 +1220,15 @@ final class MicMuteService: ObservableObject {
                 outcome.applied = true
                 outcome.failed = true
             }
-            if !outcome.failed, let inventory, !Self.coversInventory(inventory, confirmed: outcome.confirmedInputs) {
-                outcome.failed = true
+            if let inventory {
+                let coverage = Self.coverage(of: inventory, confirmed: outcome.confirmedInputs, unwatched: unwatchedInputs)
+                // An interrupted sweep did not reach every input it lists.
+                if invalidated || !coverage.isComplete { outcome.failed = true }
+                if !invalidated {
+                    outcome.unusedInputActivated = !unusedInputs.isDisjoint(with: coverage.blocking)
+                    unusedInputs = unusedInputs.intersection(inventory.devices).subtracting(coverage.blocking).union(coverage.unused)
+                    captureWatchedInputs = coverage.captureDependent
+                }
             }
             if outcome.applied && !outcome.failed && inventory?.unresolvedIDs.isEmpty == true {
                 outcome.confirmedInputRevision = revision
@@ -1224,6 +1239,9 @@ final class MicMuteService: ObservableObject {
             quietInputs = outcome.quietInputs.filter { observedInputs?.contains($0.key) == true }
         } else {
             if outcome.applied || !keepRetriesIfUnmuteFails {
+                captureWatchedInputs.removeAll()
+                unwatchedInputs.removeAll()
+                unusedInputs.removeAll()
                 quietInputs.removeAll()
                 unverifiedWrites.removeAll()
                 observedInputs = nil
@@ -1240,7 +1258,7 @@ final class MicMuteService: ObservableObject {
                     }
                 }
                 if let inventory, !devices.isEmpty, inventory.unresolvedIDs.isEmpty,
-                   Self.coversInventory(inventory, confirmed: confirmedInputs) {
+                   Self.coverage(of: inventory, confirmed: confirmedInputs, unwatched: unwatchedInputs).isComplete {
                     outcome.confirmedInputRevision = revision
                 }
             }
@@ -1509,7 +1527,9 @@ final class MicMuteService: ObservableObject {
             NotchService.shared.retractMicrophoneNotice()
         }
         let manualNotice = warning == .manualRestore || warning == .restoreExhausted ? warning : nil
-        guard announce || outcome.followedCallApp || (changedWarning && manualNotice != nil) else { return }
+        let unusedInputActivated = changedWarning && warning == .muteUnconfirmed && outcome.unusedInputActivated
+        guard announce || outcome.followedCallApp || (changedWarning && manualNotice != nil)
+                || unusedInputActivated else { return }
         // Report a known failure even when no device could be changed. The
         // whole sentence matters, and it is longer than the island's wings.
         if failure || warning != nil {
@@ -1556,6 +1576,8 @@ final class MicMuteService: ObservableObject {
         var confirmedInputRevision: UInt64?
         var followedCallApp = false
         var checkNewInputs = false
+        /// An unconfirmed input left out of the warning may now be recorded.
+        var unusedInputActivated = false
         var quietInputs: [InputDevice: InputControls] = [:]
         var retries: ControlRetries = [:]
     }
@@ -1730,7 +1752,6 @@ final class MicMuteService: ObservableObject {
                 // abandoning the microphone after one control refused a write.
                 recordClaim()
                 if quiet && trackControls && authorize.verifiedQuiet(device, verified) { outcome.quietInputs[device] = verified }
-                if !quiet { outcome.failed = true }
             } else {
                 if quiet { outcome.applied = true }
                 outcome.savedVolumes.removeValue(forKey: device.uid)
@@ -1895,34 +1916,63 @@ final class MicMuteService: ObservableObject {
     }
 
     /// Recheck the same inputs and any aggregate that depended on them.
-    private static func readingsStillHold(_ outcome: MuteOutcome) -> Bool {
+    private static func readingsStillHold(_ outcome: MuteOutcome, unwatched: Set<InputDevice>) -> Bool {
         guard !outcome.confirmedInputs.isEmpty else { return true }
         guard let inventory = inputInventory(), outcome.confirmedInputs.isSubset(of: inventory.devices),
               outcome.confirmedInputs.allSatisfy({ inputControls($0.id).isSilenced }) else { return false }
         return outcome.confirmedInputRevision == nil
-            || (inventory.unresolvedIDs.isEmpty && coversInventory(inventory, confirmed: outcome.confirmedInputs))
+            || (inventory.unresolvedIDs.isEmpty && coverage(of: inventory, confirmed: outcome.confirmedInputs, unwatched: unwatched).isComplete)
     }
 
     /// A control-less aggregate can report coverage only through active input
     /// members accounted for in this sweep. Resolve nested aggregates from the
     /// inside out; missing members and cycles cannot establish coverage.
-    private static func coversInventory(_ inventory: InputInventory, confirmed: Set<InputDevice>) -> Bool {
+    /// Once a microphone is confirmed, an unconfirmed input that nothing is
+    /// recording does not hold back the result. It is watched instead.
+    private static func coverage(of inventory: InputInventory, confirmed: Set<InputDevice>,
+                                 unwatched: Set<InputDevice>) -> InputCoverage {
         var covered = confirmed
         var pending = Set(inventory.devices).subtracting(covered)
         while !pending.isEmpty {
             let resolved = pending.filter { aggregate($0.id, isCoveredBy: covered, inactiveIDs: inventory.inactiveIDs) }
-            guard !resolved.isEmpty else { return false }
+            guard !resolved.isEmpty else { break }
             pending.subtract(resolved)
             covered.formUnion(resolved)
         }
-        return true
+        guard !pending.isEmpty, !confirmed.isEmpty, let defaultInput = defaultInputID() else {
+            return InputCoverage(blocking: pending)
+        }
+        let captureDependent = pending.filter { $0.id != defaultInput && !isAggregate($0.id) }
+        let unused = captureDependent.filter { !unwatched.contains($0) && isIdleInput($0.id) }
+        return InputCoverage(blocking: pending.subtracting(unused), unused: unused, captureDependent: captureDependent)
+    }
+
+    private struct InputCoverage {
+        /// Unconfirmed inputs that may be recorded, or whose use is unknown.
+        let blocking: Set<InputDevice>
+        /// Unconfirmed inputs that are idle and not the default.
+        var unused: Set<InputDevice> = []
+        /// Unconfirmed inputs that starting or stopping a capture can move
+        /// between the two. The default input and aggregates always count.
+        var captureDependent: Set<InputDevice> = []
+        var isComplete: Bool { blocking.isEmpty }
+    }
+
+    private static func defaultInputID() -> AudioDeviceID? {
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        guard read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice, &device),
+              device != kAudioObjectUnknown else { return nil }
+        return device
+    }
+
+    private static func isAggregate(_ device: AudioDeviceID) -> Bool {
+        var transport: UInt32 = 0
+        return read(device, kAudioDevicePropertyTransportType, &transport) && transport == kAudioDeviceTransportTypeAggregate
     }
 
     private static func aggregate(_ device: AudioDeviceID, isCoveredBy inputs: Set<InputDevice>,
                                   inactiveIDs: Set<AudioDeviceID>) -> Bool {
-        var transport: UInt32 = 0
-        guard read(device, kAudioDevicePropertyTransportType, &transport), transport == kAudioDeviceTransportTypeAggregate,
-              let count = readInputChannelCount(of: device), count > 0 else { return false }
+        guard isAggregate(device), let count = readInputChannelCount(of: device), count > 0 else { return false }
         for var address in muteAddresses(of: device, channelCount: count) + volumeAddresses(of: device, channelCount: count) {
             if AudioObjectHasProperty(device, &address) { return false }
         }
@@ -2953,9 +3003,11 @@ final class MicMuteService: ObservableObject {
                     watch(selector, scope: kAudioDevicePropertyScopeInput, element: element)
                 }
             }
-            if retries[device]?.values.contains(where: \.wasIdleVirtual) == true {
+            if muted && captureWatchedInputs.contains(device)
+                || retries[device]?.values.contains(where: \.wasIdleVirtual) == true {
                 // A previously idle virtual input may now feed a call. Its
                 // start must bypass the cooldown even if gain hasn't moved.
+                // Capture also decides whether an unconfirmed input counts.
                 watch(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
             }
         }
@@ -2981,6 +3033,11 @@ final class MicMuteService: ObservableObject {
             if let lifetime = addListener(listener.device, &address, generation: generation) {
                 deviceListeners[listener] = (uid, lifetime)
                 if mode == .restoring { addedRestoreListener = true }
+                // Capture can start between the idle reading and this registration.
+                if listener.selector == kAudioDevicePropertyDeviceIsRunningSomewhere,
+                   unusedInputs.contains(InputDevice(id: listener.device, uid: uid)), !Self.isIdleInput(listener.device) {
+                    scheduleReapply()
+                }
                 // Even on an otherwise unchanged input, a gain read before this
                 // registration cannot establish silence for its first callback.
                 if Self.watchedDeviceSelectors.contains(listener.selector) {
@@ -2988,6 +3045,18 @@ final class MicMuteService: ObservableObject {
                     observedInputs?.remove(device)
                     quietInputs.removeValue(forKey: device)
                 }
+            }
+        }
+        if muted {
+            let unwatched = captureWatchedInputs.filter { device in
+                let listener = DeviceListener(device: device.id, selector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+                                              scope: kAudioObjectPropertyScopeGlobal, element: kAudioObjectPropertyElementMain)
+                guard let registration = deviceListeners[listener] else { return true }
+                return registration.uid != device.uid || !registration.lifetime.isCurrent(generation)
+            }
+            if unwatched != unwatchedInputs {
+                unwatchedInputs = unwatched
+                scheduleReapply()
             }
         }
         // A missed registration, including a renewal whose removal failed,
