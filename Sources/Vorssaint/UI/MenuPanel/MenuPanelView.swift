@@ -395,6 +395,20 @@ struct MenuPanelView: View {
                 // symbol's, and hears which one is showing.
                 .accessibilityLabel(id.title(l10n.s))
                 .accessibilityAddTraits(isActive ? .isSelected : [])
+                // A button keeps the pointer to itself, so a drag to the menu
+                // bar starts on this layer, which passes a plain click on.
+                .overlay {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedSection = id
+                            focusedSection = id
+                        }
+                        .menuBarPinDrag(id.menuBarControlID)
+                        .help(id.title(l10n.s))
+                        .accessibilityHidden(true)
+                }
+                .menuBarPinMenu(id.menuBarControlID)
             }
         }
         .padding(4)
@@ -686,6 +700,8 @@ struct UtilitiesSection: View {
                                          order: itemOrderBinding,
                                          dragging: $draggingItem) {
                         itemView(item, editing: editing)
+                            .menuBarPinIcon(ToolMenuBarControls.id(for: item.feature), editing: editing)
+                            .menuBarPinMenu(ToolMenuBarControls.id(for: item.feature))
                     }
                 }
             }
@@ -1278,6 +1294,8 @@ struct QuickControlsSection: View {
                                              order: itemOrderBinding,
                                              dragging: $draggingItem) {
                             itemView(item, editing: editing)
+                                .menuBarPinIcon(FeatureSwitchMenuBarControls.id(for: item.feature), editing: editing)
+                                .menuBarPinMenu(FeatureSwitchMenuBarControls.id(for: item.feature))
                         }
                     }
                 }
@@ -2776,6 +2794,7 @@ struct KeepAwakeCard: View {
                         statusLine
                         Spacer(minLength: 4)
                     }
+                    MenuBarPinIcon(controlID: KeepAwakeMenuBarControl.id)
                     Toggle(l10n.s.keepAwakeTitle, isOn: activeBinding)
                         .toggleStyle(.switch)
                         .labelsHidden()
@@ -2807,7 +2826,7 @@ struct KeepAwakeCard: View {
                 // seems to do nothing.
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     if let percent = awake.batteryProtectionPercent() {
-                        Label(batteryNote(percent), systemImage: "battery.25percent")
+                        Label(Self.batteryNote(percent, l10n.language), systemImage: "battery.25percent")
                             .font(.system(size: 10))
                             .foregroundStyle(.orange)
                     } else {
@@ -2835,6 +2854,7 @@ struct KeepAwakeCard: View {
             keepAwakeActiveIcon = Defaults.sanitizedKeepAwakeActiveIcon(keepAwakeActiveIcon).rawValue
             keepAwakeMouseJiggleInterval = Defaults.sanitizedKeepAwakeMouseJiggleInterval(keepAwakeMouseJiggleInterval)
         }
+        .menuBarPinMenu(KeepAwakeMenuBarControl.id)
     }
 
     private var optionsDisclosure: some View {
@@ -3093,8 +3113,8 @@ struct KeepAwakeCard: View {
             : String(format: "%d:%02d", minutes, seconds)
     }
 
-    private func batteryNote(_ percent: Int) -> String {
-        switch l10n.language {
+    static func batteryNote(_ percent: Int, _ language: AppLanguage) -> String {
+        switch language {
         case .enUS: return "Battery at \(percent)%. Plug in or lower the battery limit to start"
         case .nl: return "Batterij op \(percent)%. Sluit de netvoeding aan of verlaag de batterijlimiet om te starten"
         case .ptBR: return "Bateria em \(percent)%. Conecte o carregador ou reduza o limite de bateria para iniciar"

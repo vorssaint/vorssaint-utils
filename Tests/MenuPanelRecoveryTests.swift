@@ -237,6 +237,7 @@ enum MenuPanelRecoveryTests {
             }
             set { storedMetricReading = newValue }
         }
+        var pinnedPanelSection: String?
         var scheduledReanchors = 0
         func scheduleMetricAnchorSwitch(to metric: String, anchoredTo button: NSStatusBarButton,
                                         anchorRect: NSRect) {

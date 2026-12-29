@@ -63,6 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var terminationPreparationPending = false
     private var quittingForBundleChange = false
     private var cancellables = Set<AnyCancellable>()
+    private var pinnedControls: PinnedControlsController?
+    private let pinnedItems = NSMapTable<NSString, PinnedStatusItem>.strongToWeakObjects()
+    /// The tab whose pinned button the open panel hangs from.
+    private var pinnedPanelSection: PanelSectionID?
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
     private var feedbackWindow: NSWindow?
@@ -194,6 +198,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // One binding per feature: only available features are touched, so a
         // feature switched off in the hub never even instantiates here.
         FeatureRuntime.shared.syncAtLaunch()
+        pinnedControls = PinnedControlsController(
+            catalog: .shared, store: .shared,
+            // Announced before it lands, but after every availability key and
+            // binding it stands for has already been written and run.
+            availabilityChanges: FeatureRuntime.shared.$revision.dropFirst().map { _ in }.eraseToAnyPublisher(),
+            titleChanges: L10n.shared.$language.dropFirst().map { _ in }.eraseToAnyPublisher(),
+            liveChanged: { [weak self] in self?.statusController?.pinnedControlIDs = $0 },
+            makePresenter: { [weak self] control in
+                let item = PinnedStatusItem(control: control) { self?.pinnedItemAppCommands() ?? [] }
+                self?.pinnedItems.setObject(item, forKey: control.id as NSString)
+                return item
+            })
         if !AppFeature.finderNewFile.isAvailable { FinderNewFileService.suspend() }
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
@@ -579,8 +595,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
             NotchService.shared.openAppPanel(toggle: true); return
         }
-        let wasMetric = MenuPanelFocus.shared.activeMetric != nil
+        let wasMetric = MenuPanelFocus.shared.activeMetric != nil || pinnedPanelSection != nil
         activeMetricReading = nil
+        pinnedPanelSection = nil
         if popoverIsOpen, wasMetric {
             MenuPanelFocus.shared.showNormalPanel()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
@@ -596,11 +613,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         togglePopover(anchorRect: statusController?.mainItemAnchorRect())
     }
 
+    /// A click on a pinned tab: opens the panel there, under that button, and
+    /// closes it again. With the panel open elsewhere, it moves over.
+    func togglePanel(at section: PanelSectionID, from controlID: String) {
+        // Asking for a tab that was hidden from the panel brings it back.
+        if !PanelLayout.isShown(section) { PanelLayout.setShown(true, for: section) }
+        guard PanelLayout.isVisibleInPanel(section) else {
+            // Only the display controls can still be off, on their own page.
+            SettingsRouter.shared.page = .energy
+            openSettingsWindow()
+            return
+        }
+        captureStatusClick()
+        if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
+            let isShowing = MenuPanelFocus.shared.request?.target == .section(section)
+            NotchService.shared.openAppPanel(toggle: isShowing)
+            MenuPanelFocus.shared.focus(section)
+            return
+        }
+        guard let button = pinnedItems.object(forKey: controlID as NSString)?.button else { return }
+        activeMetricReading = nil
+        if popoverIsOpen, pinnedPanelSection == section {
+            closePopover(reason: .statusItem)
+            return
+        }
+        let isMoving = popoverIsOpen
+        MenuPanelFocus.shared.focus(section)
+        pinnedPanelSection = section
+        guard isMoving else {
+            showPopover(anchor: button, anchorRect: button.bounds)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self, weak button] in
+            guard let self, let button, self.pinnedPanelSection == section else { return }
+            self.reanchorPopover(to: button, anchorRect: button.bounds)
+        }
+    }
+
     /// Moves an open panel from a reading to the main status icon without
     /// closing it, so the main menu and a reading chain both ways.
     private func reanchorMainPopover() {
-        guard popover.isShown, let button = statusController?.button else { return }
-        let anchorRect = statusController?.mainItemAnchorRect() ?? button.bounds
+        guard let button = statusController?.button else { return }
+        reanchorPopover(to: button, anchorRect: statusController?.mainItemAnchorRect() ?? button.bounds)
+    }
+
+    private func reanchorPopover(to button: NSStatusBarButton, anchorRect: NSRect) {
+        guard popover.isShown else { return }
         popoverIsSwitchingAnchor = true
         PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
         popover.animates = false
@@ -633,13 +691,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func isOverStatusItem(_ point: NSPoint) -> Bool {
-        statusController?.containsStatusItem(at: point) == true
+        statusController?.containsStatusItem(at: point) == true || isOverPinnedItem(point)
+    }
+
+    private func isOverPinnedItem(_ point: NSPoint) -> Bool {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return false }
+        return (pinnedItems.objectEnumerator()?.allObjects as? [PinnedStatusItem] ?? []).contains { item in
+            item.button.flatMap { statusController?.localPoint(point, on: screen, in: $0) } != nil
+        }
     }
 
     private func showMetricPanel(for metric: MenuBarMetric,
                                  anchoredTo button: NSStatusBarButton,
                                  anchorRect: NSRect) {
         let detailKind = metric.detailKind
+        pinnedPanelSection = nil
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
            NotchSupport.modules().contains(.system) {
             NotchService.shared.showMetric(detailKind, fromMenuBar: metric); return
@@ -1272,7 +1338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             guard let self, self.popover.isShown else { return }
             guard !PanelInteractionState.shared.preventsPopoverDismissal else { return }
             let point = NSEvent.mouseLocation
-            guard self.statusController.containsStatusItem(at: point) == false else { return }
+            guard !self.isOverStatusItem(point) else { return }
             let panelNumber = self.popover.contentViewController?.view.window?.windowNumber
             guard !StatusItemAnchorSupport.isPanelSelfClick(eventWindowNumber: event.windowNumber,
                                                             panelWindowNumber: panelNumber) else { return }
@@ -1583,7 +1649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // 27's stale status-item window frame.
         let eventType = NSApp.currentEvent?.type
         if eventType == .leftMouseDown || eventType == .leftMouseUp,
-           statusController?.containsStatusItem(at: NSEvent.mouseLocation) == true {
+           isOverStatusItem(NSEvent.mouseLocation) {
             return false
         }
         return !PanelInteractionState.shared.preventsPopoverDismissal
@@ -1617,6 +1683,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if !popoverIsSwitchingAnchor && !popoverIsReopening {
             activeMetricReading = nil
+            pinnedPanelSection = nil
             releasePanelResources()
         }
         removePopoverDismissMonitor()
@@ -1839,6 +1906,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             menu.addItem(.separator())
         }
 
+        let customizeItem = NSMenuItem(title: FeatureStrings.menuBarPins(L10n.shared.language).customize,
+                                       action: #selector(menuCustomizeMenuBar), keyEquivalent: "")
+        customizeItem.target = self
+        menu.addItem(customizeItem)
+
         let settingsItem = NSMenuItem(title: strings.menuSettings, action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -1893,6 +1965,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc private func menuOpenSettings() {
         openSettingsWindow()
+    }
+
+    @objc private func menuCustomizeMenuBar() {
+        SettingsRouter.shared.request(FeatureSettingsDestination(.general, sectionAnchor: .panelConfiguration))
+        openSettingsWindow()
+    }
+
+    /// The rows a pinned button's menu shares with the app icon's.
+    private func pinnedItemAppCommands() -> [MenuBarControlCommand] {
+        let strings = L10n.shared.s
+        return [
+            MenuBarControlCommand(title: FeatureStrings.menuBarPins(L10n.shared.language).customize) { [weak self] in
+                self?.menuCustomizeMenuBar()
+            },
+            MenuBarControlCommand(title: strings.menuSettings) { [weak self] in self?.openSettingsWindow() },
+            MenuBarControlCommand(title: strings.menuQuit) { [weak self] in self?.quitApp() },
+        ]
     }
 
     @objc private func menuOpenUninstaller() {

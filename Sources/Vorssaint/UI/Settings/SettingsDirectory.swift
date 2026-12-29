@@ -209,7 +209,9 @@ enum SettingsDirectory {
             destination: FeatureSettingsDestination(
                 .general, sectionAnchor: .panelConfiguration),
             title: s.menuBarSection, icon: "menubar.rectangle",
-            keywords: [s.showMenuBarIcon, FeatureStrings.generalSettings(language).menuBarIconTitle,
+            keywords: [s.showMenuBarIcon, s.monitorPanelSection, FeatureStrings.menuBarPins(language).title,
+                       FeatureStrings.menuBarPins(language).pin, FeatureStrings.menuBarPins(language).customize,
+                       FeatureStrings.generalSettings(language).menuBarIconTitle,
                        FeatureStrings.generalSettings(language).iconMissingTitle, "SF Symbols"]))
         items.append(SettingsSearchSupport.scrollingScreenshotItem(language: language))
         items.append(SettingsSearchSupport.qrScanItem(s))

@@ -81,7 +81,7 @@ struct MenuBarMetricsPreview: View {
                     .foregroundStyle(.white.opacity(0.5))
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                linesView(item)
+                MenuBarLinesView(lines: item)
             }
             if !iconHidden || !lines.isEmpty {
                 HStack(spacing: 5) {
@@ -91,7 +91,7 @@ struct MenuBarMetricsPreview: View {
                                    height: BlackHoleGlyph.pointSize.height)
                     }
                     if !lines.isEmpty {
-                        linesView(lines)
+                        MenuBarLinesView(lines: lines)
                     }
                 }
             }
@@ -104,20 +104,6 @@ struct MenuBarMetricsPreview: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.black.opacity(0.82))
         )
-    }
-
-    private func linesView(_ lines: [[MenuBarSegment]]) -> some View {
-        let stacked = lines.count > 1
-        return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(spacing: 0) {
-                    ForEach(Array(line.enumerated()), id: \.offset) { _, segment in
-                        segmentView(segment, stacked: stacked)
-                    }
-                }
-                .frame(height: MenuBarRenderer.statusLineHeight(stacked: stacked))
-            }
-        }
     }
 
     private var activeMetrics: [MenuBarMetric] {
@@ -137,6 +123,37 @@ struct MenuBarMetricsPreview: View {
         let _ = fanSpeed
         let _ = connectedDevices
         return MenuBarMetric.enabled(in: .standard)
+    }
+
+    private var glyph: some View {
+        Group {
+            if let image = BlackHoleGlyph.image(active: true) {
+                Image(nsImage: image).renderingMode(.template)
+            } else {
+                Image(systemName: "circle.fill")
+            }
+        }
+        .foregroundStyle(.white)
+    }
+}
+
+/// Rendered menu bar lines, drawn the way the real status item draws them.
+struct MenuBarLinesView: View {
+    let lines: [[MenuBarSegment]]
+    @AppStorage(DefaultsKey.menuBarNetworkUploadFirst) private var networkUploadFirst = false
+
+    var body: some View {
+        let stacked = lines.count > 1
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 0) {
+                    ForEach(Array(line.enumerated()), id: \.offset) { _, segment in
+                        segmentView(segment, stacked: stacked)
+                    }
+                }
+                .frame(height: MenuBarRenderer.statusLineHeight(stacked: stacked))
+            }
+        }
     }
 
     @ViewBuilder
@@ -341,16 +358,5 @@ struct MenuBarMetricsPreview: View {
         case .critical: return .red
         case .unknown: return .gray
         }
-    }
-
-    private var glyph: some View {
-        Group {
-            if let image = BlackHoleGlyph.image(active: true) {
-                Image(nsImage: image).renderingMode(.template)
-            } else {
-                Image(systemName: "circle.fill")
-            }
-        }
-        .foregroundStyle(.white)
     }
 }

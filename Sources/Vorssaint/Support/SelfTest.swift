@@ -133,6 +133,16 @@ enum SelfTest {
             failures.append("unknown menu bar symbol does not fall back to the glyph")
         }
 
+        for isActive in [false, true] {
+            let name = KeepAwakeMenuBarControl.imageName(isActive: isActive)
+            let image = PinnedStatusItem.bundledImage(name)
+            if image == nil {
+                warnings.append("menu bar image \(name) not bundled")
+            } else if image?.representations.count != 2 {
+                failures.append("menu bar image \(name) is not bundled at both scales")
+            }
+        }
+
         // Tools/MakeIcon.swift writes the glyph PNGs at BlackHoleGlyph.pointSize.
         // Changing the canvas in one and not the other would squash the glyph.
         // Asked for with no symbol name, since the glyph in use may be a
