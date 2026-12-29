@@ -61,6 +61,7 @@ struct WindowFocusHistory {
     private(set) var current: Request?
     private(set) var revision = UUID()
     private var lastFocus: Observation?
+    private var pendingRaise: (rank: Int?, baseline: Int?)?
     // Only the watcher's current AX call needs removals. Its reply may name a window for the first time.
     private var destroyedDuringFocusRead: Set<CGWindowID>?
     private(set) var travel: WindowActivation?
@@ -120,6 +121,7 @@ struct WindowFocusHistory {
         if recording, visibleWindows[pid] == nil { preserveStartupRank(for: pid) }
         invalidate(pid)
         current = recording ? Request(pid: pid, loading: visibleWindows[pid] == nil) : nil
+        endNavigation()
         lastFocus = nil
         if let current {
             promote(.app(current))
@@ -143,6 +145,16 @@ struct WindowFocusHistory {
     @discardableResult
     mutating func focus(_ window: CGWindowID, for request: Request, observedByAccessibility: Bool = true) -> Bool {
         if current == request {
+            // A raised dialog can leave its parent as the AX key window. Undo
+            // its provisional promotion so the parent keeps its earlier place.
+            if let lastFocus, let pendingRaise, observedByAccessibility,
+               isRaisedSibling(of: window), let position = index(of: lastFocus.windowID) {
+                recent.remove(at: position)
+                if let rank = pendingRaise.rank { recent.insert(.window(lastFocus.windowID), at: min(rank, recent.count)) }
+                self.lastFocus = nil
+            }
+            // WindowServer can echo the raise before AX reports the key window.
+            if observedByAccessibility || lastFocus?.windowID != window { pendingRaise = nil }
             recent.removeAll { use in
                 if case .app(let pending) = use { return pending.pid == request.pid }
                 return false
@@ -183,8 +195,8 @@ struct WindowFocusHistory {
     }
 
     mutating func switched(to window: CGWindowID?, pid: pid_t, previous: CGWindowID?, focusPID: pid_t? = nil,
-                           sourceRequest: Request? = nil,
-                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+                           sourceRequest: Request? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                           baseline: Int? = nil, visible: Bool = true) {
         // Cross-app source windows belong in global history, outside the target app's focus pair.
         let sameApp = focusPID != nil || current?.involves(pid) == true
         // Invalidate an AX read already in flight before the explicit switch.
@@ -195,14 +207,37 @@ struct WindowFocusHistory {
         current = request
         if let previous { promote(.window(previous, sourceRequest)) }
         if let window {
+            pendingRaise = visible ? (index(of: window), baseline) : nil
             promote(.window(window, request))
             lastFocus = Observation(windowID: window, previousWindowID: sameApp && previous != window ? previous : nil,
                                     confirmation: revision, wasObserved: false, observedByAccessibility: false,
                                     switchedAt: now)
         } else {
             promote(.app(request))
+            pendingRaise = nil
             lastFocus = nil
         }
+    }
+
+    /// Other input or a new activation ends the switch gesture in progress.
+    mutating func endNavigation() {
+        pendingRaise = nil
+    }
+
+    func needsConfirmation(_ request: Request) -> Bool {
+        current == request && pendingRaise != nil
+    }
+
+    private func isRaisedSibling(of window: CGWindowID) -> Bool {
+        guard let lastFocus, lastFocus.windowID != window else { return false }
+        return lastFocus.previousWindowID == nil || lastFocus.previousWindowID == window
+    }
+
+    func restoringRaise(before window: CGWindowID, in history: [CGWindowID]) -> [CGWindowID] {
+        guard let pendingRaise, let target = lastFocus?.windowID, isRaisedSibling(of: window) else { return history }
+        var result = history.filter { $0 != target }
+        if let rank = pendingRaise.baseline { result.insert(target, at: min(rank, result.count)) }
+        return result
     }
 
     private func representative(for pid: pid_t) -> CGWindowID? {

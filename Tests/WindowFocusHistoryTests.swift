@@ -217,5 +217,23 @@ enum WindowFocusHistoryTests {
         expect(bounded.count == 300 && Set(bounded).count == 300 && bounded[255] == 44 && bounded[256] == 0,
                "bounded activation history preserves all remaining entries exactly once")
         expect(history.order([], baseline: []).isEmpty, "empty window lists remain empty")
+
+        var raise = WindowFocusHistory()
+        _ = raise.activate(30)
+        raise.switched(to: 31, pid: 30, previous: 32, baseline: 1, visible: true)
+        let raised = raise.current!
+        expect(raise.needsConfirmation(raised), "a visible raise waits for focus confirmation")
+        var burst = raise
+        burst.focus(31, for: raised, observedByAccessibility: false)
+        expect(burst.needsConfirmation(raised) && burst.restoringRaise(before: 32, in: [31, 32]) == [32, 31]
+               && burst.focus(32, for: raised) && !burst.needsConfirmation(raised),
+               "a WindowServer echo leaves the parent free to confirm focus and restore the dialog's rank")
+        expect(raise.focus(31, for: raised) && !raise.needsConfirmation(raised),
+               "confirmed focus on the raised window ends the pending confirmation")
+        raise.switched(to: 33, pid: 30, previous: 31, baseline: 2, visible: false)
+        expect(!raise.needsConfirmation(raise.current!), "a hidden window does not need raise confirmation")
+        raise.switched(to: 34, pid: 30, previous: 33, baseline: 0, visible: true)
+        raise.endNavigation()
+        expect(!raise.needsConfirmation(raise.current!), "other input cancels a pending raise confirmation")
     }
 }

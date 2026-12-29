@@ -27,13 +27,15 @@ enum SwitcherQuickCommitTests {
         var latestActivation: WindowActivation?
         var provisionalSelection: (request: WindowFocusHistory.Request, activation: WindowActivation)?
         var observedPID: pid_t?
-        var foregroundPID: pid_t?
         var observerNeedsRetry = false
         var focusRefreshPending = false
         var installations = 0
         var installSucceeds = true
         var watcherJobs: [() -> Void] = []
-        func performOnWatcher(_ work: @escaping () -> Void) { watcherJobs.append(work) }
+        var deferWatcher = false
+        func performOnWatcher(_ work: @escaping () -> Void) {
+            if deferWatcher { watcherJobs.append(work) } else { work() }
+        }
         func drainWatcher() {
             while !watcherJobs.isEmpty { watcherJobs.removeFirst()() }
         }
@@ -49,6 +51,11 @@ enum SwitcherQuickCommitTests {
             guard installSucceeds else { return false }
             observedPID = pid
             return true
+        }
+        var frontmostPID: pid_t?
+        func scheduleConfirmation(deadline: SwitcherHoverSelectionTests.Instant, execute: @escaping () -> Void) {
+            guard frontmostPID != nil else { return }
+            SwitcherHoverSelectionTests.Queue.main.asyncAfter(deadline: deadline, execute: execute)
         }
         var readAXFocus: (pid_t) -> CGWindowID? = { _ in nil }
         var windows: [CGWindowID] { windowHistory }
@@ -101,7 +108,7 @@ enum SwitcherQuickCommitTests {
 
         for failedInstall in [false, true] {
             let tracker = HistoryFixture()
-            tracker.foregroundPID = 10
+            tracker.deferWatcher = true
             let old = tracker.focusHistory.activate(10)!
             if failedInstall {
                 tracker.installSucceeds = false
@@ -115,11 +122,12 @@ enum SwitcherQuickCommitTests {
             let replacement = WindowActivation()
             tracker.recordSwitch(to: 2, pid: 10, from: 1, activation: replacement)
             tracker.beginActivation(replacement)
+            tracker.frontmostPID = 10
             tracker.drainWatcher()
             if failedInstall { suite.expect(tracker.pendingRetry != nil, "the replacement inherits the retry") }
             tracker.pendingRetry?()
             suite.expect(tracker.observedPID == 10 && tracker.windows.first == 2 && earlyReads == 0
-                         && tracker.pendingRetry == nil,
+                         && tracker.pendingRetry == nil && tracker.focusHistory.needsConfirmation(tracker.focusHistory.current!),
                          "a same-app switch takes over pending observer installation without reading pre-raise focus")
             tracker.readAXFocus = { _ in 3 }
             _ = replacement.beginWrite()
@@ -130,11 +138,13 @@ enum SwitcherQuickCommitTests {
         }
 
         let cancelled = HistoryFixture()
-        cancelled.foregroundPID = 10
+        cancelled.deferWatcher = true
         let unwritten = WindowActivation()
         cancelled.observedPID = 10
         cancelled.recordSwitch(to: 2, pid: 10, from: 1, activation: unwritten)
         cancelled.beginActivation(unwritten)
+        cancelled.frontmostPID = 10
+        cancelled.drainWatcher()
         var reads = 0
         cancelled.readAXFocus = { _ in reads += 1; return 3 }
         cancelled.retargetObserver(request: cancelled.focusHistory.current)
@@ -179,6 +189,7 @@ enum SwitcherQuickCommitTests {
 
         for replace in [false, true] {
             let tracker = HistoryFixture()
+            tracker.deferWatcher = true
             let request = tracker.focusHistory.activate(20)!
             tracker.observedPID = 20
             let selection = WindowActivation()
@@ -229,9 +240,41 @@ enum SwitcherQuickCommitTests {
         }
     }
 
+    private static func checkRaiseConfirmation(_ suite: TestSuite) {
+        typealias Clock = SwitcherHoverSelectionTests.Queue
+        let saved = (Clock.time, Clock.jobs)
+        defer { (Clock.time, Clock.jobs) = saved }
+        Clock.jobs = []
+        var reads: [pid_t] = []
+        func raise() -> HistoryFixture {
+            let tracker = HistoryFixture()
+            tracker.readAXFocus = { pid in reads.append(pid); return 1 }
+            tracker.windowHistory = [1, 3, 2]
+            tracker.frontmostPID = 10
+            _ = tracker.focusHistory.activate(10)
+            tracker.recordObservedFocus(windowID: 1, pid: 10)
+            tracker.recordSwitch(to: 2, pid: 10, from: 1)
+            return tracker
+        }
+        let deadline = Clock.time + WindowFocusHistory.switchConfirmationInterval
+        let background = raise()
+        background.frontmostPID = 99
+        let cancelled = raise()
+        cancelled.focusHistory.endNavigation()
+        let active = raise()
+        Clock.advance(to: deadline - 0.001)
+        suite.expect(reads.isEmpty, "raise confirmation waits for the switch handoff")
+        Clock.advance(to: deadline)
+        suite.expect(reads == [10] && active.windows == [1, 3, 2],
+                     "only the active raise reads AX and restores the dialog when its parent stays key")
+        suite.expect(background.windows.first == 2 && cancelled.windows.first == 2,
+                     "a background app or cancelled gesture keeps its provisional order")
+    }
+
     static func run(_ suite: TestSuite) {
         checkAppOnlySelection(suite)
         checkObserverReconciliation(suite)
+        checkRaiseConfirmation(suite)
         defer {
             Enumerator.raw = []
             Enumerator.answers = [:]
