@@ -65,8 +65,10 @@ struct SettingsSyncSection: View {
             set: { on in
                 if on {
                     if let url = sync.syncURL {
-                        let cats = sync.categories.isEmpty ? defaultCategories : sync.categories
-                        sync.enable(url: url, categories: cats)
+                        // Use the saved selection as-is, even when it is empty:
+                        // an explicitly cleared selection is a real choice and
+                        // must not silently fall back to the defaults.
+                        sync.enable(url: url, categories: sync.categories)
                     } else {
                         chooseExistingFile()
                     }
@@ -121,7 +123,8 @@ struct SettingsSyncSection: View {
         if sync.isEnabled {
             sync.setURL(url)
         } else {
-            let cats = sync.categories.isEmpty ? defaultCategories : sync.categories
+            let cats = sync.syncURL == nil && sync.categories.isEmpty
+                ? defaultCategories : sync.categories
             sync.enable(url: url, categories: cats)
         }
     }

@@ -223,6 +223,11 @@ enum SettingsSyncTests {
             categories: [.appearance], settings: [DefaultsKey.appearance: "light"])
         suite.expect(SettingsSyncSupport.revisionIsUsable(top),
                      "the largest incrementable revision is accepted")
+        let beyond = SettingsSyncSupport.envelope(
+            appVersion: "1", revision: SettingsSyncSupport.maximumRevision + 1, baseRevision: 0,
+            categories: [.appearance], settings: [DefaultsKey.appearance: "light"])
+        suite.expect(!SettingsSyncSupport.revisionIsUsable(beyond),
+                     "a revision one past the terminal value is rejected")
         let negative = SettingsSyncSupport.envelope(
             appVersion: "1", revision: -1, baseRevision: 0,
             categories: [.appearance], settings: [DefaultsKey.appearance: "light"])

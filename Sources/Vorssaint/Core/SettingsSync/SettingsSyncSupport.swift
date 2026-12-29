@@ -193,10 +193,11 @@ enum SettingsSyncSupport {
         return sanitizedSettings(from: payload)
     }
 
-    /// The largest revision this build will accept or advance. A revision at or
-    /// above this could not be incremented without overflowing, so such a file
-    /// is rejected instead of trapping when the next local change is written.
-    static let maximumRevision = Int.max - 1
+    /// The largest revision this build will accept. Two values are reserved:
+    /// `maximumRevision` itself cannot be advanced (a write is refused as
+    /// exhausted rather than reusing the same number), and anything above it
+    /// could overflow, so such a file is rejected outright.
+    static let maximumRevision = Int.max - 2
 
     /// Whether the envelope's revisions are present, non-negative and leave
     /// room to increment.

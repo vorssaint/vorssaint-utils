@@ -260,7 +260,8 @@ final class SettingsSync: ObservableObject {
                from: data, options: [], format: nil) as? [String: Any] {
             pendingShared = SharedState(settings: settings,
                                         deletions: Set(raw["deletions"] as? [String] ?? []),
-                                        revision: revision)
+                                        revision: revision,
+                                        writer: raw["writer"] as? String)
         }
         // An onboarding choice made before the app quit stays pending: without
         // it, resuming would sync values the user never chose to use or publish.
@@ -306,9 +307,11 @@ final class SettingsSync: ObservableObject {
         if let pending = pendingShared {
             if let data = try? PropertyListSerialization.data(fromPropertyList: pending.settings,
                                                               format: .binary, options: 0) {
-                state["pendingShared"] = ["settings": data,
-                                          "deletions": pending.deletions.sorted(),
-                                          "revision": pending.revision]
+                var stored: [String: Any] = ["settings": data,
+                                             "deletions": pending.deletions.sorted(),
+                                             "revision": pending.revision]
+                if let writer = pending.writer { stored["writer"] = writer }
+                state["pendingShared"] = stored
             }
         }
         if let data = try? PropertyListSerialization.data(fromPropertyList: baselineValues,
@@ -504,6 +507,7 @@ final class SettingsSync: ObservableObject {
 
         let incomingRevision = SettingsSyncSupport.revision(from: payload) ?? 0
         let incomingDeletions = SettingsSyncSupport.deletions(from: payload)
+        let incomingWriter = SettingsSyncSupport.writer(from: payload)
 
         let mergeBase: [String: Any]
         if isEchoOfOurWrite(payload: payload) {
@@ -531,7 +535,8 @@ final class SettingsSync: ObservableObject {
                   deletions: incomingDeletions,
                   current: current,
                   incomingRevision: incomingRevision,
-                  mergeBase: mergeBase)
+                  mergeBase: mergeBase,
+                  incomingWriter: incomingWriter)
     }
 
     /// Whether a payload is the write this Mac made, recognised by the write id
@@ -546,7 +551,8 @@ final class SettingsSync: ObservableObject {
                            deletions: Set<String>,
                            current: [String: Any],
                            incomingRevision: Int,
-                           mergeBase: [String: Any]) {
+                           mergeBase: [String: Any],
+                           incomingWriter: String?) {
         var decisions: [String: SettingsSyncSupport.KeyDecision] = [:]
         var conflicts: [PendingConflict] = []
 
@@ -608,7 +614,8 @@ final class SettingsSync: ObservableObject {
             preWriteBaselineValues = mergeBase
             pendingShared = SharedState(settings: incoming,
                                         deletions: deletions,
-                                        revision: incomingRevision)
+                                        revision: incomingRevision,
+                                        writer: incomingWriter)
             persistState()
             return
         }
@@ -802,9 +809,11 @@ final class SettingsSync: ObservableObject {
             // Revision recheck: only write if the file has not advanced past our
             // base since we last read it (an out-of-band write would be merged
             // on the next reconcile instead).
-            // Clamp revisions to a range that can still be incremented, so a
-            // crafted or damaged file can never trap the counter.
-            let ceiling = SettingsSyncSupport.maximumRevision - 1
+            // Clamp revisions to the accepted range so a crafted or damaged
+            // file can never trap the counter. A revision at the terminal value
+            // cannot be advanced: refuse the write instead of reusing the same
+            // number, which would stop replicas ordering later writes.
+            let ceiling = SettingsSyncSupport.maximumRevision
             var fileRevision = 0
             if let existing = readPayload(url) {
                 if let revision = SettingsSyncSupport.revision(from: existing) {
@@ -817,8 +826,13 @@ final class SettingsSync: ObservableObject {
                     return
                 }
             }
-
-            let newRevision = max(fileRevision, min(max(baseRevision, 0), ceiling)) + 1
+            let baseClamped = min(max(baseRevision, 0), ceiling)
+            let top = max(fileRevision, baseClamped)
+            guard top < SettingsSyncSupport.maximumRevision else {
+                status = .error(SettingsSyncStrings.current.errorUnreadable)
+                return
+            }
+            let newRevision = top + 1
             let writeID = UUID().uuidString
             preWriteBaselineValues = baselineValues
 
@@ -981,6 +995,7 @@ final class SettingsSync: ObservableObject {
         var settings: [String: Any]
         var deletions: Set<String>
         var revision: Int
+        var writer: String?
     }
 
     /// The newest shared state this Mac knows about. A readable file at or
@@ -990,7 +1005,8 @@ final class SettingsSync: ObservableObject {
     private func newestKnownShared() -> SharedState {
         var best = SharedState(settings: baselineValues,
                                deletions: baselineDeletions,
-                               revision: baselineRevision)
+                               revision: baselineRevision,
+                               writer: nil)
         // While conflicts are pending the baseline is rewound for the
         // conflicting keys; prefer the full incoming snapshot recorded then.
         if let pending = pendingShared, pending.revision >= best.revision {
@@ -1001,9 +1017,19 @@ final class SettingsSync: ObservableObject {
            let fileRevision = SettingsSyncSupport.revision(from: payload),
            fileRevision >= best.revision,
            let settings = SettingsSyncSupport.sanitizedEnvelope(from: payload) {
-            best = SharedState(settings: settings,
-                               deletions: SettingsSyncSupport.deletions(from: payload),
-                               revision: fileRevision)
+            let fileWriter = SettingsSyncSupport.writer(from: payload)
+            // A different provider replica at the same revision as the pending
+            // snapshot must not replace it: doing so would drop unconflicted
+            // changes from the original snapshot when a conflict is resolved.
+            let rivalAtPendingRevision = pendingShared.map {
+                fileRevision == $0.revision && fileWriter != $0.writer
+            } ?? false
+            if !rivalAtPendingRevision {
+                best = SharedState(settings: settings,
+                                   deletions: SettingsSyncSupport.deletions(from: payload),
+                                   revision: fileRevision,
+                                   writer: fileWriter)
+            }
         }
         return best
     }
