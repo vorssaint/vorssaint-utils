@@ -16,17 +16,31 @@ struct NetworkStrings {
     }
 
     private static let english = NetworkStrings(.enUS)
-    private let bundle: Bundle?
+    private let labels: [String: String]
 
     init(_ language: AppLanguage) {
         let code = language == .enUS ? "en" : language.rawValue
-        bundle = Bundle.main.resourceURL.flatMap {
-            Bundle(url: $0.appendingPathComponent("Network/\(code).lproj", isDirectory: true))
+        let url = Bundle.main.resourceURL?.appendingPathComponent("Network/\(code).lproj/Network.strings")
+        self.init(tableData: url.flatMap { try? Data(contentsOf: $0) })
+    }
+
+    // Read the binary table directly. Bundle.localizedString may synthesize an
+    // uppercased key for a missing entry when NSShowNonLocalizedStrings is on.
+    init(tableData: Data?) {
+        guard let tableData,
+              let table = try? PropertyListSerialization.propertyList(from: tableData, format: nil) as? [String: Any] else {
+            labels = [:]
+            return
+        }
+        labels = table.compactMapValues { value in
+            guard let text = value as? String,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return text
         }
     }
 
     func translation(_ key: Key) -> String? {
-        let value = bundle?.localizedString(forKey: key.rawValue, value: nil, table: "Network")
+        let value = labels[key.rawValue]
         return value == key.rawValue ? nil : value
     }
 

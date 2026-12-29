@@ -156,8 +156,10 @@ enum SelfTest {
         }
         for language in AppLanguage.allCases {
             let table = NetworkStrings(language)
-            if NetworkStrings.Key.allCases.contains(where: { table.translation($0) == nil }) {
-                failures.append("missing Network strings for \(language.rawValue)")
+            let missing = NetworkStrings.Key.allCases.filter { table.translation($0) == nil }
+            if !missing.isEmpty {
+                let keys = missing.map(\.rawValue).joined(separator: ", ")
+                failures.append("missing Network strings for \(language.rawValue) (\(keys))")
             }
         }
 

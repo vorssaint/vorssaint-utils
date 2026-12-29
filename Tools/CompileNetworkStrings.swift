@@ -23,21 +23,39 @@ do {
         fail("missing bundle languages in Info.plist")
     }
 
-    for language in languages {
-        var table: [String: String] = [:]
-        for (key, entry) in entries {
-            let translations = entry["localizations"] as? [String: [String: Any]]
-            guard let translation = translations?[language], translation.count == 1,
+    var tables: [String: [String: String]] = [:]
+    for (key, entry) in entries {
+        guard entry["extractionState"] as? String == "manual", entry["shouldTranslate"] as? Bool != false,
+              let translations = entry["localizations"] as? [String: [String: Any]] else {
+            fail("expected a manually managed label for \(key)")
+        }
+        for language in languages {
+            guard let translation = translations[language], translation.count == 1,
                   let unit = translation["stringUnit"] as? [String: String], unit["state"] == "translated",
-                  let value = unit["value"], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                  let value = unit["value"], value != key, !value.contains("\0"),
+                  !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 fail("expected one translated plain string for \(key) in \(language)")
             }
-            table[key] = value
+            tables[language, default: [:]][key] = value
         }
-        let folder = URL(fileURLWithPath: "build/Network/\(language).lproj", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    // The CLI and tests run next to the tables. Keep their last complete
+    // generation intact if validation or writing the new one fails.
+    let files = FileManager.default
+    let output = URL(fileURLWithPath: "build/Network", isDirectory: true)
+    let staging = output.deletingLastPathComponent().appendingPathComponent("Network-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: staging) }
+    for (language, table) in tables {
+        let folder = staging.appendingPathComponent("\(language).lproj", isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let data = try PropertyListSerialization.data(fromPropertyList: table, format: .binary, options: 0)
-        try data.write(to: folder.appendingPathComponent("Network.strings"), options: .atomic)
+        try data.write(to: folder.appendingPathComponent("Network.strings"))
+    }
+    if files.fileExists(atPath: output.path) {
+        _ = try files.replaceItemAt(output, withItemAt: staging)
+    } else {
+        try files.moveItem(at: staging, to: output)
     }
 } catch {
     fail(String(describing: error))

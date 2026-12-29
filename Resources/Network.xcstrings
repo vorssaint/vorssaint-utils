@@ -1202,7 +1202,7 @@
       }
     },
     "networkMeasuring" : {
-      "comment" : "Waiting for the first valid speed measurement.",
+      "comment" : "Placeholder while waiting for the first reading, shared by network, disk and other system metrics.",
       "extractionState" : "manual",
       "localizations" : {
         "be" : {
@@ -1442,7 +1442,7 @@
       }
     },
     "networkThisSession" : {
-      "comment" : "Cumulative traffic for the current session.",
+      "comment" : "Label for session totals, shared by network transfers and disk activity.",
       "extractionState" : "manual",
       "localizations" : {
         "be" : {

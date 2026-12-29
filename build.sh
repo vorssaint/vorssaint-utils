@@ -273,11 +273,11 @@ xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/vendor/cgif/cgif_raw.c -o "$GIF_CODEC_OBJECTS[2]"
 
 compile_network_strings() {
-    rm -rf build/Network
     swift -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" Tools/CompileNetworkStrings.swift
 }
 
 if (( TEST )); then
+    python3 Tests/check_network_catalog.py
     compile_network_strings
     python3 Tests/generate_sources.py
     TEST_OBJECT_DIR="build/objects/tests"
@@ -1002,6 +1002,7 @@ if (( !DEV || !INSTALL )); then
     BUILD_STAGE="$STAGE_DIRECTORY/$APP_NAME.app"
     rm -rf "$BUILD_STAGE"
     ditto --noextattr --noqtn "$STAGE" "$BUILD_STAGE"
+    diff -qr build/Network "$BUILD_STAGE/Contents/Resources/Network"
     xattr -c -r "$BUILD_STAGE" 2>/dev/null || true
     if ! codesign --verify --deep --strict "$BUILD_STAGE" >/dev/null 2>&1; then
         if xattr -lr "$BUILD_STAGE" 2>/dev/null | grep -Eq 'com\.apple\.(FinderInfo|ResourceFork|provenance|fileprovider)'; then
