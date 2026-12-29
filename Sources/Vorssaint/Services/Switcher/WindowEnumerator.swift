@@ -404,7 +404,7 @@ enum WindowEnumerator {
         guard !isCancelled() else { return empty }
         let appPID = Self.appPID(forWindowOwner: frontmostPID, runningApps: snapshot.runningApps) ?? frontmostPID
         let tracker = WindowUseTracker.shared
-        let observed = tracker.frontAppFocus(for: frontmostPID, appPID: appPID)
+        let initialFocus = tracker.frontAppFocus(for: frontmostPID, appPID: appPID)
         let captured = rememberSwitcherWindows(snapshot: snapshot, filterPID: appPID, forFrontAppSession: true,
                                                isCancelled: isCancelled)
         guard !isCancelled() else { return empty }
@@ -422,6 +422,7 @@ enum WindowEnumerator {
         if let top, !visibleIDs.contains(top) { return empty }
         let axFocus = snapshot.accessibilityGranted ? WindowActivator.focusedWindowID(for: frontmostPID) : nil
         let ax = nonRejectedID(axFocus)
+        let observed = tracker.resolvingFocus(ax, in: initialFocus)
         let inspectorFocused = axFocus != nil && ax == nil
         let hint = nonRejectedID(observed.windowID)
         let observedDocument = nonRejectedID(observed.latest?.windowID)
@@ -433,7 +434,11 @@ enum WindowEnumerator {
                 && reports.allSatisfy { $0 == last.windowID || $0 == last.previousWindowID }
             return matches ? last : nil
         }
-        if laggingSwitch == nil, let top, let ax, ax != top {
+        let navigation = observed.navigation.flatMap { pair in
+            visibleIDs.contains(pair.cursor) && visibleIDs.contains(pair.sibling)
+                && [ax, top].compactMap { $0 }.allSatisfy(pair.contains) ? pair : nil
+        }
+        if navigation == nil, laggingSwitch == nil, let top, let ax, ax != top {
             // A hover can focus a document without raising it. Both readings must agree
             // before using that order; a newly appearing window may still be taking focus.
             guard visibleIDs.contains(ax), knownWindowIDs.contains(ax), knownWindowIDs.contains(top),
@@ -443,11 +448,12 @@ enum WindowEnumerator {
         if let reported = ax ?? observedDocument, !capturedIDs.contains(reported) { return empty }
         if let hint, !visibleIDs.contains(hint), stack.contains(hint) { return empty }
         // A window can be ordered to the front without taking keyboard focus.
-        if laggingSwitch == nil, axFocus == nil, let hint, visibleIDs.contains(hint), let top, top != hint {
+        if navigation == nil, laggingSwitch == nil, axFocus == nil, let hint, visibleIDs.contains(hint), let top, top != hint {
             return empty
         }
         // An inspector can hold keyboard focus above the document the user is looking at.
-        let reportedSource = laggingSwitch?.windowID ?? ax ?? top ?? (inspectorFocused ? visible.first?.windowID : hint)
+        let reportedSource = navigation?.cursor ?? laggingSwitch?.windowID ?? ax ?? top
+            ?? (inspectorFocused ? visible.first?.windowID : hint)
         let source = reportedSource.flatMap { id in visible.first { $0.windowID == id } }
         // A background scan can prune the latest observation before this shortcut starts.
         // Wait for that source to be accounted for instead of trusting an older visible window.
@@ -478,7 +484,7 @@ enum WindowEnumerator {
             } : []
             let eligible = primary.isEmpty ? destinations : primary
             previousCandidates = Set(eligible.compactMap(\.windowID))
-            predecessor = observed.latest.flatMap { last in
+            predecessor = navigation?.sibling ?? observed.latest.flatMap { last in
                 last.windowID == sourceID || (inspectorFocused && last.windowID == axFocus)
                     ? nonRejectedID(last.previousWindowID) : nil
             }
@@ -518,6 +524,8 @@ enum WindowEnumerator {
             // A different app taking focus clears this app's hint (#4393).
             let latest = tracker.frontAppFocus(for: frontmostPID, appPID: appPID)
             guard let change = latest.latest, change.confirmation != observed.latest?.confirmation else { return true }
+            if let navigation, latest.navigation?.cursor == navigation.cursor,
+               latest.navigation?.sibling == navigation.sibling, navigation.contains(change.windowID) { return true }
             let focus = nonRejectedID(change.windowID)
             if let focus, focus != sourceID { return false }
             if let previous = nonRejectedID(change.previousWindowID) {

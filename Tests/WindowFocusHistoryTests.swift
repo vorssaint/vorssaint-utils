@@ -6,6 +6,14 @@ import Foundation
 enum WindowFocusHistoryTests {
     static func run(expect: (Bool, String) -> Void) {
         typealias Entry = WindowUseOrder.Entry
+        var seeded = WindowFocusHistory()
+        let front = seeded.activate(1, initial: true)!
+        seeded.focus(11, for: front)
+        let existing = [Entry(windowID: 11, pid: 1), Entry(windowID: 20, pid: 2), Entry(windowID: 12, pid: 1)]
+        seeded.inventory(existing, revision: seeded.revision)
+        expect(seeded.order(existing, baseline: [0, 1, 2]) == [0, 1, 2],
+               "starting the tracker preserves interleaved windows of already running apps")
+
         var startup = WindowFocusHistory()
         let old = startup.activate(1)!
         startup.focus(11, for: old)
@@ -220,7 +228,7 @@ enum WindowFocusHistoryTests {
 
         var raise = WindowFocusHistory()
         _ = raise.activate(30)
-        raise.switched(to: 31, pid: 30, previous: 32, baseline: 1, visible: true)
+        raise.switched(to: 31, pid: 30, previous: 32, windowHistory: [32, 31], visible: true)
         let raised = raise.current!
         expect(raise.needsConfirmation(raised), "a visible raise waits for focus confirmation")
         var burst = raise
@@ -230,9 +238,9 @@ enum WindowFocusHistoryTests {
                "a WindowServer echo leaves the parent free to confirm focus and restore the dialog's rank")
         expect(raise.focus(31, for: raised) && !raise.needsConfirmation(raised),
                "confirmed focus on the raised window ends the pending confirmation")
-        raise.switched(to: 33, pid: 30, previous: 31, baseline: 2, visible: false)
+        raise.switched(to: 33, pid: 30, previous: 31, visible: false)
         expect(!raise.needsConfirmation(raise.current!), "a hidden window does not need raise confirmation")
-        raise.switched(to: 34, pid: 30, previous: 33, baseline: 0, visible: true)
+        raise.switched(to: 34, pid: 30, previous: 33, visible: true)
         raise.endNavigation()
         expect(!raise.needsConfirmation(raise.current!), "other input cancels a pending raise confirmation")
     }

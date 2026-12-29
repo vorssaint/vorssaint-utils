@@ -16,6 +16,22 @@ struct SwitcherInventorySpaces {
 }
 
 final class SwitcherWindowInventory {
+    enum SelectionSource {
+        case accessibility(CGWindowID)
+        case queued(CGWindowID)
+
+        var windowID: CGWindowID {
+            switch self {
+            case .accessibility(let id), .queued(let id): return id
+            }
+        }
+
+        var confirmedFocus: CGWindowID? {
+            if case .accessibility(let id) = self { return id }
+            return nil
+        }
+    }
+
     /// Group selection can finish before the source app's announced windows arrive.
     /// Keep the history entry addressable until those particular discoveries finish.
     final class GroupedSource {
@@ -223,20 +239,32 @@ final class SwitcherWindowInventory {
         scope: SwitcherSessionScope,
         frontmostPID: pid_t,
         displayScope: WindowEnumerator.DisplayScope?,
-        confirmedFocus: CGWindowID? = nil
+        source: SelectionSource? = nil
     ) -> (list: WindowEnumerator.WindowList, focusedWindowID: CGWindowID?)? {
         // An older scan may publish while this shortcut's confirmation is queued.
         if let request = emptySelectionRefresh, request.generation == generation, !request.completed { return nil }
         let appPID = SwitcherSupport.appPID(forFrontmost: frontmostPID, items: remembered.items)
-        let focused = confirmedFocus ?? WindowUseTracker.shared.windows.first { id in
+        let tracker = WindowUseTracker.shared
+        var focused = source?.windowID ?? tracker.windows.first { id in
             remembered.items.contains { $0.windowID == id && $0.pid == appPID && $0.isOnScreen && !$0.isMinimized }
         }
-        let list = SwitcherWindowSelection.select(
+        // AX can undo a provisional dialog promotion before this list is ranked.
+        let pair = scope == .frontmostApp ? nil : tracker.resolvingFocus(
+            source?.confirmedFocus, in: tracker.frontAppFocus(for: frontmostPID, appPID: appPID)).navigation
+        var list = SwitcherWindowSelection.select(
             remembered: remembered,
             scope: scope,
             frontmostPID: frontmostPID,
             focusedWindowID: focused,
             displayScope: displayScope)
+        if let pair,
+           source.map({ pair.contains($0.windowID) }) != false,
+           let cursor = list.items.first(where: { $0.windowID == pair.cursor && $0.isOnScreen && !$0.isMinimized }),
+           let sibling = list.items.first(where: { $0.windowID == pair.sibling && $0.isOnScreen && !$0.isMinimized }) {
+            list.items = SwitcherSupport.orderedForSession(list.items, currentID: sibling.id)
+            list.items = SwitcherSupport.orderedForSession(list.items, currentID: cursor.id)
+            focused = pair.cursor
+        }
         if list.items.isEmpty, !confirmedEmptySelection(for: generation) { return nil }
         emptySelectionRefresh = nil
         titles.refreshUnobserved(in: list.items, accessibilityGranted: Permissions.shared.accessibility)

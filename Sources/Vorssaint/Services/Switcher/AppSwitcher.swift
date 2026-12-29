@@ -99,7 +99,7 @@ final class AppSwitcher: ObservableObject {
         struct AnnouncedWindows {
             let spaceRevision: Int
             var waiting = true
-            var focusedWindowID: CGWindowID?
+            var source: SwitcherWindowInventory.SelectionSource?
         }
         let generation: UInt64
         let pid: pid_t
@@ -1323,7 +1323,7 @@ final class AppSwitcher: ObservableObject {
                 discardPendingSessionStart(generation: generation, reason: "window_scope_changed")
                 return
             }
-            if let source = announced.focusedWindowID, !windowInventory.knownWindowIDs.contains(source) {
+            if let source = announced.source, !windowInventory.knownWindowIDs.contains(source.windowID) {
                 discardPendingSessionStart(generation: generation, reason: "source_window_closed")
                 return
             }
@@ -1339,7 +1339,7 @@ final class AppSwitcher: ObservableObject {
             scope: requested.scope,
             frontmostPID: origin.pid,
             displayScope: origin.displayScope,
-            confirmedFocus: origin.announcedWindows?.focusedWindowID) else {
+            source: origin.announcedWindows?.source) else {
             if individual, requested.isSecureInputReplay {
                 let released = routeLock.withLock {
                     guard routePendingSessionStart?.generation == generation else { return false }
@@ -1382,8 +1382,8 @@ final class AppSwitcher: ObservableObject {
                 return
             }
             // An unlisted inspector can hold AX focus. Only a listed window can be the switcher's source.
-            self.sessionOrigin?.announcedWindows?.focusedWindowID = focus.flatMap {
-                knownWindows.contains($0) || self.windowInventory.knownWindowIDs.contains($0) ? $0 : nil
+            self.sessionOrigin?.announcedWindows?.source = focus.flatMap {
+                knownWindows.contains($0) || self.windowInventory.knownWindowIDs.contains($0) ? .accessibility($0) : nil
             }
             self.sessionOrigin?.announcedWindows?.waiting = false
             self.beginPendingSession(generation: origin.generation)
@@ -2258,7 +2258,7 @@ final class AppSwitcher: ObservableObject {
         sessionOrigin = SessionOrigin(generation: next.generation, pid: selection.pid, regularBundleIdentifier: nil,
                                      displayScope: currentDisplayScope, announcedWindows: .init(
                                         spaceRevision: windowInventory.currentSpaceRevision, waiting: false,
-                                        focusedWindowID: selection.windowID))
+                                        source: selection.windowID.map(SwitcherWindowInventory.SelectionSource.queued)))
         DispatchQueue.main.async { [weak self] in self?.beginPendingSession(generation: next.generation) }
     }
 

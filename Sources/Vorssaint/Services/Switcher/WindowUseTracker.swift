@@ -108,8 +108,31 @@ final class WindowUseTracker {
         stateLock.withLock { focusHistory.frontAppFocus(for: pid, appPID: appPID) }
     }
 
+    func resolvingFocus(_ confirmed: CGWindowID?, in snapshot: WindowFocusHistory.FrontAppFocus)
+        -> WindowFocusHistory.FrontAppFocus {
+        guard let confirmed, let pair = snapshot.navigation, let key = pair.keyFocus,
+              key.windowID != confirmed else { return snapshot }
+        // A shortcut can beat the observer. Keep the same source through commit,
+        // but only a window outside the pair can interrupt a pending raise.
+        return stateLock.withLock {
+            guard recording, let request = focusHistory.current,
+                  focusHistory.lastFocus?.confirmation == snapshot.latest?.confirmation,
+                  focusHistory.navigation?.keyFocus?.confirmation == key.confirmation,
+                  !pair.contains(confirmed) || !focusHistory.needsConfirmation(request) else { return snapshot }
+            guard recordFocus(confirmed, restoreRaise: true, accept: {
+                focusHistory.focus(confirmed, for: request)
+            }) else { return snapshot }
+            return focusHistory.frontAppFocus(for: request.focusPID)
+        }
+    }
+
     func endNavigation() {
-        stateLock.withLock { focusHistory.endNavigation() }
+        stateLock.withLock { endNavigationLocked() }
+    }
+
+    private func endNavigationLocked() {
+        windowHistory = focusHistory.restoringNavigation(in: windowHistory)
+        focusHistory.endNavigation()
     }
 
     /// Records focus observed elsewhere. `observedByAccessibility` is false
@@ -118,7 +141,8 @@ final class WindowUseTracker {
     func recordObservedFocus(windowID: CGWindowID, pid: pid_t, observedByAccessibility: Bool = true) {
         stateLock.withLock {
             guard recording, let request = focusHistory.current, request.focusPID == pid else { return }
-            _ = recordFocus(windowID, restoreRaise: observedByAccessibility) {
+            let restore = observedByAccessibility || focusHistory.leavesNavigation(windowID)
+            _ = recordFocus(windowID, restoreRaise: restore) {
                 focusHistory.focus(windowID, for: request, observedByAccessibility: observedByAccessibility)
             }
         }
@@ -135,6 +159,11 @@ final class WindowUseTracker {
     func recordDestroyedWindow(_ windowID: CGWindowID) {
         stateLock.withLock {
             guard recording else { return }
+            if focusHistory.raisePair?.contains(windowID) == true {
+                windowHistory = focusHistory.restoringNavigation(in: windowHistory, removing: true)
+            } else {
+                focusHistory.adjustBaseline(in: windowHistory) { $0 == windowID }
+            }
             let index = windowHistory.firstIndex(of: windowID)
             if let index { windowHistory.remove(at: index) }
             focusHistory.destroyed(windowID, wasRanked: index != nil)
@@ -169,11 +198,19 @@ final class WindowUseTracker {
                              activation: WindowActivation? = nil) {
         let request = stateLock.withLock { () -> WindowFocusHistory.Request? in
             guard recording else { return nil }
-            focusHistory.switched(to: windowID, pid: pid, previous: previous, focusPID: focusPID,
-                                  sourceRequest: sourceRequest, baseline: windowID.flatMap { windowHistory.firstIndex(of: $0) },
-                                  visible: visible)
+            var source = previous
+            // Leaving the pair can beat AX confirmation of another provisional raise.
+            if let pair = focusHistory.navigation, pair.cursor == previous, windowID != pair.sibling,
+               let key = pair.keyFocus {
+                source = key.windowID
+                endNavigationLocked()
+            }
+            focusHistory.switched(
+                to: windowID, pid: pid, previous: source, focusPID: focusPID,
+                sourceRequest: sourceRequest, windowHistory: windowHistory,
+                visible: visible)
             windowHistory = WindowUseOrder.promoting(target: windowID,
-                                                     previous: previous,
+                                                     previous: focusHistory.navigation == nil ? source : nil,
                                                      in: windowHistory)
             if let activation, let current = focusHistory.current {
                 provisionalSelection = (current, activation)
@@ -237,6 +274,11 @@ final class WindowUseTracker {
             // must not lose the window MRU that recording promoted. A matching
             // revision is the only proof the set is still current.
             if focusHistory.revision == revision {
+                if focusHistory.raisePair?.isIntact(in: existingWindows) == false {
+                    windowHistory = focusHistory.restoringNavigation(in: windowHistory, removing: true)
+                } else {
+                    focusHistory.adjustBaseline(in: windowHistory) { !existingWindows.contains($0) }
+                }
                 windowHistory = WindowUseOrder.reconciled(windowHistory,
                                                           existing: existingWindows,
                                                           frontToBack: frontToBack.windows)
@@ -265,10 +307,13 @@ final class WindowUseTracker {
         }
     }
 
-    private func promote(app pid: pid_t) {
+    private func recordActivation(_ pid: pid_t, handoff: Bool = false, initial: Bool = false) -> WindowFocusHistory.Request? {
         stateLock.withLock {
-            guard recording else { return }
-            appHistory = WindowUseOrder.promoting(pid, in: appHistory)
+            guard recording else { return nil }
+            // An external activation can arrive without a preceding input event.
+            if focusHistory.navigation != nil { endNavigationLocked() }
+            if !handoff { appHistory = WindowUseOrder.promoting(pid, in: appHistory) }
+            return focusHistory.activate(pid, recording: !handoff, initial: initial)
         }
     }
 
@@ -299,8 +344,7 @@ final class WindowUseTracker {
         center.addObserver(self, selector: #selector(appTerminated(_:)),
                            name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         if let front = NSWorkspace.shared.frontmostApplication {
-            promote(app: front.processIdentifier)
-            stateLock.withLock { _ = focusHistory.activate(front.processIdentifier) }
+            _ = recordActivation(front.processIdentifier, initial: true)
         }
         startWatcher()
     }
@@ -334,11 +378,7 @@ final class WindowUseTracker {
         let own = pid == ProcessInfo.processInfo.processIdentifier && ActivationHandoff.isHandingOff
         // The application half is exact and free, so it lands right away; the
         // window half needs Accessibility and happens on the watcher thread.
-        let request = stateLock.withLock { () -> WindowFocusHistory.Request? in
-            guard recording else { return nil }
-            if !own { appHistory = WindowUseOrder.promoting(pid, in: appHistory) }
-            return focusHistory.activate(pid, recording: !own)
-        }
+        let request = recordActivation(pid, handoff: own)
         performOnWatcher { [weak self] in self?.retargetObserver(request: request) }
     }
 

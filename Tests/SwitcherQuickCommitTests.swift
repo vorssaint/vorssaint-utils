@@ -246,10 +246,10 @@ enum SwitcherQuickCommitTests {
         defer { (Clock.time, Clock.jobs) = saved }
         Clock.jobs = []
         var reads: [pid_t] = []
-        func raise() -> HistoryFixture {
+        func raise(history: [CGWindowID] = [1, 3, 2]) -> HistoryFixture {
             let tracker = HistoryFixture()
             tracker.readAXFocus = { pid in reads.append(pid); return 1 }
-            tracker.windowHistory = [1, 3, 2]
+            tracker.windowHistory = history
             tracker.frontmostPID = 10
             _ = tracker.focusHistory.activate(10)
             tracker.recordObservedFocus(windowID: 1, pid: 10)
@@ -260,7 +260,7 @@ enum SwitcherQuickCommitTests {
         let background = raise()
         background.frontmostPID = 99
         let cancelled = raise()
-        cancelled.focusHistory.endNavigation()
+        cancelled.endNavigation()
         let active = raise()
         Clock.advance(to: deadline - 0.001)
         suite.expect(reads.isEmpty, "raise confirmation waits for the switch handoff")
@@ -269,6 +269,163 @@ enum SwitcherQuickCommitTests {
                      "only the active raise reads AX and restores the dialog when its parent stays key")
         suite.expect(background.windows.first == 2 && cancelled.windows.first == 2,
                      "a background app or cancelled gesture keeps its provisional order")
+
+        let delayed = HistoryFixture()
+        _ = delayed.focusHistory.activate(10)
+        for id: CGWindowID in [1, 2, 3] { delayed.recordObservedFocus(windowID: id, pid: 10) }
+        delayed.recordSwitch(to: 2, pid: 10, from: 1)
+        delayed.recordObservedFocus(windowID: 1, pid: 10)
+        suite.expect(delayed.windows == [1, 3, 2]
+                     && delayed.focusHistory.frontAppFocus(for: 10).observedWindows == delayed.windows,
+                     "a parent identified before its focus notification precedes the restored dialog rank")
+
+        let rapid = raise()
+        rapid.recordSwitch(to: 1, pid: 10, from: 2)
+        Clock.advance(to: Clock.time + WindowFocusHistory.switchConfirmationInterval)
+        let returned = rapid.focusHistory.frontAppFocus(for: 10)
+        suite.expect(reads == [10, 10] && returned.windowID == 1 && returned.observedWindows == [1]
+                     && rapid.windows == [1, 3, 2],
+                     "returning before the first AX confirmation restores both histories on the latest reply")
+
+        let echoed = raise()
+        for id: CGWindowID in [2, 1] {
+            echoed.recordObservedFocus(windowID: id, pid: 10, observedByAccessibility: false)
+        }
+        Clock.advance(to: Clock.time + WindowFocusHistory.switchConfirmationInterval)
+        let afterEcho = echoed.focusHistory.frontAppFocus(for: 10)
+        suite.expect(afterEcho.windowID == 1 && afterEcho.navigation?.cursor == 2
+                     && afterEcho.observedWindows == [1] && echoed.windows == [1, 3, 2],
+                     "dialog and parent WindowServer echoes cannot cancel the first AX confirmation")
+
+        for repeats in [2, 3, 4] {
+            let pair = raise()
+            pair.recordObservedFocus(windowID: 1, pid: 10)
+            var cursor: CGWindowID = 2
+            for _ in 0..<repeats {
+                let next: CGWindowID = cursor == 2 ? 1 : 2
+                pair.recordSwitch(to: next, pid: 10, from: cursor)
+                cursor = next
+            }
+            Clock.advance(to: Clock.time + WindowFocusHistory.switchConfirmationInterval)
+            let focus = pair.focusHistory.frontAppFocus(for: 10)
+            suite.expect(focus.windowID == 1 && focus.observedWindows == [1] && pair.windows == [1, 3, 2]
+                         && focus.navigation?.cursor == cursor,
+                         "\(repeats) rapid switches in a confirmed pair preserve both histories and alternation")
+        }
+
+        let spontaneous = raise()
+        spontaneous.recordObservedFocus(windowID: 1, pid: 10)
+        spontaneous.recordSwitch(to: 1, pid: 10, from: 2)
+        spontaneous.recordObservedFocus(windowID: 1, pid: 10)
+        spontaneous.recordObservedFocus(windowID: 1, pid: 10)
+        suite.expect(spontaneous.focusHistory.frontAppFocus(for: 10).navigation?.cursor == 1,
+                     "repeated confirmation of the same key window preserves dialog alternation")
+        spontaneous.recordObservedFocus(windowID: 2, pid: 10)
+        let moved = spontaneous.focusHistory.frontAppFocus(for: 10)
+        suite.expect(moved.navigation == nil && moved.windowID == 2 && moved.observedWindows == [2, 1]
+                     && spontaneous.windows == [2, 1, 3],
+                     "app-driven focus on the dialog retires the cursor and leaves the parent next")
+
+        let leaving = raise()
+        leaving.recordObservedFocus(windowID: 1, pid: 10)
+        leaving.recordSwitch(to: 3, pid: 11, from: 2)
+        suite.expect(leaving.windows == [3, 1, 2]
+                     && leaving.focusHistory.frontAppFocus(for: 11).observedWindows == [3, 1],
+                     "leaving a non-key dialog puts its key parent next for a quick return")
+
+        func repeatRaise() -> HistoryFixture {
+            let tracker = raise(history: [1, 3, 4, 2])
+            tracker.recordObservedFocus(windowID: 1, pid: 10)
+            tracker.recordSwitch(to: 1, pid: 10, from: 2)
+            tracker.recordSwitch(to: 2, pid: 10, from: 1)
+            return tracker
+        }
+        let interrupted = repeatRaise()
+        interrupted.recordSwitch(to: 3, pid: 11, from: 2)
+        suite.expect(interrupted.windows == [3, 1, 4, 2]
+                     && interrupted.focusHistory.frontAppFocus(for: 11).observedWindows == [3, 1],
+                     "leaving during a repeated raise restores the dialog behind intervening windows")
+
+        func closeParent(_ closing: HistoryFixture, scan: Bool) {
+            if scan {
+                closing.reconcile(existingWindows: [2, 3, 4], frontToBack: .init(windows: [2, 3, 4], apps: [10]),
+                                  running: [10], revision: closing.focusHistory.revision)
+            } else {
+                closing.recordDestroyedWindow(1)
+            }
+            suite.expect(!closing.focusHistory.needsConfirmation(closing.focusHistory.current!)
+                         && closing.windows == [3, 4, 2], "losing the parent cancels the raise (scan: \(scan))")
+            closing.recordObservedFocus(windowID: 3, pid: 10)
+            let focus = closing.focusHistory.frontAppFocus(for: 10)
+            suite.expect(focus.navigation == nil && focus.observedWindows == [3] && closing.windows == [3, 4, 2],
+                         "a surviving document cannot become the closed parent's replacement (scan: \(scan))")
+        }
+        for scan in [false, true] {
+            closeParent(raise(history: [1, 3, 4, 2]), scan: scan)
+            closeParent(repeatRaise(), scan: scan)
+
+            let removal = HistoryFixture()
+            _ = removal.focusHistory.activate(10)
+            for id: CGWindowID in [4, 2, 3, 1] { removal.recordObservedFocus(windowID: id, pid: 10) }
+            removal.recordSwitch(to: 2, pid: 10, from: 1)
+            if scan {
+                removal.reconcile(existingWindows: [1, 2, 4], frontToBack: .init(windows: [2, 1, 4], apps: [10]),
+                                  running: [10], revision: removal.focusHistory.revision)
+            } else {
+                removal.recordDestroyedWindow(3)
+            }
+            removal.recordObservedFocus(windowID: 1, pid: 10)
+            suite.expect(removal.windows == [1, 2, 4]
+                         && removal.focusHistory.frontAppFocus(for: 10).observedWindows == [1, 2, 4],
+                         "closing an intervening window preserves the dialog's relative rank (scan: \(scan))")
+        }
+
+        let early = repeatRaise()
+        let snapshot = early.focusHistory.frontAppFocus(for: 10)
+        let selected = early.resolvingFocus(4, in: snapshot)
+        early.recordSwitch(to: 3, pid: 11, from: selected.windowID)
+        suite.expect(early.windows == [3, 4, 1, 2] && early.focusHistory.frontAppFocus(for: 11).observedWindows == [3, 4, 1],
+                     "third-window AX selection restores the dialog before commit even without an observer callback")
+
+        for windowServerFirst in [false, true] {
+            let sibling = repeatRaise()
+            if windowServerFirst {
+                sibling.recordObservedFocus(windowID: 4, pid: 10, observedByAccessibility: false)
+                let provisional = sibling.focusHistory.frontAppFocus(for: 10)
+                suite.expect(sibling.windows == [4, 1, 3, 2] && provisional.observedWindows == [4, 1]
+                             && provisional.latest?.observedByAccessibility == false,
+                             "WindowServer focus outside the pair restores both ranks without claiming AX confirmation")
+            }
+            sibling.recordObservedFocus(windowID: 4, pid: 10)
+            let focused = sibling.focusHistory.frontAppFocus(for: 10)
+            suite.expect(sibling.windows == [4, 1, 3, 2] && focused.observedWindows == [4, 1]
+                         && focused.windowID == 4 && focused.navigation == nil && focused.latest?.observedByAccessibility == true,
+                         "third-window AX confirmation preserves the dialog rank with WindowServer first: \(windowServerFirst)")
+        }
+
+        let external = repeatRaise()
+        _ = external.recordActivation(11)
+        external.recordObservedFocus(windowID: 3, pid: 11)
+        suite.expect(external.windows == [3, 1, 4, 2]
+                     && external.focusHistory.frontAppFocus(for: 11).observedWindows == [3, 1],
+                     "an external activation without input restores the provisional dialog rank")
+
+        let input = repeatRaise()
+        input.endNavigation()
+        let restored = input.focusHistory.frontAppFocus(for: 10)
+        suite.expect(input.windows == [1, 3, 4, 2] && restored.observedWindows == [1]
+                     && restored.windowID == 1 && restored.navigation == nil,
+                     "unrelated input rolls back a repeated dialog raise before confirmation")
+        input.recordObservedFocus(windowID: 2, pid: 10)
+        suite.expect(input.windows.first == 2, "real dialog focus after interruption is still recorded")
+
+        let confirmed = raise()
+        confirmed.recordObservedFocus(windowID: 2, pid: 10)
+        confirmed.recordSwitch(to: 1, pid: 10, from: 2)
+        confirmed.recordObservedFocus(windowID: 1, pid: 10)
+        suite.expect(confirmed.focusHistory.frontAppFocus(for: 10).observedWindows == [1, 2]
+                     && confirmed.windows == [1, 2, 3],
+                     "returning after confirmed focus keeps the visited window next in both histories")
     }
 
     static func run(_ suite: TestSuite) {
@@ -410,6 +567,36 @@ enum SwitcherQuickCommitTests {
         suite.expect(history.windows == [3, 4] && history.apps == [11],
                      "a current capture still removes closed windows and terminated apps")
 
+        let dialog = HistoryFixture()
+        dialog.windowHistory = [1, 3, 2]
+        _ = dialog.focusHistory.activate(10)
+        dialog.recordObservedFocus(windowID: 1, pid: 10)
+        for (source, target) in [(1, 2), (2, 1), (1, 2)] {
+            dialog.recordSwitch(to: CGWindowID(target), pid: 10, from: CGWindowID(source))
+            if target == 1 {
+                dialog.recordObservedFocus(windowID: 2, pid: 10, observedByAccessibility: false)
+                let returning = dialog.focusHistory.frontAppFocus(for: 10)
+                suite.expect(dialog.focusHistory.needsConfirmation(dialog.focusHistory.current!)
+                             && returning.observedWindows == [1] && dialog.windows == [1, 3, 2],
+                             "a delayed dialog echo preserves both histories while the parent awaits confirmation")
+            }
+            dialog.recordObservedFocus(windowID: 1, pid: 10)
+            let focus = dialog.focusHistory.frontAppFocus(for: 10)
+            suite.expect(focus.navigation?.cursor == CGWindowID(target) && focus.navigation?.sibling == CGWindowID(source),
+                         "consecutive gestures alternate a raised dialog and its key parent")
+            suite.expect(focus.windowID == 1 && focus.observedWindows == [1] && dialog.windows == [1, 3, 2],
+                         "raising a non-key dialog does not displace another app in either focus history")
+            dialog.recordObservedFocus(windowID: 2, pid: 10, observedByAccessibility: false)
+            let echoed = dialog.focusHistory.frontAppFocus(for: 10)
+            suite.expect(echoed.windowID == 1 && echoed.observedWindows == [1] && dialog.windows == [1, 3, 2],
+                         "a late WindowServer echo cannot undo the confirmed parent in either history")
+        }
+        dialog.focusHistory.endNavigation()
+        suite.expect(dialog.focusHistory.frontAppFocus(for: 10).navigation == nil,
+                     "other input ends dialog navigation")
+        dialog.recordObservedFocus(windowID: 2, pid: 10, observedByAccessibility: false)
+        suite.expect(dialog.windows.first == 2, "WindowServer focus counts again after navigation ends")
+
         let handoff = HistoryFixture()
         let source = WindowFocusHistory.Request(pid: 10)
         handoff.recordSwitch(to: 4, pid: 11, from: 2, sourceRequest: source)
@@ -493,6 +680,65 @@ enum SwitcherQuickCommitTests {
                                                      knownWindowIDs: [44, 45], isCancelled: { false })
         suite.expect(reordered.list.items.map(\.id) == [source.id, destination.id, raised.id],
                      "raising an already known window without focusing it preserves the observed previous window")
+
+        Reader.items = [raised, destination, source]
+        let inventory = Opening.SwitcherWindowInventory()
+        inventory.start()
+        defer { inventory.stop() }
+        Opening.DispatchQueue.scans.drain()
+        Opening.DispatchQueue.main.deliveries.drain()
+        Opening.WindowUseTracker.confirmedFocus = nil
+        Opening.WindowUseTracker.confirmedFocus = 44
+        let live = Opening.WindowUseTracker.shared
+        live.recordSwitch(to: 45, pid: host, from: 44)
+        live.recordObservedFocus(windowID: 44, pid: host)
+        live.recordSwitch(to: 44, pid: host, from: 45)
+        Opening.WindowActivator.focusedWindow = 45
+        func checkSource(_ expected: CGWindowID, _ message: String) {
+            let front = Reader.readFrontAppSelection(snapshot: snapshot, frontmostPID: host, displayScope: nil,
+                                                     knownWindowIDs: [44, 45], isCancelled: { false })
+            let remembered = inventory.selection(for: 1, scope: .allApps, frontmostPID: host,
+                                                 displayScope: nil, source: .accessibility(45))
+            suite.expect(front.focusedWindowID == expected && front.list.items.first?.windowID == expected,
+                         "front-app selection \(message)")
+            suite.expect(remembered?.focusedWindowID == expected && remembered?.list.items.first?.windowID == expected,
+                         "remembered selection \(message)")
+        }
+        checkSource(44, "preserves the cursor while a raise is pending")
+        live.recordObservedFocus(windowID: 44, pid: host)
+        checkSource(45, "honors a fresh focus change before the observer catches up")
+
+        for frontApp in [true, false] {
+            Opening.WindowUseTracker.confirmedFocus = nil
+            Opening.WindowUseTracker.confirmedFocus = 44
+            tracker.history = [44, 45]
+            live.recordSwitch(to: 45, pid: host, from: 44)
+            live.recordObservedFocus(windowID: 44, pid: host)
+            let selected: CGWindowID?
+            if frontApp {
+                selected = Reader.readFrontAppSelection(snapshot: snapshot, frontmostPID: host, displayScope: nil,
+                                                        knownWindowIDs: [44, 45], isCancelled: { false }).focusedWindowID
+            } else {
+                selected = inventory.selection(for: 2, scope: .allApps, frontmostPID: host,
+                                               displayScope: nil, source: .accessibility(45))?.focusedWindowID
+            }
+            live.recordSwitch(to: 46, pid: 2, from: selected)
+            suite.expect(selected == 45 && tracker.history == [46, 45, 44]
+                         && live.frontAppFocus(for: 2).observedWindows == [46, 45, 44],
+                         "commit keeps the freshly focused dialog next for quick return (front app: \(frontApp))")
+        }
+
+        Opening.WindowUseTracker.confirmedFocus = nil
+        Opening.WindowUseTracker.confirmedFocus = 44
+        tracker.history = [44, 43, 45]
+        live.recordSwitch(to: 45, pid: host, from: 44)
+        live.recordObservedFocus(windowID: 44, pid: host)
+        live.recordSwitch(to: 44, pid: host, from: 45)
+        live.recordSwitch(to: 45, pid: host, from: 44)
+        let third = inventory.selection(for: 3, scope: .allWindows, frontmostPID: host,
+                                        displayScope: nil, source: .accessibility(43))
+        suite.expect(third?.list.items.compactMap(\.windowID) == [43, 44, 45],
+                     "a third window taking focus before confirmation puts the parent next on this shortcut")
     }
 
     private static func embeddedHelperQueries(_ suite: TestSuite) {
