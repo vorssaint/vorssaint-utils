@@ -940,6 +940,7 @@ final class AppSwitcher: ObservableObject {
                     !routeHasInteractiveSession && (routePendingSessionStart != nil || secureInputReplays.hasPending)
                 }
                 let clickPressedAKey = startPending && AssistiveKeyboard.ownsPoint(event.location)
+                if !clickPressedAKey { WindowUseTracker.shared.endNavigation() }
                 let stillInactive = routeLock.withLock { () -> Bool in
                     guard !routeHasInteractiveSession else { return false }
                     if !clickPressedAKey {
@@ -960,6 +961,7 @@ final class AppSwitcher: ObservableObject {
                                                        windowShortcut: windowShortcut,
                                                        allWindowsShortcut: allWindowsShortcut)
             guard match != nil || hasPendingStart else {
+                WindowUseTracker.shared.endNavigation()
                 return Unmanaged.passUnretained(event)
             }
             let isEscape = hasPendingStart && event.getIntegerValueField(.keyboardEventKeycode) == KeyCode.escape
@@ -1678,7 +1680,9 @@ final class AppSwitcher: ObservableObject {
     private func recordUse(_ activated: SwitcherItem, previous: CGWindowID?, focusPID: pid_t?,
                            sourceRequest: WindowFocusHistory.Request?, activation: WindowActivation) {
         WindowUseTracker.shared.recordSwitch(to: activated.windowID, pid: activated.pid, from: previous,
-                                             focusPID: focusPID, sourceRequest: sourceRequest, activation: activation)
+                                             focusPID: focusPID, sourceRequest: sourceRequest,
+                                             visible: activated.isOnScreen && !activated.isMinimized,
+                                             activation: activation)
     }
 
     func select(index: Int) {

@@ -394,7 +394,8 @@ enum SwitcherHoverSelectionTests {
                        sourceRequest: WindowFocusHistory.Request? = nil, activation: WindowActivation) {
             recordedIDs.append(item.id)
             useTracker?.recordSwitch(to: item.windowID, pid: item.pid, from: previous, focusPID: focusPID,
-                                     sourceRequest: sourceRequest, activation: activation)
+                                     sourceRequest: sourceRequest, visible: item.isOnScreen && !item.isMinimized,
+                                     activation: activation)
         }
         var onLetter: (SwitcherLetterAction, () -> Bool) -> Void = { _, _ in
             preconditionFailure("quit-protection commands are covered separately")
