@@ -250,6 +250,21 @@ enum SettingsSyncSupport {
     /// registered defaults as the shape gate. Wrong-shaped values are dropped
     /// rather than written back.
     static func valueLooksRight(_ key: String, _ value: Any) -> Bool {
+        // Allowlisted keys without a registered default still have a known
+        // stored shape; validate them explicitly so a wrong-typed value from a
+        // hand-edited or foreign file cannot replace a working local value.
+        switch key {
+        case DefaultsKey.textSnippets:
+            guard let data = value as? Data else { return false }
+            return (try? JSONDecoder().decode([TextSnippet].self, from: data)) != nil
+        case DefaultsKey.systemShortcutTakeOverKeys:
+            return value is [String]
+        case DefaultsKey.menuBarCPU, DefaultsKey.menuBarGPU, DefaultsKey.menuBarMemory,
+             DefaultsKey.menuBarNetwork, DefaultsKey.menuBarBattery, DefaultsKey.menuBarPower:
+            return isBoolean(value)
+        default:
+            break
+        }
         guard let expected = Defaults.registeredDefaults[key] else {
             return true
         }
@@ -359,6 +374,35 @@ enum SettingsSyncSupport {
             }
             return .conflict(local: local, shared: effectiveIncoming)
         }
+    }
+
+    /// The baseline to keep after reconciling when some keys conflict: the
+    /// incoming shared state, but with the pre-conflict baseline restored for
+    /// the conflicting keys. Advancing those keys to the incoming value would
+    /// make the local value look like a one-sided edit on the next pass (or
+    /// after a relaunch) and publish it without the user's choice.
+    static func baselineHoldingConflicts(incoming: [String: Any],
+                                         mergeBase: [String: Any],
+                                         conflictKeys: Set<String>) -> [String: Any] {
+        var held = incoming
+        for key in conflictKeys {
+            if let base = mergeBase[key] {
+                held[key] = base
+            } else {
+                held.removeValue(forKey: key)
+            }
+        }
+        return held
+    }
+
+    /// Tombstones to carry into a merged write: incoming tombstones plus newly
+    /// deleted keys, minus any key that is present again. Dropping an incoming
+    /// tombstone would let an offline Mac treat the deleted key as merely
+    /// omitted and keep its old value.
+    static func carriedDeletions(incoming: Set<String>,
+                                 newlyDeleted: Set<String>,
+                                 presentKeys: Set<String>) -> Set<String> {
+        incoming.union(newlyDeleted).subtracting(presentKeys)
     }
 
     /// Whether two optional values represent the same setting. Two nils match;

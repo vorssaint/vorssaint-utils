@@ -14,6 +14,7 @@ enum SettingsSyncTests {
         threeWayDecisions(suite)
         rejectsBadFiles(suite)
         snippetsCompareByContent(suite)
+        conflictAndTombstoneHelpers(suite)
     }
 
     private static func envelopeRoundTrips(_ suite: TestSuite) {
@@ -166,6 +167,24 @@ enum SettingsSyncTests {
         suite.expect(cleaned[DefaultsKey.hotkeyEnabled] == nil, "a wrongly typed value is dropped")
         suite.expect(cleaned[DefaultsKey.commandBarFileScopes] == nil, "a non-allowlisted key is dropped")
         suite.expect(cleaned[DefaultsKey.appearance] as? String == "light", "a valid value survives")
+
+        // Allowlisted keys with no registered default are validated explicitly.
+        let snippets = Data(#"[{"id":"00000000-0000-0000-0000-000000000001","name":"Hi","trigger":";h","replacement":"Hello","expansion":"immediate","enabled":true,"ignoresCase":false,"folder":"","showsInLibrary":true}]"#.utf8)
+        suite.expect(SettingsSyncSupport.valueLooksRight(DefaultsKey.textSnippets, snippets),
+                     "a well-formed snippet payload is accepted")
+        suite.expect(!SettingsSyncSupport.valueLooksRight(DefaultsKey.textSnippets, "not data"),
+                     "a string where snippet data belongs is rejected")
+        suite.expect(!SettingsSyncSupport.valueLooksRight(DefaultsKey.textSnippets, Data("not json".utf8)),
+                     "malformed snippet data is rejected")
+        suite.expect(!SettingsSyncSupport.valueLooksRight(DefaultsKey.menuBarCPU, 1),
+                     "a non-Boolean menu bar metric is rejected")
+        suite.expect(SettingsSyncSupport.valueLooksRight(DefaultsKey.systemShortcutTakeOverKeys, ["f1"]),
+                     "a string list for the shortcut takeover key is accepted")
+        let snippetEnvelope = SettingsSyncSupport.envelope(
+            appVersion: "1", revision: 1, baseRevision: 0, categories: [.snippets],
+            settings: [DefaultsKey.textSnippets: "not data"])
+        suite.expect(SettingsSyncSupport.sanitizedEnvelope(from: snippetEnvelope)?[DefaultsKey.textSnippets] == nil,
+                     "a wrong-typed snippet payload never survives sanitizing")
     }
 
     private static func snippetsCompareByContent(_ suite: TestSuite) {
@@ -177,5 +196,39 @@ enum SettingsSyncTests {
                      "different snippet lists do not match")
         suite.expect(SettingsSyncSupport.same(nil, nil, key: DefaultsKey.textSnippets),
                      "two absent snippet lists match")
+    }
+
+    private static func conflictAndTombstoneHelpers(_ suite: TestSuite) {
+        let base: [String: Any] = [DefaultsKey.appearance: "light",
+                                    DefaultsKey.hotkeyEnabled: true]
+        let incoming: [String: Any] = [DefaultsKey.appearance: "dark",
+                                       DefaultsKey.hotkeyEnabled: true]
+        let held = SettingsSyncSupport.baselineHoldingConflicts(
+            incoming: incoming, mergeBase: base, conflictKeys: [DefaultsKey.appearance])
+        suite.expect(held[DefaultsKey.appearance] as? String == "light",
+                     "a conflicted key keeps its pre-conflict baseline")
+        suite.expect(held[DefaultsKey.hotkeyEnabled] as? Bool == true,
+                     "non-conflicting keys take the incoming value")
+
+        // Re-evaluating against the held baseline must still be a conflict, not
+        // a one-sided local edit that would auto-publish.
+        let redecision = SettingsSyncSupport.decision(
+            for: DefaultsKey.appearance, baseline: held[DefaultsKey.appearance],
+            local: "auto", incoming: "dark",
+            baselineHadKey: true, sharedHadKey: true)
+        if case .conflict = redecision {
+        } else {
+            suite.expect(false, "a held conflict stays a conflict until it is resolved")
+        }
+
+        let incomingDeletions: Set<String> = [DefaultsKey.dockPreviewOpenDelay]
+        let carried = SettingsSyncSupport.carriedDeletions(
+            incoming: incomingDeletions,
+            newlyDeleted: [DefaultsKey.hotkeyEnabled],
+            presentKeys: [DefaultsKey.hotkeyEnabled, DefaultsKey.appearance])
+        suite.expect(carried.contains(DefaultsKey.dockPreviewOpenDelay),
+                     "an incoming tombstone is carried into a merged write")
+        suite.expect(!carried.contains(DefaultsKey.hotkeyEnabled),
+                     "a key present again is not left tombstoned")
     }
 }
