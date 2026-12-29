@@ -97,7 +97,13 @@ struct FullDiskAccessNote: View {
 /// Naming them at the moment they survive is the only point where the
 /// permission has visibly cost the person something.
 struct UninstallFailureNote: View {
-    let items: [AppUninstaller.Leftover]
+    struct Entry: Identifiable {
+        let id: UUID
+        let name: String
+        let path: String
+    }
+
+    let entries: [Entry]
     var compact = false
 
     @ObservedObject private var l10n = L10n.shared
@@ -105,27 +111,37 @@ struct UninstallFailureNote: View {
 
     private static let namesShown = 4
 
+    init(items: [AppUninstaller.Leftover], compact: Bool = false) {
+        self.entries = items.map { Entry(id: $0.id, name: $0.name, path: $0.url.path) }
+        self.compact = compact
+    }
+
+    init(items: [JunkCleaner.Item], compact: Bool = false) {
+        self.entries = items.map { Entry(id: $0.id, name: $0.name, path: $0.url.path) }
+        self.compact = compact
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 7) {
             Text(l10n.s.uninstallerSomeFailed)
                 .font(compact ? .system(size: 10) : .caption)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(items.prefix(Self.namesShown)) { item in
+            ForEach(entries.prefix(Self.namesShown)) { item in
                 Text(item.name)
                     .font(compact ? .system(size: 9.5) : .caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            if items.count > Self.namesShown {
+            if entries.count > Self.namesShown {
                 Text(String(format: l10n.s.uninstallerFailedMoreFormat,
-                            items.count - Self.namesShown))
+                            entries.count - Self.namesShown))
                     .font(compact ? .system(size: 9.5) : .caption2)
                     .foregroundStyle(.tertiary)
             }
             if !permissions.fullDiskAccess,
-               UninstallerSupport.failureNeedsFullDiskAccess(paths: items.map(\.url.path)) {
+               UninstallerSupport.failureNeedsFullDiskAccess(paths: entries.map(\.path)) {
                 FullDiskAccessNote(compact: compact, reason: Permissions.supportsScopedAccess
                     ? FeatureStrings.permissionGuide(l10n.language).diskFailure
                     : l10n.s.uninstallerFailedNeedsFDA)

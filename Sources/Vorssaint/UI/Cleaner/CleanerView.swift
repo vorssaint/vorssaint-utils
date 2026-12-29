@@ -1003,23 +1003,32 @@ struct CleanerView: View {
     // MARK: Done
 
     private func doneState(freed: Int64, failed: Int) -> some View {
-        VStack(spacing: 16) {
+        let failedItems = cleaner.failedItems
+        let hasFailures = failed > 0 || !failedItems.isEmpty
+        return VStack(spacing: 16) {
             Spacer(minLength: compact ? 20 : 0)
-            Image(systemName: "checkmark.circle.fill")
+            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: hasFailures))
                 .font(.system(size: compact ? 40 : 54))
-                .foregroundStyle(.green)
+                .foregroundStyle(hasFailures ? .orange : .green)
             Text(l10n.s.uninstallerDoneTitle).font(.system(size: compact ? 17 : 20, weight: .bold))
             Text(String(format: l10n.s.uninstallerFreedFormat, Self.byteString(freed)))
                 .font(.system(size: 13)).foregroundStyle(.secondary)
-            Text(l10n.s.cleanerDoneNote)
-                .font(.caption).foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 340)
-            if failed > 0 {
-                Text(l10n.s.uninstallerSomeFailed)
-                    .font(.caption).foregroundStyle(.orange)
+            if freed > 0 {
+                Text(l10n.s.cleanerDoneNote)
+                    .font(.caption).foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
-                    .padding(.horizontal, 40)
+                    .frame(maxWidth: 340)
+            }
+            if hasFailures {
+                if failedItems.isEmpty {
+                    Text(l10n.s.uninstallerSomeFailed)
+                        .font(.caption).foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 40)
+                } else {
+                    UninstallFailureNote(items: failedItems, compact: compact)
+                        .frame(maxWidth: 360)
+                }
             }
             Button(l10n.s.cleanerAgain) { cleaner.reset() }
                 .controlSize(.large)

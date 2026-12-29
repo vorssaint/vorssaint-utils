@@ -45,10 +45,11 @@ enum StorageFeatureTests {
                "failures outside containers never offer a permission that would not help")
         suite.expect(!UninstallerSupport.failureNeedsFullDiskAccess(paths: []),
                "no failure, no permission note")
-        // Both done states have to route through that decision and name what
-        // survived; neither may spell a tick of its own.
+        // All removal done states have to route through that decision and name what
+        // survived; none may spell a tick of its own.
         for path in ["Sources/Vorssaint/UI/Uninstall/UninstallerView.swift",
-                     "Sources/Vorssaint/UI/MenuPanel/PanelUninstallerView.swift"] {
+                     "Sources/Vorssaint/UI/MenuPanel/PanelUninstallerView.swift",
+                     "Sources/Vorssaint/UI/Cleaner/CleanerView.swift"] {
             let source = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
             suite.expect(source.contains("UninstallFailureNote(items:"),
                    "\(path) names what the removal left behind")
@@ -59,6 +60,11 @@ enum StorageFeatureTests {
                     .components(separatedBy: "case .scanning:").first ?? ""
                 suite.expect(emptyPage.contains("ScrollView {") && emptyPage.contains("emptyState.frame("),
                        "the Settings uninstaller scrolls the entire empty page, including the permission buttons")
+            }
+            if path.hasSuffix("/Cleaner/CleanerView.swift") {
+                let doneBody = source.components(separatedBy: "private func doneState(").last ?? ""
+                suite.expect(doneBody.contains("if freed > 0") && doneBody.contains("cleanerDoneNote"),
+                       "the cleaner done state hides the moved-to-Trash note when nothing was removed")
             }
         }
         let sharedUISource = (try? String(contentsOfFile: "Sources/Vorssaint/UI/SharedUI.swift",
