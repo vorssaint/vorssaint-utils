@@ -57,6 +57,13 @@ enum SwitcherQuickCommitTests {
             guard frontmostPID != nil else { return }
             SwitcherHoverSelectionTests.Queue.main.asyncAfter(deadline: deadline, execute: execute)
         }
+        func finishTravel(visible: Bool, frontmost: pid_t? = nil, superseded: Bool = false) {
+            guard let activation = focusHistory.travel,
+                  let outcome = activation.finish(visible: visible, superseded: superseded) else {
+                preconditionFailure("travel must have one live activation")
+            }
+            endSpaceHop(activation, outcome: outcome, frontmostPID: frontmost)
+        }
         var readAXFocus: (pid_t) -> CGWindowID? = { _ in nil }
         var windows: [CGWindowID] { windowHistory }
         var apps: [pid_t] { appHistory }
@@ -113,6 +120,7 @@ enum SwitcherQuickCommitTests {
             if failedInstall {
                 tracker.installSucceeds = false
                 tracker.retargetObserver(request: old)
+                suite.expect(tracker.pendingRetry != nil, "failed registration schedules a retry")
                 tracker.installSucceeds = true
             } else {
                 tracker.performOnWatcher { tracker.retargetObserver(request: old) }
@@ -127,7 +135,8 @@ enum SwitcherQuickCommitTests {
             if failedInstall { suite.expect(tracker.pendingRetry != nil, "the replacement inherits the retry") }
             tracker.pendingRetry?()
             suite.expect(tracker.observedPID == 10 && tracker.windows.first == 2 && earlyReads == 0
-                         && tracker.pendingRetry == nil && tracker.focusHistory.needsConfirmation(tracker.focusHistory.current!),
+                         && tracker.pendingRetry == nil
+                         && tracker.focusHistory.needsConfirmation(tracker.focusHistory.current!),
                          "a same-app switch takes over pending observer installation without reading pre-raise focus")
             tracker.readAXFocus = { _ in 3 }
             _ = replacement.beginWrite()
@@ -137,48 +146,103 @@ enum SwitcherQuickCommitTests {
                          "the replacement request receives subsequent focus through the healthy binding")
         }
 
-        let cancelled = HistoryFixture()
-        cancelled.deferWatcher = true
-        let unwritten = WindowActivation()
-        cancelled.observedPID = 10
-        cancelled.recordSwitch(to: 2, pid: 10, from: 1, activation: unwritten)
-        cancelled.beginActivation(unwritten)
-        cancelled.frontmostPID = 10
-        cancelled.drainWatcher()
-        var reads = 0
-        cancelled.readAXFocus = { _ in reads += 1; return 3 }
-        cancelled.retargetObserver(request: cancelled.focusHistory.current)
-        cancelled.retargetObserver(request: cancelled.focusHistory.current)
-        suite.expect(reads == 0, "notifications during preparation cannot confirm the old key window")
-        unwritten.stopWrites()
-        cancelled.drainWatcher()
-        suite.expect(reads == 1 && cancelled.windows.first == 3,
-                     "cancellation releases one coalesced focus read for the still-current request")
+        for replace in [false, true] {
+            let cancelled = HistoryFixture()
+            cancelled.deferWatcher = true
+            let original = cancelled.recordActivation(10)!
+            cancelled.recordObservedFocus(windowID: 1, pid: 10)
+            cancelled.observedPID = 10
+            let unwritten = WindowActivation()
+            cancelled.recordSwitch(to: 2, pid: 10, from: 1, activation: unwritten)
+            cancelled.beginActivation(unwritten)
+            cancelled.frontmostPID = 10
+            cancelled.drainWatcher()
+            var reads = 0
+            cancelled.readAXFocus = { _ in reads += 1; return 3 }
+            cancelled.retargetObserver(request: cancelled.focusHistory.current)
+            cancelled.retargetObserver(request: cancelled.focusHistory.current)
+            suite.expect(reads == 0, "notifications during preparation cannot confirm the old key window")
+            cancelled.endNavigation(cancelledBeforeWrite: unwritten.stopWrites())
+            suite.expect(cancelled.focusHistory.current == original, "rollback restores the source before watcher delivery")
+            if replace {
+                let next = WindowActivation()
+                cancelled.recordSwitch(to: 4, pid: 10, from: 1, visible: false, activation: next)
+                cancelled.beginActivation(next)
+                cancelled.drainWatcher()
+                suite.expect(reads == 0, "a pending refresh waits for the replacement selection")
+                _ = next.beginWrite()
+            }
+            cancelled.drainWatcher()
+            suite.expect(reads == 1 && cancelled.installations == 0 && cancelled.windows.first == 3
+                         && cancelled.focusHistory.frontAppFocus(for: 10).windowID == 3,
+                         "the foreground request recovers focus without another notification or observer install")
+        }
+
+        let rollback = HistoryFixture()
+        rollback.frontmostPID = 10
+        let original = rollback.recordActivation(10)!
+        rollback.recordObservedFocus(windowID: 1, pid: 10)
+        rollback.recordSwitch(to: 2, pid: 20, from: 1, visible: false)
+        rollback.endNavigation(cancelledBeforeWrite: true)
+        suite.expect(rollback.focusHistory.current == original && rollback.observedPID == 10
+                     && rollback.installations == 1,
+                     "an unwritten cross-app switch binds only the restored foreground request")
 
         let dock = HistoryFixture()
+        dock.deferWatcher = true
         _ = dock.focusHistory.activate(10)
         dock.observedPID = 10
         let trip = WindowActivation()
         dock.beginActivation(trip)
-        dock.beginSpaceHop(trip)
+        dock.beginSpaceHop(to: 2, pid: 20, known: [2], activation: trip)
         dock.readAXFocus = { $0 == 30 ? 5 : nil }
         dock.endSpaceHop(trip, outcome: .rolledBack, frontmostPID: 30)
+        dock.beginActivation(WindowActivation())
         dock.drainWatcher()
         suite.expect(dock.observedPID == 30 && dock.windows.first == 5,
-                     "Dock travel without a recorded switch rebinds focus on the desktop where it stopped")
+                     "a replacement in the same app still binds the observer on the desktop where travel stopped")
+
+        for arrived in [false, true] {
+            let preview = HistoryFixture()
+            _ = preview.recordActivation(20)
+            preview.recordObservedFocus(windowID: 1, pid: 20)
+            let selection = WindowActivation()
+            preview.beginActivation(selection)
+            preview.beginSpaceHop(to: 2, pid: 20, known: [1, 2], activation: selection)
+            preview.recordObservedFocus(windowID: 2, pid: 20)
+            suite.expect(preview.windows.first == 1, "early Dock target focus waits for Space arrival")
+            preview.finishTravel(visible: arrived, frontmost: 20)
+            let expected: CGWindowID = arrived ? 2 : 1
+            suite.expect(preview.windows.first == expected && preview.focusHistory.lastFocus?.windowID == expected,
+                         "Dock focus follows the final Space outcome (arrived: \(arrived))")
+        }
+
+        let closed = HistoryFixture()
+        _ = closed.recordActivation(20)
+        closed.recordObservedFocus(windowID: 1, pid: 20)
+        let tripToClosedWindow = WindowActivation()
+        closed.beginActivation(tripToClosedWindow)
+        closed.beginSpaceHop(to: 2, pid: 20, known: [1, 2], activation: tripToClosedWindow)
+        closed.recordObservedFocus(windowID: 2, pid: 20)
+        tripToClosedWindow.recordArrival()
+        closed.recordDestroyedWindow(2)
+        closed.finishTravel(visible: false, frontmost: 20)
+        suite.expect(closed.windows == [1] && closed.focusHistory.lastFocus?.windowID == 1
+                     && closed.focusHistory.frontAppFocus(for: 20).observedWindows == [1],
+                     "arrival cannot restore a Dock target destroyed after its early focus report")
 
         for changeRequest in [false, true] {
             let retry = HistoryFixture()
             let selection = WindowActivation()
             retry.beginActivation(selection)
-            retry.beginSpaceHop(selection)
+            retry.beginSpaceHop(to: 2, pid: 20, known: [2], activation: selection)
             retry.readAXFocus = { [weak retry] _ in
                 retry?.beginActivation(WindowActivation())
                 return 6
             }
             retry.endSpaceHop(selection, outcome: .rolledBack, frontmostPID: 10)
             retry.drainWatcher()
-            suite.expect(retry.pendingRetry != nil && retry.windows.first == 1,
+            suite.expect(retry.observedPID == 10 && retry.pendingRetry != nil && retry.windows.first == 1,
                          "a replaced activation drops its AX reply but leaves the request eligible for retry")
             retry.readAXFocus = { _ in 7 }
             if changeRequest { _ = retry.focusHistory.activate(30) }
@@ -194,7 +258,7 @@ enum SwitcherQuickCommitTests {
             tracker.observedPID = 20
             let selection = WindowActivation()
             tracker.beginActivation(selection)
-            tracker.beginSpaceHop(selection)
+            tracker.beginSpaceHop(to: 2, pid: 20, known: [2], activation: selection)
             var reads = 0
             tracker.readAXFocus = { _ in
                 reads += 1
@@ -225,6 +289,7 @@ enum SwitcherQuickCommitTests {
                          "a pending app-only selection leaves the source request and ranks intact")
             if cancelled {
                 selection.stopWrites()
+                tracker.endNavigation()
                 tracker.recordObservedFocus(windowID: 3, pid: 10)
                 suite.expect(!selection.beginWrite() && tracker.focusHistory.current == source
                              && tracker.windows == [3, 1, 2] && tracker.focusHistory.frontAppFocus(for: 10).windowID == 3,
@@ -260,15 +325,42 @@ enum SwitcherQuickCommitTests {
         let background = raise()
         background.frontmostPID = 99
         let cancelled = raise()
+        cancelled.recordObservedFocus(windowID: 1, pid: 10, observedByAccessibility: false)
         cancelled.endNavigation()
+        let unwritten = raise()
+        unwritten.endNavigation(cancelledBeforeWrite: true)
+        suite.expect(unwritten.windows == [1, 3, 2]
+                     && unwritten.focusHistory.frontAppFocus(for: 10).observedWindows == [1],
+                     "a click before the first focus write restores both histories without another notification")
+        for hidden in [false, true] {
+            let crossApp = HistoryFixture()
+            crossApp.windowHistory = [1, 3, 2]
+            let origin = crossApp.recordActivation(10)!
+            crossApp.recordObservedFocus(windowID: 1, pid: 10)
+            let selection = WindowActivation()
+            crossApp.recordSwitch(to: 2, pid: 20, from: 1, visible: !hidden, activation: selection)
+            crossApp.beginActivation(selection)
+            if hidden { crossApp.beginSpaceHop(to: 2, pid: 20, known: [2], activation: selection) }
+            let destination = crossApp.focusHistory.current!
+            crossApp.focusHistory.beginFocusRead(for: destination)
+            crossApp.endNavigation(cancelledBeforeWrite: true)
+            if hidden { crossApp.finishTravel(visible: false, frontmost: 10) }
+            crossApp.recordObservedFocus(windowID: 3, pid: 10)
+            suite.expect(crossApp.focusHistory.current?.focusPID == origin.focusPID
+                         && !crossApp.focusHistory.finishFocusRead(2, for: destination)
+                         && crossApp.windows == [3, 1, 2]
+                         && crossApp.focusHistory.frontAppFocus(for: 10).observedWindows == [3, 1],
+                         "unwritten cross-app switch keeps tracking source focus (hidden: \(hidden))")
+        }
         let active = raise()
         Clock.advance(to: deadline - 0.001)
         suite.expect(reads.isEmpty, "raise confirmation waits for the switch handoff")
         Clock.advance(to: deadline)
-        suite.expect(reads == [10] && active.windows == [1, 3, 2],
-                     "only the active raise reads AX and restores the dialog when its parent stays key")
-        suite.expect(background.windows.first == 2 && cancelled.windows.first == 2,
-                     "a background app or cancelled gesture keeps its provisional order")
+        suite.expect(reads == [10, 10] && active.windows == [1, 3, 2] && background.windows.first == 2,
+                     "only foreground raises read AX and restore a dialog when its parent stays key")
+        suite.expect(cancelled.windows == [1, 3, 2] && cancelled.focusHistory.navigation == nil
+                     && cancelled.focusHistory.frontAppFocus(for: 10).windowID == 1,
+                     "input after a raise allows confirmation without resuming navigation")
 
         let delayed = HistoryFixture()
         _ = delayed.focusHistory.activate(10)
@@ -279,11 +371,18 @@ enum SwitcherQuickCommitTests {
                      && delayed.focusHistory.frontAppFocus(for: 10).observedWindows == delayed.windows,
                      "a parent identified before its focus notification precedes the restored dialog rank")
 
+        let reversed = raise()
+        let preceding = reversed.focusHistory.current
+        reversed.recordSwitch(to: 1, pid: 10, from: 2)
+        reversed.endNavigation(cancelledBeforeWrite: true)
+        suite.expect(reversed.windows == [2, 1, 3] && reversed.focusHistory.current == preceding
+                     && reversed.focusHistory.frontAppFocus(for: 10).observedWindows == [2, 1],
+                     "an unwritten rapid reversal preserves the preceding selection before AX confirmation")
         let rapid = raise()
         rapid.recordSwitch(to: 1, pid: 10, from: 2)
         Clock.advance(to: Clock.time + WindowFocusHistory.switchConfirmationInterval)
         let returned = rapid.focusHistory.frontAppFocus(for: 10)
-        suite.expect(reads == [10, 10] && returned.windowID == 1 && returned.observedWindows == [1]
+        suite.expect(reads == [10, 10, 10] && returned.windowID == 1 && returned.observedWindows == [1]
                      && rapid.windows == [1, 3, 2],
                      "returning before the first AX confirmation restores both histories on the latest reply")
 
@@ -445,54 +544,87 @@ enum SwitcherQuickCommitTests {
     }
 
     private static func checkSpaceHop(_ suite: TestSuite) {
-        let travel = HistoryFixture()
-        travel.windowHistory = [1, 2, 3]
-        _ = travel.focusHistory.activate(10)
-        travel.recordObservedFocus(windowID: 1, pid: 10)
-        travel.recordSwitch(to: 3, pid: 20, from: 1, visible: false)
-        travel.focusHistory.beginSpaceHop(to: 3, pid: 20, known: [2, 3])
+        func startTravel() -> HistoryFixture {
+            let travel = HistoryFixture()
+            travel.windowHistory = [1, 2, 3]
+            _ = travel.focusHistory.activate(10)
+            travel.recordObservedFocus(windowID: 1, pid: 10)
+            let selection = WindowActivation()
+            travel.recordSwitch(to: 3, pid: 20, from: 1, visible: false, activation: selection)
+            travel.beginActivation(selection)
+            travel.beginSpaceHop(to: 3, pid: 20, known: [2, 3], activation: selection)
+            return travel
+        }
         for arrived in [false, true] {
-            let external = HistoryFixture()
-            external.windowHistory = travel.windows
-            external.focusHistory = travel.focusHistory
-            if arrived { external.focusHistory.arrivedOnSpace(3) }
+            let replacement = startTravel()
+            let stale = replacement.focusHistory.travel!
+            replacement.finishTravel(visible: arrived, superseded: true)
+            replacement.recordSwitch(to: 4, pid: 30, from: replacement.windows.first)
+            replacement.endSpaceHop(stale, outcome: .rolledBack, frontmostPID: 10)
+            suite.expect(replacement.windows == (arrived ? [4, 3, 1, 2] : [4, 1, 2, 3])
+                         && replacement.focusHistory.current?.pid == 30 && replacement.observedPID == nil
+                         && replacement.focusHistory.frontAppFocus(for: 30).observedWindows == (arrived ? [4, 3, 1] : [4, 1]),
+                         "a replacement switch only uses a reached window as its source (arrived: \(arrived))")
+            let external = startTravel()
+            if arrived { external.focusHistory.travel?.recordArrival() }
+            external.finishTravel(visible: false, frontmost: 30)
             _ = external.recordActivation(30)
             external.recordObservedFocus(windowID: 4, pid: 30)
-            external.endSpaceHop(failed: true)
             suite.expect(external.windows == (arrived ? [4, 3, 1, 2] : [4, 1, 2, 3])
                          && external.focusHistory.frontAppFocus(for: 30).observedWindows == (arrived ? [4, 3, 1] : [4, 1]),
                          "an unrelated activation retains only a reached Space (arrived: \(arrived))")
         }
-        let handoff = HistoryFixture()
-        handoff.windowHistory = travel.windows
-        handoff.focusHistory = travel.focusHistory
+        let intermediate = startTravel()
+        _ = intermediate.recordActivation(20)
+        intermediate.recordObservedFocus(windowID: 2, pid: 20)
+        intermediate.endNavigation()
+        intermediate.finishTravel(visible: false, frontmost: 30)
+        intermediate.recordObservedFocus(windowID: 5, pid: 30)
+        intermediate.recordObservedFocus(windowID: 6, pid: 30)
+        suite.expect(intermediate.observedPID == 30 && intermediate.apps.first == 30
+                     && intermediate.windows == [6, 5, 1, 2, 3],
+                     "stopping on an intermediate desktop tracks its front app without another activation")
+        let handoff = startTravel()
         _ = handoff.recordActivation(99, handoff: true)
-        handoff.endSpaceHop(failed: true)
+        handoff.finishTravel(visible: false)
         suite.expect(handoff.windows == [1, 2, 3] && handoff.focusHistory.current == nil
                      && handoff.focusHistory.frontAppFocus(for: 20).observedWindows == [1],
                      "a stalled hop during self-activation rolls back without inventing destination focus")
-        let browser = travel.recordActivation(20)!
-        travel.recordObservedFocus(windowID: 2, pid: 20, observedByAccessibility: false)
-        travel.recordObservedFocus(windowID: 2, pid: 20)
+        let betweenPolls = startTravel()
+        _ = betweenPolls.recordActivation(20)
+        betweenPolls.endNavigation()
+        betweenPolls.finishTravel(visible: true)
+        suite.expect(betweenPolls.windows == [3, 1, 2]
+                     && betweenPolls.focusHistory.frontAppFocus(for: 20).observedWindows == [3, 1],
+                     "input after arrival but before the next poll preserves the reached Space")
+        func desktopSibling() -> HistoryFixture {
+            let travel = startTravel()
+            _ = travel.recordActivation(20)
+            travel.recordObservedFocus(windowID: 2, pid: 20, observedByAccessibility: false)
+            travel.recordObservedFocus(windowID: 2, pid: 20)
+            return travel
+        }
         for input in [false, true] {
             let unchanged = HistoryFixture()
             unchanged.windowHistory = [1, 2, 3]
             _ = unchanged.focusHistory.activate(20)
             unchanged.recordObservedFocus(windowID: 1, pid: 20)
-            unchanged.recordSwitch(to: 3, pid: 20, from: 1, visible: false)
-            unchanged.focusHistory.beginSpaceHop(to: 3, pid: 20, known: [1, 2, 3])
+            let activation = WindowActivation()
+            unchanged.recordSwitch(to: 3, pid: 20, from: 1, visible: false, activation: activation)
+            unchanged.beginActivation(activation)
+            unchanged.beginSpaceHop(to: 3, pid: 20, known: [1, 2, 3], activation: activation)
             if input { unchanged.endNavigation() }
-            unchanged.endSpaceHop(failed: true)
+            suite.expect(activation.isActive != input, "user input immediately cancels live Space writes (input: \(input))")
+            unchanged.finishTravel(visible: false)
             let fallback = unchanged.focusHistory.frontAppFocus(for: 20)
             suite.expect(unchanged.windows == [1, 2, 3] && fallback.windowID == 1
                          && fallback.latest?.observedByAccessibility == false && fallback.observedWindows == [1],
                          "unchanged same-app focus needs no callback on a stalled hop (user input: \(input))")
-            let stalled = HistoryFixture()
-            stalled.windowHistory = travel.windows
-            stalled.focusHistory = travel.focusHistory
+            let stalled = desktopSibling()
+            let browser = stalled.focusHistory.current!
             stalled.focusHistory.beginFocusRead(for: browser)
             if input { stalled.endNavigation() }
-            stalled.endSpaceHop(failed: true)
+            stalled.finishTravel(visible: false)
             let actual = stalled.focusHistory.frontAppFocus(for: 20)
             suite.expect(stalled.windows == [2, 1, 3] && actual.windowID == 2 && actual.observedWindows == [2, 1],
                          "a stalled hop accepts the sibling without another callback (user input: \(input))")
@@ -501,29 +633,45 @@ enum SwitcherQuickCommitTests {
                          && stalled.focusHistory.finishFocusRead(2, for: browser),
                          "rollback rejects the outstanding AX reply but accepts fresh focus (input: \(input))")
         }
-        var interrupted = travel.focusHistory
-        interrupted.endNavigation()
-        suite.expect(interrupted.focus(2, for: browser),
-                     "user input during Space travel lets the desktop window take focus")
-        var opened = travel.focusHistory
-        suite.expect(opened.focus(4, for: browser) && opened.focus(2, for: browser),
-                     "opening a new browser window ends the Space handoff")
-        travel.recordObservedFocus(windowID: 3, pid: 20)
-        let premature = HistoryFixture()
-        premature.windowHistory = travel.windows
-        premature.focusHistory = travel.focusHistory
-        premature.endSpaceHop(failed: true)
+        for arrived in [false, true] {
+            let opened = startTravel()
+            let activation = opened.focusHistory.travel!
+            opened.recordObservedFocus(windowID: 2, pid: 20)
+            suite.expect(activation.isActive, "a known desktop sibling does not stop live travel")
+            let pending = opened.focusHistory.current!
+            opened.focusHistory.beginFocusRead(for: pending)
+            opened.recordObservedFocus(windowID: 4, pid: 20, observedByAccessibility: false)
+            suite.expect(!activation.isActive, "new-window focus stops writes before the final visibility sample")
+            opened.finishTravel(visible: arrived, frontmost: 20)
+            suite.expect(opened.windows == (arrived ? [4, 3, 1, 2] : [4, 1, 2, 3])
+                         && opened.focusHistory.frontAppFocus(for: 20).observedWindows == (arrived ? [4, 3, 1] : [4, 1]),
+                         "new-window focus cancels pending writes and keeps only a reached Space (arrived: \(arrived))")
+            suite.expect(!opened.focusHistory.finishFocusRead(3, for: pending)
+                         && opened.focusHistory.beginFocusRead(for: pending)
+                         && opened.focusHistory.finishFocusRead(4, for: pending),
+                         "new-window interruption rejects only the pre-interruption AX reply")
+        }
+        let premature = desktopSibling()
+        premature.recordObservedFocus(windowID: 3, pid: 20)
+        premature.finishTravel(visible: false)
         suite.expect(premature.windows == [2, 1, 3]
                      && premature.focusHistory.frontAppFocus(for: 20).observedWindows == [2, 1],
                      "early AX target focus does not commit a visit to a Space that never arrived")
-        let arrived = HistoryFixture()
-        arrived.windowHistory = travel.windows
-        arrived.focusHistory = travel.focusHistory
-        arrived.focusHistory.arrivedOnSpace(3)
+        let arrived = desktopSibling()
+        arrived.recordObservedFocus(windowID: 3, pid: 20)
+        let browser = arrived.focusHistory.current!
+        arrived.focusHistory.beginFocusRead(for: browser)
+        arrived.focusHistory.travel?.recordArrival()
         arrived.endNavigation()
+        arrived.finishTravel(visible: false)
+        suite.expect(!arrived.focusHistory.finishFocusRead(2, for: browser)
+                     && arrived.focusHistory.beginFocusRead(for: browser)
+                     && arrived.focusHistory.finishFocusRead(3, for: browser),
+                     "input after arrival rejects a departing sibling's outstanding AX reply")
         suite.expect(arrived.windows == [3, 1, 2] && arrived.focusHistory.frontAppFocus(for: 20).windowID == 3,
                      "input during the arrival pulses keeps a visibly reached target first")
-        travel.endSpaceHop(failed: false)
+        let travel = desktopSibling()
+        travel.finishTravel(visible: true)
         suite.expect(travel.windows == [3, 1, 2] && travel.focusHistory.frontAppFocus(for: 20).observedWindows == [3, 1],
                      "a desktop browser window focused en route to fullscreen does not displace the source app")
         travel.recordObservedFocus(windowID: 2, pid: 20)

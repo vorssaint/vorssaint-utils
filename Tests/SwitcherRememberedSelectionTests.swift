@@ -119,7 +119,9 @@ enum SwitcherRememberedSelectionTests {
             }
             static var physicalOrder: [CGWindowID]?
             var windows: [CGWindowID] { Tracker.shared.history }
-            func endNavigation() { Self.history.endNavigation() }
+            func endNavigation(cancelledBeforeWrite: Bool = false) {
+                Self.history.endNavigation(cancelledBeforeWrite: cancelledBeforeWrite)
+            }
             struct FrontToBack {
                 let windows: [CGWindowID]
                 let apps: [pid_t]

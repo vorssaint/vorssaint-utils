@@ -168,6 +168,7 @@ final class AppSwitcher: ObservableObject {
     private var routeYieldsToExclusiveFullscreen = false
     // A released window gesture stays owned until its activation hands off to the next press.
     private var routeQuickWindowCommit: UInt64?
+    private var cancelRouteActivation: (() -> Bool)?
     private var routeHasInteractiveSession: Bool { routeSessionActive && routeQuickWindowCommit == nil }
     private var routePendingStarts: [SwitcherPendingSessionStart] = []
     private var routePendingSessionStart: SwitcherPendingSessionStart? { routePendingStarts.first }
@@ -908,7 +909,11 @@ final class AppSwitcher: ObservableObject {
                 // Our own activation clicks and Space shortcuts are part of the handoff.
                 let source = event.getIntegerValueField(.eventSourceUnixProcessID)
                 if source != Int64(ProcessInfo.processInfo.processIdentifier) {
-                    WindowUseTracker.shared.endNavigation()
+                    routeLock.withLock {
+                        let unwritten = cancelRouteActivation?() == true
+                        cancelRouteActivation = nil
+                        WindowUseTracker.shared.endNavigation(cancelledBeforeWrite: unwritten)
+                    }
                 }
             }
             if type == .flagsChanged {
@@ -1681,9 +1686,8 @@ final class AppSwitcher: ObservableObject {
         return groups[groupIndex].representativeIndex
     }
 
-    /// Records a switch straight away instead of waiting for the window server
-    /// and Accessibility to report it: a flick of the shortcut is faster than
-    /// either, and it is exactly the moment the toggle has to be right.
+    /// Window switches need an immediate rank for a quick repeat. App-only
+    /// selections share the guard that authorizes the first activation write.
     private func recordUse(_ activated: SwitcherItem, previous: CGWindowID?, focusPID: pid_t?,
                            sourceRequest: WindowFocusHistory.Request?, activation: WindowActivation) {
         WindowUseTracker.shared.recordSwitch(to: activated.windowID, pid: activated.pid, from: previous,
@@ -2225,6 +2229,11 @@ final class AppSwitcher: ObservableObject {
         let handoffSourcePID = sessionOrigin?.pid
         let quickCommit = routeLock.withLock { routeQuickWindowCommit }
         endSession()
+        if selection != nil, let unreached = SpaceHop.cancelPending(), previousWindowID == unreached {
+            previousWindowID = WindowUseTracker.shared.windows.first
+            source = nil
+            sourceRequest = nil
+        }
         let writeGuard = SwitcherActivationWriteGuard()
         let stillRequested = routeLock.withLock {
             guard let selection else { return false }
@@ -2234,6 +2243,10 @@ final class AppSwitcher: ObservableObject {
             }
             // Publish the target and record the switch together. A prior observation of the
             // same window must not release a key before this activation takes focus.
+            cancelRouteActivation = { [weak writeGuard, promotedWindow = selection.windowID != nil] in
+                let unwritten = writeGuard?.cancelBeforeWrite() == true
+                return unwritten && promotedWindow
+            }
             recordUse(selection, previous: previousWindowID, focusPID: frontAppSession ? handoffSourcePID : nil,
                       sourceRequest: sourceRequest, activation: writeGuard.activation)
             return true

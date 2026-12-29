@@ -227,7 +227,6 @@ def main():
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift",
                         "    func reconcile(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endNavigation(")
-          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endSpaceHop(failed:")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func resolvingFocus(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func endNavigationLocked(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func recordActivation(")
@@ -3026,9 +3025,14 @@ def main():
           + "extension PointerOnDisplayContract.Bridge {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    struct Topology {")
           + "}\nextension PointerOnDisplayContract.Hop {\n"
+          + declaration(hop, "    private func finish(").replace("private ", "@discardableResult ", 1)
+          + declaration(hop, "    static func cancelPending()").replace("static func", "@discardableResult static func", 1)
           + "".join(declaration(hop, prefix).replace("private ", "", 1)
-                    for prefix in ["    private enum TravelOutcome {", "    private func start() {",
-                                   "    private func stepWithSpaceShortcut()"])
+                    for prefix in ["    static func isIntermediateActivation(",
+                                   "    private func observeActivations()",
+                                   "    private enum TravelOutcome {", "    private func start() {",
+                                   "    private func activateApp(options:", "    private func stepWithSpaceShortcut()",
+                                   "    private func focusOnArrival()"])
           + "}\nextension PointerOnDisplayContract.Overlay {\n"
           + declaration(selection, "    func refreshGuideVisibility()")
           + "}\nextension PointerOnDisplayContract.Dock {\n"

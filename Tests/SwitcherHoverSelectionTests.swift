@@ -323,6 +323,10 @@ enum SwitcherHoverSelectionTests {
         var yieldsToExclusiveFullscreen = false
         var routeYieldsToExclusiveFullscreen = false
         var routeQuickWindowCommit: UInt64?
+        enum SpaceHop {
+            static func cancelPending() -> CGWindowID? { nil }
+        }
+        var cancelRouteActivation: (() -> Bool)?
         var routeHasInteractiveSession: Bool { routeSessionActive && routeQuickWindowCommit == nil }
         var routePendingStarts: [SwitcherPendingSessionStart] = []
         var routePendingSessionStart: SwitcherPendingSessionStart? { routePendingStarts.first }

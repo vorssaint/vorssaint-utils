@@ -7,31 +7,16 @@ import CoreGraphics
 /// user is not currently looking at (issue #339). Kept free of AppKit and
 /// window-server calls so the unit tests can exercise every branch.
 enum SpaceHopSupport {
+    enum WindowRaise {
+        /// WindowServer accepted the exact window. AXRaise may still time out
+        /// while the Space moves, so verify arrival before trying anything else.
+        case targeted, accessibilityOnly, failed
+    }
+
     /// The largest number of "move a space" steps a hop will replay. Spaces
     /// beyond that are treated as unreachable rather than flooding the session
     /// with synthetic shortcuts.
     static let maximumArrowSteps = 16
-
-    /// What a hop does right after activating the app.
-    enum FirstStage: Equatable {
-        /// Activating the app travels on its own, so wait for it to land.
-        case waitForActivationTravel
-        /// Activation cannot travel; the move has to be asked for right away.
-        case moveASpace
-    }
-
-    /// macOS follows an activation to another Space only when the app has no
-    /// window where the user is already looking. With one there, activating
-    /// just raises that window, so waiting for a travel that cannot happen is
-    /// pure delay and the hop asks for the move immediately (issue #422).
-    /// An accepted Accessibility raise gets a chance to travel directly to the
-    /// target Space. Arrival still has to be verified; success is only an
-    /// acknowledgement of the request (issue #2210).
-    static func firstStage(appHasWindowOnVisibleSpace: Bool,
-                           directRaiseSucceeded: Bool = false) -> FirstStage {
-        if directRaiseSucceeded { return .waitForActivationTravel }
-        return appHasWindowOnVisibleSpace ? .moveASpace : .waitForActivationTravel
-    }
 
     /// Whether an arrival pulse should run the focus pass again (issue #1733).
     /// The first pulse always runs: it is the one Accessibility has to settle

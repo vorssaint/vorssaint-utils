@@ -11,21 +11,20 @@ final class WindowActivation {
     private let lock = NSLock()
     private var writing = false
     private var stopped = false
-    private var arrived = false
-    private var resolved = false
+    private enum Travel { case pending, arrived, finished }
+    private var travel = Travel.pending
     private var onStop: (() -> Void)?
     private var preparationEnded: ((Bool) -> Void)?
 
     var isActive: Bool { lock.withLock { !stopped } }
-    var hasArrived: Bool { lock.withLock { arrived } }
 
-    var isPreparing: Bool { lock.withLock { !writing && !stopped && !resolved } }
+    var isPreparing: Bool { lock.withLock { !writing && !stopped && travel != .finished } }
 
     /// Deliver the first-write decision once, even if input won the race
     /// with registration. No observer or focus request belongs to this token.
     func onPreparationEnd(_ action: @escaping (_ beganWriting: Bool) -> Void) {
         let decision: Bool? = lock.withLock {
-            guard !writing, !stopped, !resolved else { return writing }
+            guard !writing, !stopped, travel != .finished else { return writing }
             preparationEnded = action
             return nil
         }
@@ -67,7 +66,7 @@ final class WindowActivation {
     }
 
     func recordArrival() {
-        lock.withLock { if !resolved { arrived = true } }
+        lock.withLock { if travel == .pending { travel = .arrived } }
     }
 
     /// Only the owner that finishes travel supplies the final visibility
@@ -75,12 +74,12 @@ final class WindowActivation {
     func finish(visible: Bool, superseded: Bool = false) -> Outcome? {
         var decision: ((Bool) -> Void)?
         let outcome: Outcome? = lock.withLock {
-            guard !resolved else { return nil }
+            guard travel != .finished else { return nil }
             decision = preparationEnded
             preparationEnded = nil
-            resolved = true
+            let arrived = travel == .arrived || visible
+            travel = .finished
             onStop = nil
-            arrived = arrived || visible
             if superseded || !arrived { stopped = true }
             if arrived { return .committed }
             return superseded ? .superseded : .rolledBack

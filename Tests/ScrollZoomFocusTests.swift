@@ -15,8 +15,9 @@ enum ScrollZoomFocusTests {
     static func isCurrentActivation(_ generation: UInt64) -> Bool { current }
     static func AXUIElementCreateApplication(_ pid: pid_t) -> NSObject { NSObject() }
     static func AXUIElementSetMessagingTimeout(_ element: NSObject, _ timeout: Float) {}
-    static func axElement(windowID: CGWindowID, in app: NSObject, pid: pid_t) -> NSObject? {
-        onResolve(); return NSObject()
+    static func axElement(windowID: CGWindowID, in app: NSObject, pid: pid_t, isCancelled: () -> Bool) -> NSObject? {
+        onResolve()
+        return isCancelled() ? nil : NSObject()
     }
     static func AXUIElementCopyAttributeValue(_ element: NSObject, _ name: CFString,
                                               _ value: inout CFTypeRef?) -> AXError {
