@@ -135,8 +135,6 @@ enum VirtualOutputHAL {
         return nil
     }
     static func installedComponentExists() -> Bool { !installedComponents().isEmpty }
-    /// The preferred layout may describe fewer audible channels than the
-    /// stream's capacity (for example stereo on a six-channel HDMI stream).
     private static func aggregateMap(_ deviceID: AudioObjectID) -> [UInt32]? {
         var full: Unmanaged<CFArray>?
         var pair: (UInt32, UInt32) = (0, 0)
@@ -167,6 +165,13 @@ enum VirtualOutputHAL {
             var stereo = vs_format_default(2)
             return withUnsafeBytes(of: &stereo) { Data($0) }
         }
+        return nativeOutputConfiguration(device, capacity: capacity)
+    }
+
+    /// The preferred layout may describe fewer audible channels than the
+    /// stream's capacity (for example stereo on a six-channel HDMI stream).
+    private static func nativeOutputConfiguration(_ device: AudioObjectID, capacity: UInt32) -> Data? {
+        guard capacity >= 2 else { return nil }
         var format = vs_format_default(capacity)
         var property = address(kAudioDevicePropertyPreferredChannelLayout, scope: kAudioObjectPropertyScopeOutput)
         var size: UInt32 = 0
@@ -243,10 +248,14 @@ enum VirtualOutputHAL {
         return valid != 0 ? Array(result.prefix(Int(format.channels))) : nil
     }
     static func outputLayout(_ device: AudioObjectID) -> VirtualOutputSupport.OutputLayout? {
-        if channels(device, scope: kAudioObjectPropertyScopeOutput).reduce(0, +) == 1 {
+        let capacity = channels(device, scope: kAudioObjectPropertyScopeOutput).reduce(0, +)
+        if capacity == 1 {
             return .init(labels: [kAudioChannelLabel_Center])
         }
-        guard let configuration = outputConfiguration(device), configuration.count == MemoryLayout<VSOutputFormat>.size else { return nil }
+        // The badge describes the current default device, even when it cannot
+        // be a bridge target. An active fallback already advertises its layout.
+        guard let configuration = nativeOutputConfiguration(device, capacity: capacity),
+              configuration.count == MemoryLayout<VSOutputFormat>.size else { return nil }
         var format = configuration.withUnsafeBytes { $0.loadUnaligned(as: VSOutputFormat.self) }
         let labels = withUnsafeBytes(of: &format.descriptions) { bytes in
             bytes.bindMemory(to: AudioChannelDescription.self).prefix(Int(format.channels)).map(\.mChannelLabel)

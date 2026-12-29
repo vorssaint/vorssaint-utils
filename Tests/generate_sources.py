@@ -1531,9 +1531,12 @@ def main():
           + declaration(virtual_service, "    func removeComponent(")
           + declaration(virtual_service, "    private func heartbeat()").replace("private func", "func", 1)
           + "}\n")
-    write("SoftwareVolumeFormat.swift", "import AudioToolbox\nimport Foundation\n"
+    virtual_hal = "Sources/Vorssaint/Services/Audio/VirtualOutputHAL.swift"
+    write("SoftwareVolumeFormat.swift", "import AudioToolbox\nimport Foundation\nimport SoftwareVolumePCM\n"
           + "extension SoftwareVolumeFormatTests.HAL {\n"
-          + declaration("Sources/Vorssaint/Services/Audio/VirtualOutputHAL.swift", "    private static func normalizedLayout(")
+          + declaration(virtual_hal, "    static func outputConfiguration(")
+          + declaration(virtual_hal, "    static func outputLayout(")
+          + declaration(virtual_hal, "    private static func normalizedLayout(")
             .replace("private static func", "static func", 1) + "}\n")
     output_bridge = "Sources/Vorssaint/Services/Audio/VirtualOutputBridge.swift"
     lifecycle = declaration(output_bridge, "final class VirtualOutputBridge {")
