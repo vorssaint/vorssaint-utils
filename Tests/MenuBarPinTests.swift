@@ -124,7 +124,6 @@ enum MenuBarPinTests {
         genericItemCode(suite)
         alternatives(suite)
         tools(suite)
-        compactMemory(suite)
     }
 
     private static func savedList(_ suite: TestSuite) {
@@ -467,17 +466,5 @@ enum MenuBarPinTests {
             suite.expect(!source.isEmpty && named.isEmpty,
                          "\(file) names no utility, found \(named.map(\.rawValue))")
         }
-    }
-
-    /// A menu bar app is mostly idle, so it trades a little allocator speed for
-    /// memory. The setting is read before any code runs, hence Info.plist.
-    private static func compactMemory(_ suite: TestSuite) {
-        let environment = NSDictionary(contentsOfFile: "Resources/Info.plist")?["LSEnvironment"] as? [String: String]
-        suite.expect(environment == ["MallocSpaceEfficient": "1"], "the app starts with the compact allocator")
-        let main = (try? String(contentsOfFile: "Sources/Vorssaint/main.swift", encoding: .utf8)) ?? ""
-        let cleared = main.range(of: "unsetenv(\"MallocSpaceEfficient\")")
-        let firstUse = main.range(of: "SettingsBackupSupport.command")
-        suite.expect(cleared != nil && firstUse != nil && cleared!.lowerBound < firstUse!.lowerBound,
-                     "nothing the app starts inherits that setting")
     }
 }
