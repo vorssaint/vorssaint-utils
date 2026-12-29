@@ -365,9 +365,14 @@ enum SettingsSyncSupport {
                          baselineHadKey: Bool,
                          sharedHadKey: Bool,
                          sharedDeleted: Bool = false) -> KeyDecision {
-        // An explicit deletion only acts on a key the baseline actually held.
         if sharedDeleted {
-            guard baselineHadKey else { return .agreeAbsent }
+            guard baselineHadKey else {
+                // The tombstone names a key this Mac never agreed on. If the
+                // key has a local value, that value is a local-only change to
+                // publish; otherwise there is nothing to do.
+                if let local { return .keepLocal(local) }
+                return .agreeAbsent
+            }
             if same(local, baseline, key: key) {
                 return .delete
             }

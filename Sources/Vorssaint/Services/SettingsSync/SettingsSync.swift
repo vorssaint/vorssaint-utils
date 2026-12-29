@@ -144,6 +144,16 @@ final class SettingsSync: ObservableObject {
     /// Change the selected categories while enabled.
     func setCategories(_ newValue: Set<SettingsSyncSupport.SyncCategory>) {
         categories = newValue
+        if !pendingConflicts.isEmpty {
+            // A conflict for a key in a deselected category no longer has a
+            // choice to make: drop it so it cannot keep other categories
+            // paused or write the deselected key back to the shared file.
+            let allowed = SettingsSyncSupport.keys(for: newValue)
+            pendingConflicts.removeAll { !allowed.contains($0.key) }
+            if pendingConflicts.isEmpty, status == .pendingConflict {
+                status = .syncing
+            }
+        }
         persistState()
         scheduleSync()
     }
@@ -617,9 +627,14 @@ final class SettingsSync: ObservableObject {
             if let shared = conflict.sharedValue {
                 setValue(shared, for: key)
                 baselineValues[key] = shared
+                baselineDeletions.remove(key)
             } else {
                 setValue(nil, for: key)
                 baselineValues.removeValue(forKey: key)
+                // Adopting the shared deletion keeps its tombstone in the
+                // baseline, so a later write based on the baseline still
+                // carries it to peers behind a stale replica.
+                baselineDeletions.insert(key)
             }
         }
 
@@ -871,6 +886,7 @@ final class SettingsSync: ObservableObject {
             UserDefaults.standard.set(value, forKey: key)
         }
         applyingIncoming = false
+        for key in covered { refreshAppearanceController(for: key) }
         scheduleSync()
         return true
     }

@@ -102,6 +102,18 @@ enum SettingsSyncTests {
             suite.expect(false, "a tombstone for an absent key is ignored")
         }
 
+        // A tombstone for a baseline-absent key that this Mac does have locally
+        // must not be swallowed: the local value is a change to publish.
+        let localOnly = SettingsSyncSupport.decision(
+            for: DefaultsKey.appearance, baseline: nil, local: "light", incoming: nil,
+            baselineHadKey: false, sharedHadKey: false, sharedDeleted: true)
+        if case let .keepLocal(value) = localOnly {
+            suite.expect(value as? String == "light",
+                         "a local value survives a tombstone with no baseline to delete")
+        } else {
+            suite.expect(false, "a tombstone with no baseline keeps a present local value")
+        }
+
         // A tombstone against a locally edited key is a conflict, both kept.
         let conflict = SettingsSyncSupport.decision(
             for: DefaultsKey.appearance, baseline: "dark", local: "light", incoming: nil,
