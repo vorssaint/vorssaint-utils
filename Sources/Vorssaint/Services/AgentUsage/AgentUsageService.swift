@@ -102,6 +102,8 @@ final class AgentUsageService: ObservableObject {
     /// The organization Claude Code signs in to, when its profile says.
     private var claudeOrganization: String? { claudeIdentity?.organization }
     private var claudeIdentity: ClaudeAccountProfile.Identity? { claudeProfileReading.identity }
+    private var readsClaudeAllTime = false
+    private var claudeStats: ClaudeAccountProfile.StatsReading?
     private var readerClaudeProfile = ClaudeAccountProfile()
     private var claudeProfileReading = ClaudeAccountProfile.Reading()
     private var claudeAppHistory: AgentClaudeAppUsage.History?
@@ -136,6 +138,15 @@ final class AgentUsageService: ObservableObject {
         }
         if claudeProfile != profile { claudeProfile = profile }
         pageVisible = showingPage
+        let showTotals = NotchAgentSupport.showsClaudeAllTime()
+        queue.async { [self] in
+            guard readsClaudeAllTime != showTotals else { return }
+            readsClaudeAllTime = showTotals
+            // A preference change alone doesn't produce a log event.
+            guard readerSession >= 0 else { return }
+            readClaudeAllTime()
+            publish()
+        }
         if !running {
             running = true
             session += 1
@@ -227,6 +238,7 @@ final class AgentUsageService: ObservableObject {
             previousLimits.removeAll()
             warned.removeAll()
             budgetDay = nil
+            claudeStats = nil
             claudeProfileReading = ClaudeAccountProfile.Reading()
             claudeAppHistory = nil
             claudeAccountLimits = nil
@@ -690,6 +702,7 @@ final class AgentUsageService: ObservableObject {
         let claudePlan: AgentPlan?
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
+        let claudeAllTime: ClaudeAllTimeUsage?
         let claudeApp: [AgentClaudeAppUsage.Sample]
     }
 
@@ -697,7 +710,7 @@ final class AgentUsageService: ObservableObject {
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
-               claudeApp: claudeAppSamples)
+               claudeAllTime: claudeStats?.usage, claudeApp: claudeAppSamples)
     }
 
     /// Runs on `queue` and hands the finished snapshot to the main thread.
@@ -709,16 +722,17 @@ final class AgentUsageService: ObservableObject {
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
-        let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
+        var next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
                                   cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+        next.claudeAllTime = claudeStats?.usage
         published = next
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last?.date : nil
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
-        DispatchQueue.main.async { [weak self] in
+        DispatchQueue.main.async { [weak self, next] in
             guard let self, self.running, self.session == session else { return }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
             if self.claudeAccountIdentity != identity { self.claudeAccountIdentity = identity }
@@ -791,10 +805,16 @@ final class AgentUsageService: ObservableObject {
 
     // MARK: Plans and limits
 
+    private func readClaudeAllTime() {
+        claudeStats = readsClaudeAllTime && enabled.contains(.claude)
+            ? readerClaudeProfile.readStatsCache(home: home, reusing: claudeStats) : nil
+    }
+
     /// The plan and visible identity come from Claude Code's profile. Other
     /// fields are discarded, and the identity stays out of the usage archive.
     private func readClaudePlan() {
         guard enabled.contains(.claude) else { return }
+        readClaudeAllTime()
         let reading = readerClaudeProfile.read(home: home, reusing: claudeProfileReading)
         guard reading != claudeProfileReading else { return }
         if reading.identity != claudeIdentity || reading.rejected {

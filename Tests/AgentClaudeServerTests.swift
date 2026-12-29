@@ -29,6 +29,8 @@ enum AgentClaudeServerTests {
         var claudeIdentity: ClaudeAccountProfile.Identity? { claudeProfileReading.identity }
         var claudePlan: AgentPlan? { claudeProfileReading.plan }
         var readerClaudeProfile = ClaudeAccountProfile()
+        var readsClaudeAllTime = false
+        var claudeStats: ClaudeAccountProfile.StatsReading?
         var claudeAppHistory: AgentClaudeAppUsage.History?
         var claudeAppSamples: [AgentClaudeAppUsage.Sample] { claudeAppHistory?.samples ?? [] }
         var claudeAccountLimits: AgentLimits?

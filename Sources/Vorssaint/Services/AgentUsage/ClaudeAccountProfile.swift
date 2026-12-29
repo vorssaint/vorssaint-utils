@@ -116,6 +116,36 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         return Self.hasProfile(in: folder)
     }
 
+    /// Reuse even a failed parse while the same file remains unchanged.
+    /// Only the counters go into the UI snapshot.
+    struct StatsReading {
+        let version: FileVersion
+        let usage: ClaudeAllTimeUsage?
+    }
+
+    /// The default cache lives in ~/.claude even though the login metadata
+    /// lives directly in the home directory. Neither logs nor a login are
+    /// required there. Explicit selections still need their profile marker.
+    func readStatsCache(home: URL, reusing cached: StatsReading? = nil) -> StatsReading? {
+        let folder = isDefault ? Self.openGroup(".claude", home: home, listing: false) : openMetadataDirectory(home: home)
+        guard let folder else { return nil }
+        defer { close(folder) }
+        guard isDefault || Self.hasProfile(in: folder) else { return nil }
+        let limit = 4 << 20
+        var info = stat()
+        guard fstatat(folder, "stats-cache.json", &info, AT_SYMLINK_NOFOLLOW) == 0, Self.isProfile(info) else { return nil }
+        let fd = openat(folder, "stats-cache.json", O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        guard fstat(fd, &info) == 0, Self.isProfile(info), info.st_size > 0, info.st_size <= limit else { return nil }
+        let version = FileVersion(info)
+        if let cached, cached.version == version { return cached }
+        guard let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: limit + 1),
+              data.count == info.st_size, data.count <= limit,
+              fstat(fd, &info) == 0, FileVersion(info) == version else { return nil }
+        return StatsReading(version: version, usage: ClaudeAllTimeUsage.decode(data))
+    }
+
     func logURLs(home: URL) -> [URL] {
         guard isAvailable(home: home) else { return [] }
         let folders = isDefault ? [home.appending(path: ".claude"), home.appending(path: ".config/claude")]

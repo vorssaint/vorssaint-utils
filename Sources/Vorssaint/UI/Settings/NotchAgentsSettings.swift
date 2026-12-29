@@ -4,6 +4,19 @@
 import AppKit
 import SwiftUI
 
+struct ClaudeAllTimeSettings: View {
+    let language: AppLanguage
+    @AppStorage(DefaultsKey.notchAgentsClaudeAllTime) private var enabled = false
+
+    var body: some View {
+        let copy = ClaudeAllTimeStrings.localized(language)
+        SettingsRow(symbol: "clock.arrow.circlepath", title: copy.toggle, caption: copy.caption) {
+            Toggle(copy.toggle, isOn: $enabled).labelsHidden().toggleStyle(.switch)
+        }
+        .onChange(of: enabled) { _, _ in NotchService.shared.syncWithPreferences() }
+    }
+}
+
 /// The AI page's options, under its row in the Dynamic Island settings.
 struct NotchAgentsSettingsControls: View {
     @ObservedObject private var l10n = L10n.shared
@@ -54,7 +67,12 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
-            if claude { ClaudeAccountSettings() }
+            if claude {
+                ClaudeAccountSettings()
+                if cardBinding(.activity).wrappedValue {
+                    ClaudeAllTimeSettings(language: l10n.language)
+                }
+            }
             if codex { CodexAccountsSettings() }
 
             Divider()
