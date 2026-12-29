@@ -344,6 +344,32 @@ enum DiskCapacityTests {
         suite.expect(live.first?.isInternal == true && live.prefix(16).allSatisfy { $0.capacityHistory.count == 6 }
                      && live.suffix(2).allSatisfy { $0.capacityHistory.count == 1 },
                      "the same 16 volumes retain history and overflow volumes still show current usage")
+
+        // The minute-four checkpoint still contains the clone's UUID even though
+        // the 16-volume limit has since evicted its series from memory.
+        _ = record([first, clone], at: 11)
+        history = DiskCapacityHistory(cache: cache)
+        let restarted = record([first], at: 12)
+        suite.expect(restarted.first?.capacityHistory.map(\.fraction) == [0.1],
+                     "a collision after eviction invalidates the older checkpoint before a quick restart")
+
+        // Make only the next atomic write fail, then put the previous cache back.
+        let manager = Foundation.FileManager.default
+        let previous = folder.appendingPathComponent("previous.plist")
+        do {
+            try manager.moveItem(at: cache, to: previous)
+            try manager.createDirectory(at: cache, withIntermediateDirectories: false)
+            _ = record([first, clone], at: 13)
+            try manager.removeItem(at: cache)
+            try manager.moveItem(at: previous, to: cache)
+        } catch {
+            suite.expect(false, "the temporary disk history cache can simulate a failed write")
+            return
+        }
+        _ = record([clone], at: 14)
+        history = DiskCapacityHistory(cache: cache)
+        suite.expect(record([clone], at: 15).first?.capacityHistory.map(\.fraction) == [1],
+                     "a failed cache invalidation retries even after the other clone disappears")
     }
 
     private static func alertTiming(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {

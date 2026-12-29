@@ -21,7 +21,10 @@ struct DiskCapacityHistory {
 
     private let cache: URL?
     private var volumes: [String: [Point]] = [:]
-    private var lastSave: Date?
+    // Eviction can remove an in-memory series before the next cache write.
+    private var checkpointKeys: Set<String> = []
+    private var lastSaveAttempt: Date?
+    private var saveFailed = false
     private var lastTrim: Date?
     private static let volumeLimit = 16
 
@@ -48,7 +51,8 @@ struct DiskCapacityHistory {
             if counts[uuid]?.count != 1 {
                 // Drop the ambiguous series from disk on this sample too. A
                 // relaunch before the next scheduled save may see just one clone.
-                if volumes.removeValue(forKey: key) != nil { lastSave = nil }
+                volumes[key] = nil
+                if checkpointKeys.contains(key) && !saveFailed { lastSaveAttempt = nil }
                 return temporary
             }
             return volumes[temporary] == nil ? key : temporary
@@ -96,9 +100,12 @@ struct DiskCapacityHistory {
             }
             for key in oldest.prefix(volumes.count - Self.volumeLimit) { volumes[key] = nil }
         }
-        if lastSave.map({ now.timeIntervalSince($0) >= 900 || now < $0 }) ?? true {
-            save()
-            lastSave = now
+        // Retry failed invalidations even if a clone disappears in the meantime.
+        // Bound retries so an unavailable cache never causes a write on every tick.
+        let interval: TimeInterval = saveFailed ? 60 : 900
+        if let cache, lastSaveAttempt.map({ now.timeIntervalSince($0) >= interval || now < $0 }) ?? true {
+            saveFailed = !save(to: cache)
+            lastSaveAttempt = now
         }
     }
 
@@ -201,14 +208,16 @@ struct DiskCapacityHistory {
               let saved = try? PropertyListDecoder().decode([String: [Point]].self, from: data),
               saved.count <= Self.volumeLimit else { return }
         volumes = saved.filter { Data(base64Encoded: $0.key)?.count == 32 }
+        checkpointKeys = Set(volumes.keys)
     }
 
-    private func save() {
-        guard let cache else { return }
+    private mutating func save(to cache: URL) -> Bool {
         let folder = cache.deletingLastPathComponent()
         let saved = volumes.filter { !$0.key.hasPrefix("mount:") }
         guard let data = try? PropertyListEncoder().encode(saved),
-              PrivateFileStore.createDirectory(at: folder, container: folder) else { return }
-        PrivateFileStore.write(data, to: cache)
+              PrivateFileStore.createDirectory(at: folder, container: folder),
+              PrivateFileStore.write(data, to: cache) else { return false }
+        checkpointKeys = Set(saved.keys)
+        return true
     }
 }
