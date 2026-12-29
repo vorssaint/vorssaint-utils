@@ -145,6 +145,22 @@ enum UpdateServiceSupport {
         let body: String?
     }
 
+    #if arch(arm64)
+    static let runsOnIntel = false
+    #else
+    static let runsOnIntel = true
+    #endif
+
+    /// Official disk images carry an Apple Silicon app and no architecture in
+    /// their name. Installing one over an Intel build leaves an app that
+    /// cannot open, so an Intel build accepts only images that say they fit.
+    static func isInstallableAsset(named name: String, onIntel: Bool = runsOnIntel) -> Bool {
+        guard name.hasSuffix(".dmg") else { return false }
+        guard onIntel else { return true }
+        let lowered = name.lowercased()
+        return ["x86_64", "intel", "universal"].contains { lowered.contains($0) }
+    }
+
     /// Selects the best update candidate from a list of releases based on channel preferences.
     static func selectUpdate(from candidates: [ReleaseCandidate],
                              currentVersion: String,
