@@ -1185,7 +1185,8 @@ def main():
           + declaration(bar, "    enum Mode:")
           + "final class Uninstaller: UninstallerState {\nstatic let shared = Uninstaller()\n"
           + "".join(line + "\n" for line in (ROOT / uninstall).read_text().splitlines()
-                    if line.startswith(("    var selectedSize:", "    var totalSize:", "    var target:")))
+                    if line.startswith(("    var selectedSize:", "    var totalSize:", "    var target:",
+                                        "    var keptOpenApp:")))
           + "".join(declaration(uninstall, prefix) for prefix in [
               "    var selectedHomebrewPackage:", "    var isRemovingWithHomebrew:",
               "    private var targetSelection:",
@@ -1219,6 +1220,11 @@ def main():
         ("!codeSignatureIsValid(at: appURL)", "fixtureGroups[appURL] == nil"),
         ("= codeSigningIdentity(at:", "= fixtureSigningIdentity(at:"),
         ("fm.trashItem(at: item.url, resultingItemURL: nil)", "moveToFixtureTrash(item.url)"),
+        ("fm.isDeletableFile(atPath: item.url.path)", "!fixtureProtectedItems.contains(item.url)"),
+        # Waiting for an app to quit takes no real time.
+        ("let start = Date()", "NSRunningApplication.waited = 0"),
+        ("Date().timeIntervalSince(start)", "NSRunningApplication.waited"),
+        ("Thread.sleep(forTimeInterval: 0.05)", "NSRunningApplication.waited += 0.05"),
         # Asking macOS for an app's display name registers it with Launch
         # Services, which keeps listing the disposable apps long after a run.
         ("UninstallerSupport.appName(at: appURL)", "appURL.deletingPathExtension().lastPathComponent"),

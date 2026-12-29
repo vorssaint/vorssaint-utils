@@ -155,8 +155,8 @@ struct UninstallRefusalNote: View {
     }
 }
 
-/// Every app the last selection turned down: the first ones with their reason,
-/// the others by name.
+/// Every app the last selection turned down or the last removal kept open: the
+/// first ones with their reason, the others by name.
 struct UninstallRefusalNotes: View {
     let refusals: [UninstallerSupport.RefusedApp]
     var compact = false

@@ -567,6 +567,7 @@ struct Strings {
     let uninstallerRefusedUnidentifiedFormat: String  // + app name
     let uninstallerRefusedHomebrewFormat: String      // + app name
     let uninstallerRefusedHomebrewCheckFormat: String // + app name
+    let uninstallerRefusedOpenFormat: String          // + app name
     let uninstallerPickerHiddenNote: String
 
     // MARK: Feature — URL cleaner
@@ -1758,6 +1759,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ não pode ser desinstalado porque não foi possível identificá-lo como app.",
         uninstallerRefusedHomebrewFormat: "%@ não pode ser desinstalado junto com outros apps porque é gerenciado pelo Homebrew. Escolha-o separadamente.",
         uninstallerRefusedHomebrewCheckFormat: "%@ não pode ser desinstalado junto com outros apps porque não foi possível verificar se o Homebrew o gerencia. Escolha-o separadamente.",
+        uninstallerRefusedOpenFormat: "%@ não pode ser desinstalado porque ainda está aberto. Encerre-o e tente novamente.",
         uninstallerPickerHiddenNote: "Apps que fazem parte do macOS ou são da Apple não aparecem na lista.",
 
         urlCleanerName: "Limpar URL",
@@ -2913,6 +2915,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ can’t be uninstalled because it can’t be identified as an app.",
         uninstallerRefusedHomebrewFormat: "%@ can’t be uninstalled together with other apps because Homebrew manages it. Choose it on its own.",
         uninstallerRefusedHomebrewCheckFormat: "%@ can’t be uninstalled together with other apps because it wasn’t possible to check whether Homebrew manages it. Choose it on its own.",
+        uninstallerRefusedOpenFormat: "%@ can’t be uninstalled because it’s still open. Quit it, then try again.",
         uninstallerPickerHiddenNote: "Apps that are part of macOS or made by Apple aren’t listed.",
 
         urlCleanerName: "Clean URL",

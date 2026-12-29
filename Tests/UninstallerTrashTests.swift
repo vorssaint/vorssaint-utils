@@ -58,8 +58,16 @@ enum UninstallerTrashTests {
         init(_ id: String, url: URL? = nil) { bundleIdentifier = id; bundleURL = url }
         /// Collects the apps asked to quit. Unset while no test expects one.
         static var quit: ((URL?) -> Void)?
+        /// How long the current removal has waited, in seconds.
+        static var waited = 0.0
+        /// The seconds this app takes to quit. It never does without them.
+        var quitsAfter: Double? = 0
+        var activationPolicy = NSApplication.ActivationPolicy.regular
+        private var wasAsked = false
+        var isTerminated: Bool { wasAsked && quitsAfter.map { Self.waited >= $0 } == true }
         func terminate() {
             guard let quit = Self.quit else { preconditionFailure("a Trash cleanup tried to terminate an app") }
+            wasAsked = true
             quit(bundleURL)
         }
         static func runningApplications(withBundleIdentifier id: String) -> [NSRunningApplication] {

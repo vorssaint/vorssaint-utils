@@ -388,6 +388,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ はアプリとして識別できないため、アンインストールできません。",
         uninstallerRefusedHomebrewFormat: "%@ は Homebrew で管理されているため、ほかのアプリと一緒にアンインストールできません。単独で選択してください。",
         uninstallerRefusedHomebrewCheckFormat: "%@ が Homebrew で管理されているか確認できなかったため、ほかのアプリと一緒にアンインストールできません。単独で選択してください。",
+        uninstallerRefusedOpenFormat: "%@ はまだ開いているため、アンインストールできません。終了してからもう一度お試しください。",
         uninstallerPickerHiddenNote: "macOS に含まれるアプリや Apple のアプリはリストに表示されません。",
 
         urlCleanerName: "URL をクリーン",

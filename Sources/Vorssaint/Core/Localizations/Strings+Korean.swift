@@ -389,6 +389,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@은(는) 앱으로 식별할 수 없으므로 제거할 수 없습니다.",
         uninstallerRefusedHomebrewFormat: "%@은(는) Homebrew에서 관리하므로 다른 앱과 함께 제거할 수 없습니다. 따로 선택하세요.",
         uninstallerRefusedHomebrewCheckFormat: "%@을(를) Homebrew에서 관리하는지 확인할 수 없어 다른 앱과 함께 제거할 수 없습니다. 따로 선택하세요.",
+        uninstallerRefusedOpenFormat: "%@이(가) 아직 열려 있어 제거할 수 없습니다. 종료한 후 다시 시도하세요.",
         uninstallerPickerHiddenNote: "macOS에 포함된 앱이나 Apple 앱은 목록에 표시되지 않습니다.",
 
         urlCleanerName: "URL 정리",

@@ -141,6 +141,7 @@ enum UninstallerCommandBarCleanupTests {
         var homebrewRemovedApplication = false
         var homebrewRemovalSize: Int64 = 0
         var items: [Leftover] = []
+        var refusals: [UninstallerSupport.RefusedApp] = []
         var removals = 0
         func removeSelected() { removals += 1; phase = .removing }
     }

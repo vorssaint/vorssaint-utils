@@ -389,6 +389,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ нельзя удалить, так как не удаётся определить, что это за приложение.",
         uninstallerRefusedHomebrewFormat: "%@ нельзя удалить вместе с другими приложениями, так как им управляет Homebrew. Выберите его отдельно.",
         uninstallerRefusedHomebrewCheckFormat: "%@ нельзя удалить вместе с другими приложениями, так как не удалось проверить, управляет ли им Homebrew. Выберите его отдельно.",
+        uninstallerRefusedOpenFormat: "%@ нельзя удалить, так как это приложение ещё открыто. Завершите его и попробуйте снова.",
         uninstallerPickerHiddenNote: "Приложения, которые входят в macOS или выпущены Apple, здесь не показываются.",
 
         urlCleanerName: "Очистка URL",

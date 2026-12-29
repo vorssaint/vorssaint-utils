@@ -366,14 +366,17 @@ struct UninstallerView: View {
     private func doneState(freed: Int64, failed: [AppUninstaller.Leftover]) -> some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: !failed.isEmpty))
+            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: !failed.isEmpty || uninstaller.keptOpenApp))
                 .font(.system(size: 54))
-                .foregroundStyle(failed.isEmpty ? .green : .orange)
+                .foregroundStyle(failed.isEmpty && !uninstaller.keptOpenApp ? .green : .orange)
             Text(l10n.s.uninstallerDoneTitle).font(.system(size: 20, weight: .bold))
             Text(String(format: l10n.s.uninstallerFreedFormat, Self.byteString(freed)))
                 .font(.system(size: 13)).foregroundStyle(.secondary)
             if !failed.isEmpty {
                 UninstallFailureNote(items: failed).frame(width: 360)
+            }
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals).frame(width: 360)
             }
             Button(l10n.s.uninstallerAnother) { uninstaller.reset() }
                 .controlSize(.large)

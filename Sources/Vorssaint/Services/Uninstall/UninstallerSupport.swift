@@ -56,6 +56,8 @@ enum UninstallerSupport {
         case homebrewApp
         /// One of several apps, and Homebrew's records do not settle whose it is.
         case homebrewUnverified
+        /// Asked to quit for its removal, and still open.
+        case stillOpen
     }
 
     /// An app the uninstaller turned down, named the way the drop zone says it.
@@ -75,6 +77,7 @@ enum UninstallerSupport {
             case .unverifiedTrashMove: return strings.uninstallerTrashUnavailable
             case .homebrewApp: return String(format: strings.uninstallerRefusedHomebrewFormat, name)
             case .homebrewUnverified: return String(format: strings.uninstallerRefusedHomebrewCheckFormat, name)
+            case .stillOpen: return String(format: strings.uninstallerRefusedOpenFormat, name)
             }
         }
     }
@@ -323,6 +326,10 @@ enum UninstallerSupport {
     /// background scan that found the apps.
     static func acceptedApplicationIDs(_ apps: [InstalledApps.InstalledApp]) -> Set<String> {
         Set(apps.lazy.filter { !$0.isSystem && selection(for: $0.url) != nil }.map(\.id))
+    }
+
+    static func isRegularFile(_ url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeRegular
     }
 
     static func fileIdentity(at url: URL) -> FileIdentity? {

@@ -389,6 +389,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "無法辨識 %@ 是哪個 App，因此無法解除安裝。",
         uninstallerRefusedHomebrewFormat: "%@ 由 Homebrew 管理，無法與其他 App 一起解除安裝。請單獨選擇它。",
         uninstallerRefusedHomebrewCheckFormat: "無法確認 %@ 是否由 Homebrew 管理，因此無法與其他 App 一起解除安裝。請單獨選擇它。",
+        uninstallerRefusedOpenFormat: "%@ 仍在執行，無法解除安裝。請結束它，然後再試一次。",
         uninstallerPickerHiddenNote: "屬於 macOS 或來自 Apple 的 App 不會列出。",
 
         urlCleanerName: "清理 URL",

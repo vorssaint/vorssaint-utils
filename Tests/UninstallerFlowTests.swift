@@ -35,7 +35,11 @@ enum UninstallerFlowTests {
         static var main: Queue.Type { Self.self }
         static func global(qos: QoS) -> Queue.Type { Self.self }
         static func async(execute: @escaping () -> Void) { pending.append(execute) }
-        static func asyncAfter(deadline: DispatchTime, execute: @escaping () -> Void) { pending.append(execute) }
+        static var lastDeadline = DispatchTime.now()
+        static func asyncAfter(deadline: DispatchTime, execute: @escaping () -> Void) {
+            lastDeadline = deadline
+            pending.append(execute)
+        }
         static func concurrentPerform(iterations: Int, execute: (Int) -> Void) {
             for index in 0..<iterations { execute(index) }
         }
@@ -84,7 +88,7 @@ enum UninstallerFlowTests {
     }
     enum HUD {
         static var messages: [String] = []
-        static func show(icon: String, message: String) { messages.append(message) }
+        static func show(icon: String, message: String, showsFullMessage: Bool = false) { messages.append(message) }
     }
     class UninstallerState {
         typealias CommandBarService = Service

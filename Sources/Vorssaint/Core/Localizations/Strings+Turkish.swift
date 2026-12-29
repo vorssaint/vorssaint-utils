@@ -388,6 +388,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ bir uygulama olarak tanımlanamadığı için kaldırılamaz.",
         uninstallerRefusedHomebrewFormat: "%@, Homebrew tarafından yönetildiği için diğer uygulamalarla birlikte kaldırılamaz. Onu tek başına seç.",
         uninstallerRefusedHomebrewCheckFormat: "%@, Homebrew tarafından yönetilip yönetilmediği doğrulanamadığı için diğer uygulamalarla birlikte kaldırılamaz. Onu tek başına seç.",
+        uninstallerRefusedOpenFormat: "%@ hâlâ açık olduğu için kaldırılamaz. Uygulamadan çıkıp tekrar dene.",
         uninstallerPickerHiddenNote: "macOS’un parçası olan veya Apple’a ait uygulamalar listelenmez.",
 
         urlCleanerName: "URL temizle",

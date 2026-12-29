@@ -387,6 +387,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ nelze odinstalovat, protože nelze určit, o jakou aplikaci jde.",
         uninstallerRefusedHomebrewFormat: "%@ nelze odinstalovat společně s jinými aplikacemi, protože ji spravuje Homebrew. Vyberte ji samostatně.",
         uninstallerRefusedHomebrewCheckFormat: "%@ nelze odinstalovat společně s jinými aplikacemi, protože se nepodařilo ověřit, zda ji spravuje Homebrew. Vyberte ji samostatně.",
+        uninstallerRefusedOpenFormat: "%@ nelze odinstalovat, protože je stále otevřená. Ukončete ji a zkuste to znovu.",
         uninstallerPickerHiddenNote: "Aplikace, které jsou součástí macOS nebo pocházejí od Apple, se zde nezobrazují.",
 
         urlCleanerName: "Vyčistit URL",

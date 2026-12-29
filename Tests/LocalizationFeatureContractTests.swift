@@ -118,7 +118,7 @@ enum LocalizationFeatureContractTests {
                            strings.uninstallerRefusedNestedFormat, strings.uninstallerRefusedSelfFormat,
                            strings.uninstallerRefusedLinkFormat, strings.uninstallerRefusedUnidentifiedFormat,
                            strings.uninstallerRefusedHomebrewFormat,
-                           strings.uninstallerRefusedHomebrewCheckFormat] {
+                           strings.uninstallerRefusedHomebrewCheckFormat, strings.uninstallerRefusedOpenFormat] {
                 expectFormat(format, ["@"], "\(prefix) uninstaller refusal format")
             }
             expectFormat(strings.uninstallerSharedFormat, ["@"], "\(prefix) uninstaller shared file format")

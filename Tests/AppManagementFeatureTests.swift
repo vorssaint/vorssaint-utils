@@ -650,7 +650,8 @@ enum AppManagementFeatureTests {
         for language in AppLanguage.allCases {
             let strings = Strings.localized(language)
             let named: [UninstallerSupport.Refusal] = [.systemApp, .sharedIdentifier, .insideAnotherApp,
-                                                       .link, .unidentified, .homebrewApp, .homebrewUnverified]
+                                                       .link, .unidentified, .homebrewApp,
+                                                       .homebrewUnverified, .stillOpen]
             suite.expect(named.allSatisfy {
                        UninstallerSupport.RefusedApp(name: "Editor 7", refusal: $0)
                            .message(strings).contains("Editor 7")

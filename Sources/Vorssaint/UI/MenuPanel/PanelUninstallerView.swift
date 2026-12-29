@@ -442,9 +442,9 @@ struct PanelUninstallerView: View {
 
     private func doneState(freed: Int64, failed: [AppUninstaller.Leftover]) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: !failed.isEmpty))
+            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: !failed.isEmpty || uninstaller.keptOpenApp))
                 .font(.system(size: 32))
-                .foregroundStyle(failed.isEmpty ? .green : .orange)
+                .foregroundStyle(failed.isEmpty && !uninstaller.keptOpenApp ? .green : .orange)
             Text(l10n.s.uninstallerDoneTitle)
                 .font(.system(size: 14, weight: .bold))
             Text(String(format: l10n.s.uninstallerFreedFormat, Self.byteString(freed)))
@@ -452,6 +452,9 @@ struct PanelUninstallerView: View {
                 .foregroundStyle(.secondary)
             if !failed.isEmpty {
                 UninstallFailureNote(items: failed, compact: true)
+            }
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals, compact: true)
             }
             Button(l10n.s.uninstallerAnother) {
                 uninstaller.reset()

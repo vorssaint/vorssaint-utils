@@ -388,6 +388,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "Impossibile disinstallare %@ perché non è possibile capire di quale app si tratti.",
         uninstallerRefusedHomebrewFormat: "Impossibile disinstallare %@ insieme ad altre app perché è gestita da Homebrew. Sceglila separatamente.",
         uninstallerRefusedHomebrewCheckFormat: "Impossibile disinstallare %@ insieme ad altre app perché non è stato possibile verificare se è gestita da Homebrew. Sceglila separatamente.",
+        uninstallerRefusedOpenFormat: "Impossibile disinstallare %@ perché è ancora aperta. Chiudila e riprova.",
         uninstallerPickerHiddenNote: "Le app che fanno parte di macOS o sono di Apple non compaiono nell’elenco.",
 
         urlCleanerName: "Pulisci URL",

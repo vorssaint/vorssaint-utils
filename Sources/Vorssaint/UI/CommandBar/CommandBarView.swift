@@ -1110,6 +1110,10 @@ struct CommandBarView: View {
             }
             .frame(maxHeight: Self.listCeiling - 90)
             Divider().padding(.horizontal, 17)
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals, compact: true)
+                    .padding(.horizontal, 17)
+            }
             uninstallHomebrewStatus
             uninstallReviewFooter
         }

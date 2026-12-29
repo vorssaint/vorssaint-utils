@@ -438,6 +438,7 @@ extension Strings {
         uninstallerRefusedUnidentifiedFormat: "%@ no es pot desinstal·lar perquè no es pot identificar com a app.",
         uninstallerRefusedHomebrewFormat: "%@ no es pot desinstal·lar juntament amb altres apps perquè la gestiona el Homebrew. Tria-la per separat.",
         uninstallerRefusedHomebrewCheckFormat: "%@ no es pot desinstal·lar juntament amb altres apps perquè no s’ha pogut comprovar si la gestiona el Homebrew. Tria-la per separat.",
+        uninstallerRefusedOpenFormat: "%@ no es pot desinstal·lar perquè encara és oberta. Surt-ne i torna-ho a provar.",
         uninstallerPickerHiddenNote: "Les apps que formen part del macOS o que són d’Apple no apareixen a la llista.",
         urlCleanerName: "Neteja d’URL",
         urlCleanerEnable: "Neteja els URL en copiar-los",

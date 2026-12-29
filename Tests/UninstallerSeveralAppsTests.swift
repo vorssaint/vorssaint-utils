@@ -67,7 +67,8 @@ enum UninstallerSeveralAppsTests {
         for (name, scenario) in [
             ("one pass", onePass), ("kept app", keptApp), ("shared files", sharedFiles),
             ("two copies", twoCopies), ("unusual folder", unusualFolder),
-            ("administrator prompt", administratorPrompt), ("late changes", lateChanges),
+            ("administrator prompt", administratorPrompt), ("open apps", openApps),
+            ("returning settings", returningSettings), ("late changes", lateChanges),
             ("left out", leftOut), ("Homebrew", homebrew), ("own moves", ownMoves),
         ] as [(String, (TestSuite, Model, Home) throws -> Void)] {
             let model = Model.shared
@@ -88,6 +89,7 @@ enum UninstallerSeveralAppsTests {
         brew.togetherCallback = nil
         brew.checkedTogether = []
         brew.operation = nil
+        brew.operationStatus = nil
         model.reset()
         Fixture.NSWorkspace.shared.registered = [:]
         Fixture.NSWorkspace.shared.frontmostApplication = nil
@@ -397,29 +399,258 @@ enum UninstallerSeveralAppsTests {
         let declined = remove(model)
         suite.expect(requests == [[home.player.path, daemon.path]],
                      "everything that needs an administrator goes to Finder in one request")
-        suite.expect(declined?.failed == Set([home.player, daemon, home.group, home.helperPreferences].map(\.path))
-                     && exists(home.group) && exists(home.helperPreferences),
-                     "declining it keeps the app, and what the app shares with one that is gone")
+        let kept = [home.player, home.preferences(of: home.player), home.support(of: home.player),
+                    daemon, home.group, home.helperPreferences]
+        suite.expect(declined?.failed == Set(kept.map(\.path)) && kept.allSatisfy(exists),
+                     "declining it keeps the app, its files, and what it shares with one that is gone")
         suite.expect(!exists(home.editor) && !exists(home.notes) && !exists(home.preferences(of: home.editor)),
                      "the rest of the selection is still removed")
 
         requests = []
         let second = try Home()
         defer { try? FileManager.default.removeItem(at: home.url) }
-        Fixture.fixtureProtectedItems = [second.player, second.preferences(of: second.notes), second.helperPreferences]
+        Fixture.fixtureProtectedItems = [second.player, second.support(of: second.player),
+                                         second.preferences(of: second.notes), second.helperPreferences]
         Fixture.AppleScriptRunner.finder = { paths in
             requests.append(paths)
             for path in paths {
                 let item = URL(fileURLWithPath: path)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
                 try? FileManager.default.moveItem(at: item, to: second.trashed(item))
             }
         }
+        // A folder nobody but its owner may write to cannot be moved either.
+        let locked = second.url.appendingPathComponent("Library/Saved Application State/\(second.id(of: second.player)).savedState",
+                                                       isDirectory: true)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
         review(model, [second.editor, second.player, second.notes])
         let accepted = remove(model)
         suite.expect(accepted?.failed.isEmpty == true && !exists(second.group) && !exists(second.helperPreferences)
-                     && requests == [[second.player.path, second.preferences(of: second.notes).path],
-                                     [second.helperPreferences.path]],
-                     "accepting it finishes every app, and only a protected file they share asks again")
+                     && !exists(second.preferences(of: second.player)) && requests.map(Set.init) == [
+                         [second.player.path, second.support(of: second.player).path, locked.path,
+                          second.preferences(of: second.notes).path],
+                         [second.helperPreferences.path],
+                     ], "accepting it finishes every app, and only a protected file they share asks again")
+
+        // Another copy of the app arrives while the request is on screen.
+        let third = try Home()
+        defer { try? FileManager.default.removeItem(at: second.url) }
+        Fixture.fixtureProtectedItems = [third.notes]
+        Fixture.AppleScriptRunner.finder = { _ in
+            let copy = third.url.appendingPathComponent("Portable/Notes.app", isDirectory: true)
+            try? Fixture.writeBundle(at: copy, id: third.id(of: third.notes))
+            Fixture.NSWorkspace.shared.registered = [third.id(of: third.notes): [copy]]
+            try? FileManager.default.moveItem(at: third.notes, to: third.trashed(third.notes))
+        }
+        review(model, [third.notes])
+        let own = [third.preferences(of: third.notes), third.support(of: third.notes)]
+        suite.expect(remove(model)?.failed == Set(own.map(\.path)) && !exists(third.notes) && own.allSatisfy(exists),
+                     "files that waited for the answer stay when another copy of the app uses them by then")
+    }
+
+    private static func openApps(_ suite: TestSuite, _ model: Model, _ home: Home) throws {
+        typealias Running = Fixture.NSRunningApplication
+        var homes = [home]
+        defer { homes.forEach { try? FileManager.default.removeItem(at: $0.url) } }
+        func newHome() throws -> Home {
+            Fixture.NSWorkspace.shared.runningApplications = []
+            Running.quit = { _ in }
+            homes.append(try Home())
+            return homes[homes.count - 1]
+        }
+        func open(_ app: URL, quitsAfter: Double?, policy: NSApplication.ActivationPolicy = .regular) -> Running {
+            let running = Running("org.fixture.running", url: app)
+            running.quitsAfter = quitsAfter
+            running.activationPolicy = policy
+            Fixture.NSWorkspace.shared.runningApplications.append(running)
+            return running
+        }
+        func files(of app: URL, in home: Home) -> [URL] { [app, home.preferences(of: app), home.support(of: app)] }
+        let viewer = UUID()
+        func isShown(_ visible: Bool) { model.presentations.update(viewer, visible: visible, dismissSuccess: model.endHostedSession) }
+        defer { isShown(false) }
+
+        // Player asks about unsaved work, and nobody answers.
+        Running.quit = { _ in }
+        isShown(true)
+        _ = open(home.editor, quitsAfter: 4)
+        let player = open(home.player, quitsAfter: nil)
+        review(model, [home.editor, home.player, home.notes])
+        let result = remove(model)
+        suite.expect((files(of: home.player, in: home) + [home.group, home.helperPreferences]).allSatisfy(exists)
+                     && !(files(of: home.editor, in: home) + files(of: home.notes, in: home)).contains(where: exists),
+                     "an app that stays open keeps its files and what it shares, and the others go")
+        suite.expect(result?.failed.isEmpty == true && Running.waited >= 10
+                     && model.refusals == [.init(name: "Player", refusal: .stillOpen)],
+                     "it is named with the reason, after some time to quit")
+        model.endHostedSession()
+        suite.expect(model.keptOpenApp, "closing the view does not hide the reason")
+
+        // On its own, the review waits for another try.
+        review(model, [home.player])
+        let rows = model.items
+        for _ in 1...2 {
+            suite.expect(remove(model) == nil && model.phase == .results && model.items == rows
+                         && model.refusals.map(\.refusal) == [.stillOpen] && rows.map(\.url).allSatisfy(exists),
+                         "removing one app that stays open changes nothing, and says why once")
+        }
+        // The dialog of the app can close the view, so nobody would see it.
+        isShown(false)
+        Fixture.QuickToolHUD.messages = []
+        suite.expect(remove(model) == nil && model.phase == .empty && rows.map(\.url).allSatisfy(exists)
+                     && Fixture.QuickToolHUD.messages.count == 1 && Fixture.QuickToolHUD.messages[0].contains("Player"),
+                     "without a view, the reason shows on screen and no review is left behind")
+        let both = try newHome()
+        for app in [both.editor, both.notes] { _ = open(app, quitsAfter: nil) }
+        Fixture.QuickToolHUD.messages = []
+        review(model, [both.editor, both.notes])
+        suite.expect(remove(model) == nil && Fixture.QuickToolHUD.messages.count == 1
+                     && ["Editor", "Notes"].allSatisfy(Fixture.QuickToolHUD.messages[0].contains),
+                     "every app that stays open is named there")
+        Fixture.NSWorkspace.shared.runningApplications = [player]
+        Fixture.fixtureHome = home.url
+        Fixture.fixtureGroups = [home.player: [Home.groupID], home.neighbor: []]
+        // Quitting saves the settings, which replaces the reviewed file.
+        player.quitsAfter = 1
+        Running.quit = { _ in try? Data("saved".utf8).write(to: home.preferences(of: home.player), options: .atomic) }
+        review(model, [home.player])
+        suite.expect(remove(model)?.failed.isEmpty == true && !rows.map(\.url).contains(where: exists)
+                     && model.refusals.isEmpty && Running.waited < 2,
+                     "it goes once it has quit, with the settings it saved on the way out")
+
+        // Only what can ask the person something holds a removal back.
+        let agent = "Contents/Library/LoginItems/Agent.app"
+        for (inside, policy, stays) in [
+            ("", .accessory, true), ("", .prohibited, false), (agent, .regular, true), (agent, .accessory, false),
+        ] as [(String, NSApplication.ActivationPolicy, Bool)] {
+            let next = try newHome()
+            _ = open(inside.isEmpty ? next.editor : next.editor.appendingPathComponent(inside), quitsAfter: nil, policy: policy)
+            review(model, [next.editor])
+            _ = remove(model)
+            suite.expect(files(of: next.editor, in: next).allSatisfy { exists($0) == stays } && (Running.waited < 3) != stays,
+                         "\(inside.isEmpty ? "an app" : "something inside an app") that never quits, policy \(policy.rawValue)")
+        }
+
+        // Opened again while another app takes its time to quit.
+        for (policy, stays) in [(.regular, true), (.accessory, false)] as [(NSApplication.ActivationPolicy, Bool)] {
+            let next = try newHome()
+            for (app, seconds) in [(next.editor, 0.0), (next.player, 3.0)] { _ = open(app, quitsAfter: seconds, policy: policy) }
+            Running.quit = { if $0 == next.editor { _ = open(next.editor, quitsAfter: nil, policy: policy) } }
+            review(model, [next.editor, next.player])
+            _ = remove(model)
+            suite.expect(files(of: next.editor, in: next).allSatisfy { exists($0) == stays } && !exists(next.player)
+                         && model.refusals.map(\.name) == (stays ? ["Editor"] : []) && Running.waited < 10,
+                         "an app opened again during the wait, policy \(policy.rawValue)")
+        }
+
+        // Homebrew takes an app that an earlier try had to keep.
+        let cask = try newHome()
+        let brew = Fixture.HomebrewManager.shared
+        let package = Package(id: "editor")
+        _ = open(cask.editor, quitsAfter: nil)
+        model.reset()
+        _ = model.select(appURL: cask.editor)
+        Fixture.DispatchQueue.drain()
+        brew.callback?(.success(package))
+        if let app = row(model, cask.editor) {
+            model.setInclude(false, for: app.id)
+            isShown(true)
+            suite.expect(remove(model) == nil && model.keptOpenApp, "cleaning the files of an open app says it is open")
+            model.setAllIncluded(false)
+            model.setInclude(true, for: app.id)
+        }
+        if let confirmation = model.homebrewRemovalConfirmation {
+            model.removeSelectedWithHomebrew(confirmation: confirmation)
+            try FileManager.default.removeItem(at: cask.editor)
+            brew.operation = nil
+            brew.operationStatus = .init(action: .uninstall, package: package, result: .succeeded)
+        }
+        guard case .done(_, []) = model.phase else { return suite.expect(false, "Homebrew finishes the removal") }
+        suite.expect(model.refusals.isEmpty, "the result no longer says the app is open")
+        isShown(false)
+
+        let mixed = try newHome()
+        _ = open(mixed.editor, quitsAfter: nil)
+        review(model, [mixed.editor, mixed.player, mixed.notes], packages: [nil, "player", nil])
+        _ = remove(model)
+        suite.expect(model.refusals.map(\.refusal) == [.stillOpen, .homebrewApp],
+                     "each app left out keeps its own reason, the open one first")
+
+        // Only settings are saved again by macOS. Anything else that was
+        // replaced since the review is not the reviewed file.
+        let other = try newHome()
+        let cookies = other.url.appendingPathComponent("Library/HTTPStorages/\(other.id(of: other.editor)).binarycookies")
+        try FileManager.default.createDirectory(at: cookies.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: cookies)
+        review(model, [other.editor])
+        try Data("new".utf8).write(to: cookies, options: .atomic)
+        suite.expect(remove(model)?.failed == [cookies.path] && exists(cookies), "a replaced file that is not settings stays")
+    }
+
+    /// macOS saves settings up to ten seconds after an app quits, even when
+    /// the file is gone by then. Each case changes something in between.
+    private static func returningSettings(_ suite: TestSuite, _ model: Model, _ first: Home) throws {
+        typealias Running = Fixture.NSRunningApplication
+        try? FileManager.default.removeItem(at: first.url)
+        func check(_ label: String, stays: Bool, keepsApp: Bool = false, putBack: Bool = false,
+                   between change: (Home, URL) throws -> Void = { _, _ in }) throws {
+            let home = try Home()
+            defer { try? FileManager.default.removeItem(at: home.url) }
+            Fixture.NSWorkspace.shared.runningApplications = []
+            Fixture.NSWorkspace.shared.registered = [:]
+            let settings = home.preferences(of: home.notes)
+            review(model, [home.notes])
+            if keepsApp, let app = row(model, home.notes) { model.setInclude(false, for: app.id) }
+            try Data("saved again".utf8).write(to: settings, options: .atomic)
+            model.removeSelected()
+            Fixture.DispatchQueue.pending.removeFirst()()
+            suite.expect(exists(home.notes) == keepsApp && !exists(settings) && exists(home.trashed(settings))
+                         && !exists(home.support(of: home.notes)),
+                         "settings saved again since the review go with the other files: \(label)")
+            if putBack {
+                try FileManager.default.moveItem(at: home.trashed(settings), to: settings)
+            } else {
+                try Data("back".utf8).write(to: settings)
+                try FileManager.default.removeItem(at: home.trashed(settings))
+            }
+            try change(home, settings)
+            if !keepsApp {
+                suite.expect(Fixture.DispatchQueue.lastDeadline > .now() + 10, "the second look waits for macOS")
+            }
+            Fixture.DispatchQueue.drain()
+            suite.expect(exists(settings) == stays, "settings that come back: \(label)")
+            guard case let .done(_, failed) = model.phase else { return suite.expect(false, "the removal ends") }
+            suite.expect(failed.isEmpty, "a second look changes nothing in the result: \(label)")
+        }
+        try check("they go", stays: false)
+        try check("put back by the person, they stay", stays: true, putBack: true)
+        try check("an app that was only cleaned keeps its new ones", stays: true, keepsApp: true)
+        try check("the app is back in its place", stays: true) { home, _ in
+            try FileManager.default.moveItem(at: home.trashed(home.notes), to: home.notes)
+        }
+        try check("the app is back in another folder", stays: true) { home, _ in
+            let folder = home.url.appendingPathComponent("Applications/Other", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let back = folder.appendingPathComponent("Notes.app", isDirectory: true)
+            try FileManager.default.moveItem(at: home.trashed(home.notes), to: back)
+            Fixture.NSWorkspace.shared.registered = [home.id(of: home.notes): [back]]
+        }
+        try check("a copy of the app is running", stays: true) { home, _ in
+            Fixture.NSWorkspace.shared.runningApplications = [Running(home.id(of: home.notes))]
+        }
+        try check("a folder above became a link", stays: true) { home, settings in
+            let folder = settings.deletingLastPathComponent(), moved = home.url.appendingPathComponent("Library/Moved", isDirectory: true)
+            try FileManager.default.moveItem(at: folder, to: moved)
+            try FileManager.default.createSymbolicLink(at: folder, withDestinationURL: moved)
+        }
+        let home = try Home()
+        defer { try? FileManager.default.removeItem(at: home.url) }
+        let settings = home.preferences(of: home.notes)
+        review(model, [home.notes])
+        try FileManager.default.removeItem(at: settings)
+        try FileManager.default.createSymbolicLink(at: settings, withDestinationURL: home.preferences(of: home.neighbor))
+        suite.expect(remove(model)?.failed == [settings.path] && exists(settings), "a link in place of the settings stays")
     }
 
     private static func lateChanges(_ suite: TestSuite, _ model: Model, _ home: Home) throws {
