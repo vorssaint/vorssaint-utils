@@ -513,6 +513,7 @@ enum SwitcherModelFeatureTests {
     static func run(_ suite: TestSuite) {
         SwitcherAccessibilitySnapshotTests.run(suite)
         SwitcherWindowTitleTests.run(suite)
+        BrowserFaviconCacheTests.run(suite)
         SwitcherFullscreenScopeTests.run(suite)
         SwitcherExclusiveFullscreenTests.run(suite)
         SwitcherFocusBurstTests.run(suite)
