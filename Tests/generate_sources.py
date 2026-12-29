@@ -227,6 +227,7 @@ def main():
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift",
                         "    func reconcile(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endNavigation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endSpaceHop(failed:")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func resolvingFocus(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func endNavigationLocked(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func recordActivation(")

@@ -92,6 +92,7 @@ final class WindowUseTracker {
         let observation: (WindowFocusHistory.Request, Bool)? = stateLock.withLock {
             guard recording, latestActivation === activation, focusHistory.travel === activation else { return nil }
             let refresh = focusHistory.finishTravel()
+            focusHistory.endSpaceHop(failed: outcome != .committed, history: &windowHistory)
             guard let pid = frontmostPID else { return nil }
             if let current = focusHistory.current, current.involves(pid) { return (current, refresh) }
             appHistory = WindowUseOrder.promoting(pid, in: appHistory)
@@ -131,8 +132,21 @@ final class WindowUseTracker {
     }
 
     private func endNavigationLocked() {
+        focusHistory.endSpaceHop(failed: true, history: &windowHistory)
         windowHistory = focusHistory.restoringNavigation(in: windowHistory)
         focusHistory.endNavigation()
+    }
+
+    func beginSpaceHop(to target: CGWindowID, pid: pid_t, known: Set<CGWindowID>) {
+        stateLock.withLock { focusHistory.beginSpaceHop(to: target, pid: pid, known: known) }
+    }
+
+    func arrivedOnSpace(_ target: CGWindowID) {
+        stateLock.withLock { focusHistory.arrivedOnSpace(target) }
+    }
+
+    func endSpaceHop(failed: Bool) {
+        stateLock.withLock { focusHistory.endSpaceHop(failed: failed, history: &windowHistory) }
     }
 
     /// Records focus observed elsewhere. `observedByAccessibility` is false
@@ -310,9 +324,18 @@ final class WindowUseTracker {
     private func recordActivation(_ pid: pid_t, handoff: Bool = false, initial: Bool = false) -> WindowFocusHistory.Request? {
         stateLock.withLock {
             guard recording else { return nil }
-            // An external activation can arrive without a preceding input event.
-            if focusHistory.navigation != nil { endNavigationLocked() }
             if !handoff { appHistory = WindowUseOrder.promoting(pid, in: appHistory) }
+            // The switch already installed the destination request. Keep it
+            // through our temporary activation and the destination's notification.
+            if let request = focusHistory.current, focusHistory.needsConfirmation(request),
+               handoff || request.involves(pid) {
+                return handoff ? nil : request
+            }
+            // An external activation can arrive without a preceding input event.
+            if !handoff, let destination = focusHistory.spaceHopPID, destination != pid {
+                focusHistory.endSpaceHop(failed: true, history: &windowHistory)
+            }
+            if focusHistory.navigation != nil { endNavigationLocked() }
             return focusHistory.activate(pid, recording: !handoff, initial: initial)
         }
     }

@@ -1039,6 +1039,10 @@ enum SwitcherModelFeatureTests {
         let abandoned = WindowActivation()
         suite.expect(abandoned.finish(visible: false, superseded: true) == .superseded && !abandoned.beginWrite(),
                      "replacement before arrival retires the previous selection")
+        suite.expect(!SpaceHopSupport.hasArrived(windowSpaces: [], visibleSpaces: [3])
+                     && !SpaceHopSupport.hasArrived(windowSpaces: [3], visibleSpaces: [])
+                     && SpaceHopSupport.hasArrived(windowSpaces: [3, 4], visibleSpaces: [4]),
+                     "arrival requires a positively identified visible Space for the target")
         suite.expect(SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [4], visibleSpaces: [3]),
                "a window whose only Space is not visible is parked on a hidden Space")
         suite.expect(!SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [3], visibleSpaces: [3]),
