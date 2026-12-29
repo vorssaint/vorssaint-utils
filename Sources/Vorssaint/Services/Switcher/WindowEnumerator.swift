@@ -1129,6 +1129,9 @@ enum WindowEnumerator {
                 return appsWithAnotherWindow.contains(item.pid)
             }
         }
+        if remembersWindows, !forFrontAppSession, !isCancelled() {
+            WindowUseTracker.shared.recordInventory(windows, filterPID: filterPID, revision: historyRevision)
+        }
         appendWindowlessApps(to: &windows,
                              mode: windowlessApps,
                              runningApps: runningApps,

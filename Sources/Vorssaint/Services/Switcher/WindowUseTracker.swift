@@ -153,6 +153,15 @@ final class WindowUseTracker {
         }
     }
 
+    func recordInventory(_ windows: [SwitcherItem], filterPID: pid_t?, revision: UUID) {
+        let entries = windows.map {
+            WindowUseOrder.Entry(windowID: $0.windowID, pid: $0.pid, visible: $0.isOnScreen && !$0.isMinimized)
+        }
+        stateLock.withLock {
+            if recording { focusHistory.inventory(entries, filterPID: filterPID, revision: revision) }
+        }
+    }
+
     func order(_ entries: [WindowUseOrder.Entry], frontToBack: [CGWindowID]) -> [Int] {
         stateLock.withLock {
             let baseline = WindowUseOrder.order(entries, windowHistory: windowHistory,

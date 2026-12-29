@@ -6,6 +6,49 @@ import Foundation
 enum WindowFocusHistoryTests {
     static func run(expect: (Bool, String) -> Void) {
         typealias Entry = WindowUseOrder.Entry
+        var startup = WindowFocusHistory()
+        let old = startup.activate(1)!
+        startup.focus(11, for: old)
+        let loading = startup.activate(2)!
+        var early = startup
+        early.focus(10, for: loading)
+        let earlyNewer = early.activate(3)!
+        early.focus(22, for: earlyNewer)
+        let newer = startup.activate(3)!
+        startup.focus(22, for: newer)
+        let late = [Entry(windowID: 11, pid: 1), Entry(windowID: 10, pid: 2),
+                    Entry(windowID: 20, pid: 2), Entry(windowID: 22, pid: 3)]
+        var beforeScan = early
+        let reactivated = beforeScan.activate(2)!
+        beforeScan.focus(10, for: reactivated)
+        beforeScan.reconcile(windows: [10, 11, 22], revision: beforeScan.revision)
+        beforeScan.inventory(late, revision: beforeScan.revision)
+        expect(beforeScan.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [10, 22, 20, 11],
+               "reactivation before inventory does not move untouched siblings ahead of the previous window")
+        early.inventory(late, revision: early.revision)
+        expect(early.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [22, 10, 20, 11],
+               "focus before the first scan preserves the startup rank of late siblings")
+        func startupOrder() -> [UInt32] {
+            startup.order(late, baseline: Array(late.indices)).compactMap { late[$0].windowID }
+        }
+        startup.inventory(late, revision: old.id)
+        expect(startupOrder() == [22, 10, 11, 20], "a stale scan cannot bind startup ranks")
+        startup.inventory([late[1]], filterPID: 2, revision: startup.revision)
+        startup.inventory([late[1], late[2]], filterPID: 2, revision: startup.revision)
+        expect(startupOrder() == [22, 10, 20, 11], "late siblings share the loading app's rank")
+        let resumed = startup.activate(2)!
+        startup.focus(20, for: resumed)
+        expect(startupOrder() == [20, 22, 10, 11], "only the focused sibling moves ahead of the intervening app")
+        startup.destroyed(10)
+        expect(startupOrder() == [20, 22, 11, 10], "a reused ID has no startup rank")
+        startup.inventory([Entry(windowID: 10, pid: 2, visible: false), late[2]], revision: startup.revision)
+        _ = startup.activate(2)
+        expect(startupOrder().first == 20 && startup.frontAppFocus(for: 2).windowID == nil,
+               "the sole visible window represents an app without becoming observed focus")
+        startup.inventory([Entry(windowID: 10, pid: 2, visible: false), late[2], Entry(windowID: 21, pid: 2)],
+                          revision: startup.revision)
+        startup.destroyed(21)
+        expect(startupOrder().first == 20, "closing a sibling leaves the sole visible window ahead of hidden ones")
         let entries = [Entry(windowID: 20, pid: 2), Entry(windowID: 10, pid: 1),
                        Entry(windowID: 30, pid: 3), Entry(windowID: 11, pid: 1)]
         // C was recorded long ago. A then B activate while AX is unavailable.
