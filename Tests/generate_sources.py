@@ -710,7 +710,7 @@ def main():
     write("WindowServerCapture.swift", "import CoreGraphics\nimport CoreImage\nimport Foundation\nimport ScreenCaptureKit\n"
           + "extension WindowServerCaptureContract.Provider {\n"
           + "".join(declaration(preview_provider, prefix) for prefix in [
-              "    func refreshPreviews(", "    static func captureViaWindowServer(", "    func cachedPreview(",
+              "    func refreshPreviews(", "    static func captureScreenshot(", "    static func captureViaWindowServer(", "    func cachedPreview(",
               "    private func store(", "    private static func rectifiedStripCapture(",
               "    private struct PreviewTarget {",
               "    private static func bestWindowMatch(", "    private static func titlesMatch(",
