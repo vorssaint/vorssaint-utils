@@ -279,33 +279,54 @@ enum AgentCodexResetTests {
         func discover(_ apps: [URL], _ home: URL, _ path: String?) -> URL? {
             AgentCodexServer.candidates(apps: apps, home: home, searchPath: path).first { $0 == codex }
         }
-        let expectedPath = "\(bin.path):\(dependencies.path)"
+        var expectedPath = "\(bin.path):\(dependencies.path)"
         var shellReads = 0
         func loginPath() -> String? {
             shellReads += 1
             return expectedPath
         }
-        let initial = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, searchingShell: false,
+        let initial = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil,
                                                           cancellation: BoundedProcessCancellation(),
                                                           loginPath: loginPath, findExecutable: discover)
         suite.expect(initial.reading == .failure(.missing) && shellReads == 0,
                      "opening profile activity does not start the login shell")
-        let retried = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, searchingShell: true,
+        let retried = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, retryAfter: .missing,
                                                           cancellation: BoundedProcessCancellation(),
                                                           loginPath: loginPath, findExecutable: discover)
         suite.expect((try? retried.reading.get())?.days == [] && retried.shellPath == expectedPath && shellReads == 1,
                      "retry finds the CLI and its dependency using the login shell's PATH and the default Codex home")
         let refreshed = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: retried.shellPath,
-                                                            searchingShell: false, cancellation: BoundedProcessCancellation(),
+                                                            cancellation: BoundedProcessCancellation(),
                                                             loginPath: loginPath, findExecutable: discover)
         suite.expect((try? refreshed.reading.get())?.days == [] && shellReads == 1,
                      "refresh can reuse a previously discovered PATH without running the shell again")
         let cancelled = BoundedProcessCancellation()
         cancelled.cancel()
-        let skipped = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, searchingShell: true,
+        let skipped = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: nil, retryAfter: .missing,
                                                           cancellation: cancelled, loginPath: loginPath, findExecutable: discover)
         suite.expect(skipped.reading == .failure(.unreachable) && shellReads == 1,
                      "cancelling a profile retry before discovery also skips the login shell")
+
+        // A version manager can move a dependency while the CLI itself stays in place.
+        let moved = folder.appending(path: "new-dependencies", directoryHint: .isDirectory)
+        do {
+            try FileManager.default.moveItem(at: dependencies, to: moved)
+        } catch {
+            suite.expect(false, "the fixture dependency can move to a new directory")
+            return
+        }
+        expectedPath = "\(bin.path):\(moved.path)"
+        let stale = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: refreshed.shellPath,
+                                                        cancellation: BoundedProcessCancellation(),
+                                                        loginPath: loginPath, findExecutable: discover)
+        suite.expect(stale.reading == .failure(.unreachable) && shellReads == 1,
+                     "a cached PATH can locate Codex but miss a moved dependency without running the shell")
+        let recovered = AgentCodexServer.readProfileActivity(apps: [], home: home, shellPath: stale.shellPath,
+                                                            retryAfter: .unreachable,
+                                                            cancellation: BoundedProcessCancellation(),
+                                                            loginPath: loginPath, findExecutable: discover)
+        suite.expect((try? recovered.reading.get())?.days == [] && recovered.shellPath == expectedPath && shellReads == 2,
+                     "retry after a failed launch refreshes a previously cached login PATH")
     }
 
     /// Answers each question by its method, with a notification, a request

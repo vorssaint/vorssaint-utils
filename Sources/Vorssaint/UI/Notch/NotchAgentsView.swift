@@ -823,9 +823,9 @@ private struct NotchAgentShareCard: View {
 // MARK: Activity
 
 private struct NotchAgentActivitySourceCard: View {
-    private struct Refresh: Equatable, Sendable {
+    private struct Refresh: Sendable {
         let id = UUID()
-        var searchingShell = false
+        var retryAfter: AgentCodexServer.Failure?
     }
 
     /// Reopening the island can recreate the view, but need not rediscover the CLI.
@@ -842,7 +842,7 @@ private struct NotchAgentActivitySourceCard: View {
     private var usingAccount: Bool { prefersAccount && showsAccount }
 
     var body: some View {
-        let currentRefresh = usingAccount ? refresh : nil
+        let currentRefreshID = usingAccount ? refresh.id : nil
         Group {
             if usingAccount {
                 switch reading {
@@ -859,10 +859,15 @@ private struct NotchAgentActivitySourceCard: View {
                                        sourceControl: showsAccount ? AnyView(sourceMenu) : nil)
             }
         }
-        .task(id: currentRefresh) {
-            guard !Task.isCancelled else { return }
+        .task(id: currentRefreshID) {
+            guard !Task.isCancelled, currentRefreshID == (usingAccount ? refresh.id : nil) else { return }
             reading = nil
-            if let currentRefresh { await readAccount(currentRefresh) }
+            guard currentRefreshID != nil else { return }
+            // A task can restart when the card reappears. Only the button press
+            // authorizes this attempt to read the login shell's PATH.
+            let request = refresh
+            refresh.retryAfter = nil
+            await readAccount(request)
         }
     }
 
@@ -898,8 +903,7 @@ private struct NotchAgentActivitySourceCard: View {
                         .foregroundStyle(.secondary)
                     Button(FeatureStrings.notchMusicExtras(language).retry) {
                         reading = nil
-                        refresh = Refresh(searchingShell: failure == .missing
-                                          || (failure == .unreachable && Self.knownShellPath == nil))
+                        refresh = Refresh(retryAfter: failure)
                     }
                     .buttonStyle(NotchButtonStyle(cornerRadius: 6))
                 } else {
@@ -927,12 +931,12 @@ private struct NotchAgentActivitySourceCard: View {
             await withCheckedContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     continuation.resume(returning: AgentCodexServer.readProfileActivity(
-                        apps: apps, home: home, shellPath: knownPath, searchingShell: request.searchingShell,
+                        apps: apps, home: home, shellPath: knownPath, retryAfter: request.retryAfter,
                         cancellation: cancellation))
                 }
             }
         }, onCancel: { cancellation.cancel() })
-        guard !Task.isCancelled, usingAccount, refresh == request else { return }
+        guard !Task.isCancelled, usingAccount, refresh.id == request.id else { return }
         if let path = attempt.shellPath { Self.knownShellPath = path }
         reading = attempt.reading
     }

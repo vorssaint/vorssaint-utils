@@ -134,11 +134,13 @@ enum AgentCodexServer {
     }
 
     /// A user-initiated retry can use the login shell's PATH for discovery and execution.
-    static func readProfileActivity(apps: [URL], home: URL, shellPath: String?, searchingShell: Bool,
+    static func readProfileActivity(apps: [URL], home: URL, shellPath: String?, retryAfter failure: Failure? = nil,
                                     cancellation: BoundedProcessCancellation, loginPath: () -> String? = loginShellPath,
                                     findExecutable: ([URL], URL, String?) -> URL? = executable)
         -> (reading: Result<CodexAccountTokenActivity, Failure>, shellPath: String?) {
         guard !cancellation.isCancelled else { return (.failure(.unreachable), shellPath) }
+        // Codex may still be installed while a dependency moved off the cached PATH.
+        let searchingShell = failure == .missing || failure == .unreachable
         let path = searchingShell ? loginPath() ?? shellPath : shellPath
         guard !cancellation.isCancelled else { return (.failure(.unreachable), path) }
         guard let executable = findExecutable(apps, home, path) else {
