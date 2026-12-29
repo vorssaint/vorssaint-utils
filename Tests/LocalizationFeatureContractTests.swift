@@ -229,6 +229,8 @@ enum LocalizationFeatureContractTests {
                    && strings.dockPreviewBackgroundOpacityGlassCaption != strings.dockPreviewBackgroundOpacityCaption,
                    "\(prefix) Dock Preview background explains why Liquid Glass turns it off")
             let previewApps = FeatureStrings.windowPreviewExclusions(language)
+            suite.expect(!previewApps.browserFavicons.isEmpty && !previewApps.browserFaviconsCaption.isEmpty,
+                   "\(prefix) browser favicons have a localized title and permission explanation")
             suite.expect(!previewApps.dockAppScopeCaption.isEmpty
                    && previewApps.dockAppScopeCaption != previewApps.caption,
                    "\(prefix) Dock icon filtering and pausing thumbnail capture have distinct explanations")

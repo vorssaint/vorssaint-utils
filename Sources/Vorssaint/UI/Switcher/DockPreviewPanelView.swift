@@ -411,6 +411,10 @@ private struct DockPreviewCard: View {
     }
 
     var body: some View {
+        BrowserWindowIcon(window: window, content: card)
+    }
+
+    private func card(favicon: NSImage?) -> some View {
         VStack(spacing: DockPreviewSupport.cardTitleSpacing) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -422,7 +426,7 @@ private struct DockPreviewCard: View {
                         .aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .padding(DockPreviewSupport.cardThumbnailInset)
-                } else if let icon = window.appIcon {
+                } else if let icon = favicon ?? window.appIcon {
                     // Drawn as a watermark, not as content. Every card in a
                     // panel belongs to the app whose Dock icon opened it, and
                     // that icon is already in the header, so this says nothing
@@ -446,7 +450,7 @@ private struct DockPreviewCard: View {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         HStack(alignment: .bottom, spacing: 8) {
-                            if let icon = window.appIcon {
+                            if let icon = favicon ?? window.appIcon {
                                 Image(nsImage: icon)
                                     .resizable()
                                     .frame(width: DockPreviewSupport.cardAppBadgeSize,
