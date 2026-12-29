@@ -162,6 +162,36 @@ enum QuickTogglesSupport {
         .map(\.pid)
     }
 
+    // MARK: - Show desktop
+
+    /// The apps Show desktop hides: regular GUI apps, never Vorssaint or
+    /// Finder, and never an app the user already hid, so restoring this
+    /// action cannot bring that app back.
+    static func desktopHideTargets(_ apps: [DesktopHideCandidate],
+                                   ownPID: Int32,
+                                   finderBundleID: String) -> [Int32] {
+        apps.filter { app in
+            app.activationPolicyRawValue == regularActivationPolicy
+                && !app.isTerminated
+                && app.pid != ownPID
+                && app.bundleIdentifier != finderBundleID
+                && !vorssaintBundleIdentifiers.contains(app.bundleIdentifier ?? "")
+                && !app.isHidden
+        }
+        .map(\.pid)
+    }
+
+    /// The saved pids Show desktop may unhide, in the order they were hidden.
+    /// An app that quit while hidden, or that is no longer a regular running
+    /// app, is dropped.
+    static func desktopRestoreTargets(hiddenPIDs: [Int32],
+                                      stillRunning: [DesktopHideCandidate]) -> [Int32] {
+        let eligible = Set(stillRunning.filter { app in
+            app.activationPolicyRawValue == regularActivationPolicy && !app.isTerminated
+        }.map(\.pid))
+        return hiddenPIDs.filter { eligible.contains($0) }
+    }
+
 }
 
 /// One running app as Quit apps sees it, reduced to the facts the targeting
@@ -171,6 +201,16 @@ struct QuitAppsCandidate: Equatable {
     let bundleIdentifier: String?
     let activationPolicyRawValue: Int
     let isTerminated: Bool
+}
+
+/// One running app as Show desktop sees it, kept AppKit-free for the unit
+/// harness.
+struct DesktopHideCandidate: Equatable {
+    let pid: Int32
+    let bundleIdentifier: String?
+    let activationPolicyRawValue: Int
+    let isTerminated: Bool
+    let isHidden: Bool
 }
 
 /// What Return does in the Quit apps window, chosen by how it was opened.

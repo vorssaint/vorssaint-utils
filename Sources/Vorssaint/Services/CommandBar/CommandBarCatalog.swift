@@ -682,6 +682,12 @@ enum CommandBarCatalog {
                 icon: .symbol("desktopcomputer"),
                 run: { _ in QuickTogglesService.shared.toggleDesktopIcons() }))
             entries.append(CommandBarEntry(
+                id: "action.showDesktop",
+                title: toggles.desktopIsShown ? togglesText.restoreWindowsTitle : togglesText.showDesktopTitle,
+                subtitle: togglesArea,
+                icon: .symbol(toggles.desktopIsShown ? "rectangle.on.rectangle" : "rectangle.on.rectangle.slash"),
+                run: { _ in QuickTogglesService.shared.toggleShowDesktop() }))
+            entries.append(CommandBarEntry(
                 id: "action.emptyTrash",
                 title: togglesText.emptyTrashTitle,
                 subtitle: togglesArea,
