@@ -1,10 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Combine
 import CryptoKit
 import Foundation
 import ImageIO
 import SQLite3
+
+struct BrowserFaviconTarget: Hashable {
+    let pid: pid_t
+    let owner: pid_t
+    let id: CGWindowID
+
+    init?(_ window: SwitcherItem) {
+        guard let id = window.windowID else { return nil }
+        self.id = id
+        pid = window.pid
+        owner = window.windowOwnerPID
+    }
+}
 
 struct BrowserFaviconResult {
     enum Status {
@@ -25,6 +39,85 @@ struct BrowserFaviconResult {
     init(_ status: Status, _ image: CGImage? = nil) {
         self.status = status
         self.image = image
+    }
+}
+
+/// Window bindings are hints. Only a confirmed page can share an
+/// image across windows or recover it when a tab becomes active again.
+final class BrowserFaviconHistory: @unchecked Sendable {
+    private final class Binding {
+        let page: SHA256.Digest?
+        let titleHash: Int
+        let status: BrowserFaviconResult.Status
+
+        init(page: SHA256.Digest?, title: String, status: BrowserFaviconResult.Status) {
+            self.page = page
+            titleHash = title.hashValue
+            self.status = status
+        }
+    }
+    private final class Entry {
+        let result: BrowserFaviconResult
+        let loaded: ContinuousClock.Instant
+
+        init(_ result: BrowserFaviconResult, now: ContinuousClock.Instant) {
+            self.result = result
+            loaded = now
+        }
+
+        func reusable(at now: ContinuousClock.Instant, prefetch: Bool) -> Bool {
+            // Inventory polls still check AX for tab changes. Only an open
+            // card refreshes a known icon or retries a recent miss promptly.
+            let fresh = loaded + .seconds(300) > now
+            switch result.status {
+            case .favicon, .touchIcon: return prefetch || fresh
+            default: return prefetch && fresh
+            }
+        }
+    }
+    private let bindings = ThumbnailCache<BrowserFaviconTarget, Binding>(byteBudget: 128, countLimit: 128)
+    private let pages = ThumbnailCache<SHA256.Digest, Entry>(byteBudget: 10 * 1024 * 1024, countLimit: 128)
+    private let updates = PassthroughSubject<(target: BrowserFaviconTarget, titleHash: Int, result: BrowserFaviconResult), Never>()
+
+    func images(for target: BrowserFaviconTarget, title: String) -> AnyPublisher<BrowserFaviconResult, Never> {
+        let titleHash = title.hashValue
+        return updates.filter { $0.target == target && $0.titleHash == titleHash }.map(\.result)
+            .removeDuplicates(by: { $0.image === $1.image && $0.status == $1.status })
+            .eraseToAnyPublisher()
+    }
+
+    func cached(_ target: BrowserFaviconTarget, title: String) -> BrowserFaviconResult? {
+        guard let binding = bindings.value(for: target), binding.titleHash == title.hashValue else { return nil }
+        if let page = binding.page, let entry = pages.value(for: page) {
+            return BrowserFaviconResult(binding.status, entry.result.image)
+        }
+        return binding.status == .favicon || binding.status == .touchIcon ? nil : BrowserFaviconResult(binding.status)
+    }
+
+    func update(_ target: BrowserFaviconTarget, title: String, page: String?, prefetch: Bool = false,
+                now: ContinuousClock.Instant = .now, load: (String) -> BrowserFaviconResult?) -> BrowserFaviconResult? {
+        let result: BrowserFaviconResult
+        if let page, !page.isEmpty {
+            let digest = SHA256.hash(data: Data(page.utf8))
+            let previous = pages.value(for: digest)
+            if let previous, previous.reusable(at: now, prefetch: prefetch) {
+                result = previous.result
+            } else {
+                // A cancelled load must not change the binding or notify open cards.
+                guard let loaded = load(page) else { return nil }
+                result = BrowserFaviconResult(loaded.status, loaded.image ?? previous?.result.image)
+                let cost = result.image.map { Downsampler.cost(of: $0) } ?? 1
+                pages.insert(Entry(result, now: now), cost: cost, for: digest)
+            }
+            bindings.insert(Binding(page: digest, title: title, status: result.status), cost: 1, for: target)
+        } else {
+            result = BrowserFaviconResult(.noPage, cached(target, title: title)?.image)
+            let old = bindings.value(for: target)
+            let page = old?.titleHash == title.hashValue ? old?.page : nil
+            bindings.insert(Binding(page: page, title: title, status: .noPage), cost: 1, for: target)
+        }
+        updates.send((target, title.hashValue, result))
+        return result
     }
 }
 

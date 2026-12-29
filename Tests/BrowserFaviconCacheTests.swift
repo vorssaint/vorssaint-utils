@@ -2,9 +2,88 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SQLite3
 
 enum BrowserFaviconCacheTests {
+    private static func checkRefreshes(_ suite: TestSuite, image: CGImage) {
+        var window = SwitcherItem.window(id: 42, title: "Loading", appName: "Browser", pid: 11,
+                                         isOnScreen: true, isMinimized: false, isFullscreen: false, frame: .zero)
+        let target = BrowserFaviconTarget(window)!
+        window.title = "Document"
+        let refreshed = BrowserFaviconTarget(window.withMinimized(true))!
+        suite.expect(target == refreshed, "title and minimize events preserve the favicon cache key")
+
+        let history = BrowserFaviconHistory()
+        let now = ContinuousClock.now
+        let page = "https://test.example/document"
+        func missing(_ address: String?, after seconds: Int) -> CGImage? {
+            history.update(refreshed, title: window.title, page: address, now: now + .seconds(seconds)) { _ in
+                BrowserFaviconResult(.missing)
+            }?.image
+        }
+        var delivered: [CGImage?] = []
+        let subscription = history.images(for: refreshed, title: window.title).map(\.image)
+            .removeDuplicates(by: { $0 === $1 }).sink { delivered.append($0) }
+        let hit = BrowserFaviconResult(.favicon, image)
+        _ = history.update(target, title: window.title, page: page, now: now) { _ in hit }
+        suite.expect(delivered.count == 1 && delivered[0] === image,
+                     "a background lookup delivers the icon to an already open card")
+        suite.expect(history.cached(refreshed, title: window.title)?.image === image
+                     && history.cached(refreshed, title: "Another tab") == nil,
+                     "a warm card can draw before Accessibility replies, but not for a changed title")
+        var reads = 0
+        let warm = history.update(target, title: window.title, page: page, now: now + .seconds(2)) { _ in
+            reads += 1
+            return BrowserFaviconResult(.missing)
+        }
+        suite.expect(warm?.image === image && reads == 0, "a freshly prefetched icon does not require a second decode")
+        let idle = BrowserFaviconHistory()
+        var acquisitions = 0
+        func poll(_ address: String, at seconds: Int, prefetch: Bool = true) {
+            _ = idle.update(target, title: window.title, page: address, prefetch: prefetch,
+                            now: now + .seconds(seconds)) { url in
+                acquisitions += 1
+                return url == page ? hit : BrowserFaviconResult(.missing)
+            }
+        }
+        for seconds in stride(from: 0, through: 3600, by: 6) { poll(page, at: seconds) }
+        suite.expect(acquisitions == 1, "an hour of unchanged inventory polls needs only one snapshot acquisition")
+        poll(page, at: 3601, prefetch: false)
+        suite.expect(acquisitions == 2, "opening a card refreshes a stale icon")
+        let unknown = "https://test.example/no-icon"
+        poll(unknown, at: 3602)
+        poll(unknown, at: 3608)
+        suite.expect(acquisitions == 3, "same-title navigation loads a new page once and backs off on a miss")
+        poll(unknown, at: 3614, prefetch: false)
+        suite.expect(acquisitions == 4, "background misses do not prevent a visible card from retrying")
+        let changed = history.update(target, title: "Another tab", page: nil, now: now + .seconds(3)) { _ in hit }
+        suite.expect(changed?.status == .noPage && changed?.image == nil && delivered.count == 1,
+                     "a missing URL after a title change neither reuses the old icon nor updates the old card")
+        suite.expect(missing(page, after: 4) === image, "returning to a confirmed page restores its icon")
+        suite.expect(missing(nil, after: 6) === image && missing("", after: 7) === image && missing(page, after: 8) === image,
+                     "a missing AX URL or database miss after snapshot expiry retains the last icon")
+        let other = SwitcherItem.window(id: 42, title: "Document", appName: "Browser", pid: 12,
+                                        isOnScreen: true, isMinimized: false, isFullscreen: false, frame: .zero)
+        suite.expect(history.cached(BrowserFaviconTarget(other)!, title: other.title) == nil,
+                     "another process reusing the window ID never inherits the icon")
+        let reused = history.update(BrowserFaviconTarget(other)!, title: other.title, page: page,
+                                    now: now + .seconds(300)) { _ in BrowserFaviconResult(.timeout) }
+        suite.expect(reused?.image === image && reused?.status == .timeout,
+                     "a new window can retain a confirmed page icon and report the refresh failure")
+        suite.expect(delivered.count == 1, "unchanged lookups and another process do not redraw the card")
+        suite.expect(missing("https://test.example/new", after: 10) == nil && missing(nil, after: 11) == nil,
+                     "confirmed navigation clears the old icon even when the new page has no icon")
+        suite.expect(delivered.count == 2 && delivered[1] == nil, "navigation clears the open card exactly once")
+        subscription.cancel()
+        _ = history.update(target, title: window.title, page: page, now: now) { _ in hit }
+        suite.expect(delivered.count == 2, "closed cards no longer receive icon updates")
+        suite.expect(missing(nil, after: 61) === image && missing(page, after: 3600) === image,
+                     "an unavailable URL or a later cache miss does not expire the same page's icon")
+        suite.expect(missing("https://test.example/other", after: 3601) == nil,
+                     "a different page never inherits the retained icon")
+    }
+
     static func run(_ suite: TestSuite) {
         let inbox = "https://mail.google.com/mail/u/0/#inbox"
         var traversed = false
@@ -49,7 +128,9 @@ enum BrowserFaviconCacheTests {
                 INSERT INTO page_url VALUES ('https://test.example:8443/start', 'test-icon');
                 """))
             let cache = BrowserFaviconCache(.safari, library: library)
-            if cache.lookup("https://test.example:8443/other").image == nil {
+            if let icon = cache.lookup("https://test.example:8443/other").image {
+                checkRefreshes(suite, image: icon)
+            } else {
                 suite.expect(false, "Safari resolves the hashed file for a same-origin cached page")
             }
             for url in ["https://test.example/", "http://test.example:8443/", "file:///start", "about:blank"] {
