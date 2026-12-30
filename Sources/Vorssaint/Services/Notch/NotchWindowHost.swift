@@ -957,7 +957,7 @@ enum NotchStage {
 /// reads back at once, inside it the previous size is still reported while the
 /// server animates. Only a size change is applied synchronously, once the
 /// layer tree is flushed; a move is deferred and would read back stale anywhere.
-private final class NotchFrameProbe {
+final class NotchFrameProbe {
     private let window: NotchPanel
     private var grown = false
 
