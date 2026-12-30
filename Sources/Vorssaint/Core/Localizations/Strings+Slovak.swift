@@ -181,6 +181,7 @@ extension Strings {
         middleClickEnableCaption: "Stlačenie trackpadu tromi prstami funguje ako kliknutie kolieskom myši: otvorí odkazy na novej karte, zatvorí karty a urobí všetko ostatné, čo stredné tlačidlo.",
         middleClickDragConflict: "V macOS je zapnuté ťahanie tromi prstami, ktoré používa tri prsty, preto na stredné kliknutie klikajte štyrmi prstami. Ak chcete používať tri, vypnite ho v Systémových nastaveniach v časti Prístupnosť, Ovládanie kurzora, Možnosti trackpadu.",
         middleClickNoTrackpad: "Dotyky na trackpade sa nedajú čítať. Pripojte podporovaný trackpad.",
+        middleClickEdge: "Ignorovať na každej strane",
         middleClickTapPicker: "Klikne aj jemné ťuknutie",
         middleClickTapOff: "Vypnuté",
         middleClickTapThreeFingers: "3 prsty",

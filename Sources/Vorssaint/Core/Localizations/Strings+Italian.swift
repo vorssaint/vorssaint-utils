@@ -181,6 +181,7 @@ extension Strings {
         middleClickEnableCaption: "Premere il trackpad con tre dita funziona come il clic della rotellina del mouse: aprire i link in una nuova scheda, chiudere le schede e tutto ciò che fa il tasto centrale.",
         middleClickDragConflict: "Il trascinamento a tre dita di macOS è attivo e usa tre dita, quindi fai clic con quattro dita per il clic centrale. Per usarne tre, disattivalo in Impostazioni di Sistema, in Accessibilità, Controllo puntatore, Opzioni trackpad.",
         middleClickNoTrackpad: "Impossibile leggere i tocchi del trackpad. Collega un trackpad supportato.",
+        middleClickEdge: "Ignora su ciascun lato",
         middleClickTapPicker: "Anche un tocco leggero fa clic",
         middleClickTapOff: "Disattivato",
         middleClickTapThreeFingers: "3 dita",

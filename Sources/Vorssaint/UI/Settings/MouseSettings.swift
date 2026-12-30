@@ -45,6 +45,7 @@ struct MouseSettings: View {
     @AppStorage(DefaultsKey.mouseButtonShortcutsEnabled) private var mouseButtonShortcutsEnabled = false
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
     @AppStorage(DefaultsKey.middleClickEnabled) private var middleClickEnabled = false
+    @AppStorage(DefaultsKey.middleClickEdgePercent) private var edgePercent = 0
     @AppStorage(DefaultsKey.middleClickTapFingers) private var middleClickTapFingers = 0
     @AppStorage(DefaultsKey.mouseClickDebounceEnabled) private var mouseClickDebounceEnabled = false
     @AppStorage(DefaultsKey.mouseClickDebounceWindowMs) private var mouseClickDebounceWindow =
@@ -568,6 +569,16 @@ struct MouseSettings: View {
             }
             if middleClickEnabled {
                 VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(l10n.s.middleClickEdge)
+                        Slider(value: Binding(get: { Double(edgePercent) }, set: { value in
+                            edgePercent = Int(value.rounded())
+                            MiddleClickService.shared.syncWithPreferences()
+                        }), in: 0...25, step: 1)
+                        .accessibilityLabel(l10n.s.middleClickEdge)
+                        .accessibilityValue(Text("\(edgePercent)%"))
+                        Text("\(edgePercent)%").monospacedDigit()
+                    }
                     Text(l10n.s.middleClickTapPicker)
                         .font(.subheadline.weight(.medium))
                     HStack(spacing: 8) {

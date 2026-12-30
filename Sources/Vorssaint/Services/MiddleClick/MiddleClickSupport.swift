@@ -15,6 +15,12 @@ enum MiddleClickClickAction: Equatable {
 }
 
 enum MiddleClickSupport {
+    static func rejectsEdgeContact(x: Float, percent: Int) -> Bool {
+        guard percent > 0 else { return false }
+        let margin = Float(min(percent, 25)) / 100
+        return !(margin...1 - margin).contains(x)
+    }
+
     /// How recent the last contact frame must be for its finger count to
     /// describe "now". Frames stream continuously while fingers touch the
     /// trackpad, so anything older means the fingers already lifted.

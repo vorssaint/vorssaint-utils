@@ -70,6 +70,8 @@ final class MiddleClickService: ObservableObject {
     /// Contact state shared between the multitouch callback thread and the
     /// main thread; every access goes through `stateLock`.
     private let stateLock = NSLock()
+    private var edgePercent = 0
+    private var edgeContactSeen = false
     private var fingerCount = 0
     private var lastFrameUptime: TimeInterval = 0
     /// When the contact count last changed, for the press settle guard.
@@ -115,6 +117,7 @@ final class MiddleClickService: ObservableObject {
             middleClickTapFingers: tap)
         tapStateLock.withLock { middleClickOn = enabled }
         stateLock.lock()
+        edgePercent = enabled ? defaults.integer(forKey: DefaultsKey.middleClickEdgePercent) : 0
         tapFingers = tap
         radialMenuTapFingers = radialMenuTap
         resetTapCandidateLocked()
@@ -245,6 +248,7 @@ final class MiddleClickService: ObservableObject {
             suppressedButtonSequence = false
         }
         stateLock.lock()
+        edgeContactSeen = false
         fingerCount = 0
         lastFrameUptime = 0
         fingerCountSince = 0
@@ -361,6 +365,10 @@ final class MiddleClickService: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         var firedFingers: Int?
         stateLock.lock()
+        // Keep the veto through lift-off, even if the palm leaves first.
+        if count > 0, edgePercent > 0, !edgeContactSeen {
+            edgeContactSeen = Multitouch.hasEdgeContact(touches, count: count, percent: edgePercent)
+        }
         if count != fingerCount { fingerCountSince = now }
         fingerCount = count
         lastFrameUptime = now
@@ -370,6 +378,8 @@ final class MiddleClickService: ObservableObject {
             let geometry = Multitouch.touchGeometry(touches: touches, count: count)
             firedFingers = trackTapLocked(count: count, geometry: geometry, now: now)
         }
+        if edgeContactSeen, firedFingers == tapFingers { firedFingers = nil }
+        if count == 0 { edgeContactSeen = false }
         let radialMenuFingers = radialMenuTapFingers
         stateLock.unlock()
         if let firedFingers {
@@ -555,7 +565,7 @@ final class MiddleClickService: ObservableObject {
                 return Unmanaged.passUnretained(event)
             }
             stateLock.lock()
-            let count = fingerCount
+            let count = edgeContactSeen ? 0 : fingerCount
             let age = now - lastFrameUptime
             let settledFor = now - fingerCountSince
             stateLock.unlock()
@@ -718,6 +728,15 @@ private enum Multitouch {
     private static let touchStride = 96
     private static let touchPositionXOffset = 32
     private static let touchPositionYOffset = 36
+
+    static func hasEdgeContact(_ touches: UnsafeMutableRawPointer?, count: Int, percent: Int) -> Bool {
+        guard let touches, count <= 16 else { return true }
+        return (0..<count).contains { index in
+            let x = touches.loadUnaligned(fromByteOffset: index * touchStride + touchPositionXOffset,
+                                          as: Float.self)
+            return MiddleClickSupport.rejectsEdgeContact(x: x, percent: percent)
+        }
+    }
 
     /// Centroid plus spread (mean distance of the touches from the centroid):
     /// the spread is what separates a still tap from a pinch, whose centroid

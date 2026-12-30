@@ -1829,6 +1829,13 @@ enum PointerInputFeatureTests {
                    && Defaults.sanitizedMiddleClickTapFingers(2) == 0
                    && Defaults.sanitizedMiddleClickTapFingers(-1) == 0,
                "any other tap finger count means off")
+        suite.expect(MiddleClickSupport.rejectsEdgeContact(x: 0.09, percent: 10)
+                     && MiddleClickSupport.rejectsEdgeContact(x: 0.91, percent: 10)
+                     && MiddleClickSupport.rejectsEdgeContact(x: .nan, percent: 10)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.1, percent: 10)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.5, percent: 100)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0, percent: 0),
+                     "side margins veto edge touches only when enabled")
         suite.expect(MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
                                                 exceededFingerCount: false, buttonPressedDuring: false,
                                                 positionUnavailable: false, systemDragGestureEnabled: false,
@@ -4816,6 +4823,7 @@ enum MiddleClickTrackpadContract {
         var lastTransformEnd: TimeInterval?
         var suppressedButtonSequence = false
         var fingerCount = 0
+        var edgeContactSeen = false
         var lastFrameUptime: TimeInterval = 0
         var fingerCountSince: TimeInterval = 0
         func releaseHeldMiddleButton() {}

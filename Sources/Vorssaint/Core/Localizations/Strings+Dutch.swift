@@ -178,6 +178,7 @@ extension Strings {
         middleClickEnableCaption: "Drukken met drie vingers op het trackpad werkt als klikken op het muiswiel: open links in een nieuw tabblad, sluit tabbladen en voer andere middelste-knopacties uit.",
         middleClickDragConflict: "Slepen met drie vingers van macOS is ingeschakeld en gebruikt drie vingers. Klik daarom met vier vingers voor de middelste klik. Wil je drie vingers gebruiken, schakel slepen met drie vingers dan uit in Systeeminstellingen onder ‘Toegankelijkheid’, ‘Aanwijzerbediening’, ‘Trackpadopties’.",
         middleClickNoTrackpad: "Trackpadaanrakingen kunnen niet worden gelezen. Sluit een ondersteund trackpad aan.",
+        middleClickEdge: "Aan elke kant negeren",
         middleClickTapPicker: "Licht tikken werkt ook als klik",
         middleClickTapOff: "Uit",
         middleClickTapThreeFingers: "3 vingers",
