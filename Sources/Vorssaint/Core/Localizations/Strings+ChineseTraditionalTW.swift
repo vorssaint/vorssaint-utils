@@ -182,6 +182,7 @@ extension Strings {
         middleClickDragConflict: "macOS 的三指拖移已開啟並佔用三指，因此請用四指按下來進行中鍵點按。如要使用三指，請在系統設定的輔助使用、指標控制、觸控式軌跡板選項中將其關閉。",
         middleClickNoTrackpad: "無法讀取觸控式軌跡板的觸碰輸入。請連接支援的觸控式軌跡板。",
         middleClickEdge: "左右兩側各忽略",
+        middleClickBottom: "忽略底部區域",
         middleClickTapPicker: "輕點也可點按",
         middleClickTapOff: "關閉",
         middleClickTapThreeFingers: "3 根手指",

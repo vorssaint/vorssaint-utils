@@ -182,6 +182,7 @@ extension Strings {
         middleClickDragConflict: "Das Ziehen mit drei Fingern von macOS ist aktiviert und belegt drei Finger, klicke daher für den Mittelklick mit vier Fingern. Um drei zu nutzen, schalte es in den Systemeinstellungen unter Bedienungshilfen, Zeigersteuerung, Trackpad-Optionen aus.",
         middleClickNoTrackpad: "Trackpad-Berührungen können nicht gelesen werden. Schließe ein unterstütztes Trackpad an.",
         middleClickEdge: "Je Seite ignorieren",
+        middleClickBottom: "Unten ignorieren",
         middleClickTapPicker: "Leichtes Tippen klickt ebenfalls",
         middleClickTapOff: "Aus",
         middleClickTapThreeFingers: "3 Finger",

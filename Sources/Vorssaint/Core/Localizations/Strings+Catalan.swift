@@ -234,6 +234,7 @@ extension Strings {
         middleClickDragConflict: "L’arrossegament amb tres dits del macOS està activat i fa servir tres dits, així que fes clic amb quatre dits per al clic central. Per fer-ne servir tres, desactiva l’arrossegament amb tres dits a l’app Configuració del Sistema > Accessibilitat > Control del punter > Opcions del trackpad.",
         middleClickNoTrackpad: "No es poden llegir els tocs del trackpad. Connecta un trackpad compatible.",
         middleClickEdge: "Ignora a cada costat",
+        middleClickBottom: "Ignora a la vora inferior",
         middleClickTapPicker: "Un toc suau també fa clic",
         middleClickTapOff: "Desactivat",
         middleClickTapThreeFingers: "3 dits",

@@ -71,6 +71,7 @@ final class MiddleClickService: ObservableObject {
     /// main thread; every access goes through `stateLock`.
     private let stateLock = NSLock()
     private var edgePercent = 0
+    private var bottomPercent = 0
     private var edgeContactSeen = false
     private var fingerCount = 0
     private var lastFrameUptime: TimeInterval = 0
@@ -118,6 +119,7 @@ final class MiddleClickService: ObservableObject {
         tapStateLock.withLock { middleClickOn = enabled }
         stateLock.lock()
         edgePercent = enabled ? defaults.integer(forKey: DefaultsKey.middleClickEdgePercent) : 0
+        bottomPercent = enabled ? defaults.integer(forKey: DefaultsKey.middleClickBottomPercent) : 0
         tapFingers = tap
         radialMenuTapFingers = radialMenuTap
         resetTapCandidateLocked()
@@ -366,8 +368,8 @@ final class MiddleClickService: ObservableObject {
         var firedFingers: Int?
         stateLock.lock()
         // Keep the veto through lift-off, even if the palm leaves first.
-        if count > 0, edgePercent > 0, !edgeContactSeen {
-            edgeContactSeen = Multitouch.hasEdgeContact(touches, count: count, percent: edgePercent)
+        if count > 0, edgePercent > 0 || bottomPercent > 0, !edgeContactSeen {
+            edgeContactSeen = Multitouch.hasEdgeContact(touches, count: count, side: edgePercent, bottom: bottomPercent)
         }
         if count != fingerCount { fingerCountSince = now }
         fingerCount = count
@@ -729,12 +731,14 @@ private enum Multitouch {
     private static let touchPositionXOffset = 32
     private static let touchPositionYOffset = 36
 
-    static func hasEdgeContact(_ touches: UnsafeMutableRawPointer?, count: Int, percent: Int) -> Bool {
+    static func hasEdgeContact(_ touches: UnsafeMutableRawPointer?, count: Int, side: Int, bottom: Int) -> Bool {
         guard let touches, count <= 16 else { return true }
         return (0..<count).contains { index in
             let x = touches.loadUnaligned(fromByteOffset: index * touchStride + touchPositionXOffset,
                                           as: Float.self)
-            return MiddleClickSupport.rejectsEdgeContact(x: x, percent: percent)
+            let y = touches.loadUnaligned(fromByteOffset: index * touchStride + touchPositionYOffset,
+                                          as: Float.self)
+            return MiddleClickSupport.rejectsEdgeContact(x: x, y: y, side: side, bottom: bottom)
         }
     }
 

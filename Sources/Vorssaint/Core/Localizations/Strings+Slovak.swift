@@ -182,6 +182,7 @@ extension Strings {
         middleClickDragConflict: "V macOS je zapnuté ťahanie tromi prstami, ktoré používa tri prsty, preto na stredné kliknutie klikajte štyrmi prstami. Ak chcete používať tri, vypnite ho v Systémových nastaveniach v časti Prístupnosť, Ovládanie kurzora, Možnosti trackpadu.",
         middleClickNoTrackpad: "Dotyky na trackpade sa nedajú čítať. Pripojte podporovaný trackpad.",
         middleClickEdge: "Ignorovať na každej strane",
+        middleClickBottom: "Ignorovať pri dolnom okraji",
         middleClickTapPicker: "Klikne aj jemné ťuknutie",
         middleClickTapOff: "Vypnuté",
         middleClickTapThreeFingers: "3 prsty",

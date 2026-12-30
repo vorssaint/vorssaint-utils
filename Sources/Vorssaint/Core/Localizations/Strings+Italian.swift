@@ -182,6 +182,7 @@ extension Strings {
         middleClickDragConflict: "Il trascinamento a tre dita di macOS è attivo e usa tre dita, quindi fai clic con quattro dita per il clic centrale. Per usarne tre, disattivalo in Impostazioni di Sistema, in Accessibilità, Controllo puntatore, Opzioni trackpad.",
         middleClickNoTrackpad: "Impossibile leggere i tocchi del trackpad. Collega un trackpad supportato.",
         middleClickEdge: "Ignora su ciascun lato",
+        middleClickBottom: "Ignora in basso",
         middleClickTapPicker: "Anche un tocco leggero fa clic",
         middleClickTapOff: "Disattivato",
         middleClickTapThreeFingers: "3 dita",

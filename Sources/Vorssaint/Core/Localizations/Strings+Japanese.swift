@@ -182,6 +182,7 @@ extension Strings {
         middleClickDragConflict: "macOSの3本指のドラッグがオンで3本指を使用するため、中クリックは4本指でクリックしてください。3本指を使うには、システム設定のアクセシビリティ、ポインタコントロール、トラックパッドオプションでオフにしてください。",
         middleClickNoTrackpad: "トラックパッドのタッチを読み取れません。対応するトラックパッドを接続してください。",
         middleClickEdge: "左右それぞれの無効幅",
+        middleClickBottom: "下端の無効幅",
         middleClickTapPicker: "軽いタップでもクリック",
         middleClickTapOff: "オフ",
         middleClickTapThreeFingers: "3 本指",

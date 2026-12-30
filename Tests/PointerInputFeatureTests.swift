@@ -1829,12 +1829,17 @@ enum PointerInputFeatureTests {
                    && Defaults.sanitizedMiddleClickTapFingers(2) == 0
                    && Defaults.sanitizedMiddleClickTapFingers(-1) == 0,
                "any other tap finger count means off")
-        suite.expect(MiddleClickSupport.rejectsEdgeContact(x: 0.09, percent: 10)
-                     && MiddleClickSupport.rejectsEdgeContact(x: 0.91, percent: 10)
-                     && MiddleClickSupport.rejectsEdgeContact(x: .nan, percent: 10)
-                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.1, percent: 10)
-                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.5, percent: 100)
-                     && !MiddleClickSupport.rejectsEdgeContact(x: 0, percent: 0),
+        suite.expect(MiddleClickSupport.rejectsEdgeContact(x: 0.5, y: 0.09, side: 0, bottom: 10)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0, y: 0.1, side: 0, bottom: 10)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.5, y: 1, side: 10, bottom: 10)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.5, y: 0, side: 10, bottom: 0),
+                     "bottom margin is independent and leaves the top active")
+        suite.expect(MiddleClickSupport.rejectsEdgeContact(x: 0.09, y: 0.5, side: 10, bottom: 0)
+                     && MiddleClickSupport.rejectsEdgeContact(x: 0.91, y: 0.5, side: 10, bottom: 0)
+                     && MiddleClickSupport.rejectsEdgeContact(x: .nan, y: 0.5, side: 10, bottom: 0)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.1, y: 0.5, side: 10, bottom: 0)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0.5, y: 0.5, side: 100, bottom: 0)
+                     && !MiddleClickSupport.rejectsEdgeContact(x: 0, y: 0.5, side: 0, bottom: 0),
                      "side margins veto edge touches only when enabled")
         suite.expect(MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
                                                 exceededFingerCount: false, buttonPressedDuring: false,
