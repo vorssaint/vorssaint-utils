@@ -1161,7 +1161,9 @@ def main():
           + "final class Service: Fixture {\n"
           + "".join(declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift", prefix)
                     .replace("private func", "func", 1) for prefix in [
-                        "    private func openApplications(", "    private func runningApplication(for"])
+                        "    private func openApplications(", "    private func runningApplication(for",
+                        "    private func restart(_ app:", "    private func completeRestart(",
+                        "    private func cancelPendingRestart("])
           + "}\n}\n")
     write("CommandBarBrightness.swift", "import AppKit\n"
           + "extension CommandBarFeatureTests.BrightnessHost {\n"

@@ -285,8 +285,8 @@ final class CommandBarService: ObservableObject {
     /// The system only shows its Accessibility prompt once; after that a
     /// refusal is a beep, the pattern the other quick tools follow.
     private var promptedForAccessibility = false
-    private var restartObserver: NSObjectProtocol?
-    private var restartPID: pid_t?
+    private var restartObserver: NSKeyValueObservation?
+    private var restartApp: NSRunningApplication?
     private var restartURL: URL?
 
     private init() {
@@ -2525,20 +2525,19 @@ final class CommandBarService: ObservableObject {
         hide()
         cancelPendingRestart()
         let pid = app.processIdentifier
-        restartPID = pid
+        restartApp = app
         restartURL = url
-        let center = NSWorkspace.shared.notificationCenter
-        restartObserver = center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
-                                             object: nil,
-                                             queue: .main) { [weak self] note in
-            guard let terminated = note.userInfo?[NSWorkspace.applicationUserInfoKey]
-                    as? NSRunningApplication,
-                  terminated.processIdentifier == self?.restartPID else { return }
-            self?.completeRestart()
+        // The app's own state rather than the termination notification: macOS
+        // does not post that one for menu bar apps.
+        restartObserver = app.observe(\.isTerminated) { [weak self] app, _ in
+            DispatchQueue.main.async {
+                guard app.isTerminated, self?.restartApp == app else { return }
+                self?.completeRestart()
+            }
         }
         app.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard self?.restartPID == pid,
+            guard self?.restartApp == app,
                   let running = NSRunningApplication(processIdentifier: pid),
                   !running.isTerminated, running.terminate() else {
                 self?.cancelPendingRestart()
@@ -2547,7 +2546,7 @@ final class CommandBarService: ObservableObject {
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-            guard self?.restartPID == pid else { return }
+            guard self?.restartApp == app else { return }
             self?.cancelPendingRestart()
         }
     }
@@ -2568,11 +2567,9 @@ final class CommandBarService: ObservableObject {
     }
 
     private func cancelPendingRestart() {
-        if let restartObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(restartObserver)
-        }
+        restartObserver?.invalidate()
         restartObserver = nil
-        restartPID = nil
+        restartApp = nil
         restartURL = nil
     }
 
