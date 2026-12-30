@@ -146,12 +146,15 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
     var scrollable = true
     var acceptsSliderScroll: Bool { scrollable && isEnabled }
     var trackingChanged: ((Bool) -> Void)?
+    private(set) var trackingMouse = false
     private var scroll = SliderScroll()
     private var scrolling = false
+    private var pendingScrollEvents: [NSEvent] = []
 
     func cancelScroll() {
         finishScrollEditing()
         scroll = SliderScroll()
+        pendingScrollEvents.removeAll()
     }
 
     private func finishScrollEditing() {
@@ -167,6 +170,15 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
 
     override func mouseDown(with event: NSEvent) {
         cancelScroll()
+        guard isEnabled else { return }
+        // AppKit can send its final action after the cell stops tracking.
+        // Keep that action inside the same edit as the rest of this click.
+        trackingMouse = true
+        trackingChanged?(true)
+        defer {
+            trackingMouse = false
+            trackingChanged?(false)
+        }
         super.mouseDown(with: event)
     }
 
@@ -175,8 +187,13 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
             cancelScroll()
             return SliderScroll.pass(event, from: self)
         }
+        if scroll.verticalOnly != isVertical {
+            cancelScroll()
+            scroll.verticalOnly = isVertical
+        }
         if event.phase.contains(.began) {
             finishScrollEditing()
+            pendingScrollEvents.removeAll(keepingCapacity: true)
             scrolling = true
             trackingChanged?(true)
         }
@@ -186,8 +203,19 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
                 finishScrollEditing()
             }
         }
-        switch scroll.handle(event, current: doubleValue, range: minValue...maxValue) {
-        case .pass: SliderScroll.pass(event, from: self)
+        let outcome = scroll.handle(event, current: doubleValue, range: minValue...maxValue)
+        if scroll.isChoosingAxis {
+            if event.phase.contains(.began) || event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
+                pendingScrollEvents.append(event)
+            }
+            return
+        }
+        // The strip gets the original begin and small deltas in order, even
+        // when the deciding event only moves up.
+        let pending = pendingScrollEvents
+        pendingScrollEvents.removeAll()
+        switch outcome {
+        case .pass: SliderScroll.pass(event, from: self, after: pending)
         case .hold: break
         case .move(let value):
             guard value != doubleValue else { return }
@@ -225,7 +253,9 @@ private final class NotchLevelCell: NSSliderCell {
         let started = super.startTracking(at: startPoint, in: controlView)
         if started {
             isTracking = true
-            trackingChanged?(true)
+            if (controlView as? NotchLevelControl)?.trackingMouse != true {
+                trackingChanged?(true)
+            }
         }
         return started
     }
@@ -234,7 +264,9 @@ private final class NotchLevelCell: NSSliderCell {
                                in controlView: NSView, mouseIsUp flag: Bool) {
         super.stopTracking(last: lastPoint, current: stopPoint, in: controlView, mouseIsUp: flag)
         isTracking = false
-        trackingChanged?(false)
+        if (controlView as? NotchLevelControl)?.trackingMouse != true {
+            trackingChanged?(false)
+        }
     }
 
     override func drawBar(inside rect: NSRect, flipped: Bool) {
@@ -269,4 +301,14 @@ private final class NotchLevelCell: NSSliderCell {
     }
 
     override func drawKnob(_ knobRect: NSRect) {}
+
+    /// The knob is never drawn, so it has no length either. AppKit then maps
+    /// the pointer across the whole track, as the fill is drawn, rather than
+    /// along a run shortened by half a hidden knob at each end, which left the
+    /// fill behind the pointer near the start and ahead of it near the end.
+    override func knobRect(flipped: Bool) -> NSRect {
+        let knob = super.knobRect(flipped: flipped)
+        return isFader ? NSRect(x: knob.minX, y: knob.midY, width: knob.width, height: 0)
+            : NSRect(x: knob.midX, y: knob.minY, width: 0, height: knob.height)
+    }
 }

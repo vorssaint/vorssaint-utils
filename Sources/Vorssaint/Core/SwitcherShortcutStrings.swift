@@ -12,6 +12,9 @@ extension FeatureStrings {
         case .enUS:
             return .init(allWindows: "All windows",
                          allWindowsCaption: "Use a separate shortcut to cycle through windows from all apps in any layout. Your window filters still apply.")
+        case .nl:
+            return .init(allWindows: "Alle vensters",
+                         allWindowsCaption: "Gebruik een aparte sneltoets om vensters van alle apps in elke indeling te doorlopen. Je vensterfilters blijven gelden.")
         case .ptBR:
             return .init(allWindows: "Todas as janelas",
                          allWindowsCaption: "Use um atalho separado para percorrer janelas de todos os apps em qualquer layout. Os filtros de janelas continuam valendo.")
@@ -24,9 +27,15 @@ extension FeatureStrings {
         case .es:
             return .init(allWindows: "Todas las ventanas",
                          allWindowsCaption: "Usa un atajo independiente para recorrer las ventanas de todas las apps con cualquier diseño. Los filtros de ventanas siguen aplicándose.")
+        case .ca:
+            return .init(allWindows: "Totes les finestres",
+                         allWindowsCaption: "Utilitza una drecera a part per recórrer les finestres de totes les apps amb qualsevol disposició. Els filtres de finestres continuen actius.")
         case .sk:
             return .init(allWindows: "Všetky okná",
                          allWindowsCaption: "Samostatnou skratkou prepínajte medzi oknami všetkých aplikácií v ľubovoľnom rozložení. Filtre okien platia naďalej.")
+        case .cs:
+            return .init(allWindows: "Všechna okna",
+                         allWindowsCaption: "Samostatnou zkratkou přepínejte mezi okny všech aplikací v libovolném rozložení. Filtry oken platí nadále.")
         case .de:
             return .init(allWindows: "Alle Fenster",
                          allWindowsCaption: "Mit einem eigenen Tastenkürzel durch die Fenster aller Apps wechseln, in jedem Layout. Deine Fensterfilter gelten weiterhin.")

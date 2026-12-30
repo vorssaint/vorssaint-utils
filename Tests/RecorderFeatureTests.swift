@@ -223,7 +223,7 @@ enum RecorderFeatureTests {
         let recorderSessionSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift",
             encoding: .utf8)) ?? ""
-        suite.expect(recorderSessionSource.contains("RecorderSystemAudioTap.make(hearing: Self.windowOwner(of: region))")
+        suite.expect(recorderSessionSource.contains("RecorderSystemAudioTap.make(hearing: region.flatMap(Self.windowOwner))")
                 && recorderSessionSource.contains("WindowServerSupport.ownerProcessID(ofWindowID:)"),
                "a window recording hears the app that owns the window, found by its window number")
         suite.expect(systemAudioTapSource.contains("awaitingApp = true")
@@ -295,7 +295,7 @@ enum RecorderFeatureTests {
                "the high preset keeps every pixel")
         suite.expect(RecorderSupport.outputSize(source: CGSize(width: 2940, height: 1912), quality: .balanced)
                 == CGSize(width: 2940, height: 1912),
-               "the default preset keeps every pixel too, so text stays as sharp as on screen")
+               "balanced video keeps every pixel")
         let highRate = RecorderSupport.averageBitRate(width: 2940, height: 1912, fps: 60,
                                                       quality: .high)
         let balancedRate = RecorderSupport.averageBitRate(width: 2940, height: 1912, fps: 60,
@@ -303,7 +303,7 @@ enum RecorderFeatureTests {
         let smallRate = RecorderSupport.averageBitRate(width: 1470, height: 956, fps: 60,
                                                        quality: .small)
         suite.expect(highRate > balancedRate && balancedRate > smallRate,
-               "the presets differ by bits, and only the small one by pixels")
+               "the presets use progressively smaller dimensions and video bit rates")
         suite.expect(RecorderSupport.averageBitRate(width: 64, height: 64, fps: 30, quality: .small)
                 >= 800_000,
                "even a tiny area gets a usable stream")
@@ -388,7 +388,7 @@ enum RecorderFeatureTests {
                                                  withIntermediateDirectories: true)
         let importedTake = RecorderTakeStore.Take(id: importedID, folder: importedFolder)
         suite.expect(RecorderTakeStore.shared.importVideo(at: importSource, into: importedTake),
-               "an ordinary video is staged as an editor take")
+               "an ordinary video is staged as an editor take (\(RecorderDiskSpaceTests.readings(at: importedFolder)))")
         suite.expect((try? Data(contentsOf: importedTake.videoURL)) == masterBytes,
                "the staged editor take keeps every source byte")
         let changedSourceBytes = Data("changed outside the editor".utf8)
@@ -560,6 +560,33 @@ enum RecorderFeatureTests {
                 && RecorderSupport.sanitizedAudioGain(3) == 1
                 && RecorderSupport.sanitizedAudioGain(.nan) == 1,
                "audio gain stays inside the editor's safe range")
+
+        let legacyExport = RecorderEditDocument.decoded(Data("{\"gifFrameRate\":24}".utf8))
+        suite.expect(legacyExport.resolvedExportFormat == .video
+                && legacyExport.resolvedGIFScalePercent == 75
+                && legacyExport.resolvedGIFFrameRate == 24,
+               "legacy documents default to video and 75 percent GIF while preserving custom FPS")
+        var independentExport = RecorderEditDocument(exportFormat: "gif", gifScalePercent: 37, gifFrameRate: 24)
+        independentExport.quality = "high"
+        suite.expect(independentExport.outputScale(for: .video) == 1
+                && independentExport.outputScale(for: .gif) == 0.37,
+               "video and GIF retain independent scales")
+        suite.expect(RecorderEditDocument.decoded(independentExport.encoded()) == independentExport,
+               "format, custom GIF scale and FPS round trip")
+        independentExport.exportFormat = "invalid"
+        independentExport.gifScalePercent = 999
+        independentExport.gifFrameRate = 51
+        let repairedExport = independentExport.sanitized(duration: 12)
+        suite.expect(repairedExport.exportFormat == "video" && repairedExport.gifScalePercent == 100
+                && repairedExport.gifFrameRate == 12,
+               "invalid export values fall back or clamp")
+        independentExport.gifScalePercent = -1
+        independentExport.gifFrameRate = 0
+        suite.expect(independentExport.resolvedGIFScalePercent == 1
+                && independentExport.resolvedGIFFrameRate == 12
+                && RecorderSupport.sanitizedGIFFrameRate(1) == 1
+                && RecorderSupport.sanitizedGIFFrameRate(50) == 50,
+               "GIF settings enforce both range boundaries")
 
         var document = RecorderEditDocument()
         suite.expect(!document.isEdited(duration: 12) && !document.zoomsOnTyping,
@@ -891,10 +918,10 @@ enum RecorderFeatureTests {
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }.joined(separator: " ")
         suite.expect(recorderSessionShape.contains(
-            "await MainActor.run { pointer.start() typing.start() }"
+            "await MainActor.run { pointer?.start() typing?.start() }"
         ), "the recorder installs its event monitors on the main thread")
         suite.expect(recorderSessionShape.contains(
-            "await MainActor.run { (pointer.stop(), typing.stop()) }"
+            "await MainActor.run { (pointer?.stop(), typing?.stop()) }"
         ), "the recorder removes its event monitors on the main thread")
 
         let uniform = RecorderMotion.resampled(
@@ -1124,7 +1151,7 @@ enum RecorderFeatureTests {
         let storedPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         let secondPicture = RecorderTakeStore.shared.importImage(at: pictureSource, into: pictureTake)
         suite.expect(storedPicture != nil && secondPicture != nil && storedPicture != secondPicture,
-               "images with the same filename get independent copies inside the recording")
+               "images with the same filename get independent copies inside the recording (\(RecorderDiskSpaceTests.readings(at: pictureTake.folder)))")
         if let storedPicture {
             suite.expect(MediaSupport.imageThumbnail(at: storedPicture, maxPixel: 2) != nil,
                    "the picked filename is decoded without trimming away meaningful whitespace")
@@ -1218,7 +1245,9 @@ enum RecorderFeatureTests {
                "redrawing a blur's area keeps its strength")
         let copyGIFSource = recorderControllerSource.components(separatedBy: "func copyGIF()").last?
             .components(separatedBy: "\n    func ").first ?? ""
-        suite.expect(copyGIFSource.contains("GeneralPasteboardAccess.shared.async({\n                RecorderGIFClipboard.publish(fileURL: url)"),
+        let clipboardLaneBody = copyGIFSource.components(separatedBy: "GeneralPasteboardAccess.shared.async({")
+            .dropFirst().first?.components(separatedBy: "}) {").first ?? ""
+        suite.expect(clipboardLaneBody.contains("RecorderGIFClipboard.publish(fileURL: url)"),
                "Copy as GIF checks and publishes the file on the pasteboard lane, off the main thread")
         let blurredDocument = RecorderEditDocument.decoded(
             RecorderEditDocument(blurs: [blur]).encoded())
@@ -1402,7 +1431,7 @@ enum RecorderFeatureTests {
         // number and is how the app already words several other counts. The
         // ones left out need no agreement: Turkish keeps the noun singular
         // after a number, and Chinese, Japanese and Korean do not inflect.
-        let agreeingLanguages: [AppLanguage] = [.enUS, .ptBR, .ru, .uk, .es, .de, .fr, .it]
+        let agreeingLanguages: [AppLanguage] = [.enUS, .nl, .ptBR, .ru, .uk, .es, .de, .fr, .it]
         for language in agreeingLanguages {
             let selection = FeatureStrings.commandBar(language).selectionCountFormat
             suite.expect(!selection.hasPrefix("%d"),

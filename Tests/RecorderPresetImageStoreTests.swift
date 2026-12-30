@@ -34,7 +34,7 @@ enum RecorderPresetImageStoreTests {
                                                anchor: .topTrailing, size: 0.31, opacity: 0.63)
             let store = RecorderPresetImageStore(directory: root.appendingPathComponent("presets"))
             guard let captured = store.capture([overlay]), captured.count == 1 else {
-                suite.expect(false, "preset captures its image independently")
+                suite.expect(false, "preset captures its image independently (\(RecorderDiskSpaceTests.readings(at: root)))")
                 return
             }
             let storedURL = URL(fileURLWithPath: captured[0].path)

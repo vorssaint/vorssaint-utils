@@ -100,6 +100,24 @@ enum SpaceHopSupport {
         return windowTags & minimizedTag != 0
     }
 
+    /// Whether a window its app no longer lists was closed and kept by the
+    /// app. A window on another Space or in full screen stays ordered in.
+    /// Ordering out has three causes and only the last is a close: the app
+    /// was hidden, the window was minimized, or the window was closed
+    /// (measured on macOS 27.2). The hidden tag counts only while the app is
+    /// hidden, because a window closed in the meantime keeps it. A missing
+    /// answer never counts as a close, so callers keep their earlier
+    /// behavior. The minimized state is asked last and only when everything
+    /// else already points at a close.
+    static func unlistedWindowWasClosed(isOrderedIn: Bool?,
+                                        appIsHidden: Bool,
+                                        isHiddenWithApp: Bool?,
+                                        isMinimized: () -> Bool?) -> Bool {
+        guard isOrderedIn == false else { return false }
+        if appIsHidden, isHiddenWithApp != false { return false }
+        return isMinimized() == false
+    }
+
     /// The windows a window query's answer tags as hidden with their app. A
     /// window missing from the answer no longer exists, so it is never one.
     /// Every live window carries some tag, so an answer without any is one

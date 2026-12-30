@@ -200,7 +200,7 @@ final class MouseButtonShortcutService: ObservableObject {
         if wantsSideWheelEvents {
             mask |= CGEventMask(1) << CGEventType.scrollWheel.rawValue
         }
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -222,7 +222,7 @@ final class MouseButtonShortcutService: ObservableObject {
         tapIncludesSideWheel = wantsSideWheelEvents
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         Self.hasActiveSideWheelInterest = wantsSideWheelEvents
         MouseAppExceptions.shared.setSourceTracking(wantsSideWheelEvents, for: .buttonShortcuts)
@@ -259,11 +259,8 @@ final class MouseButtonShortcutService: ObservableObject {
         }
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
         }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
+        MainHandledTap.retire(tap, source: runLoopSource)
         tap = nil
         runLoopSource = nil
         tapIncludesSideWheel = false
@@ -479,13 +476,19 @@ final class MouseButtonShortcutService: ObservableObject {
         if let point { down.location = point }
         down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         down.setIntegerValueField(.eventSourceUserData, value: Self.replayedPressMarker)
+        // Posted through the tap it is leaving, which places it ahead of
+        // the event this callback is about to return.
         if let proxy {
-            // Posted through the tap it is leaving, which places it ahead of
-            // the event this callback is about to return.
-            down.tapPostEvent(proxy)
-        } else {
-            down.post(tap: .cgSessionEventTap)
+            if MainHandledTap.post(down, through: proxy) { return }
+            // The callback stopped waiting for this handler, so the event it
+            // held has gone on without the press. Behind its own release the
+            // press would stay down with nothing left to lift it.
+            guard MouseButtonShortcutSupport.isPressed(
+                down.getIntegerValueField(.mouseEventButtonNumber),
+                pressedButtons: NSEvent.pressedMouseButtons
+            ) else { return }
         }
+        down.post(tap: .cgSessionEventTap)
     }
 
     /// Smooth scrolling, Scroll Direction and linear scrolling all run at the
