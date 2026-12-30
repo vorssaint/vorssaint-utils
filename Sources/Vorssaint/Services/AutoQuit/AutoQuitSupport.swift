@@ -73,6 +73,111 @@ enum AutoQuitSupport {
         result == .success || result == .notificationAlreadyRegistered
     }
 
+    enum WindowEvidence {
+        case empty, unsupported, uncertain, present
+
+        init(status: AXError, decodedList: Bool) {
+            switch status {
+            case .success: self = decodedList ? .empty : .uncertain
+            // Some apps answer that the list has no value instead of sending
+            // an empty one. That is an answer, but not one to take alone.
+            case .attributeUnsupported, .notImplemented, .noValue: self = .unsupported
+            default: self = .uncertain
+            }
+        }
+
+        /// A veto settles this check, but a later check may see a shorter
+        /// list. Visit every source so it can still report minimized windows.
+        static func scan<Window>(status: AXError, listed: [Window]?,
+                                 fallback: (String, () -> Void) -> Window?,
+                                 inspect: (Window, inout WindowEvidence) -> Void) -> WindowEvidence {
+            var evidence = WindowEvidence(status: status, decodedList: listed != nil)
+            for window in listed ?? [] {
+                inspect(window, &evidence)
+            }
+            for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
+                if let window = fallback(attribute as String, { evidence = .uncertain }) {
+                    inspect(window, &evidence)
+                }
+            }
+            return evidence
+        }
+
+        /// An app without AXWindows can still quit if the server finds no
+        /// windows. Discarding an off-screen surface in that case requires
+        /// independent evidence that it isn't minimized.
+        func keepsAppAlive(serverHasWindow: (_ requireMinimizedTag: Bool) -> Bool?) -> Bool {
+            switch self {
+            case .present, .uncertain: return true
+            case .empty: return serverHasWindow(false) != false
+            case .unsupported: return serverHasWindow(true) != false
+            }
+        }
+    }
+
+    /// Window numbers can be missing or reused. Only the AX element that
+    /// was minimized can release its own entry, including after destruction.
+    struct MinimizedWindows<Window: AnyObject> {
+        private(set) var entries: [(element: Window, id: CGWindowID?)] = []
+
+        func contains(_ element: Window) -> Bool {
+            entries.contains { CFEqual($0.element, element) }
+        }
+
+        @discardableResult
+        mutating func record(_ element: Window, id: CGWindowID?) -> Bool {
+            if let index = entries.firstIndex(where: { CFEqual($0.element, element) }) {
+                if let id { entries[index].id = id }
+                return false
+            }
+            entries.append((element, id))
+            return true
+        }
+
+        mutating func remove(_ element: Window) {
+            entries.removeAll { CFEqual($0.element, element) }
+        }
+    }
+
+    /// A missed restore notification must not leave a permanent veto. Ask
+    /// for a tag only after matching the visible window to its owner.
+    static func confirmsRestore(windowID: CGWindowID, pid: pid_t, windows: [[String: Any]],
+                                minimized: @autoclosure () -> Bool?) -> Bool {
+        guard windows.contains(where: { row in
+            (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value == windowID
+                && (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid
+                && (row[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue == true
+                && ((row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) > 0
+        }) else { return false }
+        return minimized() == false
+    }
+
+    /// Only use the layout-area exception for a minimized window named by
+    /// its own app. A helper's window cannot borrow the host's bundle ID.
+    static func isStandardWindow(minimized: Bool?, role: @autoclosure () -> String?,
+                                 subrole: @autoclosure () -> String?,
+                                 ownerPID: @autoclosure () -> pid_t?, appPID: pid_t,
+                                 bundleIdentifier: @autoclosure () -> String?) -> Bool? {
+        if minimized == true {
+            guard let role = role() else { return nil }
+            if role == "AXWindow" { return true }
+            if role == "AXLayoutArea" {
+                guard let owner = ownerPID() else { return nil }
+                if owner == appPID {
+                    guard let bundle = bundleIdentifier() else { return nil }
+                    if SwitcherSupport.describesWindow(role: role, bundleIdentifier: bundle) { return true }
+                }
+            }
+        }
+        guard let subrole = subrole() else {
+            return role() == "AXWindow" ? true : nil
+        }
+        if subrole == "AXStandardWindow" || subrole == "AXFullScreenWindow" { return true }
+        // A minimized window can report a dialog subrole. A missing
+        // minimized attribute cannot rule one out.
+        return minimized == nil ? nil : false
+    }
+
     static func shouldQuitAfterWindowCheck(hadWindows: Bool,
                                            appIsTerminated: Bool,
                                            appIsExcepted: Bool,
@@ -260,6 +365,9 @@ enum AutoQuitSupport {
     /// reading as closed when Accessibility cannot see it (issue #3249).
     /// An unavailable minimized state also keeps the app running: no Space
     /// membership alone must never discard a potentially minimized window.
+    /// Before macOS 26 the tag does not exist and the state reads as not
+    /// minimized. Only after Accessibility confirms no user windows can
+    /// the Space check discard a surface hidden on close (#4580).
     static func windowListHasUserWindow(_ windows: [[String: Any]],
                                         pid: pid_t,
                                         countsEverythingShown: Bool,
@@ -298,8 +406,14 @@ enum AutoQuitSupport {
                 if drawsForApp[ownerPID] == true { return true }
                 continue
             }
-            guard role == .normalWindowOffScreen,
-                  let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { continue }
+            guard role == .normalWindowOffScreen else { continue }
+            guard let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                  windowID != kCGNullWindowID else {
+                // An unidentifiable surface can veto a quit, but cannot
+                // establish that a previously windowless app is eligible.
+                if countsEverythingShown { return true }
+                continue
+            }
             if windowIsMinimized(CGWindowID(windowID)) != false { return true }
             // Asked once per check, and only when there is an off-screen window
             // to judge: the common case never pays for it.

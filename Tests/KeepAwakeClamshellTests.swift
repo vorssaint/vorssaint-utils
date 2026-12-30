@@ -13,6 +13,7 @@ extension KeepAwakeLidSleepContract {
         static let clamshellPreferred = "preferred"
         static let sleepDisabledFlag = "disabled"
         static let keepAwakePauseWhenLocked = "pause"
+        static let keepAwakeAllowDisplaySleep = "allowDisplaySleep"
         static let keepAwakePowerDisconnectDelay = "powerDisconnectDelay"
         static let dimScreenOnLidClose = "dimScreen"
         static let dimmedDisplaySavedBrightness = "dimmedDisplaySavedBrightness"
@@ -137,7 +138,8 @@ enum KeepAwakeClamshellTests {
 
     private static func active() -> C.Service {
         let service = C.reset()
-        service.isActive = true; service.clamshellActive = true; service.assertionsHeld = true
+        service.isActive = true; service.clamshellActive = true
+        _ = service.applyAssertions()
         C.Sudoers.disabled = true
         C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepDisabledFlag)
         return service

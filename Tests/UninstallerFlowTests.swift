@@ -47,7 +47,7 @@ enum UninstallerFlowTests {
     final class Brew {
         struct Status {
             enum Action { case uninstall }
-            enum Result { case running, succeeded }
+            enum Result { case running, succeeded, failed, cancelled, needsTerminal }
             let action: Action
             let package: Package?
             let result: Result
@@ -76,6 +76,9 @@ enum UninstallerFlowTests {
         static func show(icon: String, message: String) { messages.append(message) }
     }
     class UninstallerState {
+        typealias CommandBarService = Service
+        var scanHost: UUID?
+        let presentations = CleanupPresentations()
         typealias DispatchQueue = Queue
         typealias HomebrewManager = Brew
         typealias HomebrewPackage = Package
@@ -222,7 +225,11 @@ enum UninstallerFlowTests {
             let a = try makeApp("First")
             let b = try makeApp("Second")
             let uninstaller = Uninstaller.shared
-            let service = Service()
+            let service = Service.shared
+            let panel = UUID()
+            func showPanel(_ visible: Bool) {
+                uninstaller.presentations.update(panel, visible: visible, dismissSuccess: uninstaller.endHostedSession)
+            }
             let history = ClipboardPreviewContract.Service()
             history.setEntries([ClipboardHistoryEntry(text: String(repeating: "x", count: 5000) + " previous")])
             _ = history.filteredEntries(matching: "previous", surface: .commandBar)
@@ -275,6 +282,8 @@ enum UninstallerFlowTests {
             _ = uninstaller.select(appURL: a)
             Queue.drain()
             Brew.shared.callback?(.failure(.unavailable))
+            showPanel(true)
+            showPanel(false)
             suite.expect(uninstaller.phase == .results && uninstaller.homebrewCheckFailed
                          && !uninstaller.canRemoveSelected && uninstaller.homebrewRemovalConfirmation == nil,
                          "failed Homebrew detection preserves review but authorizes neither removal route")
@@ -317,6 +326,62 @@ enum UninstallerFlowTests {
             uninstaller.reset()
             suite.expect(uninstaller.phase == .empty && observation.canceled,
                          "a finished operation can be dismissed normally")
+            showPanel(true)
+            _ = uninstaller.select(appURL: a, host: panel)
+            Queue.drain()
+            let oldReply = Brew.shared.callback
+            uninstaller.cancelHostedScan(from: UUID())
+            suite.expect(uninstaller.phase == .scanning, "a different panel cannot cancel this scan")
+            uninstaller.cancelHostedScan(from: panel)
+            showPanel(false)
+            suite.expect(uninstaller.phase == .empty && uninstaller.target == nil,
+                         "the panel close button cancels its own scan")
+            service.beginUninstallReview(appURL: a, entryID: "a")
+            showPanel(true)
+            uninstaller.cancelHostedScan(from: panel)
+            showPanel(false)
+            Queue.drain()
+            oldReply?(.success(nil))
+            suite.expect(uninstaller.phase == .scanning && uninstaller.target?.url == a,
+                         "a panel leaving cannot cancel a command bar scan")
+            Brew.shared.callback?(.success(nil))
+            uninstaller.setAllIncluded(false)
+            showPanel(true)
+            showPanel(false)
+            suite.expect(uninstaller.phase == .results && uninstaller.target?.url == a
+                         && uninstaller.items.count == 1 && uninstaller.bulkSelection == .none,
+                         "closing the hosted uninstaller keeps the reviewed selection")
+            uninstaller.phase = .done(freed: 1, failed: [])
+            showPanel(true)
+            showPanel(false)
+            suite.expect(uninstaller.phase == .done(freed: 1, failed: []) && uninstaller.target?.url == a,
+                         "the command bar keeps its target until it finishes its review")
+            service.stepBack()
+            showPanel(true)
+            _ = uninstaller.select(appURL: a)
+            Queue.drain()
+            Brew.shared.callback?(.success(nil))
+            uninstaller.phase = .removing
+            showPanel(false)
+            showPanel(true)
+            suite.expect(uninstaller.phase == .removing && uninstaller.target?.url == a,
+                         "closing the hosted uninstaller leaves a removal in progress alone")
+            uninstaller.phase = .done(freed: 1, failed: [])
+            showPanel(false)
+            showPanel(true)
+            suite.expect(uninstaller.phase == .empty && uninstaller.target == nil,
+                         "the hosted uninstaller reopens on its start page after a finished removal")
+            _ = uninstaller.select(appURL: b)
+            Queue.drain()
+            Brew.shared.callback?(.success(nil))
+            let failures = uninstaller.items
+            uninstaller.phase = .done(freed: 5, failed: failures)
+            showPanel(false)
+            showPanel(true)
+            suite.expect(!failures.isEmpty && uninstaller.phase == .done(freed: 5, failed: failures)
+                         && uninstaller.target?.url == b, "a partial uninstall keeps every failure and its target")
+            showPanel(false)
+            uninstaller.reset()
             service.beginUninstallReview(appURL: root.appendingPathComponent("Missing.app"), entryID: "missing")
             suite.expect(service.mode == .search && service.uninstallWarning == "Unavailable",
                          "a vanished application reports rejection without opening an empty review")
@@ -387,6 +452,23 @@ enum UninstallerFlowTests {
                              && Brew.shared.operationStatus?.result == .succeeded,
                              "an unavailable command preserves the previous run without acting on its completion")
                 Brew.shared.canStart = true
+                let reviewed = uninstaller.items
+                for result in [Brew.Status.Result.failed, .needsTerminal, .cancelled] {
+                    uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
+                    showPanel(true)
+                    showPanel(false)
+                    suite.expect(uninstaller.isRemovingWithHomebrew && uninstaller.items == reviewed,
+                                 "a hosted close leaves the active package removal alone")
+                    Brew.shared.operation = nil
+                    Brew.shared.operationStatus = .init(action: .uninstall, package: confirmation.package, result: result)
+                    showPanel(true)
+                    showPanel(false)
+                    suite.expect(uninstaller.phase == .results && uninstaller.items == reviewed
+                                 && uninstaller.target?.url == a && uninstaller.completedRemovals.isEmpty
+                                 && Brew.shared.operationStatus?.result == result,
+                                 "a failed or cancelled Homebrew command keeps the status and selected rows")
+                }
+                Brew.shared.uninstalled = []
                 uninstaller.removeSelectedWithHomebrew(confirmation: confirmation)
                 suite.expect(Brew.shared.uninstalled == ["first"] && uninstaller.completedRemovals.isEmpty,
                              "confirming the same package again starts a fresh removal")

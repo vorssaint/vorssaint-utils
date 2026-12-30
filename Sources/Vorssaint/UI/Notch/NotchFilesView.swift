@@ -204,7 +204,7 @@ struct NotchFilesView: View {
                     shelf.resolveActionFiles(.mediaTools, from: origin) { urls in
                         guard AppFeature.mediaTools.isAvailable, archives.canAcceptMediaDrop else { return }
                         actionInputs = urls
-                        supportedTools = MediaTool.allCases.filter { NotchFileToolsSupport.accepts(urls, for: $0) }
+                        supportedTools = MediaTool.allCases.filter { $0.acceptsInputs(urls) }
                         showingActions = !urls.isEmpty
                     }
                 }
