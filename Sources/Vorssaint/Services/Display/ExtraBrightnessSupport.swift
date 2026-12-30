@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import CoreGraphics
+import Darwin
 import Foundation
 
-/// Pure math for the extra brightness boost, kept free of AppKit and Metal so
-/// the unit tests can pin its behavior.
+/// Capture selection and overlay math for the extra brightness boost.
 ///
 /// The boost is a fullscreen overlay whose Metal layer composites with a
 /// multiply filter: every pixel beneath is multiplied by a gray above 1.0 in
@@ -13,6 +14,43 @@ import Foundation
 /// panel reserves for HDR. Blacks stay black and contrast is preserved, since
 /// multiplication only scales.
 enum ExtraBrightnessSupport {
+    static func isNativeCaptureWindow(_ owner: @autoclosure () -> String?, _ layer: Int) -> Bool {
+        // The native picker and recording indicator share a WindowServer layer.
+        guard layer == 1498 else { return false }
+        let owner = owner()
+        return owner == "screencapture" || owner == "screencaptureui"
+    }
+
+    static func nativeCaptureWindowNumbers() -> Set<Int> {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return Set(windows.compactMap { window in
+            guard let layer = window[kCGWindowLayer as String] as? Int,
+                  let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid > 0,
+                  isNativeCaptureWindow(processName(pid), layer) else { return nil }
+            return window[kCGWindowNumber as String] as? Int
+        })
+    }
+
+    @MainActor
+    static func nativeCaptureSelectorReceivesInput(_ windowNumbers: Set<Int>) -> Bool {
+        guard !windowNumbers.isEmpty else { return false }
+        // The picker intercepts clicks across each display; the recording indicator passes them through.
+        return NSScreen.screens.contains { screen in
+            let frame = screen.frame
+            return [0.5, 0.25, 0.75].contains { fraction in
+                let point = CGPoint(x: frame.minX + frame.width * fraction, y: frame.midY)
+                return windowNumbers.contains(NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0))
+            }
+        }
+    }
+
+    private static func processName(_ pid: pid_t) -> String? {
+        var name = [CChar](repeating: 0, count: 64)
+        guard proc_name(pid, &name, UInt32(name.count)) > 0 else { return nil }
+        return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
     /// The overlay needs to show extended range content before macOS engages
     /// the panel's headroom, so the first frame renders this small boost;
     /// polling then ramps to the real factor as the headroom rises.

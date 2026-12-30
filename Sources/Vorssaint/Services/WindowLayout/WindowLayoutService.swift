@@ -10,6 +10,7 @@ import QuartzCore
 
 enum WindowLayoutError: Equatable {
     case missingAccessibility
+    case appAccessDenied(String)
     case noWindow
     case noRestore
     case failed
@@ -37,8 +38,13 @@ final class WindowLayoutService: ObservableObject {
 
     private var frameHistory = WindowLayoutHistory()
     private var lastActions: [WindowLayoutWindowKey: WindowLayoutAction] = [:]
+    // What a window measured before the first placement of a run of snaps put
+    // it where it is now. Dragging it out of the snapped place hands this size
+    // back, so half then maximize still returns to the size before the half.
+    private var restoreFrames: [WindowLayoutWindowKey: WindowLayoutFrame] = [:]
     // Where each window's last placement left it, as requested and as read
-    // back, minimum sizes included: the side size cycle only advances from there.
+    // back, minimum sizes included. Both the side cycle and drag restoration
+    // must distinguish a settled placement from a later change by hand.
     private var settledFrames: [WindowLayoutWindowKey: WindowLayoutSettledFrame] = [:]
     private var hotKeyRefs: [WindowLayoutAction: EventHotKeyRef] = [:]
     private var eventHandler: EventHandlerRef?
@@ -52,17 +58,20 @@ final class WindowLayoutService: ObservableObject {
     private var directionalIndicatorPanel: NSPanel?
     private var directionalModifierTap: CFMachPort?
     private var directionalModifierTapSource: CFRunLoopSource?
+    // A key-triggered layout takes priority over other session taps until release.
     private var directionalTap: CFMachPort?
     private var directionalTapSource: CFRunLoopSource?
-    private var gestureTap: CFMachPort?
-    private var gestureRunLoopSource: CFRunLoopSource?
-    private var edgeSnapTap: CFMachPort?
-    private var edgeSnapRunLoopSource: CFRunLoopSource?
+    private var pointerTap: CFMachPort?
+    private var pointerTapSource: CFRunLoopSource?
+    private var registeredPointerDemand: WindowLayoutPointerDemand = []
+    private var pointerTapDemand: WindowLayoutPointerDemand = []
     private var activeGesture: WindowPointerGesture?
     private var pendingGesture: PendingWindowGesture?
     private var edgeSnapPressOrigin: CGPoint?
     private var edgeSnapPressCandidate: WindowServerWindowCandidate?
     private var edgeSnapSequenceSuppressed = false
+    private var edgeSnapSystemDrag = WindowEdgeSnapSystemDrag.idle
+    private var edgeSnapOptionClaims: UInt64 = 0
     private var edgeSnapResolveAttempts = 0
     private var edgeSnapLastResolveAt: TimeInterval = 0
     private var edgeSnapDrag: WindowEdgeSnapDrag?
@@ -70,8 +79,7 @@ final class WindowLayoutService: ObservableObject {
     private var edgeSnapResolving = false
     private var edgeSnapLastPointer: CGPoint?
     private var edgeSnapTrail = WindowEdgeSnapPointerTrail()
-    /// The tracked drag is a modifier move, fed from the gesture tap rather
-    /// than seen by the edge tap.
+    /// The move gesture supplies the window identity and subsequent drag steps.
     private var edgeSnapFollowsMoveGesture = false
     /// The pending look once the pointer stops, since a stop sends no event.
     /// Only one waits at a time, and a reset moves the generation on, which
@@ -135,20 +143,36 @@ final class WindowLayoutService: ObservableObject {
         let wantsShortcuts = shortcutsEnabled && inputAllowed && !ShortcutCapture.isCapturing
         wantsShortcuts ? registerHotkeys() : unregisterHotkeys()
 
-        let hadGestureTap = gestureTap != nil
-        let hadEdgeSnapTap = edgeSnapTap != nil
-        let wantsGesture = gestureEnabled && inputAllowed
-        wantsGesture ? startGestureTap() : stopGestureTap()
+        var demand: WindowLayoutPointerDemand = []
+        if gestureEnabled && inputAllowed {
+            demand.insert(.gesture)
+        } else if pointerTapDemand.contains(.gesture) {
+            stopGestureTracking()
+        }
+        if edgeSnapEnabled && inputAllowed {
+            demand.insert(.edgeSnap)
+        } else if pointerTapDemand.contains(.edgeSnap) {
+            stopEdgeSnapTracking()
+        }
 
-        let wantsEdgeSnap = edgeSnapEnabled && inputAllowed
-        wantsEdgeSnap ? startEdgeSnapTap() : stopEdgeSnapTap()
+        let previousTap = pointerTap
+        syncPointerTap(for: demand)
+        isGestureRunning = pointerTapDemand.contains(.gesture)
 
-        // Keep passive chord observation ahead of our pointer taps, including
-        // when a move/resize tap is enabled after the chord was registered.
-        let addedPointerTap = (!hadGestureTap && gestureTap != nil)
-            || (!hadEdgeSnapTap && edgeSnapTap != nil)
-        if addedPointerTap, directionalModifierTap != nil { unregisterDirectionalHotkey() }
         let wantsDirectional = directionalEnabled && inputAllowed && !ShortcutCapture.isCapturing
+        if wantsDirectional, pointerTap != nil, pointerTap !== previousTap {
+            // A replacement goes to the head of the chain. Keep the chord observer
+            // or the active keyboard layout ahead of the gesture that can consume clicks.
+            if directionalModifierTap != nil {
+                unregisterDirectionalHotkey()
+            } else if directionalTap != nil {
+                stopDirectionalTap()
+                if !startDirectionalTap() {
+                    cancelDirectionalGesture()
+                    directionalShortcutRegistrationFailed = true
+                }
+            }
+        }
         wantsDirectional ? registerDirectionalHotkey() : unregisterDirectionalHotkey()
 
         // Its key pauses for a listed app like the ones above.
@@ -178,8 +202,10 @@ final class WindowLayoutService: ObservableObject {
     func suspend() {
         unregisterHotkeys()
         unregisterDirectionalHotkey()
-        stopGestureTap()
-        stopEdgeSnapTap()
+        stopGestureTracking()
+        stopEdgeSnapTracking()
+        stopPointerTap()
+        isGestureRunning = false
         if let ignoredAppsActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(ignoredAppsActivationObserver)
             self.ignoredAppsActivationObserver = nil
@@ -231,8 +257,9 @@ final class WindowLayoutService: ObservableObject {
         guard AXIsProcessTrusted() else {
             return finish(.failure(.missingAccessibility))
         }
-        guard let target = focusedTarget(for: action) else {
-            return finish(.failure(.noWindow))
+        var failure = WindowLayoutError.noWindow
+        guard let target = focusedTarget(for: action, onDenied: { failure = .appAccessDenied($0) }) else {
+            return finish(.failure(failure))
         }
         pruneWindowState(keeping: target.key)
 
@@ -243,6 +270,7 @@ final class WindowLayoutService: ObservableObject {
             }
             if setFrame(previous, on: target.window, windowKey: target.key) {
                 lastActions.removeValue(forKey: target.key)
+                restoreFrames.removeValue(forKey: target.key)
                 return finish(.success(restored: true))
             }
             frameHistory.record(previous, for: target.key)
@@ -371,7 +399,7 @@ final class WindowLayoutService: ObservableObject {
                                   visibleFrame: visibleFrame)
         if placement.frame == target.frame {
             lastActions[target.key] = effectiveAction
-            if let cyclePress {
+            if cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag) {
                 settledFrames[target.key] = WindowLayoutSettledFrame(requested: target.frame,
                                                                      actual: target.frame,
                                                                      pressedAction: cyclePress)
@@ -381,6 +409,12 @@ final class WindowLayoutService: ObservableObject {
             return finish(.success(restored: false))
         }
         frameHistory.record(historyFrame ?? target.frame, for: target.key)
+        // A placement from a window that is not sitting in a snapped place
+        // starts a new run, so its size is the one a drag away gives back.
+        let previousRestoreFrame = restoreFrames[target.key]
+        let beforeDrag = WindowLayoutTarget(window: target.window, key: target.key,
+                                            frame: historyFrame ?? target.frame)
+        let startsRun = previousRestoreFrame == nil || !isSnapped(beforeDrag)
         if setFrame(placement.frame,
                     targetRect: placement.rect,
                     screenVisibleFrame: visibleFrame,
@@ -388,14 +422,27 @@ final class WindowLayoutService: ObservableObject {
                     on: target.window,
                     windowKey: target.key,
                     cyclePress: cyclePress) {
+            if startsRun { restoreFrames[target.key] = historyFrame ?? target.frame }
             lastActions[target.key] = effectiveAction
             return finish(.success(restored: false))
         }
         frameHistory.discardLatest(for: target.key)
+        restoreFrames[target.key] = previousRestoreFrame
         return finish(.failure(.failed))
     }
 
-    private func focusedTarget(for action: WindowLayoutAction) -> WindowLayoutTarget? {
+    /// Whether the window still sits where its last placement put it. A window
+    /// moved or resized by hand since then is no longer snapped.
+    private func isSnapped(_ target: WindowLayoutTarget) -> Bool {
+        guard let action = lastActions[target.key],
+              action != .fullScreen,
+              let settled = settledFrames[target.key] else { return false }
+        return target.frame.isClose(to: settled.actual, tolerance: frameTolerance)
+            || target.frame.isClose(to: settled.requested, tolerance: frameTolerance)
+    }
+
+    private func focusedTarget(for action: WindowLayoutAction,
+                               onDenied: (String) -> Void = { _ in }) -> WindowLayoutTarget? {
         let ownBundleID = Bundle.main.bundleIdentifier
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownKeyWindow = NSApp.keyWindow
@@ -428,21 +475,26 @@ final class WindowLayoutService: ObservableObject {
             // Bounded AX: a hung app in the MRU list must not stall the main
             // thread (and every event tap) for the default timeout.
             AXUIElementSetMessagingTimeout(axApp, 0.35)
-            for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-                if let window = windowAttribute(axApp, attribute as String),
-                   let target = target(from: window,
-                                       app: app,
-                                       onScreenWindowIDs: onScreenWindowIDs,
-                                       capability: action.targetCapability) {
-                    return target
-                }
+            func candidate(_ window: AXUIElement) -> WindowLayoutTarget? {
+                target(from: window, app: app, onScreenWindowIDs: onScreenWindowIDs,
+                       capability: action.targetCapability)
             }
-            if let windows = windowsAttribute(axApp),
-               let first = windows.compactMap({ target(from: $0,
-                                                        app: app,
-                                                        onScreenWindowIDs: onScreenWindowIDs,
-                                                        capability: action.targetCapability) }).first {
-                return first
+            do {
+                for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+                    if let value = try AccessibilityRead.attribute(axApp, attribute as String),
+                       CFGetTypeID(value) == AXUIElementGetTypeID(),
+                       let target = candidate(value as! AXUIElement) { return target }
+                }
+                if let windows = try AccessibilityRead.attribute(axApp, kAXWindowsAttribute as String)
+                    as? [AXUIElement] {
+                    for window in windows {
+                        if let target = candidate(window) { return target }
+                    }
+                }
+            } catch {
+                // Never redirect a denied placement to a different app.
+                onDenied(app.localizedName ?? app.bundleIdentifier ?? "")
+                return nil
             }
         }
         return nil
@@ -452,7 +504,8 @@ final class WindowLayoutService: ObservableObject {
                         app: NSRunningApplication,
                         onScreenWindowIDs: Set<CGWindowID>,
                         capability: WindowLayoutTargetCapability) -> WindowLayoutTarget? {
-        guard role(of: window) == (kAXWindowRole as String),
+        // The app named this element as its focused, main or listed window.
+        guard SwitcherSupport.describesWindow(role: role(of: window), bundleIdentifier: app.bundleIdentifier),
               !boolAttribute(window, kAXMinimizedAttribute as String),
               stringAttribute(window, kAXSubroleAttribute as String) != "AXFloatingWindow",
               let windowID = AXWindowResolver.windowID(for: window),
@@ -475,8 +528,10 @@ final class WindowLayoutService: ObservableObject {
         guard hasRequiredCapability else { return nil }
         let key = WindowLayoutWindowKey(
             processID: app.processIdentifier,
-            processLaunchTime: app.launchDate?.timeIntervalSinceReferenceDate ?? 0,
-            windowID: windowID
+            processLaunchTime: WindowLayoutProcessStartTime(of: app.processIdentifier),
+            windowID: windowID,
+            application: app,
+            element: window
         )
         return WindowLayoutTarget(window: window, key: key, frame: frame)
     }
@@ -493,35 +548,42 @@ final class WindowLayoutService: ObservableObject {
     /// Removes histories whose process or window no longer exists. This runs
     /// only for an explicit layout action, never from a timer or input tap.
     private func pruneWindowState(keeping current: WindowLayoutWindowKey) {
-        guard var activeWindows = activeWindowKeys() else { return }
+        // A fresh session has nothing to prune, and the window-server and
+        // launch-time lookups below cost more than the placement itself.
+        guard !frameHistory.isEmpty || !lastActions.isEmpty
+                || !settledFrames.isEmpty || !restoreFrames.isEmpty else { return }
+        guard var activeWindows = activeWindows() else { return }
         activeWindows.insert(current)
         frameHistory.removeStaleWindows(keeping: activeWindows)
         lastActions = lastActions.filter { activeWindows.contains($0.key) }
         settledFrames = settledFrames.filter { activeWindows.contains($0.key) }
+        restoreFrames = restoreFrames.filter { activeWindows.contains($0.key) }
     }
 
-    private func activeWindowKeys() -> Set<WindowLayoutWindowKey>? {
+    private func activeWindows() -> WindowLayoutActiveWindows? {
         guard let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]]
         else { return nil }
         var launchTimes: [pid_t: TimeInterval] = [:]
-        var keys = Set<WindowLayoutWindowKey>()
+        var unidentified: Set<pid_t> = []
+        var active = WindowLayoutActiveWindows()
         for window in windows {
             guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
             else { continue }
-            if launchTimes[pid] == nil {
-                guard let app = NSRunningApplication(processIdentifier: pid),
-                      app.activationPolicy == .regular else { continue }
-                launchTimes[pid] = app.launchDate?.timeIntervalSinceReferenceDate ?? 0
+            if launchTimes[pid] == nil, !unidentified.contains(pid) {
+                if let startTime = WindowLayoutProcessStartTime(of: pid) {
+                    launchTimes[pid] = startTime
+                } else {
+                    unidentified.insert(pid)
+                }
             }
-            guard let launchTime = launchTimes[pid] else { continue }
-            keys.insert(WindowLayoutWindowKey(processID: pid,
-                                              processLaunchTime: launchTime,
-                                              windowID: windowID))
+            active.insert(processID: pid,
+                          windowID: windowID,
+                          processLaunchTime: launchTimes[pid])
         }
-        return keys.isEmpty ? nil : keys
+        return active.isEmpty ? nil : active
     }
 
     private func placement(for action: WindowLayoutAction,
@@ -564,9 +626,8 @@ final class WindowLayoutService: ObservableObject {
         settledFrames.removeValue(forKey: windowKey)
         if attempt(frame, targetRect: targetRect, visibleFrame: screenVisibleFrame, action: action, on: window) {
             assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
-            // Only the side size cycle uses the settled frame, so the read-back
-            // and its later refresh run only for a press that may cycle.
-            if let cyclePress {
+            // Read-back is needed only by the side cycle or opt-in drag restore.
+            if cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag) {
                 let actual = self.frame(of: window) ?? frame
                 settledFrames[windowKey] = WindowLayoutSettledFrame(requested: frame,
                                                                     actual: actual,
@@ -588,6 +649,11 @@ final class WindowLayoutService: ObservableObject {
         // the reads above can still see the old frame. Judging failure now and
         // restoring the original is what used to leave windows moved but never
         // resized (issue #334): let the window settle before deciding.
+        if UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag) {
+            settledFrames[windowKey] = WindowLayoutSettledFrame(requested: frame,
+                                                                actual: original ?? frame,
+                                                                pressedAction: cyclePress)
+        }
         scheduleSettle(SettleContext(window: window,
                                      windowID: windowID,
                                      frame: frame,
@@ -596,6 +662,7 @@ final class WindowLayoutService: ObservableObject {
                                      action: action,
                                      original: original,
                                      previousAction: lastActions[windowKey],
+                                     previousRestoreFrame: restoreFrames[windowKey],
                                      cyclePress: cyclePress,
                                      windowKey: windowKey,
                                      resultGeneration: resultGeneration + 1),
@@ -694,14 +761,15 @@ final class WindowLayoutService: ObservableObject {
     private func concludeSettle(_ context: SettleContext, success: Bool) {
         assistiveModeSuspensions.removeValue(forKey: context.windowID)?.resume()
         if success {
-            if let cyclePress = context.cyclePress {
+            if context.cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag) {
                 settledFrames[context.windowKey] = WindowLayoutSettledFrame(requested: context.frame,
                                                                             actual: frame(of: context.window) ?? context.frame,
-                                                                            pressedAction: cyclePress)
+                                                                            pressedAction: context.cyclePress)
             }
             return
         }
         settledFrames.removeValue(forKey: context.windowKey)
+        restoreFrames[context.windowKey] = context.previousRestoreFrame
         if let original = context.original {
             applyFrame(original, on: context.window)
         }
@@ -1017,6 +1085,85 @@ final class WindowLayoutService: ObservableObject {
         }
     }
 
+    // MARK: - Shared pointer tap
+
+    private func syncPointerTap(for demand: WindowLayoutPointerDemand) {
+        guard !demand.isEmpty else {
+            stopPointerTap()
+            return
+        }
+        guard registeredPointerDemand != demand else {
+            pointerTapDemand = demand
+            return
+        }
+        let created = MainHandledTap.create(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: demand.eventMask,
+            callback: { proxy, type, event, userInfo in
+                guard let userInfo else { return Unmanaged.passUnretained(event) }
+                let service = Unmanaged<WindowLayoutService>.fromOpaque(userInfo).takeUnretainedValue()
+                return service.handlePointerTapEvent(proxy: proxy, type: type, event: event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        )
+        guard let tap = created,
+              let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            // A tap nothing can serve is switched off and handed back.
+            if let created {
+                CGEvent.tapEnable(tap: created, enable: false)
+                MainHandledTap.retire(created, source: nil)
+            }
+            // Keep an existing gesture alive when its replacement cannot be installed.
+            // A disabled feature stops receiving events even if its old mask is broader.
+            pointerTapDemand = registeredPointerDemand.intersection(demand)
+            if pointerTapDemand.isEmpty { stopPointerTap() }
+            return
+        }
+
+        stopPointerTap()
+        registeredPointerDemand = demand
+        pointerTapDemand = demand
+        pointerTap = tap
+        pointerTapSource = source
+        MainHandledTap.serve(source)
+        CGEvent.tapEnable(tap: tap, enable: true)
+    }
+
+    private func stopPointerTap() {
+        if let pointerTap {
+            CGEvent.tapEnable(tap: pointerTap, enable: false)
+        }
+        MainHandledTap.retire(pointerTap, source: pointerTapSource)
+        pointerTapSource = nil
+        pointerTap = nil
+        registeredPointerDemand = []
+        pointerTapDemand = []
+    }
+
+    private func handlePointerTapEvent(proxy: CGEventTapProxy?,
+                                       type: CGEventType,
+                                       event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let pointerTap {
+                CGEvent.tapEnable(tap: pointerTap, enable: true)
+            } else {
+                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
+            }
+        }
+
+        // Edge snapping observes the press and release even when the gesture takes
+        // custody. They cancel the previous drag and delimit macOS Option tiling.
+        if pointerTapDemand.contains(.edgeSnap), WindowLayoutPointerDemand.edgeSnap.observes(type) {
+            observeEdgeSnapEvent(type: type, event: event)
+        }
+        if pointerTapDemand.contains(.gesture), WindowLayoutPointerDemand.gesture.observes(type) {
+            return handleGestureEvent(proxy: proxy, type: type, event: event)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
     /// The idle observer can never delay input. It passively watches chords
     /// and their cancelling input, cannot alter them, and defers all UI and
     /// Accessibility work until after its callback has returned.
@@ -1150,7 +1297,7 @@ final class WindowLayoutService: ObservableObject {
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.keyDown.rawValue)
-        guard let tap = CGEvent.tapCreate(
+        guard let tap = MainHandledTap.create(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
@@ -1166,7 +1313,7 @@ final class WindowLayoutService: ObservableObject {
         directionalTap = tap
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         directionalTapSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        MainHandledTap.serve(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         return true
     }
@@ -1344,14 +1491,11 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func stopDirectionalTap() {
-        if let directionalTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), directionalTapSource, .commonModes)
-        }
-        directionalTapSource = nil
         if let directionalTap {
             CGEvent.tapEnable(tap: directionalTap, enable: false)
-            CFMachPortInvalidate(directionalTap)
         }
+        MainHandledTap.retire(directionalTap, source: directionalTapSource)
+        directionalTapSource = nil
         directionalTap = nil
     }
 
@@ -1414,35 +1558,8 @@ final class WindowLayoutService: ObservableObject {
 
     // MARK: - Drag to screen edge
 
-    /// The callback copies scalar values and gets out of the input path before
-    /// any Accessibility or UI work. It only adjusts the exact top coordinate
-    /// after a window move has already been confirmed on the main queue.
-    private func startEdgeSnapTap() {
-        guard edgeSnapTap == nil else { return }
-        let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
-            | CGEventMask(1 << CGEventType.leftMouseDragged.rawValue)
-            | CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { _, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let service = Unmanaged<WindowLayoutService>.fromOpaque(userInfo).takeUnretainedValue()
-                return service.observeEdgeSnapEvent(type: type, event: event)
-            },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return }
-
-        edgeSnapTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        edgeSnapRunLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-    }
-
-    private func stopEdgeSnapTap() {
+    private func stopEdgeSnapTracking() {
+        pointerTapDemand.remove(.edgeSnap)
         edgeSnapSequenceGeneration += 1
         // A resolve still in flight answers against the old generation and is
         // dropped, so the flag it holds has to be released here or the next
@@ -1453,44 +1570,41 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapLastPointer = nil
         resetEdgeSnapTrail()
         edgeSnapSequenceSuppressed = false
+        edgeSnapSystemDrag = .idle
         edgeSnapResolveAttempts = 0
         edgeSnapDrag = nil
         edgeSnapFollowsMoveGesture = false
         hideEdgeSnapPreview(immediately: true)
-        if let edgeSnapRunLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), edgeSnapRunLoopSource, .commonModes)
-        }
-        if let edgeSnapTap {
-            CGEvent.tapEnable(tap: edgeSnapTap, enable: false)
-            CFMachPortInvalidate(edgeSnapTap)
-        }
-        edgeSnapTap = nil
-        edgeSnapRunLoopSource = nil
         edgeSnapPreviewPanel = nil
     }
 
-    private func observeEdgeSnapEvent(type: CGEventType,
-                                      event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func observeEdgeSnapEvent(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted(), let edgeSnapTap {
-                CGEvent.tapEnable(tap: edgeSnapTap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            }
             DispatchQueue.main.async { [weak self] in self?.cancelEdgeSnapTracking() }
-            return Unmanaged.passUnretained(event)
+            return
         }
         guard event.getIntegerValueField(.eventSourceUserData) != Self.syntheticEventMarker,
               event.getIntegerValueField(.eventSourceUnixProcessID) != Self.ownProcessID
-        else { return Unmanaged.passUnretained(event) }
+        else { return }
 
         if type == .leftMouseDown {
             edgeSnapSequenceSuppressed = WindowEdgeSnapSupport.isSystemTilingEnabled
-        } else if edgeSnapSequenceSuppressed {
-            if type == .leftMouseUp { edgeSnapSequenceSuppressed = false }
-            return Unmanaged.passUnretained(event)
+            edgeSnapSystemDrag = !edgeSnapSequenceSuppressed && WindowEdgeSnapSupport.systemTilingEnabledForDrag(optionHeld: true)
+                ? .watchingOption : .idle
         }
-        guard !edgeSnapSequenceSuppressed else { return Unmanaged.passUnretained(event) }
+        if edgeSnapSystemDrag == .watchingOption && event.flags.contains(.maskAlternate) {
+            // Stop pending lookups and any visible preview. The entire gesture
+            // belongs to macOS even if Option is released before the mouse.
+            edgeSnapSystemDrag = .claimed
+            edgeSnapOptionClaims &+= 1
+            DispatchQueue.main.async { [weak self] in self?.cancelEdgeSnapTracking() }
+        }
+        let systemClaimed = edgeSnapSystemDrag == .claimed
+        if type == .leftMouseUp { edgeSnapSystemDrag = .idle }
+        if systemClaimed || type == .flagsChanged || edgeSnapSequenceSuppressed {
+            if type == .leftMouseUp { edgeSnapSequenceSuppressed = false }
+            return
+        }
 
         let input: WindowEdgeSnapPointerInput
         switch type {
@@ -1511,10 +1625,9 @@ final class WindowLayoutService: ObservableObject {
         case .leftMouseUp:
             input = .up(location: event.location, time: Self.seconds(of: event))
         default:
-            return Unmanaged.passUnretained(event)
+            return
         }
         DispatchQueue.main.async { [weak self] in self?.handleEdgeSnapInput(input) }
-        return Unmanaged.passUnretained(event)
     }
 
     /// Seconds of uptime, on the clock event timestamps use, so speed is read
@@ -1536,8 +1649,8 @@ final class WindowLayoutService: ObservableObject {
         case .down(let location, let flags):
             cancelEdgeSnapTracking()
             edgeSnapSequenceSuppressed = false
-            // A press with the move or resize chord belongs to the gesture
-            // tap, which feeds a move back in as `moveGestureBegan`.
+            // A move or resize chord uses the gesture's target. A move will
+            // report it here once the pointer crosses the drag threshold.
             guard edgeSnapCanTrack,
                   !edgeSnapConflictsWithWindowGesture(flags: flags)
             else {
@@ -1562,7 +1675,7 @@ final class WindowLayoutService: ObservableObject {
             cancelEdgeSnapTracking()
             // The gesture holds the exact window and moves it from the press
             // point, so all of it comes from the gesture. The frontmost app
-            // gates both taps; a listed app's window carried in the background
+            // gates the pointer tap. A listed app's window carried in the background
             // is turned away here.
             guard edgeSnapCanTrack,
                   let app = NSRunningApplication(processIdentifier: processID),
@@ -1611,19 +1724,27 @@ final class WindowLayoutService: ObservableObject {
             let followsMoveGesture = edgeSnapFollowsMoveGesture
             let velocity = edgeSnapTrail.velocity(at: time)
             // Looking the window up here waits on its app from the run loop
-            // that serves the taps. It happens only for a release over a snap
-            // zone, once the window server shows the window followed the
-            // pointer, so the release of a drag inside an app never asks that
-            // app. A modifier move needs no such evidence: Vorssaint moved
-            // that window itself. Its release only skips a lookup that has
+            // that serves the taps. It happens only over a snap zone or for
+            // an opt-in restore with a saved size, after the window server
+            // shows that the window followed the pointer. Content drags never
+            // ask the app here. A modifier move needs no such evidence:
+            // Vorssaint moved that window itself. Its release skips a lookup that has
             // already come back empty every time it was tried.
             let lookupsExhausted = edgeSnapResolveAttempts >= edgeSnapResolveAttemptLimit && !edgeSnapResolving
-            let releasedOverZone = pressOrigin.map {
+            let releasedAfterDrag = pressOrigin.map {
                 WindowGestureSupport.exceedsDragSlop(from: $0, to: location)
-                    && edgeSnapTarget(atQuartzPoint: location, velocity: velocity) != nil
             } ?? false
+            let releasedOverZone = releasedAfterDrag
+                && edgeSnapTarget(atQuartzPoint: location, velocity: velocity) != nil
+            let mayRestore = releasedAfterDrag && !followsMoveGesture
+                && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)
+                && pressCandidate.map { candidate in
+                    restoreFrames.keys.contains {
+                        $0.processID == candidate.pid && $0.windowID == candidate.windowID
+                    }
+                } == true
             var lookedUpAtRelease = false
-            if edgeSnapDrag == nil, releasedOverZone,
+            if edgeSnapDrag == nil, releasedOverZone || mayRestore,
                let pressOrigin, let pressCandidate,
                followsMoveGesture
                 ? !lookupsExhausted
@@ -1647,7 +1768,7 @@ final class WindowLayoutService: ObservableObject {
                 // A window whose lookup already came back empty at release is
                 // not asked a second time, and a modifier move has nothing
                 // left for the window server to show.
-                guard releasedOverZone, !lookedUpAtRelease, !followsMoveGesture,
+                guard releasedOverZone || mayRestore, !lookedUpAtRelease, !followsMoveGesture,
                       let pressOrigin, let pressCandidate
                 else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
@@ -1670,21 +1791,14 @@ final class WindowLayoutService: ObservableObject {
                 }
                 return
             }
-            guard let target = completed.target else { return }
-            // The callback has already forwarded this mouse-up. One
-            // more main-loop turn lets the target app finish its own drag
-            // before the placement writes the final frame.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, generation == self.edgeSnapSequenceGeneration else { return }
-                self.applyEdgeSnap(completed, target: target)
-            }
+            finishEdgeSnapRelease(completed, target: completed.target, pointer: location)
         }
     }
 
     /// The check 40 ms after a release that left the drag undecided, which
     /// covers nearly every drag inside an app. The frame comes from the window
     /// server like every sample before it, and only a window that moved goes on
-    /// to the placement, the one step that has to ask its app.
+    /// to a placement or an opt-in size restoration that asks its app.
     private func applyDelayedEdgeSnapIfMoved(_ drag: WindowEdgeSnapDrag,
                                              releaseLocation: CGPoint,
                                              velocity: CGVector) {
@@ -1694,10 +1808,46 @@ final class WindowLayoutService: ObservableObject {
                 currentFrame: current,
                 pointerStart: drag.pointerStart,
                 pointerNow: releaseLocation
-              ) == .moving,
-              let target = edgeSnapTarget(atQuartzPoint: releaseLocation, velocity: velocity)
+              ) == .moving
         else { return }
-        applyEdgeSnap(drag, target: target)
+        var completed = drag
+        restoreSnappedWindowIfNeeded(&completed, pointer: releaseLocation)
+        finishEdgeSnapRelease(completed,
+                              target: edgeSnapTarget(atQuartzPoint: releaseLocation, velocity: velocity),
+                              pointer: releaseLocation)
+    }
+
+    /// A released drag may still be waiting for the app to commit its resize.
+    /// Observe once more, without repeating the resize or touching a newer drag.
+    private func finishEdgeSnapRelease(_ drag: WindowEdgeSnapDrag,
+                                       target: WindowEdgeSnapTarget?,
+                                       pointer: CGPoint) {
+        guard drag.restorePending || target != nil else { return }
+        let generation = edgeSnapSequenceGeneration
+        let finish = { [weak self] in
+            guard let self, generation == self.edgeSnapSequenceGeneration else { return }
+            var completed = drag
+            if completed.restorePending,
+               (!self.edgeSnapCanTrack || !self.edgeSnapWindowIsEligible(completed)) { return }
+            self.finishSnappedWindowRestore(&completed, pointer: pointer)
+            if completed.restorePending,
+               let actual = self.frame(of: completed.window) {
+                // A refusal must not consume the original size. Keep the
+                // confirmed frame for both a retry and a snap in this drag.
+                completed.initialFrame = CGRect(origin: actual.origin, size: actual.size)
+                if self.restoreFrames[completed.key] != nil {
+                    self.settledFrames[completed.key] = WindowLayoutSettledFrame(requested: actual, actual: actual)
+                }
+            }
+            if let target { self.applyEdgeSnap(completed, target: target) }
+        }
+        // The mouse-up was already forwarded. Give a pending resize one bounded
+        // read-back; ordinary snapping still takes just the next main-loop turn.
+        if drag.restorePending {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: finish)
+        } else {
+            DispatchQueue.main.async(execute: finish)
+        }
     }
 
     /// Whether the pressed window followed the pointer, as the window server
@@ -1714,15 +1864,7 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func edgeSnapConflictsWithWindowGesture(flags: CGEventFlags) -> Bool {
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.windowGestureEnabled) else { return false }
-        let move = WindowGestureSupport.modifiers(
-            from: UserDefaults.standard.string(forKey: DefaultsKey.windowGestureModifiers)
-        )
-        return WindowGestureSupport.modifiersMatch(eventFlags: flags, expected: move)
-            || WindowGestureSupport.modifiersMatch(
-                eventFlags: flags,
-                expected: WindowGestureSupport.resizeModifiers(from: move)
-            )
+        pointerTapDemand.contains(.gesture) && gestureChord(type: .leftMouseDown, flags: flags) != nil
     }
 
     /// Resolves the dragged window without the drag ever waiting for it.
@@ -1733,11 +1875,11 @@ final class WindowLayoutService: ObservableObject {
     /// on a real drag, that search was most of what the main thread still spent
     /// blocked, which showed up as a stall at every press.
     ///
-    /// Nothing during a drag needs that element: the rectangle comes from the
-    /// window server and the snap target is pure geometry. It is needed only to
-    /// move the window once the drag ends, so it is resolved in the background
-    /// and adopted when it arrives. A drag that ends before the answer still
-    /// snaps, because the release path looks the window up itself. That lookup
+    /// Tracking uses the window server rectangle and pure target geometry.
+    /// The AX element is needed for opt-in size restoration once movement is
+    /// confirmed, or for placement on release, so it is resolved in the
+    /// background and adopted when it arrives. A drag ending before the answer
+    /// still snaps, because the release path looks the window up itself. That lookup
     /// runs on the run loop the taps share, so it is kept for a window the
     /// window server saw follow the pointer.
     private func beginEdgeSnapResolve(pointerStart: CGPoint,
@@ -1825,6 +1967,7 @@ final class WindowLayoutService: ObservableObject {
     /// clock when no event brought it.
     private func updateEdgeSnapDrag(at location: CGPoint, forceSample: Bool, now: TimeInterval) {
         guard var drag = edgeSnapDrag else { return }
+        if drag.isMoving, forceSample { finishSnappedWindowRestore(&drag, pointer: location) }
         if !drag.isMoving {
             let sampledAt = ProcessInfo.processInfo.systemUptime
             guard forceSample || sampledAt - drag.lastSampleAt >= edgeSnapSampleInterval else { return }
@@ -1849,6 +1992,7 @@ final class WindowLayoutService: ObservableObject {
             case .moving:
                 drag.isMoving = true
                 drag.mismatchCount = 0
+                restoreSnappedWindowIfNeeded(&drag, pointer: location)
             case .resizing:
                 cancelEdgeSnapTracking()
                 return
@@ -1873,6 +2017,72 @@ final class WindowLayoutService: ObservableObject {
             }
         }
         edgeSnapDrag = drag
+    }
+
+    /// The moment a drag is confirmed to carry the window: when it was sitting
+    /// in a snapped place, it takes the size it had before back, with the
+    /// pointer kept at the same relative spot on its title bar. Only a drag
+    /// by the title bar is handled; a modifier move places the window itself.
+    private func restoreSnappedWindowIfNeeded(_ drag: inout WindowEdgeSnapDrag, pointer: CGPoint) {
+        guard !edgeSnapFollowsMoveGesture,
+              UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag),
+              let restore = restoreFrames[drag.key],
+              !drag.restorePending
+        else { return }
+        let pressed = WindowLayoutFrame(origin: drag.initialFrame.origin, size: drag.initialFrame.size)
+        let target = WindowLayoutTarget(window: drag.window, key: drag.key, frame: pressed)
+        guard WindowEdgeSnapSupport.needsSizeRestore(from: pressed.size, to: restore.size),
+              isSnapped(target), canRestoreSnappedWindow(drag),
+              canSetFrame(on: drag.window) else { return }
+        cancelSettle(for: drag.key.windowID)
+        let suspension = assistiveModeSuspensions.removeValue(forKey: drag.key.windowID)
+            ?? EnhancedUserInterfaceSuspension.suspend(forAppOf: drag.window)
+        defer { suspension?.resume() }
+        drag.restorePending = true
+        // Move only after the app confirms a size. A refusal must not reposition
+        // a still-large window using the width of the smaller requested frame.
+        _ = setSize(restore.size, on: drag.window)
+        finishSnappedWindowRestore(&drag, pointer: pointer)
+    }
+
+    private func canRestoreSnappedWindow(_ drag: WindowEdgeSnapDrag) -> Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag)
+            && edgeSnapCanTrack
+            && restoreFrames[drag.key] != nil
+            && lastActions[drag.key] != .fullScreen
+            && edgeSnapWindowIsEligible(drag)
+    }
+
+    private func edgeSnapWindowIsEligible(_ drag: WindowEdgeSnapDrag) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: drag.key.processID),
+              !app.isTerminated,
+              drag.key.application.isEqual(app),
+              !WindowLayoutIgnoredApps.shared.contains(bundleID: app.bundleIdentifier,
+                                                       executablePath: app.executableURL?.path)
+        else { return false }
+        if let saved = drag.key.processLaunchTime,
+           let observed = WindowLayoutProcessStartTime(of: drag.key.processID),
+           saved != observed { return false }
+        return AXWindowResolver.windowID(for: drag.window) == drag.key.windowID
+    }
+
+    private func finishSnappedWindowRestore(_ drag: inout WindowEdgeSnapDrag, pointer: CGPoint) {
+        guard drag.restorePending, canRestoreSnappedWindow(drag),
+              let actual = frame(of: drag.window),
+              WindowEdgeSnapSupport.needsSizeRestore(from: drag.initialFrame.size, to: actual.size)
+        else { return }
+        let rect = WindowEdgeSnapSupport.restoredFrame(snapped: drag.initialFrame,
+                                                       restoreSize: actual.size,
+                                                       pointerStart: drag.pointerStart,
+                                                       pointerNow: pointer,
+                                                       screenFrame: drag.quartzScreenFrames.first { $0.contains(pointer) })
+        _ = setPosition(rect.origin, on: drag.window)
+        guard let confirmed = frame(of: drag.window) else { return }
+        lastActions.removeValue(forKey: drag.key)
+        settledFrames.removeValue(forKey: drag.key)
+        restoreFrames.removeValue(forKey: drag.key)
+        drag.initialFrame = CGRect(origin: confirmed.origin, size: confirmed.size)
+        drag.restorePending = false
     }
 
     /// `velocity` is in Quartz points per second, like the point.
@@ -1980,8 +2190,7 @@ final class WindowLayoutService: ObservableObject {
         hideEdgeSnapPreview(immediately: false)
     }
 
-    /// Whether a new drag may be tracked toward an edge, asked at every press
-    /// whichever tap saw it.
+    /// Whether a new native drag or modifier move may be tracked toward an edge.
     private var edgeSnapCanTrack: Bool {
         AppFeature.windowLayout.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
@@ -2064,59 +2273,15 @@ final class WindowLayoutService: ObservableObject {
 
     // MARK: - Move and resize gesture
 
-    private func startGestureTap() {
-        guard gestureTap == nil else {
-            isGestureRunning = true
-            return
-        }
-        let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue)
-            | CGEventMask(1 << CGEventType.leftMouseDragged.rawValue)
-            | CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
-            | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
-            | CGEventMask(1 << CGEventType.rightMouseDragged.rawValue)
-            | CGEventMask(1 << CGEventType.rightMouseUp.rawValue)
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { proxy, type, event, userInfo in
-                guard let userInfo else { return Unmanaged.passUnretained(event) }
-                let service = Unmanaged<WindowLayoutService>.fromOpaque(userInfo).takeUnretainedValue()
-                return service.handleGestureEvent(proxy: proxy, type: type, event: event)
-            },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else {
-            isGestureRunning = false
-            return
-        }
-
-        gestureTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        gestureRunLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        isGestureRunning = true
-    }
-
-    private func stopGestureTap() {
-        // A press still under custody has to go back to the app before the
-        // tap that is holding it disappears, or that click is simply lost.
+    private func stopGestureTracking() {
+        // Restoring the AX state can enter a nested run loop. Stop taking new
+        // presses before returning the one we already held.
+        pointerTapDemand.remove(.gesture)
         flushPending(proxy: nil, at: nil)
-        if let gestureRunLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), gestureRunLoopSource, .commonModes)
-        }
-        if let gestureTap {
-            CGEvent.tapEnable(tap: gestureTap, enable: false)
-            CFMachPortInvalidate(gestureTap)
-        }
-        gestureTap = nil
-        gestureRunLoopSource = nil
         if let activeGesture { forwardToEdgeSnap(activeGesture, .moveGestureDropped) }
         activeGesture = nil
         pendingGesture = nil
         endGestureAssistiveMode()
-        isGestureRunning = false
     }
 
     private var gestureState: WindowGestureState {
@@ -2153,13 +2318,6 @@ final class WindowLayoutService: ObservableObject {
         }
 
         let tapDisabled = type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
-        if tapDisabled, let gestureTap {
-            if SessionActivity.shared.isActive, AXIsProcessTrusted() {
-                CGEvent.tapEnable(tap: gestureTap, enable: true)
-            } else {
-                DispatchQueue.main.async { [weak self] in self?.syncWithPreferences() }
-            }
-        }
 
         var chord: (button: WindowPointerGesture.Button, wantsResize: Bool)?
         let input: WindowGestureInput
@@ -2279,9 +2437,8 @@ final class WindowLayoutService: ObservableObject {
         }
     }
 
-    /// A modifier move writes the frame itself and swallows its events, so the
-    /// edge tap never sees the drag. A move hands its steps to the same
-    /// tracking a title bar drag gets; a resize never snaps.
+    /// A modifier move tracks the exact window whose frame the gesture writes.
+    /// Only moves forward their steps to edge snapping.
     private func forwardToEdgeSnap(_ gesture: WindowPointerGesture,
                                    _ input: WindowEdgeSnapPointerInput) {
         guard gesture.snapsAtEdges, case .move = gesture.kind else { return }
@@ -2338,6 +2495,8 @@ final class WindowLayoutService: ObservableObject {
     /// service can actually move. Anything it cannot move keeps its click.
     private func arm(chord: (button: WindowPointerGesture.Button, wantsResize: Bool),
                      event: CGEvent) -> Unmanaged<CGEvent>? {
+        // Keep the press's eligibility across AX calls, even if mouse-up resets the live drag state.
+        let optionClaimsAtPress = edgeSnapSystemDrag == .claimed ? nil : edgeSnapOptionClaims
         guard let target = gestureTarget(at: event.location,
                                          requiresResize: chord.wantsResize)
         else { return Unmanaged.passUnretained(event) }
@@ -2362,7 +2521,8 @@ final class WindowLayoutService: ObservableObject {
                                               app: target.app,
                                               originalFrame: CGRect(origin: target.frame.origin,
                                                                     size: target.frame.size),
-                                              origin: event.location)
+                                              origin: event.location,
+                                              optionClaimsAtPress: optionClaimsAtPress)
         return nil
     }
 
@@ -2382,8 +2542,11 @@ final class WindowLayoutService: ObservableObject {
         // the ones above, asked only once a move that may snap has begun, so a
         // plain modifier click never pays for it.
         var snapWindowID: CGWindowID?
-        if case .move = pending.kind, edgeSnapTap != nil {
-            snapWindowID = AXWindowResolver.windowID(for: pending.window)
+        if case .move = pending.kind, pointerTapDemand.contains(.edgeSnap),
+           edgeSnapSystemDrag != .claimed, let claims = pending.optionClaimsAtPress,
+           let windowID = AXWindowResolver.windowID(for: pending.window),
+           claims == edgeSnapOptionClaims {
+            snapWindowID = windowID
         }
         // The press point stays the anchor: measuring from where the slop was
         // crossed would leave the window trailing the pointer for good.
@@ -2415,13 +2578,18 @@ final class WindowLayoutService: ObservableObject {
         down.location = point ?? pending.origin
         down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         down.setIntegerValueField(.eventSourceUserData, value: Self.syntheticEventMarker)
+        // Posted through the tap it is leaving, which places it ahead of
+        // the event this callback is about to return.
         if let proxy {
-            // Posted through the tap it is leaving, which places it ahead of
-            // the event this callback is about to return.
-            down.tapPostEvent(proxy)
-        } else {
-            down.post(tap: .cgSessionEventTap)
+            if MainHandledTap.post(down, through: proxy) { return }
+            // The callback stopped waiting for this handler, so the event it
+            // held has gone on without the press. Behind its own release the
+            // press would stay down with nothing left to lift it.
+            guard CGEventSource.buttonState(.combinedSessionState,
+                                            button: pending.button == .primary ? .left : .right)
+            else { return }
         }
+        down.post(tap: .cgSessionEventTap)
     }
 
     /// Window frames are written here, never on the thread that answers the
@@ -2510,17 +2678,30 @@ final class WindowLayoutService: ObservableObject {
         // No cap here: on the system-wide element a timeout is the default for
         // every question this process asks, whoever asks it (#938).
         var rawElement: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &rawElement) == .success,
-              let element = rawElement
-        else { return nil }
-        AXUIElementSetMessagingTimeout(element, 0.25)
-
-        let window: AXUIElement?
-        if role(of: element) == (kAXWindowRole as String) {
-            window = element
-        } else {
-            window = windowAttribute(element, kAXWindowAttribute as String)
-                ?? windowAttribute(element, kAXTopLevelUIElementAttribute as String)
+        var window: AXUIElement?
+        if AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &rawElement) == .success,
+           let element = rawElement {
+            AXUIElementSetMessagingTimeout(element, 0.25)
+            if role(of: element) == (kAXWindowRole as String) {
+                window = element
+            } else {
+                window = windowAttribute(element, kAXWindowAttribute as String)
+                    ?? windowAttribute(element, kAXTopLevelUIElementAttribute as String)
+            }
+        }
+        if window == nil {
+            // Custom-drawn content may expose no AX child at the press point.
+            // Resolve the exact click receiver, never a focused or covered window.
+            guard let windowID = WindowServerSupport.receivingWindow(at: point),
+                  let pid = WindowServerSupport.ownerProcessID(ofWindowID: windowID),
+                  pid != ProcessInfo.processInfo.processIdentifier,
+                  let app = NSRunningApplication(processIdentifier: pid),
+                  !app.isTerminated, app.activationPolicy == .regular else { return nil }
+            let axApp = AXUIElementCreateApplication(pid)
+            // This extra search runs inside the mouse tap. Its whole scan must
+            // fit one short budget, not a fresh timeout for every app window.
+            window = AXWindowResolver.publishedElement(for: windowID, in: axApp,
+                deadline: ProcessInfo.processInfo.systemUptime + 0.1)
         }
         guard let window else { return nil }
         AXUIElementSetMessagingTimeout(window, 0.25)
@@ -2537,7 +2718,8 @@ final class WindowLayoutService: ObservableObject {
               app.activationPolicy == .regular,
               let frame = frame(of: window),
               frame.size.width > 80,
-              frame.size.height > 80
+              frame.size.height > 80,
+              CGRect(origin: frame.origin, size: frame.size).contains(point)
         else { return nil }
         return WindowGestureTarget(window: window, app: app, frame: frame)
     }
@@ -3049,8 +3231,9 @@ private struct SettleContext {
     let action: WindowLayoutAction
     let original: WindowLayoutFrame?
     let previousAction: WindowLayoutAction?
-    /// The side key recorded for the size cycle, nil when the placement
-    /// cannot cycle and so needs no read-back once it settles.
+    let previousRestoreFrame: WindowLayoutFrame?
+    /// The side key recorded for the size cycle, nil for other placements.
+    /// Opt-in drag restoration also uses the settled frame without a side key.
     let cyclePress: WindowLayoutAction?
     let windowKey: WindowLayoutWindowKey
     /// Which published result this settle belongs to; a late failure only
@@ -3074,8 +3257,7 @@ private enum WindowEdgeSnapPointerInput {
     /// `time` is the event's own timestamp, in seconds of uptime.
     case dragged(location: CGPoint, time: TimeInterval)
     case up(location: CGPoint, time: TimeInterval)
-    /// A modifier move took the window. Its press never reaches the edge tap,
-    /// and from here its steps arrive as `dragged` and `up`.
+    /// A modifier move took the window and supplies its remaining steps.
     case moveGestureBegan(pressOrigin: CGPoint, initialFrame: CGRect,
                           windowID: CGWindowID, processID: pid_t)
     /// The modifier move ended without a release, so nothing may snap.
@@ -3085,7 +3267,7 @@ private enum WindowEdgeSnapPointerInput {
 private struct WindowEdgeSnapDrag {
     let window: AXUIElement
     let key: WindowLayoutWindowKey
-    let initialFrame: CGRect
+    var initialFrame: CGRect
     let pointerStart: CGPoint
     let protectsSystemTopEdge: Bool
     let quartzScreenFrames: [CGRect]
@@ -3094,6 +3276,7 @@ private struct WindowEdgeSnapDrag {
     var mismatchCount: Int
     var isMoving: Bool
     var target: WindowEdgeSnapTarget?
+    var restorePending = false
 }
 
 /// A press the tap is holding while it is still undecided. It keeps the
@@ -3107,6 +3290,7 @@ private struct PendingWindowGesture {
     let app: NSRunningApplication
     let originalFrame: CGRect
     let origin: CGPoint
+    let optionClaimsAtPress: UInt64?
 }
 
 private struct WindowPointerGesture {

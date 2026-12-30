@@ -14,11 +14,14 @@ extension FeatureStrings {
     static func windowMaximizerExclusions(_ language: AppLanguage) -> WindowMaximizerExclusionStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -38,6 +41,13 @@ extension WindowMaximizerExclusionStrings {
         addButton: "Add an app…",
         removeButton: "Remove",
         caption: "The green button keeps its macOS behavior in these apps, so games, emulators and video players can still enter full screen."
+    )
+
+    static let nl = WindowMaximizerExclusionStrings(
+        listTitle: "Behoud schermvullende weergave in deze apps",
+        addButton: "Voeg een app toe…",
+        removeButton: "Verwijder",
+        caption: "De groene knop behoudt het macOS-gedrag in deze apps, zodat games, emulators en videospelers nog steeds schermvullend kunnen worden weergegeven."
     )
 
     static let ptBR = WindowMaximizerExclusionStrings(
@@ -67,11 +77,24 @@ extension WindowMaximizerExclusionStrings {
         removeButton: "Quitar",
         caption: "El botón verde conserva el comportamiento de macOS en estas apps, para que juegos, emuladores y reproductores de vídeo puedan seguir usando la pantalla completa."
     )
+    static let ca = WindowMaximizerExclusionStrings(
+        listTitle: "Mantén la pantalla completa en aquestes apps",
+        addButton: "Afegeix una app…",
+        removeButton: "Elimina",
+        caption: "El botó verd conserva el comportament del macOS en aquestes apps, de manera que els jocs, els emuladors i els reproductors de vídeo encara poden passar a pantalla completa."
+    )
     static let sk = WindowMaximizerExclusionStrings(
         listTitle: "Ponechať režim celej obrazovky v týchto aplikáciách",
         addButton: "Pridať aplikáciu…",
         removeButton: "Odstrániť",
         caption: "V týchto aplikáciách si zelené tlačidlo zachová správanie macOS, takže hry, emulátory a prehrávače videa môžu naďalej prejsť na celú obrazovku."
+    )
+
+    static let cs = WindowMaximizerExclusionStrings(
+        listTitle: "Ponechat režim celé obrazovky v těchto aplikacích",
+        addButton: "Přidat aplikaci…",
+        removeButton: "Odstranit",
+        caption: "V těchto aplikacích si zelené tlačítko zachová chování macOS, takže hry, emulátory a přehrávače videa mohou nadále přejít na celou obrazovku."
     )
 
     static let de = WindowMaximizerExclusionStrings(

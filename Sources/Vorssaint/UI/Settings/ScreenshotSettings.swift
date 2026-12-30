@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Screenshot-specific sections inside the shared screen-capture page.
 struct ScreenshotCaptureSettings: View {
+    var tool: ScreenCaptureTool = .screenshot
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = ScreenshotService.shared
@@ -15,6 +16,7 @@ struct ScreenshotCaptureSettings: View {
     private var lastCaptureShortcutEnabled = false
     @AppStorage(DefaultsKey.screenshotClipboardShortcutEnabled)
     private var clipboardShortcutEnabled = false
+    @AppStorage(DefaultsKey.screenshotScrollingAutoScroll) private var autoScroll = false
     @AppStorage(DefaultsKey.screenshotFreeze) private var freeze = true
     @AppStorage(DefaultsKey.screenshotHideVorssaintWindows) private var hideVorssaintWindows = true
     @AppStorage(DefaultsKey.screenshotSaveFolder) private var saveFolder = ""
@@ -51,6 +53,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotUploadDuration) private var uploadDuration = ScreenshotShareDuration.oneHour.rawValue
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
+    @State private var showsMoreOptions = false
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
@@ -59,25 +62,27 @@ struct ScreenshotCaptureSettings: View {
     var body: some View {
         Group {
             Section {
-                HStack(spacing: 10) {
-                    Button {
-                        ScreenshotService.shared.capture()
-                    } label: {
-                        Label(strings.captureButton, systemImage: "camera.viewfinder")
-                            .frame(maxWidth: .infinity)
-                    }
-                    Button {
-                        ScreenshotService.shared.captureScrolling()
-                    } label: {
-                        Label(strings.scrollingCaptureButton, systemImage: "rectangle.stack")
-                            .frame(maxWidth: .infinity)
-                    }
+                Button {
+                    ScreenCaptureService.shared.capture(initial: tool)
+                } label: {
+                    Label(tool == .scrolling ? strings.scrollingCaptureButton : strings.captureButton,
+                          systemImage: tool.systemImageName)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
-                Text(strings.panelCaption)
+                Text(tool == .scrolling ? strings.scrollingCaptureCaption : strings.panelCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if tool == .scrolling {
+                    Toggle(strings.scrollingAutoScrollToggle, isOn: $autoScroll)
+                    Text(strings.scrollingAutoScrollCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if autoScroll, !permissions.accessibility {
+                        PermissionRow(kind: .accessibility)
+                    }
+                }
                 Toggle(strings.fullScreenShortcutTitle, isOn: $fullScreenShortcutEnabled)
                     .onChange(of: fullScreenShortcutEnabled) { _, _ in
                         ScreenshotService.shared.syncWithPreferences()
@@ -122,15 +127,17 @@ struct ScreenshotCaptureSettings: View {
                     PermissionRow(kind: .screenRecording)
                 }
             } header: {
-                Text(strings.pageTitle)
+                Text(tool.settingsTitle(l10n.s, language: l10n.language))
             }
-            .settingsFormSectionAnchor(.screenshot)
+            .settingsFormSectionAnchor(tool == .scrolling ? .screenshotScrolling : .screenshot)
 
             Section {
-                Toggle(strings.freezeToggle, isOn: $freeze)
-                Text(strings.freezeCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if tool != .scrolling {
+                    Toggle(strings.freezeToggle, isOn: $freeze)
+                    Text(strings.freezeCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Toggle(strings.hideVorssaintWindowsToggle, isOn: $hideVorssaintWindows)
                 Picker(strings.delayLabel, selection: $delay) {
                     ForEach(ScreenshotSupport.allowedDelays, id: \.self) { seconds in
@@ -142,38 +149,45 @@ struct ScreenshotCaptureSettings: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Toggle(strings.pointerToggle, isOn: $includePointer)
+                if tool != .scrolling {
+                    Toggle(strings.pointerToggle, isOn: $includePointer)
+                }
                 Toggle(strings.lastRegionToggle, isOn: $showLastRegion)
                 Toggle(strings.highlightWindowsToggle, isOn: $highlightWindows)
                 Text(strings.highlightWindowsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                DisclosureGroup {
-                    Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
-                    Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
-                    if !rememberLoupeZoom {
-                        Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
-                            ForEach(ScreenshotSupport.captureLoupeDefaultZooms, id: \.self) { zoom in
-                                Text(zoom.formatted(
-                                    .number.precision(.fractionLength(0...1))) + "×")
-                                    .tag(zoom)
+                DisclosureHeaderRow(isExpanded: $showsMoreOptions) {
+                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                    Spacer()
+                }
+                if showsMoreOptions {
+                    Group {
+                        Toggle(strings.loupeStartsOnToggle, isOn: $loupeStartsOn)
+                        Toggle(strings.loupeRememberZoomToggle, isOn: $rememberLoupeZoom)
+                        if !rememberLoupeZoom {
+                            Picker(strings.loupeDefaultZoomLabel, selection: $loupeDefaultZoom) {
+                                ForEach(ScreenshotSupport.captureLoupeDefaultZooms, id: \.self) { zoom in
+                                    Text(zoom.formatted(
+                                        .number.precision(.fractionLength(0...1))) + "×")
+                                        .tag(zoom)
+                                }
                             }
                         }
+                        Picker(strings.loupeWheelZoomLabel,
+                               selection: $steppedLoupeZoomByDefault) {
+                            Text(strings.loupeZoomFast).tag(false)
+                            Text(strings.loupeZoomStepped).tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        Text(strings.loupeZoomOptionCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        previewPositionRow
+                        previewFocusRow
+                        defaultActionRow
                     }
-                    Picker(strings.loupeWheelZoomLabel,
-                           selection: $steppedLoupeZoomByDefault) {
-                        Text(strings.loupeZoomFast).tag(false)
-                        Text(strings.loupeZoomStepped).tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    Text(strings.loupeZoomOptionCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    previewPositionRow
-                    previewFocusRow
-                    defaultActionRow
-                } label: {
-                    Text(FeatureStrings.recorder(l10n.language).moreOptions)
+                    .disclosureIndent()
                 }
             }
 

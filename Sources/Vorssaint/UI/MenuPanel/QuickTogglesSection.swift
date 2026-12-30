@@ -17,15 +17,13 @@ struct QuickTogglesSection: View {
                      collapsible: collapsible,
                      supportsEditing: true,
                      resetAction: QuickTogglesList.resetPanelDefaults) { editing in
+            // No dismissal hold here: losing activation does not close the
+            // panel, so a toggle that restarts the Finder leaves a toggle-back
+            // one click away, and the Trash confirmation holds the panel
+            // itself for as long as it asks.
             QuickTogglesList(editing: editing, draggingItem: $draggingItem) {
                 appDelegate()?.closePopover()
             }
-            // Actions here activate other apps (the Finder restarting, System
-            // Events, the Trash confirmation), which would dismiss the panel
-            // mid-flow; holding it open keeps a toggle-back one click away.
-            // The status icon and switching tabs still close as always.
-            .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-            .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
         }
     }
 }
@@ -195,11 +193,12 @@ struct QuickTogglesList: View {
                            visibility: visibilityBinding(item))
         case .micMute:
             UtilityActionButton(title: micMute.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName,
-                                caption: l10n.s.micMuteCaption,
-                                systemImage: micMute.isMuted ? "mic.slash.fill" : "mic",
+                                caption: micMute.warning?.message ?? l10n.s.micMuteCaption,
+                                systemImage: micMute.controlSymbol,
                                 isEditing: editing,
                                 showsDragHandle: true,
                                 visibility: $showMicMute,
+                                needsAttention: micMute.warning != nil,
                                 shortcutHint: shortcutHint(.micMute),
                                 action: {
                                     MicMuteService.shared.toggle()
@@ -336,7 +335,7 @@ struct QuickTogglesList: View {
     private func shortcutHint(_ role: GlobalShortcutRole) -> String? {
         guard role.requiredEnableKeys.allSatisfy({ UserDefaults.standard.bool(forKey: $0) })
         else { return nil }
-        return role.savedShortcut.displayString
+        return role.assignedShortcut()?.displayString
     }
 
     private func ejectCaption(_ strings: QuickToggleFeatureStrings) -> String {
