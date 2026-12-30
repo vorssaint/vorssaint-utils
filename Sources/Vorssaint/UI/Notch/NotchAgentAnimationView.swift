@@ -17,8 +17,12 @@ final class NotchAgentAnimationView: NSView {
     private var size: CGFloat = 0
     private var animates = false
     private var visibilityObserver: NSObjectProtocol?
+    static let animationRate: Float = 12
     private(set) var motionStart: CFTimeInterval = 0
-    private lazy var clock = NotchDecorativeClock { [weak self] time in self?.step(at: time) }
+    private var appliedScale: Double = .nan
+    private var appliedOpacity: Double = .nan
+    private lazy var clock = NotchDecorativeClock(rate: Self.animationRate) { [weak self] time in self?.step(at: time) }
+    var animationFrameRateRange: CAFrameRateRange? { clock.displayLink?.preferredFrameRateRange }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -143,6 +147,8 @@ final class NotchAgentAnimationView: NSView {
         for shape in [dot, ring] where shape.path?.boundingBox != box {
             shape.path = CGPath(ellipseIn: box, transform: nil)
         }
+        appliedScale = .nan
+        appliedOpacity = .nan
         show(at: moving ? CACurrentMediaTime() : nil)
         CATransaction.commit()
         if moving { clock.start(in: self) } else { clock.stop() }
@@ -151,24 +157,40 @@ final class NotchAgentAnimationView: NSView {
     /// The glyph grows and brightens and settles back, and the pulse's ring
     /// spreads from the dot as it fades, in the rhythm of the animations they
     /// replace. With no time, both rest.
-    private func show(at time: CFTimeInterval?) {
-        var glyph = (scale: 1.0, opacity: 1.0)
-        var spreading = (scale: 1.0, opacity: 0.0)
+    private func values(at time: CFTimeInterval?) -> (scale: Double, opacity: Double) {
         if let time, isPulse {
             let spread = NotchDecorativeClock.pulse(time - motionStart, period: 1.6)
-            spreading = (1 + 0.9 * spread, 0.6 * (1 - spread))
+            return (1 + 0.9 * spread, 0.6 * (1 - spread))
         } else if let time {
             let breath = NotchDecorativeClock.swing((time - motionStart) / 1.2)
-            glyph = (0.84 + 0.16 * breath, 0.7 + 0.3 * breath)
+            return (0.84 + 0.16 * breath, 0.7 + 0.3 * breath)
         }
-        artwork.transform = CATransform3DMakeScale(glyph.scale, glyph.scale, 1)
-        artwork.opacity = Float(glyph.opacity)
-        ring.transform = CATransform3DMakeScale(spreading.scale, spreading.scale, 1)
-        ring.opacity = Float(spreading.opacity)
+        return isPulse ? (1.0, 0.0) : (1.0, 1.0)
+    }
+
+    private func show(at time: CFTimeInterval?) {
+        let next = values(at: time)
+        appliedScale = next.scale
+        appliedOpacity = next.opacity
+        if isPulse {
+            artwork.transform = CATransform3DIdentity
+            artwork.opacity = 1
+            ring.transform = CATransform3DMakeScale(next.scale, next.scale, 1)
+            ring.opacity = Float(next.opacity)
+        } else {
+            artwork.transform = CATransform3DMakeScale(next.scale, next.scale, 1)
+            artwork.opacity = Float(next.opacity)
+            ring.transform = CATransform3DIdentity
+            ring.opacity = 0
+        }
     }
 
     func step(at time: CFTimeInterval) {
         guard clock.isRunning else { return }
+        let next = values(at: time)
+        if appliedScale.isFinite && abs(next.scale - appliedScale) < 0.004 && abs(next.opacity - appliedOpacity) < 0.008 {
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         show(at: time)

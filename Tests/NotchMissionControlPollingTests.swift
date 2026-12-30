@@ -20,8 +20,10 @@ enum NotchMissionControlPollingTests {
     }
     class State {
         final class Panel { var isVisible = true }
+        static let missionControlQueue = DispatchQueue(label: "com.vorssaint.tests.mission-control")
         let panel = Panel()
         var missionControlTimer: Timer?
+        var missionControlPolling = false
         var concealedForMissionControl = false
         var overviewWasVisible = false
         var lastMissionControlCheck: TimeInterval = -.infinity
@@ -75,13 +77,13 @@ enum NotchMissionControlPollingTests {
         let host = Host()
         defer { host.missionControlTimer?.invalidate() }
         host.syncMissionControlMonitoring()
-        suite.expect(host.missionControlTimer?.timeInterval == 0.25 && host.frameReads == 0,
-                     "resting islands use four window-list checks per second and no frame probe")
+        suite.expect(host.missionControlTimer?.timeInterval == 1.0 && host.frameReads == 0,
+                     "resting islands use one window-list check per second and no frame probe")
         let idleTimer = host.missionControlTimer!
         host.syncMissionControlMonitoring()
         suite.expect(host.missionControlTimer === idleTimer, "presentation updates reuse the idle timer")
         let before = NotchFrameProbe.reads
-        ProcessInfo.processInfo.systemUptime += 0.1
+        ProcessInfo.processInfo.systemUptime += 0.5
         host.refreshMissionControlState()
         suite.expect(NotchFrameProbe.reads == before, "incidental idle checks respect the reduced cadence")
         NotchFrameProbe.visible = true
@@ -103,7 +105,7 @@ enum NotchMissionControlPollingTests {
         host.concealedForMissionControl = false
         host.panel.isVisible = true
         host.syncMissionControlMonitoring()
-        suite.expect(host.missionControlTimer?.timeInterval == 0.25 && !activeTimer.isValid,
+        suite.expect(host.missionControlTimer?.timeInterval == 1.0 && !activeTimer.isValid,
                      "a restored island returns to the idle cadence")
         let restoredTimer = host.missionControlTimer!
         host.panel.isVisible = false

@@ -41,6 +41,8 @@ enum NotchAgentAnimationTests {
             expect(!view.isMoving, "unattached agent artwork does not animate")
             container.addSubview(view)
             expect(view.isMoving, "visible agent artwork starts its motion")
+            expect(view.animationFrameRateRange.map { $0.maximum <= NotchAgentAnimationView.animationRate } == true,
+                   "agent motion caps its display link at a low decorative frame rate")
             expect(animationCount() == 0,
                    "agent motion leaves no repeating animation for the window server to draw at the display's rate")
             let started = view.motionStart

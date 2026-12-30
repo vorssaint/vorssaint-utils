@@ -2071,10 +2071,12 @@ def main():
           + "extension NotchMissionControlPollingTests {\nfinal class Host: State {\n"
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func syncMissionControlMonitoring()", "    private var missionControlCheckInterval:",
-              "    private func updateMissionControlTimer()", "    private func refreshMissionControlState("])
+              "    private func updateMissionControlTimer()", "    private func pollMissionControlState()",
+              "    private func refreshMissionControlState(", "    private func applyMissionControlOverview("])
           + "}\nfinal class DropHost: DropState {\n"
           + "".join(declaration(canvas, prefix).replace("    private ", "    ", 1) for prefix in [
-              "    private func refreshMissionControlState(", "    private var holdsFileDrop:",
+              "    private func refreshMissionControlState(", "    private func applyMissionControlOverview(",
+              "    private var holdsFileDrop:",
               "    private func fileDropDidEnd()", "    private func sampleMissionControl()"])
           + "}\n}\n")
     # Exercise the capsule's production music branch with the hover fixture.

@@ -3788,8 +3788,8 @@ final class NotchService: ObservableObject {
             return
         }
         guard menuSpaceTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readMenuSpace() }
-        timer.tolerance = 0.2
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.readMenuSpace() }
+        timer.tolerance = 1.0
         menuSpaceTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         readMenuSpace()
@@ -3904,8 +3904,8 @@ final class NotchService: ObservableObject {
         // notice, restoring wings or moving the live island to a mirror.
         if !hostedStatusFrames.isEmpty { updateStatusItemOverlap() }
         guard hostedStatusTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readHostedStatusItems() }
-        timer.tolerance = 0.25
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.readHostedStatusItems() }
+        timer.tolerance = 1.5
         hostedStatusTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         readHostedStatusItems()
@@ -3935,14 +3935,13 @@ final class NotchService: ObservableObject {
 
     private func readHostedStatusItems() {
         guard hostedStatusTimer != nil, !readingHostedStatusItems else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastHostedStatusRead >= 0.25 else { return }
         guard AXIsProcessTrusted() else { syncHostedStatusMonitoring(); return }
         let bars = hostedMenuBars
         guard !bars.isEmpty, let primaryTop = NSScreen.screens.first?.frame.maxY else { applyHostedStatusItems([:]); return }
-        // The pointer approaching any menu bar, including a copy's display,
-        // can need a fresh slot now. Away from the menus, keep the host quiet.
         let nearMenus = bars.values.contains { $0.insetBy(dx: 0, dy: -8).contains(NSEvent.mouseLocation) }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastHostedStatusRead >= (nearMenus ? 0.25 : 5) else { return }
+        guard now - lastHostedStatusRead >= (nearMenus ? 0.25 : 15) else { return }
         lastHostedStatusRead = now
         let generation = hostedStatusGeneration
         readingHostedStatusItems = true
@@ -4451,7 +4450,10 @@ final class NotchService: ObservableObject {
         }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             observe(workspace, name) { [weak self] in
-                guard let self, self.menuSpaceTimer != nil else { return }
+                guard let self else { return }
+                self.lastHostedStatusRead = -.infinity
+                if self.hostedStatusTimer != nil { self.readHostedStatusItems() }
+                guard self.menuSpaceTimer != nil else { return }
                 self.applyMenuSpace(nil)
                 self.invalidateMenuSpace()
             }
