@@ -184,34 +184,64 @@ enum ShelfFeatureTests {
 
         suite.expect(!ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 5, restingChangeCount: 5, changeCount: 5, beganInDock: false,
-            hasDroppableContent: { true }),
+            hasDroppableContent: { true }, hasDockDragSession: { false }),
                "moving a window past retained pasteboard content is not a content drag")
         suite.expect(!ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 5, restingChangeCount: 5, changeCount: 6, beganInDock: false,
-            hasDroppableContent: { false }),
+            hasDroppableContent: { false }, hasDockDragSession: { false }),
                "a pasteboard bump without droppable content is not a content drag")
         suite.expect(ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 5, restingChangeCount: 5, changeCount: 6, beganInDock: false,
-            hasDroppableContent: { true }),
+            hasDroppableContent: { true }, hasDockDragSession: { false }),
                "content published during the gesture is a content drag")
         suite.expect(ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 6, restingChangeCount: 5, changeCount: 6, beganInDock: true,
-            hasDroppableContent: { true }),
+            hasDroppableContent: { true }, hasDockDragSession: { false }),
                "a Dock stack drag published before the mouse-down was seen is a content drag")
         suite.expect(!ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 5, restingChangeCount: 5, changeCount: 5, beganInDock: true,
-            hasDroppableContent: { true }),
+            hasDroppableContent: { true }, hasDockDragSession: { false }),
                "holding or dragging a Dock icon over retained content is not a content drag (#2212)")
         suite.expect(!ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 6, restingChangeCount: 5, changeCount: 6, beganInDock: false,
-            hasDroppableContent: { true }),
+            hasDroppableContent: { true }, hasDockDragSession: { false }),
                "outside the Dock, content published before the gesture began is not a content drag")
         for beganInDock in [false, true] {
             suite.expect(!ShelfInteractionSupport.isContentDrag(
                 gestureChangeCount: 5, restingChangeCount: 5, changeCount: 5, beganInDock: beganInDock,
-                hasDroppableContent: { fatalError("droppable check must stay lazy") }),
+                hasDroppableContent: { fatalError("droppable check must stay lazy") },
+                hasDockDragSession: { false }),
                    "an unchanged pasteboard skips the content inspection (Dock: \(beganInDock))")
         }
+        for droppableLeftover in [false, true] {
+            suite.expect(ShelfInteractionSupport.isContentDrag(
+                gestureChangeCount: 5, restingChangeCount: 5, changeCount: 5, beganInDock: true,
+                hasDroppableContent: { droppableLeftover }, hasDockDragSession: { true }),
+                   "a Dock stack drag that never reaches the pasteboard is a content drag, whatever an earlier drag left there (#5419, droppable: \(droppableLeftover))")
+        }
+        suite.expect(!ShelfInteractionSupport.isContentDrag(
+            gestureChangeCount: 5, restingChangeCount: 5, changeCount: 5, beganInDock: false,
+            hasDroppableContent: { true },
+            hasDockDragSession: { fatalError("the window list is only read for a gesture in the Dock") }),
+               "a gesture outside the Dock never reads the window list")
+
+        // Sizes recorded on macOS 27.3.1 with a 1440x900 display above a 1280x832 one.
+        let dragDisplays = [CGRect(x: 0, y: 0, width: 1440, height: 900),
+                            CGRect(x: 77, y: 900, width: 1280, height: 832)]
+        func dockWindow(_ bounds: CGRect, layer: Int = NotchAppFullscreen.draggingLayer) -> NotchAppFullscreen.WindowInfo {
+            NotchAppFullscreen.WindowInfo(number: 1, ownerPID: 1, layer: layer, alpha: 1, bounds: bounds)
+        }
+        let dockBar = dockWindow(dragDisplays[0], layer: 20)
+        suite.expect(ShelfInteractionSupport.showsDragSession(
+            dockWindows: [dockBar, dockWindow(CGRect(x: 0, y: 0, width: 1440, height: 1732))],
+            displays: dragDisplays),
+               "a file leaving a Dock stack raises a drag window across the displays (#5419)")
+        suite.expect(!ShelfInteractionSupport.showsDragSession(
+            dockWindows: [dockBar, dockWindow(CGRect(x: 600, y: 690, width: 193, height: 209))],
+            displays: dragDisplays),
+               "moving a Dock icon raises a drag window the size of the icon, not a drag session (#2212)")
+        suite.expect(!ShelfInteractionSupport.showsDragSession(dockWindows: [dockBar], displays: dragDisplays),
+               "the Dock's own full-width window is not a drag session")
 
         // MARK: Shelf pasteboard / file promises (#1554)
         // Promises must activate the shelf before a concrete file exists.
