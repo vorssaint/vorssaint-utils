@@ -154,6 +154,7 @@ enum WindowActivator {
                          sourceWindowOwnerPID: pid_t? = nil,
                          windowServerSnapshot: SwitcherWindowServerSnapshot? = nil,
                          writeGuard: SwitcherActivationWriteGuard = SwitcherActivationWriteGuard()) {
+        defer { WindowUseTracker.shared.finishActivation(writeGuard.activation) }
         guard writeGuard.isActive else { return }
         let generation = supersedePendingActivations(for: item.pid)
         WindowUseTracker.shared.beginActivation(writeGuard.activation)
@@ -163,12 +164,11 @@ enum WindowActivator {
         let stagingState = SwitcherSourceStagingState(generation: generation)
 
         if item.pid == ProcessInfo.processInfo.processIdentifier {
-            guard writeGuard.beginWrite() else { return }
-            activateOwnWindow(item)
+            activateOwnWindow(item.windowID, writeGuard: writeGuard)
             return
         }
 
-        guard let app = NSRunningApplication(processIdentifier: item.pid) else {
+        guard let app = NSRunningApplication(processIdentifier: item.pid), !app.isTerminated else {
             return
         }
         // Only the delayed focus guards may treat a caller's handoff app as
@@ -824,9 +824,10 @@ enum WindowActivator {
         return AXUIElementGetPid(window, &pid) == .success && pid == ownerPID
     }
 
-    private static func activateOwnWindow(_ item: SwitcherItem) {
-        guard let windowID = item.windowID,
-              let window = NSApp.windows.first(where: { $0.windowNumber == Int(windowID) }) else { return }
+    private static func activateOwnWindow(_ windowID: CGWindowID?, writeGuard: SwitcherActivationWriteGuard) {
+        guard let windowID,
+              let window = NSApp.windows.first(where: { $0.windowNumber == Int(windowID) }),
+              writeGuard.beginWrite() else { return }
         if window.isMiniaturized {
             window.deminiaturize(nil)
         }

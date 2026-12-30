@@ -222,6 +222,8 @@ def main():
     write("SwitcherHistoryReconcile.swift", "import Foundation\nimport CoreGraphics\n"
           + "extension SwitcherQuickCommitTests.HistoryFixture {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func beginActivation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func finishActivation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func cancelUnwrittenSelectionLocked(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func beginSpaceHop(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endSpaceHop(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift",
@@ -677,7 +679,8 @@ def main():
           + declaration(activator, "private final class SwitcherAppActivationRetryState {")
               .replace("private final class", "final class", 1)
           + "".join(declaration(activator, prefix).replace("private static", "static", 1)
-                    for prefix in ["    private static func activateApp(",
+                    for prefix in ["    private static func activateOwnWindow(",
+                                   "    private static func activateApp(",
                                    "    private static func scheduleAppActivationRetries(",
                                    "    static func activateAppCooperatively(",
                                    "    private static func activateSource(",

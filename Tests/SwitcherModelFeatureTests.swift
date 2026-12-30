@@ -1024,12 +1024,13 @@ enum SwitcherModelFeatureTests {
         for reached in [false, true] {
             let selection = WindowActivation()
             var interruptions = 0
-            selection.onInterruption { interruptions += 1 }
+            selection.beginTravel { interruptions += 1 }
+            suite.expect(selection.carriesSelectionForward, "queued shortcuts retain a pending Space destination")
             suite.expect(selection.beginWrite() && !selection.stopWrites() && !selection.beginWrite(),
                          "input stops subsequent writes without deciding whether travel arrived")
             selection.stopWrites()
             suite.expect(interruptions == 1 && selection.finish(visible: reached) == (reached ? .committed : .rolledBack)
-                         && selection.finish(visible: !reached) == nil,
+                         && selection.finish(visible: !reached) == nil && selection.carriesSelectionForward == reached,
                          "only the first live visibility decision settles an interrupted selection")
         }
         let replaced = WindowActivation()

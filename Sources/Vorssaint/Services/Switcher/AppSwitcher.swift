@@ -107,6 +107,7 @@ final class AppSwitcher: ObservableObject {
         let displayScope: WindowEnumerator.DisplayScope?
         var readingFrontApp = false
         var announcedWindows: AnnouncedWindows?
+        var queuedActivation: WindowActivation?
         var groupedSource: SwitcherWindowInventory.GroupedSource?
         var removals: Set<SwitcherWindowInventory.Removal> = []
         var environmentStillCurrent: (() -> Bool)?
@@ -1292,7 +1293,8 @@ final class AppSwitcher: ObservableObject {
             return routePendingSessionStart
         }) else { return }
         let origin: SessionOrigin
-        if let captured = sessionOrigin, captured.generation == generation {
+        if let captured = sessionOrigin, captured.generation == generation,
+           captured.queuedActivation?.carriesSelectionForward != false {
             origin = captured
         } else {
             windowInventory.onRemoval = nil
@@ -2226,13 +2228,31 @@ final class AppSwitcher: ObservableObject {
             }
         }
         // The app that held the keyboard can be the source even without a listed window.
-        let handoffSourcePID = sessionOrigin?.pid
+        var handoffSourcePID = sessionOrigin?.pid
+        let origin = sessionOrigin
+        let sourceItems = sessionItems
         let quickCommit = routeLock.withLock { routeQuickWindowCommit }
         endSession()
-        if selection != nil, let unreached = SpaceHop.cancelPending(), previousWindowID == unreached {
-            previousWindowID = WindowUseTracker.shared.windows.first
-            source = nil
-            sourceRequest = nil
+        if selection != nil {
+            let unreached = SpaceHop.cancelPending()
+            // A queued hop may have settled while this panel was open, before
+            // cancelPending could report its abandoned destination.
+            let rolledBack = origin?.queuedActivation?.carriesSelectionForward == false
+            if rolledBack || (unreached != nil && previousWindowID == unreached) {
+                handoffSourcePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+                let tracker = WindowUseTracker.shared
+                let focused = handoffSourcePID.flatMap { tracker.frontAppFocus(for: $0).windowID }
+                let restored = focused ?? tracker.windows.first
+                let abandoned = rolledBack ? origin?.announcedWindows?.source?.windowID : unreached
+                source = sourceItems.first { item in
+                    item.windowID != nil && item.windowID == restored && item.windowID != abandoned
+                        && (item.pid == handoffSourcePID || item.windowOwnerPID == handoffSourcePID)
+                        && !removals.contains(where: { $0.removes(item) })
+                }.map(SwitcherSourceContext.init)
+                previousWindowID = source?.windowID
+                sourceRequest = nil
+                awaitsSourceDiscovery = false
+            }
         }
         let writeGuard = SwitcherActivationWriteGuard()
         let stillRequested = routeLock.withLock {
@@ -2274,11 +2294,15 @@ final class AppSwitcher: ObservableObject {
             discardPendingSessionStart(generation: next.generation, reason: "previous_window_unavailable")
             return
         }
-        // The physical focus notification can lag behind our own activation.
-        sessionOrigin = SessionOrigin(generation: next.generation, pid: selection.pid, regularBundleIdentifier: nil,
-                                     displayScope: currentDisplayScope, announcedWindows: .init(
-                                        spaceRevision: windowInventory.currentSpaceRevision, waiting: false,
-                                        source: selection.windowID.map(SwitcherWindowInventory.SelectionSource.queued)))
+        // Physical focus can lag a write. After rollback, let beginPendingSession
+        // sample the actual foreground instead of pinning an unvisited window.
+        if writeGuard.activation.carriesSelectionForward {
+            sessionOrigin = SessionOrigin(generation: next.generation, pid: selection.pid, regularBundleIdentifier: nil,
+                                         displayScope: currentDisplayScope, announcedWindows: .init(
+                                            spaceRevision: windowInventory.currentSpaceRevision, waiting: false,
+                                            source: selection.windowID.map(SwitcherWindowInventory.SelectionSource.queued)),
+                                         queuedActivation: writeGuard.activation)
+        }
         DispatchQueue.main.async { [weak self] in self?.beginPendingSession(generation: next.generation) }
     }
 

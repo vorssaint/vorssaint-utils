@@ -101,6 +101,10 @@ enum SwitcherActivationTests {
         static func yield(to app: App) { events.append("yield:\(app.processIdentifier)") }
     }
     enum Activator {
+        enum NSApp {
+            static let windows: [NSWindow] = []
+            static func activate(ignoringOtherApps: Bool) { events.append("activate-own") }
+        }
         typealias DispatchQueue = Queue
         typealias NSWorkspace = Workspace
         typealias NSRunningApplication = App
@@ -584,6 +588,10 @@ enum SwitcherActivationTests {
     }
 
     private static func runInputCancellationContracts(_ suite: TestSuite) {
+        let missing = SwitcherActivationWriteGuard()
+        Activator.activateOwnWindow(77, writeGuard: missing)
+        suite.expect(missing.cancelBeforeWrite() && !missing.activation.carriesSelectionForward,
+                     "a vanished own-process window leaves activation unwritten and cannot seed a queued shortcut")
         let app = App(processIdentifier: 20)!
         let plan = SwitcherSupport.activationPlan(targetsSpecificWindow: true)
         func select(_ writeGuard: SwitcherActivationWriteGuard) {

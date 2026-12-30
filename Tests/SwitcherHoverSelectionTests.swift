@@ -161,6 +161,7 @@ enum SwitcherHoverSelectionTests {
     }
     enum Activator {
         static var activated: [String] = []
+        static var abandonNext = false
         static var onActivation: ((SwitcherItem) -> Void)?
         static var lastHandoffSourcePID: pid_t?
         static var lastSourceWindowID: CGWindowID?
@@ -172,6 +173,13 @@ enum SwitcherHoverSelectionTests {
                              sourcePID: pid_t?, handoffSourcePID: pid_t?,
                              sourceWindowID: CGWindowID?, sourceWindowOwnerPID: pid_t?,
                              windowServerSnapshot: Any? = nil, writeGuard: SwitcherActivationWriteGuard) {
+            WindowUseTracker.history.beginActivation(writeGuard.activation)
+            if abandonNext {
+                abandonNext = false
+                WindowUseTracker.history.finishActivation(writeGuard.activation)
+                SwitcherRememberedSelectionTests.Tracker.shared.history = WindowUseTracker.history.windows
+                return
+            }
             guard writeGuard.beginWrite() else { return }
             activated.append(item.id)
             lastHandoffSourcePID = handoffSourcePID
@@ -2213,7 +2221,8 @@ enum SwitcherHoverSelectionTests {
     }
 
     private enum GlobalWindowGesture: CaseIterable {
-        case repeatBeforeRefresh, repeatBeforeMain, repeatDuringActivation, repeatAfterNonKeyRaise
+        case repeatBeforeRefresh, repeatBeforeMain, repeatDuringActivation, repeatAfterNonKeyRaise, repeatAfterAbandonment
+        case holdThroughRollback, holdThroughArrival
         case typeDuringWait, typeAfterTwoReleases
         case repeatWithOtherShortcut, typeOnConfirmedTarget, typeOnUnfocusedTarget, typeInOtherApp
         case typeWithoutEventPID, typeWithForeignEventPID
@@ -2273,6 +2282,42 @@ enum SwitcherHoverSelectionTests {
             delivered.append(recipient ?? Activator.activated.dropFirst(before.count).last ?? c.id)
         }
         service.useTracker = .shared
+        if gesture == .holdThroughRollback || gesture == .holdThroughArrival {
+            let history = WindowUseTracker.history
+            let previousActivation = Activator.onActivation
+            defer { Activator.onActivation = previousActivation }
+            Desktop.WindowActivator.focusedWindow = b.windowID
+            Activator.onActivation = { item in
+                Activator.onActivation = nil
+                guard let activation = history.latestActivation, let id = item.windowID else { return }
+                history.beginSpaceHop(to: id, pid: item.pid, known: [1, 2, 3], activation: activation)
+                activation.beginTravel {}
+            }
+            keyDown()
+            modifierUp()
+            keyDown()
+            settleFocus()
+            captureInventory()
+            settleFocus()
+            guard service.sessionActive, service.sessionStartWindowID == a.windowID,
+                  history.focusHistory.travel != nil,
+                  let index = service.windows.firstIndex(where: { $0.id == c.id }) else {
+                suite.expect(false, "\(label) adopts the pending destination while the second shortcut is held")
+                return
+            }
+            let arrived = gesture == .holdThroughArrival
+            history.finishTravel(visible: arrived, frontmost: b.pid)
+            SwitcherRememberedSelectionTests.Tracker.shared.history = history.windows
+            service.select(index: index)
+            modifierUp()
+            settleFocus()
+            let expected = arrived ? a : b
+            suite.expect(Activator.activated == before + [a.id, c.id]
+                         && Activator.lastSourceWindowID == expected.windowID
+                         && history.windows.dropFirst().first == expected.windowID,
+                         "\(label) commits C with the settled source, not an unvisited Space destination")
+            return
+        }
         if [.typeOnConfirmedTarget, .typeOnUnfocusedTarget, .typeInOtherApp, .typeWithoutEventPID, .typeWithForeignEventPID].contains(gesture) {
             let previousActivation = Activator.onActivation, previousApp = Workspace.shared.frontmostApplication
             defer {
@@ -2323,9 +2368,11 @@ enum SwitcherHoverSelectionTests {
                          "\(label) gives the original W only to the selected window that has keyboard focus")
             return
         }
-        if [.repeatBeforeRefresh, .repeatBeforeMain, .repeatDuringActivation, .repeatAfterNonKeyRaise,
+        if [.repeatBeforeRefresh, .repeatBeforeMain, .repeatDuringActivation, .repeatAfterNonKeyRaise, .repeatAfterAbandonment,
             .repeatWithOtherShortcut].contains(gesture) {
             Desktop.WindowActivator.focusedWindow = b.windowID
+            Activator.abandonNext = gesture == .repeatAfterAbandonment
+            defer { Activator.abandonNext = false }
             let previousActivation = Activator.onActivation
             defer { Activator.onActivation = previousActivation }
             if gesture == .repeatAfterNonKeyRaise {
@@ -2360,6 +2407,12 @@ enum SwitcherHoverSelectionTests {
             settleFocus()
             captureInventory()
             settleFocus()
+            if gesture == .repeatAfterAbandonment {
+                suite.expect(Activator.activated == before + [a.id] && service.recordedIDs == [a.id, a.id]
+                             && Activator.lastSourceWindowID == b.windowID && !service.keyboardInputOwnership.isOwned,
+                             "\(label) the next flick starts from B when the first attempt to activate A never wrote")
+                return
+            }
             suite.expect(Activator.activated == before + [a.id, b.id] && service.recordedIDs == [a.id, b.id]
                          && Activator.lastSourceWindowID == a.windowID && !service.keyboardInputOwnership.isOwned,
                          "\(label) preserves both released gestures from B to A and back to B")
