@@ -114,9 +114,6 @@ final class ExtraBrightnessService: ObservableObject {
         return String(cString: buffer)
     }()
 
-    /// Which sustainable boost curve this panel generation takes.
-    private static let panelReference = ExtraBrightnessSupport.panelReference(model: modelIdentifier)
-
     private static func builtInXDRScreen() -> NSScreen? {
         NSScreen.screens.first { screen in
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
@@ -524,8 +521,7 @@ final class ExtraBrightnessService: ObservableObject {
         let engaged = headroom > ExtraBrightnessSupport.headroomThreshold
         disengagedTicks = engaged ? 0 : disengagedTicks + 1
         let instantaneous = ExtraBrightnessSupport.renderFactor(level: level, currentEDR: headroom,
-                                                                potentialEDR: potential,
-                                                                reference: Self.panelReference)
+                                                                potentialEDR: potential)
         if immediate {
             renderedFactor = instantaneous
         } else {
