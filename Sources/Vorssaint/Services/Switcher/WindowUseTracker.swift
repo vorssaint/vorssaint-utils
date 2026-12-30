@@ -37,6 +37,8 @@ final class WindowUseTracker {
     private var windowHistory: [CGWindowID] = []
     private var appHistory: [pid_t] = []
     private var focusHistory = WindowFocusHistory()
+    private var latestActivation: WindowActivation?
+    private var provisionalSelection: (request: WindowFocusHistory.Request, activation: WindowActivation)?
     /// False from the moment the feature is switched off. The watcher thread is
     /// stopped from the outside and never joined, so without this a callback
     /// already in flight could write a window back into a history that was
@@ -55,6 +57,8 @@ final class WindowUseTracker {
     // Watcher-thread state; never touched from anywhere else.
     private var observer: AXObserver?
     private var observedPID: pid_t?
+    private var observerNeedsRetry = false
+    private var focusRefreshPending = false
     private var retryTimer: CFRunLoopTimer?
     private var keepAliveSource: CFRunLoopSource?
 
@@ -69,6 +73,36 @@ final class WindowUseTracker {
     var apps: [pid_t] { stateLock.withLock { appHistory } }
 
     var historyRevision: UUID { stateLock.withLock { focusHistory.revision } }
+
+    func beginActivation(_ activation: WindowActivation) {
+        stateLock.withLock {
+            guard recording else { return }
+            latestActivation = activation
+        }
+    }
+
+    func beginSpaceHop(_ activation: WindowActivation) {
+        stateLock.withLock {
+            guard recording, latestActivation === activation else { return }
+            focusHistory.beginSpaceHop(activation)
+        }
+    }
+
+    func endSpaceHop(_ activation: WindowActivation, outcome: WindowActivation.Outcome, frontmostPID: pid_t?) {
+        let observation: (WindowFocusHistory.Request, Bool)? = stateLock.withLock {
+            guard recording, latestActivation === activation, focusHistory.travel === activation else { return nil }
+            let refresh = focusHistory.finishTravel()
+            guard let pid = frontmostPID else { return nil }
+            if let current = focusHistory.current, current.involves(pid) { return (current, refresh) }
+            appHistory = WindowUseOrder.promoting(pid, in: appHistory)
+            return focusHistory.activate(pid).map { ($0, true) }
+        }
+        guard let (request, refresh) = observation else { return }
+        performOnWatcher { [weak self] in
+            guard let self else { return }
+            self.retargetObserver(request: request, refresh: refresh || self.observedPID != request.focusPID)
+        }
+    }
 
     func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
         stateLock.withLock { focusHistory.frontAppFocus(for: pid, appPID: appPID) }
@@ -102,16 +136,49 @@ final class WindowUseTracker {
 
     /// Records a switch the switcher itself performed. `previous` becomes the
     /// second-most-recent window, so a quick repeat toggles straight back.
-    /// Applied immediately because the window server's order lags an
-    /// activation by a frame or two, and a flick is faster than that.
+    /// Window toggles need an immediate rank. An app-only selection has no
+    /// provisional window to undo, so leave the source intact until the write.
     func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
-                      sourceRequest: WindowFocusHistory.Request? = nil) {
-        stateLock.withLock {
-            guard recording else { return }
+                      sourceRequest: WindowFocusHistory.Request? = nil, activation: WindowActivation? = nil) {
+        if windowID == nil, let activation {
+            activation.onPreparationEnd { [weak self] beganWriting in
+                guard beganWriting else { return }
+                self?.applySwitch(to: nil, pid: pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
+            }
+        } else {
+            applySwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID,
+                        sourceRequest: sourceRequest, activation: activation)
+        }
+    }
+
+    private func applySwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t?,
+                             sourceRequest: WindowFocusHistory.Request?, activation: WindowActivation? = nil) {
+        let request = stateLock.withLock { () -> WindowFocusHistory.Request? in
+            guard recording else { return nil }
             focusHistory.switched(to: windowID, pid: pid, previous: previous, focusPID: focusPID, sourceRequest: sourceRequest)
             windowHistory = WindowUseOrder.promoting(target: windowID,
                                                      previous: previous,
                                                      in: windowHistory)
+            if let activation, let current = focusHistory.current {
+                provisionalSelection = (current, activation)
+            } else {
+                provisionalSelection = nil
+            }
+            return focusHistory.current
+        }
+        guard request != nil else { return }
+        observeSelection()
+        activation?.onPreparationEnd { [weak self] _ in self?.observeSelection() }
+    }
+
+    // A selection, its rollback and the next selection can all precede
+    // watcher delivery. Resolve the foreground request here, never at enqueue.
+    private func observeSelection() {
+        performOnWatcher { [weak self] in
+            guard let self, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                  let request = self.stateLock.withLock({ self.focusHistory.current }),
+                  request.involves(pid) else { return }
+            self.retargetObserver(request: request, refresh: false)
         }
     }
 
@@ -206,6 +273,8 @@ final class WindowUseTracker {
         started = false
         stateLock.withLock {
             recording = false
+            latestActivation = nil
+            provisionalSelection = nil
             windowHistory.removeAll()
             appHistory.removeAll()
             focusHistory = WindowFocusHistory()
@@ -317,6 +386,7 @@ final class WindowUseTracker {
             }
 
             cancelRetry(reason: "watcher_shutdown")
+            focusRefreshPending = false
             detachObserver(reason: "watcher_shutdown")
             if let source = keepAliveSource {
                 CFRunLoopRemoveSource(runLoop, source, .defaultMode)
@@ -349,30 +419,28 @@ final class WindowUseTracker {
     /// activation being posted solely inside the application that already has
     /// the keyboard, so one observer at a time covers every case the
     /// activation notifications miss — for the cost of a single one.
-    ///
-    /// Every step of the chain is measured on its own, so a late observation
-    /// can be told apart into a late dispatch, a slow teardown of the old
-    /// observer and a slow registration of the new one.
-    private func retargetObserver(request: WindowFocusHistory.Request?, attempt: Int = 0) {
-        // The same two guards as before, in the same order and with the same
-        // number of lock round trips: the second one is not read at all when
-        // the watcher is already stopping.
-        let watcherStopping = lifecycleLock.withLock { shouldStopWatcher }
-        let requestIsCurrent: Bool = watcherStopping ? false : stateLock.withLock { recording && focusHistory.current == request }
-        guard !watcherStopping, requestIsCurrent else {
-            return
-        }
+    private func retargetObserver(request: WindowFocusHistory.Request?, refresh: Bool = true, attempt: Int = 0) {
+        guard !lifecycleLock.withLock({ shouldStopWatcher }),
+              stateLock.withLock({ recording && focusHistory.current == request }) else { return }
+        let bound = observedPID == request?.focusPID && !observerNeedsRetry
+        if bound && !refresh && !focusRefreshPending && retryTimer == nil { return }
+        let pendingRead = retryTimer != nil
         cancelRetry(reason: "retarget")
-        detachObserver(reason: "retarget")
-        guard let request else {
-            return
+        if !bound {
+            detachObserver(reason: "retarget")
+            guard let request, AXIsProcessTrusted() else { return }
+            observerNeedsRetry = !installObserver(for: request.focusPID)
         }
-        let trusted = AXIsProcessTrusted()
-        guard trusted else {
-            return
+        guard let request else { return }
+        let needsRead = refresh || focusRefreshPending ? !refreshFocus(for: request) : pendingRead
+        guard observerNeedsRetry || needsRead, attempt < 3,
+              stateLock.withLock({ recording && focusHistory.current == request }) else { return }
+        scheduleRetry(after: 0.2 * Double(attempt + 1)) { [weak self] in
+            self?.retargetObserver(request: request, attempt: attempt + 1)
         }
-        let pid = request.focusPID
+    }
 
+    private func installObserver(for pid: pid_t) -> Bool {
         var created: AXObserver?
         let application = AXUIElementCreateApplication(pid)
         // Without this, an unresponsive application holds the install for its
@@ -395,13 +463,7 @@ final class WindowUseTracker {
             needsRetry = true
         }
 
-        // Activation itself posts no focus change, so the window the app came
-        // back to has to be asked for once. Any change that races this arrives
-        // through the observer, which is already installed.
-        let foundFocus = readFocusedWindow(for: request)
-        if needsRetry || !foundFocus {
-            scheduleRetry(request, attempt: attempt)
-        }
+        return !needsRetry
     }
 
     private func cancelRetry(reason: String = "retarget") {
@@ -409,18 +471,9 @@ final class WindowUseTracker {
         retryTimer = nil
     }
 
-    private func scheduleRetry(_ request: WindowFocusHistory.Request, attempt: Int, reason: String = "") {
-        // A launch may not yet serve AX. Three one-shot retries, no idle polling.
-        // The request is not read at all once the attempts are used up.
-        let withinLimit = attempt < 3
-        let requestIsCurrent: Bool = withinLimit ? stateLock.withLock({ recording && focusHistory.current == request }) : false
-        guard withinLimit, requestIsCurrent else {
-            return
-        }
-        let deadline = CFAbsoluteTimeGetCurrent() + 0.2 * Double(attempt + 1)
-        let timer = CFRunLoopTimerCreateWithHandler(kCFAllocatorDefault, deadline, 0, 0, 0) { [weak self] _ in
-            self?.retargetObserver(request: request, attempt: attempt + 1)
-        }
+    private func scheduleRetry(after delay: TimeInterval, _ retry: @escaping () -> Void) {
+        let deadline = CFAbsoluteTimeGetCurrent() + delay
+        let timer = CFRunLoopTimerCreateWithHandler(kCFAllocatorDefault, deadline, 0, 0, 0) { _ in retry() }
         retryTimer = timer
         CFRunLoopAddTimer(CFRunLoopGetCurrent(), timer, .defaultMode)
     }
@@ -437,10 +490,33 @@ final class WindowUseTracker {
         observedPID = nil
     }
 
+    private func refreshFocus(for request: WindowFocusHistory.Request) -> Bool {
+        let selection = stateLock.withLock {
+            provisionalSelection?.request == request ? provisionalSelection?.activation : nil
+        }
+        // Keep the observation, not a reply or the provisional request.
+        // Installation retries remain independent of this pending read.
+        if selection?.isPreparing == true {
+            focusRefreshPending = true
+            return true
+        }
+        let accepted = readFocusedWindow(for: request)
+        if accepted { focusRefreshPending = false }
+        return accepted
+    }
+
     private func readFocusedWindow(for request: WindowFocusHistory.Request) -> Bool {
-        guard stateLock.withLock({ recording && focusHistory.beginFocusRead(for: request) }) else { return false }
+        // A request can outlive several selections. Only the individual AX
+        // reply belongs to the activation that was current when the read began.
+        let (started, activation) = stateLock.withLock {
+            (recording && focusHistory.beginFocusRead(for: request), latestActivation)
+        }
+        guard started else { return false }
         let windowID = WindowActivator.focusedWindowID(for: request.focusPID)
         return stateLock.withLock {
+            if latestActivation !== activation {
+                return focusHistory.finishFocusRead(nil, for: request)
+            }
             guard recording, focusHistory.finishFocusRead(windowID, for: request), let windowID else { return false }
             windowHistory = WindowUseOrder.promoting(windowID, in: windowHistory)
             return true
@@ -464,7 +540,7 @@ final class WindowUseTracker {
         }
         // Main-window notifications may name a window that does not have focus.
         // Read actual focus and reject replies from an older activation.
-        _ = tracker.readFocusedWindow(for: request)
+        tracker.retargetObserver(request: request)
     }
 
     // MARK: - Window server

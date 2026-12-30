@@ -58,6 +58,33 @@ struct WindowFocusHistory {
     private var lastFocus: Observation?
     // Only the watcher's current AX call needs removals. Its reply may name a window for the first time.
     private var destroyedDuringFocusRead: Set<CGWindowID>?
+    private(set) var travel: WindowActivation?
+    private var interruptedRead = false
+
+    mutating func beginSpaceHop(_ activation: WindowActivation) {
+        travel = activation
+        interruptedRead = false
+    }
+
+    /// Input can precede the final visibility sample. Remember a discarded
+    /// read even if its reply returns before the main thread finishes travel.
+    mutating func interruptTravel() -> Bool {
+        guard let travel else { return false }
+        if destroyedDuringFocusRead != nil {
+            interruptedRead = true
+            destroyedDuringFocusRead = nil
+        }
+        travel.stopWrites()
+        return true
+    }
+
+    mutating func finishTravel() -> Bool {
+        let refresh = interruptedRead || destroyedDuringFocusRead != nil
+        destroyedDuringFocusRead = nil
+        interruptedRead = false
+        travel = nil
+        return refresh
+    }
 
     func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil,
                        now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> FrontAppFocus {

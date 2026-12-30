@@ -221,13 +221,22 @@ def main():
           + "}\n")
     write("SwitcherHistoryReconcile.swift", "import Foundation\nimport CoreGraphics\n"
           + "extension SwitcherQuickCommitTests.HistoryFixture {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func beginActivation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func beginSpaceHop(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endSpaceHop(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift",
                         "    func reconcile(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordSwitch(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func applySwitch(")
               .replace("sourceRequest: sourceRequest)", "sourceRequest: sourceRequest, now: SwitcherHoverSelectionTests.Queue.time)", 1)
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func observeSelection(")
+              .replace("NSWorkspace.shared.frontmostApplication?.processIdentifier", "self.foregroundPID")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func confirmSwitchSource(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordObservedFocus(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordDestroyedWindow(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func retargetObserver(")
+              .replace("private func", "func", 1).replace("retryTimer", "pendingRetry")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func refreshFocus(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func readFocusedWindow(")
               .replace("private func", "func", 1).replace("WindowActivator.focusedWindowID(for: ", "readAXFocus(")
           + "}\n")
@@ -655,8 +664,11 @@ def main():
           + declaration(activator, "final class SwitcherActivationWriteGuard {")
               .replace("NSEvent", "SwitcherActivationTests.InputEvent")
           + "extension SwitcherActivationTests.Activator {\n"
+          + declaration(activator, "private final class SwitcherAppActivationRetryState {")
+              .replace("private final class", "final class", 1)
           + "".join(declaration(activator, prefix).replace("private static", "static", 1)
                     for prefix in ["    private static func activateApp(",
+                                   "    private static func scheduleAppActivationRetries(",
                                    "    static func activateAppCooperatively(",
                                    "    private static func activateSource(",
                                    "    static func activationMinimizedState(",

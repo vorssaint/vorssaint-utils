@@ -101,6 +101,8 @@ enum SwitcherActivationTests {
         static func yield(to app: App) { events.append("yield:\(app.processIdentifier)") }
     }
     enum Activator {
+        typealias DispatchQueue = Queue
+        typealias NSWorkspace = Workspace
         typealias NSRunningApplication = App
         typealias ActivationHandoff = Handoff
         typealias SpaceWindowBridge = Bridge
@@ -327,6 +329,9 @@ enum SwitcherActivationTests {
     }
     final class Workspace {
         static let shared = Workspace()
+        static let didActivateApplicationNotification = NSWorkspace.didActivateApplicationNotification
+        static let applicationUserInfoKey = NSWorkspace.applicationUserInfoKey
+        let notificationCenter = NotificationCenter()
         var frontmostApplication = App(processIdentifier: 20)
     }
     final class Queue {
@@ -419,6 +424,23 @@ enum SwitcherActivationTests {
         suite.expect(!events.contains("activate:20:true") && events.contains("front:77"), "returning to an identified source still selects its window")
         reset(); Activator.activateApp(app, plan: SwitcherSupport.activationPlan(targetsSpecificWindow: false))
         suite.expect(events == ["yield:20", "activate:20:true"], "explicit app selection still brings all its windows forward")
+        for cancel in [false, true] {
+            reset()
+            Workspace.shared.frontmostApplication = App(processIdentifier: 10)
+            let guardToken = SwitcherActivationWriteGuard()
+            let state = Activator.SwitcherAppActivationRetryState(targetPID: 20)
+            let plan = SwitcherSupport.activationPlan(targetsSpecificWindow: false)
+            Activator.scheduleAppActivationRetries(targetPID: 20, sourcePID: 10, plan: plan,
+                                                   state: state, generation: 1, writeGuard: guardToken,
+                                                   delays: [0.18, 0.38, 0.68])
+            Queue.main.pending.removeFirst()()
+            suite.expect(events == ["yield:20", "activate:20:true"], "a stalled fullscreen app switch retries")
+            events = []
+            if cancel { guardToken.invalidate() }
+            Queue.main.finish()
+            suite.expect(!state.isActive && events.count == (cancel ? 0 : 4),
+                         "input stops remaining retries even while the fullscreen source stays frontmost")
+        }
         reset(); let restored = Activator.activateSource(pid: -1, windowID: nil, windowOwnerPID: nil)
         suite.expect(!restored && events.isEmpty, "an exited source cannot receive restoration")
 
