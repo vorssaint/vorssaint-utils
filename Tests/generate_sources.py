@@ -982,6 +982,7 @@ def main():
           + "".join(declaration(disk_sampler, prefix).replace("    private ", "    ", 1)
                     for prefix in ["    private struct DiskMetadata {", "    private struct MountedVolume {",
                                    "    func sample(", "    private static func bestCounter(",
+                                   "    private func ratesAndTotals(",
                                    "    private func metadata(", "    private func sortVolumes(",
                                    "    private static func mountedVolumes(", "    private static func importantFree(",
                                    "    private static func positiveUInt(_ value: Int?)",
