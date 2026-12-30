@@ -129,6 +129,13 @@ final class QuickTogglesService: ObservableObject {
         let island = NotchService.shared.presentationWindow
         let fromIsland = island?.isVisible == true
             && (NSApp.currentEvent?.window === island || NSApp.keyWindow === island)
+        // The menu panel waits behind this confirmation as it does behind its
+        // other ones, so a click in another app meanwhile does not close it
+        // under the alert. A hold that was already in place stays as it was.
+        let interaction = PanelInteractionState.shared
+        let heldBefore = interaction.isPresentingPopoverModal
+        interaction.isPresentingPopoverModal = true
+        defer { interaction.isPresentingPopoverModal = heldBefore }
         guard NotchIslandAlert.run(alert, above: fromIsland ? island : nil) == .alertFirstButtonReturn else { return }
         emptyTrashConfirmed()
     }

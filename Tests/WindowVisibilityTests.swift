@@ -85,5 +85,34 @@ enum WindowVisibilityTests {
             transient.removeFromSuperview()
         }
         expect(released == nil, "visibility observers and queued work do not retain removed previews")
+
+        let session = WindowVisibilityView(frame: container.bounds)
+        session.includeOccluded = true
+        var visits: [Bool] = []
+        session.onChange = { visits.append($0) }
+        container.addSubview(session)
+        flush()
+        window.exposed = false
+        window.notifyVisibility()
+        flush()
+        expect(visits == [true], "a covering dialog keeps the cleanup session open")
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        window.shown = false
+        flush()
+        expect(visits == [true, false], "closing a covered window needs no further occlusion change")
+        window.shown = true
+        window.exposed = true
+        window.notifyVisibility()
+        flush()
+        window.shown = false
+        window.notifyVisibility()
+        window.shown = true
+        window.notifyVisibility()
+        flush()
+        expect(visits == [true, false, true, false, true], "a close and reopen in one turn start a fresh session")
+        session.stop()
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        flush()
+        expect(visits.count == 5, "a dismantled session no longer sees close notifications")
     }
 }
