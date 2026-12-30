@@ -8,6 +8,22 @@ private typealias SystemWindowLookup = WindowServerSupport
 /// Runs the production capture loop and pixel stitching with an isolated image
 /// source. No screen permissions, global input or application windows are used.
 enum ScreenshotScrollingCaptureTests {
+    /// Each scripted source owns its timeline. Advance by the interval the
+    /// capture loop requests, including a tick for fractional nanoseconds.
+    /// Cancellation and the real pixel-matching benchmark stay independent.
+    final class CaptureClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var elapsed: TimeInterval = 0
+        var now: TimeInterval { lock.withLock { elapsed } }
+
+        func sleep(nanoseconds: UInt64) async throws {
+            try Task.checkCancellation()
+            lock.withLock { elapsed += (Double(nanoseconds) + 1) / 1_000_000_000 }
+            await Task.yield()
+            try Task.checkCancellation()
+        }
+    }
+
     /// Keep real wheel events, but intercept delivery and window-server reads.
     enum Desktop {
         static let originalBounds = CGRect(x: -200, y: 100, width: 400, height: 500)
@@ -80,6 +96,7 @@ enum ScreenshotScrollingCaptureTests {
             return source
         }
         final class Source: ScreenshotScrollingCapture.AutomaticScroller {
+            let clock = CaptureClock()
             let images: [CGImage?]
             let finish: ScreenshotScrollingCapture.FinishSignal
             var calls = 0
@@ -426,9 +443,9 @@ enum ScreenshotScrollingCaptureTests {
         let stopSignal = ScreenshotScrollingCapture.FinishSignal()
         let stopSource = ScreenshotCaptureEngine.Source([frame(offset: 0)], finish: stopSignal, automatic: true)
         ScreenshotCaptureEngine.source = stopSource
-        stopSource.onRead = { call in
+        stopSource.onRead = { [clock = stopSource.clock] call in
             if call == 2 {
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await clock.sleep(nanoseconds: 300_000_000)
                 stopSignal.request()
             }
         }

@@ -1460,7 +1460,7 @@ enum ScreenshotSupport {
     // can still retain this session's copies in the same opened directory.
     private static var sessionCopyIndex: (device: dev_t, inode: ino_t, files: [String: CopyVersion])?
 
-    private static func copyIndex(in folder: Int32) -> [String: CopyVersion] {
+    private static func copyIndex(in folder: Int32, importingBefore newCopy: String? = nil) -> [String: CopyVersion] {
         if let session = sessionCopyIndex {
             var directory = stat()
             if fstat(folder, &directory) == 0, directory.st_dev == session.device,
@@ -1470,14 +1470,69 @@ enum ScreenshotSupport {
         let count = data.withUnsafeMutableBytes {
             fgetxattr(folder, copyIndexAttribute, $0.baseAddress, $0.count, 0, 0)
         }
-        // Old or unreadable indexes give us no authority to delete existing files.
+        // Only the first write in a previously private, unindexed cache can
+        // import older copies. Never rebuild a damaged index from file names.
+        if count < 0, errno == ENOATTR, let newCopy {
+            return legacyCopies(in: folder, excluding: newCopy)
+        }
         guard count > 0 else { return [:] }
         data.count = count
         return (try? PropertyListDecoder().decode([String: CopyVersion].self, from: data)) ?? [:]
     }
 
+    /// Before the index, the app used an atomic PNG write followed by chmod
+    /// in this private directory. Accept only that format and the exact
+    /// localized timestamp pattern, including the optional collision number.
+    private static func legacyCopies(in folder: Int32, excluding newCopy: String) -> [String: CopyVersion] {
+        let scan = openat(folder, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard scan >= 0 else { return [:] }
+        guard let stream = fdopendir(scan) else { close(scan); return [:] }
+        defer { closedir(stream) }
+        let prefixes = Set(AppLanguage.allCases.map { FeatureStrings.screenshot($0).fileNamePrefix + " " })
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        func matches(_ name: String) -> Bool {
+            guard name.hasSuffix(".png"), let prefix = prefixes.first(where: { name.hasPrefix($0) }) else { return false }
+            let base = name.dropFirst(prefix.count).dropLast(4)
+            let stamp = String(base.prefix(22))
+            let suffix = base.dropFirst(22)
+            if !suffix.isEmpty {
+                guard let number = Int(suffix.dropFirst()), (2...9999).contains(number),
+                      suffix == " \(number)" else { return false }
+            }
+            guard let date = formatter.date(from: stamp) else { return false }
+            return formatter.string(from: date) == stamp
+        }
+        var result: [String: CopyVersion] = [:]
+        while let entry = readdir(stream), result.count < copiedFileMaximumCount {
+            let length = Int(entry.pointee.d_namlen)
+            let name = withUnsafeBytes(of: &entry.pointee.d_name) { String(bytes: $0.prefix(length), encoding: .utf8) }
+            guard let name, name != newCopy, matches(name), let candidate = copyInfo(name, in: folder) else { continue }
+            let fd = openat(folder, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { continue }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0, CopyVersion(candidate) == CopyVersion(info),
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  info.st_uid == geteuid(), info.st_mode & 0o777 == 0o600,
+                  info.st_size >= 45, info.st_size <= copiedFileMaximumBytes,
+                  (0...60).contains(info.st_ctimespec.tv_sec - info.st_birthtimespec.tv_sec) else { continue }
+            var header = [UInt8](repeating: 0, count: 16)
+            var end = [UInt8](repeating: 0, count: 12)
+            guard pread(fd, &header, header.count, 0) == 16,
+                  header == [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82],
+                  pread(fd, &end, end.count, info.st_size - 12) == 12,
+                  end == [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130] else { continue }
+            result[name] = CopyVersion(info)
+        }
+        return result
+    }
+
     private static func recordCopy(_ name: String, version: CopyVersion, in folder: Int32, directory: stat) {
-        var index = copyIndex(in: folder)
+        let wasPrivate = directory.st_mode & 0o777 == 0o700
+        var index = copyIndex(in: folder, importingBefore: wasPrivate ? name : nil)
         // Reclaim records for pruned, cancelled or moved copies in batches.
         if index.count >= 2 * copiedFileMaximumCount {
             index = index.filter { name, version in

@@ -166,9 +166,10 @@ enum SettingsBackup {
         if let positions = SettingsBackupSupport.importedAppVolumePositions(settings) {
             defaults.set(true, forKey: DefaultsKey.appVolumesArePositions)
             defaults.set(true, forKey: DefaultsKey.appVolumeBoostFollowsCurve)
-            defaults.set(positions, forKey: DefaultsKey.appVolumes)
+            Defaults.storeAppVolumePositions(positions, set: defaults.set)
         } else if replacingMissing {
             defaults.removeObject(forKey: DefaultsKey.appVolumes)
+            defaults.set([String: Double](), forKey: DefaultsKey.curvedAppVolumeBoosts)
         }
         for (key, value) in settings where !mixerKeys.contains(key) {
             defaults.set(value, forKey: key)
