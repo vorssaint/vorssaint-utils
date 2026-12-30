@@ -8,20 +8,35 @@ import AppKit
 /// so a wheel turned mid-drag waited in the queue until the button came up.
 /// A window hosting text routes those wheel events as they arrive; the loop's
 /// next periodic event then extends the selection into the scrolled text.
+/// macOS 27.0 runs no such loop: the mouse-down returns at once and the window
+/// drops the wheel until the button comes up, so it is delivered here instead.
 /// Other drags, such as a resize handle or a slider, keep the stock behavior.
 @MainActor enum DragSelectionWheel {
     /// The window whose press on text is being dispatched. A selection loop
     /// runs inside that mouse-down, so this is set for exactly its duration.
     private static weak var selecting: NSWindow?
+    /// The window whose press on text is still held with no loop following it.
+    private static weak var held: NSWindow?
 
     /// Dispatches a window's event, noting while it runs whether a press
     /// began on a text view.
     static func sendEvent(_ event: NSEvent, in window: NSWindow, send: () -> Void) {
-        guard event.type == .leftMouseDown, startsOnText(event, in: window) else { return send() }
-        let previous = selecting
-        selecting = window
-        defer { selecting = previous }
-        send()
+        switch event.type {
+        case .leftMouseDown where startsOnText(event, in: window):
+            let previous = selecting
+            selecting = window
+            held = window
+            defer { selecting = previous }
+            send()
+        case .leftMouseDown, .leftMouseUp:
+            held = nil
+            send()
+        case .scrollWheel where held === window:
+            guard let hit = hitView(for: event, in: window) else { return send() }
+            hit.scrollWheel(with: event)
+        default:
+            send()
+        }
     }
 
     /// The next event a text selection loop asked for, after dispatching any
@@ -29,8 +44,10 @@ import AppKit
     static func nextEvent(matching mask: NSEvent.EventTypeMask, dequeue: Bool, in window: NSWindow,
                           next: (NSEvent.EventTypeMask) -> NSEvent?,
                           scroll: (NSEvent) -> Void) -> NSEvent? {
-        guard selecting === window, dequeue, mask.contains(.leftMouseDragged), !mask.contains(.scrollWheel)
-        else { return next(mask) }
+        guard selecting === window, dequeue, mask.contains(.leftMouseDragged) else { return next(mask) }
+        // This loop follows the press to its release, which sendEvent never sees.
+        held = nil
+        guard !mask.contains(.scrollWheel) else { return next(mask) }
         while let event = next(mask.union(.scrollWheel)) {
             guard event.type == .scrollWheel else { return event }
             scroll(event)
@@ -39,10 +56,14 @@ import AppKit
     }
 
     private static func startsOnText(_ event: NSEvent, in window: NSWindow) -> Bool {
-        guard let content = window.contentView else { return false }
-        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
-        guard let hit = content.hitTest(point) else { return false }
+        guard let hit = hitView(for: event, in: window) else { return false }
         // A field editor's single line has nothing to scroll into.
         return sequence(first: hit, next: \.superview).contains { ($0 as? NSTextView)?.isFieldEditor == false }
+    }
+
+    private static func hitView(for event: NSEvent, in window: NSWindow) -> NSView? {
+        guard let content = window.contentView else { return nil }
+        let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        return content.hitTest(point)
     }
 }
