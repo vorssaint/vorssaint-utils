@@ -92,6 +92,16 @@ enum NotchAgentAnimationTests {
             expect(!view.isMoving, "dismantled agent artwork stays stopped")
             view.removeFromSuperview()
         }
+        let settling = NotchAgentAnimationView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+        container.addSubview(settling)
+        settling.configureGlyph(image: image, size: 13, tint: .white, animates: true, settlesAfter: 4.8)
+        expect(settling.isMoving, "settling agent glyph starts breathing")
+        settling.step(at: settling.motionStart + 4.8)
+        expect(!settling.isMoving && settling.layer?.sublayers?[0].opacity == 1,
+               "settling agent glyph stops its display link after its idle timeout and rests opaque")
+        settling.configureGlyph(image: image, size: 13, tint: .white, animates: true, settlesAfter: nil)
+        expect(settling.isMoving, "removing the idle timeout resumes agent glyph motion")
+        settling.removeFromSuperview()
         weak var released: NotchAgentAnimationView?
         autoreleasepool {
             let view = NotchAgentAnimationView(frame: .zero)

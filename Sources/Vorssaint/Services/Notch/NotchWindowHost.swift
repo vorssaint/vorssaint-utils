@@ -2089,10 +2089,11 @@ private final class NotchCanvas: NSView {
         CATransaction.setDisableActions(true)
         stage = NotchStage.size(including: CGSize(width: max(stage.width, bounds.width), height: max(stage.height, bounds.height)))
         let centre = stageCentreX?() ?? bounds.midX
-        // The mask keeps the stage's size too: resized with the window, it was
-        // drawn anew for the new bounds and could come up empty for the frame
-        // the window changed, hiding the whole island as it began to open.
-        let maskFrame = CGRect(x: centre - stage.width / 2, y: 0, width: stage.width, height: stage.height)
+        let animatingShape = motionTimeline != nil || motionStart != nil
+            || silhouette.animation(forKey: Self.motionKey) != nil
+        let maskFrame = animatingShape || bounds.isEmpty
+            ? CGRect(x: centre - stage.width / 2, y: 0, width: stage.width, height: stage.height)
+            : bounds
         if silhouette.frame != maskFrame {
             silhouette.frame = maskFrame
             edge.frame = maskFrame

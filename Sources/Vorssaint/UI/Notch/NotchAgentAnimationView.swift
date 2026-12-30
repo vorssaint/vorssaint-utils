@@ -16,6 +16,8 @@ final class NotchAgentAnimationView: NSView {
     private var isPulse = false
     private var size: CGFloat = 0
     private var animates = false
+    private var settlesAfter: TimeInterval?
+    private var settled = false
     private var visibilityObserver: NSObjectProtocol?
     static let animationRate: Float = 12
     private(set) var motionStart: CFTimeInterval = 0
@@ -43,21 +45,26 @@ final class NotchAgentAnimationView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func configureGlyph(image: NSImage?, size: CGFloat, tint: NSColor?, animates: Bool) {
+    func configureGlyph(image: NSImage?, size: CGFloat, tint: NSColor?, animates: Bool,
+                        settlesAfter: TimeInterval? = nil) {
         let changed = self.image !== image || self.size != size || self.tint != tint || isPulse
+        if !animates || (!self.animates && animates) || settlesAfter == nil { settled = false }
         isPulse = false
         self.image = image
         self.tint = tint
         self.size = size
         self.animates = animates
+        self.settlesAfter = settlesAfter
         if changed { renderArtwork() }
         updateLayers()
     }
 
-    func configurePulse(size: CGFloat, tint: NSColor, animates: Bool) {
+    func configurePulse(size: CGFloat, tint: NSColor, animates: Bool, settlesAfter: TimeInterval? = nil) {
+        if !animates || (!self.animates && animates) || settlesAfter == nil { settled = false }
         isPulse = true
         self.size = size
         self.animates = animates
+        self.settlesAfter = settlesAfter
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dot.fillColor = tint.cgColor
@@ -68,6 +75,7 @@ final class NotchAgentAnimationView: NSView {
 
     func stop() {
         animates = false
+        settled = false
         updateLayers()
         if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
         visibilityObserver = nil
@@ -122,14 +130,14 @@ final class NotchAgentAnimationView: NSView {
         CATransaction.commit()
     }
 
-    override func viewDidHide() { super.viewDidHide(); updateLayers() }
+    override func viewDidHide() { super.viewDidHide(); settled = false; updateLayers() }
     override func viewDidUnhide() { super.viewDidUnhide(); updateLayers() }
     override func layout() { super.layout(); updateLayers() }
 
     var isMoving: Bool { clock.isRunning }
 
     private func updateLayers() {
-        let moving = animates && !isHiddenOrHasHiddenAncestor
+        let moving = animates && !settled && !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
         // Snapshot, time and geometry updates keep the motion's phase.
         if moving, !clock.isRunning { motionStart = CACurrentMediaTime() }
@@ -187,6 +195,16 @@ final class NotchAgentAnimationView: NSView {
 
     func step(at time: CFTimeInterval) {
         guard clock.isRunning else { return }
+        if let settlesAfter, time - motionStart >= settlesAfter {
+            settled = true
+            clock.stop()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            ring.isHidden = true
+            show(at: nil)
+            CATransaction.commit()
+            return
+        }
         let next = values(at: time)
         if appliedScale.isFinite && abs(next.scale - appliedScale) < 0.004 && abs(next.opacity - appliedOpacity) < 0.008 {
             return

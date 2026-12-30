@@ -36,6 +36,7 @@ final class NotchMascotRig: NSObject {
     private(set) var mood = NotchMascotMood.idle
     /// Whether it blinks now and then and, after a long rest, grows sleepy.
     private(set) var idles = false
+    var allowsIdleGlance = true
     var reduceMotion = false
 
     private let hopper = CALayer()
@@ -787,7 +788,7 @@ final class NotchMascotRig: NSObject {
         let interval = NotchMascotSupport.blinkInterval(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         let delay = max(0, blinksResume - now) + Double.random(in: interval)
         let twice = Double.random(in: 0...1) < 0.18
-        if !twice, !reduceMotion, now - attended > 3, delay > 1.1,
+        if !twice, allowsIdleGlance, !reduceMotion, now - attended > 3, delay > 1.1,
            Double.random(in: 0...1) < NotchMascotSupport.glanceChance {
             let glanceDelay = delay - 1.1
             let timer = Timer(timeInterval: glanceDelay, repeats: false) { [weak self] _ in
@@ -1264,7 +1265,9 @@ struct NotchMascotTrackView: NSViewRepresentable {
     var yieldsToActivities = false
 
     func makeNSView(context: Context) -> NotchMascotHostView {
-        NotchMascotHostView(frame: CGRect(x: 0, y: 0, width: track.width, height: track.height))
+        let view = NotchMascotHostView(frame: CGRect(x: 0, y: 0, width: track.width, height: track.height))
+        view.mascot.allowsIdleGlance = false
+        return view
     }
 
     func updateNSView(_ view: NotchMascotHostView, context: Context) {

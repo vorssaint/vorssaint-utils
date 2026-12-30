@@ -4907,11 +4907,18 @@ final class NotchService: ObservableObject {
                 }.store(in: &subscriptions)
         }
         if NotchSupport.routes(.download) {
-            NotchDownloadService.shared.$items.receive(on: DispatchQueue.main).sink { [weak self] _ in
-                self?.syncMenuSpaceMonitoring()
-                self?.objectWillChange.send()
-                self?.refreshPresentation()
-            }.store(in: &subscriptions)
+            NotchDownloadService.shared.$items
+                .map { items -> (Bool, String?, String?) in
+                    let active = items.first { $0.active && !$0.completed }
+                    return (items.isEmpty, active?.id, active?.name)
+                }
+                .removeDuplicates { $0 == $1 }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.syncMenuSpaceMonitoring()
+                    self?.objectWillChange.send()
+                    self?.refreshPresentation()
+                }.store(in: &subscriptions)
             NotchDownloadService.shared.onArrival = { [weak self] item in
                 self?.show(NotchNotice(event: .download,
                     title: FeatureStrings.notchFiles(L10n.shared.language).completed,
@@ -4940,7 +4947,7 @@ final class NotchService: ObservableObject {
                 .dropFirst()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
-                    guard let self, self.selected == .agents else { return }
+                    guard let self, self.expanded, self.selected == .agents else { return }
                     self.objectWillChange.send()
                     self.refreshPresentation()
                 }.store(in: &subscriptions)

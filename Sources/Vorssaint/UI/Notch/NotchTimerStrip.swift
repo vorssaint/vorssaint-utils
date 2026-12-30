@@ -124,13 +124,13 @@ struct NotchCompanionMark: View {
         case .agents:
             let working = Self.working
             HStack(spacing: 1) {
-                ForEach(working) { NotchAgentGlyph(provider: $0, size: Self.agentMarkSize(working.count, geometry)) }
+                ForEach(working) { NotchAgentGlyph(provider: $0, size: Self.agentMarkSize(working.count, geometry), settlesAfter: 4.8) }
             }
         case .calendar:
             if let countdown = calendar.countdown {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                NotchCountdownTimeline(until: countdown.target) { date in
                     NotchCalendarStrip.clockMark(countdown, remaining: NotchCalendarSupport.countdownText(
-                        until: countdown.target, now: context.date))
+                        until: countdown.target, now: date))
                 }
             }
         case .music:

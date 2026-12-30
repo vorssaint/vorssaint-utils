@@ -44,7 +44,8 @@ struct NotchAgentStrip: View {
             Button { service.openActivity(.agents) } label: {
                 HStack(spacing: 1) {
                     if geometry.compactActivityWingWidth >= 28 {
-                        ForEach(working) { NotchAgentGlyph(provider: $0, size: iconSize) }
+                        let settle: TimeInterval? = service.expanded || service.peeking ? nil : 4.8
+                        ForEach(working) { NotchAgentGlyph(provider: $0, size: iconSize, settlesAfter: settle) }
                     }
                 }
                 .padding(.leading, iconInset)
@@ -56,7 +57,8 @@ struct NotchAgentStrip: View {
             Button { service.openActivity(.agents) } label: {
                 Group {
                     if geometry.compactActivityWingWidth >= 42 {
-                        NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                        NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                                  started: live.map(\.started).min()) { date in
                             let text = reading(at: date, live: live)
                             Text(text)
                                 .font(.system(size: textSize, weight: .medium))
@@ -100,15 +102,14 @@ struct NotchAgentStrip: View {
     }
 }
 
-/// Keep the original one-second cadence for time-dependent readings, but
-/// install no clock at all for values updated by the observed usage snapshot.
 struct NotchAgentReadoutTimeline<Content: View>: View {
     let readout: NotchAgentReadout
+    var started: Date? = nil
     @ViewBuilder var content: (Date) -> Content
 
     var body: some View {
         if readout.advancesWithClock {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.periodic(from: started ?? .now, by: 1)) { context in
                 content(context.date)
             }
         } else {
@@ -117,18 +118,27 @@ struct NotchAgentReadoutTimeline<Content: View>: View {
     }
 }
 
-/// The resting island's wings: the chosen allowance, by default the one
-/// closest to running out, as a ring and a number, or today's API value when
-/// no allowance is known.
 struct NotchAgentRestingWing: View {
     let leading: Bool
     @ObservedObject private var usage = AgentUsageService.shared
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var focus = NotchAgentLimitFocus.mostUsed.rawValue
 
+    private func nextResetDate(after now: Date) -> Date? {
+        usage.snapshot.limits.values
+            .flatMap(\.windows)
+            .compactMap(\.resetsAt)
+            .filter { $0 > now }
+            .min()
+    }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            content(now: context.date)
+        if let nextReset = nextResetDate(after: Date()) {
+            TimelineView(.explicit([Date(), nextReset.addingTimeInterval(0.5)])) { context in
+                content(now: context.date)
+            }
+        } else {
+            content(now: Date())
         }
     }
 
