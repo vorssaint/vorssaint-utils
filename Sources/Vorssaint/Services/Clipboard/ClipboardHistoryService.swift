@@ -763,6 +763,26 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
+    /// Shows a local QR code for a text entry, closing whichever clipboard
+    /// surface triggered it first so dismiss monitors do not fight the panel.
+    func showQRCode(_ entry: ClipboardHistoryEntry) {
+        guard entry.kind == .text else { return }
+        switch ClipboardQRCodeSupport.validate(entry.text) {
+        case .valid:
+            hideHistoryWindow()
+            (NSApp.delegate as? AppDelegate)?.closePopover()
+            NotchService.shared.perform {
+                ClipboardQRCodeController.shared.show(text: entry.text)
+            }
+        case .invalid(.empty):
+            let strings = FeatureStrings.clipboardQRCode(L10n.shared.language)
+            QuickToolHUD.show(icon: "qrcode", message: strings.noText)
+        case .invalid(.tooLong):
+            let strings = FeatureStrings.clipboardQRCode(L10n.shared.language)
+            QuickToolHUD.show(icon: "qrcode", message: strings.tooLong)
+        }
+    }
+
     /// No paste follows these two, so nothing has to wait for the write: the
     /// window closes now and a stale entry simply leaves the clipboard as the
     /// user left it.
