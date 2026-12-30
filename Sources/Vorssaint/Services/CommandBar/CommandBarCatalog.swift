@@ -458,6 +458,16 @@ enum CommandBarCatalog {
                     : .needsSetup(featureTitle: clipboard.title, page: .clipboard),
                 confirmationPrompt: String(format: clipboard.clearRecentConfirmFormat, recentIDs.count),
                 run: { _ in ClipboardHistoryService.shared.clearRecent(recentIDs) }))
+            let clipboardQR = FeatureStrings.clipboardQRCode(language)
+            entries.append(CommandBarEntry(
+                id: "action.clipboardQRCode",
+                title: clipboardQR.commandTitle,
+                subtitle: area(.clipboardHistory),
+                keywords: [clipboard.title, ClipboardFeatureStrings.enUS.title,
+                           clipboardQR.showAction, ClipboardQRCodeStrings.enUS.showAction,
+                           ClipboardQRCodeStrings.enUS.commandTitle, "QR", "QR code"].joined(separator: " "),
+                icon: .symbol("qrcode"),
+                run: { _ in afterBeat(0.1) { ClipboardQRCodeController.shared.showForCurrentPasteboard() } }))
         }
         if AppFeature.textSnippets.isAvailable {
             entries.append(CommandBarEntry(

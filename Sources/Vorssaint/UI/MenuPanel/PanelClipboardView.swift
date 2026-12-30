@@ -292,6 +292,17 @@ struct PanelClipboardView: View {
                     .help(text.edit)
                     .accessibilityLabel(text.edit)
                 }
+                if ClipboardQRCodeSupport.canEncode(entry) {
+                    let qrText = FeatureStrings.clipboardQRCode(l10n.language)
+                    Button { history.showQRCode(entry) } label: {
+                        Image(systemName: "qrcode")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help(qrText.showAction)
+                    .accessibilityLabel(qrText.showAction)
+                }
                 Button {
                     // A copied recent entry moves to the top, so the second
                     // click of a double click would copy whichever entry took

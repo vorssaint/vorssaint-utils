@@ -16,7 +16,9 @@ enum ClipboardPlainPasteTests {
         }
     }
     @resultBuilder enum MenuBuilder {
-        static func buildBlock(_ items: Item...) -> [Item] { items }
+        static func buildExpression(_ item: Item) -> [Item] { [item] }
+        static func buildOptional(_ items: [Item]?) -> [Item] { items ?? [] }
+        static func buildBlock(_ groups: [Item]...) -> [Item] { groups.flatMap { $0 } }
     }
     struct Menu {
         enum Role { case destructive }
@@ -83,11 +85,30 @@ enum ClipboardPlainPasteTests {
                         ClipboardHistoryEntry(text: "path", kind: .files)] {
             let host = opened()
             host.entries = [invalid]
-            let action = menu(host).entryActions(invalid).first { $0.title == Strings.enUS.pastePlainName }
+            let actions = menu(host).entryActions(invalid)
+            let action = actions.first { $0.title == Strings.enUS.pastePlainName }
             action?.perform()
             suite.expect(action?.enabled == false && host.events == ["beep"] && host.copiedCardIDs.isEmpty,
                          "no history text action for an empty or non-text entry")
+            let qrAction = actions.first { $0.title == ClipboardQRCodeStrings.enUS.showAction }
+            if invalid.kind == .text {
+                suite.expect(qrAction?.enabled == false, "empty text disables the QR code menu action")
+            } else {
+                suite.expect(qrAction == nil, "non-text entries omit the QR code menu action")
+            }
         }
+        let oversized = ClipboardHistoryEntry(text: String(repeating: "a",
+                                                           count: ClipboardQRCodeSupport.maxUTF8Bytes + 1))
+        let oversizedHost = opened()
+        oversizedHost.entries = [oversized]
+        let oversizedQR = menu(oversizedHost).entryActions(oversized).first {
+            $0.title == ClipboardQRCodeStrings.enUS.showAction
+        }
+        suite.expect(oversizedQR?.enabled == false, "oversized text disables the QR code menu action")
+        let validQR = menu(opened()).entryActions(entry).first {
+            $0.title == ClipboardQRCodeStrings.enUS.showAction
+        }
+        suite.expect(validQR?.enabled == true, "normal text enables the QR code menu action")
         for target in [nil, Host.App(isTerminated: true), Host.App(isTerminated: false, processIdentifier: -1),
                        Host.App(isTerminated: false, bundleIdentifier: "com.microsoft.rdc.macos"),
                        Host.App(isTerminated: false, bundleIdentifier: "com.microsoft.rdc.mac")] {
@@ -177,6 +198,7 @@ enum ClipboardPlainPasteTests {
 extension ClipboardFeatureTests.QuickPasteHost {
     var historyWindow: NSWindow? { nil }
     func copyOnlyQuickEntry(_ entry: ClipboardHistoryEntry) {}
+    func showQRCode(_ entry: ClipboardHistoryEntry) {}
     func previewQuickEntry(_ entry: ClipboardHistoryEntry) {}
     func togglePin(_ entry: ClipboardHistoryEntry) {}
     func promptNote(for entry: ClipboardHistoryEntry, in window: () -> NSWindow?) {}
