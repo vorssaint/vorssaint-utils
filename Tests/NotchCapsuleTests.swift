@@ -348,7 +348,7 @@ enum NotchCapsuleTests {
                          "a click anywhere on a closed capsule opens the island")
             let sizes = NotchModule.allCases.map { geometry.expandedSize(module: $0) }
                 + [geometry.sectionPickerSize(count: NotchModule.allCases.count), geometry.peek,
-                   geometry.notificationPreviewSize(contentHeight: 120)]
+                   geometry.notificationPreviewSize { _ in 120 }]
             for size in sizes {
                 let capsule = body(size, geometry)
                 let corner = min(NotchLayout.capsuleRadius(height: capsule.height), capsule.width / 2)

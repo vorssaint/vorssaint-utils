@@ -8,10 +8,16 @@ import SwiftUI
 /// Report visibility asynchronously so clients can suspend live previews
 /// without changing SwiftUI state during a layout pass.
 struct WindowVisibilityReader: NSViewRepresentable {
+    var includeOccluded = false
     let onChange: (Bool) -> Void
 
-    func makeNSView(context: Context) -> WindowVisibilityView { WindowVisibilityView() }
+    func makeNSView(context: Context) -> WindowVisibilityView {
+        let view = WindowVisibilityView()
+        view.includeOccluded = includeOccluded
+        return view
+    }
     func updateNSView(_ view: WindowVisibilityView, context: Context) {
+        view.includeOccluded = includeOccluded
         view.onChange = onChange
         view.reportVisibility()
     }
@@ -19,10 +25,13 @@ struct WindowVisibilityReader: NSViewRepresentable {
 }
 
 final class WindowVisibilityView: NSView {
+    var includeOccluded = false
     var onChange: ((Bool) -> Void)?
     private var observer: NSObjectProtocol?
+    private var closeObserver: NSObjectProtocol?
     private var pending: DispatchWorkItem?
     private var reported: Bool?
+    private var pendingClose = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -34,14 +43,27 @@ final class WindowVisibilityView: NSView {
     deinit {
         pending?.cancel()
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
         observer = window.map { window in
             NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
                                                    object: window, queue: .main) { [weak self] _ in
+                self?.reportVisibility()
+            }
+        }
+        if includeOccluded, let window {
+            // A window closed behind a dialog is already occluded, so
+            // closing it need not send a second occlusion notification.
+            closeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                self?.pendingClose = true
                 self?.reportVisibility()
             }
         }
@@ -51,11 +73,23 @@ final class WindowVisibilityView: NSView {
     override func viewDidUnhide() { super.viewDidUnhide(); reportVisibility() }
 
     func reportVisibility() {
+        // Keep the close even if a reopen replaces the pending layout read.
+        if includeOccluded && (window?.isVisible != true || isHiddenOrHasHiddenAncestor) {
+            pendingClose = true
+        }
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, let onChange = self.onChange else { return }
+            if self.pendingClose {
+                self.pendingClose = false
+                if self.includeOccluded && self.reported == true {
+                    self.reported = false
+                    onChange(false)
+                }
+            }
             let visible = !self.isHiddenOrHasHiddenAncestor
-                && self.window?.isVisible == true && self.window?.occlusionState.contains(.visible) == true
+                && self.window?.isVisible == true
+                && (self.includeOccluded || self.window?.occlusionState.contains(.visible) == true)
             guard self.reported != visible else { return }
             self.reported = visible
             onChange(visible)
@@ -67,8 +101,11 @@ final class WindowVisibilityView: NSView {
     func stop() {
         pending?.cancel()
         pending = nil
+        pendingClose = false
         onChange = nil
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        closeObserver = nil
     }
 }

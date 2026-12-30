@@ -53,16 +53,24 @@ enum BrightnessStepTests {
         let id: UInt32
         var brightness: Double
         var method: Method = .ddc
+        var brightnessTarget: UUID?
     }
 
     class Fixture {
         static let log = Logger(subsystem: "vorssaint.tests", category: "brightness-step")
+        static func displayFingerprint(_ id: UInt32) -> String { "1:2:3" }
         static let levelTrustWindow: TimeInterval = 3
         let stateLock = NSLock()
         let workQueue = Queue()
         var displays: [BrightnessDisplay] = []
+        var rebuildGeneration = 0
+        var backlights: BrightnessSupport.BacklightMemory = {
+            var memory = BrightnessSupport.BacklightMemory()
+            _ = memory.discover([2: "1:2:3", 3: "1:2:3"])
+            return memory
+        }()
         var levelKnownAt: [UInt32: Date] = [:]
-        var ddcPendingSteps: [UInt32: (request: UUID, delta: Double)] = [:]
+        var ddcPendingSteps: [UInt32: (request: UUID, target: UUID, delta: Double)] = [:]
         var pendingLevels: [UInt32: Double] = [:]
         var lastApplied: [UInt32: Double] = [:]
         var focusedDisplayID: UInt32?
@@ -92,7 +100,8 @@ enum BrightnessStepTests {
             pendingLevels[displayID] = value
         }
         func ddcProbe(_ code: UInt8, for id: UInt32, service: CFTypeRef, chip: UInt32,
-                      classifyingChannel: Bool = false) -> DDCProbe {
+                      classifyingChannel: Bool = false, whileCurrent: () -> Bool = { true }) -> DDCProbe {
+            guard whileCurrent() else { return .dead }
             ddcChips.append(chip)
             return .replied(current: reply.current, maximum: reply.maximum)
         }
@@ -103,7 +112,7 @@ enum BrightnessStepTests {
     static func run(_ suite: TestSuite) {
         UserDefaults.standard = UserDefaults.Store()
         let service = Service()
-        service.routes[2] = Route(method: .ddc, service: "monitor" as CFString, maximum: 100,
+        service.routes[2] = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100,
                                           ddcReadable: true, ddcPathKey: "path",
                                           chipAddress: BrightnessSupport.chipAddress)
         service.displays = [BrightnessDisplay(id: 2, brightness: 0.5)]
@@ -129,7 +138,7 @@ enum BrightnessStepTests {
         // A monitor behind the built-in HDMI port's converter only hears its
         // own address: both the read before a step and the write must use it.
         let converter = Service()
-        converter.routes[2] = Route(method: .ddc, service: "monitor" as CFString, maximum: 100,
+        converter.routes[2] = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100,
                                     ddcReadable: true, ddcPathKey: "path",
                                     chipAddress: BrightnessSupport.hdmiConverterChipAddress)
         converter.displays = [BrightnessDisplay(id: 2, brightness: 0.5)]
@@ -141,7 +150,7 @@ enum BrightnessStepTests {
         suite.expect(converter.ddcChips == [0xB7, 0xB7],
                      "a monitor behind the HDMI converter is read and written at the converter's address")
         let standard = Service()
-        let standardRoute = Route(method: .ddc, service: "monitor" as CFString, maximum: 100, ddcPathKey: "path",
+        let standardRoute = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100, ddcPathKey: "path",
                                   chipAddress: BrightnessSupport.chipAddress)
         _ = standard.writeDDCLuminance(50, to: 2, route: standardRoute, service: "monitor" as CFString)
         suite.expect(standard.ddcChips == [0x37], "other monitors keep the standard DDC address")
@@ -185,6 +194,7 @@ enum BrightnessStepTests {
                      "a physical monitor adjustment cannot suppress a step back to the app's previous value")
 
         dimmingRouteChanges(suite)
+        BrightnessReconnectTests.run(suite)
 
         // A key step on a system display eases by the change from the level
         // the system reports. Everything else writes the level itself, once,
@@ -232,7 +242,7 @@ enum BrightnessStepTests {
         func readableService() -> Service {
             UserDefaults.standard = UserDefaults.Store()
             let service = Service()
-            service.routes[2] = Route(method: .ddc, service: "monitor" as CFString, maximum: 100,
+            service.routes[2] = Route(fingerprint: "1:2:3", method: .ddc, service: "monitor" as CFString, maximum: 100,
                                      ddcReadable: true, ddcPathKey: "path",
                                      chipAddress: BrightnessSupport.chipAddress)
             service.displays = [BrightnessDisplay(id: 2, brightness: 0.5)]
@@ -271,7 +281,7 @@ enum BrightnessStepTests {
                              "choosing software discards old-scale writes and the pending DDC step")
                 if !readFinished { late.workQueue.drain() }
                 if rebuilt {
-                    late.routes[2] = Route(method: .software, service: nil, maximum: 100, ddcPathKey: "path",
+                    late.routes[2] = Route(fingerprint: "1:2:3", method: .software, service: nil, maximum: 100, ddcPathKey: "path",
                                            chipAddress: BrightnessSupport.chipAddress)
                     late.displays[0].method = .software
                     late.displays[0].brightness = 1
@@ -288,7 +298,7 @@ enum BrightnessStepTests {
         transition.step(2, method: .ddc, delta: -delta, showOSD: false)
         suite.expect(transition.workQueue.jobs.isEmpty && transition.committed.isEmpty,
                      "keys cannot start another DDC step while the software rebuild is queued")
-        transition.routes[2] = Route(method: .software, service: nil, maximum: 100, ddcPathKey: "path",
+        transition.routes[2] = Route(fingerprint: "1:2:3", method: .software, service: nil, maximum: 100, ddcPathKey: "path",
                                      chipAddress: BrightnessSupport.chipAddress)
         transition.step(2, method: .ddc, delta: -delta, showOSD: false)
         transition.step(2, method: .software, delta: -delta, showOSD: false)
@@ -303,7 +313,7 @@ enum BrightnessStepTests {
         let replacedRoute = readableService()
         replacedRoute.step(2, method: .ddc, delta: -delta, showOSD: false)
         replacedRoute.workQueue.drain()
-        replacedRoute.routes[2] = Route(method: .software, service: nil, maximum: 100, ddcPathKey: "path",
+        replacedRoute.routes[2] = Route(fingerprint: "1:2:3", method: .software, service: nil, maximum: 100, ddcPathKey: "path",
                                         chipAddress: BrightnessSupport.chipAddress)
         DispatchQueue.main.drain()
         suite.expect(replacedRoute.committed.isEmpty,
@@ -326,7 +336,7 @@ enum BrightnessStepTests {
                      "the new DDC reply applies only the new key step")
 
         let separate = readableService()
-        separate.routes[3] = Route(method: .ddc, service: "other monitor" as CFString, maximum: 100,
+        separate.routes[3] = Route(fingerprint: "1:2:3", method: .ddc, service: "other monitor" as CFString, maximum: 100,
                                   ddcReadable: true, ddcPathKey: "other-path",
                                   chipAddress: BrightnessSupport.chipAddress)
         separate.displays.append(BrightnessDisplay(id: 3, brightness: 0.5))

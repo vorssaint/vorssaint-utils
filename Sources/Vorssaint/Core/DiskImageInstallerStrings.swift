@@ -30,11 +30,14 @@ extension FeatureStrings {
     static func diskImageInstaller(_ language: AppLanguage) -> DiskImageInstallerStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -70,6 +73,29 @@ extension DiskImageInstallerStrings {
         revealAppOption: "Show the installed app in Finder",
         installedKeptDownloadBodyFormat: "%@ is ready in %@. The disk image was ejected and its download kept.",
         installingFormat: "Installing %@…"
+    )
+
+    static let nl = DiskImageInstallerStrings(
+        title: "Schijfkopie-installatie",
+        hubDescription: "Installeer de enige app in een schijfkopie en ruim de download op",
+        useUserApplications: "Installeer in de map ‘Apps’ in je thuismap",
+        applicationsFolder: "de map ‘Apps’",
+        userApplicationsFolder: "de map ‘Apps’ in je thuismap",
+        promptTitle: "Deze app installeren?",
+        promptBodyFormat: "%@ wordt naar %@ gekopieerd en de schijfkopie wordt verwijderd.",
+        installButton: "Installeer",
+        installedTitle: "App geïnstalleerd",
+        installedBodyFormat: "%@ staat klaar in %@. De schijfkopie is verwijderd en de download is naar de prullenmand verplaatst.",
+        installedKeepingMountBodyFormat: "%@ is geïnstalleerd in %@, maar de schijfkopie kon niet worden verwijderd. De download is behouden.",
+        installedKeepingDownloadBodyFormat: "%@ is geïnstalleerd in %@ en de schijfkopie is verwijderd, maar de download kon niet naar de prullenmand worden verplaatst.",
+        failedTitle: "Installeren mislukt",
+        failedBody: "Er is niets gewijzigd. Je kunt de app nog steeds naar ‘Apps’ slepen.",
+        verificationFailedBody: "Deze Mac kon de app niet verifiëren. Er is niets geïnstalleerd.",
+        alreadyInstalledBodyFormat: "%@ staat al in ‘Apps’.",
+        trashDownloadOption: "Verplaats de download naar de prullenmand",
+        revealAppOption: "Toon de geïnstalleerde app in Finder",
+        installedKeptDownloadBodyFormat: "%@ staat klaar in %@. De schijfkopie is verwijderd en de download is behouden.",
+        installingFormat: "%@ installeren…"
     )
 
     static let ptBR = DiskImageInstallerStrings(
@@ -164,6 +190,29 @@ extension DiskImageInstallerStrings {
         installingFormat: "Instalando %@…"
     )
 
+    static let ca = DiskImageInstallerStrings(
+        title: "Instal·lador d’imatges de disc",
+        hubDescription: "Instal·la l’única app d’una imatge de disc i retira la descàrrega",
+        useUserApplications: "Instal·la a la carpeta Apps de la carpeta d’inici",
+        applicationsFolder: "la carpeta Apps",
+        userApplicationsFolder: "la carpeta Apps de la carpeta d’inici",
+        promptTitle: "Vols instal·lar aquesta app?",
+        promptBodyFormat: "%@ es copiarà a %@ i s’expulsarà la imatge de disc.",
+        installButton: "Instal·la",
+        installedTitle: "App instal·lada",
+        installedBodyFormat: "%@ ja és a %@, a punt per fer servir. S’ha expulsat la imatge de disc i s’ha traslladat la descàrrega a la paperera.",
+        installedKeepingMountBodyFormat: "%@ s’ha instal·lat a %@, però no s’ha pogut expulsar la imatge de disc. S’ha conservat la descàrrega.",
+        installedKeepingDownloadBodyFormat: "%@ s’ha instal·lat a %@ i s’ha expulsat la imatge de disc, però no s’ha pogut traslladar la descàrrega a la paperera.",
+        failedTitle: "No s’ha pogut instal·lar",
+        failedBody: "No s’ha modificat res. Encara pots arrossegar l’app a la carpeta Apps.",
+        verificationFailedBody: "Aquest Mac no ha pogut verificar l’app, així que no s’ha instal·lat res.",
+        alreadyInstalledBodyFormat: "%@ ja és a la carpeta Apps.",
+        trashDownloadOption: "Trasllada la descàrrega a la paperera",
+        revealAppOption: "Mostra l’app instal·lada al Finder",
+        installedKeptDownloadBodyFormat: "%@ ja és a %@, a punt per fer servir. S’ha expulsat la imatge de disc i s’ha conservat la descàrrega.",
+        installingFormat: "S’està instal·lant %@…"
+    )
+
     static let sk = DiskImageInstallerStrings(
         title: "Inštalátor obrazu disku",
         hubDescription: "Nainštaluje jedinú aplikáciu z obrazu disku a upratá stiahnutý súbor",
@@ -185,6 +234,29 @@ extension DiskImageInstallerStrings {
         revealAppOption: "Zobraziť nainštalovanú aplikáciu vo Finderi",
         installedKeptDownloadBodyFormat: "Aplikácia %@ bola nainštalovaná do %@. Obraz disku bol vysunutý a stiahnutý súbor zostal zachovaný.",
         installingFormat: "Inštaluje sa aplikácia %@…"
+    )
+
+    static let cs = DiskImageInstallerStrings(
+        title: "Instalátor obrazu disku",
+        hubDescription: "Nainstaluje jedinou aplikaci z obrazu disku a uklidí stažený soubor",
+        useUserApplications: "Instalovat do složky Aplikace ve vaší domovské složce",
+        applicationsFolder: "složky Aplikace",
+        userApplicationsFolder: "složky Aplikace ve vaší domovské složce",
+        promptTitle: "Nainstalovat tuto aplikaci?",
+        promptBodyFormat: "Aplikace %@ se zkopíruje do %@ a obraz disku se vysune.",
+        installButton: "Nainstalovat",
+        installedTitle: "Aplikace nainstalována",
+        installedBodyFormat: "Aplikace %@ byla nainstalována do %@. Obraz disku byl vysunut a stažený soubor přesunut do Koše.",
+        installedKeepingMountBodyFormat: "Aplikace %@ byla nainstalována do %@, ale obraz disku se nepodařilo vysunout. Stažený soubor zůstal zachován.",
+        installedKeepingDownloadBodyFormat: "Aplikace %@ byla nainstalována do %@ a obraz disku byl vysunut, ale stažený soubor se nepodařilo přesunout do Koše.",
+        failedTitle: "Nepodařilo se nainstalovat",
+        failedBody: "Nic se nezměnilo. Aplikaci můžete stále přesunout do složky Aplikace.",
+        verificationFailedBody: "Tento Mac nemohl ověřit aplikaci, proto se nic nenainstalovalo.",
+        alreadyInstalledBodyFormat: "Aplikace %@ už je ve složce Aplikace.",
+        trashDownloadOption: "Přesunout stažený soubor do Koše",
+        revealAppOption: "Zobrazit nainstalovanou aplikaci ve Finderu",
+        installedKeptDownloadBodyFormat: "Aplikace %@ byla nainstalována do %@. Obraz disku byl vysunut a stažený soubor zůstal zachován.",
+        installingFormat: "Instaluje se aplikace %@…"
     )
 
     static let de = DiskImageInstallerStrings(

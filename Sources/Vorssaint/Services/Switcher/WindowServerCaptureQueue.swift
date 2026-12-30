@@ -34,17 +34,12 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
         return min(600, 30 * pow(2, doublings))
     }
 
-    private typealias PermissionPreflight = @convention(c) (CFString, CFDictionary?) -> Int32
-
     /// `TCCAccessPreflight` puts the Screen Recording check to tccd from this
     /// app itself: it never prompts, and nothing else waits on its answer.
     /// Nil where the symbol is missing; the queue then only has its pauses
     /// to go by.
     static let screenRecordingCheck: (() -> Void)? = {
-        guard let framework = dlopen("/System/Library/PrivateFrameworks/TCC.framework/TCC", RTLD_LAZY),
-              let symbol = dlsym(framework, "TCCAccessPreflight")
-        else { return nil }
-        let preflight = unsafeBitCast(symbol, to: PermissionPreflight.self)
+        guard let preflight = PermissionPreflight.check else { return nil }
         return { _ = preflight("kTCCServiceScreenCapture" as CFString, nil) }
     }()
 
