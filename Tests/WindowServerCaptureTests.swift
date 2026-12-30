@@ -28,7 +28,7 @@ enum WindowServerCaptureContract {
             let screenRecording = true
         }
 
-        static func screenIsInView() -> Bool { true }
+        static func screenIsInView() -> Bool { Fake.lock.withLock { Fake.screenVisible } }
         static func captureIsPaused(excludedAppsKey: String) -> Bool { false }
         func pruneCache(keeping active: Set<CGWindowID>) {}
 
@@ -63,6 +63,7 @@ enum WindowServerCaptureContract {
         static var mode = 4
         static var argumentsValid = true
         static var usedMainThread = false
+        static var screenVisible = true
         /// Stands still unless a case moves it, so real delays never read as slow.
         static var clock: TimeInterval = 1000
         static var checkDelay: TimeInterval = 0
@@ -144,6 +145,7 @@ enum WindowServerCaptureContract {
                 self.mode = mode
                 argumentsValid = true
                 usedMainThread = false
+                screenVisible = true
                 checkDelay = 0
                 checks = 0
                 whileChecking = nil
@@ -287,9 +289,8 @@ enum WindowServerCaptureContract {
                                     encoding: .utf8)) ?? ""
         suite.expect(provider.contains("WindowServerCaptureQueue(\n        checkPermission: WindowServerCaptureQueue.screenRecordingCheck)"),
                      "the shared capture queue asks tccd before its turns")
-        suite.expect(provider.components(separatedBy: "Self.screenIsInView(),").count == 4
-                     && provider.contains("displaysAsleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0)"),
-                     "refreshes and warming capture only while the screen is in view")
+        suite.expect(provider.contains("displaysAsleep: CGDisplayIsAsleep(CGMainDisplayID()) != 0)"),
+                     "preview visibility accounts for display sleep")
         let onConsole = kCGSessionOnConsoleKey as String
         suite.expect(SwitcherSupport.screenIsInView(session: [onConsole: true], displaysAsleep: false)
                      && SwitcherSupport.screenIsInView(session: nil, displaysAsleep: false),
@@ -306,6 +307,49 @@ enum WindowServerCaptureContract {
     private static func runStallGuards(_ suite: TestSuite, finished: DispatchSemaphore) {
         let pauses: [TimeInterval] = (1...7).map { WindowServerCaptureQueue.pause(afterSlowTurns: $0) }
         suite.expect(pauses == [30, 60, 120, 240, 480, 600, 600], "pauses double from half a minute up to ten")
+
+        for asynchronous in [false, true] {
+            for cancel in [false, true] {
+                let checked = Fake.Flag()
+                let timed = Fake.Flag()
+                let delayed = Fake.Flag()
+                let invoked = Fake.Flag()
+                let admission = DispatchSemaphore(value: 0)
+                let resume = DispatchSemaphore(value: 0)
+                let queue = WindowServerCaptureQueue(now: {
+                    // The first clock read after preflight times its answer.
+                    // Hold the next read at the point the operation would start.
+                    if checked.isSet && !timed.isSet {
+                        timed.set()
+                    } else if timed.isSet && !delayed.isSet {
+                        delayed.set()
+                        admission.signal()
+                        _ = resume.wait(timeout: .now() + 3)
+                    }
+                    return delayed.isSet && !cancel ? WindowServerCaptureQueue.permissionCheckLifetime : 0
+                }, checkPermission: { checked.set() })
+                let task = Task.detached {
+                    let capture = { invoked.set(); return true }
+                    if asynchronous {
+                        _ = await queue.perform { capture() }
+                    } else {
+                        _ = await queue.capture { capture() }
+                    }
+                    finished.signal()
+                }
+                let reached = wait(admission)
+                if cancel { task.cancel() }
+                resume.signal()
+                let released = wait(finished)
+                // Cancellation releases the caller before the turn finishes.
+                Task.detached {
+                    _ = await queue.capture { true }
+                    finished.signal()
+                }
+                suite.expect(reached && released && wait(finished) && !invoked.isSet,
+                             "without preview eligibility, a delayed capture still checks cancellation and freshness")
+            }
+        }
 
         Fake.reset()
         Fake.lock.withLock { Fake.checkDelay = WindowServerCaptureQueue.slowPermissionCheck }
@@ -386,6 +430,35 @@ enum WindowServerCaptureContract {
                      && Fake.lock.withLock { Fake.calls.isEmpty && Fake.checks == 1 },
                      "a turn given up after its check closes, so later captures are not refused")
 
+        Fake.reset()
+        Task.detached {
+            let queue = Provider.windowServerCaptures
+            for permitted in [true, false] {
+                let stalled = {
+                    Fake.advance(by: WindowServerCaptureQueue.slowCapture)
+                    return permitted
+                }
+                let native = await queue.capture(allowed: stalled) { true }
+                let shared = await queue.perform { true }
+                let screenshot = await queue.perform(allowed: stalled) { _ in true }
+                let next = await queue.capture { true }
+                suite.expect(native == nil && shared == true && screenshot == nil && next == true,
+                             "stalled preview eligibility abandons either turn without pausing shared captures")
+            }
+            var checkingRetry = false
+            let retry = await queue.perform(allowed: {
+                if checkingRetry { Fake.advance(by: WindowServerCaptureQueue.slowCapture) }
+                return true
+            }) { retryAllowed in
+                checkingRetry = true
+                return await retryAllowed()
+            }
+            suite.expect(retry == false && queue.acceptsCaptures,
+                         "a stalled retry check expires the turn without counting as a slow system capture")
+            finished.signal()
+        }
+        suite.expect(wait(finished), "stalled eligibility releases the queue")
+
         Fake.reset(holding: [40])
         let slowFinished = DispatchSemaphore(value: 0)
         launch(40, finished: slowFinished)
@@ -448,8 +521,8 @@ enum WindowServerCaptureContract {
         Task.detached {
             var retries = 0
             for (code, allowed) in [(SCStreamError.Code.internalError, true), (.internalError, false), (.userDeclined, true)] {
-                let result = await Provider.windowServerCaptures.perform {
-                    await Provider.captureScreenshot(allowed: { allowed }) {
+                let result = await Provider.windowServerCaptures.perform(allowed: { allowed }) { retryAllowed in
+                    await Provider.captureScreenshot(retryAllowed: retryAllowed) {
                         throw NSError(domain: SCStreamError.errorDomain, code: code.rawValue)
                     } retry: {
                         retries += 1
@@ -460,9 +533,28 @@ enum WindowServerCaptureContract {
                              "only a live, permitted internal screenshot failure uses the sample buffer")
             }
             suite.expect(retries == 1, "the sample buffer is requested once")
+            let locked = await Provider.windowServerCaptures.perform(allowed: {
+                Provider.captureAllowed(excludedAppsKey: "test")
+            }) { retryAllowed in
+                await Provider.captureScreenshot(retryAllowed: retryAllowed) {
+                    Fake.lock.withLock { Fake.screenVisible = false }
+                    throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
+                } retry: {
+                    retries += 1
+                    return Fake.image
+                }
+            }
+            suite.expect(locked == nil && retries == 1, "locking during the screenshot prevents a sample-buffer retry")
+            let blocked = await Provider.windowServerCaptures.perform(allowed: {
+                Provider.captureAllowed(excludedAppsKey: "test")
+            }) { retryAllowed in
+                await Provider.captureScreenshot(retryAllowed: retryAllowed) { Fake.image } retry: { Fake.image }
+            }
+            suite.expect(blocked == nil, "a locked screen prevents the initial screenshot too")
+            Fake.lock.withLock { Fake.screenVisible = true }
             Fake.advance(by: WindowServerCaptureQueue.permissionCheckLifetime - 0.25)
-            let expired = await Provider.windowServerCaptures.perform {
-                await Provider.captureScreenshot(allowed: { true }) {
+            let expired = await Provider.windowServerCaptures.perform { retryAllowed in
+                await Provider.captureScreenshot(retryAllowed: retryAllowed) {
                     Fake.advance(by: 0.25)
                     throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
                 } retry: {
@@ -482,9 +574,9 @@ enum WindowServerCaptureContract {
         let releaseScreenshot = DispatchSemaphore(value: 0)
         let retried = Fake.Flag()
         let capture = Task.detached {
-            _ = await Provider.windowServerCaptures.perform { cancelled in
+            _ = await Provider.windowServerCaptures.perform { retryAllowed in
                 defer { finished.signal() }
-                return await Provider.captureScreenshot(allowed: { !cancelled() }) {
+                return await Provider.captureScreenshot(retryAllowed: retryAllowed) {
                     screenshotStarted.signal()
                     _ = releaseScreenshot.wait(timeout: .now() + 3)
                     throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
@@ -531,8 +623,8 @@ enum WindowServerCaptureContract {
 
         Fake.reset()
         Task.detached {
-            let image = await Provider.windowServerCaptures.perform {
-                await Provider.captureScreenshot(allowed: { true }) {
+            let image = await Provider.windowServerCaptures.perform { retryAllowed in
+                await Provider.captureScreenshot(retryAllowed: retryAllowed) {
                     Fake.advance(by: WindowServerCaptureQueue.slowCapture)
                     throw NSError(domain: SCStreamError.errorDomain, code: SCStreamError.Code.internalError.rawValue)
                 } retry: {

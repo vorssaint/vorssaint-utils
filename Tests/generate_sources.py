@@ -709,7 +709,9 @@ def main():
     preview_provider = "Sources/Vorssaint/Services/Switcher/WindowPreviewProvider.swift"
     write("WindowServerCapture.swift", "import CoreGraphics\nimport CoreImage\nimport Foundation\nimport ScreenCaptureKit\n"
           + "extension WindowServerCaptureContract.Provider {\n"
+          + declaration(preview_provider, "    private func warmPreviews(").replace("private func", "func", 1)
           + "".join(declaration(preview_provider, prefix) for prefix in [
+              "    static func captureAllowed(",
               "    func refreshPreviews(", "    static func captureScreenshot(", "    static func captureViaWindowServer(", "    func cachedPreview(",
               "    private func store(", "    private static func rectifiedStripCapture(",
               "    private struct PreviewTarget {",
