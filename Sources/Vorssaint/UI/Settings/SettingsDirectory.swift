@@ -244,6 +244,7 @@ enum SettingsDirectory {
         let finderNewFile = FeatureStrings.finderNewFile(language)
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
+        let displayMode = DisplayModeStrings.localized(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
         let previews = FeatureStrings.windowPreviewExclusions(language)
@@ -379,6 +380,8 @@ enum SettingsDirectory {
                                         .init([s.batteryDisableBelow], feature: .keepAwake, when: state.hardware.battery),
                                         .init([brightness.keyStep, brightness.keyStepHalf, brightness.keyStepQuarter,
                                                brightness.keysToggle, brightness.displayBrightnessShortcuts, brightness.volumeToggle],
+                                              feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)),
+                                        .init([displayMode.useAs, displayMode.extendedDisplay, displayMode.mirrorBuiltInDisplay],
                                               feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([brightness.volumeKeysToggle], feature: .brightness,
                                               when: state.on(DefaultsKey.brightnessControlEnabled) && state.on(DefaultsKey.displayVolumeEnabled)),

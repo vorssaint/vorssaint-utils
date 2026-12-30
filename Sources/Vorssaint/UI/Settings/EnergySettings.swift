@@ -323,6 +323,7 @@ struct EnergySettings: View {
                                                         strings: strings, compact: false)
                                     .padding(.leading, 38)
                             }
+                            DisplayModePicker(display: display)
                         }
                     }
                 }
