@@ -2,13 +2,13 @@
 "NSAppleEventsUsageDescription" = "Vorssaintは、ファイルの移動、項目をゴミ箱に入れる操作、要求されたコマンドの実行、お使いのメディアアプリの再生操作にオートメーションを使用します。";
 
 /* macOS Screen & System Audio Recording permission prompt. */
-"NSAudioCaptureUsageDescription" = "Vorssaintは、ミキサーで各アプリの音量を調整するため、Dynamic Islandの音楽バーを動かすため、また開始した画面収録にMacの音声を含めるために、各アプリの音声を使用します。Macの外に送信されることはありません。";
+"NSAudioCaptureUsageDescription" = "Vorssaintは、音量ミキサーとDynamic Islandの音楽バーに各アプリの音声を使用します。録音や画面収録にMacの音声を含めるか、AirPlayで再生するか、収録した内容を共有するかは、自分で選べます。";
 
 /* macOS Bluetooth permission prompt. */
 "NSBluetoothAlwaysUsageDescription" = "Vorssaintは、接続済み周辺機器のバッテリー残量を読み取るためだけにBluetoothを使用します。データがMacの外に送信されることはありません。";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaintは、画面収録でマイクをオンにしたときだけ音声を収録します。一時リンクを作成しない限り、音声はMac上に保存されます。";
+"NSMicrophoneUsageDescription" = "Vorssaintは、録音や画面収録の際にマイクをオンにした場合にのみマイクを使用します。収録した内容を共有するかどうかは自分で選べます。一時リンクを作成すると、動画は残した音声とともにアップロードされます。";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaintは、開いたプレビューウインドウにのみカメラを表示し、通話前に自分の映りを確認できるようにします。何も録画されず、Macの外に送信されることもありません。";

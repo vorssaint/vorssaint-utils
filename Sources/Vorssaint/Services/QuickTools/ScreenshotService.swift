@@ -61,6 +61,9 @@ final class ScreenshotService: ObservableObject {
         if let number = QuickToolHUD.currentWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
+        for number in QuickToolHUD.currentCountdownWindowNumbers where number > 0 {
+            ids.insert(CGWindowID(number))
+        }
         if let number = QuickToolHUD.currentScrollingWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
@@ -183,9 +186,7 @@ final class ScreenshotService: ObservableObject {
         ScreenCaptureService.shared.cancelCountdownIfActive()
         directCaptureTask?.cancel()
         directCaptureTask = nil
-        autoCopyTask?.cancel()
-        autoCopyTask = nil
-        autoCopyGeneration += 1
+        cancelPendingAutoCopy()
         cancelAutoShelf()
         scrollingTask?.cancel()
         scrollingTask = nil
@@ -380,19 +381,31 @@ final class ScreenshotService: ObservableObject {
         // The island's companion blinks hard, as a flash, if it is there to see.
         NotchService.shared.reactMascot(.flash, patience: 1)
         preview?.close()
+        cancelPendingAutoCopy()
         RecentCaptureService.shared.recordScreenshot(capture)
         let defaults = UserDefaults.standard
-        if defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard) {
-            autoCopy(capture)
-        }
+        let autoCopyEnabled = defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard)
         let defaultAction = ScreenshotDefaultAction.current
         if defaultAction == .edit {
+            if ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                autoCopyEnabled: autoCopyEnabled,
+                defaultAction: defaultAction) {
+                autoCopy(capture)
+            }
             // The editor decides what is kept. Its Add to Shelf puts the
             // finished picture there, so the raw capture is not shelved too.
             openEditor(with: capture)
             return
         }
+        let pasteboardChangeCount = NSPasteboard.general.changeCount
         let result = runDefaultAction(defaultAction, capture: capture)
+        if ScreenshotSupport.shouldRunBackgroundAutoCopy(
+            autoCopyEnabled: autoCopyEnabled,
+            defaultAction: defaultAction,
+            saved: result.saved != nil,
+            copied: result.performed.contains(.copy)) {
+            autoCopy(capture, expectedPasteboardChangeCount: pasteboardChangeCount)
+        }
         autoShelve(capture, saved: result.saved?.url)
         guard case .shown(let dismissInterval) = ScreenshotSupport.quickPreviewPresentation(
             defaultAction: defaultAction,
@@ -495,7 +508,7 @@ final class ScreenshotService: ObservableObject {
                     ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale)
                     return [.pin]
                 case .copy:
-                    return self.copyDirect(capture) ? [.copy] : []
+                    return self.copyDirect(capture, savedFile: saved?.url) ? [.copy] : []
                 case .save:
                     guard let outcome = self.saveDirect(capture) else { return [] }
                     saved = outcome
@@ -662,9 +675,13 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    /// Opens a picture from the shelf through the same size choice as the clipboard.
     func editImage(at url: URL) {
-        importImage({ ScreenshotImageImport(url: url) }, from: .file) { capture in
+        editImage(at: url as NSURL)
+    }
+
+    /// The Shelf's file reference must survive until the background read.
+    func editImage(at file: NSURL) {
+        importImage({ ScreenshotImageImport(file: file) }, from: .file) { capture in
             NotchService.shared.perform {
                 ScreenshotService.shared.openEditor(with: capture)
             }
@@ -760,23 +777,26 @@ final class ScreenshotService: ObservableObject {
         WindowActivationPolicy.release()
     }
 
+    private func cancelPendingAutoCopy() {
+        autoCopyTask?.cancel()
+        autoCopyTask = nil
+        autoCopyGeneration += 1
+    }
+
     /// Automatic copy stays quiet on success: the preview or the editor is
     /// already appearing and says the capture happened, so a HUD on top of it
     /// would only repeat that. A failure still beeps, since nothing else
     /// would reveal an empty clipboard before the paste.
-    private func autoCopy(_ capture: ScreenshotSelectionController.Capture) {
+    private func autoCopy(_ capture: ScreenshotSelectionController.Capture,
+                          expectedPasteboardChangeCount: Int = NSPasteboard.general.changeCount) {
+        let pasteboardChangeCount = expectedPasteboardChangeCount
+        cancelPendingAutoCopy()
+        guard pasteboardChangeCount == NSPasteboard.general.changeCount else { return }
         let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
         let imageOnly = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly)
         let folder = imageOnly ? nil : ScreenshotSupport.copiedFilesDirectory()
-        guard imageOnly || folder != nil else {
-            NSSound.beep()
-            return
-        }
         let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix, date: Date())
-        autoCopyTask?.cancel()
-        autoCopyGeneration += 1
         let generation = autoCopyGeneration
-        let pasteboardChangeCount = NSPasteboard.general.changeCount
         autoCopyTask = Task { @MainActor [weak self] in
             let output = await Task.detached(priority: .userInitiated) {
                 guard let export = Self.flatten(capture, downscaleTo1x: downscale) else {
@@ -784,9 +804,10 @@ final class ScreenshotService: ObservableObject {
                 }
                 let payload = ScreenshotEditorController.clipboardPayload(from: export)
                 guard let png = payload.png else { return nil }
-                if imageOnly { return (nil, payload) }
-                guard let folder, let url = try? ScreenshotSupport.copiedFile(
-                        data: png, name: name, directory: folder) else { return nil }
+                // Without a usable cache folder the image is copied alone.
+                let url = folder.flatMap {
+                    try? ScreenshotSupport.copiedFile(data: png, name: name, directory: $0)
+                }
                 return (url, payload)
             }.value
             guard let output else {
@@ -802,7 +823,7 @@ final class ScreenshotService: ObservableObject {
                 return
             }
             guard ScreenshotEditorController.copyFile(output.0, payload: output.1,
-                                                       imageOnly: imageOnly)
+                                                       imageOnly: output.0 == nil)
             else {
                 if let url = output.0 { try? FileManager.default.removeItem(at: url) }
                 NSSound.beep()
@@ -903,10 +924,10 @@ final class ScreenshotService: ObservableObject {
     }
 
     @discardableResult
-    private func copyDirect(_ capture: ScreenshotSelectionController.Capture) -> Bool {
+    private func copyDirect(_ capture: ScreenshotSelectionController.Capture, savedFile: URL? = nil) -> Bool {
         guard let export = flatten(capture) else { return false }
         guard ScreenshotEditorController.copyImage(
-            export, fileNamePrefix: strings.fileNamePrefix) else {
+            export, fileNamePrefix: strings.fileNamePrefix, savedFile: savedFile) else {
             NSSound.beep()
             return false
         }
@@ -974,8 +995,8 @@ final class ScreenshotService: ObservableObject {
             downscaleTo1x: UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale))
     }
 
-    private static func flatten(_ capture: ScreenshotSelectionController.Capture,
-                                downscaleTo1x: Bool) -> ScreenshotRenderer.Export? {
+    static func flatten(_ capture: ScreenshotSelectionController.Capture,
+                        downscaleTo1x: Bool) -> ScreenshotRenderer.Export? {
         ScreenshotRenderer.renderExport(
             baseImage: capture.image,
             annotations: [],

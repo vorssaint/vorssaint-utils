@@ -9,6 +9,7 @@ import CoreGraphics
 import Darwin
 import Foundation
 import ImageIO
+import SwiftUI
 import UniformTypeIdentifiers
 import VMStatisticsCompat
 
@@ -51,6 +52,51 @@ enum ScratchpadStoreContractTests {
             let url = directory.appendingPathComponent("Scratchpad.json")
             let permissions = try manager.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
             suite.expect(permissions?.intValue == 0o600, "scratchpad content remains owner-only")
+        }
+
+        fixture { _, _, store in
+            // Eight extra UTF-16 units put the first box exactly where the
+            // preview used to find the second. Keep the save timestamp fixed.
+            let prefix = String(repeating: "é", count: 8)
+            let decomposed = String(repeating: "e\u{301}", count: 8)
+            let tasks = "\n\n- [ ] A\n- [ ] B"
+            var document = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
+            document.updateSelectedText(prefix + tasks, modifiedAt: now)
+            suite.expect(store.save(document), "the original task list saves")
+
+            _ = NSApplication.shared
+            let pad = NotchCompactTests.ScratchpadService()
+            pad.text = document.pads[0].text
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 320, height: 120),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            let field = NSTextView(frame: NSRect(origin: .zero, size: window.frame.size))
+            window.contentView = field
+            field.string = pad.text
+            let binding = Binding(get: { pad.text }, set: {
+                pad.text = $0
+                document.updateSelectedText($0, modifiedAt: now)
+            })
+            let coordinator = NotchCompactTests.PlainTextEditor.Coordinator(text: binding, selectedRange: nil)
+            field.delegate = coordinator
+            NotchCompactTests.PlainTextEditor.trackDocument(in: field, text: pad.$text) { document.selectedID }
+            defer { withExtendedLifetime(coordinator) { window.contentView = nil } }
+            window.makeFirstResponder(field)
+            field.setSelectedRange(NSRange(location: 0, length: prefix.utf16.count))
+            field.insertText(decomposed, replacementRange: field.selectedRange())
+            let expected = decomposed + tasks
+            suite.expect(field.string.utf8.elementsEqual(expected.utf8) && pad.text.utf8.elementsEqual(expected.utf8)
+                         && store.save(document), "the editor publishes and saves a normalization-only edit")
+            let reopened = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
+            suite.expect(reopened.pads[0].text.utf8.elementsEqual(expected.utf8),
+                         "the note reopens with the exact spelling the editor received")
+            let boxes = ScratchpadSupport.markdownPreview(pad.text).compactMap { block -> Int? in
+                guard case .taskListItem(_, _, let box) = block.kind else { return nil }
+                return box
+            }
+            suite.expect(boxes == [20, 28], "both preview offsets follow the decomposed prefix")
+            if boxes.count == 2 { pad.toggleTask(box: boxes[1], through: field) }
+            suite.expect(field.string.utf8.elementsEqual((decomposed + "\n\n- [ ] A\n- [x] B").utf8),
+                         "clicking the second task changes only that task")
         }
 
         for damaged in [Data(), Data("{broken".utf8), Data("{}".utf8)] {

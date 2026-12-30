@@ -44,12 +44,14 @@ enum DockAutohideHoldTests {
         var dockFrameRestoration: FrameRestoration?
         var dockFrameRestorationGeneration = 0
         var windows = [1]
+        var sessionIsCurrent = true
         var isRunning = true
         var dockHoldObservers: [NSObjectProtocol] = []
         var acceptsInputTap = true
         var inputTapActive = false
         var stoppedWhileHolding = false
         var pendingMove = false
+        var trackingMenu: AnyObject?
         var pointerEventGeneration = 0
         var tap: CFMachPort?
         var deliveredMoves = 0
@@ -199,13 +201,22 @@ enum DockAutohideHoldTests {
         service.handleDockHoldInput(type: .keyDown)
         suite.expect(service.sessionEnds == ended,
                      "input outside a hold does not dismiss the normal preview")
+        autohide = true
+        service.beginDockAutohideHold()
+        service.trackingMenu = NSObject()
+        service.handleDockHoldInput(type: .keyDown)
+        suite.expect(autohide == true && !service.inputTapActive && service.dockHoldObservers.isEmpty
+                     && service.sessionEnds == ended,
+                     "restoring auto-hide before a menu key leaves the action's session available")
         for event in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
             autohide = true
             service.beginDockAutohideHold()
+            let beforeTimeout = service.sessionEnds
             service.handleDockHoldInput(type: event)
-            suite.expect(autohide == true && !service.inputTapActive,
+            suite.expect(autohide == true && !service.inputTapActive && service.sessionEnds == beforeTimeout + 1,
                          "losing input protection immediately releases the hold")
         }
+        service.trackingMenu = nil
         for event in [Workspace.activeSpaceDidChangeNotification, Workspace.willSleepNotification,
                       Workspace.sessionDidResignActiveNotification] {
             autohide = true
