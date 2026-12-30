@@ -1853,6 +1853,12 @@ def main():
           + declaration(usage, "    private func groupedByApp(").replace("private func", "func", 1)
           + declaration(usage, "    private func groupedNetworkByApp(").replace("private func", "func", 1)
           + "}\n}\n")
+    write("KillProcessRestart.swift", "import AppKit\nextension KillProcessRestartTests {\n"
+          + "final class Service: Fixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/KillProcess/KillProcessService.swift", prefix)
+                    for prefix in ["    func restart(_ entry:", "    private func completeRestart(",
+                                   "    private func cancelPendingRestart("])
+          + "}\n}\n")
     write("NotchActivationButton.swift", "import AppKit\n"
           + declaration("Sources/Vorssaint/Services/Notch/NotchWindowHost.swift", "final class NotchActivationButton:"))
     write("NotchPanel.swift", "import AppKit\n"
