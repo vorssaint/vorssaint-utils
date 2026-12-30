@@ -2624,6 +2624,29 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarDates.evaluate("in 3 weeks", now: tuesday, calendar: gregorian,
                                         locale: english)?.detail == "Tuesday",
                "the answer says which weekday it lands on")
+        suite.expect(dated("Dec 6 - 6 months") == "June 6, 2026"
+                && dated("Dec 6 - 6mo") == "June 6, 2026"
+                && dated("6 months before Dec 6") == "June 6, 2026",
+               "written dates accept calendar offsets in either order")
+        suite.expect(dated("Dec 6 + 2 weeks") == "December 20, 2026"
+                && dated("Dec 6 + 5") == "December 11, 2026"
+                && dated("July 25 + 1") == "July 26, 2026"
+                && dated("Jan 1 - 1") == "December 31, 2026",
+               "a missing year chooses the nearest occurrence and a missing unit means days")
+        suite.expect(dated("days between Dec 6 and Jan 1") == "26 days"
+                && dated("days between 12/6/2025 and 1/1/2026") == "26 days",
+               "the second date resolves relative to the first across New Year")
+        suite.expect(dated("Jan 31 2024 + 1 month") == "February 29, 2024"
+                && dated("Feb 29 2024 + 1 year") == "February 28, 2025"
+                && dated("6 dezembro + 5 dias", Locale(identifier: "pt_BR")) == "11 de dezembro de 2026",
+               "month ends and localized month names use calendar arithmetic")
+        suite.expect(CommandBarDates.evaluate("Dec 6 + 2 weeks", now: tuesday, calendar: gregorian,
+                                        locale: english)?.detail == "Sunday",
+               "a written date offset includes the weekday")
+        for query in ["dec", "july", "Dec 6", "Dec + 6", "Feb 30 + 2", "Dec 6 + 5 notes",
+                      "12//6 + 5", "Dec 6 + 10001 days", "Dec 6 - 9223372036854775808", "days between Dec 6 and"] {
+            suite.expect(dated(query) == nil, "incomplete or invalid date expressions stay searches: \(query)")
+        }
         suite.expect(dated("days until 12/25")?.contains("150") == true,
                "how far away a written date is, counted in whole days")
         // 581 days from 28 July 2026 is 29 February 2028; 216 would be 1 March 2027.
