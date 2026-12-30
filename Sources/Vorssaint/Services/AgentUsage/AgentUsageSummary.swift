@@ -209,6 +209,10 @@ enum AgentUsageSummary {
     static let blockHistory: TimeInterval = 24 * 3600
     static let burnWindow: TimeInterval = 30 * 60
 
+    fileprivate static func endOfDay(startingAt today: Date, calendar: Calendar) -> Date {
+        calendar.dateInterval(of: .day, for: today)?.end ?? today.addingTimeInterval(86_400)
+    }
+
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                          live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
                          providers: Set<AgentProvider>, now: Date,
@@ -223,7 +227,7 @@ enum AgentUsageSummary {
         let starts: [Date] = (0..<AgentUsageSnapshot.dayCount).reversed().compactMap {
             calendar.date(byAdding: .day, value: -$0, to: today)
         }
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+        let tomorrow = endOfDay(startingAt: today, calendar: calendar)
         // Every hour that starts before the next midnight. A fixed 24 elapsed
         // hours runs into the next day when the clocks spring forward, and
         // stops an hour early when they fall back.
@@ -408,7 +412,7 @@ final class AgentUsageSummaryCache {
             starts = history!.days.map(\.start)
             hourStarts = history!.hours.map(\.start)
             let today = calendar.startOfDay(for: now)
-            tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+            tomorrow = AgentUsageSummary.endOfDay(startingAt: today, calendar: calendar)
             for position in records.indices {
                 accumulate(records[position], previous: nil)
                 if isRecent(records[position], now: now) { recentPositions.insert(position) }

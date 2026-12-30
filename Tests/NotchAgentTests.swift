@@ -2442,36 +2442,31 @@ enum NotchAgentTests {
                      "a time falls in the last bucket that starts at or before it")
     }
 
-    /// A local day is 23 or 25 hours when daylight saving changes, so the
-    /// Today chart cannot assume 24 bars.
     private static func daylightSavingHours(_ suite: TestSuite) {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        // 8 March 2026 springs forward (23h); 1 November 2026 falls back (25h).
-        let changes = [(month: 3, day: 8, hours: 23), (month: 11, day: 1, hours: 25)]
-        for change in changes {
-            let today = calendar.date(from: DateComponents(year: 2026, month: change.month, day: change.day))!
-            let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+        let changes = [
+            ("America/Los_Angeles", 3, 8, 23),
+            ("America/Los_Angeles", 11, 1, 25),
+            ("America/Santiago", 9, 6, 23)
+        ]
+        for (zone, month, day, hours) in changes {
+            calendar.timeZone = TimeZone(identifier: zone)!
             func at(_ hour: Int, _ minute: Int = 0) -> Date {
-                calendar.date(from: DateComponents(year: 2026, month: change.month, day: change.day,
-                                                   hour: hour, minute: minute))!
+                calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
             }
-            func hour(after date: Date) -> Date {
-                calendar.date(byAdding: .hour, value: 1, to: date) ?? .distantFuture
-            }
-            let snapshot = AgentUsageSummary.snapshot(records: [record(.claude, at(23, 30), cost: 3)],
-                                                      limits: [:], live: [], plans: [:],
+            let today = calendar.startOfDay(for: at(12))
+            let tomorrow = calendar.date(from: DateComponents(year: 2026, month: month, day: day + 1))!
+            let records = [record(.claude, at(23, 30), cost: 3), record(.claude, tomorrow, cost: 7)]
+            let snapshot = AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
                                                       providers: [.claude], now: at(23, 45), calendar: calendar)
+            let cached = AgentUsageSummaryCache().snapshot(records: records, limits: [:], live: [], plans: [:],
+                                                           providers: [.claude], now: at(23, 45), calendar: calendar)
             let starts = snapshot.hours.map(\.start)
-            guard let first = starts.first, let last = starts.last else {
-                suite.expect(false, "a \(change.hours)-hour day produced no hour bars")
-                continue
-            }
-            let steps = zip(starts, starts.dropFirst()).allSatisfy { hour(after: $0) == $1 }
-            suite.expect(starts.count == change.hours && first == today && last < tomorrow
-                            && steps && hour(after: last) == tomorrow
-                            && snapshot.hours.filter { $0.total.cost == 3 }.map(\.start) == [at(23)],
-                         "a \(change.hours)-hour day has one bar per local hour, and 11:30 PM stays in the 11 PM bar")
+            let steps = zip(starts, starts.dropFirst()).allSatisfy { $1.timeIntervalSince($0) == 3600 }
+            suite.expect(starts.count == hours && starts.first == today && starts.last == at(23) && steps,
+                         "\(zone) has \(hours) hour bars from the start of the day through 11 PM")
+            suite.expect(snapshot.hours.last?.total.cost == 3 && snapshot.hours == cached.hours,
+                         "\(zone) keeps 11:30 PM in the last bar and excludes the next midnight in both summaries")
         }
     }
 
