@@ -81,6 +81,22 @@ final class WindowUseTracker {
         }
     }
 
+    /// The first write releases the provisional selection. A Space hop
+    /// takes over settlement until its final visibility sample.
+    func finishActivation(_ activation: WindowActivation) {
+        let restored = stateLock.withLock {
+            guard let selection = provisionalSelection, selection.activation === activation,
+                  focusHistory.travel !== activation, activation.abandonBeforeWrite() else { return false }
+            guard selection.request == focusHistory.current else {
+                provisionalSelection = nil
+                return false
+            }
+            cancelUnwrittenSelectionLocked()
+            return true
+        }
+        if restored { observeSelection() }
+    }
+
     func beginSpaceHop(to target: CGWindowID, pid: pid_t, known: Set<CGWindowID>, activation: WindowActivation) {
         stateLock.withLock {
             guard recording, latestActivation === activation else { return }
@@ -93,6 +109,7 @@ final class WindowUseTracker {
             guard recording, latestActivation === activation, focusHistory.travel === activation else { return nil }
             let refresh = focusHistory.finishTravel()
             focusHistory.settlePromotion(outcome: outcome, frontmostPID: frontmostPID, history: &windowHistory)
+            if provisionalSelection?.activation === activation { provisionalSelection = nil }
             guard let pid = frontmostPID else { return nil }
             if let current = focusHistory.current, current.involves(pid) { return (current, refresh) }
             appHistory = WindowUseOrder.promoting(pid, in: appHistory)
@@ -131,11 +148,20 @@ final class WindowUseTracker {
         let restored = stateLock.withLock {
             if focusHistory.interruptTravel() { return false }
             let previous = focusHistory.current
-            if cancelledBeforeWrite { focusHistory.cancelUnwrittenSwitch(history: &windowHistory) }
-            endNavigationLocked(keepConfirmation: !cancelledBeforeWrite)
-            return previous != focusHistory.current
+            if cancelledBeforeWrite {
+                cancelUnwrittenSelectionLocked()
+            } else {
+                endNavigationLocked(keepConfirmation: true)
+            }
+            return cancelledBeforeWrite || previous != focusHistory.current
         }
         if restored { observeSelection() }
+    }
+
+    private func cancelUnwrittenSelectionLocked() {
+        focusHistory.cancelUnwrittenSwitch(history: &windowHistory)
+        provisionalSelection = nil
+        endNavigationLocked()
     }
 
     private func endNavigationLocked(keepConfirmation: Bool = false) {
@@ -191,8 +217,7 @@ final class WindowUseTracker {
                       sourceRequest: WindowFocusHistory.Request? = nil, visible: Bool = true,
                       activation: WindowActivation? = nil) {
         if windowID == nil, let activation {
-            activation.onPreparationEnd { [weak self] beganWriting in
-                guard beganWriting else { return }
+            activation.onFirstWrite { [weak self] in
                 self?.applySwitch(to: nil, pid: pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
             }
         } else {
@@ -229,7 +254,13 @@ final class WindowUseTracker {
         }
         guard let request else { return }
         observeSelection()
-        activation?.onPreparationEnd { [weak self] _ in self?.observeSelection() }
+        activation?.onFirstWrite { [weak self] in
+            guard let self else { return }
+            self.stateLock.withLock {
+                if self.provisionalSelection?.request == request { self.provisionalSelection = nil }
+            }
+            self.observeSelection()
+        }
         if visible, windowID != nil { confirmRaise(request) }
     }
 
@@ -582,12 +613,9 @@ final class WindowUseTracker {
     }
 
     private func refreshFocus(for request: WindowFocusHistory.Request) -> Bool {
-        let selection = stateLock.withLock {
-            provisionalSelection?.request == request ? provisionalSelection?.activation : nil
-        }
-        // Keep the observation, not a reply or the provisional request.
-        // Installation retries remain independent of this pending read.
-        if selection?.isPreparing == true {
+        // Stopping writes is not rollback. The tracker releases an unwritten
+        // selection only after navigation or Space travel has settled.
+        if stateLock.withLock({ provisionalSelection?.request == request }) {
             focusRefreshPending = true
             return true
         }

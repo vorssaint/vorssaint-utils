@@ -11,39 +11,60 @@ final class WindowActivation {
     private let lock = NSLock()
     private var writing = false
     private var stopped = false
-    private enum Travel { case pending, arrived, finished }
-    private var travel = Travel.pending
+    private enum Travel: Equatable { case idle, pending, arrived, finished(Outcome) }
+    private var travel = Travel.idle
     private var onStop: (() -> Void)?
-    private var preparationEnded: ((Bool) -> Void)?
+    private var firstWrite: (() -> Void)?
 
     var isActive: Bool { lock.withLock { !stopped } }
 
-    var isPreparing: Bool { lock.withLock { !writing && !stopped && travel != .finished } }
-
-    /// Deliver the first-write decision once, even if input won the race
-    /// with registration. No observer or focus request belongs to this token.
-    func onPreparationEnd(_ action: @escaping (_ beganWriting: Bool) -> Void) {
-        let decision: Bool? = lock.withLock {
-            guard !writing, !stopped, travel != .finished else { return writing }
-            preparationEnded = action
-            return nil
+    /// A queued shortcut can precede physical focus, but must not inherit
+    /// a destination that was abandoned or rolled back.
+    var carriesSelectionForward: Bool {
+        lock.withLock {
+            switch travel {
+            case .idle: return writing
+            case .pending, .arrived: return true
+            case .finished(let outcome): return outcome == .committed
+            }
         }
-        if let decision { action(decision) }
+    }
+
+    /// Cancellation leaves settlement to the owner of the provisional history.
+    func onFirstWrite(_ action: @escaping () -> Void) {
+        let alreadyWriting = lock.withLock {
+            guard !writing, !stopped, travel == .idle else { return writing }
+            firstWrite = action
+            return false
+        }
+        if alreadyWriting { action() }
     }
 
     func beginWrite() -> Bool {
-        let (allowed, action): (Bool, ((Bool) -> Void)?) = lock.withLock {
+        let (allowed, action): (Bool, (() -> Void)?) = lock.withLock {
             guard !stopped else { return (false, nil) }
             writing = true
-            defer { preparationEnded = nil }
-            return (true, preparationEnded)
+            defer { firstWrite = nil }
+            return (true, firstWrite)
         }
-        action?(true)
+        action?()
         return allowed
     }
 
-    func onInterruption(_ action: @escaping () -> Void) {
+    /// Close an abandoned selection without interrupting a write or a Space hop.
+    func abandonBeforeWrite() -> Bool {
+        lock.withLock {
+            guard !writing, travel == .idle else { return false }
+            stopped = true
+            firstWrite = nil
+            return true
+        }
+    }
+
+    func beginTravel(onInterruption action: @escaping () -> Void) {
         let interrupted = lock.withLock {
+            guard travel == .idle else { return false }
+            travel = .pending
             guard !stopped else { return true }
             onStop = action
             return false
@@ -55,36 +76,31 @@ final class WindowActivation {
     /// continuation under the lock: it can schedule completion on another lane.
     @discardableResult
     func stopWrites() -> Bool {
-        let (unwritten, action, decision) = lock.withLock {
+        let (unwritten, action) = lock.withLock {
             stopped = true
-            defer { onStop = nil; preparationEnded = nil }
-            return (!writing, onStop, preparationEnded)
+            defer { onStop = nil; firstWrite = nil }
+            return (!writing, onStop)
         }
         action?()
-        decision?(false)
         return unwritten
     }
 
     func recordArrival() {
-        lock.withLock { if travel == .pending { travel = .arrived } }
+        lock.withLock { if travel == .pending || travel == .idle { travel = .arrived } }
     }
 
     /// Only the owner that finishes travel supplies the final visibility
     /// sample. Late callbacks cannot revise the decision or apply it twice.
     func finish(visible: Bool, superseded: Bool = false) -> Outcome? {
-        var decision: ((Bool) -> Void)?
-        let outcome: Outcome? = lock.withLock {
-            guard travel != .finished else { return nil }
-            decision = preparationEnded
-            preparationEnded = nil
+        lock.withLock {
+            if case .finished = travel { return nil }
+            firstWrite = nil
             let arrived = travel == .arrived || visible
-            travel = .finished
+            let outcome: Outcome = arrived ? .committed : (superseded ? .superseded : .rolledBack)
+            travel = .finished(outcome)
             onStop = nil
             if superseded || !arrived { stopped = true }
-            if arrived { return .committed }
-            return superseded ? .superseded : .rolledBack
+            return outcome
         }
-        decision?(false)
-        return outcome
     }
 }

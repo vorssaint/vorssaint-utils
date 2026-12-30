@@ -140,6 +140,7 @@ enum SwitcherQuickCommitTests {
                          "a same-app switch takes over pending observer installation without reading pre-raise focus")
             tracker.readAXFocus = { _ in 3 }
             _ = replacement.beginWrite()
+            tracker.finishActivation(replacement)
             tracker.drainWatcher()
             if !failedInstall { tracker.retargetObserver(request: tracker.focusHistory.current) }
             suite.expect(tracker.windows.first == 3 && tracker.installations == (failedInstall ? 2 : 1),
@@ -149,11 +150,12 @@ enum SwitcherQuickCommitTests {
         for replace in [false, true] {
             let cancelled = HistoryFixture()
             cancelled.deferWatcher = true
+            cancelled.windowHistory = [1, 3, 2]
             let original = cancelled.recordActivation(10)!
             cancelled.recordObservedFocus(windowID: 1, pid: 10)
             cancelled.observedPID = 10
             let unwritten = WindowActivation()
-            cancelled.recordSwitch(to: 2, pid: 10, from: 1, activation: unwritten)
+            cancelled.recordSwitch(to: 2, pid: 10, from: 1, visible: false, activation: unwritten)
             cancelled.beginActivation(unwritten)
             cancelled.frontmostPID = 10
             cancelled.drainWatcher()
@@ -162,8 +164,13 @@ enum SwitcherQuickCommitTests {
             cancelled.retargetObserver(request: cancelled.focusHistory.current)
             cancelled.retargetObserver(request: cancelled.focusHistory.current)
             suite.expect(reads == 0, "notifications during preparation cannot confirm the old key window")
-            cancelled.endNavigation(cancelledBeforeWrite: unwritten.stopWrites())
-            suite.expect(cancelled.focusHistory.current == original, "rollback restores the source before watcher delivery")
+            let beforeWrite = unwritten.stopWrites()
+            cancelled.drainWatcher()
+            cancelled.retargetObserver(request: cancelled.focusHistory.current)
+            suite.expect(reads == 0, "a watcher running between cancellation and rollback cannot confirm the target")
+            cancelled.endNavigation(cancelledBeforeWrite: beforeWrite)
+            suite.expect(cancelled.focusHistory.current == original && cancelled.windows == [1, 3, 2],
+                         "rollback restores the source and the unvisited target's rank before watcher delivery")
             if replace {
                 let next = WindowActivation()
                 cancelled.recordSwitch(to: 4, pid: 10, from: 1, visible: false, activation: next)
@@ -177,6 +184,29 @@ enum SwitcherQuickCommitTests {
                          && cancelled.focusHistory.frontAppFocus(for: 10).windowID == 3,
                          "the foreground request recovers focus without another notification or observer install")
         }
+
+        let missing = HistoryFixture()
+        missing.windowHistory = [1, 3, 2]
+        missing.frontmostPID = 10
+        let sourceRequest = missing.recordActivation(10)!
+        missing.recordObservedFocus(windowID: 1, pid: 10)
+        let vanished = WindowActivation()
+        missing.recordSwitch(to: 2, pid: 20, from: 1, visible: false, activation: vanished)
+        missing.beginActivation(vanished)
+        missing.finishActivation(vanished)
+        suite.expect(!vanished.beginWrite() && missing.focusHistory.current == sourceRequest
+                     && missing.windows == [1, 3, 2] && missing.observedPID == 10,
+                     "a vanished destination restores source focus and rank without another input event")
+        let superseded = WindowActivation()
+        missing.recordSwitch(to: 2, pid: 20, from: 1, visible: false, activation: superseded)
+        missing.beginActivation(superseded)
+        let newer = WindowActivation()
+        missing.recordSwitch(to: 3, pid: 30, from: 1, visible: false, activation: newer)
+        missing.beginActivation(newer)
+        missing.finishActivation(superseded)
+        suite.expect(missing.focusHistory.current?.pid == 30 && missing.windows.first == 3
+                     && missing.provisionalSelection?.activation === newer,
+                     "late cleanup cannot roll back a newer provisional selection")
 
         let rollback = HistoryFixture()
         rollback.frontmostPID = 10
@@ -553,6 +583,7 @@ enum SwitcherQuickCommitTests {
             travel.recordSwitch(to: 3, pid: 20, from: 1, visible: false, activation: selection)
             travel.beginActivation(selection)
             travel.beginSpaceHop(to: 3, pid: 20, known: [2, 3], activation: selection)
+            travel.finishActivation(selection)
             return travel
         }
         for arrived in [false, true] {

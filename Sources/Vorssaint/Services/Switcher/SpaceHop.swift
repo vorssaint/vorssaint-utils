@@ -65,7 +65,7 @@ final class SpaceHop {
         hop.observeActivations()
         WindowUseTracker.shared.beginSpaceHop(to: windowID, pid: appPID, known: focusState.knownWindowIDs,
                                               activation: writeGuard.activation)
-        writeGuard.activation.onInterruption { [weak hop] in
+        writeGuard.activation.beginTravel { [weak hop] in
             DispatchQueue.main.async { [weak hop] in hop?.finish() }
         }
         hop.start()
