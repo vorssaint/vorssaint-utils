@@ -1518,8 +1518,8 @@ final class WindowLayoutService: ObservableObject {
         guard AXIsProcessTrusted() else { return false }
         // Minimizing under Mission Control or App Exposé leaves macOS 27
         // reserving the Dock's space with the Dock still hidden, so windows
-        // that fill the screen stop above it. The swipe that closes an overview
-        // can carry this action too, so it is ignored and not reported failed.
+        // that fill the screen stop above it. Nothing failed, so the request is
+        // ignored without the failure beep.
         guard !NSScreen.screens.contains(where: { NotchFrameProbe.overviewIsVisible(on: $0.frame) })
         else { return true }
         let status = AXUIElementSetAttributeValue(target.window,

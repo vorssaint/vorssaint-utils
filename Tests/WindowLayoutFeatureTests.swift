@@ -286,8 +286,8 @@ enum WindowLayoutFeatureTests {
                     == WindowLayoutAction.clearedShortcutStorageValue,
                "center two thirds starts with no combination of its own")
         // Minimize (issue #967) is offered wherever placements are, so a
-        // shortcut, the radial menu or a trackpad gesture can send the focused
-        // window to the Dock. It moves no frame and claims no combination.
+        // shortcut or the radial menu can send the focused window to the Dock.
+        // It moves no frame and claims no combination.
         suite.expect(WindowLayoutAction.allCases.contains(.minimize)
                 && WindowLayoutAction.minimize.shortcutID == 71
                 && WindowLayoutAction(shortcutID: 71) == .minimize,
