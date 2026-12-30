@@ -987,8 +987,9 @@ final class NotchFrameProbe {
     /// On macOS 27 Mission Control and App Exposé cover the display with a
     /// WindowManager window at layer 19; Show Desktop uses layer 18 and keeps
     /// the island, and its own transition would read as animated. Earlier
-    /// systems had Dock's overview window at layer 18. This is only a reason
-    /// to run the frame probe, never a visibility decision by itself, and the
+    /// systems had Dock's overview window at layer 18. For the island this is
+    /// only a reason to run the frame probe, never a visibility decision by
+    /// itself; Window Layout relies on it alone to hold back a minimize. The
     /// size check leaves Stage Manager's strip out.
     static func overviewIsVisible(on screen: CGRect) -> Bool {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
