@@ -315,6 +315,7 @@ final class WindowLayoutService: ObservableObject {
             lastActions.removeValue(forKey: target.key)
             return finish(.success(restored: false))
         }
+
         let screens = NSScreen.screens
         guard let screen = bestScreen(for: target.frame, screens: screens) else {
             return finish(.failure(.failed))
@@ -1515,6 +1516,12 @@ final class WindowLayoutService: ObservableObject {
     @discardableResult
     private func minimize(target: WindowLayoutTarget) -> Bool {
         guard AXIsProcessTrusted() else { return false }
+        // Minimizing under Mission Control or App Exposé leaves macOS 27
+        // reserving the Dock's space with the Dock still hidden, so windows
+        // that fill the screen stop above it. The swipe that closes an overview
+        // can carry this action too, so it is ignored and not reported failed.
+        guard !NSScreen.screens.contains(where: { NotchFrameProbe.overviewIsVisible(on: $0.frame) })
+        else { return true }
         let status = AXUIElementSetAttributeValue(target.window,
                                                   kAXMinimizedAttribute as CFString,
                                                   kCFBooleanTrue)

@@ -3415,6 +3415,10 @@ def main():
           + declaration(window_maximizer, "    private func toggle(").replace("private ", "", 1)
           + declaration(window_maximizer, "    private func axFrame(")
           + "}\n}\n")
+    write("WindowMinimizeOverview.swift", "import AppKit\nimport ApplicationServices\n"
+          + "extension WindowMinimizeOverviewTests {\nfinal class Host: Fixture {\n"
+          + declaration(window_directional, "    private func minimize(target:").replace("private ", "", 1)
+          + "}\n}\n")
     window_gesture = "Sources/Vorssaint/Services/WindowLayout/WindowGestureSupport.swift"
     write("WindowEdgeSnapRuntime.swift", "import AppKit\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowEdgeSnapRuntimeTests {\n"

@@ -15,6 +15,7 @@ enum WindowLayoutFeatureTests {
     static func run(_ suite: TestSuite) {
         WindowStageManagerTests.run(suite)
         WindowStageManagerMaximizerTests.run(suite)
+        WindowMinimizeOverviewTests.run(suite)
         WindowDirectionalModifierRuntimeTests.run(suite)
         WindowEdgeSnapRuntimeTests.run(suite)
         WindowEdgeSnapRestoreTests.run(suite)
