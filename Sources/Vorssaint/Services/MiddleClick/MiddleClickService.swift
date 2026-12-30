@@ -79,8 +79,8 @@ final class MiddleClickService: ObservableObject {
     }
 
     func syncWithPreferences() {
-        // The tap recognizer reads the middle click's tap setting and its
-        // running state, so it follows every change made here.
+        // The tap recognizer reads the middle click's tap setting, so it
+        // follows every change made here.
         defer { TrackpadGestureService.shared.syncWithPreferences() }
         let defaults = UserDefaults.standard
         let enabled = AppFeature.middleClick.isAvailable

@@ -96,7 +96,8 @@ final class RadialMenuService: ObservableObject {
     // MARK: - Lifecycle
 
     func syncWithPreferences() {
-        // The trackpad tap is recognized by the middle click's contact reader.
+        // The trackpad tap is recognized by the gesture service, which
+        // the middle click syncs after itself.
         defer { MiddleClickService.shared.syncWithPreferences() }
         let defaults = UserDefaults.standard
         let enabled = AppFeature.radialMenu.isAvailable

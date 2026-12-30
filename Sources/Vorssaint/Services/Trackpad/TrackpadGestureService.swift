@@ -82,6 +82,9 @@ final class TrackpadGestureService: ObservableObject {
             sessionIsActive: SessionActivity.shared.isActive
         ) {
             start()
+            // Keys only matter to the gestures' own shortcuts. The middle
+            // click and radial menu taps keep doing without a keyboard tap.
+            if gesturesOn { startTypingTap() } else { stopTypingTap() }
         } else {
             stop()
         }
@@ -112,7 +115,6 @@ final class TrackpadGestureService: ObservableObject {
                 sinceLastKeyDown: CGEventSource.secondsSinceLastEventType(.combinedSessionState,
                                                                           eventType: .keyDown))
         }
-        startTypingTap()
         TrackpadTouchService.shared.subscribe(.gestures, wantsGeometry: true) { [weak self] frame in
             self?.contactFrame(frame)
         }
@@ -122,22 +124,28 @@ final class TrackpadGestureService: ObservableObject {
     private func stop() {
         guard isRunning else { return }
         TrackpadTouchService.shared.unsubscribe(.gestures)
-        let port = stateLock.withLock { () -> CFMachPort? in
-            let port = typingTap
-            typingTap = nil
+        stopTypingTap()
+        stateLock.withLock {
             recognizers = TrackpadDeviceGestureRecognizers()
             typing = TrackpadGestureSupport.TypingState()
-            return port
+        }
+        isRunning = false
+    }
+
+    private func stopTypingTap() {
+        let port = stateLock.withLock { () -> CFMachPort? in
+            defer { typingTap = nil }
+            return typingTap
         }
         if let port { CGEvent.tapEnable(tap: port, enable: false) }
         if let source = typingSource {
             PointerTapRunLoop.remove(source, invalidating: port)
             typingSource = nil
         }
-        isRunning = false
     }
 
     private func startTypingTap() {
+        guard typingSource == nil else { return }
         // Use the existing Accessibility grant; every key passes through.
         guard let port = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -205,8 +213,10 @@ final class TrackpadGestureService: ObservableObject {
                 canObserveTyping: typingTap.map { CGEvent.tapIsEnabled(tap: $0) } == true
                     && counter == latestCounter && !IsSecureEventInputEnabled())
         }
+        // Physical clicks only: Back in a browser posts a side button, which
+        // must not cancel the next swipe already under way.
         let sinceClick = [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown].map {
-            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0)
         }.min() ?? .infinity
         contact.buttonPressed = sinceClick <= contact.contactDuration
         guard let gesture = TrackpadGestureSupport.judge(contact) else { return }
@@ -231,8 +241,11 @@ final class TrackpadGestureService: ObservableObject {
         case .dropped:
             return
         case .mapping:
-            // An action that cannot run stays quiet; Settings says why.
+            // Nothing runs behind the lock screen. An action that cannot run
+            // stays quiet; Settings says why.
             guard gesturesOn, let action = mappings[gesture],
+                  !KeepAwakeAutomationSupport.isScreenLocked(
+                      sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any]),
                   TriggerActionRunner.unavailability(action) == nil else { return }
             let pointer = CGEvent(source: nil)?.location ?? .zero
             // An app on the exception list keeps the gesture to itself.

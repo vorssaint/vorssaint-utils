@@ -754,7 +754,8 @@ def main():
         .replace("private ", "", 1) for prefix in [
             "    private func startMultitouch(", "    private func stopMultitouch(",
             "    private func restartMultitouch(", "    private func installHotplugObserver(",
-            "    private func removeObservers(", "    private func stop("])
+            "    private func removeObservers(", "    private func stop(",
+            "    func subscribe(", "    func unsubscribe("])
     for function in ["IONotificationPortCreate", "IONotificationPortSetDispatchQueue",
                      "IOServiceAddMatchingNotification", "IOServiceMatching", "IOIteratorNext",
                      "IOObjectRelease", "IONotificationPortDestroy"]:

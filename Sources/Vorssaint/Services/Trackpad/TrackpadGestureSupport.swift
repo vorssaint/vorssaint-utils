@@ -113,21 +113,6 @@ struct TrackpadSystemGestureSettings: Equatable {
     var launchpadGesture: Bool?
     var showDesktopGesture: Bool?
 
-    /// Trackpad preference names, read from both the built-in and the
-    /// Bluetooth trackpad domains.
-    static let trackpadKeys = [
-        "TrackpadThreeFingerHorizSwipeGesture", "TrackpadFourFingerHorizSwipeGesture",
-        "TrackpadThreeFingerVertSwipeGesture", "TrackpadFourFingerVertSwipeGesture",
-        "TrackpadFourFingerPinchGesture", "TrackpadFiveFingerPinchGesture",
-        "TrackpadThreeFingerTapGesture", "TrackpadThreeFingerDrag",
-    ]
-
-    /// Dock preference names that switch the overviews' gestures on and off.
-    static let dockKeys = [
-        "showMissionControlGestureEnabled", "showAppExposeGestureEnabled",
-        "showLaunchpadGestureEnabled", "showDesktopGestureEnabled",
-    ]
-
     init(threeFingerHorizontalSwipe: Int? = nil, fourFingerHorizontalSwipe: Int? = nil,
          threeFingerVerticalSwipe: Int? = nil, fourFingerVerticalSwipe: Int? = nil,
          fourFingerPinch: Int? = nil, fiveFingerPinch: Int? = nil, threeFingerTap: Int? = nil,

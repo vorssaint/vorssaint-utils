@@ -417,24 +417,42 @@ final class MouseNavigationService: ObservableObject {
                 self.sendSideButton(for: direction, miss: .absent, to: pid)
                 return
             }
-            let shortcuts = MouseNavigationKeys.candidates(for: direction)
-            let deadline = ProcessInfo.processInfo.systemUptime + MouseNavigationSupport.Route.menuLifetime
-            self.menuQueue.async { [weak self] in
-                guard ProcessInfo.processInfo.systemUptime < deadline else { return }
-                let result = Self.lookupMenuItem(shortcuts: shortcuts, pid: pid, deadline: deadline)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self,
-                          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-                    switch result {
-                    case let .found(item, fallback):
-                        guard Self.prepare(item, deadline: deadline) else { return }
-                        let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
-                        // A timeout can mean the command already ran. Never send it twice.
-                        guard result != .success, result != .cannotComplete, let fallback else { return }
-                        self.postCommand(fallback, to: pid)
-                    case .missed(let miss):
-                        self.sendSideButton(for: direction, miss: miss, to: pid)
-                    }
+            self.panelMonitor.verify(pid) { [weak self] focus in
+                guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                // An open or save dialog takes the shortcut, as it does from a click.
+                guard focus?.panel == nil else {
+                    self.postCommand(MouseNavigationKeys.shortcut(for: direction), to: pid)
+                    return
+                }
+                self.navigateMenus(direction, pid: pid)
+            }
+        }
+    }
+
+    /// The menu search a click gets, with the same limits on its age.
+    private func navigateMenus(_ direction: MouseNavigationDirection, pid: pid_t) {
+        let shortcuts = MouseNavigationKeys.candidates(for: direction)
+        let started = ProcessInfo.processInfo.systemUptime
+        let route = MouseNavigationSupport.Route.menu
+        let deadline = started + MouseNavigationSupport.Route.menuLifetime
+        menuQueue.async { [weak self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            guard route.isCurrent(age: start - started, searched: 0) else { return }
+            let result = Self.lookupMenuItem(shortcuts: shortcuts, pid: pid, deadline: deadline)
+            let now = ProcessInfo.processInfo.systemUptime
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      route.isCurrent(age: ProcessInfo.processInfo.systemUptime - started, searched: now - start),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                switch result {
+                case let .found(item, fallback):
+                    guard Self.prepare(item, deadline: deadline) else { return }
+                    let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+                    // A timeout can mean the command already ran. Never send it twice.
+                    guard result != .success, result != .cannotComplete, let fallback else { return }
+                    self.postCommand(fallback, to: pid)
+                case .missed(let miss):
+                    self.sendSideButton(for: direction, miss: miss, to: pid)
                 }
             }
         }

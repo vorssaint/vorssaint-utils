@@ -6,8 +6,8 @@ import SwiftUI
 
 /// The trackpad gestures card on the Mouse page: the switch, one finger
 /// count at a time with the action each gesture runs and what macOS does
-/// with it, and the apps gestures leave alone. Actions are edited with the
-/// radial menu's own action editor, so both offer the same catalog.
+/// with it, and the apps gestures leave alone. An action that needs a target
+/// (shortcut, app, file, link) is edited in the radial menu's own editor.
 struct TrackpadGesturesSection: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
@@ -263,6 +263,7 @@ struct TrackpadGesturesSection: View {
         }
         .fixedSize()
         .accessibilityLabel(accessibilityName)
+        .accessibilityValue(actionTitle(action))
     }
 
     /// The window layouts listed first, in groups; the rest sit one level down.

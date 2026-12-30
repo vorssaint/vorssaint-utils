@@ -4690,7 +4690,9 @@ enum MiddleClickTrackpadContract {
         static func register(_ device: UnsafeMutableRawPointer, _ callback: String?) {}
         static func start(_ device: UnsafeMutableRawPointer) {}
         static func stop(_ device: UnsafeMutableRawPointer) {}
-        static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool { true }
+        static let available = true
+        static var isTrackpad = true
+        static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool { isTrackpad }
     }
     enum Workspace {
         static let shared = WorkspaceState()
@@ -4744,9 +4746,18 @@ enum MiddleClickTrackpadContract {
             }
         }
     }
+    struct TrackpadTouchFrame {}
+    enum Reader { case middleClick, gestures }
+    struct Subscription {
+        let wantsGeometry: Bool
+        let handler: (TrackpadTouchFrame) -> Void
+    }
     class Fixture {
         typealias NSWorkspace = Workspace
         typealias TrackpadTouchService = Service
+        var subscriptions: [Reader: Subscription] = [:]
+        var readers: [Subscription] = []
+        func installObservers() {}
         let subscriptionLock = NSLock()
         var trackpads: Set<Int> = []
         var deviceList: CFArray?
@@ -4794,6 +4805,26 @@ enum MiddleClickTrackpadContract {
         suite.expect(IO.released == [1, 2] && IO.destroyedPorts == 1
                         && service.hotplugPort == nil && service.hotplugIterators.isEmpty,
                      "stopping releases both notification iterators and their port")
+        // The middle click and the gestures share one reader.
+        Multitouch.devices = [NSObject()] as CFArray
+        let shared = Service()
+        shared.isListening = false
+        shared.subscribe(.middleClick, wantsGeometry: false) { _ in }
+        shared.subscribe(.gestures, wantsGeometry: true) { _ in }
+        suite.expect(shared.isListening && shared.trackpads.count == 1 && shared.readers.count == 2,
+                     "two features listen to the same trackpad")
+        shared.unsubscribe(.gestures)
+        suite.expect(shared.isListening && shared.deviceList != nil && shared.readers.count == 1,
+                     "one feature leaving keeps the trackpad for the other")
+        Multitouch.isTrackpad = false
+        shared.restartMultitouch()
+        suite.expect(shared.deviceList != nil && shared.trackpads.isEmpty,
+                     "a rebuilt device list tells a Magic Mouse from a trackpad again")
+        Multitouch.isTrackpad = true
+        shared.unsubscribe(.middleClick)
+        suite.expect(!shared.isListening && shared.deviceList == nil && shared.trackpads.isEmpty,
+                     "the last feature leaving releases the trackpad")
+        Multitouch.devices = nil
         for failure in [1, 2] {
             IO.reset()
             IO.failAt = failure

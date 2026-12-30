@@ -739,10 +739,10 @@ extension TrackpadGestureStrings {
         openTrackpadSettings: "Open Trackpad-instellingen",
         change: "Wijzig",
         claimedThreeFingerDrag: "Slepen met drie vingers gebruikt elk gebaar met drie vingers. Kies een andere sleepstijl in Systeeminstellingen › Toegankelijkheid › Aanwijzerbediening › Trackpadopties om ze hier te gebruiken.",
-        unavailableFeature: "Deze actie heeft een voorziening nodig die niet is geïnstalleerd of is uitgeschakeld.",
+        unavailableFeature: "Deze actie heeft een functie nodig die niet is geïnstalleerd of is uitgeschakeld.",
         unavailableTarget: "De app of het bestand dat voor dit gebaar is gekozen, bestaat niet meer.",
         unavailableShortcut: "De macOS-toetscombinatie hiervoor is uitgeschakeld in Systeeminstellingen › Toetsenbord › Toetscombinaties › Mission Control.",
-        openFeatures: "Open Voorzieningen"
+        openFeatures: "Open Functies"
     )
 
     static let ca = TrackpadGestureStrings(

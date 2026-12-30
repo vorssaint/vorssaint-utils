@@ -288,9 +288,9 @@ private enum Multitouch {
         registerFn?(device, callback)
     }
 
-    /// A trackpad's multitouch device sits under the trackpad HID driver; a
-    /// Magic Mouse's sits under the mouse one. A device whose driver cannot
-    /// be looked up is treated as a trackpad, as every device was before.
+    /// A Magic Mouse's multitouch device sits under the mouse HID driver.
+    /// Trackpads sit under more than one, the first Magic Trackpad's being a
+    /// generic one, so whatever is not known to be a mouse is a trackpad.
     static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool {
         guard let serviceFn else { return true }
         let service = serviceFn(device)
@@ -298,7 +298,7 @@ private enum Multitouch {
         guard service != 0,
               IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent) == KERN_SUCCESS else { return true }
         defer { IOObjectRelease(parent) }
-        return IOObjectConformsTo(parent, "AppleMultitouchTrackpadHIDEventDriver") != 0
+        return IOObjectConformsTo(parent, "AppleMultitouchMouseHIDEventDriver") == 0
     }
 
     static func start(_ device: UnsafeMutableRawPointer) {

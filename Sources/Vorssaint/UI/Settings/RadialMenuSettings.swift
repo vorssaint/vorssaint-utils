@@ -987,47 +987,50 @@ struct RadialItemEditor: View {
                         faviconStatus = nil
                     }
 
-                HStack(spacing: 8) {
-                    Button {
-                        fetchWebsiteFavicon()
-                    } label: {
-                        if isFetchingFavicon {
-                            HStack(spacing: 4) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text(text.fetchFaviconLoading)
+                // A gesture shows no icon of its own.
+                if !targetsOnly {
+                    HStack(spacing: 8) {
+                        Button {
+                            fetchWebsiteFavicon()
+                        } label: {
+                            if isFetchingFavicon {
+                                HStack(spacing: 4) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text(text.fetchFaviconLoading)
+                                }
+                            } else {
+                                Text(text.fetchFaviconButton)
                             }
-                        } else {
-                            Text(text.fetchFaviconButton)
                         }
-                    }
-                    .disabled(isFetchingFavicon || item.payload.trimmingCharacters(in: .whitespaces).isEmpty || urlIsInvalid)
+                        .disabled(isFetchingFavicon || item.payload.trimmingCharacters(in: .whitespaces).isEmpty || urlIsInvalid)
 
-                    if let faviconStatus {
-                        switch faviconStatus {
-                        case .success:
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                                Text(text.fetchFaviconSuccess)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        case .error:
-                            HStack(spacing: 4) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                                Text(text.fetchFaviconError)
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                        if let faviconStatus {
+                            switch faviconStatus {
+                            case .success:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text(text.fetchFaviconSuccess)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            case .error:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                    Text(text.fetchFaviconError)
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
                             }
                         }
                     }
+
+                    Text(text.fetchFaviconDisclaimer)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Text(text.fetchFaviconDisclaimer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         case .shortcut:
             LabeledContent(text.kindShortcut) {
