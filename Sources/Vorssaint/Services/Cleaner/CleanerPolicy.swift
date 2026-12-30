@@ -21,21 +21,25 @@ enum CleanerPolicy {
     /// Logs are diagnostic text apps rewrite freely.
     static let precheckLogs = true
 
-    /// Build products and simulator caches regenerate on the next build.
-    static let precheckDeveloper = true
-
-    /// Relative to the home folder. Only ever offered when they exist. The
-    /// DeviceSupport folders are debug symbol caches Xcode rebuilds on the
-    /// next device connection; they quietly grow to tens of gigabytes and
-    /// are a classic slice of the storage macOS files under "Other".
-    static let developerJunkPaths: [String] = [
-        "/Library/Developer/Xcode/DerivedData",
-        "/Library/Developer/Xcode/DocumentationCache",
-        "/Library/Developer/CoreSimulator/Caches",
+    /// Paths relative to the home folder. Restoring debug symbols requires
+    /// reconnecting the physical device, so these folders always need review.
+    private static let deviceSupportPaths = [
         "/Library/Developer/Xcode/iOS DeviceSupport",
         "/Library/Developer/Xcode/watchOS DeviceSupport",
         "/Library/Developer/Xcode/tvOS DeviceSupport",
     ]
+    static let derivedDataPath = "/Library/Developer/Xcode/DerivedData"
+    static let developerJunkPaths = [
+        derivedDataPath,
+        "/Library/Developer/Xcode/DocumentationCache",
+        "/Library/Developer/CoreSimulator/Caches",
+    ] + deviceSupportPaths
+
+    /// Removing DerivedData during a build can interrupt Xcode's work.
+    static func precheckDeveloperPath(_ path: String, xcodeRunning: Bool) -> Bool {
+        if deviceSupportPaths.contains(path) { return false }
+        return path != derivedDataPath || !xcodeRunning
+    }
 
     /// Device backups are the user's safety net: enormous, ancient, and the
     /// other classic tenant of "Other" storage, but never a machine's call
@@ -45,6 +49,16 @@ enum CleanerPolicy {
     /// Forgotten screenshots sit in the user's own folders, so they are
     /// only ever offered, never pre checked: the size is the useful part.
     static let precheckScreenshots = false
+
+    /// Rows an open group of results draws at first, and how many more each
+    /// request adds. Small enough that opening a group of thousands stays
+    /// instant, large enough to cover what anyone reviews by eye.
+    static let resultRowPage = 100
+
+    static func resultRowLimit(extraPages: Int) -> Int {
+        let pages = max(0, min(extraPages, Int.max / resultRowPage - 1))
+        return resultRowPage * (pages + 1)
+    }
 
     /// How long a screenshot must go untouched to count as forgotten. Zero
     /// turns the search off.

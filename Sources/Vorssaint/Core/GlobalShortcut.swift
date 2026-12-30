@@ -357,8 +357,10 @@ struct GlobalShortcut: Equatable, Hashable {
     /// Paste as plain text ultimately posts the standard paste command. When
     /// that same command is its configured global shortcut, the registration
     /// must be released briefly or it catches the synthesized paste again.
+    /// The key is the one the synthesized paste presses on the current
+    /// keyboard, which is not always the QWERTY V key.
     var isStandardPasteCommand: Bool {
-        keyCode == Int64(kVK_ANSI_V) && modifiers == [.command]
+        keyCode == Int64(Self.pasteKeyCode) && modifiers == [.command]
     }
 
     /// `tolerating` lists modifiers that may be held beyond the shortcut's own
@@ -577,6 +579,26 @@ struct GlobalShortcut: Equatable, Hashable {
             return label
         }
         return nil
+    }
+
+    /// The key that types `letter` with Command on the current keyboard, the
+    /// one a synthesized Command shortcut has to press for an app to read
+    /// that letter. The QWERTY V key is ⌘K on Dvorak and ⌘C on Turkish F
+    /// (issue #4683). `ansiKeyCode`, the QWERTY position, stands in when no
+    /// key types the letter under Command or the layout is not known yet.
+    /// Answered from the layout cache, so any thread may ask.
+    static func commandKeyCode(
+        typing letter: String,
+        ansiKeyCode: Int64,
+        label: (Int64) -> String? = { GlobalShortcut.layoutKeyLabel(for: $0, usesCommand: true) }
+    ) -> Int64 {
+        if label(ansiKeyCode) == letter { return ansiKeyCode }
+        return (Int64(0)...127).first { label($0) == letter } ?? ansiKeyCode
+    }
+
+    /// The key a synthesized paste presses with Command.
+    static var pasteKeyCode: CGKeyCode {
+        CGKeyCode(commandKeyCode(typing: "V", ansiKeyCode: Int64(kVK_ANSI_V)))
     }
 
     private struct LayoutLabelKey: Hashable {

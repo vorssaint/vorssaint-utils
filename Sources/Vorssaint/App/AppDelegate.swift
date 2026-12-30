@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
     private var terminationPreparationPending = false
+    private var quittingForBundleChange = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
@@ -203,22 +204,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         // If Accessibility is granted while the app is running (e.g. during
         // onboarding), bring the input features up without a relaunch.
-        Permissions.shared.$accessibility
+        Permissions.shared.$accessibilityScope
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in
-                FeatureRuntime.shared.sync([
+                var features: [AppFeature] = [
                     .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
-                ])
+                ]
+                // Cleaning Mode owns these taps until it releases the lock.
+                if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
+                    features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
+                                          .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
+                }
+                FeatureRuntime.shared.sync(features)
             }
             .store(in: &cancellables)
 
-        // The Trash can only be watched once Full Disk Access is granted.
-        Permissions.shared.$fullDiskAccess
+        // Folder access can change without a change to Full Disk Access.
+        Permissions.shared.$diskAccess
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { _ in FeatureRuntime.shared.sync([.uninstaller]) }
@@ -328,11 +335,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         UserDefaults.standard.removeObject(forKey: DefaultsKey.startupDidNotFinish)
     }
 
+    /// The installer is already waiting for our exit, or uninstall has
+    /// already removed our data. Only this request may skip the video delay.
+    static func terminateForBundleChange() {
+        let delegate = NSApp.delegate as? AppDelegate
+        delegate?.quittingForBundleChange = true
+        defer { delegate?.quittingForBundleChange = false }
+        NSApp.terminate(nil)
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let bundleChange = quittingForBundleChange
+        quittingForBundleChange = false
         if terminationPreparationPending { return .terminateLater }
+        // Video delivery needs the main queue and may open an editor. Decline
+        // this quit before AppKit enters its modal wait or we close admission.
+        if !bundleChange, ScreenRecorderService.shared.shouldCancelTerminationForVideo() {
+            FeatureRuntime.shared.cancelRelaunch()
+            return .terminateCancel
+        }
         let finderPending = FinderNewFileService.beginTermination()
+        _ = ScreenCaptureService.shared.cancelCountdownIfActive()
         let audioPending = ScreenRecorderService.shared.beginTermination()
-        if !finderPending && !audioPending && !CommandBarService.shared.hasBorrowedInputSource {
+        if !finderPending && !audioPending && InputSourceBorrow.restoreTo == nil {
             guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
                 FinderNewFileService.cancelTermination()
                 ScreenRecorderService.shared.cancelTermination()
@@ -345,7 +370,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // on the main run loop in its ordinary and modal modes.
         ScreenRecorderService.shared.finishAudioBeforeTermination { [weak self] in
             FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
-                CommandBarService.shared.restoreBorrowedInputSource()
+                InputSourceBorrow.restore()
                 let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
                 if !accepted {
                     FinderNewFileService.cancelTermination()
@@ -360,7 +385,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
-        CommandBarService.shared.restoreBorrowedInputSource()
+        InputSourceBorrow.restore()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()
@@ -1202,7 +1227,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if !reopening || panelActivationObservers.isEmpty {
                 beginPanelActivationTracking()
             }
-            NSApp.activate(ignoringOtherApps: true)
+            // On a full-screen Space, activating Vorssaint makes macOS travel to
+            // a desktop Space while the panel stays here. The panel is already
+            // key; a click inside it activates the app without leaving the Space.
+            if isOnFullScreenSpace(statusScreen(for: button)) {
+                Self.menuBarLog.log("panel opened on a full-screen Space; activation skipped")
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
         // Only arm the monitors and the anchor if the popover actually presented
         // — otherwise popoverDidClose never fires and both would leak, holding a
@@ -1675,6 +1707,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
+    /// Whether the Space showing on this screen is a native full-screen one.
+    private func isOnFullScreenSpace(_ screen: NSScreen?) -> Bool {
+        guard let displayID = screen?.displayID ?? NSScreen.main?.displayID,
+              let topology = SpaceWindowBridge.topology() else { return false }
+        return topology.isFullscreen(on: displayID, separateSpaces: NSScreen.screensHaveSeparateSpaces)
+    }
+
     /// Reads the Spaces of the app's normal windows from the window server.
     /// Windows the app has ordered out (minimized, or kept after a close) do
     /// not make activation travel, so they are left out.
@@ -1942,7 +1981,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Edit menu, so text fields in Settings respond to the editing shortcuts.
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: strings.menuEdit)
+        let editMenu = NSMenu(title: Strings.editMenuTitle(L10n.shared.language))
         editMenuItem.submenu = editMenu
 
         editMenu.addItem(NSMenuItem(title: strings.menuUndo, action: Selector(("undo:")), keyEquivalent: "z"))
@@ -2004,6 +2043,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.isMouseButtonCaptureActive = { MouseButtonShortcutService.isCaptureActive }
             // .miniaturizable so the Window menu's Minimize (Cmd+M) actually works.
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.collectionBehavior = SettingsWindowSupport.collectionBehavior
             host.view.widthAnchor.constraint(greaterThanOrEqualToConstant: SettingsWindowSupport.minContentWidth).isActive = true
             host.view.heightAnchor.constraint(greaterThanOrEqualToConstant: SettingsWindowSupport.minContentHeight).isActive = true
             let minFrame = window.frameRect(forContentRect: NSRect(
@@ -2031,12 +2071,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let window = settingsWindow {
             positionSettingsWindow(window, force: createdWindow, on: targetScreen)
         }
-        if !settingsKeepsAppRegular {
-            settingsKeepsAppRegular = true
-            WindowActivationPolicy.retain()
+        // Settings in its own full screen owns the full-screen Space it is on;
+        // it is not over another app there.
+        let settingsIsFullScreen = settingsWindow?.styleMask.contains(.fullScreen) == true
+        let overFullScreenApp = !settingsIsFullScreen && isOnFullScreenSpace(targetScreen)
+        if SettingsWindowSupport.keepsAppRegular(overFullScreenApp: overFullScreenApp) {
+            if !settingsKeepsAppRegular {
+                settingsKeepsAppRegular = true
+                WindowActivationPolicy.retain()
+            }
+        } else if settingsKeepsAppRegular {
+            // Reopened over a full-screen app after opening on a desktop.
+            settingsKeepsAppRegular = false
+            WindowActivationPolicy.release()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        if overFullScreenApp {
+            // Put the window on this Space first, so activating has a window
+            // here to go to instead of travelling to a desktop Space.
+            settingsWindow?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            Self.menuBarLog.log("settings opened over a full-screen app")
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            settingsWindow?.makeKeyAndOrderFront(nil)
+        }
         // Reopening on the very page that was showing at close never runs
         // that page's own onAppear, since its view was never removed from
         // the hierarchy; the window itself is the only reliable signal here.
@@ -2841,6 +2899,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === supportIntroWindow else { return true }
         return supportIntroCanClose || isTerminating
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        // Opened over a full-screen app, Settings leaves Vorssaint an accessory
+        // app. In its own full screen it is no longer over that app.
+        guard let window = notification.object as? NSWindow, window === settingsWindow,
+              !settingsKeepsAppRegular else { return }
+        settingsKeepsAppRegular = true
+        WindowActivationPolicy.retain()
     }
 
     func windowWillClose(_ notification: Notification) {

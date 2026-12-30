@@ -1735,11 +1735,13 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
            (try? Data(contentsOf: savedFile, options: .mappedIfSafe)) == data {
             return copyFile(savedFile, payload: payload, imageOnly: false)
         }
-        guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return false }
+        // The cache refuses a folder behind a link, such as Caches moved to
+        // another drive. The image can still be copied without its file.
         let name = ScreenshotSupport.fileName(prefix: fileNamePrefix, date: Date())
-        guard let url = try? ScreenshotSupport.copiedFile(data: data, name: name,
-                                                         directory: folder) else {
-            return false
+        guard let folder = ScreenshotSupport.copiedFilesDirectory(),
+              let url = try? ScreenshotSupport.copiedFile(data: data, name: name,
+                                                          directory: folder) else {
+            return copyClipboardPayload(payload)
         }
         guard copyFile(url, payload: payload, imageOnly: false) else {
             try? FileManager.default.removeItem(at: url)
@@ -1875,7 +1877,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     func copySelectedText() {
         let text = model.selectedText
         guard !text.isEmpty else { return }
-        ScreenTextService.copyAndConfirm(text)
+        ScreenTextService.copyRecognizedText(text)
     }
 
     /// Shows the detected code's content in the shared result panel; the
