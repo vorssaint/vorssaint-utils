@@ -45,7 +45,7 @@ final class SpaceHop {
                               appPID: pid_t,
                               windowOwnerPID: pid_t,
                               sourcePID: pid_t?,
-                              app: NSRunningApplication) -> Bool {
+                              app: NSRunningApplication, writeGuard: SwitcherActivationWriteGuard) -> Bool {
         let topology = SpaceWindowBridge.topology()
         // The topology decides whether the window can be reached at all, so
         // the check only runs when there is a topology to check against.
@@ -62,17 +62,19 @@ final class SpaceHop {
             targetWasObservedRestored: true,
             knownWindowIDs: WindowActivator.focusSnapshot(ownerPID: windowOwnerPID))
         let hop = SpaceHop(windowID: windowID, appPID: appPID, windowOwnerPID: windowOwnerPID,
-                           sourcePID: sourcePID, focusState: focusState, app: app)
+                           sourcePID: sourcePID, focusState: focusState, app: app, writeGuard: writeGuard)
         current = hop
+        WindowUseTracker.shared.beginSpaceHop(writeGuard.activation)
+        writeGuard.activation.onInterruption { [weak hop] in
+            DispatchQueue.main.async { [weak hop] in hop?.finish() }
+        }
+        guard writeGuard.isActive else { hop.finish(); return true }
         hop.start()
         return true
     }
 
     static func cancelPending() {
-        current?.restoreCursorIfNeeded()
-        current?.cancelled = true
-        current?.writeGuard?.invalidate()
-        current = nil
+        current?.finish(superseded: true)
     }
 
     private let windowID: CGWindowID
@@ -81,15 +83,16 @@ final class SpaceHop {
     private let sourcePID: pid_t?
     private let focusState: SwitcherWindowFocusRetryState
     private let app: NSRunningApplication
-    private var cancelled = false
-    private var writeGuard: SwitcherActivationWriteGuard?
+    private var cancelled: Bool { !writeGuard.isActive }
+    private let writeGuard: SwitcherActivationWriteGuard
     private var arrowPressesLeft = SpaceHopSupport.maximumArrowSteps
     private var originalCursorLocation: CGPoint?
     private var warpedCursorLocation: CGPoint?
 
     private init(windowID: CGWindowID, appPID: pid_t, windowOwnerPID: pid_t,
                  sourcePID: pid_t?, focusState: SwitcherWindowFocusRetryState,
-                 app: NSRunningApplication) {
+                 app: NSRunningApplication, writeGuard: SwitcherActivationWriteGuard) {
+        self.writeGuard = writeGuard
         self.windowID = windowID
         self.appPID = appPID
         self.windowOwnerPID = windowOwnerPID
@@ -170,9 +173,14 @@ final class SpaceHop {
     }
 
     /// The hop is over (arrived, gave up or was replaced); drop the keep-alive.
-    private func finish() {
+    private func finish(superseded: Bool = false) {
+        guard SpaceHop.current === self,
+              let outcome = writeGuard.activation.finish(visible: windowSpaceIsVisible(), superseded: superseded) else { return }
         restoreCursorIfNeeded()
-        if SpaceHop.current === self { SpaceHop.current = nil }
+        SpaceHop.current = nil
+        var front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if front == ProcessInfo.processInfo.processIdentifier && ActivationHandoff.isHandingOff { front = nil }
+        WindowUseTracker.shared.endSpaceHop(writeGuard.activation, outcome: outcome, frontmostPID: front)
     }
 
     private func restoreCursorIfNeeded() {
@@ -252,10 +260,9 @@ final class SpaceHop {
     /// first one raises unconditionally; the others retry unless the target's
     /// Space is visible and it is the focused window of the process that owns it, with that process in front.
     private func focusOnArrival() {
-        let writeGuard = self.writeGuard ?? SwitcherActivationWriteGuard()
-        self.writeGuard = writeGuard
+        if windowSpaceIsVisible() { writeGuard.activation.recordArrival() }
         for (index, delay) in [0.15, 0.45, 0.9].enumerated() {
-            schedule(after: delay) {
+            schedule(after: delay) { [writeGuard] in
                 guard !self.cancelled, writeGuard.isActive, !self.app.isTerminated else { return }
                 guard SpaceHopSupport.arrivalPulseShouldFocus(
                     isFirstPulse: index == 0,
@@ -280,7 +287,8 @@ final class SpaceHop {
 
     /// Whether some visible Space now contains the target window.
     private func windowSpaceIsVisible() -> Bool {
-        !SpaceWindowBridge.isParkedOnHiddenSpace(windowID)
+        guard let visible = SpaceWindowBridge.topology()?.visibleSpaces else { return false }
+        return !visible.isDisjoint(with: SpaceWindowBridge.spaces(of: windowID))
     }
 
     /// An on-screen window (layer 0, visible) means the app is present on a

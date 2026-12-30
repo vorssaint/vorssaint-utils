@@ -24,6 +24,32 @@ enum SwitcherQuickCommitTests {
         var windowHistory: [CGWindowID] = [1, 2]
         var appHistory: [pid_t] = [1]
         var focusHistory = WindowFocusHistory()
+        var latestActivation: WindowActivation?
+        var provisionalSelection: (request: WindowFocusHistory.Request, activation: WindowActivation)?
+        var observedPID: pid_t?
+        var foregroundPID: pid_t?
+        var observerNeedsRetry = false
+        var focusRefreshPending = false
+        var installations = 0
+        var installSucceeds = true
+        var watcherJobs: [() -> Void] = []
+        func performOnWatcher(_ work: @escaping () -> Void) { watcherJobs.append(work) }
+        func drainWatcher() {
+            while !watcherJobs.isEmpty { watcherJobs.removeFirst()() }
+        }
+        let lifecycleLock = NSLock()
+        let shouldStopWatcher = false
+        var pendingRetry: (() -> Void)?
+        func AXIsProcessTrusted() -> Bool { true }
+        func cancelRetry(reason: String) { pendingRetry = nil }
+        func detachObserver(reason: String) { observedPID = nil }
+        func scheduleRetry(after delay: TimeInterval, _ retry: @escaping () -> Void) { pendingRetry = retry }
+        func installObserver(for pid: pid_t) -> Bool {
+            installations += 1
+            guard installSucceeds else { return false }
+            observedPID = pid
+            return true
+        }
         var readAXFocus: (pid_t) -> CGWindowID? = { _ in nil }
         var windows: [CGWindowID] { windowHistory }
         var apps: [pid_t] { appHistory }
@@ -54,7 +80,158 @@ enum SwitcherQuickCommitTests {
         return .init(ordered: ordered, byID: byID)
     }
 
+    private static func checkObserverReconciliation(_ suite: TestSuite) {
+        let interrupted = HistoryFixture()
+        let source = interrupted.focusHistory.activate(10)!
+        interrupted.observedPID = 10
+        interrupted.readAXFocus = { [weak interrupted] _ in
+            let selection = WindowActivation()
+            interrupted?.recordSwitch(to: nil, pid: 20, from: 1, activation: selection)
+            interrupted?.beginActivation(selection)
+            selection.stopWrites()
+            return 2
+        }
+        interrupted.retargetObserver(request: source)
+        suite.expect(interrupted.windows == [1, 2] && interrupted.pendingRetry != nil,
+                     "an app-only cancellation during a notification rejects the stale focus reply")
+        interrupted.readAXFocus = { _ in 3 }
+        interrupted.pendingRetry?()
+        suite.expect(interrupted.windows == [3, 1, 2] && interrupted.installations == 0,
+                     "the source recovers actual focus without another notification or observer teardown")
+
+        for failedInstall in [false, true] {
+            let tracker = HistoryFixture()
+            tracker.foregroundPID = 10
+            let old = tracker.focusHistory.activate(10)!
+            if failedInstall {
+                tracker.installSucceeds = false
+                tracker.retargetObserver(request: old)
+                tracker.installSucceeds = true
+            } else {
+                tracker.performOnWatcher { tracker.retargetObserver(request: old) }
+            }
+            var earlyReads = 0
+            tracker.readAXFocus = { _ in earlyReads += 1; return 1 }
+            let replacement = WindowActivation()
+            tracker.recordSwitch(to: 2, pid: 10, from: 1, activation: replacement)
+            tracker.beginActivation(replacement)
+            tracker.drainWatcher()
+            if failedInstall { suite.expect(tracker.pendingRetry != nil, "the replacement inherits the retry") }
+            tracker.pendingRetry?()
+            suite.expect(tracker.observedPID == 10 && tracker.windows.first == 2 && earlyReads == 0
+                         && tracker.pendingRetry == nil,
+                         "a same-app switch takes over pending observer installation without reading pre-raise focus")
+            tracker.readAXFocus = { _ in 3 }
+            _ = replacement.beginWrite()
+            tracker.drainWatcher()
+            if !failedInstall { tracker.retargetObserver(request: tracker.focusHistory.current) }
+            suite.expect(tracker.windows.first == 3 && tracker.installations == (failedInstall ? 2 : 1),
+                         "the replacement request receives subsequent focus through the healthy binding")
+        }
+
+        let cancelled = HistoryFixture()
+        cancelled.foregroundPID = 10
+        let unwritten = WindowActivation()
+        cancelled.observedPID = 10
+        cancelled.recordSwitch(to: 2, pid: 10, from: 1, activation: unwritten)
+        cancelled.beginActivation(unwritten)
+        var reads = 0
+        cancelled.readAXFocus = { _ in reads += 1; return 3 }
+        cancelled.retargetObserver(request: cancelled.focusHistory.current)
+        cancelled.retargetObserver(request: cancelled.focusHistory.current)
+        suite.expect(reads == 0, "notifications during preparation cannot confirm the old key window")
+        unwritten.stopWrites()
+        cancelled.drainWatcher()
+        suite.expect(reads == 1 && cancelled.windows.first == 3,
+                     "cancellation releases one coalesced focus read for the still-current request")
+
+        let dock = HistoryFixture()
+        _ = dock.focusHistory.activate(10)
+        dock.observedPID = 10
+        let trip = WindowActivation()
+        dock.beginActivation(trip)
+        dock.beginSpaceHop(trip)
+        dock.readAXFocus = { $0 == 30 ? 5 : nil }
+        dock.endSpaceHop(trip, outcome: .rolledBack, frontmostPID: 30)
+        dock.drainWatcher()
+        suite.expect(dock.observedPID == 30 && dock.windows.first == 5,
+                     "Dock travel without a recorded switch rebinds focus on the desktop where it stopped")
+
+        for changeRequest in [false, true] {
+            let retry = HistoryFixture()
+            let selection = WindowActivation()
+            retry.beginActivation(selection)
+            retry.beginSpaceHop(selection)
+            retry.readAXFocus = { [weak retry] _ in
+                retry?.beginActivation(WindowActivation())
+                return 6
+            }
+            retry.endSpaceHop(selection, outcome: .rolledBack, frontmostPID: 10)
+            retry.drainWatcher()
+            suite.expect(retry.pendingRetry != nil && retry.windows.first == 1,
+                         "a replaced activation drops its AX reply but leaves the request eligible for retry")
+            retry.readAXFocus = { _ in 7 }
+            if changeRequest { _ = retry.focusHistory.activate(30) }
+            retry.pendingRetry?()
+            suite.expect(retry.windows.first == (changeRequest ? 1 : 7),
+                         "a retry reads the latest selection only while its focus request is current")
+        }
+
+        for replace in [false, true] {
+            let tracker = HistoryFixture()
+            let request = tracker.focusHistory.activate(20)!
+            tracker.observedPID = 20
+            let selection = WindowActivation()
+            tracker.beginActivation(selection)
+            tracker.beginSpaceHop(selection)
+            var reads = 0
+            tracker.readAXFocus = { _ in
+                reads += 1
+                if reads == 1 {
+                    _ = tracker.focusHistory.interruptTravel()
+                    return 3
+                }
+                return 4
+            }
+            suite.expect(!tracker.readFocusedWindow(for: request), "interruption rejects the in-flight reply")
+            tracker.endSpaceHop(selection, outcome: .committed, frontmostPID: 20)
+            if replace { tracker.beginActivation(WindowActivation()) }
+            tracker.drainWatcher()
+            suite.expect(reads == 2 && tracker.windows.first == 4,
+                         "the current request refreshes lost focus even after a new selection in the same app")
+        }
+    }
+
+    private static func checkAppOnlySelection(_ suite: TestSuite) {
+        for cancelled in [false, true] {
+            let tracker = HistoryFixture()
+            let source = tracker.focusHistory.activate(10)!
+            tracker.recordObservedFocus(windowID: 1, pid: 10)
+            let selection = WindowActivation()
+            tracker.recordSwitch(to: nil, pid: 20, from: 2, activation: selection)
+            tracker.beginActivation(selection)
+            suite.expect(tracker.focusHistory.current == source && tracker.windows == [1, 2],
+                         "a pending app-only selection leaves the source request and ranks intact")
+            if cancelled {
+                selection.stopWrites()
+                tracker.recordObservedFocus(windowID: 3, pid: 10)
+                suite.expect(!selection.beginWrite() && tracker.focusHistory.current == source
+                             && tracker.windows == [3, 1, 2] && tracker.focusHistory.frontAppFocus(for: 10).windowID == 3,
+                             "the source still accepts focus without reactivation after app-only cancellation")
+            } else {
+                suite.expect(selection.beginWrite() && tracker.focusHistory.current?.pid == 20
+                             && tracker.windows == [2, 1], "the first app write keeps the source window next")
+                tracker.recordObservedFocus(windowID: 4, pid: 20)
+                suite.expect(selection.beginWrite() && tracker.windows == [4, 2, 1]
+                             && tracker.focusHistory.frontAppFocus(for: 20).windowID == 4,
+                             "a retry cannot replay the app switch over confirmed destination focus")
+            }
+        }
+    }
+
     static func run(_ suite: TestSuite) {
+        checkAppOnlySelection(suite)
+        checkObserverReconciliation(suite)
         defer {
             Enumerator.raw = []
             Enumerator.answers = [:]

@@ -1676,9 +1676,9 @@ final class AppSwitcher: ObservableObject {
     /// and Accessibility to report it: a flick of the shortcut is faster than
     /// either, and it is exactly the moment the toggle has to be right.
     private func recordUse(_ activated: SwitcherItem, previous: CGWindowID?, focusPID: pid_t?,
-                           sourceRequest: WindowFocusHistory.Request?) {
+                           sourceRequest: WindowFocusHistory.Request?, activation: WindowActivation) {
         WindowUseTracker.shared.recordSwitch(to: activated.windowID, pid: activated.pid, from: previous,
-                                             focusPID: focusPID, sourceRequest: sourceRequest)
+                                             focusPID: focusPID, sourceRequest: sourceRequest, activation: activation)
     }
 
     func select(index: Int) {
@@ -2214,6 +2214,7 @@ final class AppSwitcher: ObservableObject {
         let handoffSourcePID = sessionOrigin?.pid
         let quickCommit = routeLock.withLock { routeQuickWindowCommit }
         endSession()
+        let writeGuard = SwitcherActivationWriteGuard()
         let stillRequested = routeLock.withLock {
             guard let selection else { return false }
             if let quickCommit {
@@ -2223,7 +2224,7 @@ final class AppSwitcher: ObservableObject {
             // Publish the target and record the switch together. A prior observation of the
             // same window must not release a key before this activation takes focus.
             recordUse(selection, previous: previousWindowID, focusPID: frontAppSession ? handoffSourcePID : nil,
-                      sourceRequest: sourceRequest)
+                      sourceRequest: sourceRequest, activation: writeGuard.activation)
             return true
         }
         if let selection, stillRequested {
@@ -2234,7 +2235,7 @@ final class AppSwitcher: ObservableObject {
                                      // Staging a guessed window can change the focus the inventory is about to read.
                                      sourceWindowID: source?.isFullscreen == true || awaitsSourceDiscovery ? nil : source?.windowID,
                                      sourceWindowOwnerPID: source?.windowOwnerPID,
-                                     windowServerSnapshot: windowServerSnapshot)
+                                     windowServerSnapshot: windowServerSnapshot, writeGuard: writeGuard)
         }
         guard let quickCommit else { return }
         let next = routeLock.withLock { () -> SwitcherPendingSessionStart? in

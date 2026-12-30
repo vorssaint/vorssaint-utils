@@ -134,9 +134,10 @@ enum SwitcherRememberedSelectionTests {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
             }
             func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
-                              sourceRequest: WindowFocusHistory.Request? = nil) {
+                              sourceRequest: WindowFocusHistory.Request? = nil, activation: WindowActivation? = nil) {
                 Self.history.windowHistory = windows
-                Self.history.recordSwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
+                Self.history.recordSwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID,
+                                          sourceRequest: sourceRequest, activation: activation)
                 Tracker.shared.history = Self.history.windowHistory
             }
             func confirmSwitchSource(_ window: CGWindowID, replacing previous: CGWindowID, for request: WindowFocusHistory.Request) {

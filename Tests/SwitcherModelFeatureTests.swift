@@ -1021,6 +1021,24 @@ enum SwitcherModelFeatureTests {
             frontmostExecutablePath: { appPathWasRead = true; return "/Applications/Other.app/Contents/MacOS/Other" }(),
             excludedBundleIdentifiers: ["com.example.focused"])
         suite.expect(!appPathWasRead, "an app's path is not read while no program is listed by its path")
+        for reached in [false, true] {
+            let selection = WindowActivation()
+            var interruptions = 0
+            selection.onInterruption { interruptions += 1 }
+            suite.expect(selection.beginWrite() && !selection.stopWrites() && !selection.beginWrite(),
+                         "input stops subsequent writes without deciding whether travel arrived")
+            selection.stopWrites()
+            suite.expect(interruptions == 1 && selection.finish(visible: reached) == (reached ? .committed : .rolledBack)
+                         && selection.finish(visible: !reached) == nil,
+                         "only the first live visibility decision settles an interrupted selection")
+        }
+        let replaced = WindowActivation()
+        replaced.recordArrival()
+        suite.expect(replaced.finish(visible: false, superseded: true) == .committed && !replaced.isActive,
+                     "replacement cancels writes without undoing an earlier arrival")
+        let abandoned = WindowActivation()
+        suite.expect(abandoned.finish(visible: false, superseded: true) == .superseded && !abandoned.beginWrite(),
+                     "replacement before arrival retires the previous selection")
         suite.expect(SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [4], visibleSpaces: [3]),
                "a window whose only Space is not visible is parked on a hidden Space")
         suite.expect(!SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [3], visibleSpaces: [3]),

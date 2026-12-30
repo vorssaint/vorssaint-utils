@@ -10,8 +10,7 @@ private let switcherAXPressedNotification = "AXPressed"
 /// keystroke belongs to the user even when no other Vorssaint activation ran.
 /// The queued work owns this guard; its monitors disappear with the last pass.
 final class SwitcherActivationWriteGuard {
-    private let lock = NSLock()
-    private var active = true
+    let activation = WindowActivation()
     private var monitors: [Any] = []
     private let startedAt = ProcessInfo.processInfo.systemUptime
 
@@ -27,10 +26,14 @@ final class SwitcherActivationWriteGuard {
         monitors = [global, local].compactMap { $0 }
     }
 
-    var isActive: Bool { lock.withLock { active } }
+    var isActive: Bool { activation.isActive }
 
     func invalidate() {
-        lock.withLock { active = false }
+        activation.stopWrites()
+    }
+
+    func beginWrite() -> Bool {
+        activation.beginWrite()
     }
 
     private func observe(_ event: NSEvent) {
@@ -145,14 +148,17 @@ enum WindowActivator {
                          handoffSourcePID: pid_t? = nil,
                          sourceWindowID: CGWindowID? = nil,
                          sourceWindowOwnerPID: pid_t? = nil,
-                         windowServerSnapshot: SwitcherWindowServerSnapshot? = nil) {
+                         windowServerSnapshot: SwitcherWindowServerSnapshot? = nil,
+                         writeGuard: SwitcherActivationWriteGuard = SwitcherActivationWriteGuard()) {
         let generation = supersedePendingActivations(for: item.pid)
+        WindowUseTracker.shared.beginActivation(writeGuard.activation)
         // The source window is staged behind the target once per activation.
         // The state belongs to this generation: a later activation starts with
         // an unstaged source.
         let stagingState = SwitcherSourceStagingState(generation: generation)
 
         if item.pid == ProcessInfo.processInfo.processIdentifier {
+            guard writeGuard.beginWrite() else { return }
             activateOwnWindow(item)
             return
         }
@@ -174,7 +180,8 @@ enum WindowActivator {
         // windows forward (measured on macOS 27.2), so a window selection
         // raised its siblings before fronting the window (issue #1503).
         let appIsHidden = app.isHidden
-        if appIsHidden { app.unhide() }
+        guard writeGuard.isActive else { return }
+        if appIsHidden, writeGuard.beginWrite() { app.unhide() }
         let activationPlan = SwitcherSupport.activationPlan(
             targetsSpecificWindow: item.windowID != nil
         )
@@ -182,7 +189,8 @@ enum WindowActivator {
             let retryState = retry && sourceWasFullscreen
                 ? SwitcherAppActivationRetryState(targetPID: item.pid)
                 : nil
-            activateApp(app, plan: activationPlan)
+            activateApp(app, plan: activationPlan, generation: generation, writeGuard: writeGuard)
+            guard writeGuard.isActive, isCurrentActivation(generation) else { return }
             if let bundleURL = app.bundleURL {
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = false
@@ -196,6 +204,7 @@ enum WindowActivator {
                                              plan: activationPlan,
                                              state: retryState,
                                              generation: generation,
+                                             writeGuard: writeGuard,
                                              delays: Self.fullscreenFocusRetryDelays)
             }
             return
@@ -231,8 +240,8 @@ enum WindowActivator {
                                       appPID: item.pid,
                                       windowOwnerPID: windowOwnerPID,
                                       sourcePID: sourcePID,
-                                      app: app)
-        if spaceHopStarted {
+                                      app: app, writeGuard: writeGuard)
+        if spaceHopStarted || !writeGuard.isActive {
             return
         }
         // Keep the baseline before prepare/front. A current all-ID query can
@@ -276,7 +285,6 @@ enum WindowActivator {
                                        generation: generation,
                                        target: targetWindow)
         }
-        let writeGuard = SwitcherActivationWriteGuard()
         if sourceWasFullscreen || item.isFullscreen {
             let retryState = SwitcherWindowFocusRetryState(
                 targetWindowID: windowID,
@@ -843,8 +851,7 @@ enum WindowActivator {
                 activationMainQueue.async {
                     guard isCurrent(),
                           isActivationTargetFrontmost(app, windowOwnerPID: ownerPID) else { return }
-                    activateAppCooperatively(app,
-                                              allWindows: false)
+                    activateAppCooperatively(app, allWindows: false, isCurrent: isCurrent)
                 }
             }
         }
@@ -854,8 +861,7 @@ enum WindowActivator {
             guard isCurrent() else { return }
             let ownerPID = windowOwnerPID ?? app.processIdentifier
             if ownerPID != app.processIdentifier {
-                activateAppCooperatively(app,
-                                         allWindows: false)
+                activateAppCooperatively(app, allWindows: false, isCurrent: isCurrent)
                 guard isCurrent() else { return }
             }
             let fronted = SpaceWindowBridge.frontWindow(exactWindowID, ownerPID: ownerPID)
@@ -867,8 +873,7 @@ enum WindowActivator {
                                makeAppFrontmost: false) {
                     return
                 }
-                activateAppCooperatively(app,
-                                         allWindows: false)
+                activateAppCooperatively(app, allWindows: false, isCurrent: isCurrent)
                 if let windowID {
                     focusWindow(windowID: windowID,
                                 pid: windowOwnerPID ?? app.processIdentifier,
@@ -878,8 +883,7 @@ enum WindowActivator {
             }
             guard isCurrent() else { return }
             if !fronted {
-                activateAppCooperatively(app,
-                                         allWindows: false)
+                activateAppCooperatively(app, allWindows: false, isCurrent: isCurrent)
             }
             scheduleFocusWindow(windowID: exactWindowID,
                                 ownerPID: ownerPID,
@@ -887,8 +891,8 @@ enum WindowActivator {
             return
         }
 
-        activateAppCooperatively(app,
-                                 allWindows: plan.activateAllWindows)
+        guard isCurrent(), writeGuard?.beginWrite() != false else { return }
+        activateAppCooperatively(app, allWindows: plan.activateAllWindows, isCurrent: isCurrent)
         if let windowID {
             scheduleFocusWindow(windowID: windowID,
                                 ownerPID: windowOwnerPID ?? app.processIdentifier,
@@ -896,13 +900,15 @@ enum WindowActivator {
         }
     }
 
-    static func activateAppCooperatively(_ app: NSRunningApplication, allWindows: Bool) {
+    static func activateAppCooperatively(_ app: NSRunningApplication, allWindows: Bool, isCurrent: () -> Bool) {
         let options: NSApplication.ActivationOptions = allWindows ? [.activateAllWindows] : []
+        guard isCurrent() else { return }
         ActivationHandoff.yield(to: app)
+        guard isCurrent() else { return }
         // The first answer is kept as it is: the fallback only runs when the
         // first request was refused.
         let activated = app.activate(from: NSRunningApplication.current, options: options)
-        if !activated {
+        if !activated, isCurrent() {
             app.activate(options: options)
         }
     }
@@ -1263,6 +1269,7 @@ enum WindowActivator {
                                                      plan: SwitcherActivationPlan,
                                                      state: SwitcherAppActivationRetryState,
                                                      generation: UInt64,
+                                                     writeGuard: SwitcherActivationWriteGuard,
                                                      delays: [TimeInterval]) {
         guard !delays.isEmpty else {
             state.invalidate()
@@ -1271,11 +1278,7 @@ enum WindowActivator {
         for (index, delay) in delays.enumerated() {
             let deadline = DispatchTime.now() + delay
             DispatchQueue.main.asyncAfter(deadline: deadline) {
-                guard state.isActive else {
-                    state.invalidate()
-                    return
-                }
-                guard isCurrentActivation(generation) else {
+                guard state.isActive, writeGuard.isActive, isCurrentActivation(generation) else {
                     state.invalidate()
                     return
                 }
@@ -1295,7 +1298,7 @@ enum WindowActivator {
                     state.invalidate()
                     return
                 }
-                activateApp(app, plan: plan)
+                activateApp(app, plan: plan, generation: generation, writeGuard: writeGuard)
                 if index == delays.count - 1 {
                     state.invalidate()
                 }

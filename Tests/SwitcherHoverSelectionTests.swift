@@ -171,7 +171,8 @@ enum SwitcherHoverSelectionTests {
         static func activate(_ item: SwitcherItem, sourceWasFullscreen: Bool,
                              sourcePID: pid_t?, handoffSourcePID: pid_t?,
                              sourceWindowID: CGWindowID?, sourceWindowOwnerPID: pid_t?,
-                             windowServerSnapshot: Any? = nil) {
+                             windowServerSnapshot: Any? = nil, writeGuard: SwitcherActivationWriteGuard) {
+            guard writeGuard.beginWrite() else { return }
             activated.append(item.id)
             lastHandoffSourcePID = handoffSourcePID
             lastSourceWindowID = sourceWindowID
@@ -390,9 +391,10 @@ enum SwitcherHoverSelectionTests {
         var recordedIDs: [String] = []
         var useTracker: SwitcherRememberedSelectionTests.SessionOpening.WindowUseTracker?
         func recordUse(_ item: SwitcherItem, previous: CGWindowID?, focusPID: pid_t? = nil,
-                       sourceRequest: WindowFocusHistory.Request? = nil) {
+                       sourceRequest: WindowFocusHistory.Request? = nil, activation: WindowActivation) {
             recordedIDs.append(item.id)
-            useTracker?.recordSwitch(to: item.windowID, pid: item.pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
+            useTracker?.recordSwitch(to: item.windowID, pid: item.pid, from: previous, focusPID: focusPID,
+                                     sourceRequest: sourceRequest, activation: activation)
         }
         var onLetter: (SwitcherLetterAction, () -> Bool) -> Void = { _, _ in
             preconditionFailure("quit-protection commands are covered separately")
