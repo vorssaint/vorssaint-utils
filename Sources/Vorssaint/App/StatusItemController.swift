@@ -1116,61 +1116,11 @@ enum BlackHoleGlyph {
     /// their box by different amounts, so fitting the box leaves each style a
     /// different, smaller size than asked for.
     private static func fixedSizeSymbol(named name: String, drop: CGFloat = 0) -> NSImage? {
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)),
-              symbol.size.width > 0,
-              symbol.size.height > 0,
-              let ink = inkBounds(of: symbol),
-              ink.width > 0, ink.height > 0 else { return nil }
-        let scale = min(symbolHeight / ink.height, (pointSize.width - 2) / ink.width)
-        let drawSize = NSSize(width: symbol.size.width * scale,
-                              height: symbol.size.height * scale)
-        // Offsets used to center the ink rather than the padded box.
-        let inkOrigin = NSPoint(x: ink.minX * scale, y: ink.minY * scale)
-        let inkSize = NSSize(width: ink.width * scale, height: ink.height * scale)
-        return StatusItemImageSupport.rasterized(size: pointSize, isTemplate: true) { rect in
-            let target = NSRect(x: rect.midX - inkOrigin.x - inkSize.width / 2,
-                                y: rect.midY - inkOrigin.y - inkSize.height / 2 - drop,
-                                width: drawSize.width,
-                                height: drawSize.height)
-            symbol.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1)
-        }
-    }
-
-    /// Bounding box of an image's visible pixels, in its own (bottom-up) point
-    /// space. Only runs when the menu bar icon changes, so rasterizing is cheap.
-    private static func inkBounds(of image: NSImage) -> NSRect? {
-        let sampling = 2
-        let wide = Int(ceil(image.size.width)) * sampling
-        let high = Int(ceil(image.size.height)) * sampling
-        guard wide > 0, high > 0,
-              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: wide, pixelsHigh: high,
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-                                         isPlanar: false, colorSpaceName: .deviceRGB,
-                                         bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        // The context comes from the rep's pixel dimensions, so it draws in
-        // pixels; fill the whole bitmap and scale the bounds back down. A
-        // point-sized rect here would only cover a corner of it.
-        image.draw(in: NSRect(x: 0, y: 0, width: CGFloat(wide), height: CGFloat(high)))
-        NSGraphicsContext.restoreGraphicsState()
-
-        var minX = wide, minY = high, maxX = -1, maxY = -1
-        for y in 0..<high {
-            for x in 0..<wide where (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.05 {
-                minX = min(minX, x); maxX = max(maxX, x)
-                minY = min(minY, y); maxY = max(maxY, y)
-            }
-        }
-        guard maxX >= minX, maxY >= minY else { return nil }
-        // colorAt() reads top-down; NSImage coordinates run bottom-up.
-        let unit = CGFloat(sampling)
-        return NSRect(x: CGFloat(minX) / unit,
-                      y: CGFloat(high - 1 - maxY) / unit,
-                      width: CGFloat(maxX - minX + 1) / unit,
-                      height: CGFloat(maxY - minY + 1) / unit)
+        StatusItemImageSupport.rasterizedSymbol(named: name,
+                                                canvas: pointSize,
+                                                inkHeight: symbolHeight,
+                                                weight: .semibold,
+                                                drop: drop)
     }
 
     /// A blue, full-strength glyph used to flag an available update. Non-template
@@ -1216,7 +1166,7 @@ enum BlackHoleGlyph {
     }
 
     private static func tintedImage(_ source: NSImage, color: NSColor) -> NSImage? {
-        StatusItemImageSupport.rasterized(size: source.size, isTemplate: false) { rect in
+        StatusItemImageSupport.rasterized(size: source.size, isTemplate: false) { rect, _ in
             source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1)
             color.setFill()
             rect.fill(using: .sourceAtop)
