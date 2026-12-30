@@ -366,10 +366,16 @@ enum NotchTests {
             }
         }
         let clearance = NotchCaptureControlsLayout.cameraClearance
+        // Each translation was checked against the rendered title above.
+        // The geometry calculation only receives the measured width.
+        var seenWidths = Set<CGFloat>()
+        let titles = AppLanguage.allCases.compactMap { language -> (AppLanguage, CGFloat)? in
+            let width = titleWidth(language)
+            return seenWidths.insert(width).inserted ? (language, width) : nil
+        }
         for geometry in geometries {
             let previousHeight = geometry.safeContentTop + 28 + 12 + NotchLayout.shortcutHeight + 16
-            for language in AppLanguage.allCases {
-                let title = titleWidth(language)
+            for (language, title) in titles {
                 let layout = NotchCaptureControlsLayout(geometry: geometry, titleWidth: title, capturesAudio: false)
                 suite.expect(layout.size.width == geometry.expandedWidth
                              && layout.headerTop + layout.headerHeight + 12 >= geometry.cameraHeight,
@@ -1077,8 +1083,10 @@ enum NotchTests {
                         func content(_ wing: CGFloat) -> CGFloat { wing - notice.inset(wing: wing) - notice.cameraGap }
                         suite.expect(width(notice.level == nil ? notice.title : notice.detail) + 18 + 8 <= content(wings.leading),
                                "power labels and connection status fit beside their icon in \(language)")
-                        suite.expect(notice.level != nil || width(notice.detail) <= content(wings.trailing),
-                               "a device name and a charge percentage fit the opposite wing in \(language)")
+                        if notice.level == nil {
+                            suite.expect(width(notice.detail) <= content(wings.trailing),
+                                         "a device name and a charge percentage fit the opposite wing in \(language)")
+                        }
                         let size = geometry.noticeSize(wings: wings)
                         var shifted = geometry
                         shifted.surfaceShift = geometry.noticeShift(wings)
@@ -1091,6 +1099,7 @@ enum NotchTests {
                 }
             }
         }
+        let content = width("100%") + 18 + 8
         for event in [NotchEvent.volume, .brightness, .keyboardLight] {
             let widest = NotchNotice(event: event, title: "Level", detail: "100%",
                                      symbol: "speaker.wave.2", level: 1).preferredWingWidth
@@ -1098,7 +1107,6 @@ enum NotchTests {
                 let notice = NotchNotice(event: event, title: "Level", detail: "\(percent)%",
                                          symbol: "speaker.wave.2", level: Double(percent) / 100)
                 let wing = notice.preferredWingWidth
-                let content = width("100%") + 18 + 8
                 suite.expect(content + NotchNotice.levelInset <= wing && wing < content + NotchNotice.levelInset + 1
                              && notice.inset(wing: wing) == NotchNotice.levelInset,
                              "a level's wings fit its mark and widest reading, with no empty black at the end")

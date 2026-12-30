@@ -2062,9 +2062,12 @@ enum AppManagementFeatureTests {
         }
         suite.expect(keepsAfterClose(emptyList, spaces: [5]) && emptyList.keepsAppAlive { _ in nil },
                "an empty AX list cannot rule out a window on another Space or replace a failed server query")
-        for evidence in [unsupported, Evidence(status: .notImplemented, decodedList: false)] {
+        for evidence in [unsupported, Evidence(status: .notImplemented, decodedList: false),
+                         Evidence(status: .noValue, decodedList: false)] {
             suite.expect(!evidence.keepsAppAlive { _ in windowListCheck([]).keepsApp },
                    "an app without AXWindows can quit when there are no server windows")
+            suite.expect(keepsAfterClose(evidence, spaces: [3]),
+                   "an app without AXWindows stays open while the server shows a surface it cannot explain")
         }
         var missingID = listedWindow(isOnScreen: false)
         missingID.removeValue(forKey: kCGWindowNumber as String)

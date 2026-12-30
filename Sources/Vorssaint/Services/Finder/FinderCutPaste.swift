@@ -300,7 +300,7 @@ final class FinderCutPaste: ObservableObject {
               target <= 0 || target == Int64(finder.processIdentifier)
         else { return }
         let generation = operationGeneration
-        guard AXIsProcessTrusted(), pending(), !isEditingText(), pending() else { return }
+        guard AXIsProcessTrusted(), pending(), !shouldPassThroughShortcut(), pending() else { return }
 
         func confirm(consume: Bool) -> Bool {
             NSWorkspace.shared.frontmostApplication == finder
@@ -442,24 +442,19 @@ final class FinderCutPaste: ObservableObject {
         }
     }
 
-    /// True when the keyboard focus is in an editable text control, so cut/copy/
-    /// paste shortcuts must be left to the system (e.g. renaming a file).
-    private func isEditingText() -> Bool {
+    /// When Finder is outside the user's grant, leave the original shortcut
+    /// alone rather than interpreting a failed focus check as a file selection.
+    private func shouldPassThroughShortcut() -> Bool {
         let system = AXUIElementCreateSystemWide()
-        // No cap here: on the system-wide element a timeout is the default for
-        // every question this process asks, whoever asks it (#938).
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, "AXFocusedUIElement" as CFString, &focused) == .success,
-              let focused,
-              // Type-check before casting: this runs inside the event tap, so
-              // an unexpected CF type must degrade gracefully, never crash.
-              CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-        let element = focused as! AXUIElement
-        var roleRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, "AXRole" as CFString, &roleRef) == .success,
-              let role = roleRef as? String else { return false }
-        // Stable public AX role strings; literals dodge CFString/String import quirks.
-        return ["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField"].contains(role)
+        do {
+            guard let focused = try AccessibilityRead.attribute(system, "AXFocusedUIElement"),
+                  CFGetTypeID(focused) == AXUIElementGetTypeID(),
+                  let role = try AccessibilityRead.attribute(focused as! AXUIElement, "AXRole") as? String
+            else { return false }
+            return ["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField"].contains(role)
+        } catch {
+            return true
+        }
     }
 
     // MARK: - Cut
