@@ -1104,10 +1104,10 @@ enum MixerInputVolumeContract {
         MicMuteService.shared.setMuted(true)
         DispatchQueue.drain()
         check(
-            QuickToolHUD.messages == ["mute partial"] && MicMuteService.shared.hasUnconfirmedInputs
+            QuickToolHUD.messages == ["muted"] && !MicMuteService.shared.hasUnconfirmedInputs
                 && MicMuteService.inputControls(10).isSilenced
                 && UserDefaults.standard.stringArray(forKey: DefaultsKey.micMuteMutedDevices) == ["device-10"],
-            "an idle input without controls warns without being claimed for restoration")
+            "an unused input without controls neither warns nor gets claimed for restoration")
         HAL.reset()
         HAL.levels[HAL.key(10)] = 0.5
         NotchService.shared.showsMicrophone = true
@@ -2422,7 +2422,108 @@ enum MixerInputVolumeContract {
                      "the new registration follows a real call opening and restores the replacement's gain")
     }
 
+    private static func runUnusedInputTests(_ suite: TestSuite) {
+        let gain = HAL.key(10)
+        let otherGain = HAL.key(40)
+        let running = HAL.key(40, 0, kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
+        let defaultInput = HAL.key(AudioObjectID(kAudioObjectSystemObject), 0, kAudioHardwarePropertyDefaultInputDevice,
+                                   scope: kAudioObjectPropertyScopeGlobal)
+        for kind in ["no controls", "ignores mute", "rebounds"] {
+            func prepare() {
+                HAL.reset()
+                HAL.devices = [10, 40]
+                HAL.levels[gain] = 0.5
+                if kind != "no controls" { HAL.levels[otherGain] = 0.16 }
+                if kind == "ignores mute" { HAL.ignoredWrites = [otherGain] }
+                if kind == "rebounds" { HAL.afterControlWrite = { if $0 == otherGain { HAL.levels[otherGain] = 0.16 } } }
+                QuickToolHUD.messages = []
+            }
+            prepare()
+            let service = MicMuteService.shared
+            service.setMuted(true)
+            DispatchQueue.drain()
+            suite.expect(service.isMuted && !service.hasUnconfirmedInputs && HAL.levels[gain] == 0
+                         && QuickToolHUD.messages == ["muted"],
+                         "an unused input that cannot confirm mute does not warn (\(kind))")
+
+            HAL.running = [40]
+            suite.expect(HAL.notifyIfRegistered(running), "an unconfirmed input is watched for capture (\(kind))")
+            DispatchQueue.drain()
+            suite.expect(service.isMuted && service.hasUnconfirmedInputs && QuickToolHUD.messages == ["muted", "mute partial"],
+                         "capture from an unconfirmed input warns at once (\(kind))")
+            _ = HAL.notifyIfRegistered(defaultInput)
+            DispatchQueue.drain()
+            suite.expect(service.hasUnconfirmedInputs && QuickToolHUD.messages == ["muted", "mute partial"],
+                         "a continuing capture keeps the warning without announcing it again (\(kind))")
+            HAL.running = []
+            suite.expect(HAL.notifyIfRegistered(running), "the end of the capture is observed (\(kind))")
+            DispatchQueue.drain()
+            suite.expect(service.isMuted && !service.hasUnconfirmedInputs && QuickToolHUD.messages == ["muted", "mute partial"],
+                         "the warning clears silently once the input is unused again (\(kind))")
+
+            HAL.current = 40
+            _ = HAL.notifyIfRegistered(defaultInput)
+            DispatchQueue.drain()
+            suite.expect(service.hasUnconfirmedInputs
+                         && QuickToolHUD.messages == ["muted", "mute partial", "mute partial"],
+                         "an unconfirmed input that becomes the default warns while idle (\(kind))")
+            HAL.current = 10
+            _ = HAL.notifyIfRegistered(defaultInput)
+            DispatchQueue.drain()
+            suite.expect(!service.hasUnconfirmedInputs, "leaving the unconfirmed default clears the warning (\(kind))")
+
+            QuickToolHUD.messages = []
+            service.setMuted(false)
+            DispatchQueue.drain()
+            suite.expect(!service.isMuted && HAL.levels[gain] == 0.5 && !HAL.listeners.contains(running),
+                         "unmuting restores the microphone and stops watching the unused input (\(kind))")
+
+            for reason in ["recording", "default", "unreadable capture state", "capture starts during registration"] {
+                prepare()
+                switch reason {
+                case "recording": HAL.running = [40]
+                case "default": HAL.current = 40
+                case "unreadable capture state": HAL.readFails = [running]
+                default: HAL.afterListenerAdd[running] = { HAL.running = [40] }
+                }
+                MicMuteService.shared.setMuted(true)
+                DispatchQueue.drain()
+                suite.expect(MicMuteService.shared.isMuted && MicMuteService.shared.hasUnconfirmedInputs
+                             && QuickToolHUD.messages.last == "mute partial" && HAL.levels[gain] == 0,
+                             "an unconfirmed input still warns when it may be in use (\(kind), \(reason))")
+            }
+        }
+
+        HAL.reset()
+        HAL.devices = [10, 40]
+        HAL.levels[gain] = 0.5
+        HAL.failedListenerKeys = [running]
+        QuickToolHUD.messages = []
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(MicMuteService.shared.hasUnconfirmedInputs && QuickToolHUD.messages == ["mute partial"],
+                     "an unused input that cannot be watched for capture still warns")
+        HAL.failedListenerKeys = []
+        for _ in 0..<2 {
+            _ = HAL.notifyIfRegistered(defaultInput)
+            DispatchQueue.drain()
+        }
+        suite.expect(!MicMuteService.shared.hasUnconfirmedInputs && HAL.listeners.contains(running)
+                     && QuickToolHUD.messages == ["mute partial"],
+                     "the warning clears once the unused input can be watched")
+
+        // No microphone confirmed the mute, so there is nothing to report as muted.
+        HAL.reset()
+        HAL.devices = [40]
+        HAL.current = 10
+        QuickToolHUD.messages = []
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(QuickToolHUD.messages == ["mute partial"], "unused inputs alone cannot confirm a mute")
+    }
+
     private static func runAggregateAndRestoreTests(_ suite: TestSuite) {
+        runUnusedInputTests(suite)
         runUIDOnlySwitchRestoreTests(suite)
         let gain = HAL.key(10)
         let members = HAL.key(30, 0, kAudioAggregateDevicePropertyActiveSubDeviceList, scope: kAudioObjectPropertyScopeGlobal)
@@ -6036,6 +6137,7 @@ enum MixerInputVolumeContract {
             if hasPeer {
                 HAL.devices.append(20)
                 HAL.levels[peer] = 0.875
+                HAL.running = [20] // An unused peer would not hold back the mute.
                 if missing == .readOnlyPeer { HAL.readOnly = [peer] }
                 else { HAL.writeFails = [peer] }
             }
