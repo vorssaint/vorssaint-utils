@@ -864,6 +864,59 @@ enum NotchPresentationRefreshContract {
                      "the row fits up to the limit and never pushes the island past it")
         suite.expect(NotchLayout.levelRowFits(pageHeight: 560, limit: 600) && !NotchLayout.levelRowFits(pageHeight: 561, limit: 600),
                      "where the row does not fit, the reading keeps the top row")
+        // Percentage visibility toggles default on, stay independent for volume
+        // and brightness, and travel in settings backup.
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchVolumeShowPercent] as? Bool == true
+                     && Defaults.registeredDefaults[DefaultsKey.notchBrightnessShowPercent] as? Bool == true
+                     && NotchSupport.showsLevelPercent(for: .volume, in: defaults)
+                     && NotchSupport.showsLevelPercent(for: .brightness, in: defaults)
+                     && NotchSupport.showsLevelPercent(for: .keyboardLight, in: defaults),
+                     "level readings show percentages by default")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchVolumeShowPercent)
+                     && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchBrightnessShowPercent),
+                     "percentage visibility toggles travel in backup")
+        defaults.set(false, forKey: DefaultsKey.notchVolumeShowPercent)
+        suite.expect(!NotchSupport.showsLevelPercent(for: .volume, in: defaults)
+                     && NotchSupport.showsLevelPercent(for: .brightness, in: defaults)
+                     && NotchSupport.showsLevelPercent(for: .keyboardLight, in: defaults),
+                     "hiding volume percentage leaves brightness and keyboard light unchanged")
+        defaults.set(true, forKey: DefaultsKey.notchVolumeShowPercent)
+        defaults.set(false, forKey: DefaultsKey.notchBrightnessShowPercent)
+        suite.expect(NotchSupport.showsLevelPercent(for: .volume, in: defaults)
+                     && !NotchSupport.showsLevelPercent(for: .brightness, in: defaults),
+                     "hiding brightness percentage leaves volume unchanged")
+        let withPercent = NotchNotice(event: .volume, title: "Volume", detail: "50%",
+                                      symbol: "speaker.wave.2.fill", level: 0.5, showsPercent: true)
+        let withoutPercent = NotchNotice(event: .volume, title: "Volume", detail: "50%",
+                                         symbol: "speaker.wave.2.fill", level: 0.5, showsPercent: false)
+        suite.expect(withoutPercent.preferredWings == NotchNoticeWings(leading: NotchNotice.levelIconOnlyWing,
+                                                                       trailing: NotchNotice.levelIconOnlyWing)
+                     && withoutPercent.preferredWings.leading < withPercent.preferredWings.leading,
+                     "hiding the percentage narrows level wings symmetrically while keeping room for the meter")
+        // Closed-island bottom level row follows notchLevelBelow on hanging
+        // displays and leaves floating capsules on their single centered row.
+        defaults.set(false, forKey: DefaultsKey.notchLevelBelow)
+        suite.expect(!NotchSupport.showsClosedLevelBelow(event: .volume, hasLevel: true, floats: false, in: defaults),
+                     "closed island keeps level readings beside the camera when levelBelow is off")
+        defaults.set(true, forKey: DefaultsKey.notchLevelBelow)
+        suite.expect(NotchSupport.showsClosedLevelBelow(event: .volume, hasLevel: true, floats: false, in: defaults)
+                     && NotchSupport.showsClosedLevelBelow(event: .brightness, hasLevel: true, floats: false, in: defaults)
+                     && NotchSupport.showsClosedLevelBelow(event: .keyboardLight, hasLevel: true, floats: false, in: defaults)
+                     && !NotchSupport.showsClosedLevelBelow(event: .volume, hasLevel: true, floats: true, in: defaults)
+                     && !NotchSupport.showsClosedLevelBelow(event: .volume, hasLevel: false, floats: false, in: defaults)
+                     && !NotchSupport.showsClosedLevelBelow(event: .accessory, hasLevel: true, floats: false, in: defaults),
+                     "closed bottom row applies only to volume, brightness and keyboard light levels on non-floating islands")
+        let notched = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                    safeAreaTop: 32, cameraWidth: 180)
+        let belowFull = notched.closedLevelBelowSize(showsPercent: true)
+        let belowBar = notched.closedLevelBelowSize(showsPercent: false)
+        suite.expect(belowFull.height == notched.stripHeight + NotchLayout.closedLevelRowHeight
+                     && belowBar.height == belowFull.height
+                     && belowFull.width >= NotchLayout.closedLevelRowWidth(showsPercent: true)
+                         + NotchLayout.shoulder(height: belowFull.height) * 2 + 24
+                     && belowBar.width >= notched.cameraWidth + 32
+                     && belowBar.width <= belowFull.width,
+                     "closed bottom row grows vertically below the camera and keeps symmetric room inside its shoulders")
         // The service is a singleton driven by live key events, so its
         // wiring is checked in the source.
         let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
