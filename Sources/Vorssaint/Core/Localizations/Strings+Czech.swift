@@ -1075,6 +1075,7 @@ extension Strings {
         mixerSoundEffectsOutputTitle: "Systémové zvuky",
         mixerSoundEffectsOutputTooltip: "Vyberte, kde se přehrávají výstrahy a zvukové efekty",
         monitorOpenActivityMonitor: "Otevřít Monitor aktivity",
+        monitorActivityMonitorPermission: "Vorssaint potřebuje Přístupnost k výběru odpovídající karty v Monitoru aktivity.",
         dockClickHide: "Kliknutím na ikonu v Docku skrýt aplikaci",
         dockClickHideCaption: "Aktivní aplikace se skryje, když kliknete na její ikonu v Docku. Dalším kliknutím ji vrátíte zpět.",
         monitorMemoryMetricLabel: "Měřit paměť jako",

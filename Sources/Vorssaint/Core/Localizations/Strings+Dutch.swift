@@ -1074,6 +1074,7 @@ extension Strings {
         mixerSoundEffectsOutputTitle: "Systeemgeluiden",
         mixerSoundEffectsOutputTooltip: "Kies waar waarschuwingen en geluidseffecten worden afgespeeld",
         monitorOpenActivityMonitor: "Open Activiteitenweergave",
+        monitorActivityMonitorPermission: "Vorssaint heeft Toegankelijkheid nodig om het juiste tabblad in Activiteitenweergave te selecteren.",
         dockClickHide: "Klik op het Dock-symbool om de app te verbergen",
         dockClickHideCaption: "De actieve app wordt verborgen wanneer je op het Dock-symbool klikt. Klik opnieuw om deze terug te halen.",
         monitorMemoryMetricLabel: "Meet geheugen als",

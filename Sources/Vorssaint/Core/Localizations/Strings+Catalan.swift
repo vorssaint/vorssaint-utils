@@ -1110,6 +1110,7 @@ extension Strings {
         mixerSoundEffectsOutputTitle: "Sons del sistema",
         mixerSoundEffectsOutputTooltip: "Tria on es reprodueixen els avisos i els efectes de so",
         monitorOpenActivityMonitor: "Obre el Monitor d’Activitat",
+        monitorActivityMonitorPermission: "El Vorssaint necessita Accessibilitat per seleccionar la pestanya corresponent al Monitor d’Activitat.",
         dockClickHide: "Fes clic a la icona del Dock per ocultar l’app",
         dockClickHideCaption: "L’app activa s’oculta quan fas clic a la icona del Dock. Torna a fer-hi clic per recuperar-la.",
         monitorMemoryMetricLabel: "Mesura la memòria com a",
