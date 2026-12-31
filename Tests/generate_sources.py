@@ -3431,6 +3431,7 @@ def main():
                     .replace("WindowLayoutProcessStartTime(",
                              "WindowEdgeSnapRuntimeTests.readProcessStartTime(")
                     for prefix in [
+              "    private static func layoutOwner(",
               "    private func observeEdgeSnapEvent(",
               "    private func handlePointerTapEvent(",
               "    private static func seconds(of event: CGEvent)",
@@ -3473,7 +3474,8 @@ def main():
                                    "private struct WindowGestureTarget {"])
           + "final class Host: Fixture {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
-                    for prefix in ["    private func arm(", "    private func gestureTarget("])
+                    for prefix in ["    private static func layoutOwner(",
+                                   "    private func arm(", "    private func gestureTarget("])
           + "}\n}\nextension WindowGestureTargetRuntimeTests.AXWindowResolver {\n"
           + "".join(declaration(resolver, prefix)
                     for prefix in ["    static func publishedElement(", "    static func prepareForRequest("])
