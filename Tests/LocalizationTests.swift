@@ -368,6 +368,15 @@ enum LocalizationTests {
         suite.expect(diskEnglish == ["Disk display", "Used percentage", "Available space", "Used space"],
                      "disk picker uses a dedicated label and complete option names")
         for (language, strings) in languages {
+            let driverUpdate = VirtualOutputStrings.localized(language)
+            suite.expect(!driverUpdate.update.isEmpty && !driverUpdate.updateTitle.isEmpty && !driverUpdate.updateBody.isEmpty,
+                         "driver update actions and explanation are present in \(language.rawValue)")
+            if language != .enUS {
+                let englishUpdate = VirtualOutputStrings.localized(.enUS)
+                suite.expect(driverUpdate.update != englishUpdate.update && driverUpdate.updateTitle != englishUpdate.updateTitle
+                             && driverUpdate.updateBody != englishUpdate.updateBody,
+                             "driver update action, title and explanation are translated in \(language.rawValue)")
+            }
             if language != .cs {
                 suite.expect(Strings.editMenuTitle(language) == strings.menuEdit,
                              "The Edit menu keeps its existing label in \(language.rawValue)")

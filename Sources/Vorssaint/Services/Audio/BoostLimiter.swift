@@ -196,6 +196,8 @@ final class BoostLookaheadLimiter {
 final class BoostLookaheadBufferListLimiter {
     private let channelCapacity: Int
     private let delay: UnsafeMutablePointer<Float>
+    /// Whether a delayed frame was boosted when it entered the limiter.
+    private let limitedFrames: UnsafeMutablePointer<Bool>
     /// Per call: the data pointer and channel count of each usable buffer.
     private let bufferData: UnsafeMutablePointer<UnsafeMutablePointer<Float>>
     private let bufferChannels: UnsafeMutablePointer<Int>
@@ -220,6 +222,8 @@ final class BoostLookaheadBufferListLimiter {
     init(channelCapacity: Int) {
         self.channelCapacity = max(1, channelCapacity)
         let count = BoostLookaheadLimiter.lookaheadFrames * self.channelCapacity
+        limitedFrames = .allocate(capacity: BoostLookaheadLimiter.lookaheadFrames)
+        limitedFrames.initialize(repeating: false, count: BoostLookaheadLimiter.lookaheadFrames)
         delay = .allocate(capacity: count)
         delay.initialize(repeating: 0, count: count)
         bufferData = .allocate(capacity: self.channelCapacity)
@@ -228,6 +232,7 @@ final class BoostLookaheadBufferListLimiter {
 
     deinit {
         delay.deallocate()
+        limitedFrames.deallocate()
         bufferData.deallocate()
         bufferChannels.deallocate()
     }
@@ -248,7 +253,7 @@ final class BoostLookaheadBufferListLimiter {
     @discardableResult
     func process(_ buffers: UnsafeMutableAudioBufferListPointer,
                  frames: Int,
-                 release: Float) -> Bool {
+                 release: Float, limitingFrames: Range<Int>? = nil) -> Bool {
         guard frames > 0 else { return false }
         var channels = 0
         for index in 0..<buffers.count where buffers[index].mData != nil {
@@ -266,6 +271,7 @@ final class BoostLookaheadBufferListLimiter {
         let lookahead = BoostLookaheadLimiter.lookaheadFrames
         if channels != activeChannels {
             delay.update(repeating: 0, count: lookahead * channelCapacity)
+            limitedFrames.update(repeating: false, count: lookahead)
             position = 0
             filledFrames = 0
             gain = 1
@@ -296,7 +302,10 @@ final class BoostLookaheadBufferListLimiter {
         }
 
         for frame in 0..<frames {
+            let limiting = limitingFrames?.contains(frame) ?? true
             let delayedBase = position * channelCapacity
+            let limitDelayedFrame = limitedFrames[position]
+            limitedFrames[position] = limiting
             if restsInsideCeiling {
                 var channelIndex = delayedBase
                 for index in 0..<used {
@@ -323,7 +332,7 @@ final class BoostLookaheadBufferListLimiter {
                 }
             }
 
-            let requiredGain = BoostLimiter.limitingGain(forPeak: peak)
+            let requiredGain = limiting ? BoostLimiter.limitingGain(forPeak: peak) : 1
             let isOverCeiling = requiredGain < 1
             if requiredGain < targetGain {
                 targetGain = requiredGain
@@ -363,7 +372,7 @@ final class BoostLookaheadBufferListLimiter {
                 for channel in 0..<count {
                     let delayed = isFilled ? delay[channelIndex] : 0
                     delay[channelIndex] = samples[channel]
-                    samples[channel] = delayed * gain
+                    samples[channel] = limitDelayedFrame ? delayed * gain : delayed
                     channelIndex += 1
                 }
             }
@@ -382,9 +391,13 @@ struct BoostBufferListLimiter {
 
     mutating func process(_ buffers: UnsafeMutableAudioBufferListPointer,
                           frames: Int,
-                          release: Float) {
+                          release: Float, limitingFrames: Range<Int>? = nil) {
         guard frames > 0 else { return }
         for frame in 0..<frames {
+            guard limitingFrames?.contains(frame) ?? true else {
+                envelope = 0
+                continue
+            }
             var peak: Float = 0
             for buffer in buffers {
                 let channels = Int(buffer.mNumberChannels)
