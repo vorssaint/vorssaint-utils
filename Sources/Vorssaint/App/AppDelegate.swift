@@ -214,11 +214,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
+                    .trackpadEdgeSliders,
                 ]
                 // Cleaning Mode owns these taps until it releases the lock.
                 if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {
                     features.removeAll { [.keyboardDebounce, .mouseClickDebounce, .middleClick,
-                                          .mouseNavigation, .mouseButtonShortcuts, .radialMenu].contains($0) }
+                                          .mouseNavigation, .mouseButtonShortcuts, .radialMenu,
+                                          .trackpadEdgeSliders].contains($0) }
                 }
                 FeatureRuntime.shared.sync(features)
             }
