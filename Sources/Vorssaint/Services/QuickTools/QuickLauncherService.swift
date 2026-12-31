@@ -13,7 +13,7 @@ enum QuickLauncherItem: String, PanelOrderItem, Identifiable {
     // (a case added later joins a saved order at the end).
     case keepAwake, cleaner, toggles, micMute, screenOCR, colorPicker, clipboard, windowLayout,
          cleaning, homebrew, media, urlCleaner, uninstaller, screenshot, screenRecorder,
-         cameraPreview, scratchpad
+         cameraPreview, scratchpad, passwordGenerator
 
     var id: String { rawValue }
 
@@ -38,6 +38,8 @@ enum QuickLauncherItem: String, PanelOrderItem, Identifiable {
         case .screenRecorder: return .screenRecorder
         case .cameraPreview: return .cameraPreview
         case .scratchpad: return .scratchpad
+        // The generator belongs to the Command Bar, which also offers it.
+        case .passwordGenerator: return .commandBar
         }
     }
 }
@@ -268,6 +270,14 @@ final class QuickLauncherService: ObservableObject {
         keyboardIndex = nil
     }
 
+    /// Opens a utility the way its tile does, for callers outside the grid.
+    @discardableResult
+    func openUtility(_ item: QuickLauncherItem) -> Bool {
+        guard item.feature.isAvailable else { return false }
+        activeUtility = item
+        return true
+    }
+
     func run(_ item: QuickLauncherItem) {
         guard !isEditing, item.feature.isAvailable else { return }
         switch item {
@@ -318,7 +328,7 @@ final class QuickLauncherService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                 CleaningModeManager.shared.activate()
             }
-        case .windowLayout, .homebrew, .media, .urlCleaner, .uninstaller, .cleaner, .toggles:
+        case .windowLayout, .homebrew, .media, .urlCleaner, .uninstaller, .cleaner, .toggles, .passwordGenerator:
             activeUtility = item
         }
     }
