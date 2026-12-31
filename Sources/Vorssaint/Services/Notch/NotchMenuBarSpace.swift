@@ -209,7 +209,7 @@ final class NotchStatusItemOwners: @unchecked Sendable {
     /// Status item frames in the same flipped coordinates as the menus, or
     /// nil while the owners are unknown or a read runs out of time.
     fileprivate func frames(reader: NotchMenuBarAXReader, modernBar: CGRect?) -> [CGRect]? {
-        guard let discovery = currentOwners() else { return nil }
+        guard let discovery = currentOwners(hasModernBar: modernBar != nil) else { return nil }
         var hostWindows: [AXUIElement] = []
         for pid in discovery.hosts {
             let app = AXUIElementCreateApplication(pid)
@@ -235,6 +235,22 @@ final class NotchStatusItemOwners: @unchecked Sendable {
                 if previous.contains(pid) { owners.append(pid) }
                 else { hasUnresolvedApps = true }
             }
+        }
+
+        /// What the last search still says once apps have opened or quit since.
+        /// An app that quit took its items along. One that opened may own an
+        /// item nobody has asked for yet, so the modern bar has to account for
+        /// every slot, as it does for an app that did not answer. Without that
+        /// bar nothing can vouch for the new app, and the space stays unknown.
+        func current(running: Set<pid_t>, searched: Set<pid_t>, hasModernBar: Bool) -> Discovery? {
+            guard running != searched else { return self }
+            let opened = !running.isSubset(of: searched)
+            guard !opened || hasModernBar else { return nil }
+            var current = self
+            current.owners.removeAll { !running.contains($0) }
+            current.hosts.formIntersection(running)
+            current.hasUnresolvedApps = hasUnresolvedApps || opened
+            return current
         }
 
         func frames<Item>(windows: [Item], modernBar: CGRect?, extras: (pid_t) -> [Item]?,
@@ -284,7 +300,7 @@ final class NotchStatusItemOwners: @unchecked Sendable {
         }
     }
 
-    private func currentOwners() -> Discovery? {
+    private func currentOwners(hasModernBar: Bool) -> Discovery? {
         let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
         lock.lock(); defer { lock.unlock() }
         let elapsed = Date().timeIntervalSince(searchedAt)
@@ -294,8 +310,7 @@ final class NotchStatusItemOwners: @unchecked Sendable {
             searching = true
             queue.async { [self] in search() }
         }
-        guard running == searchedRunning else { return nil }
-        return discovery
+        return discovery?.current(running: running, searched: searchedRunning, hasModernBar: hasModernBar)
     }
 
     private func search() {

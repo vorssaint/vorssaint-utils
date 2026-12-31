@@ -1438,6 +1438,33 @@ enum NotchTests {
         suite.expect(room() == 17 && windowReads[kAXPositionAttribute] == positionReads
                      && windowReads[kAXSizeAttribute] == sizeReads,
                      "complete owners measure the host's menu item, ignore its group and need no window geometry")
+        // Apps opening and quitting between two searches.
+        let settled = discovery, searched: Set<pid_t> = [fastPID, slowPID, hostPID, 40]
+        func change(to running: Set<pid_t>, modern: Bool = true) -> Bool {
+            guard let current = settled.current(running: running, searched: searched, hasModernBar: modern) else { return false }
+            discovery = current
+            return true
+        }
+        suite.expect(change(to: searched.subtracting([40]), modern: false) && status([], modern: false) == [fastSlot, movedSlot],
+                     "an app without items quitting keeps the measured space, with or without the modern bar")
+        suite.expect(change(to: searched.subtracting([slowPID])) && discovery.owners == [fastPID, hostPID]
+                     && status([]) == [fastSlot],
+                     "an owner that quit takes its items along instead of blocking the measurement")
+        suite.expect(!change(to: searched.union([50]), modern: false),
+                     "without the modern bar an app that just opened leaves the space unknown")
+        suite.expect(change(to: searched.union([50])) && status([]) == nil && status([window]) == nil,
+                     "an app that just opened needs the modern bar to account for its slots")
+        setFrame(bar, for: window)
+        setFrame(fastSlot, for: hostItem)
+        setFrame(centerSlot, for: hostSlot)
+        suite.expect(status([window]) != nil && room() == nil,
+                     "an item the new app put in the center still moves the island aside")
+        setFrame(movedSlot, for: hostSlot)
+        suite.expect(room() == 27, "an app that opened without an item near the island leaves its room alone")
+        suite.expect(change(to: searched.subtracting([hostPID]).union([60])) && discovery.hosts.isEmpty && status([]) == nil,
+                     "a restarted menu bar host is not trusted until it is found again")
+        attributes[window]?[kAXSizeAttribute] = nil
+        discovery = settled
         fastBarTimesOut = true
         suite.expect(status([]) == nil && status([window]) == nil && status([], modern: false) == nil,
                      "an unavailable extras bar needs host geometry and cannot use a window missing AXSize")
