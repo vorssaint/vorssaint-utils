@@ -3115,7 +3115,9 @@ final class CommandBarService: ObservableObject {
         // Saved rows remain usable with capture off. In that case no poll
         // supplies a baseline. Never obtain it behind a queued pick.
         let history = ClipboardHistoryService.shared
-        if !history.isRunning, !history.entries.isEmpty {
+        if history.isRunning {
+            history.readCopiesForCommandBar()
+        } else if !history.entries.isEmpty {
             history.readPasteboardChangeCount { [weak self] count in
                 guard let self, self.presentationID == id, self.isVisible else { return }
                 self.savedHistoryCount = count
@@ -3166,7 +3168,7 @@ final class CommandBarService: ObservableObject {
                       forKey: DefaultsKey.commandBarDisabledSources) ?? "").contains(.clipboard),
                   UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryEnabled) == capturing,
                   UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText) == filterSensitive,
-                  history.isRunning == capturing, history.canPasteFromCommandBar,
+                  history.isRunning == capturing, history.canCopyFromCommandBar,
                   AXIsProcessTrusted(), !target.app.isTerminated, target.app.processIdentifier == target.pid,
                   NSWorkspace.shared.frontmostApplication == target.app
             else { return false }

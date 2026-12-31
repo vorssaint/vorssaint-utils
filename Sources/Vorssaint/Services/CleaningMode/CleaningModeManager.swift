@@ -53,6 +53,7 @@ final class CleaningModeManager: ObservableObject {
     let unlockThreshold = 5
 
     private var tap: CFMachPort?
+    private var stallPolicy: CleaningStallPolicy?
     private var runLoopSource: CFRunLoopSource?
     private var overlays: [NSPanel] = []
     private var screenObserver: NSObjectProtocol?
@@ -209,6 +210,13 @@ final class CleaningModeManager: ObservableObject {
 
     private func installTap() -> Bool {
         let mask = Self.eventMask
+        unlock.reset()
+        let policy = CleaningStallPolicy(unlock: unlock) { [weak self] policy in
+            DispatchQueue.main.async {
+                guard let self, self.stallPolicy === policy else { return }
+                self.deactivate()
+            }
+        }
         guard let tap = MainHandledTap.create(
             tap: .cghidEventTap,
             place: .headInsertEventTap,
@@ -219,11 +227,13 @@ final class CleaningModeManager: ObservableObject {
                 let manager = Unmanaged<CleaningModeManager>.fromOpaque(userInfo).takeUnretainedValue()
                 return manager.handle(type: type, event: event)
             },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
+            userInfo: Unmanaged.passUnretained(self).toOpaque(),
+            stallPolicy: policy
         ) else {
             return false
         }
         self.tap = tap
+        stallPolicy = policy
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
         MainHandledTap.serve(source)
@@ -234,6 +244,7 @@ final class CleaningModeManager: ObservableObject {
     private func removeTap() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         MainHandledTap.retire(tap, source: runLoopSource)
+        stallPolicy = nil
         tap = nil
         runLoopSource = nil
     }

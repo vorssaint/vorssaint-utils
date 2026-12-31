@@ -10,6 +10,7 @@ import QuartzCore
 
 enum WindowLayoutError: Equatable {
     case missingAccessibility
+    case appAccessDenied(String)
     case noWindow
     case noRestore
     case failed
@@ -256,8 +257,9 @@ final class WindowLayoutService: ObservableObject {
         guard AXIsProcessTrusted() else {
             return finish(.failure(.missingAccessibility))
         }
-        guard let target = focusedTarget(for: action) else {
-            return finish(.failure(.noWindow))
+        var failure = WindowLayoutError.noWindow
+        guard let target = focusedTarget(for: action, onDenied: { failure = .appAccessDenied($0) }) else {
+            return finish(.failure(failure))
         }
         pruneWindowState(keeping: target.key)
 
@@ -439,7 +441,8 @@ final class WindowLayoutService: ObservableObject {
             || target.frame.isClose(to: settled.requested, tolerance: frameTolerance)
     }
 
-    private func focusedTarget(for action: WindowLayoutAction) -> WindowLayoutTarget? {
+    private func focusedTarget(for action: WindowLayoutAction,
+                               onDenied: (String) -> Void = { _ in }) -> WindowLayoutTarget? {
         let ownBundleID = Bundle.main.bundleIdentifier
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let ownKeyWindow = NSApp.keyWindow
@@ -472,21 +475,26 @@ final class WindowLayoutService: ObservableObject {
             // Bounded AX: a hung app in the MRU list must not stall the main
             // thread (and every event tap) for the default timeout.
             AXUIElementSetMessagingTimeout(axApp, 0.35)
-            for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-                if let window = windowAttribute(axApp, attribute as String),
-                   let target = target(from: window,
-                                       app: app,
-                                       onScreenWindowIDs: onScreenWindowIDs,
-                                       capability: action.targetCapability) {
-                    return target
-                }
+            func candidate(_ window: AXUIElement) -> WindowLayoutTarget? {
+                target(from: window, app: app, onScreenWindowIDs: onScreenWindowIDs,
+                       capability: action.targetCapability)
             }
-            if let windows = windowsAttribute(axApp),
-               let first = windows.compactMap({ target(from: $0,
-                                                        app: app,
-                                                        onScreenWindowIDs: onScreenWindowIDs,
-                                                        capability: action.targetCapability) }).first {
-                return first
+            do {
+                for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+                    if let value = try AccessibilityRead.attribute(axApp, attribute as String),
+                       CFGetTypeID(value) == AXUIElementGetTypeID(),
+                       let target = candidate(value as! AXUIElement) { return target }
+                }
+                if let windows = try AccessibilityRead.attribute(axApp, kAXWindowsAttribute as String)
+                    as? [AXUIElement] {
+                    for window in windows {
+                        if let target = candidate(window) { return target }
+                    }
+                }
+            } catch {
+                // Never redirect a denied placement to a different app.
+                onDenied(app.localizedName ?? app.bundleIdentifier ?? "")
+                return nil
             }
         }
         return nil

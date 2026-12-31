@@ -79,7 +79,9 @@ enum AutoQuitSupport {
         init(status: AXError, decodedList: Bool) {
             switch status {
             case .success: self = decodedList ? .empty : .uncertain
-            case .attributeUnsupported, .notImplemented: self = .unsupported
+            // Some apps answer that the list has no value instead of sending
+            // an empty one. That is an answer, but not one to take alone.
+            case .attributeUnsupported, .notImplemented, .noValue: self = .unsupported
             default: self = .uncertain
             }
         }

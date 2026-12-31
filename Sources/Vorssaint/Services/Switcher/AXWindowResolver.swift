@@ -30,13 +30,27 @@ enum AXWindowResolver {
         return id
     }
 
-    private static let remoteElementIDLimit: UInt64 = 3_000
+    /// Shared by every hidden-Space title read while the switcher opens. The
+    /// candidate limit keeps one app with a window that never answers from
+    /// spending the time the other apps' titles need.
+    static let remoteElementIDLimit: UInt64 = 3_000
     static let remoteLookupBudget: TimeInterval = 0.15
+    /// One window the user chose on another Space. Without its element the
+    /// switcher falls back to replaying "move a space" one desktop at a time,
+    /// which costs seconds, so this single lookup may run longer. Element ids
+    /// grow for as long as the app runs: on macOS 26.7 a Safari private window
+    /// opened after two others answered at element 5385, after 0.17 s. Here
+    /// the deadline ends the scan and the limit is only a safety bound.
+    static let chosenWindowIDLimit: UInt64 = 100_000
+    static let chosenWindowBudget: TimeInterval = 0.5
 
     /// Resolves the Accessibility element representing `windowID` within `axApp`.
     /// Some apps omit off-Space and fullscreen windows from their published list.
     /// Check main and focused references before opting into remote lookup.
-    static func element(for windowID: CGWindowID, in axApp: AXUIElement, pid: pid_t? = nil) -> AXUIElement? {
+    /// `searchesLonger` is for a single lookup that a whole switch depends on.
+    /// Anything that can ask again and again leaves it off.
+    static func element(for windowID: CGWindowID, in axApp: AXUIElement, pid: pid_t? = nil,
+                        searchesLonger: Bool = false) -> AXUIElement? {
         var appPID: pid_t = 0
         guard windowID != 0,
               AXUIElementGetPid(axApp, &appPID) == .success,
@@ -64,7 +78,8 @@ enum AXWindowResolver {
             }
         }
 
-        guard let pid, let element = resolveRemoteElement(windowID: windowID, pid: pid) else { return nil }
+        guard let pid, let element = resolveRemoteElement(windowID: windowID, pid: pid,
+                                                          searchesLonger: searchesLonger) else { return nil }
         // The remote lookup is for a window its app leaves out of the list
         // while the window is still there, on another Space or in full
         // screen. An app also stops listing a window it closed and kept, and
@@ -133,8 +148,12 @@ enum AXWindowResolver {
 
     /// Adapts the shared scan for activation, position and minimize callers.
     /// Restore their ordinary timeout after the short lookup requests.
-    private static func resolveRemoteElement(windowID: CGWindowID, pid: pid_t) -> AXUIElement? {
-        guard let element = elementsOnHiddenSpace(windowIDs: [windowID], pid: pid)[windowID],
+    private static func resolveRemoteElement(windowID: CGWindowID, pid: pid_t,
+                                             searchesLonger: Bool) -> AXUIElement? {
+        guard let element = elementsOnHiddenSpace(
+                windowIDs: [windowID], pid: pid,
+                budget: searchesLonger ? chosenWindowBudget : remoteLookupBudget,
+                limit: searchesLonger ? chosenWindowIDLimit : remoteElementIDLimit)[windowID],
               AXUIElementSetMessagingTimeout(element, 0.35) == .success else { return nil }
         return element
     }
@@ -147,6 +166,7 @@ enum AXWindowResolver {
     /// Partial answers retain short timeouts so title reads can share this budget.
     static func elementsOnHiddenSpace(windowIDs: Set<CGWindowID>, pid: pid_t,
                                       budget: TimeInterval = remoteLookupBudget,
+                                      limit: UInt64 = remoteElementIDLimit,
                                       isCancelled: () -> Bool = { false }) -> [CGWindowID: AXUIElement] {
         let requestedIDs = windowIDs.subtracting([0])
         guard let createWithRemoteToken, !requestedIDs.isEmpty, budget.isFinite, budget > 0,
@@ -154,7 +174,7 @@ enum AXWindowResolver {
         let deadline = ProcessInfo.processInfo.systemUptime + budget
         var found: [CGWindowID: AXUIElement] = [:]
         var token = Data(count: 20)
-        for elementID in 0..<remoteElementIDLimit {
+        for elementID in 0..<limit {
             guard !isCancelled(), ProcessInfo.processInfo.systemUptime < deadline else { break }
             token.withUnsafeMutableBytes { bytes in
                 bytes.storeBytes(of: pid, toByteOffset: 0, as: pid_t.self)
