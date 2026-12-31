@@ -456,7 +456,7 @@ struct ClipboardQuickPanelView: View {
         HStack(spacing: 8) {
             if history.quickBatchCount > 0 {
                 Button(String(format: text.pasteSelectedFormat, history.quickBatchCount)) {
-                    history.copySelectedQuickEntry()
+                    history.pasteSelectedQuickEntries()
                 }
                 .buttonStyle(.borderedProminent)
                 Button(String(format: text.copySelectedFormat, history.quickBatchCount)) {
@@ -1102,7 +1102,7 @@ private struct QuickEntryView: View, Equatable {
     @ViewBuilder
     private func entryActions(_ entry: ClipboardHistoryEntry) -> some View {
         Button(l10n.s.menuPaste) {
-            history.copyQuickEntry(entry)
+            history.pasteQuickEntries([entry])
         }
         Button(l10n.s.pastePlainName) {
             history.pasteQuickEntryAsPlainText(entry, presentation: presentationID)
