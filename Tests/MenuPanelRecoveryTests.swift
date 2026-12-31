@@ -282,6 +282,14 @@ enum MenuPanelRecoveryTests {
         func configurePopoverWindow(_ window: NSWindow) {}
         func animatePopoverOpen(_ window: NSWindow) {}
         @discardableResult func useStablePopoverPositioningViewIfNeeded(_ window: NSWindow) -> Bool { false }
+        /// Set when the arrow setting is applied, and taken by the next show.
+        var panelArrowApplied = false
+        func applyPanelArrowPreference() { panelArrowApplied = true }
+        final class ArrowMorph {
+            var stops = 0
+            func stop() { stops += 1 }
+        }
+        let panelArrowMorph = ArrowMorph()
     }
 
     static func event(_ type: NSEvent.EventType = .leftMouseDown, window: Int = 71,
@@ -943,6 +951,29 @@ enum MenuPanelRecoveryTests {
             host.showPopover(animate: false)
             expect(NSWorkspace.shared.frontmostApplication === NSRunningApplication.current,
                    "on a desktop Space the panel still activates Vorssaint")
+        }
+        do {
+            // AppKit reads whether to hide the arrow when the popover opens,
+            // so every way the panel is shown applies the setting first.
+            let host = setup(present: false)
+            var appliedAtShow: [Bool] = []
+            host.popover.showNotifies = { [unowned host] in
+                appliedAtShow.append(host.panelArrowApplied)
+                host.panelArrowApplied = false
+            }
+            host.showPopover(animate: false, activate: false)
+            host.reanchorMetricPopover(to: "cpu", anchoredTo: host.statusController.button!,
+                                       anchorRect: host.statusController.button!.bounds)
+            host.popover.showNotifies = nil
+            expect(appliedAtShow == [true, true],
+                   "showing the panel and moving it to a metric both apply the arrow setting first")
+        }
+        do {
+            let host = setup(present: true)
+            let stops = host.panelArrowMorph.stops
+            requestClose(host, .escape); DispatchQueue.main.drain()
+            expect(!host.popover.isShown && host.panelArrowMorph.stops > stops,
+                   "closing the panel stops an arrow still moving")
         }
         runPresentationDiagnostics(expect)
     }
