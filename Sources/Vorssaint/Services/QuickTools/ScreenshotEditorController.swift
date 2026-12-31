@@ -111,6 +111,14 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             applyStyleToSelection()
         }
     }
+    /// How much a new or selected magnifier enlarges its source.
+    @Published var magnification: CGFloat {
+        didSet {
+            UserDefaults.standard.set(Double(magnification),
+                                      forKey: DefaultsKey.screenshotLastMagnification)
+            applyMagnificationToSelection()
+        }
+    }
     @Published var sticker: ScreenshotSupport.StickerID {
         didSet {
             UserDefaults.standard.set(sticker.rawValue,
@@ -229,6 +237,10 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     private var moveOrigin: CGRect = .zero
     private var movePoints: [CGPoint] = []
     private var activeHandle: ScreenshotSupport.Handle?
+    /// The part of the selected magnifier a drag holds.
+    private var magnifierDragPart: ScreenshotSupport.MagnifierPart?
+    /// The magnifier whose zoom slider drag already has an undo step.
+    private var magnificationUndoID: UUID?
     private var cropResizeOrigin: CGRect?
     private var cropMoveOrigin: CGRect?
     private var cropSelectionOrigin: CGRect?
@@ -273,6 +285,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             CGFloat(defaults.double(forKey: DefaultsKey.screenshotSpotlightDim)))
         arrowStyle = ScreenshotSupport.ArrowStyleID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastArrowStyle))
+        magnification = ScreenshotSupport.sanitizedMagnification(
+            CGFloat(defaults.double(forKey: DefaultsKey.screenshotLastMagnification)))
         sticker = ScreenshotSupport.StickerID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastSticker))
         annotationShadowsEnabled = defaults.bool(
@@ -626,6 +640,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     // MARK: - Undo
 
     private func registerUndo(excluding draftID: UUID? = nil) {
+        magnificationUndoID = nil
         let previous = draftID.map { id in annotations.filter { $0.id != id } } ?? annotations
         undoStack.append((baseImage, previous))
         redoStack.removeAll()
@@ -667,6 +682,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
     func undo() {
         guard let last = undoStack.popLast() else { return }
+        magnificationUndoID = nil
         redoStack.append((baseImage, annotations))
         trimHistory(afterUndo: true)
         restore(last)
@@ -674,6 +690,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
     func redo() {
         guard let next = redoStack.popLast() else { return }
+        magnificationUndoID = nil
         undoStack.append((baseImage, annotations))
         trimHistory(afterUndo: false)
         restore(next)
@@ -798,6 +815,19 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         ensureBlurSamplesForAnnotations()
     }
 
+    /// The zoom slider resizes the selected magnifier's lens around its
+    /// center. One slider drag is one undo step.
+    private func applyMagnificationToSelection() {
+        guard let selectedID,
+              let index = annotations.firstIndex(where: { $0.id == selectedID }),
+              annotations[index].tool == .magnifier,
+              annotations[index].magnification != magnification
+        else { return }
+        if magnificationUndoID != selectedID { registerUndo() }
+        magnificationUndoID = selectedID
+        annotations[index].magnification = magnification
+    }
+
     private func applyStickerToSelection() {
         guard let selectedID,
               let index = annotations.firstIndex(where: { $0.id == selectedID }),
@@ -812,6 +842,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// Unused values remain available as defaults for the next new mark.
     private func syncControls(to annotation: ScreenshotSupport.Annotation) {
         let style = ScreenshotSupport.selectionStyle(for: annotation)
+        magnificationUndoID = nil
         if let color = style.color { self.color = color }
         if let stroke = style.stroke { self.stroke = stroke }
         if let textSize = style.textSize { self.textSize = textSize }
@@ -819,6 +850,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         if let blurStyle = style.blurStyle { self.blurStyle = blurStyle }
         if let blurTextOnly = style.blurTextOnly { self.blurTextOnly = blurTextOnly }
         if let arrowStyle = style.arrowStyle { self.arrowStyle = arrowStyle }
+        if let magnification = style.magnification { self.magnification = magnification }
         if annotation.tool == .sticker {
             sticker = ScreenshotSupport.StickerID.sanitized(annotation.text)
         }
@@ -870,6 +902,14 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 tool: tool, points: [point], color: color, stroke: stroke)
             annotations.append(annotation)
             draftID = annotation.id
+        case .magnifier:
+            // The drag frames the source. With no lens point yet, only the
+            // source outline draws until the release places the lens.
+            let annotation = ScreenshotSupport.Annotation(
+                tool: .magnifier, rect: CGRect(origin: point, size: .zero),
+                points: [], color: color, stroke: stroke, magnification: magnification)
+            annotations.append(annotation)
+            draftID = annotation.id
         case .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight:
             if tool == .pixelate { ensureBlurSample(blurStyle, level: blurLevel) }
             let annotation = ScreenshotSupport.Annotation(
@@ -894,6 +934,13 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         if let selectedID,
            let selected = annotations.first(where: { $0.id == selectedID }) {
             let tolerance = 12 * scale
+            if selected.tool == .magnifier,
+               let part = ScreenshotSupport.magnifierPart(at: point, of: selected, tolerance: tolerance) {
+                magnifierDragPart = part
+                moveOrigin = selected.rect
+                movePoints = selected.points
+                return
+            }
             if selected.tool.resizesWithHandles,
                let handle = selected.tool == .image
                     ? ScreenshotCanvasSupport.imageHandle(at: point, rect: selected.rect, tolerance: tolerance)
@@ -922,6 +969,10 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             self.selectedID = hitID
             moveOrigin = hit.rect
             movePoints = hit.points
+            if hit.tool == .magnifier {
+                magnifierDragPart = ScreenshotSupport.magnifierPart(at: point, of: hit,
+                                                                    tolerance: 12 * scale) ?? .connector
+            }
             clearTextSelection()
         } else if let word = wordIndex(at: point) {
             // A drag over recognized text selects intersecting words.
@@ -930,7 +981,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         }
     }
 
-    func continueDrag(to point: CGPoint) {
+    /// `constrained` is Shift: it keeps a new magnifier's source a circle.
+    func continueDrag(to point: CGPoint, constrained: Bool = false) {
         if editingSelectedAnnotation {
             continueSelectDrag(to: point)
             return
@@ -959,6 +1011,12 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             updateDraft { $0.points = [dragStart, point] }
         case .freehand:
             updateDraft { $0.points.append(point) }
+        case .magnifier:
+            // The drag frames the source like the ellipse tool; the lens
+            // waits for the release.
+            updateDraft {
+                $0.rect = ScreenshotSupport.selectionRect(from: dragStart, to: point, square: constrained)
+            }
         case .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight:
             updateDraft { $0.rect = ScreenshotSupport.selectionRect(from: dragStart, to: point) }
         case .expandCanvas:
@@ -985,6 +1043,40 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         if !dragRegistered {
             registerUndo()
             dragRegistered = true
+        }
+        if let part = magnifierDragPart, annotations[index].tool == .magnifier {
+            let delta = CGPoint(x: point.x - dragStart.x, y: point.y - dragStart.y)
+            let movedLens = movePoints.map { CGPoint(x: $0.x + delta.x, y: $0.y + delta.y) }
+            switch part {
+            case .lens:
+                annotations[index].points = movedLens
+            case .source:
+                annotations[index].rect = moveOrigin.offsetBy(dx: delta.x, dy: delta.y)
+            case .connector:
+                annotations[index].rect = moveOrigin.offsetBy(dx: delta.x, dy: delta.y)
+                annotations[index].points = movedLens
+            case .sourceWidth, .sourceHeight, .sourceSize:
+                // The grips resize the source around its center: the side
+                // grips set one radius, the diagonal one scales both.
+                let origin = moveOrigin.standardized
+                let center = CGPoint(x: origin.midX, y: origin.midY)
+                let minimum = ScreenshotSupport.magnifierMinimumRadius * scale
+                var radii = CGSize(width: origin.width / 2, height: origin.height / 2)
+                switch part {
+                case .sourceWidth:
+                    radii.width = max(minimum, abs(point.x - center.x))
+                case .sourceHeight:
+                    radii.height = max(minimum, abs(point.y - center.y))
+                default:
+                    let start = hypot(dragStart.x - center.x, dragStart.y - center.y)
+                    guard start > 0, radii.width > 0, radii.height > 0 else { break }
+                    let factor = max(hypot(point.x - center.x, point.y - center.y) / start,
+                                     minimum / min(radii.width, radii.height))
+                    radii = CGSize(width: radii.width * factor, height: radii.height * factor)
+                }
+                annotations[index].rect = ScreenshotSupport.ellipseRect(center: center, radii: radii)
+            }
+            return
         }
         if let handle = activeHandle {
             if annotations[index].points.count >= 2 {
@@ -1020,6 +1112,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         defer {
             draftID = nil
             activeHandle = nil
+            magnifierDragPart = nil
             cropResizeOrigin = nil
             cropMoveOrigin = nil
             cropSelectionOrigin = nil
@@ -1073,6 +1166,30 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         case .arrow, .line, .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight, .freehand:
             if let draftID { finishDrawing(draftID, isTap: isTap) }
             if isTap { _ = selectExistingAnnotation(at: point) }
+        case .magnifier:
+            guard isTap else {
+                if let draftID, let index = annotations.firstIndex(where: { $0.id == draftID }) {
+                    placeLens(of: index)
+                    finishDrawing(draftID, isTap: false)
+                }
+                return
+            }
+            // A click picks an existing mark, or places a magnifier of the
+            // default size centered on the click.
+            if let draftID { annotations.removeAll { $0.id == draftID } }
+            if selectExistingAnnotation(at: point) { return }
+            registerUndo()
+            let radius = ScreenshotSupport.magnifierDefaultRadius * scale
+            let annotation = ScreenshotSupport.Annotation(
+                tool: .magnifier,
+                rect: ScreenshotSupport.magnifierSourceRect(center: point, radius: radius),
+                points: [ScreenshotSupport.defaultLensCenter(
+                    sourceCenter: point, sourceRadius: radius,
+                    lensRadius: radius * magnification,
+                    within: CGRect(origin: .zero, size: imageSize))],
+                color: color, stroke: stroke, magnification: magnification)
+            annotations.append(annotation)
+            selectedID = annotation.id
         case .expandCanvas:
             if expansionRejected {
                 NSSound.beep()
@@ -1092,6 +1209,21 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     }
 
     /// A click only selects. It must leave both directions of history intact.
+    /// Gives a newly framed magnifier its smallest size and puts its lens
+    /// beside the source.
+    private func placeLens(of index: Int) {
+        let frame = annotations[index].rect.standardized
+        let minimum = ScreenshotSupport.magnifierMinimumRadius * scale
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let radii = CGSize(width: max(minimum, frame.width / 2), height: max(minimum, frame.height / 2))
+        let zoom = annotations[index].magnification
+        annotations[index].rect = ScreenshotSupport.ellipseRect(center: center, radii: radii)
+        annotations[index].points = [ScreenshotSupport.defaultLensCenter(
+            sourceCenter: center, sourceRadii: radii,
+            lensRadii: CGSize(width: radii.width * zoom, height: radii.height * zoom),
+            within: CGRect(origin: .zero, size: imageSize))]
+    }
+
     private func finishDrawing(_ id: UUID, isTap: Bool) {
         if isTap {
             annotations.removeAll { $0.id == id }
@@ -1113,6 +1245,13 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
            (selected.tool == .image
                 ? ScreenshotCanvasSupport.imageHandle(at: point, rect: selected.rect, tolerance: tolerance)
                 : ScreenshotSupport.handle(at: point, rect: selected.rect, tolerance: tolerance)) != nil {
+            return true
+        }
+        // A selected magnifier's grips win over marks drawn above them,
+        // like other marks' resize handles.
+        if selected.tool == .magnifier,
+           let part = ScreenshotSupport.magnifierPart(at: point, of: selected, tolerance: tolerance),
+           part == .sourceWidth || part == .sourceHeight || part == .sourceSize {
             return true
         }
         if selected.points.prefix(2).contains(where: {
@@ -1187,6 +1326,23 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             case .freehand:
                 for pathPoint in annotation.points
                 where hypot(point.x - pathPoint.x, point.y - pathPoint.y) <= tolerance {
+                    return annotation.id
+                }
+            case .magnifier:
+                guard let part = ScreenshotSupport.magnifierPart(at: point, of: annotation,
+                                                                 tolerance: tolerance),
+                      let geometry = ScreenshotSupport.magnifierGeometry(annotation)
+                else { continue }
+                if includeShapeInteriors { return annotation.id }
+                // Like other area marks, a creation tap only takes the rims,
+                // so text can still go inside an ellipse.
+                let onRim = { (center: CGPoint, radii: CGSize) in
+                    abs(ScreenshotSupport.ellipseEdgeDistance(from: point, center: center,
+                                                              radii: radii)) <= tolerance
+                }
+                if part != .lens && part != .source
+                    || onRim(geometry.lensCenter, geometry.lensRadii)
+                    || onRim(geometry.sourceCenter, geometry.sourceRadii) {
                     return annotation.id
                 }
             case .counter:

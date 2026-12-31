@@ -121,6 +121,9 @@ enum ScreenshotRenderer {
             case .image:
                 ScreenshotImageLayerRendering.draw(annotation, in: context)
                 precedingImages.append(annotation)
+            case .magnifier:
+                drawMagnifier(annotation, in: context, sources: blurSources, scale: scale,
+                              shadowsEnabled: annotationShadowsEnabled)
             case .spotlight:
                 if index == topSpotlight {
                     drawSpotlight(annotations, dimStrength: spotlightDimStrength,
@@ -236,6 +239,68 @@ enum ScreenshotRenderer {
                                                               strokeWidth: width))
             context.fillPath()
         }
+        context.restoreGState()
+    }
+
+    /// The source ellipse, the line to the lens, and the lens showing the
+    /// capture's own pixels under the source, enlarged without smoothing so
+    /// small text and UI stay crisp. Marks drawn over the capture are not
+    /// magnified; the lens shows what was captured.
+    private static func drawMagnifier(_ annotation: ScreenshotSupport.Annotation,
+                                      in context: CGContext,
+                                      sources: BlurSources,
+                                      scale: CGFloat,
+                                      shadowsEnabled: Bool) {
+        guard let geometry = ScreenshotSupport.magnifierGeometry(annotation) else { return }
+        let width = annotation.stroke.width * scale
+        let source = geometry.sourceRect
+        let lens = geometry.lensRect
+        // While a new magnifier is being framed it has no lens yet.
+        let hasLens = !annotation.points.isEmpty
+        context.saveGState()
+        applyShadow(context, scale: scale, enabled: shadowsEnabled)
+        context.setStrokeColor(color(annotation.color))
+        context.setLineWidth(width)
+        context.setLineCap(.round)
+        context.strokeEllipse(in: source)
+        guard hasLens else {
+            context.restoreGState()
+            return
+        }
+        if let line = geometry.connector {
+            context.beginPath()
+            context.move(to: line.start)
+            context.addLine(to: line.end)
+            context.strokePath()
+        }
+        // The lens backing casts the shadow, so the enlarged pixels sit on it.
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fillEllipse(in: lens)
+        context.restoreGState()
+
+        if let image = sources.image {
+            let m = geometry.magnification
+            let imageRect = CGRect(x: sources.imageOrigin.x, y: sources.imageOrigin.y,
+                                   width: CGFloat(image.width), height: CGFloat(image.height))
+            let target = CGRect(x: geometry.lensCenter.x + (imageRect.minX - geometry.sourceCenter.x) * m,
+                                y: geometry.lensCenter.y + (imageRect.minY - geometry.sourceCenter.y) * m,
+                                width: imageRect.width * m,
+                                height: imageRect.height * m)
+            context.saveGState()
+            context.addEllipse(in: lens)
+            context.clip()
+            context.interpolationQuality = .none
+            // Flip locally because CGContext.draw expects an unflipped space.
+            context.translateBy(x: target.minX, y: target.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(image, in: CGRect(origin: .zero, size: target.size))
+            context.restoreGState()
+        }
+
+        context.saveGState()
+        context.setStrokeColor(color(annotation.color))
+        context.setLineWidth(width)
+        context.strokeEllipse(in: lens)
         context.restoreGState()
     }
 
