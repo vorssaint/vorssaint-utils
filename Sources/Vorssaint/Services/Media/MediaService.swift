@@ -171,6 +171,33 @@ final class MediaWorkspaceSelection: ObservableObject {
     var pendingDrop: UUID?
     var loadedInitialInputs = false
     var durationLoading = MediaDurationLoading()
+    /// Temporary files the workspace created from pasted clipboard images.
+    /// The workspace owns these and removes them when they leave the input.
+    private(set) var stagedInputURLs: Set<URL> = []
+
+    /// Replaces the owned staged inputs with `staged` (restricted to the URLs
+    /// actually used), deleting any previously staged input that is no longer
+    /// an input. Callers pass an empty set when a non-paste input replaces a
+    /// pasted one, so the old temporary image is discarded.
+    func adoptStagedInputs(_ staged: Set<URL>, among urls: [URL]) {
+        let kept = staged.intersection(urls)
+        for url in stagedInputURLs.subtracting(kept) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        stagedInputURLs = kept
+    }
+
+    /// Removes every owned staged input, used when the workspace clears.
+    func retireStagedInputs() {
+        for url in stagedInputURLs {
+            try? FileManager.default.removeItem(at: url)
+        }
+        stagedInputURLs = []
+    }
+
+    func isStagedInput(_ url: URL) -> Bool {
+        stagedInputURLs.contains(url)
+    }
 
     func matches(_ result: MediaResult) -> Bool {
         let inputs = result.imageBatchItems.isEmpty ? [result.inputURL] : result.imageBatchItems.map(\.inputURL)
