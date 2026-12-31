@@ -114,6 +114,11 @@ struct NotchAgentStrings {
     func left(_ share: String) -> String { String(format: leftFormat, share) }
     func usedShare(_ share: String) -> String { String(format: usedFormat, share) }
     func updated(_ when: String) -> String { String(format: updatedFormat, when) }
+    /// A reading as VoiceOver says it, with its age once it shows quieter.
+    func reading(_ reading: String, staleSince observed: Date?, locale: Locale) -> String {
+        guard let observed else { return reading }
+        return reading + ", " + updated(observed.formatted(.relative(presentation: .named).locale(locale)))
+    }
     func claudeLimitsCurrent(_ when: String) -> String { String(format: claudeLimitsCurrentFormat, when) }
     func claudeLimitsStale(_ when: String) -> String { String(format: claudeLimitsStaleFormat, when) }
     func pricesFrom(_ day: String) -> String { String(format: pricesFromFormat, day) }

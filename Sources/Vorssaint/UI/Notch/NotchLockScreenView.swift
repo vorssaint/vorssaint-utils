@@ -340,6 +340,8 @@ struct NotchLockScreenActivities: View {
             downloads: gates.downloads && downloads.items.contains { $0.active && !$0.completed })
     }
 
+    private static let textOpacity = 0.92
+
     private func line(_ items: [NotchLockScreenActivity], at date: Date) -> some View {
         HStack(spacing: 26) {
             ForEach(items) { item in
@@ -349,7 +351,7 @@ struct NotchLockScreenActivities: View {
         }
         .font(.system(size: 15, weight: .semibold))
         .monospacedDigit()
-        .foregroundStyle(.white.opacity(0.92))
+        .foregroundStyle(.white.opacity(Self.textOpacity))
         .lineLimit(1)
         .fixedSize()
         .legibleOnWallpaper()
@@ -391,18 +393,25 @@ struct NotchLockScreenActivities: View {
             let reading = NotchAgentSupport.stripReading(usage.snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                                          display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                                          focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: date)
+            let staleSince = NotchAgentSupport.staleStripLimit(
+                usage.snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                claudeAccount: !usage.claudeProfile.isDefault, now: date)
             // The agents and their reading only: a project's name stays off
             // a screen anyone can walk up to.
             HStack(spacing: 7) {
                 HStack(spacing: 1) {
                     ForEach(working) { NotchAgentGlyph(provider: $0, size: 13) }
                 }
-                Text(working.map(\.displayName).joined(separator: " · ") + " " + reading)
+                Text(working.map(\.displayName).joined(separator: " · "))
+                    + Text(" " + reading)
+                        .foregroundStyle(.white.opacity(Self.textOpacity * NotchAgentSupport.limitOpacity(stale: staleSince != nil)))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel(working.map(\.displayName).joined(separator: ", ") + ", "
                                 + FeatureStrings.notchLockScreen(l10n.language).working)
-            .accessibilityValue(reading)
+            .accessibilityValue(FeatureStrings.notchAgents(l10n.language).reading(
+                reading, staleSince: staleSince, locale: l10n.language.formattingLocale()))
         case .downloads:
             // Progress without the file's name, which stays off the lock screen.
             let fraction = downloads.items.first(where: { $0.active && !$0.completed })?.fraction

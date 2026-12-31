@@ -255,11 +255,37 @@ enum NotchAgentSupport {
             let cost = metered.reduce(0) { $0 + $1.cost }
             return AgentFormat.cost(cost, partial: partial)
         case .limit:
-            guard let provider = AgentProvider.allCases.first(where: { provider in live.contains { $0.provider == provider } }),
-                  let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return elapsed() }
+            guard let window = stripLimit(snapshot, focus: focus, now: now)?.window else { return elapsed() }
             return AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction)
         }
     }
+
+    /// The first working agent's allowance, when it is known.
+    private static func stripLimit(_ snapshot: AgentUsageSnapshot, focus: NotchAgentLimitFocus,
+                                   now: Date) -> (provider: AgentProvider, window: AgentLimitWindow)? {
+        guard let provider = AgentProvider.allCases.first(where: { provider in snapshot.live.contains { $0.provider == provider } })
+        else { return nil }
+        return focusedLimit(snapshot.limits[provider], focus: focus, now: now).map { (provider, $0) }
+    }
+
+    /// When the allowance the strip shows was read, once it is old enough to
+    /// show quieter; nil for a current one and for any other reading.
+    static func staleStripLimit(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout, focus: NotchAgentLimitFocus,
+                                claudeAccount: Bool, now: Date) -> Date? {
+        guard readout == .limit, let provider = stripLimit(snapshot, focus: focus, now: now)?.provider else { return nil }
+        return staleLimit(snapshot, provider: provider, claudeAccount: claudeAccount, now: now)
+    }
+
+    /// When an agent's own limits were read, once its card shows them quieter.
+    /// A Claude profile the person chose has an account card, quieter sooner.
+    static func staleLimit(_ snapshot: AgentUsageSnapshot, provider: AgentProvider, claudeAccount: Bool,
+                           now: Date) -> Date? {
+        let limits = snapshot.limits[provider]
+        return limitsAreStale(limits, provider: provider, account: provider == .claude && claudeAccount, now: now) ? limits?.observedAt : nil
+    }
+
+    /// How strongly a limit reading shows, on its card and in the closed island.
+    static func limitOpacity(stale: Bool) -> Double { stale ? 0.6 : 1 }
 
     /// Settings must illustrate the selected reading even before any agent
     /// has reported an allowance. Example data stays in this preview copy.
