@@ -884,6 +884,7 @@ enum SettingsFeatureTests {
         let autoQuitBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
             switch key {
             case DefaultsKey.autoQuitEnabled: return true
+            case DefaultsKey.autoQuitDelaySeconds: return 300
             case DefaultsKey.autoQuitExceptions: return ["com.example.keep-running"]
             case DefaultsKey.autoQuitDockApps: return ["com.example.menu-bar"]
             default: return nil
@@ -896,6 +897,8 @@ enum SettingsFeatureTests {
            let payload = parsed as? [String: Any] {
             restoredAutoQuitSettings = SettingsBackupSupport.sanitizedSettings(from: payload)
         }
+        suite.expect(restoredAutoQuitSettings?[DefaultsKey.autoQuitDelaySeconds] as? Int == 300,
+               "a five-minute auto quit delay survives a settings backup")
         suite.expect(restoredAutoQuitSettings?[DefaultsKey.autoQuitEnabled] as? Bool == true
                 && restoredAutoQuitSettings?[DefaultsKey.autoQuitExceptions] as? [String]
                     == ["com.example.keep-running"]

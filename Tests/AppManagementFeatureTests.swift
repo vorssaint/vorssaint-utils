@@ -14,6 +14,12 @@ import VMStatisticsCompat
 enum AppManagementFeatureTests {
     static func run(_ suite: TestSuite) {
         let registeredDefaults = Defaults.registeredDefaults
+        suite.expect(registeredDefaults[DefaultsKey.autoQuitDelaySeconds] as? Int == 0
+                && AutoQuitSupport.validatedDelaySeconds(0) == 0
+                && AutoQuitSupport.validatedDelaySeconds(300) == 300
+                && AutoQuitSupport.validatedDelaySeconds(-1) == 0
+                && AutoQuitSupport.validatedDelaySeconds(Int.max) == 0,
+               "AutoQuit defaults to immediate, accepts five minutes, and falls back for invalid delays")
         suite.expect(registeredDefaults[DefaultsKey.extraBrightnessEnabled] as? Bool == false,
                "extra brightness is opt-in")
         suite.expect(registeredDefaults[DefaultsKey.extraBrightnessLevel] as? Int == 100,

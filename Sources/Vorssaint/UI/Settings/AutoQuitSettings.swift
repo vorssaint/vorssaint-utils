@@ -8,11 +8,17 @@ struct AutoQuitSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = AutoQuitService.shared
     @AppStorage(DefaultsKey.autoQuitEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.autoQuitDelaySeconds) private var delaySeconds = AutoQuitSupport.defaultDelaySeconds
     @State private var showingAppPicker = false
     @State private var showingDockAppPicker = false
 
     private var dockAppsText: AutoQuitDockAppsStrings {
         FeatureStrings.autoQuitDockApps(l10n.language)
+    }
+
+    private var quitDelay: Binding<Int> {
+        Binding(get: { AutoQuitSupport.validatedDelaySeconds(delaySeconds) },
+                set: { delaySeconds = $0 })
     }
 
     var body: some View {
@@ -25,6 +31,16 @@ struct AutoQuitSettings: View {
                 Text(l10n.s.autoQuitEnableCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                let delayText = FeatureStrings.autoQuitDelay(l10n.language)
+                Picker(delayText.title, selection: quitDelay) {
+                    ForEach(AutoQuitSupport.delayOptions, id: \.self) { seconds in
+                        Text(seconds == 0 ? delayText.immediately : Duration.seconds(seconds).formatted(
+                            .units(allowed: [.minutes, .seconds], width: .wide)
+                                .locale(l10n.language.formattingLocale())))
+                            .tag(seconds)
+                    }
+                }
+                .disabled(!enabled)
                 if enabled, service.isRunning {
                     Label(l10n.s.autoQuitActiveNow, systemImage: "checkmark.circle.fill")
                         .font(.caption)

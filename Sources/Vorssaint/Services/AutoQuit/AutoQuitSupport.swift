@@ -18,6 +18,13 @@ enum AutoQuitWindowEvent: Equatable {
 }
 
 enum AutoQuitSupport {
+    static let defaultDelaySeconds = 0
+    static let delayOptions: [Int] = [defaultDelaySeconds, 30, 60, 300, 600, 900, 1800]
+
+    static func validatedDelaySeconds(_ seconds: Int) -> Int {
+        delayOptions.contains(seconds) ? seconds : defaultDelaySeconds
+    }
+
     private static let hostBundleIdentifierKey = "CrBundleIdentifier"
     /// Some guest-app windows run as generated helper apps outside their
     /// container bundle. These identifiers are the only stable relationship

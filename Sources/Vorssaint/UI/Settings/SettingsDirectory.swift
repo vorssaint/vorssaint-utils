@@ -496,7 +496,7 @@ enum SettingsDirectory {
                                           FeatureStrings.windowMaximizerExclusions(language).listTitle]),
                                       ]),
                 SettingsDirectoryItem(page: .autoQuit, title: s.autoQuitName, icon: "xmark.rectangle",
-                                      keywords: [s.autoQuitEnable,
+                                      keywords: [s.autoQuitEnable, FeatureStrings.autoQuitDelay(language).title,
                                                  FeatureStrings.autoQuitDockApps(language).listTitle,
                                                  FeatureStrings.autoQuitDockApps(language).caption]),
                 SettingsDirectoryItem(page: .quitProtection,
