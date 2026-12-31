@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "選單列中的紅色麥克風表示此功能已開啟，並不保證所有 App 都已停止擷取音訊。",
         pastePlainName: "貼上為純文字",
         pastePlainCaption: "貼上拷貝的內容時去除顏色、字體和格式。原始內容仍保留在剪貼簿中。",
+        pastePlainRemoveLinksToggle: "移除連結",
+        pastePlainRemoveLinksCaption: "連結只貼上其顯示的文字，並移除文字中寫出的網址。只拷貝了一個連結時按原樣貼上。",
         launcherName: "快速面板",
         launcherCaption: "一個匯集你最愛工具的懸浮面板，隨時隨地用快速鍵喚出。",
         launcherOpenNow: "打開快速面板",

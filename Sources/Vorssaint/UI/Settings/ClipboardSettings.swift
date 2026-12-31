@@ -11,6 +11,7 @@ struct ClipboardSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @State private var clearingIDs: [UUID: Date]?
     @AppStorage(DefaultsKey.pastePlainEnabled) private var pastePlainEnabled = false
+    @AppStorage(DefaultsKey.pastePlainRemoveLinks) private var pastePlainRemoveLinks = false
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var enabled = false
     @AppStorage(DefaultsKey.clipboardHistoryLimit) private var limit = 50
     @AppStorage(DefaultsKey.clipboardHistoryRetentionDays) private var retentionDays = 0
@@ -133,6 +134,11 @@ struct ClipboardSettings: View {
                                           isEnabled: pastePlainEnabled) {
                         PastePlainService.shared.syncWithPreferences()
                     }
+                    Toggle(l10n.s.pastePlainRemoveLinksToggle, isOn: $pastePlainRemoveLinks)
+                        .disabled(!pastePlainEnabled)
+                    Text(l10n.s.pastePlainRemoveLinksCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     if pastePlainEnabled, pastePlain.shortcutRegistrationFailed {
                         Text(l10n.s.shortcutUnavailable)
                             .font(.caption)

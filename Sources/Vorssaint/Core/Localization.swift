@@ -391,6 +391,8 @@ struct Strings {
     let micMuteMenuBarCaption: String
     let pastePlainName: String
     let pastePlainCaption: String
+    let pastePlainRemoveLinksToggle: String
+    let pastePlainRemoveLinksCaption: String
     let launcherName: String
     let launcherCaption: String
     let launcherOpenNow: String
@@ -1583,6 +1585,8 @@ extension Strings {
         micMuteMenuBarCaption: "O microfone vermelho na barra de menus indica que o recurso está ativo. Isso não garante que todos os apps deixem de captar áudio.",
         pastePlainName: "Colar como texto puro",
         pastePlainCaption: "Cola o que foi copiado sem cores, fontes ou formatação. O conteúdo original continua no clipboard.",
+        pastePlainRemoveLinksToggle: "Remover links",
+        pastePlainRemoveLinksCaption: "Cola só o texto visível dos links e remove os endereços web escritos no texto. Uma cópia que é só um link é colada sem mudanças.",
         launcherName: "Painel rápido",
         launcherCaption: "Um painel flutuante com suas ferramentas favoritas, aberto por atalho de qualquer lugar.",
         launcherOpenNow: "Abrir painel rápido",
@@ -2735,6 +2739,8 @@ extension Strings {
         micMuteMenuBarCaption: "The red mic in the menu bar indicates that Mic Mute is on. It does not guarantee that all apps stop capturing audio.",
         pastePlainName: "Paste as plain text",
         pastePlainCaption: "Pastes what you copied without colors, fonts or formatting. The original stays on the clipboard.",
+        pastePlainRemoveLinksToggle: "Remove links",
+        pastePlainRemoveLinksCaption: "Pastes only the visible text of links and removes web addresses written in the text. A copy that is only a link pastes unchanged.",
         launcherName: "Quick panel",
         launcherCaption: "A floating panel with your favorite tools, summoned by a shortcut from anywhere.",
         launcherOpenNow: "Open quick panel",

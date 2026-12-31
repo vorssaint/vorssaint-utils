@@ -217,6 +217,8 @@ extension Strings {
         micMuteMenuBarCaption: "Červený mikrofón v lište s ponukami označuje zapnutú funkciu. Nezaručuje, že všetky aplikácie prestali zachytávať zvuk.",
         pastePlainName: "Vložiť ako čistý text",
         pastePlainCaption: "Vloží skopírovaný obsah bez farieb, písiem a formátovania. Originál ostáva v schránke.",
+        pastePlainRemoveLinksToggle: "Odstrániť odkazy",
+        pastePlainRemoveLinksCaption: "Vloží len viditeľný text odkazov a odstráni webové adresy zapísané v texte. Kópia, ktorá je len odkazom, sa vloží bez zmeny.",
         launcherName: "Rýchly panel",
         launcherCaption: "Plávajúci panel s vašimi obľúbenými nástrojmi, vyvolaný skratkou odkiaľkoľvek.",
         launcherOpenNow: "Otvoriť rýchly panel",
