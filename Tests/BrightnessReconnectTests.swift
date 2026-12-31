@@ -184,7 +184,8 @@ enum BrightnessReconnectTests {
         static func speakerEndpointIsConnected(_ entryID: UInt64?) -> Bool { false }
         func invalidateSpeakerRoutes() {}
         func probeAudio(for id: UInt32, service: CFTypeRef, chip: UInt32, path: String, registryEntryID: UInt64?)
-            -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, state: BrightnessDisplay.Audio)? {
+            -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, trustedUnmute: Bool,
+                state: BrightnessDisplay.Audio)? {
             fatalError("Audio should not be probed")
         }
 
