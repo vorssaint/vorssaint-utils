@@ -618,6 +618,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d 個連結",
         shelfTooltipLinkPlural: "%d 個連結",
         shelfActionOpen: "打開",
+        shelfActionCopyPath: "拷貝路徑",
         shelfActionOpenWith: "打開方式",
         shelfActionShare: "分享",
         shelfActionPin: "固定",

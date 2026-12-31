@@ -618,6 +618,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d개 링크",
         shelfTooltipLinkPlural: "%d개 링크",
         shelfActionOpen: "열기",
+        shelfActionCopyPath: "경로 복사",
         shelfActionOpenWith: "다음으로 열기",
         shelfActionShare: "공유",
         shelfActionPin: "고정",

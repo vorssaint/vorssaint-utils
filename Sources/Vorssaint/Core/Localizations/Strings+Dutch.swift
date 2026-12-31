@@ -615,6 +615,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d links",
         shelfTooltipLinkPlural: "%d links",
         shelfActionOpen: "Open",
+        shelfActionCopyPath: "Kopieer pad",
         shelfActionOpenWith: "Open met",
         shelfActionShare: "Deel",
         shelfActionPin: "Maak vast",

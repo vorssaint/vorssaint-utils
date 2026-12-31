@@ -653,6 +653,12 @@ final class ShelfTileView: NSView, NSDraggingSource {
                                 keyEquivalent: "")
         reveal.target = self
         menu.addItem(reveal)
+
+        let copyPath = NSMenuItem(title: strings.shelfActionCopyPath,
+                                  action: #selector(copyFilePaths),
+                                  keyEquivalent: "")
+        copyPath.target = self
+        menu.addItem(copyPath)
         return menu
     }
 
@@ -751,6 +757,16 @@ final class ShelfTileView: NSView, NSDraggingSource {
         guard let files = actionFiles, ShelfInteractionSupport.editableImage(in: files.urls) != nil,
               let reference = files.currentReferences.first else { return }
         ScreenshotService.shared.editImage(at: reference)
+    }
+
+    @objc private func copyFilePaths() {
+        // The references follow a file that was moved or renamed meanwhile.
+        let files = actionFiles?.currentReferences.compactMap(\.filePathURL) ?? []
+        let text = ShelfInteractionSupport.pathText(for: files)
+        guard !text.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
     }
 
     @objc private func revealFiles() {

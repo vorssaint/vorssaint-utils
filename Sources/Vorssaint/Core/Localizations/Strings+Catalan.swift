@@ -663,6 +663,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d enllaços",
         shelfTooltipLinkPlural: "%d enllaços",
         shelfActionOpen: "Obre",
+        shelfActionCopyPath: "Copia la ruta",
         shelfActionOpenWith: "Obre amb",
         shelfActionShare: "Comparteix",
         shelfActionPin: "Fixa",

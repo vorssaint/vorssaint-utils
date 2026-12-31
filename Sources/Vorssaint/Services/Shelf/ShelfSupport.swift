@@ -207,6 +207,12 @@ enum ShelfTileClickAction: Equatable {
 }
 
 enum ShelfInteractionSupport {
+    /// What Copy Path puts on the clipboard: one POSIX path per file, in the
+    /// Shelf's order, the way Finder's Copy as Pathname does.
+    static func pathText(for urls: [URL]) -> String {
+        urls.filter(\.isFileURL).map(\.path).joined(separator: "\n")
+    }
+
     static let fileClickModifiers: NSEvent.ModifierFlags = [.shift, .control, .command, .option, .function]
 
     /// Only a plain second click opens a file. Later clicks leave the

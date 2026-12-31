@@ -616,6 +616,7 @@ extension Strings {
         shelfTooltipLinkFew: "%d odkazy",
         shelfTooltipLinkPlural: "%d odkazů",
         shelfActionOpen: "Otevřít",
+        shelfActionCopyPath: "Kopírovat cestu",
         shelfActionOpenWith: "Otevřít v aplikaci",
         shelfActionShare: "Sdílet",
         shelfActionPin: "Připnout",
