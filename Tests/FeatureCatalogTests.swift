@@ -992,6 +992,28 @@ enum FeatureCatalogTests {
         } catch {
             suite.expect(false, "could not create the disk image exclusion fixture: \(error)")
         }
+        let volumeFixture = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorss-installer-volume-\(UUID().uuidString)", isDirectory: true)
+        do {
+            let fm = FileManager.default
+            defer { try? fm.removeItem(at: volumeFixture) }
+            try fm.createDirectory(at: volumeFixture.appendingPathComponent("Example.app/Contents"),
+                                   withIntermediateDirectories: true)
+            suite.expect(!DiskImageInstallerSupport.hasApplicationsLink(in: volumeFixture),
+                         "an image with only an app, such as a self-installer, is not drag-to-install")
+            let elsewhere = volumeFixture.appendingPathComponent("Applications")
+            try fm.createSymbolicLink(at: elsewhere,
+                                      withDestinationURL: volumeFixture.appendingPathComponent("Example.app"))
+            suite.expect(!DiskImageInstallerSupport.hasApplicationsLink(in: volumeFixture),
+                         "a link named Applications that points elsewhere does not count")
+            try fm.removeItem(at: elsewhere)
+            try fm.createSymbolicLink(at: volumeFixture.appendingPathComponent(" "),
+                                      withDestinationURL: URL(fileURLWithPath: "/Applications"))
+            suite.expect(DiskImageInstallerSupport.hasApplicationsLink(in: volumeFixture),
+                         "a drag-to-install link to Applications counts whatever its name")
+        } catch {
+            suite.expect(false, "could not create the disk image volume fixture: \(error)")
+        }
         let installerFM = InstallerFileManager(root: installerFixture)
         let installerApp = URL(fileURLWithPath: "/Volumes/Installer/Example.app")
         let missingUserDestination = installerFM.userApplications!
