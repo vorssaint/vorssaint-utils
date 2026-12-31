@@ -128,6 +128,126 @@ enum UtilitiesFeatureTests {
                        "the all-interfaces marker is translated for \(lang)")
             }
         }
+        for lang in AppLanguage.allCases {
+            let strings = FeatureStrings.portManager(lang)
+            suite.expect(PortManagerSource.Kind.allCases.allSatisfy { !strings.sourceName($0).isEmpty }
+                   && !strings.viewOptions.isEmpty && !strings.groupBySource.isEmpty && !strings.killAll.isEmpty,
+                   "port groups and their options are labelled in \(lang)")
+            suite.expect(strings.killGroupTitleFormat.components(separatedBy: "%@").count == 2,
+                   "the group confirmation names its folder once in \(lang)")
+            if lang != .enUS {
+                suite.expect(strings.killGroupMessage != PortManagerFeatureStrings.enUS.killGroupMessage
+                       && strings.sourceProject != PortManagerFeatureStrings.enUS.sourceProject,
+                       "the group strings are translated for \(lang)")
+            }
+        }
+
+        // MARK: Port manager groups
+
+        let home = "/Users/sam"
+        let files: Set<String> = [
+            "/Users/sam/.git", "/Users/sam/code/shop/.git", "/Users/sam/code/shop/web/package.json",
+            "/Users/sam/code/notes/pyproject.toml", "/Users/sam/code/notes/docs/requirements.txt",
+            "/opt/homebrew/.git"
+        ]
+        let folder = { (directory: String) in
+            PortManagerSupport.projectFolder(containing: directory, home: home, fileExists: files.contains)
+        }
+        suite.expect(folder("/Users/sam/code/shop/web/src") == "/Users/sam/code/shop",
+               "a server in a repository belongs to the repository, not to the package inside it")
+        suite.expect(folder("/Users/sam/code/notes/docs/build") == "/Users/sam/code/notes/docs",
+               "without a repository the closest folder with a manifest is the project")
+        suite.expect(folder("/Users/sam/Downloads") == nil && folder(home) == nil && folder("/") == nil
+               && folder("") == nil,
+               "a repository in the home folder does not turn everything below it into a project")
+        suite.expect(folder("/opt/homebrew/var") == nil,
+               "Homebrew's own repository is not a project")
+
+        let framework = "/opt/homebrew/Cellar/python/3.13/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python"
+        suite.expect(PortManagerSupport.appName(forExecutable: "/Applications/Docker.app/Contents/MacOS/com.docker.backend") == "Docker"
+               && PortManagerSupport.appName(forExecutable: "/Applications/Editor.app/Contents/Frameworks/Editor Helper.app/Contents/MacOS/helper") == "Editor",
+               "a helper belongs to the outermost app around it")
+        suite.expect([framework,
+                      "/Applications/Xcode.app/Contents/Developer/usr/bin/python3",
+                      "/Users/sam/code/shop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+                      "/opt/homebrew/bin/node"].allSatisfy { PortManagerSupport.appName(forExecutable: $0) == nil },
+               "interpreters, toolchains and a project's own dependencies are not apps that started a server")
+
+        let services = PortManagerSupport.parseServices(
+            "PID\tStatus\tLabel\n-\t0\tidle.job\n500\t0\thomebrew.mxcl.redis\n600\t0\tapplication.com.example.Terminal.1.2\n")
+        suite.expect(services == [500: "homebrew.mxcl.redis"],
+               "only running jobs are services, and an app opened from the Finder is not one")
+        let parents: [Int32: Int32] = [501: 500, 500: 1, 601: 600, 600: 1, 700: 701, 701: 700]
+        suite.expect(PortManagerSupport.service(for: 501, services: services) { parents[$0] } == "homebrew.mxcl.redis"
+               && PortManagerSupport.service(for: 601, services: services) { parents[$0] } == nil
+               && PortManagerSupport.service(for: 700, services: services) { parents[$0] } == nil,
+               "a child of a service belongs to it, a terminal's child does not, and a loop ends")
+
+        let source = { (service: String?, path: String, directory: String) in
+            PortManagerSupport.source(service: service, executablePath: path, workingDirectory: directory,
+                                      home: home, fileExists: files.contains)
+        }
+        let shop = PortManagerSource(kind: .project, name: "shop", path: "/Users/sam/code/shop")
+        suite.expect(source(nil, framework, "/Users/sam/code/shop") == shop
+               && source(nil, "/opt/homebrew/bin/node", "/Users/sam/code/shop/web") == shop,
+               "a server run by an interpreter belongs to its project folder, bundled or not")
+        suite.expect(source(nil, "/Applications/Editor.app/Contents/MacOS/node", "/Users/sam/code/shop")
+               == PortManagerSource(kind: .app, name: "Editor"),
+               "an app's helper opened on a project is not stopped with the project's servers")
+        suite.expect(source("com.example.worker", "/opt/homebrew/bin/node", "/Users/sam/code/shop").kind == .service,
+               "a launchd job stays a service even when it runs inside a repository")
+        suite.expect(source(nil, "/Applications/Docker.app/Contents/MacOS/backend", "/")
+               == PortManagerSource(kind: .app, name: "Docker")
+               && source(nil, "/usr/local/bin/tool", "/") == .other,
+               "without a job or a project, an app is named and anything else stays unattributed")
+
+        func row(_ port: Int, _ pid: Int32, _ name: String, _ from: PortManagerSource,
+                 startedAt: UInt64? = 10) -> PortManagerEntry {
+            PortManagerEntry(port: port, protocolName: "TCP", address: "127.0.0.1:\(port)", pid: pid,
+                             processName: name, startedAt: startedAt, source: from)
+        }
+        let docker = PortManagerSource(kind: .app, name: "Docker")
+        let redis = PortManagerSource(kind: .service, name: "homebrew.mxcl.redis")
+        let blog = PortManagerSource(kind: .project, name: "blog", path: "/Users/sam/code/blog")
+        let listing = [row(80, 1001, "proxy", docker), row(3000, 1002, "node", shop, startedAt: 20),
+                       row(4000, 1003, "ruby", blog, startedAt: 30), row(5173, 1002, "node", shop, startedAt: 20),
+                       row(6379, 1004, "redis-server", redis), row(8000, 1005, "api", shop, startedAt: nil),
+                       row(8001, 1006, "protected", shop), row(9000, 1007, "python", shop)]
+        suite.expect(PortManagerSupport.visible(listing, query: "", kind: nil, sort: .port) == listing,
+               "with no options chosen the ungrouped list is the listing as before")
+        suite.expect(PortManagerSupport.visible(listing, query: "BLOG", kind: nil, sort: .port).map(\.port) == [4000]
+               && PortManagerSupport.visible(listing, query: "", kind: .app, sort: .port).map(\.port) == [80]
+               && PortManagerSupport.visible(listing, query: "8000", kind: .app, sort: .port).isEmpty,
+               "the text filter also finds a source, and combines with the kind filter")
+        suite.expect(PortManagerSupport.visible(listing, query: "", kind: nil, sort: .newest).map(\.port).prefix(3) == [4000, 3000, 5173]
+               && PortManagerSupport.visible(listing, query: "", kind: nil, sort: .name).map(\.processName).first == "api",
+               "rows can be ordered by start time or by name")
+        let byPort = PortManagerSupport.groups(listing, sort: .port)
+        suite.expect(byPort.map(\.source) == [shop, blog, redis, docker]
+               && byPort[0].entries.map(\.port) == [3000, 5173, 8000, 8001, 9000],
+               "projects come before services and apps, each keeping its rows together")
+        suite.expect(PortManagerSupport.groups(listing, sort: .name).map(\.source) == [blog, shop, redis, docker],
+               "sorting by name orders the groups of one kind by their names")
+        let twin = PortManagerSource(kind: .project, name: "shop", path: "/Users/sam/work/shop")
+        suite.expect(PortManagerSupport.groups([row(1, 1, "a", shop), row(2, 2, "b", twin)], sort: .port).count == 2,
+               "two folders with one name stay two projects")
+
+        let guarded: (Int32, String) -> Bool = { _, name in name == "protected" }
+        let filtered = PortManagerSupport.visible(listing, query: "3000", kind: nil, sort: .port)
+        suite.expect(PortManagerSupport.stopTargets(for: byPort[0], among: listing, isProtected: guarded)
+               == [.init(pid: 1002, name: "node", startedAt: 20, ports: [3000, 5173]),
+                   .init(pid: 1007, name: "python", startedAt: 10, ports: [9000])],
+               "a group stop takes each program once, never a protected or unidentified one")
+        suite.expect(PortManagerSupport.stopTargets(for: PortManagerSupport.groups(filtered, sort: .port)[0],
+                                                    among: listing, isProtected: guarded).map(\.ports) == [[3000, 5173]],
+               "a filtered group stops only what it shows, and names every port that closes with it")
+        suite.expect(byPort.dropFirst(2).allSatisfy {
+            PortManagerSupport.stopTargets(for: $0, among: listing, isProtected: { _, _ in false }).isEmpty
+        }, "services and apps are never stopped as a group")
+
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.portManagerGroupBySource] as? Bool == true
+               && SettingsBackupSupport.exportKeys().contains(DefaultsKey.portManagerSortOrder),
+               "port grouping and order are registered, so they travel in backups")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.panelUtilityPortManager] as? Bool == true,
                "the port manager panel row ships visible like its siblings and travels in backups")
 
