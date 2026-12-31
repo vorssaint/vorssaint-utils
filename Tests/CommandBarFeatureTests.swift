@@ -825,6 +825,19 @@ enum CommandBarFeatureTests {
             suite.expect(runs(failing) == 1 && bar.hidden == 1
                          && ScriptRunHost.copied == [FeatureStrings.commandBar(L10n.shared.language).scriptRunFailed],
                    "a script that fails without printing answers with the failure, as its answer row would, found \(ScriptRunHost.copied)")
+            // Stopped at its own limit after printing part of an answer: the
+            // limit is the script's, and partial output is not an answer
+            // (issue #3966).
+            var stalled = script("Translate", printing: "partial")
+            try? Data("#!/bin/sh\necho run >> \"$0.runs\"\necho partial\nexec sleep 3\n".utf8)
+                .write(to: URL(fileURLWithPath: stalled.destination))
+            stalled.timeoutSeconds = 1
+            let stalledStart = Date()
+            returnOnScript(stalled, typed: "tr", saved: [stalled])
+            suite.expect(runs(stalled) == 1 && bar.hidden == 1
+                         && Date().timeIntervalSince(stalledStart) < 2.5
+                         && ScriptRunHost.copied == [FeatureStrings.commandBar(L10n.shared.language).scriptTimedOut],
+                   "a script past its own time limit answers with the timeout, not its partial output, found \(ScriptRunHost.copied)")
             let meanwhiles: [(what: String, typed: String, action: () -> Void)] = [
                 ("the field is edited", "co", { bar.query = "cop" }),
                 ("the bar lists a row's actions", "co", { bar.mode = .actions }),
@@ -2826,6 +2839,24 @@ enum CommandBarFeatureTests {
         let legacy = try? JSONDecoder().decode(CommandBarLink.self, from: Data("{}".utf8))
         suite.expect(legacy?.runsDirectly == false,
                "a shortcut saved before the mark existed still loads, unmarked")
+        suite.expect(legacy?.timeoutSeconds == CommandBarLink.defaultTimeoutSeconds
+                && CommandBarLink.defaultTimeoutSeconds == 5
+                && CommandBarLink(name: "h", kind: .script, destination: "/tmp/h").timeout == 5,
+               "a script saved before the time limit existed keeps the five seconds it always had")
+        var patient = directScript
+        patient.timeoutSeconds = 60
+        let savedPatient = CommandBarLinks.decode(CommandBarLinks.encode([patient]))
+        suite.expect(savedPatient.first?.timeoutSeconds == 60 && savedPatient.first?.timeout == 60,
+               "a script's own time limit survives a save")
+        func decodedTimeout(_ seconds: Int) -> Int? {
+            let json = #"[{"name":"t","kind":"script","destination":"/tmp/t","timeoutSeconds":"#
+                + "\(seconds)}]"
+            return CommandBarLinks.decode(Data(json.utf8)).first?.timeoutSeconds
+        }
+        suite.expect(decodedTimeout(0) == CommandBarLink.timeoutSecondsRange.lowerBound
+                && decodedTimeout(100_000) == CommandBarLink.timeoutSecondsRange.upperBound
+                && decodedTimeout(90) == 90,
+               "a saved time limit outside the allowed range is brought back into it")
         let overlappingScripts = [
             CommandBarLink(name: "run", kind: .script, destination: "/tmp/short"),
             CommandBarLink(name: "run report", kind: .script, destination: "/tmp/specific"),

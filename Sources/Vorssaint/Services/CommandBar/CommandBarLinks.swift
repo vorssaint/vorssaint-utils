@@ -50,6 +50,25 @@ struct CommandBarLink: Codable, Identifiable, Equatable {
     /// whose work is the effect, not the answer.
     var runsDirectly = false
 
+    /// How long a script may run before it is stopped, in seconds, both in
+    /// the bar and from its global shortcut. The default is the limit every
+    /// script had before it could be changed; a script that waits on the
+    /// network may need longer.
+    var timeoutSeconds = CommandBarLink.defaultTimeoutSeconds
+
+    static let defaultTimeoutSeconds = 5
+    /// Still bounded, so a script that never ends cannot hold a process for good.
+    static let timeoutSecondsRange = 1...300
+
+    /// The limit actually used, kept in range whatever was saved.
+    var timeout: TimeInterval {
+        TimeInterval(Self.clampedTimeout(timeoutSeconds))
+    }
+
+    static func clampedTimeout(_ seconds: Int) -> Int {
+        min(max(seconds, timeoutSecondsRange.lowerBound), timeoutSecondsRange.upperBound)
+    }
+
     /// True when the destination waits for whatever is typed after the name,
     /// which is what turns a link into a search.
     var takesQuery: Bool {
@@ -78,6 +97,8 @@ extension CommandBarLink {
                                                             forKey: .runsWithoutArgument) ?? false
         runsDirectly = try container.decodeIfPresent(Bool.self,
                                                      forKey: .runsDirectly) ?? false
+        timeoutSeconds = Self.clampedTimeout(
+            try container.decodeIfPresent(Int.self, forKey: .timeoutSeconds) ?? Self.defaultTimeoutSeconds)
     }
 }
 
