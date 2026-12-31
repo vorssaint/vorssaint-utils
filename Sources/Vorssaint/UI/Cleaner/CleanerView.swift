@@ -1083,7 +1083,7 @@ struct CleanerView: View {
 /// shared header and close affordance of the other hosted utilities.
 struct PanelCleanerView: View {
     @ObservedObject private var l10n = L10n.shared
-    @State private var scanHost = UUID()
+    let scanHost: UUID
     var onClose: () -> Void
 
     var body: some View {
@@ -1094,10 +1094,7 @@ struct PanelCleanerView: View {
                 Text(l10n.s.cleanerName)
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button {
-                    JunkCleaner.shared.cancelHostedScan(from: scanHost)
-                    onClose()
-                } label: {
+                Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)

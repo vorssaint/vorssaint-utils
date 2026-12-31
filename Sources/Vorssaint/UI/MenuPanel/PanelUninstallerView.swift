@@ -13,7 +13,7 @@ struct PanelUninstallerView: View {
     @Environment(\.notchPresentation) private var inNotch
     @State private var dropTargeted = false
     @State private var showingAppPicker = false
-    @State private var scanHost = UUID()
+    let scanHost: UUID
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
 
     var onClose: () -> Void
@@ -79,10 +79,7 @@ struct PanelUninstallerView: View {
             Label(l10n.s.uninstallerName, systemImage: "trash")
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
-            Button {
-                uninstaller.cancelHostedScan(from: scanHost)
-                onClose()
-            } label: {
+            Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(.secondary)

@@ -112,9 +112,9 @@ struct QuickLauncherView: View {
                 case .urlCleaner:
                     PanelURLCleanerView { launcher.closeUtility() }
                 case .uninstaller:
-                    PanelUninstallerView { launcher.closeUtility() }
+                    PanelUninstallerView(scanHost: launcher.scanHost) { launcher.closeUtility() }
                 case .cleaner:
-                    PanelCleanerView { launcher.closeUtility() }
+                    PanelCleanerView(scanHost: launcher.scanHost) { launcher.closeUtility() }
                 case .windowLayout:
                     PanelWindowLayoutView { launcher.closeUtility() }
                 case .toggles:
