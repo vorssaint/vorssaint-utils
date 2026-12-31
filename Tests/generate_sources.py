@@ -2118,6 +2118,7 @@ def main():
               "    private func endMusicStripSong(", "    private func musicStripHolds(",
               "    func musicStripStandIn("])
           .replace("NotchSupport.routes(notice.event)", "routesNotices")
+          .replace("NotchSupport.routes(.track)", "namesNewSongs")
           .replace("NotchSupport.routesShelf()", "routesShelf")
           .replace("NotchSupport.revealsShelfDrag()", "revealsShelfDrag")
           .replace("NotchMascotSupport.isEnabled()", "false")
