@@ -50,10 +50,21 @@ private struct NotchPresentationKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct DiskAnalyzerIslandViewportHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 extension EnvironmentValues {
     var notchPresentation: Bool {
         get { self[NotchPresentationKey.self] }
         set { self[NotchPresentationKey.self] = newValue }
+    }
+
+    /// Height of the Utilities scroll viewport in the island, so Disk Analyzer
+    /// can grow its map into leftover space when the silhouette opens tall.
+    var diskAnalyzerIslandViewportHeight: CGFloat? {
+        get { self[DiskAnalyzerIslandViewportHeightKey.self] }
+        set { self[DiskAnalyzerIslandViewportHeightKey.self] = newValue }
     }
 }
 

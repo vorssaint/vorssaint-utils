@@ -184,7 +184,8 @@ struct MenuPanelView: View {
     /// host already supplies the title and material; one native scroll view
     /// keeps long sections usable without nesting two scroll regions.
     private func embeddedPanel(size: CGSize) -> some View {
-        VStack(spacing: 12) {
+        let viewportHeight = max(0, size.height - DiskAnalyzerSupport.islandUtilitiesChromeHeight)
+        return VStack(spacing: 12) {
             Group {
                 if let selectedMetric { metricNavigationHeader(selectedMetric) }
                 else { sectionNavigation }
@@ -197,9 +198,10 @@ struct MenuPanelView: View {
                 }
                 .frame(width: size.width)
                 .environment(\.notchPresentation, true)
+                .environment(\.diskAnalyzerIslandViewportHeight, viewportHeight)
                 .environment(\.colorScheme, .dark)
             }
-            .frame(width: size.width, height: max(0, size.height - 96))
+            .frame(width: size.width, height: viewportHeight)
             footer
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -557,7 +559,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
     // are migrated once without disturbing the rest of the user's layout.
     case screenshot, quickLauncher, appUpdates, cleaner, homebrew, media, clipboard, windowLayout,
          uninstaller, cleanURL, cleaning, screenOCR, colorPicker, cameraPreview, scratchpad,
-         commandBar, screenRecorder, portManager
+         commandBar, screenRecorder, portManager, diskAnalyzer
 
     var id: String { rawValue }
 
@@ -583,6 +585,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
         case .scratchpad: return .scratchpad
         case .commandBar: return .commandBar
         case .portManager: return .portManager
+        case .diskAnalyzer: return .diskAnalyzer
         }
     }
 }
@@ -620,7 +623,9 @@ struct UtilitiesSection: View {
     @AppStorage(DefaultsKey.panelUtilityCommandBar) private var showCommandBar = true
     @AppStorage(DefaultsKey.panelUtilityScreenRecorder) private var showScreenRecorder = true
     @AppStorage(DefaultsKey.panelUtilityPortManager) private var showPortManager = true
+    @AppStorage(DefaultsKey.panelUtilityDiskAnalyzer) private var showDiskAnalyzer = true
     @ObservedObject private var recorder = ScreenRecorderService.shared
+    @ObservedObject private var diskAnalyzer = DiskAnalyzerService.shared
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardEnabled = false
     @AppStorage(DefaultsKey.panelUtilityOrder) private var utilityOrderRaw = ""
     @State private var draggingItem: UtilityPanelItem?
@@ -678,6 +683,11 @@ struct UtilitiesSection: View {
                     PanelInteractionState.shared.viewKeepsPopoverOpen = false
                     showPortManagerPanel = false
                 }
+            } else if diskAnalyzer.isPresentedInUtilities, features.isAvailable(.diskAnalyzer) {
+                PanelDiskAnalyzerView {
+                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
+                    diskAnalyzer.setPresentedInUtilities(false)
+                }
             } else {
                 PanelRowGroup(items: items(editing: editing), showsDragHandles: editing) { item in
                     PanelReorderableItem(item: item,
@@ -690,15 +700,30 @@ struct UtilitiesSection: View {
                 }
             }
         }
+        .onAppear {
+            // Command Bar bumps presentation id before Utilities exists; the
+            // change observer would start on the new id and miss it.
+            consumeDiskAnalyzerPresentationRequest()
+        }
         .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
             PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
         }
         .onChange(of: hostedSettingsPage) { _, page in
             PanelInteractionState.shared.hostedSettingsPage = page
         }
+        .onChange(of: diskAnalyzer.panelPresentationID) { _, _ in
+            consumeDiskAnalyzerPresentationRequest()
+        }
+        .onChange(of: features.isAvailable(.diskAnalyzer)) { _, available in
+            if !available {
+                diskAnalyzer.setPresentedInUtilities(false)
+            }
+        }
         .onDisappear {
             // Another section, or a metric, replacing this one takes the
             // tool off screen with it; a closed panel does not, and keeps it.
+            // Do not clear Disk Analyzer presentation here: island resizes
+            // recreate this section and must keep the taller results layout.
             PanelInteractionState.shared.viewKeepsPopoverOpen = false
             PanelInteractionState.shared.hostedSettingsPage = nil
         }
@@ -719,6 +744,9 @@ struct UtilitiesSection: View {
         if showWindowLayoutPanel { return .windowLayout }
         if showAppUpdatesPanel { return .appUpdates }
         if showPortManagerPanel { return .portManager }
+        if diskAnalyzer.isPresentedInUtilities, features.isAvailable(.diskAnalyzer) {
+            return .diskAnalyzer
+        }
         return nil
     }
 
@@ -729,6 +757,13 @@ struct UtilitiesSection: View {
         showUninstaller || showCleanerPanel || showURLCleaner || showHomebrewPanel
             || showMediaPanel || showClipboardPanel || showRecentCapturesPanel
             || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel
+            || (diskAnalyzer.isPresentedInUtilities && features.isAvailable(.diskAnalyzer))
+    }
+
+    private func consumeDiskAnalyzerPresentationRequest() {
+        guard features.isAvailable(.diskAnalyzer),
+              diskAnalyzer.consumePanelPresentationIfNeeded() else { return }
+        diskAnalyzer.setPresentedInUtilities(true)
     }
 
     /// Homebrew browsing behaves like an ordinary popover. Other hosted tools
@@ -784,6 +819,7 @@ struct UtilitiesSection: View {
         case .screenshot: return showScreenshot
         case .screenRecorder: return showScreenRecorder
         case .portManager: return showPortManager
+        case .diskAnalyzer: return showDiskAnalyzer
         }
     }
 
@@ -1028,6 +1064,14 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showPortManager,
                                 action: { showPortManagerPanel = true })
+        case .diskAnalyzer:
+            UtilityActionButton(title: FeatureStrings.diskAnalyzer(l10n.language).pageTitle,
+                                caption: FeatureStrings.diskAnalyzer(l10n.language).panelCaption,
+                                systemImage: "square.grid.3x3.fill",
+                                isEditing: editing,
+                                showsDragHandle: true,
+                                visibility: $showDiskAnalyzer,
+                                action: { diskAnalyzer.setPresentedInUtilities(true) })
         }
     }
 
@@ -1105,6 +1149,7 @@ struct UtilitiesSection: View {
         showQuickLauncher = true
         showCommandBar = true
         showPortManager = true
+        showDiskAnalyzer = true
     }
 
     private func grantAccessibility() {
