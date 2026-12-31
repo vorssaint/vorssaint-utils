@@ -2456,7 +2456,13 @@ enum NotchAgentTests {
             }
             let today = calendar.startOfDay(for: at(12))
             let tomorrow = calendar.date(from: DateComponents(year: 2026, month: month, day: day + 1))!
-            let records = [record(.claude, at(23, 30), cost: 3), record(.claude, tomorrow, cost: 7)]
+            var records: [AgentUsageRecord] = []
+            if hours == 25 {
+                records.append(record(.claude, AgentTimestamp.parse("2026-11-01T08:30:00Z")!, cost: 2))
+                records.append(record(.claude, AgentTimestamp.parse("2026-11-01T09:30:00Z")!, cost: 5))
+            }
+            records.append(record(.claude, at(23, 30), cost: 3))
+            records.append(record(.claude, tomorrow, cost: 7))
             let snapshot = AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
                                                       providers: [.claude], now: at(23, 45), calendar: calendar)
             let cached = AgentUsageSummaryCache().snapshot(records: records, limits: [:], live: [], plans: [:],
@@ -2467,6 +2473,13 @@ enum NotchAgentTests {
                          "\(zone) has \(hours) hour bars from the start of the day through 11 PM")
             suite.expect(snapshot.hours.last?.total.cost == 3 && snapshot.hours == cached.hours,
                          "\(zone) keeps 11:30 PM in the last bar and excludes the next midnight in both summaries")
+            if hours == 25 {
+                for summary in [snapshot, cached] {
+                    let repeated = summary.hours.filter { calendar.component(.hour, from: $0.start) == 1 }
+                    suite.expect(repeated.map(\.total.cost) == [2, 5],
+                                 "the two 1:30 AM records occupy separate 1 AM bars in chronological order")
+                }
+            }
         }
     }
 
