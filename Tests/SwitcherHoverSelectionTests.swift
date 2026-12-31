@@ -942,6 +942,33 @@ enum SwitcherHoverSelectionTests {
             service.cancelSession()
         }
 
+        Fake.reset(holding: [1])
+        let lockedService = Service()
+        lockedService.syncWithPreferences()
+        lockedService.open()
+        let targets = Array(lockedService.windows.prefix(2))
+        let key = DefaultsKey.switcherPreviewExcludedApps
+        var updates: [CGWindowID] = []
+        let refresh = provider.refreshPreviews(for: targets, excludedAppsKey: key) { id, _ in updates.append(id) }
+        suite.expect(wait { Fake.entered.wait(timeout: .now()) == .success }, "first preview starts before lock")
+        Fake.lock.withLock { Fake.screenVisible = false }
+        Fake.release.signal()
+        suite.expect(requestsFinished(refresh) && Fake.lock.withLock { Fake.calls == [1] }
+                     && updates.isEmpty && provider.cachedPreview(for: 1) == nil,
+                     "locking discards the in-flight result and prevents the next preview capture")
+
+        Fake.reset()
+        Fake.lock.withLock {
+            Fake.whileChecking = { Fake.lock.withLock { Fake.screenVisible = false } }
+        }
+        let queued = provider.refreshPreviews(for: targets, excludedAppsKey: key) { id, _ in updates.append(id) }
+        suite.expect(requestsFinished(queued) && Fake.lock.withLock { Fake.checks == 1 && Fake.calls.isEmpty },
+                     "a lock during queue preflight prevents even the first native capture")
+        let warm = Task.detached { await provider.warmPreviews(for: targets, excludedAppsKey: key) }
+        suite.expect(requestsFinished(warm) && Fake.lock.withLock { Fake.calls.isEmpty },
+                     "warming skips windows enumerated while the screen locked")
+        lockedService.cancelSession()
+
         // Switching to icon-only mode can leave the panel open with a captured
         // image awaiting publication and the next native call in progress.
         Fake.reset(holding: [2])
