@@ -73,7 +73,8 @@ final class ScreenTextService: ObservableObject {
     /// What a captured region turned out to hold.
     enum Outcome: Equatable {
         case qr(BarcodeDetector.Reading)
-        case text(String)
+        /// The copied text, and the other line-break choice when it differs.
+        case text(String, toggled: String? = nil)
         case empty
     }
 
@@ -122,8 +123,13 @@ final class ScreenTextService: ObservableObject {
                 switch outcome {
                 case .qr(let reading):
                     QRResultController.shared.show(reading: reading)
-                case .text(let text):
-                    Self.copyRecognizedText(text)
+                case .text(let text, let toggled):
+                    if let toggled, let self {
+                        self.copyOfferingLineBreakChoice(text, toggled: toggled,
+                                                         removedBreaks: removeLineBreaks, generation: generation)
+                    } else {
+                        Self.copyRecognizedText(text)
+                    }
                 case .empty:
                     QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrNoText)
                 }
@@ -175,9 +181,36 @@ final class ScreenTextService: ObservableObject {
                                     automaticallyDetectLanguage: false,
                                     preferredLanguages: fallbackLanguages)
         }
-        let text = QuickToolsSupport.joinedRecognizedText(lines,
-                                                         removingLineBreaks: removeLineBreaks)
-        return text.isEmpty ? .empty : .text(text)
+        let variants = QuickToolsSupport.recognizedTextVariants(lines,
+                                                               removingLineBreaks: removeLineBreaks)
+        return variants.text.isEmpty ? .empty : .text(variants.text, toggled: variants.toggled)
+    }
+
+    /// Copies recognized text, and the confirmation that shows it offers the
+    /// other line-break choice (issue #1794). Choosing it copies that text
+    /// instead, shows it in its place, and keeps the choice for the next
+    /// capture, as the setting does. Like the first copy, it answers only
+    /// while screen OCR is still on, no newer capture has started and nothing
+    /// was copied since. With the confirmation turned off the text is copied
+    /// as usual, and there is no card to offer the choice on.
+    private func copyOfferingLineBreakChoice(_ text: String, toggled: String, removedBreaks: Bool,
+                                             generation: Int) {
+        guard Self.copyAndConfirm(text, showConfirmation: false),
+              UserDefaults.standard.bool(forKey: DefaultsKey.screenOCRShowCopyConfirmation) else { return }
+        let strings = FeatureStrings.screenText(L10n.shared.language)
+        let changeCount = NSPasteboard.general.changeCount
+        let choice = QuickToolHUD.CopiedAction(
+            title: removedBreaks ? strings.ocrKeepBreaks : strings.ocrRemoveBreaks
+        ) { [weak self] in
+            guard let self, self.recognitionGeneration == generation,
+                  AppFeature.screenOCR.isAvailable,
+                  NSPasteboard.general.changeCount == changeCount else { return }
+            UserDefaults.standard.set(!removedBreaks, forKey: DefaultsKey.screenOCRRemoveLineBreaks)
+            self.copyOfferingLineBreakChoice(toggled, toggled: text, removedBreaks: !removedBreaks,
+                                             generation: generation)
+        }
+        QuickToolHUD.showCopied(title: removedBreaks ? strings.ocrCopiedWithoutBreaks : L10n.shared.s.copiedToClipboard,
+                                detail: text, action: choice)
     }
 
     private static func recognizedLines(
