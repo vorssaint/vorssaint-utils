@@ -442,7 +442,7 @@ enum SettingsFeatureTests {
         let startup = (try? String(contentsOfFile: "Sources/Vorssaint/main.swift", encoding: .utf8)) ?? ""
         let backupDispatch = startup.range(of: "if let command = SettingsBackupSupport.command(")
         if let migrate = startup.range(of: "Defaults.register()"),
-           let overlay = startup.range(of: "SettingsBackup.applyConfigFileAtLaunch()") {
+           let overlay = startup.range(of: "SettingsBackup.applyConfigFileAtLaunch(") {
             suite.expect(migrate.lowerBound < overlay.lowerBound,
                          "local preferences migrate before applying a partial startup declaration")
         } else { suite.expect(false, "startup runs local migrations and declarative settings") }

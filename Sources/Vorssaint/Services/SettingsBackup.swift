@@ -261,11 +261,18 @@ enum SettingsBackup {
                                         bundleID: String? = Bundle.main.bundleIdentifier,
                                         url: URL = configFileURL,
                                         defaults: UserDefaults = .standard,
-                                        running: (String) -> Bool = anotherInstanceIsRunning) -> Set<String> {
+                                        running: (String) -> Bool = anotherInstanceIsRunning,
+                                        excludingKeys: Set<String> = []) -> Set<String> {
         guard let bundleID, SettingsBackupSupport.appliesConfigFile(arguments: arguments),
               FileManager.default.fileExists(atPath: url.path), !running(bundleID),
               let imported = readSettings(at: url) else { return [] }
-        let settings = SettingsBackupSupport.configOverrides(from: imported)
+        var settings = SettingsBackupSupport.configOverrides(from: imported)
+        // Settings sync, when enabled, is the source of truth for the keys it
+        // owns. A stale launch config must not overwrite a synced preference
+        // (which would then be pushed back as a local change on the next sync).
+        if !excludingKeys.isEmpty {
+            settings = settings.filter { !excludingKeys.contains($0.key) }
+        }
         guard !settings.isEmpty else { return [] }
         let availability = AppFeature.availabilityDefaults
         let managedFeatures = Set(settings.keys.filter { availability[$0] != nil })

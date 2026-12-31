@@ -11,7 +11,11 @@ if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
 
 SuperKeyMappingGuard.runIfRequestedAndExit()
 Defaults.register()
-let configuredFeatureKeys = SettingsBackup.applyConfigFileAtLaunch()
+// Restore the local sync selection and baseline before the launch config is
+// applied, so a stale dotfile cannot overwrite a preference sync owns.
+SettingsSync.shared.restoreAtLaunch()
+let configuredFeatureKeys = SettingsBackup.applyConfigFileAtLaunch(
+    excludingKeys: SettingsSync.shared.syncedKeysIfEnabled)
 NotchControlItem.keyboardLightIsSupported = { BrightnessService.keyboardLightIsSupported }
 MouseAccelerationGuard.runIfRequestedAndExit()
 MouseAccelerationService.recoverPendingAtLaunch()
