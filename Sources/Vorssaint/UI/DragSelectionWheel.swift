@@ -17,6 +17,9 @@ import AppKit
     private static weak var selecting: NSWindow?
     /// The window whose press on text is still held with no loop following it.
     private static weak var held: NSWindow?
+    /// The buttons down right now. Dropping dragged text takes the release with
+    /// it, so `held` can outlast the press.
+    static var pressedMouseButtons: () -> Int = { NSEvent.pressedMouseButtons }
 
     /// Dispatches a window's event, noting while it runs whether a press
     /// began on a text view.
@@ -31,9 +34,9 @@ import AppKit
         case .leftMouseDown, .leftMouseUp:
             held = nil
             send()
-        case .scrollWheel where held === window:
+        case .scrollWheel where held === window && pressedMouseButtons() & 1 != 0:
             guard let hit = hitView(for: event, in: window) else { return send() }
-            hit.scrollWheel(with: event)
+            deliver(event, to: hit)
         default:
             send()
         }
@@ -53,6 +56,20 @@ import AppKit
             scroll(event)
         }
         return nil
+    }
+
+    /// Hands a wheel notch to `view`. A swipe, or a wheel smoothed into points,
+    /// would make its scroll view cancel the press that is selecting, and the
+    /// selection would stop following the pointer. Its points move the text here.
+    private static func deliver(_ event: NSEvent, to view: NSView) {
+        guard event.hasPreciseScrollingDeltas, let scrollView = view.enclosingScrollView else {
+            return view.scrollWheel(with: event)
+        }
+        let clip = scrollView.contentView
+        var bounds = clip.bounds
+        bounds.origin.y -= event.scrollingDeltaY
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scrollView.reflectScrolledClipView(clip)
     }
 
     private static func startsOnText(_ event: NSEvent, in window: NSWindow) -> Bool {
