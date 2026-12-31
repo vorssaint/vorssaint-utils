@@ -1504,7 +1504,7 @@ struct MediaWorkspaceView: View {
     private func acceptPaste(_ urls: [URL], stagedURLs: Set<URL>, tool: MediaTool) {
         guard let inputs = MediaSupport.pasteAcceptedInputs(
             urls,
-            inputTypes: inputTypes,
+            inputTypes: tool.inputTypes,
             allowsMultiple: tool == .imageCompressor,
             contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
         ) else {
