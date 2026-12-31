@@ -42,7 +42,10 @@ enum AgentUsageReadTests {
     }
 
     enum AgentUsageArchive {
-        static func load() -> AgentUsageReadProductionArchive.Contents? { nil }
+        typealias Contents = AgentUsageReadProductionArchive.Contents
+        /// Saved progress a test hands to the next start.
+        static var stored: Contents?
+        static func load() -> AgentUsageReadProductionArchive.Contents? { stored }
         static func resume(_ contents: AgentUsageReadProductionArchive.Contents, logs: Set<String>, since horizon: Date,
                            cursorRoot: URL?, shouldContinue: () -> Bool) -> AgentUsageReadProductionArchive.Resumed? {
             AgentUsageReadProductionArchive.resume(contents, logs: logs, since: horizon, cursorRoot: cursorRoot,
@@ -69,6 +72,7 @@ enum AgentUsageReadTests {
         static let horizon = TimeInterval(AgentUsageSnapshot.dayCount) * 86_400
         let queue = Queue()
         var home = FileManager.default.temporaryDirectory
+        var paused = false
         var readerSession = 1
         var watchedRoots: [AgentLogRoot] = []
         var readerCancellation: Cancellation? = Cancellation()
@@ -76,16 +80,34 @@ enum AgentUsageReadTests {
         var store = AgentUsageStore()
         var enabled: Set<AgentProvider> = []
         var readerClaudeProfile = ClaudeAccountProfile()
+        var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
+        var readerClaudeScopes: [String: String] = [:]
+        var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()
         var publications: [AgentUsageSnapshot] = []
         var events: [AgentUsageEvent] = []
         var savedMark: Int?
+        /// Stands in for a configured Claude folder on a slow disk.
+        var claudeFolderDelay: TimeInterval = 0
+        var claudeFolderResolutions = 0
+        var readerClaudeLimitKeys: [String: String] = [:]
+        var readerClaudeAliases: Set<String> = []
+        var claudePlan: AgentPlan?
+        var claudeOrganization: String?
+        var claudeIdentity: ClaudeAccountProfile.Identity?
+        var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
+        func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
+            -> (logs: [String: String], limitKeys: [String: String], profiles: [String: String]) {
+            claudeFolderResolutions += 1
+            if claudeFolderDelay > 0 { Thread.sleep(forTimeInterval: claudeFolderDelay) }
+            return (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeProfileLimitsState.limitKeys(accounts, home: home),
+                    ClaudeMonitoredAccount.profilePaths(accounts, home: home))
+        }
         func saveProgress() {}
         func startTimer() {}
         func loadPrices() {}
-        func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool) {}
         func readClaudePlan() {}
         func readClaudeApp(now: Date) {}
         func watch(_ roots: [AgentLogRoot]) { watchedRoots = roots }
@@ -523,6 +545,8 @@ enum AgentUsageReadTests {
         stopped.start(session: 2, providers: [.copilot], cancellation: cancellation)
         suite.expect(!stopped.snapshot.loaded && stopped.publications.isEmpty && stopped.store.records.isEmpty,
                      "an already cancelled startup cannot publish an empty loaded snapshot")
+        suite.expect(stopped.readerSession == 1 && stopped.watchedRoots.isEmpty,
+                     "a superseded queued startup leaves the reader session and watchers alone")
 
         let empty = Host()
         empty.home = folder.appending(path: "empty-home")

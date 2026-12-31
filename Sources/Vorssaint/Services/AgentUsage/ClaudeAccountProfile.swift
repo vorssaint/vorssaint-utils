@@ -24,6 +24,17 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         var usageFetched: Date?
         var rejected = false
         fileprivate var version: FileVersion?
+        /// The system uptime when the profile was read. It only moves forward,
+        /// so a later reading of a folder is always the newer one, whatever
+        /// dates the file carries or however the clock is set.
+        var observed = ProcessInfo.processInfo.systemUptime
+
+        /// When a reading was taken is not what it says, so a recheck of an
+        /// unchanged file compares equal.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.identity == rhs.identity && lhs.plan == rhs.plan && lhs.usageFetched == rhs.usageFetched
+                && lhs.rejected == rhs.rejected && lhs.version == rhs.version
+        }
     }
 
     /// Compare the actual file descriptor, including replacements and
@@ -127,13 +138,14 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
     /// memory. No email, account identifier or token enters the usage archive.
     func read(home: URL, reusing cached: Reading? = nil) -> Reading {
         let limit = 4 << 20
-        let rejected = Reading(rejected: true)
+        let observed = ProcessInfo.processInfo.systemUptime
+        let rejected = Reading(rejected: true, observed: observed)
         guard let folder = openMetadataDirectory(home: home) else { return rejected }
         defer { close(folder) }
         var info = stat()
         guard fstatat(folder, ".claude.json", &info, AT_SYMLINK_NOFOLLOW) == 0 else {
             // Desktop can be the only source when the default login is absent.
-            return errno == ENOENT && isDefault ? Reading() : rejected
+            return errno == ENOENT && isDefault ? Reading(observed: observed) : rejected
         }
         // People who keep their dotfiles in one place link the default login's
         // file there, and Claude follows the link. It sits in a home only its
@@ -148,17 +160,21 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         defer { close(fd) }
         guard fstat(fd, &info) == 0, Self.isProfile(info), info.st_size <= limit else { return rejected }
         let version = FileVersion(info)
-        if let cached, cached.version == version { return cached }
+        // An unchanged file still says who is signed in now.
+        if var cached, cached.version == version {
+            cached.observed = observed
+            return cached
+        }
         guard let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).read(upToCount: limit + 1),
               data.count == info.st_size, data.count <= limit else { return rejected }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return Reading(rejected: true, version: version)
+            return Reading(rejected: true, version: version, observed: observed)
         }
         let account = json["oauthAccount"] as? [String: Any]
         // Only an absent or null account means signed out. An unknown
         // account format cannot authorize another organization's history.
         if let value = json["oauthAccount"], !(value is NSNull), account == nil {
-            return Reading(rejected: true, version: version)
+            return Reading(rejected: true, version: version, observed: observed)
         }
         let identity = account.map {
             Identity(account: Self.text($0["accountUuid"]), email: Self.text($0["emailAddress"]),
@@ -173,7 +189,7 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
             guard CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue.isFinite, value.doubleValue > 0 else { return nil }
             return Date(timeIntervalSince1970: value.doubleValue / 1_000)
         }
-        return Reading(identity: identity, plan: plan, usageFetched: date, version: version)
+        return Reading(identity: identity, plan: plan, usageFetched: date, version: version, observed: observed)
     }
 
     func name(defaultName: String) -> String {

@@ -8,6 +8,7 @@ struct NotchAgentsView: View {
     let size: CGSize
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var accounts = CodexProfileLimitsService.shared
+    @ObservedObject private var claudeLimits = ClaudeProfileLimitsService.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchSettingsPreview) private var preview
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
@@ -30,12 +31,17 @@ struct NotchAgentsView: View {
         return NotchAgentSupport.showsCodexAccounts() ? accounts.states : []
     }
 
-    /// Only agents that left something on this Mac, or whose accounts were
-    /// added, get cards.
+    private var displayedSnapshot: AgentUsageSnapshot {
+        NotchAgentSupport.displayedSnapshot(usage.snapshot, claudeSnapshots: usage.claudeSnapshots,
+                                           filter: claude ? usage.claudeAccountFilter : nil)
+    }
+
+    /// Only agents with usage or configured accounts get cards.
     private var providers: [AgentProvider] {
         _ = (claude, codex, opencode, copilot, cursor)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
-                                               hasClaudeAccount: !usage.claudeProfile.isDefault)
+                                               hasClaudeAccount: NotchAgentSupport.hasClaudeAccounts(usage.claudeAccounts),
+                                               claudeFilter: claude ? usage.claudeAccountFilter : nil)
     }
 
     private var rows: [[NotchAgentTile]] {
@@ -43,23 +49,26 @@ struct NotchAgentsView: View {
         _ = (cardOrder, hiddenCards)
         return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
                                                               codexAccounts: codexAccounts.map(\.id),
-                                                              claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
+                                                              claudeAccounts: NotchAgentSupport.claudeAccountIDs(usage.claudeAccounts,
+                                                                  filter: usage.claudeAccountFilter),
                                                               snapshot: usage.snapshot),
                                       width: size.width)
     }
 
     var body: some View {
         Group {
-            if !usage.snapshot.loaded && codexAccounts.isEmpty {
+            if (!usage.snapshot.loaded || (claude && usage.claudeAccountFilter != nil && !displayedSnapshot.loaded)) && codexAccounts.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(text.loading).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if providers.isEmpty {
-                NotchEmptyView(symbol: "sparkles", message: text.empty)
+                // A chosen Claude account can leave nothing to show; its menu
+                // stays so the page can go back to every account.
+                NotchEmptyView(symbol: "sparkles", message: text.empty).notchBand(leading: { accountMenuIfListed })
             } else if rows.isEmpty {
-                NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards)
+                NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards).notchBand(leading: { accountMenuIfListed })
             } else {
                 let rows = rows
                 TimelineView(.periodic(from: .now, by: 15)) { context in
@@ -73,7 +82,10 @@ struct NotchAgentsView: View {
                 // The period drives several cards, so it sits in the island's
                 // top row, beside the camera, while any of them shows.
                 .notchBand(leading: {
-                    if rows.joined().contains(where: { $0.card.followsPeriod }) { periodMenu }
+                    HStack(spacing: 8) {
+                        accountMenuIfListed
+                        if rows.joined().contains(where: { $0.card.followsPeriod }) { periodMenu }
+                    }
                 })
             }
         }
@@ -82,12 +94,31 @@ struct NotchAgentsView: View {
         .onAppear {
             usage.pageDidAppear(preview: preview)
             accounts.pageDidAppear(preview: preview)
+            claudeLimits.pageDidAppear(preview: preview)
         }
         .onDisappear {
             guard !preview else { return }
             usage.pageDidDisappear()
             accounts.pageDidDisappear()
+            claudeLimits.pageDidDisappear()
         }
+    }
+
+    @ViewBuilder private var accountMenuIfListed: some View {
+        if claude, usage.claudeAccounts.count > 1 { accountMenu }
+    }
+
+    private var accountMenu: some View {
+        let strings = FeatureStrings.claudeAccount(l10n.language)
+        let title = usage.claudeAccounts.first { $0.id == usage.claudeAccountFilter }.map(claudeAccountName) ?? strings.allAccounts
+        let options = [NotchMenuItem(title: strings.allAccounts, checked: usage.claudeAccountFilter == nil) {
+            usage.claudeAccountFilter = nil
+        }] + usage.claudeAccounts.map { account in
+            NotchMenuItem(title: claudeAccountName(account), checked: usage.claudeAccountFilter == account.id) {
+                usage.claudeAccountFilter = account.id
+            }
+        }
+        return NotchMenuButton(title: title, items: options, cornerRadius: 9) { NotchBandMenuLabel(title: title) }
     }
 
     private var periodMenu: some View {
@@ -111,7 +142,22 @@ struct NotchAgentsView: View {
     }
 
     @ViewBuilder private func card(_ tile: NotchAgentTile, now: Date) -> some View {
-        let snapshot = usage.snapshot
+        let snapshot = displayedSnapshot
+        if NotchAgentSupport.cardIsLoading(tile.card, snapshot: snapshot) {
+            NotchAgentCardChrome {
+                VStack(alignment: .leading, spacing: 6) {
+                    NotchAgentCardHeader(title: text.card(tile.card), symbol: tile.card.symbol)
+                    Text(text.loading)
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        } else {
+            cardContent(tile, snapshot: snapshot, now: now)
+        }
+    }
+
+    @ViewBuilder private func cardContent(_ tile: NotchAgentTile, snapshot: AgentUsageSnapshot, now: Date) -> some View {
         let shown = chosenPeriod
         switch tile.card {
         case .limits:
@@ -141,12 +187,22 @@ struct NotchAgentsView: View {
     }
 
     private func account(_ tile: NotchAgentTile, now: Date) -> NotchAgentAccount? {
-        if tile.provider == .claude, tile.accountID != nil {
+        if tile.provider == .claude, let id = tile.accountID,
+           let account = usage.claudeAccounts.first(where: { $0.id == id }) {
             let strings = FeatureStrings.codexAccounts(l10n.language)
-            return NotchAgentAccount(name: claudeAccountName, limits: usage.snapshot.limits[.claude],
-                plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
-                failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
-                checkLabel: strings.check, refresh: usage.checkClaudeAccount)
+            let name = claudeAccountName(account)
+            if id == usage.claudeProfile.id {
+                return NotchAgentAccount(name: name, limits: usage.snapshot.limits[.claude],
+                    plan: usage.snapshot.claudePlans[id]?.name, checking: usage.claudeAccountChecking,
+                    failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
+                    checkLabel: strings.check, refresh: usage.checkClaudeAccount)
+            }
+            let state = claudeLimits.states.first { $0.id == id }
+            return NotchAgentAccount(name: name, limits: AgentClaudeServer.current(state?.limits, now: now),
+                plan: ClaudeProfileLimitsState.cardPlan(state, snapshot: usage.snapshot.claudePlans[id])?.name,
+                checking: state?.checking ?? false,
+                failure: state?.failure.map(text.claudeCode), refreshHint: strings.refreshHint,
+                checkLabel: strings.check) { claudeLimits.refresh(id: id, force: true) }
         }
         guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
         let strings = FeatureStrings.codexAccounts(l10n.language)
@@ -164,10 +220,17 @@ struct NotchAgentsView: View {
                                  checkLabel: strings.check) { accounts.refresh(id: id, force: true) }
     }
 
+    private func claudeAccountName(_ account: ClaudeMonitoredAccount) -> String {
+        let email = account.id == usage.claudeProfile.id ? usage.claudeAccountIdentity?.email
+            : claudeLimits.states.first { $0.id == account.id }?.identity?.email
+        return account.displayName(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount, email: email)
+    }
+
     private var claudeAccountName: String {
-        let name = usage.claudeProfile.name(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount)
-        guard let email = usage.claudeAccountIdentity?.email else { return name }
-        return usage.claudeProfile.isDefault ? email : name + " · " + email
+        if let primary = usage.claudeAccounts.first { return claudeAccountName(primary) }
+        return ClaudeMonitoredAccount(directory: usage.claudeProfile.directory)
+            .displayName(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount,
+                         email: usage.claudeAccountIdentity?.email)
     }
 }
 
@@ -526,7 +589,7 @@ private struct NotchAgentSpendCard: View {
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 5) {
                 NotchAgentCardHeader(title: text.spendCard, symbol: NotchAgentCard.spend.symbol) {
-                    if period == .month { multiples(usage) }
+                    if period == .month { multiples }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(amount)
@@ -557,13 +620,11 @@ private struct NotchAgentSpendCard: View {
     }
 
     /// Thirty days of API value against a plan's monthly price.
-    @ViewBuilder private func multiples(_ usage: AgentPeriodUsage) -> some View {
+    @ViewBuilder private var multiples: some View {
         HStack(spacing: 3) {
             ForEach(providers) { provider in
-                if let plan = snapshot.plans[provider], let price = plan.monthlyPrice, price > 0,
-                   let totals = usage.byProvider[provider], !totals.hasPartialCost, totals.cost > 0 {
-                    let ratio = totals.cost / price
-                    let multiple = ratio.formatted(.number.precision(.fractionLength(ratio < 10 ? 1 : 0))) + "×"
+                if let plan = snapshot.plans[provider], let value = snapshot.planMultiple(for: provider) {
+                    let multiple = value.formatted(.number.precision(.fractionLength(value < 10 ? 1 : 0))) + "×"
                     NotchAgentChip(text: multiple, tint: provider.tint)
                         .help(text.planMultiple(multiple, plan: "\(provider.displayName) \(plan.name)"))
                 }
