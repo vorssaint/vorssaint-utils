@@ -112,6 +112,11 @@ enum NotchMirrorContract {
 
     class State {
         var showsOnAllDisplays = true, running = true, suspended = false
+        var visitsPointerDisplay = false
+        var visitingDisplayID: CGDirectDisplayID?
+        var homeDisplayID: CGDirectDisplayID? = 1
+        var homeSideRoom: CGFloat?
+        var homeMenuSpaceGeneration = 0
         var windowHost: Host? = Host()
         var mirrorHeldForArrival: CGDirectDisplayID?
         var displayID: CGDirectDisplayID? = 1
@@ -462,6 +467,75 @@ enum NotchMirrorContract {
                      && model.update(geometry: external2, strip: external2, size: CGSize(width: 120, height: 24), activity: .music)
                      && model.activity == .music,
                      "a copy is only redrawn when what it shows changes")
+        visitContracts(suite)
+    }
+
+    /// Opening at the pointer, the island visits another display only while
+    /// it is open, and the display it rests on shows its copy meanwhile.
+    private static func visitContracts(_ suite: TestSuite) {
+        let builtIn = NSScreen(1, CGRect(x: 0, y: 0, width: 1470, height: 956), notched: true)
+        let external = NSScreen(2, CGRect(x: 1470, y: -86, width: 1920, height: 1080))
+        let third = NSScreen(3, CGRect(x: -1920, y: 0, width: 1920, height: 1080))
+        NSScreen.screens = [builtIn, external, third]
+        NSScreen.screensHaveSeparateSpaces = false
+        let service = Service()
+        service.showsOnAllDisplays = false
+        service.visitsPointerDisplay = true
+        service.syncMirrors()
+        suite.expect(!service.mirrors.values.contains { $0.model.shown },
+                     "an island resting on its own display leaves the other displays empty")
+
+        // Opening on the external display: the copy goes up before the island leaves.
+        service.homeSideRoom = 120
+        service.visitingDisplayID = 2
+        service.syncMirrors()
+        let home = service.mirrors[1]
+        suite.expect(home?.model.shown == true && home?.host.panel.isVisible == true
+                     && home?.model.geometry.isNotched == true && home?.model.geometry.compactSideRoom == 120
+                     && service.mirrors[2]?.model.shown != true && service.mirrors[3]?.model.shown != true,
+                     "the display the island rests on shows its closed copy, with the room it had, and no other display does")
+        service.displayID = 2
+        service.syncMirrors()
+        suite.expect(home?.model.shown == true && home?.host.presented.count == 1
+                     && service.mirrors[2]?.model.shown != true && service.mirrors[3]?.model.shown != true,
+                     "the visited display gets no copy, and the copy at home stays as it was")
+
+        // Another app's menus at home, measured during the visit, reshape the copy.
+        service.homeMenuSpaceGeneration = 2
+        service.applyHomeMenuSpace(300, generation: 1)
+        suite.expect(home?.model.geometry.compactSideRoom == 120 && home?.host.presented.count == 1,
+                     "a measurement overtaken by a newer one leaves the copy alone")
+        service.applyHomeMenuSpace(nil, generation: 2)
+        suite.expect(home?.model.shown == true && home?.model.geometry.compactSideRoom == nil
+                     && home?.host.presented.count == 2,
+                     "menus that leave no room at home take the copy's wings, leaving the camera covered")
+        service.applyHomeMenuSpace(120, generation: 2)
+        suite.expect(home?.model.geometry.compactSideRoom == 120, "room coming back at home restores the copy's wings")
+
+        // A click on the copy brings the island home and opens it there at once.
+        service.expanded = true
+        home?.host.activate?()
+        suite.expect(service.collapses == 1 && service.opened == 1 && service.moves.isEmpty,
+                     "clicking the copy closes the visiting island and opens it where it rests")
+
+        // Closed, the island goes home out of sight; the copy waits for it.
+        service.visitingDisplayID = nil
+        service.mirrorHeldForArrival = 1
+        service.displayID = 1
+        service.syncMirrors()
+        suite.expect(home?.model.shown == true && home?.host.hides == 0,
+                     "the copy stays until the returning island is drawn over it")
+        service.mirrorHeldForArrival = nil
+        service.syncMirrors()
+        suite.expect(home?.model.shown == false && home?.host.hides == 1
+                     && !service.mirrors.values.contains { $0.model.shown },
+                     "the copy steps aside once the island is back, leaving no island on the visited display")
+
+        let hosts = service.mirrors.values.map(\.host)
+        service.visitsPointerDisplay = false
+        service.syncMirrors()
+        suite.expect(service.mirrors.isEmpty && hosts.allSatisfy { $0.closes == 1 },
+                     "leaving the choice closes the copy kept for visits")
     }
 
     /// A pending arrival may retain an eligible copy, but cannot overrule the

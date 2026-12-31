@@ -208,6 +208,8 @@ enum NotchScreenRefreshContract {
         var collapses = 0
         func syncWithPreferences() { preferenceSyncs += 1 }
         func readMenuSpace() { reads += 1 }
+        var homeRemeasures = 0
+        func remeasureHomeMenuSpace() { homeRemeasures += 1 }
         func applyEffectiveMenuSpace(_ room: CGFloat?) {
             guard geometry.compactSideRoom != room else { return }
             appliedRooms.append(room)
@@ -431,6 +433,8 @@ enum NotchScreenRefreshContract {
         suite.expect(simulated.geometry.compactSideRoom == 64 && simulated.menuSpaceGeneration > beforeChange
                && simulated.presentations == beforePresentation && simulated.reads == beforeReads + 1,
                "switching apps keeps the simulated cutout on screen and starts the read that decides whether it stays")
+        suite.expect(simulated.homeRemeasures == 1,
+               "switching apps also measures the menus a visiting island's copy rests among")
         suite.expect(simulated.panel?.resignations == 1 && simulated.collapses == 0,
                "another app taking focus releases the island's key status without collapsing a closed island")
         simulated.syncMenuSpaceMonitoring()

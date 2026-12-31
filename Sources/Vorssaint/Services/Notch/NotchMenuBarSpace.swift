@@ -7,8 +7,15 @@ import ApplicationServices
 /// Geometry only: never reads menu titles, opens menus or requests permission.
 /// Run off-main. Missing geometry fails closed rather than covering a menu.
 enum NotchMenuBarSpace {
+    /// The island's own windows are never status items: the island, and its
+    /// copy on the display it rests on while it visits another one.
+    static func isOwn(_ number: Int, ownWindow: Int, otherOwnWindows: Set<Int>) -> Bool {
+        number == ownWindow || otherOwnWindows.contains(number)
+    }
+
     static func measure(pid: pid_t, geometry: NotchGeometry, primaryTop: CGFloat,
-                        ownWindow: Int, hasAccessibility: () -> Bool = AXIsProcessTrusted) -> CGFloat? {
+                        ownWindow: Int, otherOwnWindows: Set<Int> = [],
+                        hasAccessibility: () -> Bool = AXIsProcessTrusted) -> CGFloat? {
         guard hasAccessibility() else { return nil }
         let reader = NotchMenuBarAXReader(primaryTop: primaryTop)
         let app = AXUIElementCreateApplication(pid)
@@ -19,7 +26,8 @@ enum NotchMenuBarSpace {
         var statusItems: [CGRect] = []
         guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
         for window in windows {
-            guard let number = window[kCGWindowNumber as String] as? Int, number != ownWindow,
+            guard let number = window[kCGWindowNumber as String] as? Int,
+                  !isOwn(number, ownWindow: ownWindow, otherOwnWindows: otherOwnWindows),
                   let layer = window[kCGWindowLayer as String] as? Int,
                   layer >= Int(CGWindowLevelForKey(.statusWindow)),
                   layer <= Int(CGWindowLevelForKey(.statusWindow)) + 1,

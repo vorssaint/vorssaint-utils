@@ -209,6 +209,17 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         return true
     }
 
+    /// A window already out of sight arrives on another display the way a
+    /// moved one does: its new frame and shape are drawn while it is away,
+    /// and `orderFrontForRelocation` brings it in over what shows there.
+    func prepareHiddenArrival() {
+        guard !isPresented else { return }
+        relocationGeneration += 1
+        relocationHidden = true
+        restoresKeyAfterRelocation = false
+        panel.holdsWave = true
+    }
+
     /// Brings back a window ordered out for a display change, once its content
     /// has been drawn for the display it is moving to.
     func orderFrontForRelocation() {
