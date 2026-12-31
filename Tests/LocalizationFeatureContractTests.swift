@@ -232,6 +232,16 @@ enum LocalizationFeatureContractTests {
             suite.expect(!previewApps.dockAppScopeCaption.isEmpty
                    && previewApps.dockAppScopeCaption != previewApps.caption,
                    "\(prefix) Dock icon filtering and pausing thumbnail capture have distinct explanations")
+            suite.expect(previewApps.pauseCaption(for: DefaultsKey.windowPreviewExcludedApps, dockPreviewEnabled: true)
+                       == "\(previewApps.caption)\n\(previewApps.hideDockPreviewHint)"
+                   && previewApps.hideDockPreviewHint.contains(FeatureStrings.quitProtection(language).appScope)
+                   && !previewApps.hideDockPreviewHint.contains("—"),
+                   "\(prefix) the Dock pause list names the picker that hides an app's preview")
+            suite.expect(previewApps.pauseCaption(for: DefaultsKey.windowPreviewExcludedApps, dockPreviewEnabled: false)
+                       == previewApps.caption
+                   && previewApps.pauseCaption(for: DefaultsKey.switcherPreviewExcludedApps, dockPreviewEnabled: true)
+                       == previewApps.caption,
+                   "\(prefix) the pause list leaves out the picker where the page does not show it")
             suite.expect(!strings.dockPreviewCurrentSpaceOnlyCaption.isEmpty
                    && !strings.dockPreviewCurrentSpaceOnlyCaption.contains("—")
                    && strings.dockPreviewCurrentSpaceOnlyCaption != strings.switcherCurrentSpaceOnlyCaption,

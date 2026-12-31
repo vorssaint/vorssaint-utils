@@ -5,6 +5,7 @@ import SwiftUI
 
 struct WindowPreviewExclusionsList: View {
     @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.dockPreviewEnabled) private var dockPreviewEnabled = false
     @State private var apps: [String]
     private let key: String
 
@@ -20,7 +21,7 @@ struct WindowPreviewExclusionsList: View {
 
     var body: some View {
         AppBundleList(title: text.listTitle,
-                      caption: text.caption,
+                      caption: text.pauseCaption(for: key, dockPreviewEnabled: dockPreviewEnabled),
                       addTitle: text.addButton,
                       removeLabel: text.removeButton,
                       bundleIDs: apps,
