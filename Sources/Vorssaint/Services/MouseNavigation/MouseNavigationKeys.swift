@@ -45,7 +45,7 @@ enum MouseNavigationKeys {
     /// Asks the system where it put the two shortcuts. The answer only lands on
     /// the next turn of the run loop, so nothing is known when this returns;
     /// it is asked once when the feature starts and again whenever the keyboard
-    /// changes, both far ahead of any click.
+    /// changes, both far ahead of any click. A gesture asks before it navigates.
     static func refresh() {
         guard let mainMenu = NSApp?.mainMenu else { return }
         // macOS gives a shortcut only to the first item that declares it, so a

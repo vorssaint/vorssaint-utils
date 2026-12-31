@@ -750,11 +750,12 @@ def main():
                         "    private func handleLaunch(", "    private func handleMediaKeyEvent("])
           + "}\n}\n")
     middle_click_lifecycle = "".join(
-        declaration("Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift", prefix)
+        declaration("Sources/Vorssaint/Services/Trackpad/TrackpadTouchService.swift", prefix)
         .replace("private ", "", 1) for prefix in [
             "    private func startMultitouch(", "    private func stopMultitouch(",
             "    private func restartMultitouch(", "    private func installHotplugObserver(",
-            "    private func removeObservers(", "    private func stop("])
+            "    private func removeObservers(", "    private func stop(",
+            "    func subscribe(", "    func unsubscribe("])
     for function in ["IONotificationPortCreate", "IONotificationPortSetDispatchQueue",
                      "IOServiceAddMatchingNotification", "IOServiceMatching", "IOIteratorNext",
                      "IOObjectRelease", "IONotificationPortDestroy"]:
@@ -3414,6 +3415,10 @@ def main():
           + "final class Host: Fixture {\n"
           + declaration(window_maximizer, "    private func toggle(").replace("private ", "", 1)
           + declaration(window_maximizer, "    private func axFrame(")
+          + "}\n}\n")
+    write("WindowMinimizeOverview.swift", "import AppKit\nimport ApplicationServices\n"
+          + "extension WindowMinimizeOverviewTests {\nfinal class Host: Fixture {\n"
+          + declaration(window_directional, "    private func minimize(target:").replace("private ", "", 1)
           + "}\n}\n")
     window_gesture = "Sources/Vorssaint/Services/WindowLayout/WindowGestureSupport.swift"
     write("WindowEdgeSnapRuntime.swift", "import AppKit\nimport CoreGraphics\nimport Foundation\n"

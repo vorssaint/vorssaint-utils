@@ -1829,51 +1829,8 @@ enum PointerInputFeatureTests {
                    && Defaults.sanitizedMiddleClickTapFingers(2) == 0
                    && Defaults.sanitizedMiddleClickTapFingers(-1) == 0,
                "any other tap finger count means off")
-        suite.expect(MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                exceededFingerCount: false, buttonPressedDuring: false,
-                                                positionUnavailable: false, systemDragGestureEnabled: false,
-                                                tapFingers: 3),
-               "a quick still three-finger tap fires")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: false, buttonPressedDuring: false,
-                                                 positionUnavailable: false, systemDragGestureEnabled: false,
-                                                 tapFingers: 3, secondsSinceLastKeyDown: 0.1),
-               "stray trackpad contact while typing never fires a middle click")
-        suite.expect(MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                exceededFingerCount: false, buttonPressedDuring: false,
-                                                positionUnavailable: false, systemDragGestureEnabled: false,
-                                                tapFingers: 3, secondsSinceLastKeyDown: 1.0),
-               "tap to middle click resumes after keyboard activity settles")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.2, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: false, buttonPressedDuring: false,
-                                                 positionUnavailable: false, systemDragGestureEnabled: false,
-                                                 tapFingers: 3),
-               "a swipe never fires the tap")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.8, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: false, buttonPressedDuring: false,
-                                                 positionUnavailable: false, systemDragGestureEnabled: false,
-                                                 tapFingers: 3),
-               "resting fingers never fire the tap")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: false, buttonPressedDuring: true,
-                                                 positionUnavailable: false, systemDragGestureEnabled: false,
-                                                 tapFingers: 3),
-               "a physical click during the touch belongs to the press path")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: true, buttonPressedDuring: false,
-                                                 positionUnavailable: false, systemDragGestureEnabled: false,
-                                                 tapFingers: 3),
-               "extra fingers cancel the tap")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: false, buttonPressedDuring: false,
-                                                 positionUnavailable: true, systemDragGestureEnabled: false,
-                                                 tapFingers: 3),
-               "unreadable touch positions stand the tap down")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                 exceededFingerCount: false, buttonPressedDuring: false,
-                                                 positionUnavailable: false, systemDragGestureEnabled: true,
-                                                 tapFingers: 3),
-               "three-finger tap stands down while the system drag gesture owns it")
+        // The tap's own rules are judged by the gesture recognizer, which owns
+        // every multi-finger tap; see TrackpadGestureTests.
         suite.expect(MiddleClickSupport.radialMenuTapFingers(radialMenuWantsTap: true, middleClickTapFingers: 0) == 4
                 && MiddleClickSupport.radialMenuTapFingers(radialMenuWantsTap: true, middleClickTapFingers: 3) == 4
                 && MiddleClickSupport.radialMenuTapFingers(radialMenuWantsTap: false, middleClickTapFingers: 0) == 0,
@@ -1928,16 +1885,6 @@ enum PointerInputFeatureTests {
         suite.expect(RadialMenuSupport.sanitizedProfiles([forwardWheel, savedCopy]).map(\.mouseButton)
                 == [RadialMenuMouseTrigger.forward.rawValue, RadialMenuMouseTrigger.off.rawValue],
                "a button saved on two wheels stays on the first, the only one it ever opened")
-        suite.expect(MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.01,
-                                                exceededFingerCount: false, buttonPressedDuring: false,
-                                                positionUnavailable: false, systemDragGestureEnabled: true,
-                                                tapFingers: 4),
-               "four-finger tap stays available alongside the system drag gesture")
-        suite.expect(!MiddleClickSupport.tapShouldFire(duration: 0.15, maxMovement: 0.01, maxSpreadChange: 0.2,
-                                                 exceededFingerCount: false, buttonPressedDuring: false,
-                                                 positionUnavailable: false, systemDragGestureEnabled: false,
-                                                 tapFingers: 4),
-               "a pinch or spread never fires the tap even with a still centroid")
 
         // MARK: Cut and paste move progress (issue #168)
 
@@ -4241,6 +4188,7 @@ enum PointerInputFeatureTests {
                          "Sources/Vorssaint/Services/Finder/FinderCutPaste.swift",
                          "Sources/Vorssaint/Services/Finder/FinderRenameService.swift",
                          "Sources/Vorssaint/Services/KeyboardDebounce/KeyboardDebounceService.swift",
+                         "Sources/Vorssaint/Services/Trackpad/TrackpadGestureService.swift",
                          "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift",
                          "Sources/Vorssaint/Services/ShortcutRecordingTap.swift",
                          "Sources/Vorssaint/Services/Switcher/AppSwitcher.swift",
@@ -4278,6 +4226,7 @@ enum PointerInputFeatureTests {
             if tapOwner.contains("MouseNavigation")
                 || tapOwner.contains("MouseButtonShortcut")
                 || tapOwner.contains("MiddleClick")
+                || tapOwner.contains("TrackpadGesture")
                 || tapOwner.contains("QuitProtection")
                 || tapOwner.contains("RadialMenu")
                 || tapOwner.contains("ShortcutRecordingTap") {
@@ -4332,7 +4281,8 @@ enum PointerInputFeatureTests {
         suite.expect(pointerTapSource.contains("qualityOfService = .userInteractive"),
                "the pointer thread is scheduled as input work")
         for pointerTapOwner in ["Sources/Vorssaint/Services/ScrollInverter.swift",
-                                "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift"] {
+                                "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift",
+                                "Sources/Vorssaint/Services/Trackpad/TrackpadGestureService.swift"] {
             let source = (try? String(contentsOfFile: pointerTapOwner, encoding: .utf8)) ?? ""
             let code = source.components(separatedBy: "\n")
                 .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -4729,22 +4679,20 @@ private final class PointerInputTestClock {
     }
 }
 
-/// Runs the production lifecycle and notification callbacks with IOKit,
-/// MultitouchSupport and the event tap replaced by doubles.
+/// Runs the trackpad contact reader's production lifecycle and notification
+/// callbacks with IOKit and MultitouchSupport replaced by doubles, and the
+/// middle click's quick-controls caption that reports its warning.
 enum MiddleClickTrackpadContract {
-    static let middleClickContactCallback = "contact"
+    static let trackpadContactCallback = "contact"
     enum Multitouch {
         static var devices: CFArray?
         static func deviceList() -> CFArray? { devices }
         static func register(_ device: UnsafeMutableRawPointer, _ callback: String?) {}
         static func start(_ device: UnsafeMutableRawPointer) {}
         static func stop(_ device: UnsafeMutableRawPointer) {}
-    }
-    enum PointerTapRunLoop {
-        static func remove(_ source: CFRunLoopSource, invalidating port: Int?) {}
-    }
-    enum EventTap {
-        static func tapEnable(tap: Int, enable: Bool) {}
+        static let available = true
+        static var isTrackpad = true
+        static func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool { isTrackpad }
     }
     enum Workspace {
         static let shared = WorkspaceState()
@@ -4798,28 +4746,26 @@ enum MiddleClickTrackpadContract {
             }
         }
     }
+    struct TrackpadTouchFrame {}
+    enum Reader { case middleClick, gestures }
+    struct Subscription {
+        let wantsGeometry: Bool
+        let handler: (TrackpadTouchFrame) -> Void
+    }
     class Fixture {
-        typealias CFMachPort = Int
-        typealias CGEvent = EventTap
         typealias NSWorkspace = Workspace
-        typealias MiddleClickService = Service
+        typealias TrackpadTouchService = Service
+        var subscriptions: [Reader: Subscription] = [:]
+        var readers: [Subscription] = []
+        func installObservers() {}
+        let subscriptionLock = NSLock()
+        var trackpads: Set<Int> = []
         var deviceList: CFArray?
         var touchDeviceMissing = false
-        var isRunning = false
-        var tap: Int? = 1
-        var runLoopSource: CFRunLoopSource?
+        var isListening = true
         var observers: [Any] = []
         var hotplugPort: Int?
         var hotplugIterators: [io_iterator_t] = []
-        let tapStateLock = NSLock()
-        let stateLock = NSLock()
-        var lastTransformEnd: TimeInterval?
-        var suppressedButtonSequence = false
-        var fingerCount = 0
-        var lastFrameUptime: TimeInterval = 0
-        var fingerCountSince: TimeInterval = 0
-        func releaseHeldMiddleButton() {}
-        func resetTapCandidateLocked() {}
     }
 
     static func run(_ suite: TestSuite) {
@@ -4830,7 +4776,7 @@ enum MiddleClickTrackpadContract {
         service.installHotplugObserver()
         service.installHotplugObserver()
         suite.expect(service.touchDeviceMissing,
-                     "a started middle click without a touch device tells Settings the trackpad cannot be read")
+                     "a trackpad reader started without a touch device tells Settings the trackpad cannot be read")
         suite.expect(Set(IO.registrations.map(\.notification))
                         == [kIOFirstMatchNotification, kIOTerminatedNotification] && IO.calls == 2,
                      "one observer is armed for arrivals and one for removals, without duplicate registration")
@@ -4855,10 +4801,30 @@ enum MiddleClickTrackpadContract {
         service.stop()
         delayed.callback(delayed.context, delayed.iterator)
         suite.expect(!service.touchDeviceMissing && service.deviceList == nil,
-                     "pausing middle click clears the warning and ignores queued device callbacks")
+                     "releasing the last reader clears the warning and ignores queued device callbacks")
         suite.expect(IO.released == [1, 2] && IO.destroyedPorts == 1
                         && service.hotplugPort == nil && service.hotplugIterators.isEmpty,
                      "stopping releases both notification iterators and their port")
+        // The middle click and the gestures share one reader.
+        Multitouch.devices = [NSObject()] as CFArray
+        let shared = Service()
+        shared.isListening = false
+        shared.subscribe(.middleClick, wantsGeometry: false) { _ in }
+        shared.subscribe(.gestures, wantsGeometry: true) { _ in }
+        suite.expect(shared.isListening && shared.trackpads.count == 1 && shared.readers.count == 2,
+                     "two features listen to the same trackpad")
+        shared.unsubscribe(.gestures)
+        suite.expect(shared.isListening && shared.deviceList != nil && shared.readers.count == 1,
+                     "one feature leaving keeps the trackpad for the other")
+        Multitouch.isTrackpad = false
+        shared.restartMultitouch()
+        suite.expect(shared.deviceList != nil && shared.trackpads.isEmpty,
+                     "a rebuilt device list tells a Magic Mouse from a trackpad again")
+        Multitouch.isTrackpad = true
+        shared.unsubscribe(.middleClick)
+        suite.expect(!shared.isListening && shared.deviceList == nil && shared.trackpads.isEmpty,
+                     "the last feature leaving releases the trackpad")
+        Multitouch.devices = nil
         for failure in [1, 2] {
             IO.reset()
             IO.failAt = failure

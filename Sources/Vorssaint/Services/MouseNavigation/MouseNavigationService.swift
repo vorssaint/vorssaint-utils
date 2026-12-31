@@ -400,6 +400,85 @@ final class MouseNavigationService: ObservableObject {
         }
     }
 
+    /// Back or Forward for a trigger that carries no click of its own, such as
+    /// a trackpad gesture. The app in front gets its menu command; one with
+    /// neither command gets the side button a mouse would send, which is how
+    /// browsers that keep both out of their menus navigate. Works whether or
+    /// not the side buttons feature is on. Main thread.
+    func navigate(_ direction: MouseNavigationDirection) {
+        // Asked every time: the answer lands on the next turn of the run
+        // loop, ahead of the search below, so no keyboard change is missed.
+        MouseNavigationKeys.refresh()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let app = NSWorkspace.shared.frontmostApplication else { return }
+            let pid = app.processIdentifier
+            // Our Settings window navigates on the raw side buttons.
+            guard pid != ProcessInfo.processInfo.processIdentifier else {
+                self.sendSideButton(for: direction, miss: .absent, to: pid)
+                return
+            }
+            self.panelMonitor.verify(pid) { [weak self] focus in
+                guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                // An open or save dialog takes the shortcut, as it does from a click.
+                guard focus?.panel == nil else {
+                    self.postCommand(MouseNavigationKeys.shortcut(for: direction), to: pid)
+                    return
+                }
+                self.navigateMenus(direction, pid: pid)
+            }
+        }
+    }
+
+    /// The menu search a click gets, with the same limits on its age.
+    private func navigateMenus(_ direction: MouseNavigationDirection, pid: pid_t) {
+        let shortcuts = MouseNavigationKeys.candidates(for: direction)
+        let started = ProcessInfo.processInfo.systemUptime
+        let route = MouseNavigationSupport.Route.menu
+        let deadline = started + MouseNavigationSupport.Route.menuLifetime
+        menuQueue.async { [weak self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            guard route.isCurrent(age: start - started, searched: 0) else { return }
+            let result = Self.lookupMenuItem(shortcuts: shortcuts, pid: pid, deadline: deadline)
+            let now = ProcessInfo.processInfo.systemUptime
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      route.isCurrent(age: ProcessInfo.processInfo.systemUptime - started, searched: now - start),
+                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                switch result {
+                case let .found(item, fallback):
+                    guard Self.prepare(item, deadline: deadline) else { return }
+                    let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
+                    // A timeout can mean the command already ran. Never send it twice.
+                    guard result != .success, result != .cannotComplete, let fallback else { return }
+                    self.postCommand(fallback, to: pid)
+                case .missed(let miss):
+                    self.sendSideButton(for: direction, miss: miss, to: pid)
+                }
+            }
+        }
+    }
+
+    /// Posted past this service's own tap, like a click handed back.
+    private func sendSideButton(for direction: MouseNavigationDirection, miss: MouseNavigationMenuMiss,
+                                to pid: pid_t) {
+        let button = MouseNavigationSupport.buttonNumber(for: direction)
+        guard let pointer = CGEvent(source: nil)?.location,
+              MouseNavigationSupport.sendsSideButton(
+                  miss: miss,
+                  pointerOverApp: FocusFollowsMouseService.receivingWindow(at: pointer)
+                      .flatMap(WindowServerSupport.ownerProcessID(ofWindowID:)) == pid,
+                  buttonClaimed: RadialMenuSupport.claimsMouseButton(button)
+                      || MouseButtonShortcutSupport.claimsButton(button)),
+              let down = CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown,
+                                 mouseCursorPosition: pointer, mouseButton: .center),
+              let up = CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
+                               mouseCursorPosition: pointer, mouseButton: .center) else { return }
+        down.setIntegerValueField(.mouseEventButtonNumber, value: button)
+        up.setIntegerValueField(.mouseEventButtonNumber, value: button)
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
+    }
+
     /// The app can still be in front with a different document or sheet focused.
     private func verifyMenuTarget(_ press: SwallowedPress, focus: MouseNavigationPanelMonitor.Focus?,
                                   then action: @escaping () -> Void) {
@@ -511,6 +590,11 @@ final class MouseNavigationService: ObservableObject {
     }
 
     private func postCommand(_ shortcut: MouseNavigationKeys.Shortcut, for press: SwallowedPress) {
+        guard press.isCurrent else { return }
+        postCommand(shortcut, to: press.appPID)
+    }
+
+    private func postCommand(_ shortcut: MouseNavigationKeys.Shortcut, to pid: pid_t) {
         // The key that carries the command is the one this keyboard would use,
         // which is not the bracket key on keyboards that cannot type brackets
         // without Option.
@@ -529,8 +613,7 @@ final class MouseNavigationService: ObservableObject {
         let flags: CGEventFlags = stroke.needsShift ? [.maskCommand, .maskShift] : .maskCommand
         down.flags = flags
         up.flags = flags
-        guard press.isCurrent else { return }
-        down.postToPid(press.appPID)
-        up.postToPid(press.appPID)
+        down.postToPid(pid)
+        up.postToPid(pid)
     }
 }

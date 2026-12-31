@@ -792,11 +792,16 @@ private struct RadialItemDropDelegate: DropDelegate {
 
 // MARK: - Editor sheet
 
-private struct RadialItemEditor: View {
+/// Edits one action: a wheel slice here, and the action a trackpad gesture
+/// runs (without submenus) in the gesture settings.
+struct RadialItemEditor: View {
     let text: RadialMenuFeatureStrings
     @State var item: RadialMenuItem
     let isNew: Bool
     let allowsSubmenu: Bool
+    /// Only the actions with a target to pick, and no name or icon: the
+    /// gesture menu lists every other action itself and draws no slice.
+    var targetsOnly = false
     var openChildren: (() -> Void)? = nil
     let save: (RadialMenuItem) -> Void
     let delete: (() -> Void)?
@@ -859,18 +864,20 @@ private struct RadialItemEditor: View {
                     Text(text.kindFile).tag(RadialMenuItem.Kind.file)
                     Text(text.kindURL).tag(RadialMenuItem.Kind.url)
                     Text(text.kindShortcut).tag(RadialMenuItem.Kind.shortcut)
-                    if !availableTools.isEmpty {
+                    if !targetsOnly, !availableTools.isEmpty {
                         Text(text.kindTool).tag(RadialMenuItem.Kind.tool)
                     }
-                    if !availableQuickToggles.isEmpty {
+                    if !targetsOnly, !availableQuickToggles.isEmpty {
                         Text(FeatureStrings.quickToggles(l10n.language).pageTitle)
                             .tag(RadialMenuItem.Kind.quickToggle)
                     }
-                    if AppFeature.windowLayout.isAvailable {
+                    if !targetsOnly, AppFeature.windowLayout.isAvailable {
                         Text(FeatureStrings.windowLayout(l10n.language).title)
                             .tag(RadialMenuItem.Kind.windowLayout)
                     }
-                    Text(text.kindMedia).tag(RadialMenuItem.Kind.media)
+                    if !targetsOnly {
+                        Text(text.kindMedia).tag(RadialMenuItem.Kind.media)
+                    }
                     if allowsSubmenu {
                         Text(text.kindSubmenu).tag(RadialMenuItem.Kind.submenu)
                     }
@@ -878,9 +885,11 @@ private struct RadialItemEditor: View {
 
                 payloadEditor
 
-                TextField(text.nameLabel, text: $item.name, prompt: Text(text.automaticLabel))
+                if !targetsOnly {
+                    TextField(text.nameLabel, text: $item.name, prompt: Text(text.automaticLabel))
 
-                RadialSymbolPicker(text: text, item: $item)
+                    RadialSymbolPicker(text: text, item: $item)
+                }
             }
             .formStyle(.columns)
 
@@ -978,47 +987,50 @@ private struct RadialItemEditor: View {
                         faviconStatus = nil
                     }
 
-                HStack(spacing: 8) {
-                    Button {
-                        fetchWebsiteFavicon()
-                    } label: {
-                        if isFetchingFavicon {
-                            HStack(spacing: 4) {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text(text.fetchFaviconLoading)
+                // A gesture shows no icon of its own.
+                if !targetsOnly {
+                    HStack(spacing: 8) {
+                        Button {
+                            fetchWebsiteFavicon()
+                        } label: {
+                            if isFetchingFavicon {
+                                HStack(spacing: 4) {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text(text.fetchFaviconLoading)
+                                }
+                            } else {
+                                Text(text.fetchFaviconButton)
                             }
-                        } else {
-                            Text(text.fetchFaviconButton)
                         }
-                    }
-                    .disabled(isFetchingFavicon || item.payload.trimmingCharacters(in: .whitespaces).isEmpty || urlIsInvalid)
+                        .disabled(isFetchingFavicon || item.payload.trimmingCharacters(in: .whitespaces).isEmpty || urlIsInvalid)
 
-                    if let faviconStatus {
-                        switch faviconStatus {
-                        case .success:
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                                Text(text.fetchFaviconSuccess)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        case .error:
-                            HStack(spacing: 4) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
-                                Text(text.fetchFaviconError)
-                                    .font(.caption)
-                                    .foregroundStyle(.orange)
+                        if let faviconStatus {
+                            switch faviconStatus {
+                            case .success:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                    Text(text.fetchFaviconSuccess)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            case .error:
+                                HStack(spacing: 4) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                    Text(text.fetchFaviconError)
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
                             }
                         }
                     }
+
+                    Text(text.fetchFaviconDisclaimer)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                Text(text.fetchFaviconDisclaimer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         case .shortcut:
             LabeledContent(text.kindShortcut) {
