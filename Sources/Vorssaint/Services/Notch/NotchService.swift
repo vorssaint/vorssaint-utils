@@ -1065,6 +1065,13 @@ final class NotchService: ObservableObject {
     }
 
     var surfaceSize: CGSize {
+        // Around a pill camera every size still covers the system's island.
+        var size = naturalSurfaceSize
+        size.width = max(size.width, geometry.minimumSurfaceWidth)
+        return size
+    }
+
+    private var naturalSurfaceSize: CGSize {
         if let capsule = capsuleSurfaceSize { return capsule }
         if fullscreenCompact { return geometry.bareCutout }
         if captureControls != nil {
@@ -1103,7 +1110,10 @@ final class NotchService: ObservableObject {
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
         if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
-        return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
+        if let named = namedMusicWings { return (named.trailing - named.leading) / 2 }
+        // At the system island's own width, the island sits where that one
+        // does, its privacy indicator included.
+        return surfaceSize.width <= geometry.minimumSurfaceWidth ? geometry.systemIslandShift : 0
     }
 
     /// The open island around the Command Bar: the bar's width within the
@@ -1390,6 +1400,7 @@ final class NotchService: ObservableObject {
         NotchTimerService.shared.stop()
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
+        NotchMicrophoneActivity.shared.stop()
         let cancelCapture = captureControlsCancel
         endCaptureControls()
         cancelCapture?()
@@ -1642,6 +1653,10 @@ final class NotchService: ObservableObject {
         hoverWork?.cancel(); hoverWork = nil
         if noticeExpanded { noticeWork?.cancel(); noticeWork = nil }
         mutatePresentation(transitionContent: expanded || peeking || noticeExpanded ? .dismiss : .none) {
+            // An open island still holds the hover emphasis it opened from,
+            // and only a pointer move over the closed island renews it. A tap
+            // elsewhere on a touchscreen moves no pointer, so closing drops it.
+            if expanded || peeking || noticeExpanded { hoverEmphasized = false }
             if noticeExpanded { notice = nil; noticeExpanded = false }
             expanded = false
             openedByHover = false
@@ -2924,6 +2939,10 @@ final class NotchService: ObservableObject {
             // A simulated cutout yields to the menu bar when it reappears in full screen.
             if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
                 panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
+            } else if coversSystemIsland {
+                // The system's island stands over the status items, so the
+                // island covering it stays above them even at rest.
+                panel?.setPresentationLevel(NotchPanel.systemIslandLevel)
             } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
                       resting == camera, hoverOpeningEnabled, displayHasMenuBar,
                       let displayID, let host = windowHost {
@@ -2979,6 +2998,8 @@ final class NotchService: ObservableObject {
             else { checkCameraHover() }
         }
         syncRestingMousePolicy()
+        // Once on its display, over the system's island there.
+        windowHost?.setCoversSystemIsland(coversSystemIsland)
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
         // actual bottom inset as the controls collapse or reopen.
@@ -4265,6 +4286,10 @@ final class NotchService: ObservableObject {
         let screen = screens[index]
         displayID = screen.notchDisplayID
         var next = baseGeometry(for: screen)
+        // Around a pill camera the bare island follows the system's, which
+        // grows for the microphone's privacy indicator.
+        if next.hasPillCamera { NotchMicrophoneActivity.shared.start() } else { NotchMicrophoneActivity.shared.stop() }
+        next.systemIslandShowsMicrophone = NotchMicrophoneActivity.shared.isActive
         let sameMenuBar = next.hasSameMenuBar(as: geometry)
         if sameMenuBar { next.compactSideRoom = geometry.compactSideRoom }
         let access = NotchQuickAccessConfiguration.current()
@@ -4486,11 +4511,20 @@ final class NotchService: ObservableObject {
             // It slept through the lock and wakes up glad to see you.
             self?.reactMascot(.wakeUp)
         }
+        NotchMicrophoneActivity.shared.onChange = { [weak self] active in
+            // A suspended island reads it again as its display comes back.
+            guard let self, self.running, !self.suspended else { return }
+            self.geometry.systemIslandShowsMicrophone = active
+            self.refreshPresentation()
+        }
         observe(distributed, Notification.Name("com.apple.screensaver.didstart")) { [weak self] in
             self?.updateSession { $0.screenSaverRunning = true }
+            self?.windowHost?.setCoversSystemIsland(false)
         }
         observe(distributed, Notification.Name("com.apple.screensaver.didstop")) { [weak self] in
             self?.updateSession { $0.screenSaverRunning = false }
+            guard let self else { return }
+            self.windowHost?.setCoversSystemIsland(self.coversSystemIsland)
         }
     }
 
@@ -4533,6 +4567,11 @@ final class NotchService: ObservableObject {
         let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }
         observers.append((center, token))
     }
+
+    /// Around a pill camera the island is drawn over the system's own while
+    /// it is shown. The system's Space also shows over a screen saver, so the
+    /// island leaves it for one; a lock takes the whole island down first.
+    private var coversSystemIsland: Bool { geometry.hasPillCamera && !session.screenSaverRunning }
 
     private func updateSession(_ change: (inout NotchSessionState) -> Void) {
         guard running else { return }

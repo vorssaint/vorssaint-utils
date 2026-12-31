@@ -190,7 +190,8 @@ struct NotchView: View {
                                         combination: service.compactCompanion.map {
                                             NotchActivityCombination(primary: activity, companion: $0)
                                         },
-                                        columns: layout.columns, language: l10n.language,
+                                        columns: layout.columns, capsule: service.geometry.hasPillCamera,
+                                        language: l10n.language,
                                         select: service.selectCompactActivity, combine: service.selectCompactCombination)
                         .padding(.horizontal, NotchActivityPickerLayout.horizontalInset)
                         .padding(.vertical, NotchActivityPickerLayout.verticalInset)
@@ -761,6 +762,9 @@ struct NotchShape: Shape {
     /// A capsule floating this far inside the top and bottom of the rect,
     /// with its own corners, instead of the outline hanging from the edge.
     var floatingGap: CGFloat? = nil
+    /// Around a pill camera, the surface whose capsule takes the system's
+    /// island at rest; see `NotchLayout.capsuleInset`.
+    var systemIslandRest: CGSize? = nil
     var animatableData: CGFloat {
         get { radius }
         set { radius = newValue }
@@ -768,12 +772,15 @@ struct NotchShape: Shape {
 
     /// The island's outline at a surface of `height`, as its display draws it.
     static func island(height: CGFloat, geometry: NotchGeometry) -> NotchShape {
-        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height), floatingGap: geometry.floatingGap)
+        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height), floatingGap: geometry.floatingGap,
+                   systemIslandRest: geometry.systemIslandRest)
     }
 
     func path(in rect: CGRect) -> Path {
         guard attached else { return Path(roundedRect: rect, cornerRadius: radius) }
-        if let floatingGap { return Path(NotchLayout.capsulePath(in: rect, gap: floatingGap)) }
+        if let floatingGap {
+            return Path(NotchLayout.capsulePath(in: rect, gap: floatingGap, rest: systemIslandRest))
+        }
         let shoulder = NotchLayout.shoulder(height: rect.height)
         let bottom = min(radius, rect.height / 2, (rect.width - shoulder * 2) / 2)
         let tangent: CGFloat = 0.55228475
@@ -851,6 +858,8 @@ struct NotchActivityPicker: View {
     let combinations: [NotchActivityCombination]
     let combination: NotchActivityCombination?
     let columns: Int
+    /// Around a pill camera the island is a capsule, and so are its choices.
+    var capsule = false
     let language: AppLanguage
     let select: (NotchCompactActivity) -> Void
     let combine: (NotchActivityCombination) -> Void
@@ -880,6 +889,8 @@ struct NotchActivityPicker: View {
         }
     }
 
+    private var choiceRadius: CGFloat { capsule ? NotchActivityPickerLayout.rowHeight / 2 : 8 }
+
     private var individualChoices: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: NotchActivityPickerLayout.spacing),
                                  count: columns), spacing: NotchActivityPickerLayout.spacing) {
@@ -897,14 +908,14 @@ struct NotchActivityPicker: View {
                     .foregroundStyle(chosen ? Color.black : Color.white)
                     .background {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.12))
+                            RoundedRectangle(cornerRadius: choiceRadius).fill(Color.white.opacity(0.12))
                             if chosen {
-                                RoundedRectangle(cornerRadius: 8).fill(Color.white)
+                                RoundedRectangle(cornerRadius: choiceRadius).fill(Color.white)
                                     .matchedGeometryEffect(id: "choice", in: choice)
                             }
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: choiceRadius))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(activity.title(language))
