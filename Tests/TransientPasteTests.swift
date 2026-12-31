@@ -34,7 +34,9 @@ enum TransientPasteTests {
         static var commands = true
         /// The key of every posted event, down and up.
         static var keys: [CGKeyCode] = []
+        static var timestamps: [CGEventTimestamp] = []
         var flags: CGEventFlags = []
+        var timestamp: CGEventTimestamp = 0
         let isKeyDown: Bool
         let key: CGKeyCode
         init?(keyboardEventSource: CGEventSource?, virtualKey: CGKeyCode, keyDown: Bool) {
@@ -55,6 +57,7 @@ enum TransientPasteTests {
                 Self.formatted = (pasteboard.types ?? []).contains { [.rtf, .html, .png].contains($0) }
             }
             Self.keys.append(key)
+            Self.timestamps.append(timestamp)
             if isKeyDown { Self.inserted.append(pasteboard.string(forType: .string) ?? "") }
             else { Self.keyUps += 1 }
         }
@@ -322,6 +325,7 @@ enum TransientPasteTests {
             CGEvent.inserted = []
             CGEvent.keyUps = 0
             CGEvent.keys = []
+            CGEvent.timestamps = []
             CGEventSource.held = .maskCommand
             pasteboard.clearContents()
             pasteboard.setString("original", forType: .string)
@@ -385,6 +389,61 @@ enum TransientPasteTests {
         suite.expect(preparations == 1 && before == 0 && posted == 0 && failed == 0
                      && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0 && pasteboard.data(forType: .rtf) == rich,
                      "a lost destination restores the clipboard without releasing a shortcut or replaying a key")
+
+        // A snippet paste that posts backspaces in prepareShortcut must settle
+        // after those deletes and re-stamp Command-V strictly newer than them.
+        reset()
+        preparations = 0; before = 0; posted = 0; failed = 0
+        var preparedAt: CGEventTimestamp = 0
+        var deferredAfterPrepare = false
+        suite.expect(host.paste("expanded\ntext",
+                                prepareShortcut: {
+                                    preparations += 1
+                                    preparedAt = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                                    DispatchQueue.main.async {
+                                        deferredAfterPrepare = (before == 0 && CGEvent.inserted.isEmpty)
+                                    }
+                                    return true
+                                },
+                                willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }),
+                     "admit a snippet paste whose prepare step posts trigger backspaces")
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(preparations == 1 && before == 1 && posted == 1 && failed == 0
+                     && CGEvent.inserted == ["expanded\ntext"] && CGEvent.keyUps == 1,
+                     "a prepared snippet paste delivers the shortcut once after settling")
+        suite.expect(deferredAfterPrepare,
+                     "Command-V waits for the settle delay after prepareShortcut instead of firing synchronously")
+        suite.expect(CGEvent.timestamps.count == 2
+                     && CGEvent.timestamps[0] > preparedAt
+                     && CGEvent.timestamps[1] >= CGEvent.timestamps[0],
+                     "Command-V events are re-stamped strictly newer than the end of prepareShortcut")
+        pump { pasteboard.string(forType: .string) == "original" }
+
+        // Callers without prepareShortcut (such as PastePlainService) keep
+        // posting synchronously right after creating Command-V.
+        reset()
+        before = 0; posted = 0; failed = 0
+        var checkedSync = false
+        var postedSynchronously = false
+        CGEvent.onCreation = {
+            guard !checkedSync else { return }
+            checkedSync = true
+            DispatchQueue.main.async { postedSynchronously = (before == 1) }
+        }
+        suite.expect(host.paste("plain",
+                                willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }),
+                     "admit a plain paste without prepareShortcut")
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        CGEvent.onCreation = nil
+        suite.expect(before == 1 && posted == 1 && failed == 0 && postedSynchronously,
+                     "a paste without prepareShortcut still posts synchronously without an extra settle wait")
+        pump { pasteboard.string(forType: .string) == "original" }
 
         historyPaste(suite)
 
