@@ -154,9 +154,19 @@ struct AgentLiveSession: Equatable, Identifiable {
     var cost: Double
 }
 
+/// What an agent waits for you to give it.
+enum AgentInputKind: String {
+    case question, permission
+    /// Claude Code's own session record says it waits, without saying for
+    /// what: a permission, a plan to approve or a question.
+    case waiting
+}
+
 /// Something worth a moment in the closed island.
 enum AgentUsageEvent: Equatable {
     case finished(provider: AgentProvider, duration: TimeInterval, cost: Double, tokens: Int, project: String)
+    /// Announced by the agent itself, through `NotchAgentSupport.inputNotification`.
+    case needsInput(provider: AgentProvider, kind: AgentInputKind)
     case limitWarning(provider: AgentProvider, window: AgentLimitWindow)
     case limitReset(provider: AgentProvider, window: AgentLimitWindow)
     case budgetReached(spent: Double, budget: Double, partial: Bool)
