@@ -10,21 +10,34 @@ enum SoftwareVolumeStartupTests {
     enum HAL {
         static var level = 0.8, muted: UInt32 = 0
         static var levelWriteSucceeds = true, muteWriteSucceeds = true, curveWriteSucceeds = true
-        static func setPerceptualVolume(_ device: AudioObjectID, enabled: Bool) -> Bool { curveWriteSucceeds }
+        static var perceptual = false
+        static var levelWrites = 0, muteWrites = 0, curveWrites = 0
+        static var waits = 0
+        static var onWait: ((Int) -> Void)?
+        static var curveReadback: Bool?
+        static func setPerceptualVolume(_ device: AudioObjectID, enabled: Bool) -> Bool {
+            curveWrites += 1
+            guard curveWriteSucceeds else { return false }
+            perceptual = enabled
+            return true
+        }
+        static func perceptualVolume(_ device: AudioObjectID) -> Bool? { curveReadback ?? perceptual }
         static var levelReadback: Double?, muteReadback: UInt32?
         static var decibelsReadback: Double?
         static func outputDecibels(_ device: AudioObjectID) -> Double? {
-            decibelsReadback ?? MixerSoftwareVolumeSupport.decibels(for: level)
+            decibelsReadback ?? MixerSoftwareVolumeSupport.decibels(for: level, perceptual: perceptual)
         }
         static var muteReadSucceeds = true
         static func outputLevel(_ device: AudioObjectID) -> Double? { levelReadback ?? level }
         static func setOutputLevel(_ device: AudioObjectID, level: Double) -> Bool {
+            levelWrites += 1
             guard levelWriteSucceeds else { return false }
             self.level = level; return true
         }
         static func write<T>(_ device: AudioObjectID, _ selector: AudioObjectPropertySelector,
                              value: T, scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> OSStatus {
             if selector == kAudioDevicePropertyMute {
+                muteWrites += 1
                 guard muteWriteSucceeds else { return kAudioHardwareIllegalOperationError }
                 muted = value as! UInt32
             }
@@ -78,6 +91,12 @@ enum SoftwareVolumeStartupTests {
         typealias VirtualOutputBridge = Bridge
         typealias UserDefaults = Preferences
         typealias DispatchSource = Timers
+        enum Thread {
+            static func sleep(forTimeInterval interval: TimeInterval) {
+                HAL.waits += 1
+                HAL.onWait?(HAL.waits)
+            }
+        }
         var virtual: AudioObjectID? = 99
         var virtualUID = VirtualOutputSupport.deviceUID
         var bridge: Bridge?
@@ -110,6 +129,9 @@ enum SoftwareVolumeStartupTests {
         func replace(saved: Double?, previousMuted: UInt32 = 0,
                      configure: () -> Void = {}) -> Host {
             HAL.level = 0.8; HAL.muted = previousMuted
+            HAL.perceptual = false; HAL.curveReadback = nil
+            HAL.levelWrites = 0; HAL.muteWrites = 0; HAL.curveWrites = 0
+            HAL.waits = 0; HAL.onWait = nil
             HAL.levelWriteSucceeds = true; HAL.muteWriteSucceeds = true; HAL.curveWriteSucceeds = true
             HAL.levelReadback = nil; HAL.muteReadback = nil; HAL.muteReadSucceeds = true
             HAL.decibelsReadback = nil
@@ -157,7 +179,7 @@ enum SoftwareVolumeStartupTests {
         }
         for perceptual in [false, true] {
             let host = replace(saved: 0.7, previousMuted: 1) {
-                HAL.decibelsReadback = -24
+                HAL.level = 0.625 // Previous output at -24 dB on the original curve.
                 preferences.set(perceptual, forKey: DefaultsKey.mixerPerceptualVolumeEnabled)
             }
             suite.expect(savedValue(DefaultsKey.mixerSoftwareVolumes, "previous") == 0
@@ -227,6 +249,61 @@ enum SoftwareVolumeStartupTests {
         liveHost.updateVolumeCurve()
         suite.expect(liveHost.volumeCurveVerified && !liveHost.perceptualVolume && liveHost.error == nil && liveHost.bridge === activeBridge,
                      "retrying the previous mode reconciles uncertain driver state without rebuilding IO")
+        // The same -10 dB gain reads 0.84375 on the original curve and 0.5
+        // on the perceptual one. Simulate a delayed HAL notification at startup.
+        let delayed = replace(saved: 0.84375) {
+            preferences.set(true, forKey: DefaultsKey.mixerPerceptualVolumeEnabled)
+            HAL.levelReadback = 0.84375
+            HAL.onWait = { attempt in
+                suite.expect(Bridge.firstCallbacks.isEmpty, "no physical IO during stale scalar readback")
+                if attempt == 2 { HAL.levelReadback = nil }
+            }
+        }
+        suite.expect(delayed.bridge != nil && HAL.waits == 2 && Bridge.firstCallbacks.count == 1
+                     && abs(HAL.level - 0.5) < 0.0001, "delayed 0.84375 to 0.5 readback recovers without restarting")
+        suite.expect(HAL.levelWrites == 1 && HAL.muteWrites == 1 && HAL.curveWrites == 1,
+                     "polling the master never repeats writes")
+        let staleDefault = replace(saved: nil) {
+            HAL.levelReadback = 0.84375
+            HAL.decibelsReadback = -10
+            HAL.onWait = { _ in HAL.levelReadback = nil; HAL.decibelsReadback = nil }
+        }
+        suite.expect(staleDefault.bridge != nil && HAL.waits == 1 && HAL.level == 0.5
+                     && HAL.levelWrites == 1, "an older, louder setting settles to the safe default without rewriting")
+        let staggered = replace(saved: 0) {
+            HAL.curveReadback = true
+            HAL.muteReadback = 0
+            HAL.onWait = { attempt in
+                suite.expect(Bridge.firstCallbacks.isEmpty, "startup waits for all controls in the same pass")
+                switch attempt {
+                case 1:
+                    suite.expect(HAL.levelWrites == 0, "wait for the curve before writing the scalar")
+                    HAL.curveReadback = nil
+                case 2: HAL.muteReadback = nil; HAL.decibelsReadback = -10
+                case 3: HAL.decibelsReadback = nil; HAL.curveReadback = true
+                case 4: HAL.curveReadback = nil
+                default: break
+                }
+            }
+        }
+        suite.expect(staggered.bridge != nil && HAL.waits == 4 && Bridge.firstCallbacks.first?.muted == 1,
+                     "delayed curve, mute and dB settle before starting muted playback")
+        _ = replace(saved: 0.5)
+        suite.expect(HAL.waits == 0, "matching controls incur no wait")
+        let wrongDB = replace(saved: 0.5) { HAL.decibelsReadback = -10 }
+        suite.expect(wrongDB.suspended && Bridge.firstCallbacks.isEmpty && (1...20).contains(HAL.waits),
+                     "matching scalar cannot mask persistent incorrect dB on the default curve")
+        let wrongCurve = replace(saved: 0.5) { HAL.curveReadback = true }
+        suite.expect(wrongCurve.suspended && Bridge.firstCallbacks.isEmpty && HAL.levelWrites == 0,
+                     "an unconfirmed curve never receives a master write")
+        let stuck = replace(saved: 0.84375) {
+            preferences.set(true, forKey: DefaultsKey.mixerPerceptualVolumeEnabled)
+            HAL.levelReadback = 0.84375
+        }
+        suite.expect(stuck.suspended && Bridge.firstCallbacks.isEmpty && HAL.waits == 20,
+                     "equal dB does not excuse a stale scalar after the last retry")
+        suite.expect(HAL.levelWrites == 1 && HAL.muteWrites == 1 && HAL.curveWrites == 1,
+                     "a timeout does not overwrite the user's volume changes")
         let failures: [() -> Void] = [
             { HAL.curveWriteSucceeds = false }, { HAL.levelWriteSucceeds = false }, { HAL.muteWriteSucceeds = false },
             { HAL.levelReadback = 0.8 }, { HAL.muteReadback = 1 },

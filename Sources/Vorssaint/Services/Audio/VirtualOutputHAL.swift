@@ -75,11 +75,14 @@ enum VirtualOutputHAL {
     }
     static func setPerceptualVolume(_ device: AudioObjectID, enabled: Bool) -> Bool {
         let requested = enabled ? kCFBooleanTrue! : kCFBooleanFalse!
-        guard write(device, 0x76706572, value: requested) == noErr else { return false }
+        return write(device, 0x76706572, value: requested) == noErr
+    }
+    static func perceptualVolume(_ device: AudioObjectID) -> Bool? {
         var reference: Unmanaged<CFBoolean>?
-        guard read(device, 0x76706572, into: &reference), let reference else { return false }
+        guard read(device, 0x76706572, into: &reference), let reference else { return nil }
         let actual = reference.takeRetainedValue()
-        return CFGetTypeID(actual) == CFBooleanGetTypeID() && CFBooleanGetValue(actual) == enabled
+        guard CFGetTypeID(actual) == CFBooleanGetTypeID() else { return nil }
+        return CFBooleanGetValue(actual)
     }
     static func hasHardwareVolume(_ uid: String) -> Bool {
         guard let device = device(uid) else { return false }

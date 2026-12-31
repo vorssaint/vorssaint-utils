@@ -1557,6 +1557,8 @@ def main():
           + "extension SoftwareVolumeBridgeLifecycleTests {\n" + lifecycle + "\n}\n")
     write("SoftwareVolumeStartup.swift", "import CoreAudio\nimport Foundation\n"
           + "extension SoftwareVolumeStartupTests.Host {\n"
+          + declaration(virtual_service, "    private func waitForControls(")
+          + declaration(virtual_service, "    private func verifyMasterControls(")
           + declaration(virtual_service, "    private func replaceBridge(").replace("private func", "func", 1)
           + declaration(virtual_service, "    private func rememberLevel(").replace("private func", "func", 1)
           + declaration(virtual_service, "    private func applyVolumeCurve(").replace("private func", "func", 1)

@@ -272,6 +272,45 @@ final class VirtualOutputService: ObservableObject {
             if refreshApps { AppVolumeMixer.shared.refreshApps() }
         }
     }
+
+    // HAL can acknowledge a write before its new value is visible. Only the
+    // serial lifecycle queue waits, never the audio callback. Do not retry
+    // writes: a later user adjustment must not be overwritten.
+    private func waitForControls(_ matches: () -> Bool) -> Bool {
+        for attempt in 0...20 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: 0.01) }
+            if matches() { return true }
+        }
+        return false
+    }
+
+    private func verifyMasterControls(_ device: AudioObjectID, level: Double, muted: UInt32) throws {
+        let expectedDB = MixerSoftwareVolumeSupport.decibels(for: level, perceptual: perceptualVolume)
+        var scalar: Double?, decibels: Double?, mute: UInt32?, curve: Bool?
+        let verified = waitForControls {
+            // Require one complete matching pass. A scalar from the previous
+            // curve can describe the same gain, or mask an incorrect gain.
+            var value: UInt32 = 0
+            mute = VirtualOutputHAL.read(device, kAudioDevicePropertyMute, into: &value,
+                                         scope: kAudioObjectPropertyScopeOutput) ? value : nil
+            scalar = VirtualOutputHAL.outputLevel(device)
+            decibels = VirtualOutputHAL.outputDecibels(device)
+            curve = VirtualOutputHAL.perceptualVolume(device)
+            guard let scalar, let decibels else { return false }
+            return mute == muted && curve == perceptualVolume
+                && abs(scalar - level) < 0.0001 && abs(decibels - expectedDB) < 0.001
+        }
+        guard verified else {
+            func display<T>(_ value: T?) -> String {
+                value.map { String(describing: $0) } ?? "unavailable"
+            }
+            throw VirtualOutputBridge.Failure(
+                "Native master controls did not settle (expected/actual): level \(level)/\(display(scalar)), "
+                + "dB \(expectedDB)/\(display(decibels)), mute \(muted)/\(display(mute)), "
+                + "perceptual \(perceptualVolume)/\(display(curve))")
+        }
+    }
+
     private func replaceBridge(physicalUID: String) {
         guard let virtual else { return }
         DispatchQueue.main.async { self.isStarting = true; self.error = nil }
@@ -304,23 +343,11 @@ final class VirtualOutputService: ObservableObject {
             guard VirtualOutputHAL.setOutputLevel(virtual, level: level) else {
                 throw VirtualOutputBridge.Failure("Could not initialize native master volume")
             }
-            var actualMuted: UInt32 = 0
             let muteStatus = VirtualOutputHAL.write(virtual, kAudioDevicePropertyMute, value: muted, scope: kAudioObjectPropertyScopeOutput)
             guard muteStatus == noErr else {
                 throw VirtualOutputBridge.Failure("Could not initialize native master mute", status: muteStatus)
             }
-            guard VirtualOutputHAL.read(virtual, kAudioDevicePropertyMute, into: &actualMuted, scope: kAudioObjectPropertyScopeOutput) else {
-                throw VirtualOutputBridge.Failure("Could not read back native master mute")
-            }
-            guard actualMuted == muted else {
-                throw VirtualOutputBridge.Failure("Native master mute mismatch: expected \(muted), actual \(actualMuted)")
-            }
-            guard let actualLevel = VirtualOutputHAL.outputLevel(virtual) else {
-                throw VirtualOutputBridge.Failure("Could not read back native master volume")
-            }
-            guard abs(actualLevel - level) < 0.0001 else {
-                throw VirtualOutputBridge.Failure("Native master volume mismatch: expected \(level), actual \(actualLevel)")
-            }
+            try verifyMasterControls(virtual, level: level, muted: muted)
             let next = try VirtualOutputBridge(virtual: virtual, physicalUID: physicalUID)
             bridge = next
             let playback = VirtualOutputHAL.defaultUID()
@@ -428,7 +455,10 @@ final class VirtualOutputService: ObservableObject {
         let requested = UserDefaults.standard.bool(forKey: DefaultsKey.mixerPerceptualVolumeEnabled)
         volumeCurveVerified = false
         guard VirtualOutputHAL.setPerceptualVolume(virtual, enabled: requested) else {
-            throw VirtualOutputBridge.Failure("Could not verify native volume curve")
+            throw VirtualOutputBridge.Failure("Could not set native volume curve")
+        }
+        guard waitForControls({ VirtualOutputHAL.perceptualVolume(virtual) == requested }) else {
+            throw VirtualOutputBridge.Failure("Could not verify native volume curve (perceptual: \(requested))")
         }
         perceptualVolume = requested
         volumeCurveVerified = true
