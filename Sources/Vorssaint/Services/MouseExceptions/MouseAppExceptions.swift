@@ -131,6 +131,13 @@ final class MouseAppExceptions: ObservableObject {
         reload()
     }
 
+    /// True when `app` is on this feature's list. Call it on the main thread.
+    func excludes(_ scope: MouseExceptionScope, app: NSRunningApplication) -> Bool {
+        let exceptions = lookup(scope).exceptions
+        return !exceptions.isEmpty
+            && MouseAppExceptionSupport.isExcepted(identities(for: app), exceptions: exceptions)
+    }
+
     // MARK: - The question the taps ask
 
     /// Check both ends of a wheel event before falling back to the pointer.
