@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Volume changes for monitor speakers made with the volume keys, or with the island and mixer sliders, respond faster. A change soon after another goes straight to the monitor, and Vorssaint reads the level back once you stop.
+
 ## [3.4.7] - 2026-12-21
 
 ### Summary
