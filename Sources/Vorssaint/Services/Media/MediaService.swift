@@ -537,7 +537,6 @@ final class MediaService: ObservableObject {
         guard let frameCount = MediaSupport.safeGIFFrameCount(duration: trim.duration, fps: fps) else {
             throw MediaFailureBox(.gifTooLong(maxSeconds: MediaSupport.maximumGIFDuration(fps: fps)))
         }
-        let delay = 1 / fps
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
@@ -567,7 +566,7 @@ final class MediaService: ObservableObject {
             let resized = resize(image, maxDimension: width) ?? image
             CGImageDestinationAddImage(destination, resized, [
                 kCGImagePropertyGIFDictionary: [
-                    kCGImagePropertyGIFDelayTime: delay,
+                    kCGImagePropertyGIFDelayTime: MediaSupport.gifFrameDelay(index: index, fps: fps),
                 ],
                 kCGImageDestinationLossyCompressionQuality: MediaSupport.sanitizedQuality(options.quality),
             ] as CFDictionary)
