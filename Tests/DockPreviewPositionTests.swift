@@ -92,6 +92,11 @@ enum DockPreviewPositionTests {
         static func setWindowMinimized(_ value: Bool, windowID: CGWindowID, pid: pid_t) -> Bool { false }
         static func windowIsMinimized(windowID: CGWindowID, pid: pid_t) -> Bool { false }
     }
+    enum AXWindowResolver {
+        static var prepared: [CGWindowID] = []
+        static func prepareHiddenWindows(_ items: [SwitcherItem]) { prepared = items.compactMap(\.windowID) }
+    }
+
     enum WindowEnumerator {
         static var reads: [pid_t] = []
         static var helperPID: pid_t?
@@ -143,6 +148,7 @@ enum DockPreviewPositionTests {
         typealias DockPreviewPinnedPanel = DockPreviewPositionTests.DockPreviewPinnedPanel
         typealias WindowPreviewProvider = DockPreviewPositionTests.WindowPreviewProvider
         typealias WindowEnumerator = DockPreviewPositionTests.WindowEnumerator
+        typealias AXWindowResolver = DockPreviewPositionTests.AXWindowResolver
         typealias WindowActivator = DockPreviewPositionTests.WindowActivator
         typealias NSScreen = DockPreviewPositionTests.NSScreen
         typealias NSWorkspace = DockPreviewPositionTests.NSWorkspace
