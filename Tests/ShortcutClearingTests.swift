@@ -74,7 +74,9 @@ enum ShortcutClearingTests {
     enum SymbolicHotKeys {
         static var shortcuts: [Int32: GlobalShortcut] = [:]
         static var enabled: [Int32: Bool] = [:]
+        static var refusedRestores: Set<Int32> = []
         static let setEnabled: ((Int32, Bool) -> CGError)? = { id, value in
+            if value && refusedRestores.contains(id) { return .failure }
             enabled[id] = value
             return .success
         }
@@ -434,6 +436,23 @@ enum ShortcutClearingTests {
             for key in role.requiredEnableKeys { defaults.set(true, forKey: key) }
             row.reset()
         }
+        SymbolicHotKeys.enabled = [28: true, 29: true]
+        SystemShortcutTakeover.setWanted([28], for: "reset fixture")
+        SymbolicHotKeys.refusedRestores = [28]
+        suite.expect(!SystemShortcutTakeover.restoreForRemoval() && SymbolicHotKeys.enabled[28] == false,
+                     "a failed native shortcut restoration blocks factory reset")
+        SymbolicHotKeys.refusedRestores = []
+        suite.expect(SystemShortcutTakeover.restoreForRemoval() && SymbolicHotKeys.enabled[28] == true,
+                     "factory reset can retry a retained native shortcut")
+        SystemShortcutTakeover.setWanted([28, 29], for: "reset fixture")
+        suite.expect(SymbolicHotKeys.enabled == [28: true, 29: true],
+                     "a new claim during the reset prompt leaves native shortcuts enabled")
+        SystemShortcutTakeover.cancelRemoval()
+        suite.expect(SymbolicHotKeys.enabled == [28: false, 29: false],
+                     "a cancelled reset resumes exactly the current shortcut claims")
+        SystemShortcutTakeover.setWanted([], for: "reset fixture")
+        SymbolicHotKeys.enabled = [:]
+
         let emojiKey = DefaultsKey.commandBarEmojiShortcut
         let original = GlobalShortcut.commandBarEmojiDefault
         let changed = GlobalShortcut(keyCode: Int64(kVK_ANSI_3), modifiers: [.command, .shift])
