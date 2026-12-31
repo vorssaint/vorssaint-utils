@@ -451,6 +451,8 @@ struct Strings {
     let dockClickMinimizeCaption: String
     let dockClickCycleWindows: String
     let dockClickCycleWindowsCaption: String
+    let dockHiddenAppsTranslucent: String
+    let dockHiddenAppsTranslucentCaption: String
     let dockPreviewActiveNow: String
     let dockPreviewDockUnavailable: String
     let dockPreviewAutohideBeta: String
@@ -1642,6 +1644,8 @@ extension Strings {
         dockClickMinimizeCaption: "As janelas do app ativo são minimizadas ao clicar no ícone dele no Dock. Clique de novo para trazê-las de volta.",
         dockClickCycleWindows: "Clicar no Dock alterna janelas",
         dockClickCycleWindowsCaption: "Clique no ícone do Dock do app ativo para alternar entre suas janelas, como ⌘`.",
+        dockHiddenAppsTranslucent: "Esmaecer apps ocultos no Dock",
+        dockHiddenAppsTranslucentCaption: "Mostra translúcidos os ícones dos apps ocultos. Alterar isto reinicia o Dock.",
         dockPreviewActiveNow: "Ativo no Dock",
         dockPreviewDockUnavailable: "Não foi possível ler os itens do Dock.",
         dockPreviewAutohideBeta: "Beta. Você pode encontrar alguns bugs.",
@@ -2794,6 +2798,8 @@ extension Strings {
         dockClickMinimizeCaption: "The active app’s windows minimize when you click its Dock icon. Click again to bring them back.",
         dockClickCycleWindows: "Click the Dock icon to cycle windows",
         dockClickCycleWindowsCaption: "Click an active app’s Dock icon to rotate through its windows, like ⌘`.",
+        dockHiddenAppsTranslucent: "Dim hidden apps in the Dock",
+        dockHiddenAppsTranslucentCaption: "Shows the icons of hidden apps translucent. Changing this restarts the Dock.",
         dockPreviewActiveNow: "Active in the Dock",
         dockPreviewDockUnavailable: "Could not read Dock items.",
         dockPreviewAutohideBeta: "Beta. You may run into some bugs.",

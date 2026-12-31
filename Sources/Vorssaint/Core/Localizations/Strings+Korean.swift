@@ -276,6 +276,8 @@ extension Strings {
         dockClickMinimizeCaption: "앞에 있는 앱의 Dock 아이콘을 클릭하면 윈도우를 최소화합니다. 다시 클릭하면 복원됩니다.",
         dockClickCycleWindows: "Dock 클릭으로 윈도우 전환",
         dockClickCycleWindowsCaption: "앞에 있는 앱의 Dock 아이콘을 클릭하면 윈도우를 차례로 전환합니다(⌘`과 동일).",
+        dockHiddenAppsTranslucent: "Dock에서 가린 앱을 반투명하게 표시",
+        dockHiddenAppsTranslucentCaption: "가린 앱의 아이콘을 반투명하게 표시합니다. 변경하면 Dock이 다시 시작됩니다.",
         dockPreviewActiveNow: "Dock에서 활성화됨",
         dockPreviewDockUnavailable: "Dock 항목을 읽을 수 없습니다.",
         dockPreviewAutohideBeta: "베타 기능입니다. 일부 문제가 남아 있을 수 있습니다.",

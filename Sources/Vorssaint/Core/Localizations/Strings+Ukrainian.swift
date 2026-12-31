@@ -266,6 +266,8 @@ extension Strings {
         dockClickMinimizeCaption: "Вікна активної програми згортаються при клаці по її значку в Dock. Клацніть ще раз, щоб повернути їх.",
         dockClickCycleWindows: "Клацом по Dock перемикати вікна",
         dockClickCycleWindowsCaption: "Клац по значку активної програми в Dock перемикає між її вікнами, як ⌘`.",
+        dockHiddenAppsTranslucent: "Напівпрозорі приховані програми в Dock",
+        dockHiddenAppsTranslucentCaption: "Значки прихованих програм показуються напівпрозорими. Після зміни Dock перезапускається.",
         dockPreviewActiveNow: "Активно в Dock",
         dockPreviewDockUnavailable: "Не вдалося прочитати елементи Dock.",
         dockPreviewAutohideBeta: "Бета. Можливі помилки.",

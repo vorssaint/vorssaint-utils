@@ -470,7 +470,7 @@ enum SettingsDirectory {
                                                         s.minimalWindowPreviews, previews.listTitle]),
                                         (.dockClick, [FeatureStrings.hub(language).titleDockClick,
                                                       s.dockClickMinimize, s.dockClickHide,
-                                                      s.dockClickCycleWindows]),
+                                                      s.dockClickCycleWindows, s.dockHiddenAppsTranslucent]),
                                         (.spacesOrder, [s.spacesOrderName]),
                                        ], terms: [
                                         .init([s.dockPreviewOpenDelay, s.dockPreviewBackgroundOpacity,

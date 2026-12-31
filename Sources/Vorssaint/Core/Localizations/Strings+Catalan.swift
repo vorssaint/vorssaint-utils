@@ -328,6 +328,8 @@ extension Strings {
         dockClickMinimizeCaption: "Les finestres de l’app activa es minimitzen quan fas clic a la icona del Dock. Torna-hi a fer clic per recuperar-les.",
         dockClickCycleWindows: "Fes clic a la icona del Dock per alternar les finestres",
         dockClickCycleWindowsCaption: "Fes clic a la icona del Dock d’una app activa per alternar entre les finestres, com amb ⌘`.",
+        dockHiddenAppsTranslucent: "Atenua les apps ocultes al Dock",
+        dockHiddenAppsTranslucentCaption: "Mostra translúcides les icones de les apps ocultes. En canviar-ho, es reinicia el Dock.",
         dockPreviewActiveNow: "Actiu al Dock",
         dockPreviewDockUnavailable: "No s’han pogut llegir els ítems del Dock.",
         dockPreviewAutohideBeta: "Beta. És possible que trobis algun error.",

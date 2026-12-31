@@ -275,6 +275,8 @@ extension Strings {
         dockClickMinimizeCaption: "Etkin uygulamanın pencereleri Dock simgesine tıklandığında küçülür. Geri getirmek için yeniden tıklayın.",
         dockClickCycleWindows: "Dock simgesine tıklayınca pencere değiştir",
         dockClickCycleWindowsCaption: "Etkin uygulamanın Dock simgesine tıklayarak pencereleri arasında geçiş yapın, ⌘` gibi.",
+        dockHiddenAppsTranslucent: "Gizli uygulamaları Dock’ta soluklaştır",
+        dockHiddenAppsTranslucentCaption: "Gizli uygulamaların simgelerini yarı saydam gösterir. Değiştirmek Dock’u yeniden başlatır.",
         dockPreviewActiveNow: "Dock’ta etkin",
         dockPreviewDockUnavailable: "Dock öğeleri okunamadı.",
         dockPreviewAutohideBeta: "Beta. Bazı hatalarla karşılaşabilirsin.",
