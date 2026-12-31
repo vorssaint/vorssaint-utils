@@ -101,6 +101,10 @@ final class MonitorAlertService {
             send(.memory, title: strings.memoryTitle, body: strings.memoryBody)
         }
 
+        if alertOn(DefaultsKey.monitorAlertSwap, .monitorMemory) {
+            evaluateSwap(snapshot, defaults: defaults, strings: strings)
+        }
+
         if alertOn(DefaultsKey.monitorAlertDisk, .monitorDisk) {
             evaluateDisk(snapshot.disk, defaults: defaults, strings: strings)
         }
@@ -124,6 +128,18 @@ final class MonitorAlertService {
         send(.cpu,
              title: strings.cpuTitle,
              body: String(format: strings.cpuBodyFormat, threshold))
+    }
+
+    private func evaluateSwap(_ snapshot: SystemSnapshot,
+                              defaults: UserDefaults,
+                              strings: MonitorAlertFeatureStrings) {
+        let limit = Defaults.sanitizedPercent(defaults.integer(forKey: DefaultsKey.monitorAlertSwapGB),
+                                              fallback: SwapAlertLimit.fallbackGB,
+                                              range: SwapAlertLimit.range)
+        guard SwapAlertLimit.isReached(swapUsed: snapshot.memorySwapUsed, limitGB: limit),
+              let swapUsed = snapshot.memorySwapUsed else { return }
+        send(.swap, title: strings.swapTitle,
+             body: String(format: strings.swapBodyFormat, MetricFormat.bytes(swapUsed)))
     }
 
     private func evaluateDisk(_ reading: DiskReading?, defaults: UserDefaults, strings: MonitorAlertFeatureStrings) {
@@ -204,7 +220,7 @@ final class MonitorAlertService {
 }
 
 private enum MonitorAlertKind: Hashable {
-    case cpu, cpuTemperature, memory, battery, batteryTemperature
+    case cpu, cpuTemperature, memory, swap, battery, batteryTemperature
 }
 
 /// A volume's first warning and its escalation each start a six-hour interval

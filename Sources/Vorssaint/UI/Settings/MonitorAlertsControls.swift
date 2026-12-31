@@ -13,6 +13,7 @@ struct MonitorAlertsControls: View {
     @AppStorage(DefaultsKey.monitorAlertCPUTemperature) private var alertCPUTemperature = false
     @AppStorage(DefaultsKey.monitorAlertBatteryTemperature) private var alertBatteryTemperature = false
     @AppStorage(DefaultsKey.monitorAlertMemory) private var alertMemory = false
+    @AppStorage(DefaultsKey.monitorAlertSwap) private var alertSwap = false
     @AppStorage(DefaultsKey.monitorAlertDisk) private var alertDisk = false
     @AppStorage(DefaultsKey.monitorAlertBattery) private var alertBattery = false
     @AppStorage(DefaultsKey.monitorAlertCPUThreshold) private var alertCPUThreshold = 90
@@ -20,6 +21,7 @@ struct MonitorAlertsControls: View {
     @AppStorage(DefaultsKey.monitorAlertBatteryTemperatureThreshold) private var alertBatteryTemperatureThreshold = 40
     @AppStorage(DefaultsKey.monitorAlertDiskFreePercent) private var alertDiskFreePercent = 10
     @AppStorage(DefaultsKey.monitorAlertBatteryPercent) private var alertBatteryPercent = 15
+    @AppStorage(DefaultsKey.monitorAlertSwapGB) private var alertSwapGB = SwapAlertLimit.fallbackGB
     @AppStorage(DefaultsKey.monitorAlertCooldownMinutes) private var alertCooldown = 15
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
 
@@ -53,6 +55,7 @@ struct MonitorAlertsControls: View {
         .onChange(of: alertCPUTemperature) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertBatteryTemperature) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertMemory) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
+        .onChange(of: alertSwap) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertDisk) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertBattery) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertCPUThreshold) { _, _ in sanitizeAlertValues() }
@@ -60,6 +63,7 @@ struct MonitorAlertsControls: View {
         .onChange(of: alertBatteryTemperatureThreshold) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertDiskFreePercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertBatteryPercent) { _, _ in sanitizeAlertValues() }
+        .onChange(of: alertSwapGB) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertCooldown) { _, _ in sanitizeAlertValues() }
     }
 
@@ -76,6 +80,9 @@ struct MonitorAlertsControls: View {
                 }
                 if AppFeature.monitorMemory.isAvailable {
                     alertToken(text.memory, symbol: "memorychip", isOn: $alertMemory, limit: nil)
+                    alertToken(text.swap, symbol: "arrow.left.arrow.right", isOn: $alertSwap,
+                               limit: .init(label: text.swapThreshold, value: $alertSwapGB,
+                                            range: SwapAlertLimit.range, step: 1, formatValue: { "\($0) GB" }))
                 }
                 if AppFeature.monitorDisk.isAvailable {
                     alertToken(text.disk, symbol: "internaldrive", isOn: $alertDisk,
@@ -166,6 +173,13 @@ struct MonitorAlertsControls: View {
             }
             if AppFeature.monitorMemory.isAvailable {
                 Toggle(text.memory, isOn: $alertMemory)
+                Toggle(text.swap, isOn: $alertSwap)
+                if alertSwap {
+                    Stepper("\(text.swapThreshold) \(alertSwapGB) GB",
+                            value: $alertSwapGB,
+                            in: SwapAlertLimit.range,
+                            step: 1)
+                }
             }
             if AppFeature.monitorDisk.isAvailable {
                 Toggle(text.disk, isOn: $alertDisk)
@@ -238,6 +252,8 @@ struct MonitorAlertsControls: View {
                                                                      range: 30...50)
         alertDiskFreePercent = Defaults.sanitizedPercent(alertDiskFreePercent, fallback: 10, range: 5...30)
         alertBatteryPercent = Defaults.sanitizedPercent(alertBatteryPercent, fallback: 15, range: 5...50)
+        alertSwapGB = Defaults.sanitizedPercent(alertSwapGB, fallback: SwapAlertLimit.fallbackGB,
+                                                range: SwapAlertLimit.range)
         alertCooldown = Defaults.sanitizedMonitorAlertCooldown(alertCooldown)
     }
 }

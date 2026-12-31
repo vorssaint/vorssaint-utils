@@ -36,7 +36,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
-            DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
+            DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature, DefaultsKey.monitorAlertSwap,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
             DefaultsKey.menuBarSeparateMetrics,
         ].filter { defaults.bool(forKey: $0) })
@@ -220,7 +220,8 @@ enum SettingsDirectory {
                 .init([alerts.cpu, alerts.cpuTemperature], feature: .monitorCPU),
                 .init([alerts.cpuThreshold], feature: .monitorCPU, when: state.on(DefaultsKey.monitorAlertCPU)),
                 .init([alerts.cpuTemperatureThreshold], feature: .monitorCPU, when: state.on(DefaultsKey.monitorAlertCPUTemperature)),
-                .init([alerts.memory], feature: .monitorMemory),
+                .init([alerts.memory, alerts.swap], feature: .monitorMemory),
+                .init([alerts.swapThreshold], feature: .monitorMemory, when: state.on(DefaultsKey.monitorAlertSwap)),
                 .init([alerts.disk], feature: .monitorDisk),
                 .init([alerts.diskThreshold], feature: .monitorDisk, when: state.on(DefaultsKey.monitorAlertDisk)),
                 .init([alerts.battery, alerts.batteryTemperature], feature: .monitorPower, when: state.hardware.battery),

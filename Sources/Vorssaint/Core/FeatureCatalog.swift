@@ -563,7 +563,7 @@ extension AppFeature {
             case (.monitorCPU, .notifications):
                 return boolFor(DefaultsKey.monitorAlertCPU) || boolFor(DefaultsKey.monitorAlertCPUTemperature)
             case (.monitorMemory, .notifications):
-                return boolFor(DefaultsKey.monitorAlertMemory)
+                return boolFor(DefaultsKey.monitorAlertMemory) || boolFor(DefaultsKey.monitorAlertSwap)
             case (.monitorDisk, .notifications):
                 return boolFor(DefaultsKey.monitorAlertDisk)
             case (.monitorPower, .notifications):
@@ -603,6 +603,7 @@ extension AppFeature {
         (DefaultsKey.monitorAlertCPUTemperature, .monitorCPU),
         (DefaultsKey.monitorAlertBatteryTemperature, .monitorPower),
         (DefaultsKey.monitorAlertMemory, .monitorMemory),
+        (DefaultsKey.monitorAlertSwap, .monitorMemory),
         (DefaultsKey.monitorAlertDisk, .monitorDisk),
         (DefaultsKey.monitorAlertBattery, .monitorPower),
     ]

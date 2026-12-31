@@ -564,6 +564,7 @@ final class SystemMonitor: ObservableObject {
         let alertBatteryTemperature = hasInternalBattery
             && defaults.bool(forKey: DefaultsKey.monitorAlertBatteryTemperature)
         let alertMemory = defaults.bool(forKey: DefaultsKey.monitorAlertMemory)
+            || defaults.bool(forKey: DefaultsKey.monitorAlertSwap)
         let alertDisk = defaults.bool(forKey: DefaultsKey.monitorAlertDisk)
         let alertBattery = hasInternalBattery && defaults.bool(forKey: DefaultsKey.monitorAlertBattery)
 

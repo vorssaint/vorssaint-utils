@@ -42,3 +42,15 @@ struct SustainedAlertGate {
         lastReadingAt = nil
     }
 }
+
+/// Swap grows under lasting memory pressure and drains slowly, so a single
+/// reading at the limit is enough. The repeat setting throttles the alert.
+enum SwapAlertLimit {
+    static let range = 1...32
+    static let fallbackGB = 4
+
+    static func isReached(swapUsed: UInt64?, limitGB: Int) -> Bool {
+        guard let swapUsed, limitGB > 0 else { return false }
+        return swapUsed >= UInt64(limitGB) * 1024 * 1024 * 1024
+    }
+}
