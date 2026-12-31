@@ -32,6 +32,8 @@ final class NotchDownloadService: ObservableObject {
     @Published private(set) var items: [NotchDownloadItem] = []
     @Published private(set) var folderName: String?
     @Published private(set) var folderUnavailable = false
+    /// A file drag over the open page would land in the watched folder.
+    @Published private(set) var dropTargeted = false
     var onArrival: ((NotchDownloadItem) -> Void)?
     /// A download went away unfinished: cancelled or failed.
     var onFailure: (() -> Void)?
@@ -59,6 +61,9 @@ final class NotchDownloadService: ObservableObject {
     /// The pending chooser was begun from the island's Downloads page.
     private var chooserInNotch = false
     private let queue = DispatchQueue(label: "com.vorssaint.notch.downloads", qos: .utility)
+    /// Promised files on their way into the folder, received as the Shelf
+    /// receives them before they move in under a free name.
+    private var promiseTransfers: [UUID: ShelfFilePromiseTransfer] = [:]
 
     private init() {}
 
@@ -179,6 +184,9 @@ final class NotchDownloadService: ObservableObject {
 
     func stop() {
         cancelFolderChoice()
+        dropTargeted = false
+        promiseTransfers.values.forEach { $0.cancel() }
+        promiseTransfers.removeAll()
         generation = UUID()
         scanWork?.cancel(); scanWork = nil
         expiry?.cancel(); expiry = nil
@@ -204,6 +212,89 @@ final class NotchDownloadService: ObservableObject {
         items = []
         scanning = false
         rescan = false
+    }
+
+    // MARK: - Dropped files
+
+    var watchesFolder: Bool { folder != nil }
+
+    /// The drag holds files the folder can take, present or promised.
+    func carriesFiles(_ pasteboard: NSPasteboard) -> Bool {
+        guard let folder else { return false }
+        return pasteboard.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil)
+            || !NotchDownloadSupport.importableFiles(ShelfService.shared.fileURLs(from: pasteboard), into: folder).isEmpty
+    }
+
+    func setDropTargeted(_ targeted: Bool) {
+        if dropTargeted != targeted { dropTargeted = targeted }
+    }
+
+    /// Copies dropped files into the watched folder, leaving the originals
+    /// where they were, as the drag's copy operation promises. Must run from
+    /// the drop callback, while the sender can still fulfil file promises.
+    func acceptDrop(_ pasteboard: NSPasteboard) -> Bool {
+        guard let folder else { return false }
+        let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil)
+            as? [NSFilePromiseReceiver] ?? []
+        // A promise's companions can name the same file; the promise alone is it.
+        if !receivers.isEmpty { return receivePromises(receivers, into: folder) }
+        let files = NotchDownloadSupport.importableFiles(ShelfService.shared.fileURLs(from: pasteboard), into: folder)
+        guard !files.isEmpty else { return false }
+        place(files, in: folder, moving: false)
+        return true
+    }
+
+    private func receivePromises(_ receivers: [NSFilePromiseReceiver], into folder: URL) -> Bool {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("VorssaintDownloadDrops", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let id = UUID()
+        let requested = generation
+        guard let transfer = ShelfFilePromiseTransfer(temporaryDirectory: staging,
+            storeDirectory: staging.appendingPathComponent("received", isDirectory: true),
+            completion: { [weak self] result in
+                guard let self, self.promiseTransfers.removeValue(forKey: id) != nil,
+                      self.generation == requested else {
+                    try? FileManager.default.removeItem(at: staging)
+                    return
+                }
+                if result.failed { NSSound.beep() }
+                self.place(result.urls, in: folder, moving: true) {
+                    try? FileManager.default.removeItem(at: staging)
+                }
+            }) else {
+            try? FileManager.default.removeItem(at: staging)
+            return false
+        }
+        promiseTransfers[id] = transfer
+        guard transfer.receive(receivers) else {
+            promiseTransfers.removeValue(forKey: id)
+            return false
+        }
+        return true
+    }
+
+    /// File work stays off the main thread; the folder's own watcher then
+    /// lists what arrived.
+    private func place(_ files: [URL], in folder: URL, moving: Bool, completion: @escaping () -> Void = {}) {
+        let requested = generation
+        queue.async { [weak self] in
+            let manager = FileManager.default
+            var failed = false
+            let destinations = NotchDownloadSupport.importDestinations(for: files, in: folder)
+            for (file, destination) in zip(files, destinations) {
+                do {
+                    if moving { try manager.moveItem(at: file, to: destination) }
+                    else { try manager.copyItem(at: file, to: destination) }
+                } catch { failed = true }
+            }
+            completion()
+            DispatchQueue.main.async {
+                guard let self, self.generation == requested else { return }
+                if failed { NSSound.beep() }
+                self.scheduleScan()
+            }
+        }
     }
 
     private func start(_ url: URL) {
