@@ -2762,6 +2762,8 @@ enum SwitcherModelFeatureTests {
                "mic mute menu bar indicator ships on by default (badge only shows while muted)")
         suite.expect(registeredDefaults[DefaultsKey.micMuteFollowCallApps] as? Bool == false,
                "call apps can only release Mic Mute after the user enables the setting")
+        suite.expect(registeredDefaults[DefaultsKey.micMuteAtLaunch] as? Bool == false,
+               "the microphone is only muted at launch after the user enables the setting")
         suite.expect(registeredDefaults[DefaultsKey.menuBarMetricSpacing] as? String == "compact",
                "menu bar metric spacing defaults to the compact look")
         suite.expect(registeredDefaults[DefaultsKey.menuBarMetricAppearance] as? String == "values",

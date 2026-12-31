@@ -215,6 +215,7 @@ extension Strings {
         micManualRestoreChecked: "Mikrofon überprüft",
         micMuteMenuBarToggle: "Bei aktiver Funktion in der Menüleiste anzeigen",
         micMuteMenuBarCaption: "Das rote Mikrofon in der Menüleiste zeigt an, dass die Funktion aktiv ist. Es garantiert nicht, dass alle Apps die Audioaufnahme beenden.",
+        micMuteAtLaunchToggle: "Mikrofon beim Öffnen von Vorssaint stummschalten",
         pastePlainName: "Als reinen Text einsetzen",
         pastePlainCaption: "Setzt Kopiertes ohne Farben, Schriften oder Formatierung ein. Das Original bleibt in der Zwischenablage.",
         launcherName: "Schnellpanel",

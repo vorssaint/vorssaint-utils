@@ -212,6 +212,7 @@ extension Strings {
         micManualRestoreChecked: "Ik heb de microfoon gecontroleerd",
         micMuteMenuBarToggle: "Toon in de menubalk zolang microfoondemping aanstaat",
         micMuteMenuBarCaption: "De rode microfoon in de menubalk geeft aan dat microfoondemping aanstaat. Dit garandeert niet dat alle apps stoppen met het opnemen van audio.",
+        micMuteAtLaunchToggle: "Demp de microfoon wanneer Vorssaint opent",
         pastePlainName: "Plak als platte tekst",
         pastePlainCaption: "Plakt wat je hebt gekopieerd zonder kleuren, lettertypen of opmaak. Het origineel blijft op het klembord.",
         launcherName: "Snelpaneel",

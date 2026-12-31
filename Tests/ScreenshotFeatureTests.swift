@@ -4211,6 +4211,11 @@ enum ScreenshotFeatureTests {
                 && MicMuteSupport.isOwnDevice(name: "Vorssaint Recorder")
                 && !MicMuteSupport.isOwnDevice(name: "MacBook Air Microphone"),
                "the mute skips the app's own aggregate devices and no other")
+        suite.expect(MicMuteSupport.shouldMuteAtLaunch(enabled: true, available: true, muteRequested: false)
+                && !MicMuteSupport.shouldMuteAtLaunch(enabled: false, available: true, muteRequested: false)
+                && !MicMuteSupport.shouldMuteAtLaunch(enabled: true, available: false, muteRequested: false)
+                && !MicMuteSupport.shouldMuteAtLaunch(enabled: true, available: true, muteRequested: true),
+               "launch mutes only when asked, while Mic Mute is installed and not already muting")
         suite.expect(!MicMuteSupport.shouldSaveVolume(nil)
                 && !MicMuteSupport.shouldSaveVolume(0)
                 && MicMuteSupport.shouldSaveVolume(0.005)

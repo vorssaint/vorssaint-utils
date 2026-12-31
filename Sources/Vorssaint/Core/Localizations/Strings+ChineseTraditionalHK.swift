@@ -215,6 +215,7 @@ extension Strings {
         micManualRestoreChecked: "我已檢查咪高峰",
         micMuteMenuBarToggle: "功能開啟時在選單列顯示",
         micMuteMenuBarCaption: "選單列中的紅色麥克風表示此功能已開啟，並不保證所有 App 都已停止擷取音訊。",
+        micMuteAtLaunchToggle: "開啟 Vorssaint 時將麥克風靜音",
         pastePlainName: "貼上為純文字",
         pastePlainCaption: "貼上拷貝的內容時去除顏色、字體和格式。原始內容仍保留在剪貼簿中。",
         launcherName: "快速面板",

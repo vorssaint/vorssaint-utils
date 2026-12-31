@@ -133,6 +133,10 @@ final class MicMuteService: ObservableObject {
     }
     /// The direction of a queued request is available before its UI publication.
     private var wantsMute = MicMuteService.storedMuteRequest
+    /// The launch mute found no input to silence yet (a USB or Bluetooth
+    /// microphone still connecting, or a failed enumeration). It stays asked
+    /// for until an input takes it or the user decides otherwise.
+    private var launchMutePending = false
 
     private static func setReleasePending(_ pending: Bool) {
         let defaults = UserDefaults.standard
@@ -300,6 +304,7 @@ final class MicMuteService: ObservableObject {
         } else {
             // Switching the feature off must not strand a muted microphone
             // with no control left to unmute it.
+            launchMutePending = false
             if wantsMute { apply(muted: false, announce: false) }
             else { reapplyIfNeeded() }
             isMuted = false
@@ -312,7 +317,7 @@ final class MicMuteService: ObservableObject {
     /// go, and to catch a claimed device coming back so it can be released;
     /// they live only as long as one of those is pending.
     private func syncListeners() {
-        syncSystemListeners(wanted: wantsMute || isMuted || hasOutstandingClaims)
+        syncSystemListeners(wanted: wantsMute || isMuted || hasOutstandingClaims || launchMutePending)
         let mode: DeviceObservation
         if wantsMute && !Self.releasePending { mode = isMuted ? .muted : .stopped }
         else { mode = .restoring }
@@ -340,7 +345,19 @@ final class MicMuteService: ObservableObject {
     }
 
     func setMuted(_ muted: Bool) {
+        launchMutePending = false
         apply(muted: muted, announce: true, newMuteRequest: muted)
+    }
+
+    /// Mutes the microphone once per launch when the user asked for it. It
+    /// stays quiet: the menu bar badge, not a HUD at login, shows the state.
+    func muteAtLaunchIfNeeded() {
+        guard MicMuteSupport.shouldMuteAtLaunch(
+            enabled: UserDefaults.standard.bool(forKey: DefaultsKey.micMuteAtLaunch),
+            available: AppFeature.micMute.isAvailable,
+            muteRequested: wantsMute) else { return }
+        launchMutePending = true
+        apply(muted: true, announce: false, newMuteRequest: true)
     }
 
     /// The user checked the input manually. This acknowledgement
@@ -555,6 +572,7 @@ final class MicMuteService: ObservableObject {
     /// failure this feature cannot afford, so this one waits.
     func unmuteForTeardown() {
         pendingDiscovery = nil
+        launchMutePending = false
         let defaults = UserDefaults.standard
         // A mute still being applied has not reached the flag yet, and a claim
         // is a device this app owes its level back whatever the flag says.
@@ -619,8 +637,14 @@ final class MicMuteService: ObservableObject {
             reapplyPending = true
             return
         }
+        // Turning the option off withdraws a launch mute still waiting for an input.
+        if launchMutePending && !UserDefaults.standard.bool(forKey: DefaultsKey.micMuteAtLaunch) {
+            launchMutePending = false
+        }
         if wantsMute {
             apply(muted: true, announce: false, followingCallApps: true)
+        } else if launchMutePending {
+            apply(muted: true, announce: false, newMuteRequest: true)
         } else if hasOutstandingClaims || Self.releasePending {
             apply(muted: false, announce: false)
         }
@@ -1424,6 +1448,7 @@ final class MicMuteService: ObservableObject {
     private func finish(_ outcome: MuteOutcome, muted: Bool, announce: Bool, generation: Int,
                         audioGeneration: UInt64) {
         guard generation == applyGeneration else { return }
+        if muted && outcome.applied { launchMutePending = false }
         if muted && Self.releasePending {
             apply(muted: false, announce: announce)
             return
@@ -1488,7 +1513,7 @@ final class MicMuteService: ObservableObject {
             if !isMuted {
                 guard publishActive(false, generation: generation) else { return }
                 if hasOutstandingClaims { reapplyPending = true }
-                else { syncSystemListeners(wanted: false) }
+                else { syncSystemListeners(wanted: launchMutePending) }
             }
         }
         let nextWarning: Warning?
