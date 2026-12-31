@@ -326,10 +326,12 @@ final class QuickLauncherService: ObservableObject {
     private func clampSelection() {
         let count = visibleItems.count
         guard count > 0 else {
-            selectedIndex = nil
+            if selectedIndex != nil { selectedIndex = nil }
             return
         }
-        selectedIndex = min(selectedIndex ?? 0, count - 1)
+        // Said only when it changed: every tile is drawn again for it.
+        let clamped = min(selectedIndex ?? 0, count - 1)
+        if selectedIndex != clamped { selectedIndex = clamped }
     }
 
     // MARK: - Panel
