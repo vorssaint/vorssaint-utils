@@ -59,6 +59,11 @@ enum NotchVolumeFeedbackTests {
             presented.append(incoming)
             return true
         }
+        var dismissals = 0
+        func dismissNotice() {
+            notice = nil
+            dismissals += 1
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -327,47 +332,110 @@ enum NotchVolumeFeedbackTests {
                "a key press after the ramp reports from the level the ramp left behind")
         island.subscriptions.removeAll()
 
-        let usb = AppVolumeMixer()
-        AppVolumeMixer.shared = usb
-        usb.systemOutputVolume = 0.43
-        let native = Service()
-        native.bindVolumeEvents()
-        drain()
+        // A press handed to macOS is answered by macOS's own HUD, so the
+        // island stays out of every level that press moves.
+        func handedToMacOS(volume: Double = 0.43, muted: Bool? = false) -> (AppVolumeMixer, Service) {
+            let output = AppVolumeMixer()
+            output.systemOutputVolume = volume
+            output.systemOutputMuted = muted
+            AppVolumeMixer.shared = output
+            let island = Service()
+            island.bindVolumeEvents()
+            drain()
+            return (output, island)
+        }
+        let step = 1.0 / 16
+        var (usb, native) = handedToMacOS()
         usb.systemOutputVolume = 0.44
         native.noteNativeVolumeKey(.volumeUp)
         drain()
-        suite.expect(native.presented.isEmpty, "a previously queued USB reading cannot confirm a new native press")
+        suite.expect(native.presented.isEmpty, "a fine reading queued before a native press stays quiet")
         ProcessInfo.processInfo.systemUptime += 0.2
         usb.systemOutputVolume = 0.45
         drain()
         usb.systemOutputVolume = 0.45
         usb.systemOutputVolume = 0.47
         drain()
-        suite.expect(native.presented.map(\.level) == [0.45],
-                     "a delayed one-percent key step announces once and the existing adaptive ramp stays quiet")
-        native.presented.removeAll()
-        native.noteNativeVolumeKey(.volumeDown)
-        usb.systemOutputVolume = 0.48
+        suite.expect(native.presented.isEmpty,
+                     "a delayed one-percent key step is left to macOS's own HUD, and the adaptive ramp stays quiet")
+        ProcessInfo.processInfo.systemUptime += 5
+        usb.systemOutputVolume = 0.47 + step
         drain()
-        usb.systemOutputVolume = 0.47
-        drain()
-        suite.expect(native.presented.isEmpty, "an opposite movement cancels the press before a later correction")
+        suite.expect(native.presented.map(\.level) == [0.47 + step],
+                     "a level changed by something other than that press still reports once its window has passed")
+        native.subscriptions.removeAll()
 
-        native.noteNativeVolumeKey(.volumeDown)
-        ProcessInfo.processInfo.systemUptime += 2
-        usb.systemOutputVolume = 0.46
-        drain()
+        (usb, native) = handedToMacOS()
         native.noteNativeVolumeKey(.volumeUp)
-        usb.currentOutputKeyGeneration += 1
-        usb.systemOutputVolume = 0.47
-        drain()
         native.noteNativeVolumeKey(.volumeUp)
-        usb.currentOutputControlLifetime = UUID()
-        usb.systemOutputVolume = 0.48
+        usb.systemOutputVolume = 0.43 + step
+        drain()
+        usb.systemOutputVolume = 0.43 + 2 * step
         drain()
         suite.expect(native.presented.isEmpty,
-                     "expired keys, superseding slider writes and a reconnected output never claim a fine reading")
+                     "a held key whose readings arrive after its repeats is left to macOS's own HUD")
+        usb.systemOutputVolume = 0.43 + 3 * step
+        native.noteNativeVolumeKey(.volumeUp)
+        drain()
+        suite.expect(native.presented.isEmpty,
+                     "a reading still queued when the next repeat arrives belongs to the same held key")
+        native.noteNativeVolumeKey(.volumeDown)
+        usb.systemOutputVolume = 0.43 + 4 * step
+        drain()
+        usb.systemOutputVolume = 0.43 + 3 * step
+        drain()
+        suite.expect(native.presented.isEmpty,
+                     "a quick press the other way, read back after the one before it, is still macOS's to show")
+        ProcessInfo.processInfo.systemUptime += 0.9
+        native.noteNativeVolumeKey(.volumeDown)
+        ProcessInfo.processInfo.systemUptime += 0.9
+        usb.systemOutputVolume = 0.43 + 2 * step
+        drain()
+        suite.expect(native.presented.isEmpty, "each repeat of a held key renews the time its readings may take")
+        native.subscriptions.removeAll()
 
+        (usb, native) = handedToMacOS(volume: 0.5, muted: true)
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.systemOutputVolume = 0.5 + step
+        drain()
+        usb.systemOutputMuted = false
+        drain()
+        suite.expect(native.presented.isEmpty,
+                     "a press that raises a muted output stays quiet when its level and its mute switch arrive apart")
+        native.noteNativeVolumeKey(.mute)
+        usb.systemOutputMuted = true
+        drain()
+        suite.expect(native.presented.isEmpty, "a native mute is left to macOS's own HUD")
+        native.subscriptions.removeAll()
+
+        // The window belongs to that press on that output, and to nothing else.
+        (usb, native) = handedToMacOS()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.currentOutputKeyGeneration += 1
+        usb.systemOutputVolume = 0.43 + step
+        drain()
+        suite.expect(native.presented.map(\.level) == [0.43 + step],
+                     "a slider write that supersedes the key reports its own level")
+        native.presented.removeAll()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.currentOutputControlLifetime = UUID()
+        usb.systemOutputVolume = 0.43 + 2 * step
+        drain()
+        suite.expect(native.presented.map(\.level) == [0.43 + 2 * step],
+                     "a reconnected output's level is not the earlier key's")
+        native.presented.removeAll()
+        native.noteNativeVolumeKey(.play)
+        usb.systemOutputVolume = 0.43 + 3 * step
+        drain()
+        suite.expect(native.presented.map(\.level) == [0.43 + 3 * step], "the play key accounts for no level")
+        native.presented.removeAll()
+        native.noteNativeVolumeKey(.volumeUp)
+        native.noteOwnLevelAdjustment(.volume)
+        usb.systemOutputVolume = 0.43 + 4 * step
+        drain()
+        suite.expect(native.presented.map(\.level) == [0.43 + 4 * step],
+                     "a level the app's own slider sets is not the earlier key's")
+        native.presented.removeAll()
         native.noteNativeVolumeKey(.volumeUp)
         usb.publish(device: "headphones", volume: nil, muted: nil)
         drain()
@@ -375,13 +443,42 @@ enum NotchVolumeFeedbackTests {
         usb.publish(device: "headphones", volume: 0.31, muted: false)
         drain()
         suite.expect(native.presented.isEmpty, "a new device's delayed first reading stays a silent baseline")
-        native.expanded = true
-        native.noteOwnLevelAdjustment(.volume)
-        native.noteNativeVolumeKey(.mute)
-        usb.systemOutputMuted = true
+        usb.systemOutputVolume = 0.31 + step
         drain()
-        suite.expect(native.presented.map(\.level) == [0],
-                     "a confirmed native mute announces once even after an island slider adjustment")
+        suite.expect(native.presented.map(\.level) == [0.31 + step],
+                     "a key pressed on the previous output hides nothing on the new one")
+        native.subscriptions.removeAll()
+
+        // The island's own answer to a key always stays, and a level it was
+        // already showing leaves once macOS has moved it.
+        (usb, native) = handedToMacOS()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.systemOutputMuted = true
+        native.showCurrentVolume()
+        drain()
+        suite.expect(native.notice?.level == 0 && native.dismissals == 0,
+                     "a key the island handles itself keeps the level it shows, a native press just before it or not")
+        native.subscriptions.removeAll()
+
+        (usb, native) = handedToMacOS()
+        usb.systemOutputVolume = 0.43 + step
+        drain()
+        native.presented.removeAll()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.systemOutputVolume = 0.43 + step
+        drain()
+        suite.expect(native.notice?.level == 0.43 + step && native.dismissals == 0,
+                     "a level on show stays until the press has moved it")
+        usb.systemOutputVolume = 0.43 + 2 * step
+        drain()
+        suite.expect(native.notice == nil && native.dismissals == 1 && native.presented.isEmpty,
+                     "a level the island was showing leaves when a press handed to macOS moves it")
+        native.showBrightness(0.4)
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.systemOutputVolume = 0.43 + 3 * step
+        drain()
+        suite.expect(native.notice?.event == .brightness && native.dismissals == 1,
+                     "another reading on show is not the volume key's to take down")
         native.subscriptions.removeAll()
     }
 }

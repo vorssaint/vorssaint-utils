@@ -47,11 +47,14 @@ extension FeatureStrings {
     static func wallpaper(_ language: AppLanguage) -> WallpaperFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
+        case .ca: return .ca
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -102,6 +105,44 @@ extension WallpaperFeatureStrings {
         shortcutTitle: "Switch between light and dark mode",
         missingPairedWallpaper: "The wallpaper for this appearance is missing",
         appearanceToggleFailed: "Could not switch appearance"
+    )
+
+    static let nl = WallpaperFeatureStrings(
+        pageTitle: "Achtergrond",
+        hubDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen",
+        panelDescription: "Kies een stilstaande achtergrond zonder Systeeminstellingen te openen.",
+        filterAll: "Alles",
+        filterOwn: "Je afbeeldingen",
+        filterApple: "Apple",
+        applyAllDisplays: "Toon op alle Spaces",
+        addImage: "Voeg afbeelding toe",
+        addFolder: "Voeg map toe",
+        removeAdded: "Verwijder",
+        doneRemoving: "Gereed",
+        sourceUnavailable: "Niet beschikbaar",
+        addImagePrompt: "Kies afbeeldingen om in de achtergrondlijst van Vorssaint te bewaren",
+        addFolderPrompt: "Kies een map met afbeeldingen om in de achtergrondlijst van Vorssaint te bewaren",
+        openSystemSettings: "Open achtergrondinstellingen",
+        emptyAll: "Geen achtergronden gevonden",
+        emptyOwn: "Nog geen afbeeldingen toegevoegd",
+        emptyApple: "Geen stilstaande Apple-afbeeldingen gevonden",
+        downloading: "Downloaden…",
+        downloadFailed: "De achtergrond kon niet worden gedownload",
+        applyFailed: "De achtergrond kon niet worden ingesteld",
+        previousPage: "Vorige",
+        nextPage: "Volgende",
+        pairToggle: "Verschillende lichte en donkere achtergronden",
+        pairHint: "Kies hieronder een achtergrond voor het geselecteerde uiterlijk.",
+        lightSlot: "Licht",
+        darkSlot: "Donker",
+        clearSlot: "Wissen",
+        switchToLight: "Overschakelen naar lichte modus",
+        switchToDark: "Overschakelen naar donkere modus",
+        chooseForLight: "Kies een achtergrond voor de lichte modus",
+        chooseForDark: "Kies een achtergrond voor de donkere modus",
+        shortcutTitle: "Wissel tussen lichte en donkere modus",
+        missingPairedWallpaper: "De achtergrond voor dit uiterlijk ontbreekt",
+        appearanceToggleFailed: "Kon het uiterlijk niet wisselen"
     )
 
     static let ptBR = WallpaperFeatureStrings(
@@ -255,6 +296,43 @@ extension WallpaperFeatureStrings {
         missingPairedWallpaper: "Falta el fondo de esta apariencia",
         appearanceToggleFailed: "No se pudo cambiar la apariencia"
     )
+    static let ca = WallpaperFeatureStrings(
+        pageTitle: "Fons de pantalla",
+        hubDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema",
+        panelDescription: "Tria un fons de pantalla estàtic sense obrir l’app Configuració del Sistema.",
+        filterAll: "Tots",
+        filterOwn: "Imatges pròpies",
+        filterApple: "Apple",
+        applyAllDisplays: "Mostra en tots els Spaces",
+        addImage: "Afegeix una imatge",
+        addFolder: "Afegeix una carpeta",
+        removeAdded: "Elimina",
+        doneRemoving: "Fet",
+        sourceUnavailable: "No disponible",
+        addImagePrompt: "Tria imatges per conservar-les a la llista de fons de pantalla del Vorssaint",
+        addFolderPrompt: "Tria una carpeta d’imatges per conservar-la a la llista de fons de pantalla del Vorssaint",
+        openSystemSettings: "Obre la configuració de Fons de pantalla",
+        emptyAll: "No s’ha trobat cap fons de pantalla",
+        emptyOwn: "Encara no s’ha afegit cap imatge",
+        emptyApple: "No s’ha trobat cap fons estàtic d’Apple",
+        downloading: "S’està descarregant…",
+        downloadFailed: "No s’ha pogut descarregar el fons de pantalla",
+        applyFailed: "No s’ha pogut definir el fons de pantalla",
+        previousPage: "Anterior",
+        nextPage: "Següent",
+        pairToggle: "Fons clars i foscos diferents",
+        pairHint: "Tria un fons a sota per a l’aparença seleccionada.",
+        lightSlot: "Clar",
+        darkSlot: "Fosc",
+        clearSlot: "Esborra",
+        switchToLight: "Canvia al mode clar",
+        switchToDark: "Canvia al mode fosc",
+        chooseForLight: "Tria un fons per al mode clar",
+        chooseForDark: "Tria un fons per al mode fosc",
+        shortcutTitle: "Alterna entre el mode clar i el fosc",
+        missingPairedWallpaper: "Falta el fons d’aquesta aparença",
+        appearanceToggleFailed: "No s’ha pogut canviar l’aparença"
+    )
     static let sk = WallpaperFeatureStrings(
         pageTitle: "Pozadie",
         hubDescription: "Vyberte statické pozadie bez otvárania Systémových nastavení",
@@ -291,6 +369,44 @@ extension WallpaperFeatureStrings {
         shortcutTitle: "Prepnúť medzi svetlým a tmavým režimom",
         missingPairedWallpaper: "Pozadie pre tento vzhľad chýba",
         appearanceToggleFailed: "Vzhľad sa nepodarilo prepnúť"
+    )
+
+    static let cs = WallpaperFeatureStrings(
+        pageTitle: "Pozadí",
+        hubDescription: "Vyberte statické pozadí bez otevírání Nastavení systému",
+        panelDescription: "Vyberte statické pozadí bez otevírání Nastavení systému.",
+        filterAll: "Všechny",
+        filterOwn: "Vaše obrázky",
+        filterApple: "Apple",
+        applyAllDisplays: "Zobrazit na všech plochách",
+        addImage: "Přidat obrázek",
+        addFolder: "Přidat složku",
+        removeAdded: "Odstranit",
+        doneRemoving: "Hotovo",
+        sourceUnavailable: "Nedostupné",
+        addImagePrompt: "Vyberte obrázky, které se mají ponechat v seznamu pozadí Vorssaintu",
+        addFolderPrompt: "Vyberte složku s obrázky, která se má ponechat v seznamu pozadí Vorssaintu",
+        openSystemSettings: "Otevřít nastavení pozadí",
+        emptyAll: "Nebyla nalezena žádná pozadí",
+        emptyOwn: "Zatím jste nepřidali žádné obrázky",
+        emptyApple: "Nebyla nalezena žádná statická pozadí od Apple",
+        downloading: "Stahuje se…",
+        downloadFailed: "Pozadí se nepodařilo stáhnout",
+        applyFailed: "Pozadí se nepodařilo nastavit",
+        previousPage: "Předchozí",
+        nextPage: "Další",
+        pairToggle: "Různá světlá a tmavá pozadí",
+        pairHint: "Vyberte pozadí níže pro zvolený vzhled.",
+        lightSlot: "Světlý",
+        darkSlot: "Tmavý",
+        clearSlot: "Vymazat",
+        switchToLight: "Přepnout na světlý režim",
+        switchToDark: "Přepnout na tmavý režim",
+        chooseForLight: "Vybrat pozadí pro světlý režim",
+        chooseForDark: "Vybrat pozadí pro tmavý režim",
+        shortcutTitle: "Přepínat mezi světlým a tmavým režimem",
+        missingPairedWallpaper: "Pozadí pro tento vzhled chybí",
+        appearanceToggleFailed: "Vzhled se nepodařilo přepnout"
     )
 
     static let de = WallpaperFeatureStrings(
