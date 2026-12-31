@@ -349,7 +349,8 @@ final class TextSnippetService {
                               trailingKeyCode: CGKeyCode(keyCode),
                               trailingFlags: event.flags,
                               trailingText: typed,
-                              failureKeyCode: CGKeyCode(keyCode))
+                              failureKeyCode: CGKeyCode(keyCode),
+                              failureText: typed)
                     ? nil
                     : Unmanaged.passUnretained(event)
             }
@@ -375,7 +376,8 @@ final class TextSnippetService {
                           trailingFlags: [],
                           trailingText: "",
                           failureKeyCode: CGKeyCode(keyCode),
-                          failureFlags: event.flags)
+                          failureFlags: event.flags,
+                          failureText: typed)
                 ? nil
                 : Unmanaged.passUnretained(event)
         }
@@ -392,7 +394,8 @@ final class TextSnippetService {
                         trailingFlags: CGEventFlags,
                         trailingText: String,
                         failureKeyCode: CGKeyCode?,
-                        failureFlags: CGEventFlags = []) -> Bool {
+                        failureFlags: CGEventFlags = [],
+                        failureText: String = "") -> Bool {
         let didExpand = expansionSoundCue()
         func post(pending: () -> Bool, commit: () -> Bool) -> Bool {
             guard pending() else { return false }
@@ -435,6 +438,7 @@ final class TextSnippetService {
                                       trailingText: trailingText,
                                       failureKeyCode: failureKeyCode,
                                       failureFlags: failureFlags,
+                                      failureText: failureText,
                                       destination: destination,
                                       pending: pending,
                                       commit: commit,
@@ -490,6 +494,7 @@ final class TextSnippetService {
                               trailingText: String = "",
                               failureKeyCode: CGKeyCode? = nil,
                               failureFlags: CGEventFlags = [],
+                              failureText: String = "",
                               destination: (() -> (valid: Bool, pid: pid_t?))? = nil,
                               pending: () -> Bool = { true },
                               commit: () -> Bool = { true },
@@ -500,11 +505,20 @@ final class TextSnippetService {
         func post(_ event: CGEvent) {
             event.post(tap: .cghidEventTap)
         }
-        func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = [], allowed: () -> Bool = { true }) {
+        /// `text` is what the original key typed. Re-posting only its key
+        /// code loses it when that key came from automation: a script or
+        /// an agent typing a string sends every character as key code 0
+        /// with the character attached, and key code 0 alone is "a".
+        func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = [], text: String = "",
+                     allowed: () -> Bool = { true }) {
+            let units = Array(text.utf16)
             for down in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)
                 else { return }
                 event.flags = flags
+                if !units.isEmpty {
+                    event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                }
                 if down && !allowed() { return }
                 post(event)
             }
@@ -586,7 +600,7 @@ final class TextSnippetService {
                 },
                 didFail: {
                     guard let failureKeyCode else { return }
-                    postKey(failureKeyCode, flags: failureFlags) {
+                    postKey(failureKeyCode, flags: failureFlags, text: failureText) {
                         fallbackLabel() == label && destination?().valid != false
                     }
                 }
@@ -626,7 +640,7 @@ final class TextSnippetService {
         }
 
         if let trailingKeyCode {
-            postKey(trailingKeyCode, flags: trailingFlags)
+            postKey(trailingKeyCode, flags: trailingFlags, text: trailingText)
         }
         didExpand?()
         return true

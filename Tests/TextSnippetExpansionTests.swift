@@ -254,8 +254,28 @@ enum TextSnippetExpansionTests {
         textBefore = ";test"
         _ = postExpansion(deleteCount: 5, typedTrigger: ";test", text: "test123",
                           trailingKeyCode: CGKeyCode(kVK_Space), trailingFlags: [], trailingText: " ")
-        suite.expect(log == ["ask", "ask text 1..<6"] + deletes(6) + ["test123", "key \(kVK_Space)"],
+        suite.expect(log == ["ask", "ask text 1..<6"] + deletes(6) + ["test123", " "],
                      "a delimiter-completed trigger clears the completion before typing and the delimiter")
+
+        // Automation types a string as key code 0 with the character
+        // attached; key code 0 alone is "a". The delimiter it typed goes
+        // back out as itself.
+        for delimiter in [" ", "\t", "\r"] {
+            reset()
+            ownWindowIsKey = true
+            _ = postExpansion(deleteCount: 5, typedTrigger: ";test", text: "test123",
+                              trailingKeyCode: 0, trailingFlags: [], trailingText: delimiter)
+            suite.expect(log == deletes(5) + ["test123", delimiter],
+                         "a delimiter typed by a script follows the expansion as itself, not as \"a\"")
+        }
+        reset()
+        ownWindowIsKey = true
+        TransientPaste.shared.fail = true
+        _ = postExpansion(deleteCount: 5, typedTrigger: ";test", text: "first\nsecond",
+                          trailingKeyCode: 0, trailingFlags: [], trailingText: " ",
+                          failureKeyCode: 0, failureText: " ")
+        suite.expect(log == ["modifiers up", " "],
+                     "a paste that fails gives back the key a script typed as itself")
 
         reset()
         focusedSelection = completion
