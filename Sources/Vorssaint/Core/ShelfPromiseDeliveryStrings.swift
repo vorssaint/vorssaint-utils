@@ -131,6 +131,20 @@ struct ShelfPromiseDeliveryStrings {
                 fullTitle: "Полиця заповнена",
                 fullBody: "Вкладення збереглося, але на полиці більше немає місця.",
                 okButton: "OK")
+        case .ar:
+            return .init(
+                failedTitle: "تعذّرت إضافة المرفق",
+                failedBody: "لم يُكمل الملف حفظه على الرف.",
+                fullTitle: "الرف ممتلئ",
+                fullBody: "أكمل المرفق حفظه لكن لم تبقَ مساحة على الرف.",
+                okButton: "موافق")
+        case .fa:
+            return .init(
+                failedTitle: "پیوست اضافه نشد",
+                failedBody: "ذخیرهٔ فایل در قفسه هرگز تمام نشد.",
+                fullTitle: "قفسه پر است",
+                fullBody: "ذخیرهٔ پیوست تمام شد اما جایی در قفسه نمانده است.",
+                okButton: "تأیید")
         }
     }
 }
@@ -155,6 +169,8 @@ enum ShelfReplacementStrings {
         case .zhHans: return "此位置已有其他文件。要打开它并更新文件架吗？"
         case .zhTW, .zhHK: return "此位置有其他檔案。要打開並更新檔案架嗎？"
         case .uk: return "Тут інший файл. Відкрити його й оновити полицю?"
+        case .ar: return "يوجد ملف آخر هنا. هل تريد فتحه وتحديث الرف؟"
+        case .fa: return "فایل دیگری اینجا هست. باز شود و قفسه به‌روز شود؟"
         }
     }
 }

@@ -33,6 +33,8 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ar: return .ar
+        case .fa: return .fa
         }
     }
 }
@@ -198,4 +200,21 @@ extension WindowPreviewExclusionStrings {
         removeButton: "Видалити",
         caption: "Мініатюри вікон зупиняються, поки одна з цих програм на передньому плані."
     )
+
+    static let ar = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "تحدد هذه القائمة أيقونات شريط الأيقونات التي تعرض معاينة النوافذ عند تمرير المؤشر عليها.",
+        sectionTitle: "مصغّرات النوافذ",
+        listTitle: "الإيقاف المؤقت في هذه التطبيقات",
+        addButton: "إضافة تطبيق…",
+        removeButton: "إزالة",
+        caption: "تتوقف مصغّرات النوافذ عندما يكون أحد هذه التطبيقات في المقدمة."
+    )
+
+    static let fa = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "این فهرست مشخص می‌کند با قرار دادن اشاره‌گر روی کدام نمادهای داک، پیش‌نمایش پنجره‌ها نشان داده شود.",
+        sectionTitle: "تصاویر بندانگشتی پنجره",
+        listTitle: "توقف در این برنامه‌ها",
+        addButton: "افزودن برنامه…",
+        removeButton: "حذف",
+        caption: "تا وقتی یکی از این برنامه‌ها جلوست، تصاویر بندانگشتی پنجره متوقف می‌شوند.")
 }

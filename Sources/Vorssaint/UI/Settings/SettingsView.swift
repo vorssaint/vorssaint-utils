@@ -135,6 +135,10 @@ struct SettingsView: View {
         router.request(item.destination, sidebarFeature: feature)
     }
 
+    /// The window's toolbar follows the system's direction, not the language
+    /// picked in the app, so its arrows have to follow the toolbar.
+    private var toolbarRunsRightToLeft: Bool { NSApp.userInterfaceLayoutDirection == .rightToLeft }
+
     var body: some View {
         let searchResults: SearchResultsSnapshot = {
             guard hasSearchQuery else { return SearchResultsSnapshot(query: searchQuery, groups: []) }
@@ -178,7 +182,7 @@ struct SettingsView: View {
                 let strings = SettingsNavigationStrings.localized(l10n.language)
                 let title = sidebarShown ? strings.hideSidebar : strings.showSidebar
                 Button(action: toggleSidebar) {
-                    Label(title, systemImage: "sidebar.left")
+                    Label(title, systemImage: "sidebar.leading")
                 }
                 .keyboardShortcut("s", modifiers: [.control, .command])
                 .help(title)
@@ -188,7 +192,7 @@ struct SettingsView: View {
                 Button {
                     router.goBack(isPageVisible: isPageVisible)
                 } label: {
-                    Label(strings.back, systemImage: "chevron.backward")
+                    Label(strings.back, systemImage: toolbarRunsRightToLeft ? "chevron.right" : "chevron.left")
                 }
                 .disabled(!router.canGoBack(isPageVisible: isPageVisible))
                 .help(strings.back)
@@ -196,7 +200,7 @@ struct SettingsView: View {
                 Button {
                     router.goForward(isPageVisible: isPageVisible)
                 } label: {
-                    Label(strings.forward, systemImage: "chevron.forward")
+                    Label(strings.forward, systemImage: toolbarRunsRightToLeft ? "chevron.left" : "chevron.right")
                 }
                 .disabled(!router.canGoForward(isPageVisible: isPageVisible))
                 .help(strings.forward)
@@ -375,7 +379,7 @@ struct SettingsView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: collapsedSectionIDs.contains(section.id)
-                            ? "chevron.right" : "chevron.down")
+                            ? "chevron.forward" : "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
                             .frame(width: 12)
                         Text(section.title)

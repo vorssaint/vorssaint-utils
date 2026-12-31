@@ -131,7 +131,7 @@ final class ScreenshotQuickPreviewController {
             thumbnail: thumbnail,
             showsDismissButton: presentationPolicy.showsDismissButton,
             embedded: false)
-        let host = NSHostingController(rootView: content)
+        let host = NSHostingController(rootView: content.appLayoutDirection())
         let size = Self.size(showingLink: model.sharedRecord != nil)
         let panel = ScreenshotQuickPreviewPanel(
             contentRect: CGRect(origin: .zero, size: size),
