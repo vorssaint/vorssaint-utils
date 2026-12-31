@@ -465,7 +465,7 @@ struct NotchCapsuleAgentStrip: View {
                     let text = reading(at: date, live: live)
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
-                        .foregroundStyle(working.first?.tint ?? .white)
+                        .foregroundStyle(tint(at: date, live: live))
                         .lineLimit(1).fixedSize()
                         // A reading that gains a digit, like an hour passing,
                         // widens the capsule; the service measures the same.
@@ -487,6 +487,15 @@ struct NotchCapsuleAgentStrip: View {
         return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+    }
+
+    /// A limit takes the colour of the agent it belongs to.
+    private func tint(at now: Date, live: [AgentLiveSession]) -> Color {
+        var snapshot = usage.snapshot
+        snapshot.live = live
+        return NotchAgentSupport.stripProvider(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                               now: now)?.tint ?? .white
     }
 }
 

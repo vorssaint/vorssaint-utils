@@ -330,7 +330,8 @@ private struct NotchAgentStripSample: View {
 
     var body: some View {
         NotchAgentReadoutTimeline(readout: readout) { date in
-            let working = usage.snapshot.live.first?.provider ?? provider
+            let sample = NotchAgentSupport.stripSampleSnapshot(usage.snapshot, provider: provider, focus: focus, now: date)
+            let working = NotchAgentSupport.stripProvider(sample, readout: readout, focus: focus, now: date) ?? provider
             HStack(spacing: 0) {
                 NotchAgentGlyph(provider: working, size: 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
