@@ -1037,6 +1037,19 @@ enum WindowEnumerator {
                                  width: (boundsDict["Width"] as? NSNumber)?.doubleValue ?? 0,
                                  height: (boundsDict["Height"] as? NSNumber)?.doubleValue ?? 0)
             let isMinimized = axWindow?.isMinimized ?? false
+            // Some apps keep listing a closed window as minimized. Only a
+            // minimized window is in the Dock, so the window server's own
+            // tag has the last word. The AX-only pass below must not
+            // bring the window back either.
+            if isMinimized,
+               SwitcherSupport.minimizedClaimIsStale(
+                   isOnScreen: isOnScreen,
+                   isAppHidden: isAppHidden,
+                   isOrderedIn: { isWindowOrderedIn(CGWindowID(windowID)) },
+                   hasMinimizedTag: { SpaceWindowBridge.minimizedState(of: CGWindowID(windowID)) }) {
+                seen.insert(windowID)
+                continue
+            }
             let isFullscreen = (axWindow?.isFullscreen ?? false)
                 || (axWindow == nil && isOnFullscreenSpace(CGWindowID(windowID)))
                 || frameLooksFullscreen(cgFrame, screenFrames: snapshot.screenFrames)
