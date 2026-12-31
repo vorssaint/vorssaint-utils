@@ -16,6 +16,8 @@ enum UninstallerTrashTests {
     static var fixtureGroups: [URL: Set<String>] = [:]
     static var fixtureSpotlightPaths: [String] = []
     static var afterMovingApp: (() throws -> Void)?
+    /// Items that only Finder's administrator prompt can move.
+    static var fixtureProtectedItems: Set<URL> = []
 
     static func fixtureSigningIdentity(at url: URL, requireValidSignature: Bool)
         -> (teamIDs: Set<String>, groupIDs: Set<String>) {
@@ -29,7 +31,8 @@ enum UninstallerTrashTests {
 
     static func moveToFixtureTrash(_ item: URL) throws {
         let path = item.resolvingSymlinksInPath().path
-        guard path.hasPrefix(fixtureHome.path + "/Library/") || path.hasPrefix(fixtureHome.path + "/Applications/") else {
+        guard path.hasPrefix(fixtureHome.path + "/Library/") || path.hasPrefix(fixtureHome.path + "/Applications/"),
+              !fixtureProtectedItems.contains(where: { $0.path == item.path }) else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let trash = UninstallerSupport.trashURL(home: fixtureHome)
@@ -39,7 +42,9 @@ enum UninstallerTrashTests {
 
     enum InstalledApps {
         struct App { let url: URL; let bundleID: String? }
+        static var readings = 0
         static func installedApplications(includeSystemApplications: Bool, spotlightPaths: [String]) -> [App] {
+            readings += 1
             let folder = fixtureHome.appendingPathComponent("Applications")
             let apps = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             return (apps + spotlightPaths.map { URL(fileURLWithPath: $0) }).map {
@@ -51,7 +56,20 @@ enum UninstallerTrashTests {
         let bundleIdentifier: String
         let bundleURL: URL?
         init(_ id: String, url: URL? = nil) { bundleIdentifier = id; bundleURL = url }
-        func terminate() { preconditionFailure("a Trash cleanup tried to terminate an app") }
+        /// Collects the apps asked to quit. Unset while no test expects one.
+        static var quit: ((URL?) -> Void)?
+        /// How long the current removal has waited, in seconds.
+        static var waited = 0.0
+        /// The seconds this app takes to quit. It never does without them.
+        var quitsAfter: Double? = 0
+        var activationPolicy = NSApplication.ActivationPolicy.regular
+        private var wasAsked = false
+        var isTerminated: Bool { wasAsked && quitsAfter.map { Self.waited >= $0 } == true }
+        func terminate() {
+            guard let quit = Self.quit else { preconditionFailure("a Trash cleanup tried to terminate an app") }
+            wasAsked = true
+            quit(bundleURL)
+        }
         static func runningApplications(withBundleIdentifier id: String) -> [NSRunningApplication] {
             NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == id }
         }
@@ -76,16 +94,29 @@ enum UninstallerTrashTests {
         }
     }
     enum AppleScriptRunner {
-        static func consentToAutomate(bundleID: String) -> Bool { preconditionFailure("unexpected Finder removal") }
+        /// Answers Finder's administrator prompt, given the paths of one
+        /// request. Unset while no test expects one.
+        static var finder: (([String]) -> Void)?
+        static func consentToAutomate(bundleID: String) -> Bool {
+            guard finder != nil else { preconditionFailure("unexpected Finder removal") }
+            return true
+        }
         static func literal(_ value: String) -> String { value }
-        static func run(_ source: String) -> Bool { false }
+        static func run(_ source: String) -> Bool {
+            let item = "set end of targets to POSIX file "
+            finder?(source.components(separatedBy: "\n").filter { $0.hasPrefix(item) }.map { String($0.dropFirst(item.count)) })
+            return true
+        }
     }
     final class CommandBarService {
         static let shared = CommandBarService()
         var mode = UninstallerFlowTests.Mode.search
         static func spotlightApplicationPaths() -> [String] { fixtureSpotlightPaths }
         func hasStoredApplicationState(bundleID: String) -> Bool { false }
-        func removeApplicationState(bundleIDs: Set<String>, urls: [URL], remainingBundleIDs: Set<String>) {}
+        static var forgotten: [URL] = []
+        func removeApplicationState(bundleIDs: Set<String>, urls: [URL], remainingBundleIDs: Set<String>) {
+            Self.forgotten += urls
+        }
     }
     final class SettingsRouter {
         enum Page { case uninstaller }
@@ -136,6 +167,62 @@ enum UninstallerTrashTests {
         suite.expect(false, "the size fixture must exercise a populated directory following a symbolic link")
     }
 
+    /// What another installed app embeds keeps the files it shares, wherever
+    /// the bundle sits inside that app. Missing one would offer them.
+    private static func checkEmbeddedOwners(_ suite: TestSuite, home: URL) throws {
+        let fm = FileManager.default
+        let model = AppUninstaller.shared
+        let helperID = "org.fixture.shared.helper"
+        let groupID = "group.org.fixture.shared"
+        let apps = home.appendingPathComponent("Applications", isDirectory: true)
+        let editor = apps.appendingPathComponent("Editor.app", isDirectory: true)
+        let other = apps.appendingPathComponent("Other.app", isDirectory: true)
+        let preferences = home.appendingPathComponent("Library/Preferences/\(helperID).plist")
+        let group = home.appendingPathComponent("Library/Group Containers/\(groupID)", isDirectory: true)
+        try fm.createDirectory(at: preferences.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createDirectory(at: group, withIntermediateDirectories: true)
+        try Data("fixture".utf8).write(to: preferences)
+        try writeBundle(at: editor, id: "org.fixture.editor")
+        try writeBundle(at: editor.appendingPathComponent("Contents/PlugIns/Helper.appex"), id: helperID)
+        defer {
+            model.reset()
+            fixtureGroups = [:]
+            try? fm.removeItem(at: home.appendingPathComponent("Applications"))
+            try? fm.removeItem(at: home.appendingPathComponent("Library"))
+        }
+        for (path, isOwner) in [
+            ("Contents/PlugIns/Helper.appex", true),
+            ("Contents/Library/LoginItems/Helper.app", true),
+            ("Contents/Frameworks/Kit.framework/Versions/B/XPCServices/Helper.xpc", true),
+            ("Contents/PlugIns/Outer.appex/Contents/XPCServices/Helper.XPC", true),
+            ("Contents/Resources/Helper.app", false),
+            ("Contents/Resources/.cache/Helper.xpc", false),
+            ("Contents/Resources/Linked/Helper.xpc", false),
+        ] {
+            try? fm.removeItem(at: other)
+            try writeBundle(at: other, id: "org.fixture.other")
+            var embedded = other.appendingPathComponent(path, isDirectory: true)
+            if path.contains("Linked") {
+                let elsewhere = home.appendingPathComponent("Elsewhere", isDirectory: true)
+                try writeBundle(at: elsewhere.appendingPathComponent("Helper.xpc"), id: helperID)
+                let link = embedded.deletingLastPathComponent()
+                try fm.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.createSymbolicLink(at: link, withDestinationURL: elsewhere)
+                embedded = elsewhere.appendingPathComponent("Helper.xpc", isDirectory: true)
+            } else {
+                try writeBundle(at: embedded, id: helperID)
+            }
+            fixtureGroups = [editor: [groupID], embedded: [groupID]]
+            model.reset()
+            _ = model.select(appURL: editor)
+            DispatchQueue.drain()
+            HomebrewManager.shared.callback?(.success(nil))
+            let offered = Set(model.items.map(\.url.path)).intersection([preferences.path, group.path])
+            suite.expect(offered.count == (isOwner ? 0 : 2),
+                         "\(path) \(isOwner ? "keeps" : "does not claim") the preferences and group it shares, offered \(offered)")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.resolvingSymlinksInPath()
@@ -162,6 +249,7 @@ enum UninstallerTrashTests {
         }
         do {
             try checkSizeBesideSymbolicLink(suite, home: home)
+            try checkEmbeddedOwners(suite, home: home)
             let id = "org.fixture.editor"
             let helperID = "org.fixture.editor.extension"
             let groupID = "group.org.fixture.editor"
@@ -196,7 +284,7 @@ enum UninstallerTrashTests {
                 suite.expect(false, "a move between the temporary Applications folder and Trash must be recognized")
                 return
             }
-            suite.expect(!model.select(appURL: discarded) && model.refusal?.refusal == .unverifiedTrashMove,
+            suite.expect(!model.select(appURL: discarded) && model.refusals.map(\.refusal) == [.unverifiedTrashMove],
                          "manual selection of a discarded app cannot open its data for removal")
             fixtureGroups[discarded] = [groupID]
             let prefs = home.appendingPathComponent("Library/Preferences/\(id).plist")
@@ -269,6 +357,20 @@ enum UninstallerTrashTests {
             model.endHostedSession()
             suite.expect(model.phase == .done(freed: 0, failed: selected) && exists(prefs),
                          "a failed final package check preserves the data and failure list across closure")
+            model.reset()
+            Watcher.offer(move)
+            DispatchQueue.drain()
+            brew.callback?(.failure(.unavailable))
+            brew.operation = .init(action: .uninstall, package: nil, result: .running)
+            model.retryHomebrewCheck()
+            suite.expect(model.phase == .results && model.homebrewCheckFailed && !model.items.isEmpty,
+                         "refreshing while Homebrew is busy keeps the checklist")
+            brew.operation = nil
+            model.retryHomebrewCheck()
+            DispatchQueue.drain()
+            brew.callback?(.success(nil))
+            suite.expect(model.phase == .results && !model.homebrewCheckFailed && !model.items.isEmpty,
+                         "and can be tried again once Homebrew is done")
             openReview()
             confirm()
             brew.callback?(.success(HomebrewPackage(id: "editor")))

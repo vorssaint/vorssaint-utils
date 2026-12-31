@@ -8,6 +8,7 @@ struct AppPickerView: View {
     @ObservedObject private var l10n = L10n.shared
     @State private var apps: [InstalledApps.InstalledApp] = []
     @State private var query = ""
+    @State private var tickedIDs: Set<String> = []
     @State private var isLoading = false
     @State private var isBrowsingApplications = false
     @State private var sortOrder = AppListSort.name
@@ -33,6 +34,9 @@ struct AppPickerView: View {
     var onCancel: () -> Void
     var onSelect: (URL) -> Void
     var onSelectApp: ((InstalledApps.InstalledApp) -> Void)? = nil
+    /// Lets several apps be ticked and handed over together. A click on a row
+    /// still chooses that app alone while nothing is ticked.
+    var onSelectSeveral: (([URL]) -> Void)? = nil
 
     init(compact: Bool = false,
          canBrowseApplications: Bool = false,
@@ -42,6 +46,7 @@ struct AppPickerView: View {
          onCancel: @escaping () -> Void,
          onSelect: @escaping (URL) -> Void,
          onSelectApp: ((InstalledApps.InstalledApp) -> Void)? = nil,
+         onSelectSeveral: (([URL]) -> Void)? = nil,
          loadApps: @escaping () -> [InstalledApps.InstalledApp] = { InstalledApps.installedApplications() }) {
         self.compact = compact
         self.canBrowseApplications = canBrowseApplications
@@ -51,6 +56,7 @@ struct AppPickerView: View {
         self.onCancel = onCancel
         self.onSelect = onSelect
         self.onSelectApp = onSelectApp
+        self.onSelectSeveral = onSelectSeveral
         self.loadApps = loadApps
     }
 
@@ -106,6 +112,7 @@ struct AppPickerView: View {
         HStack(spacing: 8) {
             Text(l10n.s.uninstallerPickerTitle)
                 .font(.system(size: compact ? 12 : 16, weight: .semibold))
+                .lineLimit(1)
             Spacer()
             if canBrowseApplications {
                 Button {
@@ -117,6 +124,15 @@ struct AppPickerView: View {
             }
             Button(l10n.s.uninstallerCancel, action: onCancel)
                 .controlSize(compact ? .small : .regular)
+            if let onSelectSeveral, !tickedIDs.isEmpty {
+                Button("\(l10n.s.cleanerScan) (\(tickedIDs.count))") {
+                    onSelectSeveral(apps.filter { tickedIDs.contains($0.id) }.map(\.url))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(compact ? .small : .regular)
+                .fixedSize()
+                .keyboardShortcut(.defaultAction)
+            }
         }
     }
 
@@ -156,22 +172,41 @@ struct AppPickerView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(apps) { app in
-                        Button {
-                            if let onSelectApp {
-                                onSelectApp(app)
-                            } else {
-                                onSelect(app.url)
+                        HStack(spacing: 0) {
+                            if onSelectSeveral != nil {
+                                Toggle(app.name, isOn: tickBinding(for: app))
+                                    .labelsHidden()
+                                    .toggleStyle(.checkbox)
+                                    .controlSize(compact ? .small : .regular)
+                                    .padding(.leading, compact ? 2 : 4)
                             }
-                        } label: {
-                            AppPickerRow(app: app, compact: compact, showsUsage: showsUsage)
+                            Button {
+                                if !tickedIDs.isEmpty {
+                                    tickBinding(for: app).wrappedValue.toggle()
+                                } else if let onSelectApp {
+                                    onSelectApp(app)
+                                } else {
+                                    onSelect(app.url)
+                                }
+                            } label: {
+                                AppPickerRow(app: app, compact: compact, showsUsage: showsUsage)
+                            }
+                            .buttonStyle(.plain)
+                            .help(lastUsedHelp(for: app))
                         }
-                        .buttonStyle(.plain)
-                        .help(lastUsedHelp(for: app))
                     }
                 }
                 .padding(.vertical, 3)
             }
             .frame(height: compact ? 235 : nil)
+        }
+    }
+
+    private func tickBinding(for app: InstalledApps.InstalledApp) -> Binding<Bool> {
+        Binding {
+            tickedIDs.contains(app.id)
+        } set: { ticked in
+            if ticked { tickedIDs.insert(app.id) } else { tickedIDs.remove(app.id) }
         }
     }
 

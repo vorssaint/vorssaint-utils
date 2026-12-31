@@ -251,24 +251,33 @@ final class HomebrewManager: ObservableObject {
             return
         }
         ownershipLoads[path] = [completion]
+        packagesManagingApplications(at: [url]) { [weak self] results in
+            self?.finishOwnershipLoad(path: path, result: results[0])
+        }
+    }
+
+    /// The same check for several apps, answered by one fresh inventory. The
+    /// results keep the order of `urls`.
+    func packagesManagingApplications(at urls: [URL],
+                                      completion: @escaping ([Result<HomebrewPackage?, HomebrewOwnershipError>]) -> Void) {
         guard let brewPath = brewPath ?? detectBrewPath() else {
-            finishOwnershipLoad(path: path, result: .success(nil))
+            completion(urls.map { _ in .success(nil) })
             return
         }
         self.brewPath = brewPath
-        run(HomebrewCommandBuilder.installed(brewPath: brewPath)) { [weak self] status, output in
+        run(HomebrewCommandBuilder.installed(brewPath: brewPath)) { status, output in
             DispatchQueue.main.async {
-                guard let self else { return }
                 guard status == 0,
                       let records = try? HomebrewParser.parseInstalledCaskRecords(output) else {
-                    self.finishOwnershipLoad(path: path, result: .failure(.unavailable))
+                    completion(urls.map { _ in .failure(.unavailable) })
                     return
                 }
-                let result = HomebrewOwnershipSupport.packageManagingApplication(
-                    atPath: path,
-                    installed: records
-                )
-                self.finishOwnershipLoad(path: path, result: result)
+                completion(urls.map {
+                    HomebrewOwnershipSupport.packageManagingApplication(
+                        atPath: $0.standardizedFileURL.path,
+                        installed: records
+                    )
+                })
             }
         }
     }

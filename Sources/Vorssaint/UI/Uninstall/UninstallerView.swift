@@ -128,8 +128,8 @@ struct UninstallerView: View {
                 )
                 .animation(.easeOut(duration: 0.15), value: dropTargeted)
 
-            if let refusal = uninstaller.refusal {
-                UninstallRefusalNote(refusal: refusal).frame(width: 360)
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals).frame(width: 360)
             }
 
             Button(l10n.s.uninstallerChoose) { choose() }
@@ -154,11 +154,13 @@ struct UninstallerView: View {
             } onSelect: { url in
                 showingAppPicker = false
                 uninstaller.select(appURL: url)
+            } onSelectSeveral: { urls in
+                showingAppPicker = false
+                uninstaller.select(appURLs: urls)
             } loadApps: { UninstallerSupport.offeredApplications() }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let app = urls.first(where: { $0.pathExtension == "app" }) ?? urls.first else { return false }
-            return uninstaller.select(appURL: app)
+            return uninstaller.select(appURLs: UninstallerSupport.droppedApplications(in: urls))
         } isTargeted: { dropTargeted = $0 }
     }
 
@@ -169,12 +171,8 @@ struct UninstallerView: View {
             Spacer()
             ProgressView().controlSize(.large)
             Text(message).foregroundStyle(.secondary)
-            if let target = uninstaller.target {
-                HStack(spacing: 8) {
-                    Image(nsImage: target.icon).resizable().frame(width: 18, height: 18)
-                    Text(target.name).font(.callout)
-                }
-            }
+            UninstallTargetsLabel(targets: uninstaller.busyTargets, iconSize: 18, font: .callout)
+                .padding(.horizontal, 28)
             if uninstaller.phase == .scanning {
                 Button(l10n.s.uninstallerCancel) { uninstaller.reset() }
                     .controlSize(.large)
@@ -190,17 +188,31 @@ struct UninstallerView: View {
             targetHeader
             Divider()
             List {
-                ForEach(AppUninstaller.Category.allCases, id: \.self) { category in
-                    let group = uninstaller.items.filter { $0.category == category }
-                    if !group.isEmpty {
-                        Section(label(for: category)) {
-                            ForEach(group) { item in row(item) }
+                if uninstaller.targets.count > 1 {
+                    ForEach(uninstaller.targets) { target in
+                        Section {
+                            ForEach(uninstaller.items.filter { $0.appURL == target.url }) { item in row(item) }
+                        } header: {
+                            UninstallTargetsLabel(targets: [target], iconSize: 16, font: .headline)
+                        }
+                    }
+                } else {
+                    ForEach(AppUninstaller.Category.allCases, id: \.self) { category in
+                        let group = uninstaller.items.filter { $0.category == category }
+                        if !group.isEmpty {
+                            Section(label(for: category)) {
+                                ForEach(group) { item in row(item) }
+                            }
                         }
                     }
                 }
             }
             .listStyle(.inset)
             Divider()
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals).padding(12)
+                Divider()
+            }
             homebrewStatus
             footer
         }
@@ -216,6 +228,9 @@ struct UninstallerView: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
+            } else {
+                UninstallTargetsLabel(targets: uninstaller.targets, iconSize: 32,
+                                      font: .system(size: 16, weight: .semibold))
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
@@ -235,6 +250,7 @@ struct UninstallerView: View {
     private func row(_ item: AppUninstaller.Leftover) -> some View {
         HStack(spacing: 10) {
             Toggle("", isOn: includeBinding(item)).labelsHidden().toggleStyle(.checkbox)
+                .disabled(uninstaller.isHeld(item))
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
                 .resizable().frame(width: 22, height: 22)
             VStack(alignment: .leading, spacing: 1) {
@@ -244,6 +260,8 @@ struct UninstallerView: View {
                         Label(l10n.s.cleanerOptionalSection, systemImage: "questionmark.circle")
                             .foregroundStyle(.orange)
                     }
+                    UninstallSharedLabel(item: item)
+                        .foregroundStyle(.secondary)
                     Text(prettyPath(item.url))
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -348,14 +366,17 @@ struct UninstallerView: View {
     private func doneState(freed: Int64, failed: [AppUninstaller.Leftover]) -> some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: !failed.isEmpty))
+            Image(systemName: UninstallerSupport.doneSymbol(hasLeftovers: !failed.isEmpty || uninstaller.keptOpenApp))
                 .font(.system(size: 54))
-                .foregroundStyle(failed.isEmpty ? .green : .orange)
+                .foregroundStyle(failed.isEmpty && !uninstaller.keptOpenApp ? .green : .orange)
             Text(l10n.s.uninstallerDoneTitle).font(.system(size: 20, weight: .bold))
             Text(String(format: l10n.s.uninstallerFreedFormat, Self.byteString(freed)))
                 .font(.system(size: 13)).foregroundStyle(.secondary)
             if !failed.isEmpty {
                 UninstallFailureNote(items: failed).frame(width: 360)
+            }
+            if !uninstaller.refusals.isEmpty {
+                UninstallRefusalNotes(refusals: uninstaller.refusals).frame(width: 360)
             }
             Button(l10n.s.uninstallerAnother) { uninstaller.reset() }
                 .controlSize(.large)

@@ -248,6 +248,7 @@ struct MetricsTests {
                 HomebrewOperationLogRetentionTests.run(suite)
                 UninstallerFlowTests.run(suite)
                 UninstallerTrashTests.run(suite)
+                UninstallerSeveralAppsTests.run(suite)
                 UninstallerBulkSelectionTests.run(suite)
                 MixedStateCheckboxTests.run(suite)
                 UninstallerCommandBarCleanupTests.run(suite)

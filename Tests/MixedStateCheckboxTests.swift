@@ -65,6 +65,10 @@ enum MixedStateCheckboxTests {
         }
         suite.expect(button.allowsMixedState && button.isEnabled && button.title == "Select all",
                      "the native checkbox carries its label and supports mixed selection")
+        window.setContentSize(NSSize(width: 240, height: 400))
+        settle { button.frame.height < 40 }
+        suite.expect(button.frame.height < 40,
+                     "a tall page leaves the checkbox one line high, found \(button.frame.height)")
         for (selection, native, next, nextNative): (Selection, NSControl.StateValue, Selection, NSControl.StateValue) in [
             (.none, .off, .all, .on), (.some, .mixed, .all, .on), (.all, .on, .none, .off),
         ] {

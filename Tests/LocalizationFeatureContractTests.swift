@@ -116,9 +116,12 @@ enum LocalizationFeatureContractTests {
             expectFormat(strings.uninstallerFreedFormat, ["@"], "\(prefix) uninstaller freed format")
             for format in [strings.uninstallerRefusedSystemFormat, strings.uninstallerRefusedSharedFormat,
                            strings.uninstallerRefusedNestedFormat, strings.uninstallerRefusedSelfFormat,
-                           strings.uninstallerRefusedLinkFormat, strings.uninstallerRefusedUnidentifiedFormat] {
+                           strings.uninstallerRefusedLinkFormat, strings.uninstallerRefusedUnidentifiedFormat,
+                           strings.uninstallerRefusedHomebrewFormat,
+                           strings.uninstallerRefusedHomebrewCheckFormat, strings.uninstallerRefusedOpenFormat] {
                 expectFormat(format, ["@"], "\(prefix) uninstaller refusal format")
             }
+            expectFormat(strings.uninstallerSharedFormat, ["@"], "\(prefix) uninstaller shared file format")
             expectFormat(strings.uninstallerRefusedNotApp, [], "\(prefix) uninstaller not-an-app note")
             expectFormat(strings.uninstallerPickerHiddenNote, [], "\(prefix) uninstaller unlisted apps note")
             expectFormat(strings.shelfSelectedFormat, ["d"], "\(prefix) shelf selection format")

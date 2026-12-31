@@ -1185,14 +1185,20 @@ def main():
           + declaration(bar, "    enum Mode:")
           + "final class Uninstaller: UninstallerState {\nstatic let shared = Uninstaller()\n"
           + "".join(line + "\n" for line in (ROOT / uninstall).read_text().splitlines()
-                    if line.startswith(("    var selectedSize:", "    var totalSize:")))
+                    if line.startswith(("    var selectedSize:", "    var totalSize:", "    var target:",
+                                        "    var keptOpenApp:")))
           + "".join(declaration(uninstall, prefix) for prefix in [
               "    var selectedHomebrewPackage:", "    var isRemovingWithHomebrew:",
+              "    private var targetSelection:",
               "    var isRemoving: Bool", "    var canRemoveSelected: Bool", "    func select(appURL:",
+              "    func select(appURLs:", "    private func review(", "    private func continueWithout(",
+              "    private func startOver(", "    func isHeld(", "    private static func leavingApps(",
               "    func retryHomebrewCheck()", "    func retryHomebrewCheck(host:", "    func cancelHostedScan(",
               "    func reset()", "    func endHostedSession()", "    func setInclude(", "    func setAllIncluded(",
               "    var bulkSelection:", "    struct HomebrewRemovalConfirmation",
               "    var homebrewRemovalConfirmation:", "    func removeSelectedWithHomebrew("])
+              .replace("UninstallerSupport.appName(at: appURL)", "appURL.deletingPathExtension().lastPathComponent")
+              .replace("NSWorkspace.shared.icon(forFile: appURL.path)", "NSImage()")
           + "}\nfinal class Service: ServiceState {\nstatic let shared = Service()\n"
           + "".join(declaration(bar, prefix).replace("private func", "func", 1) for prefix in [
               "    @Published var query", "    private func stopClipboardSearch(", "    private func beginUninstallReview(",
@@ -1214,6 +1220,17 @@ def main():
         ("!codeSignatureIsValid(at: appURL)", "fixtureGroups[appURL] == nil"),
         ("= codeSigningIdentity(at:", "= fixtureSigningIdentity(at:"),
         ("fm.trashItem(at: item.url, resultingItemURL: nil)", "moveToFixtureTrash(item.url)"),
+        ("fm.isDeletableFile(atPath: item.url.path)", "!fixtureProtectedItems.contains(item.url)"),
+        # Waiting for an app to quit takes no real time.
+        ("let start = Date()", "NSRunningApplication.waited = 0"),
+        ("Date().timeIntervalSince(start)", "NSRunningApplication.waited"),
+        ("Thread.sleep(forTimeInterval: 0.05)", "NSRunningApplication.waited += 0.05"),
+        # Asking macOS for an app's display name registers it with Launch
+        # Services, which keeps listing the disposable apps long after a run.
+        ("UninstallerSupport.appName(at: appURL)", "appURL.deletingPathExtension().lastPathComponent"),
+        ("fm.displayName(atPath: appURL.path)", "appURL.lastPathComponent"),
+        # Nothing is left to ask it there, which would warn.
+        ("let fm = FileManager.default\n        let home = fixtureHome.path", "let home = fixtureHome.path"),
     ]:
         if system not in trash_model:
             raise ValueError(f"Uninstaller Trash fixture no longer redirects {system}")
@@ -1233,6 +1250,7 @@ def main():
     write("HomebrewOwnership.swift", "import Foundation\n"
           + "extension HomebrewOwnershipTests.Manager {\n"
           + declaration(homebrew, "    func packageManagingApplication(")
+          + declaration(homebrew, "    func packagesManagingApplications(")
           + declaration(homebrew, "    private func finishOwnershipLoad(")
           + "}\n")
     write("UninstallerCommandBarCleanup.swift", "import Foundation\n"
@@ -1243,7 +1261,8 @@ def main():
                     .replace("private static func", "static func", 1) for prefix in [
                         "    var selectedHomebrewPackage:", "    var isRemovingWithHomebrew:",
                         "    var isRemoving: Bool",
-                        "    func setInclude(", "    private func finishRemovalAfterHomebrew(",
+                        "    func setInclude(", "    private static func leavingApps(",
+                        "    private func finishRemovalAfterHomebrew(",
                         "    private static func removeCommandBarState("])
           + "}\nfinal class Service: ServiceState {\nstatic let shared = Service()\n"
           + "".join(declaration(bar, prefix).replace("private var", "var", 1)
