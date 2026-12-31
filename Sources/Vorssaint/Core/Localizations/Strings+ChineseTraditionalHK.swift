@@ -792,6 +792,7 @@ extension Strings {
         networkMeasuring: "測量中…",
         networkApps: "正使用網路的 App",
         networkAppsIdle: "無 App 使用網路中",
+        networkAppsUnavailable: "無法取得各 App 的網絡資料",
 
         diskSection: "磁碟",
         diskUsed: "已使用",

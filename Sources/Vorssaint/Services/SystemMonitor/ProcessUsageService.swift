@@ -61,6 +61,7 @@ final class ProcessUsageService {
     private var gpuLoading = false
     private var energyLoading = false
     private var networkLoading = false
+    private var networkUnavailable = false
     private var networkLeaseExpiresAt: TimeInterval = 0
     private var networkDeltaTracker = NetworkProcessDeltaTracker()
     private let networkSamplerLock = NSLock()
@@ -122,6 +123,7 @@ final class ProcessUsageService {
         let now = ProcessInfo.processInfo.systemUptime
         cacheLock.lock()
         networkLeaseExpiresAt = NetworkProcessSamplingPolicy.renewedLease(now: now)
+        networkUnavailable = false
         if networkCache?.rows.isEmpty ?? true {
             networkLoading = true
         }
@@ -135,6 +137,7 @@ final class ProcessUsageService {
         if force {
             networkLeaseExpiresAt = 0
             networkLoading = false
+            networkUnavailable = false
             networkDeltaTracker.reset()
         } else {
             networkLeaseExpiresAt = NetworkProcessSamplingPolicy.shortenedLease(
@@ -154,6 +157,14 @@ final class ProcessUsageService {
         defer { cacheLock.unlock() }
         let hasCachedRows = networkCache?.rows.isEmpty == false
         return networkMonitoringActive(now: now) && networkLoading && !hasCachedRows
+    }
+
+    var networkMonitoringIsUnavailable: Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let hasCachedRows = networkCache?.rows.isEmpty == false
+        return networkMonitoringActive(now: now) && networkUnavailable && !hasCachedRows
     }
 
     func canActivate(_ row: ProcessUsage) -> Bool {
@@ -291,7 +302,9 @@ final class ProcessUsageService {
             return cached
         }
         if monitoring {
-            networkLoading = true
+            if !networkUnavailable {
+                networkLoading = true
+            }
             cacheLock.unlock()
             startNetworkSampler()
             return []
@@ -357,37 +370,57 @@ final class ProcessUsageService {
         let current = networkMonitoringActive(now: now)
         if !current {
             networkLoading = false
+            networkUnavailable = false
             networkDeltaTracker.reset()
         }
         cacheLock.unlock()
         return current
     }
 
-    private func publishNetworkSamples(_ samples: [NetworkProcessSample], sampleStartedAt: UInt64?) {
+    private func publishNetworkSamples(_ samples: [NetworkProcessSample]?, sampleStartedAt: UInt64?) {
         let now = ProcessInfo.processInfo.systemUptime
         cacheLock.lock()
         // A priming sample only records the baseline and yields no rates; keep
-        // the warming-up state until a real delta exists, or the UI would show
-        // "no activity" for the first ~5 s even during a heavy download.
-        let hadBaseline = networkDeltaTracker.hasBaseline(now: now)
-        let rateSamples = networkDeltaTracker.rates(from: samples, now: now)
-        if hadBaseline {
-            networkLoading = false
-        }
-        cacheLock.unlock()
-
-        let rows = groupedNetworkByApp(rateSamples, sampleStartedAt: sampleStartedAt)
-
-        cacheLock.lock()
-        if rows.isEmpty,
-           let cache = networkCache,
-           !cache.rows.isEmpty,
-           now - cache.updatedAt <= cacheFreshSeconds {
+        // the warming-up state and avoid caching an empty list until a real
+        // delta exists, or the UI would show "no activity" for the first ~5 s
+        // even during a heavy download.
+        let reading = networkDeltaTracker.observe(samples, now: now)
+        switch reading {
+        case .warmingUp:
+            networkUnavailable = false
+            networkLoading = true
             cacheLock.unlock()
             return
+        case .unavailable:
+            networkLoading = false
+            networkUnavailable = true
+            if let cache = networkCache,
+               !cache.rows.isEmpty,
+               now - cache.updatedAt <= cacheFreshSeconds {
+                cacheLock.unlock()
+                return
+            }
+            networkCache = nil
+            cacheLock.unlock()
+            return
+        case .active(let rateSamples):
+            networkLoading = false
+            networkUnavailable = false
+            cacheLock.unlock()
+
+            let rows = groupedNetworkByApp(rateSamples, sampleStartedAt: sampleStartedAt)
+
+            cacheLock.lock()
+            if rows.isEmpty,
+               let cache = networkCache,
+               !cache.rows.isEmpty,
+               now - cache.updatedAt <= cacheFreshSeconds {
+                cacheLock.unlock()
+                return
+            }
+            networkCache = cachedRows(from: rows)
+            cacheLock.unlock()
         }
-        networkCache = cachedRows(from: rows)
-        cacheLock.unlock()
     }
 
     private func networkMonitoringActive(now: TimeInterval) -> Bool {

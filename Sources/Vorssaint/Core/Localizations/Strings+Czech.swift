@@ -790,6 +790,7 @@ extension Strings {
         networkMeasuring: "Měří se…",
         networkApps: "Aplikace používající síť",
         networkAppsIdle: "Síť nyní nepoužívá žádná aplikace",
+        networkAppsUnavailable: "Údaje o síti pro jednotlivé aplikace nejsou dostupné",
 
         diskSection: "Disky",
         diskUsed: "využito",

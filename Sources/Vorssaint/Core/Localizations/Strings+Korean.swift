@@ -792,6 +792,7 @@ extension Strings {
         networkMeasuring: "측정 중…",
         networkApps: "네트워크를 사용하는 앱",
         networkAppsIdle: "현재 네트워크를 사용하는 앱이 없습니다",
+        networkAppsUnavailable: "앱별 네트워크 데이터를 불러올 수 없습니다",
 
         diskSection: "디스크",
         diskUsed: "사용됨",
