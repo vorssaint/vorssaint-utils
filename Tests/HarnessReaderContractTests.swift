@@ -13,6 +13,7 @@ enum HarnessReaderContractTests {
         openCodeGolden(suite)
         copilotGolden(suite)
         cursorGolden(suite)
+        antigravityGolden(suite)
     }
 
     private static func line(_ json: String) -> Data { Data(json.utf8) }
@@ -166,5 +167,24 @@ enum HarnessReaderContractTests {
         suite.expect(reader.parse(end, state: &state, now: now)
                         == [.turnEnded(now, completed: true, duration: nil)] && !state.turnOpen,
                      "a Cursor turn_ended finishes its turn")
+    }
+
+    private static func antigravityGolden(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_790_088_000)
+        var state = AgentLogState()
+        AntigravityReader.adopt(
+            path: "/Users/me/.gemini/antigravity/brain/conv-1/.system_generated/logs/transcript.jsonl",
+            into: &state)
+        let reader = AgentProvider.antigravity.reader
+        let user = line(#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-09-21T23:42:40Z","workspace":"/Users/me/code/demo","content":"private"}"#)
+        suite.expect(reader.parse(user, state: &state, now: now)
+                        == [.turnBegan(Date(timeIntervalSince1970: 1_790_034_160)),
+                            .turnContext(model: "", project: "demo")],
+                     "an Antigravity prompt opens a turn with its workspace")
+        let reply = line(#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-21T23:42:50Z","model":"gemini-4-neon-high","input_tokens":1000,"cache_read_tokens":200,"output_tokens":300}"#)
+        let parsed = reader.parse(reply, state: &state, now: now)
+        suite.expect(parsed.count == 2 && parsed.last == .turnEnded(Date(timeIntervalSince1970: 1_790_034_170),
+                                                                    completed: true, duration: nil),
+                     "a final Antigravity planner response records usage and finishes its turn")
     }
 }

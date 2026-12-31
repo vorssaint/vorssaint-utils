@@ -251,6 +251,13 @@ enum AgentLogParser {
         CursorReader().parse(line, state: &state, now: now)
     }
 
+    // MARK: Antigravity
+
+    /// Google Antigravity session transcripts under `~/.gemini/antigravity*/brain`.
+    static func parseAntigravity(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
+        AntigravityReader().parse(line, state: &state, now: now)
+    }
+
     /// The workspace folder Cursor encodes in
     /// `~/.cursor/projects/<slug>/agent-transcripts/…`.
     static func cursorProject(from path: String) -> String {

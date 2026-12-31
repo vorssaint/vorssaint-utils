@@ -56,6 +56,8 @@ struct AgentBillable: Equatable {
     /// Inference pinned to the United States.
     var domestic = false
     var webSearches = 0
+    /// A step without its own model temporarily uses the conversation's last model.
+    var inheritedModel = false
 }
 
 /// Every price the island knows, kept out of the code: a copy ships with the
@@ -342,6 +344,25 @@ enum AgentPricing {
             let version = versions.joined(separator: ".")
             let name = [words.first?.capitalized ?? "", version] + words.dropFirst().map(\.capitalized)
             return name.filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        if id.hasPrefix("gemini-") {
+            let family = id.split(separator: ":", maxSplits: 1).first.map(String.init) ?? id
+            var parts = family.dropFirst(7).split(separator: "-").map(String.init)
+            parts.removeAll { $0.count >= 6 && $0.allSatisfy(\.isNumber) }
+            parts.removeAll { $0 == "latest" }
+            var formatted: [String] = ["Gemini"]
+            var index = 0
+            while index < parts.count {
+                let part = parts[index]
+                if part.allSatisfy(\.isNumber), index + 1 < parts.count, parts[index + 1].allSatisfy(\.isNumber) {
+                    formatted.append("\(part).\(parts[index + 1])")
+                    index += 2
+                } else {
+                    formatted.append(part.allSatisfy({ $0.isNumber || $0 == "." }) ? part : part.capitalized)
+                    index += 1
+                }
+            }
+            return formatted.joined(separator: " ")
         }
         guard id.hasPrefix("gpt-") else { return id }
         var parts = id.dropFirst(4).split(separator: "-").map(String.init)
