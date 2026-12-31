@@ -506,8 +506,7 @@ final class MicMuteService: ObservableObject {
     /// between a submitted edit and its result. After an exit, that result is unknown.
     func writeMixerGain(for uid: String, isCurrent: () -> Bool, write: () -> OSStatus) -> OSStatus? {
         let defaults = UserDefaults.standard
-        let recorded = defaults.stringArray(forKey: DefaultsKey.micMuteMutedDevices)
-        guard recorded?.contains(uid) ?? (Self.pendingLegacyRestore?.uid == uid) else {
+        guard Self.owesRestore(for: uid) else {
             return isCurrent() ? write() : nil
         }
 
@@ -522,6 +521,13 @@ final class MicMuteService: ObservableObject {
             Self.setControlRecord(previous, for: uid)
         }
         return status
+    }
+
+    /// Mic Mute still has to give this microphone its level back. A user edit
+    /// may take that over through `writeMixerGain`; an automatic one must not.
+    static func owesRestore(for uid: String) -> Bool {
+        UserDefaults.standard.stringArray(forKey: DefaultsKey.micMuteMutedDevices)?.contains(uid)
+            ?? (pendingLegacyRestore?.uid == uid)
     }
 
     /// Replay the same cleanup on launch if any of these writes were interrupted.

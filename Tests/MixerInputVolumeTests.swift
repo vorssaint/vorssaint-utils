@@ -52,6 +52,9 @@ enum MixerInputVolumeContract {
     }
     enum DefaultsKey {
         static let preferredInputDevice = "preferred"
+        static let inputVolumeLockEnabled = "inputVolumeLockEnabled"
+        static let inputVolumeLockLevel = "inputVolumeLockLevel"
+        static let inputVolumeLockDeviceUID = "inputVolumeLockDeviceUID"
         static let audioPriorityInputEnabled = "audioPriorityInputEnabled"
         static let micMuteActive = "mute"
         static let micMuteReleasePending = "releasePending"
@@ -1861,6 +1864,7 @@ enum MixerInputVolumeContract {
         runReleaseIntentTests(suite)
         runControlRetryTests(suite)
         runCallAppUnmuteTests(suite)
+        runInputVolumeLockTests(suite)
     }
 
     private static func runReleaseIntentTests(_ suite: TestSuite) {
@@ -7845,5 +7849,226 @@ enum MixerInputVolumeContract {
                          && HAL.levels[secondInput] == 0.75 && QuickToolHUD.messages.isEmpty,
                          "recovery retries the manual release of both original gains while the call records")
         }
+    }
+
+    /// Opt-in input volume lock: only the locked microphone, never while
+    /// muted, and a bounded number of restores when a write does not stick.
+    private static func runInputVolumeLockTests(_ suite: TestSuite) {
+        func check(_ condition: @autoclosure () -> Bool, _ name: String) {
+            suite.expect(condition(), name)
+        }
+        func near(_ x: Double?, _ y: Double) -> Bool { x.map { abs($0 - y) < 0.0001 } ?? false }
+        func manager() -> AudioInputDeviceManager {
+            let m = AudioInputDeviceManager()
+            m.start()
+            DispatchQueue.drain()
+            return m
+        }
+        func lockedLevel(_ device: UInt32 = 10) -> Double? { HAL.levels[HAL.key(device)].map(Double.init) }
+        func externalChange(_ lock: AudioInputDeviceManager, to level: Float, device: UInt32 = 10) {
+            HAL.levels[HAL.key(device)] = level
+            lock.scheduleVolumeRefresh(for: device)
+            DispatchQueue.drain()
+        }
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.6
+        var lock = manager()
+        externalChange(lock, to: 0.3)
+        check(near(lockedLevel(), 0.3) && near(lock.inputVolume, 0.3), "without the lock an external change stays")
+        lock.setInputVolumeLockEnabled(true)
+        check(lock.inputVolumeLockEnabled && lock.inputVolumeLockDeviceUID == "device-10"
+                && near(UserDefaults.standard.double(forKey: DefaultsKey.inputVolumeLockLevel), 0.3)
+                && UserDefaults.standard.bool(forKey: DefaultsKey.inputVolumeLockEnabled),
+              "turning the lock on saves the microphone and its current level")
+        externalChange(lock, to: 0.9)
+        check(near(lockedLevel(), 0.3) && near(lock.inputVolume, 0.3) && !lock.inputVolumeLockFailed,
+              "an external change returns to the locked level")
+        lock.setInputVolume(0.7)
+        DispatchQueue.drain()
+        externalChange(lock, to: 0.1)
+        check(near(lockedLevel(), 0.7) && near(UserDefaults.standard.double(forKey: DefaultsKey.inputVolumeLockLevel), 0.7),
+              "a level chosen in Vorssaint becomes the locked level")
+        lock.setInputVolumeLockEnabled(false)
+        externalChange(lock, to: 0.2)
+        check(!lock.inputVolumeLockEnabled && near(lockedLevel(), 0.2),
+              "turning the lock off stops enforcement at once")
+
+        lock.setInputVolumeLockEnabled(true)
+        lock.stop()
+        HAL.levels[HAL.key(10)] = 0.45
+        lock = manager()
+        check(lock.inputVolumeLockEnabled && near(lockedLevel(), 0.2),
+              "the lock and its level survive a relaunch and apply to the same microphone")
+        lock.stop()
+
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        UserDefaults.standard.set(true, forKey: DefaultsKey.inputVolumeLockEnabled)
+        UserDefaults.standard.set("device-10", forKey: DefaultsKey.inputVolumeLockDeviceUID)
+        lock = manager()
+        check(!lock.inputVolumeLockEnabled && near(lockedLevel(), 0.5),
+              "a lock without a saved level never forces the microphone to zero")
+        lock.stop()
+
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        lock = manager()
+        lock.setInputVolumeLockEnabled(true)
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        lock.scheduleVolumeRefresh(for: 10)
+        DispatchQueue.drain()
+        check(MicMuteService.shared.isMuted && MicMuteService.inputControls(10).isSilenced && !lock.inputVolumeLockFailed,
+              "the lock never undoes Mic Mute")
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        externalChange(lock, to: 0.8)
+        check(!MicMuteService.shared.isMuted && near(lockedLevel(), 0.5),
+              "the locked level resumes after an explicit unmute")
+        lock.stop()
+
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        lock = manager()
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        lock.setInputVolumeLockEnabled(true)
+        check(!lock.inputVolumeLockEnabled, "a muted microphone cannot be locked at its silent level")
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        lock.stop()
+
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.mute[10] = 0
+        lock = manager()
+        lock.setInputVolumeLockEnabled(true)
+        HAL.mute[10] = 1
+        HAL.writes = []
+        externalChange(lock, to: 0.2)
+        check(near(lockedLevel(), 0.2) && !HAL.writes.contains(HAL.key(10)) && !lock.inputVolumeLockFailed,
+              "the lock does not write a level under the device's own mute")
+        lock.stop()
+
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        lock = manager()
+        lock.setInputVolumeLockEnabled(true)
+        HAL.ignoreWrites = true
+        HAL.writes = []
+        externalChange(lock, to: 0.2)
+        check(lock.inputVolumeLockFailed && HAL.writes.filter { $0 == HAL.key(10) }.count == 3,
+              "an ignored restore stops after a bounded number of writes and reports it")
+        HAL.writes = []
+        externalChange(lock, to: 0.25)
+        check(HAL.writes.isEmpty, "a failed lock stops writing")
+        HAL.ignoreWrites = false
+        lock.setInputVolume(0.6)
+        DispatchQueue.drain()
+        check(!lock.inputVolumeLockFailed && near(lockedLevel(), 0.6), "a new level clears the failure")
+        lock.stop()
+
+        // Mic Mute can still owe a microphone its level after an unmute.
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        lock = manager()
+        lock.setInputVolumeLockEnabled(true)
+        UserDefaults.standard.set(["device-10"], forKey: DefaultsKey.micMuteMutedDevices)
+        HAL.writes = []
+        externalChange(lock, to: 0.2)
+        check(HAL.writes.isEmpty && !lock.inputVolumeLockFailed
+                && UserDefaults.standard.stringArray(forKey: DefaultsKey.micMuteMutedDevices) == ["device-10"],
+              "a level Mic Mute still has to restore stays with Mic Mute")
+        lock.stop()
+
+        // A channel-only microphone shows the mean of its channels. The mean
+        // must not pass for a restore that only reached some of them.
+        let channelKeys = (1...4).map { HAL.key(10, UInt32($0)) }
+        func channelLock() -> AudioInputDeviceManager {
+            HAL.reset()
+            HAL.streamChannels[10] = [4]
+            for key in channelKeys { HAL.levels[key] = 0.5 }
+            let m = manager()
+            m.setInputVolumeLockEnabled(true)
+            HAL.writes = []
+            return m
+        }
+        func externalChannelChange(_ lock: AudioInputDeviceManager, _ levels: [Float]) {
+            for (key, level) in zip(channelKeys, levels) { HAL.levels[key] = level }
+            lock.scheduleVolumeRefresh(for: 10)
+            DispatchQueue.drain()
+        }
+        lock = channelLock()
+        HAL.writeFails = Set(channelKeys.prefix(2))
+        externalChannelChange(lock, [0.2, 0.8, 0.3, 0.3])
+        check(near(lock.inputVolume, 0.5) && channelKeys.map { HAL.levels[$0] } == [0.2, 0.8, 0.5, 0.5],
+              "two failed channel writes can leave the mean at the locked level")
+        check(lock.inputVolumeLockFailed && HAL.writes == channelKeys + channelKeys + channelKeys,
+              "failed channel writes are retried up to the limit and reported")
+        lock.stop()
+
+        lock = channelLock()
+        HAL.ignoredWrites = Set(channelKeys.prefix(2))
+        externalChannelChange(lock, [0.2, 0.8, 0.3, 0.3])
+        check(near(lock.inputVolume, 0.5) && lock.inputVolumeLockFailed
+                && HAL.writes == channelKeys + channelKeys + channelKeys,
+              "channel writes the driver accepts but ignores are reported too")
+        lock.stop()
+
+        lock = channelLock()
+        for levels: [Float] in [[0.2, 0.8, 0.3, 0.3], [0.1, 0.9, 0.2, 0.4]] {
+            HAL.writes = []
+            externalChannelChange(lock, levels)
+            check(HAL.writes == channelKeys && channelKeys.allSatisfy { HAL.levels[$0] == 0.5 }
+                    && near(lock.inputVolume, 0.5) && !lock.inputVolumeLockFailed,
+                  "a restore that reaches every channel writes each one once")
+        }
+        HAL.afterControlWrite = { _ in
+            HAL.afterControlWrite = nil
+            lock.setInputVolume(0.7)
+        }
+        externalChannelChange(lock, [0.2, 0.2, 0.2, 0.2])
+        check(channelKeys.allSatisfy { HAL.levels[$0] == 0.7 } && near(lock.inputVolume, 0.7) && !lock.inputVolumeLockFailed,
+              "a level chosen during a restore replaces it")
+        lock.stop()
+
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.3
+        HAL.devices = [10, 20]
+        lock = manager()
+        lock.setInputVolumeLockEnabled(true)
+        HAL.current = 20
+        lock.refreshAndApply()
+        DispatchQueue.drain()
+        externalChange(lock, to: 0.35, device: 20)
+        check(lock.effectiveInputDeviceUID == "device-20" && near(lockedLevel(20), 0.35),
+              "another default microphone never receives the locked level")
+        HAL.uids[30] = "device-10"
+        HAL.devices = [20, 30]
+        HAL.levels[HAL.key(30)] = 0.1
+        HAL.current = 30
+        lock.refreshAndApply()
+        DispatchQueue.drain()
+        check(lock.effectiveInputDeviceUID == "device-10" && near(lockedLevel(30), 0.5),
+              "the locked microphone gets its level back when it reconnects")
+        lock.stop()
+
+        // The microphone reconnects while a restore for its old connection waits.
+        HAL.reset()
+        HAL.levels[HAL.key(10)] = 0.5
+        lock = manager()
+        lock.setInputVolumeLockEnabled(true)
+        HAL.afterGainRead[HAL.key(10)] = {
+            HAL.uids[30] = "device-10"
+            HAL.devices = [30]
+            HAL.levels[HAL.key(30)] = 0.1
+            HAL.current = 30
+            lock.refreshAndApply()
+        }
+        externalChange(lock, to: 0.2)
+        check(near(lockedLevel(30), 0.5) && near(lock.inputVolume, 0.5) && !lock.inputVolumeLockFailed,
+              "a reconnect during a waiting restore still gets the locked level")
+        lock.stop()
     }
 }
