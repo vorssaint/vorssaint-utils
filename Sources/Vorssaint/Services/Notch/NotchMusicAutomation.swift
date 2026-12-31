@@ -219,6 +219,14 @@ enum NotchMusicAutomation {
         return nil
     }
 
+    /// A browser's tabs and web apps share one mixer row and one script target,
+    /// so quieting one of them would also stop the one that just took focus.
+    static func sharesBrowser(_ first: NotchPlaybackSource.Selection,
+                              _ second: NotchPlaybackSource.Selection) -> Bool {
+        guard let browser = scriptableBrowserBundleID(for: first) else { return false }
+        return browser == scriptableBrowserBundleID(for: second)
+    }
+
     /// Lists running players and browsers that support direct Apple Event
     /// control, resolving Chromium PWAs to their parent browser bundle ID.
     static func knownAudioFocusTargets(from sources: [NotchPlaybackSource]) -> [FocusTargetInfo] {
@@ -261,14 +269,10 @@ enum NotchMusicAutomation {
         return names
     }
 
-    @discardableResult
-    static func requestAllPendingFocusAutomation(from sources: [NotchPlaybackSource]) -> Int {
-        var requested = 0
+    static func requestAllPendingFocusAutomation(from sources: [NotchPlaybackSource]) {
         for info in knownAudioFocusTargets(from: sources) where info.access == .consent {
-            requested += 1
-            _ = AppleScriptRunner.consentToAutomate(bundleID: info.bundleID)
+            AppleScriptRunner.consentToAutomate(bundleID: info.bundleID)
         }
-        return requested
     }
 
     /// Sends an explicit PID-targeted `pause` or `play` Apple Event (never a
@@ -316,7 +320,7 @@ enum NotchMusicAutomation {
     private static func sendBrowserJSFocus(pause: Bool, bundleID: String, name: String) -> FocusAutomationResult {
         let js: String
         if pause {
-            js = "(() => { let n = 0; for (const m of document.querySelectorAll('video,audio')) { if (!m.paused && !m.ended) { m.pause(); m.dataset.vorssaintFocusPaused = '1'; n++; } } return n > 0 ? '1' : '0'; })()"
+            js = "(() => { let n = 0; for (const m of document.querySelectorAll('video,audio')) { if (!m.paused && !m.ended) { m.pause(); m.dataset.vorssaintFocusPaused = '1'; n++; } else { delete m.dataset.vorssaintFocusPaused; } } return n > 0 ? '1' : '0'; })()"
         } else {
             js = "(() => { let n = 0; for (const m of document.querySelectorAll('video,audio')) { if (m.dataset.vorssaintFocusPaused === '1') { delete m.dataset.vorssaintFocusPaused; if (m.paused) { m.play().catch(()=>{}); n++; } } } return n > 0 ? '1' : '0'; })()"
         }
@@ -334,7 +338,8 @@ enum NotchMusicAutomation {
                   \(executeLine)
                   if r is "1" then set changed to true
                 on error errMsg number errNum
-                  if errNum is 12 or errNum is 8 or errMsg contains "JavaScript" then error errMsg number errNum
+                  -- Blocked for every tab, or (-1712) a browser that stopped answering.
+                  if errNum is 12 or errNum is 8 or errNum is -1712 or errMsg contains "JavaScript" then error errMsg number errNum
                 end try
               end repeat
             end repeat

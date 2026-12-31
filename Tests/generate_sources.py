@@ -1820,7 +1820,7 @@ def main():
     # Only the clock changes, so tests drive the wait for a chosen source's track.
     write("NotchPlaybackRouting.swift", "import Foundation\nimport ObjectiveC\nextension NotchPlaybackRoutingContract {\n"
           + declaration(playback_adapter, "    private struct Identity:").replace("private struct", "struct", 1)
-          + declaration(playback_adapter, "    private static func sourceTrackKey(")
+          + declaration(playback_adapter, "    private static func sourceTrackKey(").replace("private static", "static", 1)
           + declaration(playback_adapter, "    private static func playPauseCommand(")
           + declaration(playback_adapter, "    static var target:")
           + declaration(playback_adapter, "    static var sourceReply:")
@@ -3065,7 +3065,6 @@ def main():
     write("NotchMusicArtworkReply.swift", "import AppKit\n"
           + "extension NotchMusicArtworkReplyTests {\nfinal class Service: Fixture {\n"
           + declaration(music, "    private struct Reading {").replace("private struct", "struct", 1)
-          + "func receiveFocusResult(pid: Int32, action: String, sent: Bool) {}\n"
           + "func makeReader() -> NotchMusicPipeReader {\nlet requested = generation\n"
           + "var playerArtwork: Data?\nvar cachedArtwork: Data?\nvar cachedImage: NSImage?\n"
           + "var cachedTint: NotchArtworkTint?\n"
@@ -3095,6 +3094,7 @@ def main():
           + "func disconnect(resettingFocus: Bool = true) { endPlaybackGap(); generation = UUID(); commandWriter.stop(); process = nil; input = nil; playback = nil }\n"
           + declaration(music, "    func start()")
           + declaration(music, "    func stop()")
+          + declaration(music, "    private func endAdapter()")
           + declaration(music, "    private func connectionEnded()").replace("private func", "func", 1)
             .replace("ProcessInfo.processInfo.systemUptime", "uptime")
           + declaration(music, "    private func restoreSource()").replace("private func", "func", 1)
@@ -3107,6 +3107,27 @@ def main():
           + declaration(music, "    func selectSource(")
           + declaration(music, "    func send(_ command: Command)").replace("    func", "    @discardableResult\n    func", 1)
           + declaration(music, "    func send(_ command: Command, context:").replace("    func", "    @discardableResult\n    func", 1)
+          + "}\n}\n")
+    write("NotchAudioFocusCoordinator.swift", "import AppKit\n\nextension NotchAudioFocusContract {\n"
+          + "final class Service {\ntypealias Command = NotchPlaybackCommand\n"
+          + "var wantsPlayback = false\nvar wantsAudioFocus = false\nvar includeOtherPlayers = false\nvar restartCount = 0\n"
+          + "var restartWork: DispatchWorkItem?\nvar process: Int?\nvar launches = 0\nvar commands: [Command] = []\n"
+          + "var audioFocusBrowserJSBlocked: String? { willSet { publications += 1 } }\nvar publications = 0\n"
+          + "var audioFocusBrowserJSBlockedBundleID: String?\nvar audioFocus = NotchAudioFocusTracker()\n"
+          + "var focusGeneration = UUID()\nvar focusResumeWork: DispatchWorkItem?\n"
+          + "var focusFades: [NotchPlaybackSource.Selection: DispatchWorkItem] = [:]\n"
+          + "var pendingFocusPauses: Set<NotchPlaybackSource.Selection> = []\nvar mutedByFocus: [NotchPlaybackSource.Selection] = []\n"
+          + "var latestFocusSources: [NotchPlaybackSource] = []\n"
+          + "let focusQueue = Scheduler()\nstatic let focusFadeDuration: TimeInterval = 0.75\nstatic let focusFadeSteps = 20\n"
+          + "func launch() { launches += 1; process = 1 }\nfunc stop() { process = nil }\n"
+          + "func sendFocus(_ command: Command) { commands.append(command) }\n"
+          + "".join(declaration(music, "    " + name).replace("private ", "", 1) for name in (
+              "func syncAudioFocus()", "private func resetAudioFocus()", "private func setBrowserJSBlocked(",
+              "private func clearBrowserJSBlockedIfMatching(", "private var focusCrossfadeEnabled:",
+              "private func startFocusFade(", "private func cancelFocusFade(", "private var isPlayingUnyielded:",
+              "private func holdMuted(", "private func deliverFocusPause(", "private func deliverFocus(pause:",
+              "private func processAudioFocus(", "private func scheduleIdleResumeIfNeeded("))
+          + "var yieldedToFocus: Set<NotchPlaybackSource.Selection> { pendingFocusPauses.union(mutedByFocus) }\n"
           + "}\n}\n")
     write("NotchQueueSelection.swift", "import Foundation\n\nextension NotchQueueContract {\n"
           + "final class Service {\nvar queueVisible = true\nvar queueRequest: UUID?\n"

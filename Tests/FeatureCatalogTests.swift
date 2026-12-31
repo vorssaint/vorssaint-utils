@@ -418,7 +418,7 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -427,7 +427,7 @@ enum FeatureCatalogTests {
             "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection",
             "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderNewFile", "shelf", "urlCleaner",
             "diskImageInstaller",
-            "mixer", "soundOutputSwitcher", "audioPriority", "micMute", "musicBlock",
+            "mixer", "soundOutputSwitcher", "audioPriority", "audioFocus", "micMute", "musicBlock",
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview",
@@ -768,6 +768,19 @@ enum FeatureCatalogTests {
         suite.expect(AppFeature.musicBlock.permissions == [.accessibility]
                 && AppFeature.musicBlock.onboardingPermissions.isEmpty,
                "music launch blocking declares its required Accessibility access contextually")
+        func audioFocusUsesCapture(_ available: Set<AppFeature>, crossfade: Bool) -> Bool {
+            activeSet(.audioCapture, available: available,
+                      on: crossfade ? [DefaultsKey.audioFocusEnabled, DefaultsKey.audioFocusCrossfade]
+                          : [DefaultsKey.audioFocusEnabled])
+                .contains(.audioFocus)
+        }
+        suite.expect(AppFeature.audioFocus.permissions == [.automationPlayback, .audioCapture]
+                && AppFeature.audioFocus.onboardingPermissions.isEmpty
+                && !AppFeature.audioFocus.installedByDefault
+                && audioFocusUsesCapture([.audioFocus, .mixer], crossfade: true)
+                && !audioFocusUsesCapture([.audioFocus, .mixer], crossfade: false)
+                && !audioFocusUsesCapture([.audioFocus], crossfade: true),
+               "audio focus is opt-in and counts audio capture only while it can fade")
         suite.expect(AppFeature.screenshot.permissions == [.screenRecording]
                 && AppFeature.screenshot.onboardingPermissions == [.screenRecording],
                "screenshots only need the screen recording grant")
@@ -2418,11 +2431,10 @@ enum FeatureCatalogTests {
                "every feature anchor belongs to its destination page")
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
-                    .panelConfiguration, .audioFocus, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
                     .screenQR,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
-                && SettingsSectionAnchor.audioFocus.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
                 && SettingsSectionAnchor.screenQR.page == .screenshot

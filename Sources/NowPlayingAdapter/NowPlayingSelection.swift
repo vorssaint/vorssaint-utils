@@ -101,7 +101,8 @@ enum NotchNativePlayback {
         let combined = artist.isEmpty ? title : "\(title)\u{1F}\(artist)"
         return combined.utf8.count <= 256
             ? combined
-            : String(decoding: combined.utf8.prefix(256), as: UTF8.self)
+            // A character cut in half decodes to three bytes of its own.
+            : String(decoding: combined.utf8.prefix(253), as: UTF8.self)
     }
 
     private static func playPauseCommand(for info: [String: Any]) -> Int32 {
@@ -440,7 +441,7 @@ enum NotchNativePlayback {
               let app = NSRunningApplication(processIdentifier: selection.pid), !app.isTerminated,
               resolvedBundleIdentifier(for: app) == selection.bundleIdentifier,
               var target = makeTarget(app) else { return false }
-        let wantPlaying = (command == 1)
+        let playsBefore = command == 1
         let group = DispatchGroup()
         let lock = NSLock()
         var currentPlaying: Bool?
@@ -473,7 +474,7 @@ enum NotchNativePlayback {
         }
         _ = group.wait(timeout: .now() + 0.5)
         let snapshot = lock.withLock { (currentPlaying, itemID, commandAllowed) }
-        guard snapshot.0 == wantPlaying, snapshot.2 else { return false }
+        guard snapshot.0 == playsBefore, snapshot.2 else { return false }
         target.itemIdentifier = snapshot.1
         target.allowsDirectCommands = true
         target.requiresCurrentPlayer = snapshot.1 == nil

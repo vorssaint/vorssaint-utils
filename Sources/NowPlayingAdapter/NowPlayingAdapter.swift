@@ -340,13 +340,9 @@ private func sendPlaybackCommand(_ request: NotchPlaybackRequest) {
     case .queueStop: NotchNativeQueue.configure(nil); return
     case .queuePlay(let selected): NotchNativeQueue.play(selected); return
     case .focusPause(let selection):
-        let sent = NotchNativePlayback.sendFocusCommand(1, to: selection)
-        emit(["focusResult": sent, "focusPID": selection.pid, "focusAction": "pause"])
-        return
+        NotchNativePlayback.sendFocusCommand(1, to: selection); return
     case .focusResume(let selection):
-        let sent = NotchNativePlayback.sendFocusCommand(0, to: selection)
-        emit(["focusResult": sent, "focusPID": selection.pid, "focusAction": "resume"])
-        return
+        NotchNativePlayback.sendFocusCommand(0, to: selection); return
     default: break
     }
     guard let context = request.context,

@@ -339,8 +339,16 @@ private struct AudioFocusSettings: View {
             unlaunchedNames = []
             return
         }
-        targets = NotchMusicAutomation.knownAudioFocusTargets(from: musicService.sources)
-        unlaunchedNames = NotchMusicAutomation.installedUnlaunchedAudioFocusTargets()
+        // Reads each app's scripting dictionary and asks macOS about consent.
+        let sources = musicService.sources
+        DispatchQueue.global(qos: .userInitiated).async {
+            let known = NotchMusicAutomation.knownAudioFocusTargets(from: sources)
+            let unlaunched = NotchMusicAutomation.installedUnlaunchedAudioFocusTargets()
+            DispatchQueue.main.async {
+                targets = known
+                unlaunchedNames = unlaunched
+            }
+        }
     }
 
     var body: some View {
@@ -359,14 +367,13 @@ private struct AudioFocusSettings: View {
             if enabled {
                 Toggle(music.audioFocusResume, isOn: $resume)
                     .padding(.leading, settingsRowTextInset)
-                    .onChange(of: resume) { _, _ in
-                        NotchMusicService.shared.syncAudioFocus()
-                    }
-                Toggle(music.audioFocusCrossfade, isOn: $crossfade)
-                    .padding(.leading, settingsRowTextInset)
-                    .onChange(of: crossfade) { _, _ in
-                        NotchMusicService.shared.syncAudioFocus()
-                    }
+                if AppFeature.mixer.isAvailable {
+                    Toggle(music.audioFocusCrossfade, isOn: $crossfade)
+                        .padding(.leading, settingsRowTextInset)
+                        .onChange(of: crossfade) { _, _ in
+                            NotchMusicService.shared.syncAudioFocus()
+                        }
+                }
                 if crossfade, mixer.needsPermission {
                     Button(music.audioFocusSystemAudioAction) {
                         Permissions.shared.openAudioCaptureSettings()
@@ -378,7 +385,7 @@ private struct AudioFocusSettings: View {
                     Button(String(format: music.audioFocusSetupPermissions, names)) {
                         let snapshot = musicService.sources
                         DispatchQueue.global(qos: .userInitiated).async {
-                            _ = NotchMusicAutomation.requestAllPendingFocusAutomation(from: snapshot)
+                            NotchMusicAutomation.requestAllPendingFocusAutomation(from: snapshot)
                             DispatchQueue.main.async { refreshTargets() }
                         }
                     }

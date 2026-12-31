@@ -165,6 +165,9 @@ enum NotchPlaybackRoutingContract {
 enum NotchPlaybackRoutingTests {
     static func run(_ suite: TestSuite) {
         typealias Adapter = NotchPlaybackRoutingContract
+        let longTitle = Adapter.sourceTrackKey(["kMRMediaRemoteNowPlayingInfoTitle": String(repeating: "音", count: 120)])
+        suite.expect(longTitle.map { $0.utf8.count <= 256 } == true,
+                     "a long title cut inside a character still fits the bound its reader enforces")
         let musicPath = NSObject()
         let otherPath = NSObject()
         let music = Adapter.Target(path: musicPath)

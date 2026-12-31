@@ -383,6 +383,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.general, sectionAnchor: .soundOutputSwitcher)
         case .audioPriority:
             return FeatureSettingsDestination(.general, sectionAnchor: .audioPriority)
+        case .audioFocus:
+            return FeatureSettingsDestination(.general, sectionAnchor: .audioFocus)
         case .micMute:
             return FeatureSettingsDestination(.quickTools, sectionAnchor: .micMute)
         case .musicBlock:

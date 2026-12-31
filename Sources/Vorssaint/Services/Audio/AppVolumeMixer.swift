@@ -474,47 +474,38 @@ final class AppVolumeMixer: ObservableObject {
         restoreLoweredOutputVolume()
     }
 
-    /// Full teardown for the hub: taps, per-process listeners and the global
-    /// HAL listeners all go away, and the published state empties out.
-    /// Transient audio-focus fade multipliers keyed by `MixerApp.id`. Never
-    /// persisted, so saved per-app mixer levels stay untouched.
-    private var focusAttenuations: [String: Float] = [:]
+    /// Transient audio-focus fade multipliers. Never persisted, so saved
+    /// per-app mixer levels stay untouched. Each keeps the row it was applied
+    /// to: a player that quit can no longer be looked up, and its row must not
+    /// come back silent when the app reopens.
+    private var focusAttenuations: [NotchPlaybackSource.Selection: (rowID: String, gain: Float)] = [:]
 
     private func focusGain(for app: MixerApp) -> Float {
-        focusAttenuations[app.id] ?? 1
+        focusAttenuations.values.first { $0.rowID == app.id }?.gain ?? 1
     }
 
     private func effectiveGain(for app: MixerApp) -> Float {
         app.gain * focusGain(for: app)
     }
 
+    /// The process lookups run once per fade; its other steps reuse the row.
     private func matchingFocusApp(for selection: NotchPlaybackSource.Selection) -> MixerApp? {
+        let rows = apps.filter { !$0.isBypassed }
+        if let rowID = focusAttenuations[selection]?.rowID { return rows.first { $0.id == rowID } }
+        if let exact = rows.first(where: { $0.ownerPid == selection.pid }) { return exact }
         let responsiblePID = ResponsibleProcess.owner(of: selection.pid)
-        let responsibleBundle = ResponsibleProcess.regularAppOwner(of: selection.pid)?.bundleIdentifier
-        if let exactPID = apps.first(where: { !$0.isBypassed && $0.ownerPid == selection.pid }) {
-            return exactPID
-        }
-        if responsiblePID > 0, responsiblePID != selection.pid,
-           let ownerApp = apps.first(where: { !$0.isBypassed && $0.ownerPid == responsiblePID }) {
-            return ownerApp
-        }
-        if let exactBundle = apps.first(where: { !$0.isBypassed && $0.persistenceID == selection.bundleIdentifier }) {
-            return exactBundle
-        }
-        if let responsibleBundle,
-           let ownerBundleApp = apps.first(where: { !$0.isBypassed && $0.persistenceID == responsibleBundle }) {
-            return ownerBundleApp
-        }
-        if let marker = selection.bundleIdentifier.range(of: ".app.") {
-            let parent = String(selection.bundleIdentifier[..<marker.lowerBound])
-            return apps.first(where: { !$0.isBypassed && $0.persistenceID == parent })
-        }
-        return nil
+        return rows.first { $0.ownerPid == responsiblePID }
+            ?? rows.first { $0.persistenceID == selection.bundleIdentifier }
+            ?? ResponsibleProcess.regularAppOwner(of: selection.pid)?.bundleIdentifier.flatMap { owner in
+                rows.first { $0.persistenceID == owner }
+            }
+            ?? selection.bundleIdentifier.range(of: ".app.").flatMap { marker in
+                rows.first { $0.persistenceID == String(selection.bundleIdentifier[..<marker.lowerBound]) }
+            }
     }
 
-    func currentFocusGain(for selection: NotchPlaybackSource.Selection) -> Float? {
-        guard let app = matchingFocusApp(for: selection) else { return nil }
-        return focusGain(for: app)
+    func currentFocusGain(for selection: NotchPlaybackSource.Selection) -> Float {
+        focusAttenuations[selection]?.gain ?? 1
     }
 
     /// Applies a transient fade multiplier (`0...1`) to an active app without
@@ -523,11 +514,9 @@ final class AppVolumeMixer: ObservableObject {
     func setFocusGain(_ gain: Float, for selection: NotchPlaybackSource.Selection) -> Bool {
         guard !stopped, !needsPermission, Self.isSupported, let app = matchingFocusApp(for: selection) else { return false }
         let clamped = min(max(gain.isFinite ? gain : 1, 0), 1)
-        if clamped >= 0.999 {
-            focusAttenuations.removeValue(forKey: app.id)
-        } else {
-            focusAttenuations[app.id] = clamped
-        }
+        // A browser's players share one row; the latest one to fade decides.
+        focusAttenuations = focusAttenuations.filter { $0.value.rowID != app.id }
+        if clamped < 0.999 { focusAttenuations[selection] = (app.id, clamped) }
         let targetGain = effectiveGain(for: app)
         if let engine = engines[app.id], app.matches(engine), !engine.requiresRebuild {
             engine.gain = targetGain
@@ -540,20 +529,22 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     func clearFocusGain(for selection: NotchPlaybackSource.Selection) {
-        guard let app = matchingFocusApp(for: selection),
-              focusAttenuations.removeValue(forKey: app.id) != nil else { return }
+        guard let rowID = focusAttenuations.removeValue(forKey: selection)?.rowID,
+              let app = apps.first(where: { $0.id == rowID }) else { return }
         applyRouting(for: app, keepingUnityTap: false)
     }
 
     func clearAllFocusGains() {
         guard !focusAttenuations.isEmpty else { return }
-        let ids = Set(focusAttenuations.keys)
+        let ids = Set(focusAttenuations.values.map(\.rowID))
         focusAttenuations.removeAll()
         for app in apps where ids.contains(app.id) {
             applyRouting(for: app, keepingUnityTap: false)
         }
     }
 
+    /// Full teardown for the hub: taps, per-process listeners and the global
+    /// HAL listeners all go away, and the published state empties out.
     func stop() {
         focusAttenuations.removeAll()
         stopAll()
