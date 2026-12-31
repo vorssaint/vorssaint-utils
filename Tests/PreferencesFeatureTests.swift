@@ -230,6 +230,52 @@ enum PreferencesFeatureTests {
             selectedBundleIDs: ["com.example.app", "com.other.app"],
             runningBundleIDs: ["com.helper", "com.example.app"]
         ), "any selected app that is running matches, focused or not")
+        let armed = Date(timeIntervalSinceReferenceDate: 0)
+        let pastGrace = armed.addingTimeInterval(KeepAwakeAutomationSupport.agentsQuietGrace)
+        suite.expect(KeepAwakeAutomationSupport.agentWait(quietSince: armed, loaded: true, working: false,
+                                                          now: pastGrace).finished,
+               "an agents session ends once nothing has worked for the grace")
+        suite.expect(!KeepAwakeAutomationSupport.agentWait(quietSince: armed, loaded: true, working: false,
+                                                           now: pastGrace.addingTimeInterval(-1)).finished,
+               "an agents session waits out the whole grace")
+        let busy = KeepAwakeAutomationSupport.agentWait(quietSince: armed, loaded: true, working: true, now: pastGrace)
+        suite.expect(!busy.finished && busy.quietSince == pastGrace,
+               "a working agent restarts the grace")
+        suite.expect(!KeepAwakeAutomationSupport.agentWait(quietSince: armed, loaded: false, working: false,
+                                                           now: pastGrace).finished,
+               "readings that never loaded never end an agents session or shut the Mac down")
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: ["a"], quiet: [], following: nil)
+                     && !KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: [], following: nil),
+               "an agents session that follows no task waits on any agent")
+        suite.expect(!KeepAwakeAutomationSupport.agentsWorking(live: ["b"], quiet: [], following: "a")
+                     && KeepAwakeAutomationSupport.agentsWorking(live: ["b", "a"], quiet: [], following: "a"),
+               "an agents session that follows a task waits on that task alone")
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: ["a"], following: nil)
+                     && KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: ["a"], following: "a")
+                     && !KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: ["b"], following: "a"),
+               "a turn the island dropped after a silent stretch still counts as working, for any agent and a followed task")
+        suite.expect(!KeepAwakeAutomationSupport.agentsMonitored([.codex], following: .claude)
+                     && KeepAwakeAutomationSupport.agentsMonitored([.claude], following: .claude)
+                     && !KeepAwakeAutomationSupport.agentsMonitored([], following: nil)
+                     && KeepAwakeAutomationSupport.agentsMonitored([.codex], following: nil),
+               "a followed provider that is no longer read, or no provider at all, never ends the session")
+        let unread = KeepAwakeAutomationSupport.agentWait(
+            quietSince: armed, loaded: KeepAwakeAutomationSupport.agentsMonitored([.codex], following: .claude),
+            working: false, now: pastGrace)
+        suite.expect(!unread.finished, "an agents session never shuts down for a provider that is no longer read")
+        let seenAll = KeepAwakeAutomationSupport.agentsSeen(["a"], live: ["b"], quiet: ["c"], following: nil)
+        suite.expect(seenAll == ["a", "b", "c"]
+                     && KeepAwakeAutomationSupport.agentsSeen([], live: ["b"], quiet: [], following: "a") == ["a"],
+               "an agents session remembers every turn it saw at work, or only the followed task")
+        suite.expect(KeepAwakeAutomationSupport.agentsUnproven(seen: seenAll, unproven: ["c": armed, "z": armed]) == ["c": armed],
+               "a turn that ran out its wait unended counts only if the session saw it at work")
+        let day = armed.addingTimeInterval(KeepAwakeAutomationSupport.unprovenWait)
+        let expired = KeepAwakeAutomationSupport.agentsAwaited(["a": armed], now: day.addingTimeInterval(-1))
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: expired, following: "a"),
+               "a followed command silent past the store's wait still keeps the session waiting")
+        suite.expect(KeepAwakeAutomationSupport.agentsAwaited(["a": armed], now: day).isEmpty
+                     && !KeepAwakeAutomationSupport.agentsUnproven(seen: ["a"], unproven: ["a": armed]).isEmpty,
+               "after a day it no longer keeps the Mac awake, and still never counts as finished")
         let combinedKeepAwakeConditions = KeepAwakeAutomationSupport.matchingConditions(
             externalDisplayEnabled: true,
             externalDisplayConnected: true,

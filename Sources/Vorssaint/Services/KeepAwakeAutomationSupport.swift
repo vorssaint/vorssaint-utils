@@ -176,3 +176,56 @@ enum KeepAwakeAutomationSupport {
         return sessionActive ? .none : .activate
     }
 }
+
+extension KeepAwakeAutomationSupport {
+    /// How long no agent may work before a session waiting for agents ends.
+    static let agentsQuietGrace: TimeInterval = 5 * 60
+
+    /// Whether the work a session waits for goes on: any agent's turn, or
+    /// only the one it follows. A turn the island stopped showing after a
+    /// silent stretch has not ended, since a long command may print nothing,
+    /// so it counts until its log ends it or its process is gone.
+    static func agentsWorking(live: [String], quiet: [String], following id: String?) -> Bool {
+        let ids = live + quiet
+        return id.map(ids.contains) ?? !ids.isEmpty
+    }
+
+    /// The turns a session waits on that it saw at work: the followed task,
+    /// or every turn seen working or quiet since it started.
+    static func agentsSeen(_ seen: Set<String>, live: [String], quiet: [String],
+                           following id: String?) -> Set<String> {
+        id.map { seen.union([$0]) } ?? seen.union(live).union(quiet)
+    }
+
+    /// The turns the session saw that stopped showing with nothing ending
+    /// them, as a command silent for hours, with when. While one is left its
+    /// work never counts as finished, so the Mac is not shut down; an end
+    /// found later in its log clears it.
+    static func agentsUnproven(seen: Set<String>, unproven: [String: Date]) -> [String: Date] {
+        unproven.filter { seen.contains($0.key) }
+    }
+
+    /// How long such a turn keeps the session waiting.
+    static let unprovenWait: TimeInterval = 24 * 3600
+
+    static func agentsAwaited(_ unproven: [String: Date], now: Date) -> [String] {
+        unproven.filter { now.timeIntervalSince($0.value) < unprovenWait }.map(\.key)
+    }
+
+    /// Whether the agents a session waits for are still being read: the
+    /// followed task's provider, or any provider. Without readings nothing
+    /// can say the work ended, so the session neither ends nor shuts down.
+    static func agentsMonitored(_ providers: Set<AgentProvider>, following provider: AgentProvider?) -> Bool {
+        provider.map(providers.contains) ?? !providers.isEmpty
+    }
+
+    /// Moves `quietSince` to now while an agent works or the readings have not
+    /// loaded, and says whether the quiet has lasted the grace. A reader that
+    /// never loaded, as with the AI section off, counts as busy, so it can
+    /// never end the session or shut the Mac down.
+    static func agentWait(quietSince: Date, loaded: Bool, working: Bool,
+                          now: Date) -> (quietSince: Date, finished: Bool) {
+        let quiet = loaded && !working ? quietSince : now
+        return (quiet, now.timeIntervalSince(quiet) >= agentsQuietGrace)
+    }
+}

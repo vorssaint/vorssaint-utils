@@ -109,6 +109,15 @@ struct AgentUsageSnapshot: Equatable {
     var limits: [AgentProvider: AgentLimits] = [:]
     var plans: [AgentProvider: AgentPlan] = [:]
     var live: [AgentLiveSession] = []
+    /// Turns the island stopped showing after a silent stretch, such as a
+    /// long command that prints nothing, that have not ended: they may still
+    /// be working.
+    var quiet: [AgentLiveSession] = []
+    /// Turns that went quiet and ran out their wait with nothing ending
+    /// them, as a command silent for hours: nothing proves they stopped.
+    var unproven: [String: Date] = [:]
+    /// The providers being read.
+    var providers: Set<AgentProvider> = []
     var claudeBlock: AgentBlock?
     /// The last half hour, scaled to an hour.
     var burnRate: [AgentProvider: AgentTotals] = [:]
@@ -209,13 +218,18 @@ enum AgentUsageSummary {
     static let burnWindow: TimeInterval = 30 * 60
 
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
-                         live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
+                         live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
+                         unproven: [String: Date] = [:],
+                         plans: [AgentProvider: AgentPlan],
                          providers: Set<AgentProvider>, now: Date,
                          calendar: Calendar = .autoupdatingCurrent) -> AgentUsageSnapshot {
         var snapshot = AgentUsageSnapshot(loaded: true, now: now)
         snapshot.limits = limits.filter { providers.contains($0.key) }
         snapshot.plans = plans.filter { providers.contains($0.key) }
         snapshot.live = live.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        snapshot.quiet = quiet.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        snapshot.unproven = unproven
+        snapshot.providers = providers
         snapshot.seen = Set(snapshot.limits.keys).union(snapshot.live.map(\.provider))
 
         let today = calendar.startOfDay(for: now)
@@ -380,7 +394,8 @@ final class AgentUsageSummaryCache {
     }
 
     func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
-                  live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
+                  live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
+                  unproven: [String: Date] = [:], plans: [AgentProvider: AgentPlan],
                   providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
         accumulatedRecords = 0
@@ -425,6 +440,9 @@ final class AgentUsageSummaryCache {
         result.limits = limits.filter { providers.contains($0.key) }
         result.plans = plans.filter { providers.contains($0.key) }
         result.live = live.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        result.quiet = quiet.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        result.unproven = unproven
+        result.providers = providers
         result.seen.formUnion(result.limits.keys)
         result.seen.formUnion(result.live.map(\.provider))
         var claude: [AgentUsageRecord] = []

@@ -15,7 +15,7 @@ final class KeepAwakeManager: ObservableObject {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                     category: "keep-awake")
 
-    enum EndReason { case manual, timer, battery, quit }
+    enum EndReason { case manual, timer, battery, quit, agentsFinished }
     enum SessionTrigger { case manual, launch, automation }
 
     @Published private(set) var isActive = false
@@ -25,6 +25,10 @@ final class KeepAwakeManager: ObservableObject {
     @Published private(set) var sessionMinutes: Int?
     @Published private(set) var runningAppBundleIDs: [String] = []
     @Published private(set) var activeAutomationConditions = Set<KeepAwakeAutomationCondition>()
+    /// The session lasts until no AI agent has been working for a while.
+    @Published private(set) var waitsForAgents = false
+    /// The task the session follows; nil follows every agent.
+    @Published private(set) var followedAgent: AgentLiveSession?
     @Published private(set) var waitingForPower = false
     @Published private(set) var clamshellActive = false {
         didSet {
@@ -78,6 +82,10 @@ final class KeepAwakeManager: ObservableObject {
     private var endTimer: Timer?
     private var batteryTimer: Timer?
     private var mouseJiggleTimer: Timer?
+    private var agentTimer: Timer?
+    private var agentsQuietSince = Date()
+    /// Turns this agents session saw at work.
+    private var agentsSeen: Set<String> = []
     private var pendingMouseReturn: DispatchWorkItem?
     private var defaultsObserver: AnyCancellable?
     private var screenParametersObserver: NSObjectProtocol?
@@ -260,6 +268,28 @@ final class KeepAwakeManager: ObservableObject {
         UserDefaults.standard.set(date.timeIntervalSinceReferenceDate, forKey: DefaultsKey.keepAwakeUntilTime)
     }
 
+    /// Holds the Mac awake while AI agents work, as for a run left overnight,
+    /// and optionally shuts it down once they are done.
+    func activateUntilAgentsFinish(following task: AgentLiveSession? = nil) {
+        automationSuppressedUntilConditionsClear = false
+        activate(end: nil, trigger: .manual, waitingForAgents: true)
+        sessionMinutes = nil
+        followedAgent = isActive ? task : nil
+        agentsQuietSince = Date()
+        agentsSeen = []
+        if isActive, UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeShutDownAfterAgents) {
+            Self.askForShutDownPermission()
+        }
+    }
+
+    /// Shutting down goes through System Events. Ask for it now, while
+    /// someone is here to answer, rather than at night.
+    static func askForShutDownPermission() {
+        DispatchQueue.global(qos: .utility).async {
+            AppleScriptRunner.run("tell application \"System Events\" to get name")
+        }
+    }
+
     /// Restarts the last pick: the saved end time while it is still ahead,
     /// otherwise the saved duration. A passed end time never rolls to
     /// tomorrow here, which would silently start a session of almost a day.
@@ -274,15 +304,22 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil,
-                          assertionFailureReason: EndReason = .manual, battery: BatteryInfo? = nil) {
+                          assertionFailureReason: EndReason = .manual, battery: BatteryInfo? = nil,
+                          waitingForAgents: Bool = false) {
         guard !isTerminating, AppFeature.keepAwake.isAvailable else { return }
         clearPowerDisconnectGrace()
+        if waitsForAgents != waitingForAgents {
+            // The assertion's name tells other tools, such as agent hooks, that no one is at the Mac.
+            releaseAssertions()
+            waitsForAgents = waitingForAgents
+        }
+        if !waitingForAgents { followedAgent = nil }
         lidSleepGeneration &+= 1
         lidSleepAttemptsRemaining = 0
         endTimer?.invalidate()
         endTimer = nil
         syncScreenLockMonitoring()
-        sessionPausedForScreenLock = screenLocked
+        sessionPausedForScreenLock = screenLocked && !waitsForAgents
             && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
         guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason,
                                                             automationMatched: trigger == .automation ? true : nil)
@@ -305,7 +342,8 @@ final class KeepAwakeManager: ObservableObject {
         } else {
             endDate = nil
         }
-        if trigger == .manual {
+        // A relaunch would bring an agents session back as an endless one.
+        if trigger == .manual, !waitingForAgents {
             saveManualSession()
         } else {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.keepAwakeSessionEnd)
@@ -313,6 +351,7 @@ final class KeepAwakeManager: ObservableObject {
         if !sessionPausedForScreenLock { startBatteryWatch(battery: initialBattery) }
         guard isActive else { return }
         syncMouseJiggleTimer()
+        syncAgentWatch()
         if clamshellPreferred, !sessionPausedForScreenLock {
             applyClamshellPreference()
         }
@@ -393,6 +432,9 @@ final class KeepAwakeManager: ObservableObject {
         sessionMinutes = nil
         activeAutomationConditions.removeAll()
         isActive = false
+        waitsForAgents = false
+        followedAgent = nil
+        syncAgentWatch()
         sessionPausedForScreenLock = false
         stopBatteryWatch()
         stopMouseJiggleTimer()
@@ -470,7 +512,7 @@ final class KeepAwakeManager: ObservableObject {
     private func syncSessionWithScreenLock() {
         // Pause immediately. The next evaluation decides whether to resume
         // before reacquiring assertions or enabling closed-lid mode.
-        guard isActive, !sessionPausedForScreenLock, screenLocked,
+        guard isActive, !sessionPausedForScreenLock, screenLocked, !waitsForAgents,
               UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) else { return }
         sessionPausedForScreenLock = true
         releaseAssertions()
@@ -564,7 +606,8 @@ final class KeepAwakeManager: ObservableObject {
 
     private func evaluateAutomation() {
         guard recoveryCompleted, !isTerminating else { return }
-        let paused = screenLocked && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let paused = screenLocked && !waitsForAgents
+            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
         let resuming = sessionPausedForScreenLock && !paused
         if resuming {
             sessionPausedForScreenLock = false
@@ -807,6 +850,50 @@ final class KeepAwakeManager: ObservableObject {
         endTimer = t
     }
 
+    // MARK: - AI agents
+
+    private func syncAgentWatch() {
+        guard isActive, waitsForAgents else {
+            agentTimer?.invalidate()
+            agentTimer = nil
+            return
+        }
+        guard agentTimer == nil else { return }
+        agentsQuietSince = Date()
+        let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            self?.checkAgents()
+        }
+        t.tolerance = 5
+        RunLoop.main.add(t, forMode: .common)
+        agentTimer = t
+    }
+
+    private func checkAgents() {
+        let snapshot = AgentUsageService.shared.snapshot
+        let live = snapshot.live.map(\.id), quiet = snapshot.quiet.map(\.id)
+        agentsSeen = KeepAwakeAutomationSupport.agentsSeen(agentsSeen, live: live, quiet: quiet,
+                                                           following: followedAgent?.id)
+        let unproven = KeepAwakeAutomationSupport.agentsUnproven(seen: agentsSeen, unproven: snapshot.unproven)
+        let now = Date()
+        let working = KeepAwakeAutomationSupport.agentsWorking(live: live,
+                                                               quiet: quiet + KeepAwakeAutomationSupport.agentsAwaited(unproven, now: now),
+                                                               following: followedAgent?.id)
+        let monitored = KeepAwakeAutomationSupport.agentsMonitored(snapshot.providers,
+                                                                   following: followedAgent?.provider)
+        let wait = KeepAwakeAutomationSupport.agentWait(quietSince: agentsQuietSince,
+                                                        loaded: snapshot.loaded && monitored,
+                                                        working: working, now: now)
+        agentsQuietSince = wait.quietSince
+        guard wait.finished else { return }
+        // Only work seen to end shuts the Mac down: a turn that ran out its
+        // wait without ending may have been a command still running.
+        let shutDown = UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeShutDownAfterAgents)
+            && unproven.isEmpty
+        Self.log.log("AI agents finished, shut down: \(shutDown), unproven: \(unproven.count)")
+        deactivate(reason: .agentsFinished)
+        if shutDown { CommandBarExtras.run(.shutDown) }
+    }
+
     // MARK: - IOKit assertions
 
     private func applyAssertions(orEndWith reason: EndReason = .manual, automationMatched: Bool? = nil) -> Bool {
@@ -814,7 +901,8 @@ final class KeepAwakeManager: ObservableObject {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
                                                  IOPMAssertionLevel(kIOPMAssertionLevelOn),
-                                                 "Vorssaint: keep the Mac awake" as CFString,
+                                                 (waitsForAgents ? "Vorssaint: keep the Mac awake until AI agents finish"
+                                                    : "Vorssaint: keep the Mac awake") as CFString,
                                                  &id)
             if ok == kIOReturnSuccess {
                 systemAssertion = id

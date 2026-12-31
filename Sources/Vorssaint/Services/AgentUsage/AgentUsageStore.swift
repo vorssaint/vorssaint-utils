@@ -27,6 +27,9 @@ final class AgentUsageStore {
     /// Turns gone quiet, by log file: not shown as working, but work that
     /// resumes after an approval or a long command goes on with them.
     private(set) var waiting: [String: AgentLiveSession] = [:]
+    /// Quiet turns that ran out their wait with nothing ending them, by log
+    /// file, with when: no log entry or process says their work stopped.
+    private(set) var unproven: [String: Date] = [:]
     /// Claude turns whose process was seen running, by log file.
     private var registered: Set<String> = []
     /// Turns whose last step ended expecting more, by log file, with when.
@@ -81,7 +84,8 @@ final class AgentUsageStore {
     func snapshot(plans: [AgentProvider: AgentPlan], providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current, cursorProjectsFound: Bool = false,
                   cursorActivity: [CursorTranscriptActivity] = [], cursorLastActivity: Date? = nil) -> AgentUsageSnapshot {
-        var result = summary.snapshot(records: records, limits: limits, live: live, plans: plans,
+        var result = summary.snapshot(records: records, limits: limits, live: live,
+                                      quiet: Array(waiting.values), unproven: unproven, plans: plans,
                                       providers: providers, now: now, calendar: calendar)
         if providers.contains(.cursor) {
             result.cursorProjectsFound = cursorProjectsFound
@@ -140,6 +144,7 @@ final class AgentUsageStore {
                 // the second reading skips as repeats.
                 if let turn = turns[file] ?? waiting[file], abs(turn.started.timeIntervalSince(date)) < 1 { continue }
                 waiting[file] = nil
+                unproven[file] = nil
                 turns[file] = AgentLiveSession(id: file, provider: provider, started: date,
                                                lastActivity: max(date, turns[file]?.lastActivity ?? date),
                                                model: "", project: "", tokens: AgentTokens(), cost: 0)
@@ -157,6 +162,7 @@ final class AgentUsageStore {
             case .turnActive(let date):
                 guard tracksTurns else { continue }
                 settled[file] = nil
+                unproven[file] = nil
                 let moment = date ?? modified
                 if var turn = turns[file] ?? waiting.removeValue(forKey: file) {
                     turn.lastActivity = max(turn.lastActivity, moment)
@@ -173,6 +179,7 @@ final class AgentUsageStore {
             case .turnEnded(let date, let completed, let duration):
                 guard tracksTurns else { continue }
                 settled[file] = nil
+                unproven[file] = nil
                 // A turn that went quiet on the way ends as the whole turn.
                 let quiet = waiting.removeValue(forKey: file)
                 guard let turn = turns.removeValue(forKey: file) ?? quiet, completed, reportsTransitions else { continue }
@@ -194,6 +201,7 @@ final class AgentUsageStore {
     @discardableResult
     func forget(file: String) -> Bool {
         waiting[file] = nil
+        unproven = unproven.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
         settled = settled.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
         var removed = turns.removeValue(forKey: file) != nil
         for key in turns.keys where key.hasPrefix(file + "#") {
@@ -433,7 +441,10 @@ final class AgentUsageStore {
             turns[file] = nil
             waiting[file] = turn
         }
-        waiting = waiting.filter { now.timeIntervalSince($0.value.lastActivity) < Self.resumeWindow(for: $0.value.provider) }
+        for (file, turn) in waiting where now.timeIntervalSince(turn.lastActivity) >= Self.resumeWindow(for: turn.provider) {
+            waiting[file] = nil
+            unproven[file] = now
+        }
         replies = replies.filter { turns[$0.key] != nil || waiting[$0.key] != nil }
     }
 
@@ -496,6 +507,9 @@ final class AgentUsageStore {
                 && (replies[entry.key] ?? .distantPast) < offline
         }
         let closed = turns.contains(where: ends)
+        // Work the network cut off did not finish.
+        for (file, _) in turns.filter(ends) { unproven[file] = offline }
+        for (file, _) in waiting.filter(ends) { unproven[file] = offline }
         turns = turns.filter { !ends($0) }
         waiting = waiting.filter { !ends($0) }
         settled = settled.filter { turns[$0.key] != nil || waiting[$0.key] != nil }
