@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- The scratchpad's formatted reading sets the tasks that are done aside under a closed "Completed" line at the end, which opens to uncheck them. A done task goes with the subtasks and notes nested under it, and one with a subtask still open stays in view with them.
+
 ## [3.4.7] - 2026-12-21
 
 ### Summary
