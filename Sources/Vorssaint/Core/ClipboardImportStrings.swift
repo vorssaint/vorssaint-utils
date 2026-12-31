@@ -12,11 +12,13 @@ struct ClipboardImportStrings {
     static func localized(_ language: AppLanguage) -> ClipboardImportStrings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -26,6 +28,7 @@ struct ClipboardImportStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
@@ -35,6 +38,12 @@ extension ClipboardImportStrings {
         title: "Couldn’t paste",
         emptyBody: "The clipboard is empty.",
         incompatibleBody: "The clipboard doesn’t contain a file, image, link, or text the shelf can use.",
+        okButton: "OK")
+
+    static let nl = ClipboardImportStrings(
+        title: "Plakken mislukt",
+        emptyBody: "Het klembord is leeg.",
+        incompatibleBody: "Het klembord bevat geen bestand, afbeelding, link of tekst die de bestandsplank kan gebruiken.",
         okButton: "OK")
 
     static let ptBR = ClipboardImportStrings(
@@ -65,6 +74,12 @@ extension ClipboardImportStrings {
         title: "Nepodarilo sa vložiť",
         emptyBody: "Schránka je prázdna.",
         incompatibleBody: "Schránka neobsahuje súbor, obrázok, odkaz ani text, ktorý by polica mohla použiť.",
+        okButton: "OK")
+
+    static let cs = ClipboardImportStrings(
+        title: "Nepodařilo se vložit",
+        emptyBody: "Schránka je prázdná.",
+        incompatibleBody: "Schránka neobsahuje soubor, obrázek, odkaz ani text, který může police použít.",
         okButton: "OK")
 
     static let de = ClipboardImportStrings(
@@ -120,4 +135,10 @@ extension ClipboardImportStrings {
         emptyBody: "Буфер обміну порожній.",
         incompatibleBody: "У буфері обміну немає файлу, зображення, посилання чи тексту, які можна покласти на полицю.",
         okButton: "OK")
+
+    static let ca = ClipboardImportStrings(
+        title: "No s’ha pogut enganxar",
+        emptyBody: "El porta-retalls és buit.",
+        incompatibleBody: "El porta-retalls no conté cap fitxer, imatge, enllaç ni text que el prestatge pugui fer servir.",
+        okButton: "D’acord")
 }
