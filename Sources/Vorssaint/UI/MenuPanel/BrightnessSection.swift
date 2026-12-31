@@ -147,6 +147,7 @@ struct BrightnessSection: View {
             if display.isActive, let audio = display.audio {
                 MonitorSpeakerVolumeRow(displayName: display.label, audio: audio, strings: strings, compact: true)
             }
+            DisplayModePicker(display: display, compact: true)
         }
     }
 
