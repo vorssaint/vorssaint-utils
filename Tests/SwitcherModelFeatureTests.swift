@@ -2708,6 +2708,14 @@ enum SwitcherModelFeatureTests {
                 && !WindowMaximizerSupport.excludes(bundleIdentifier: nil,
                                                     excludedBundleIdentifiers: ["com.example.game"]),
                "only apps on the exception list keep the native green button")
+        suite.expect(WindowMaximizerSupport.leavesGreenButtonToSystem(windowSpaces: [[1], [8]], fullscreenSpaces: [8])
+                && WindowMaximizerSupport.leavesGreenButtonToSystem(windowSpaces: [[8], []], fullscreenSpaces: [8, 9]),
+               "the green button of a window on a fullscreen Space keeps its native exit instead of maximizing")
+        suite.expect(!WindowMaximizerSupport.leavesGreenButtonToSystem(windowSpaces: [[1], [1]], fullscreenSpaces: [8])
+                && !WindowMaximizerSupport.leavesGreenButtonToSystem(windowSpaces: [[1, 8]], fullscreenSpaces: [8])
+                && !WindowMaximizerSupport.leavesGreenButtonToSystem(windowSpaces: [[], []], fullscreenSpaces: [8])
+                && !WindowMaximizerSupport.leavesGreenButtonToSystem(windowSpaces: [[1]], fullscreenSpaces: []),
+               "a desktop window, one shown on every Space, or an unknown Space still maximizes")
         let dockRightTarget = CGSize(width: 1871, height: 1049)
         suite.expect(WindowMaximizerSupport.overshoots(CGSize(width: 1920, height: 1049), target: dockRightTarget)
                 && WindowMaximizerSupport.overshoots(CGSize(width: 1873, height: 1049), target: dockRightTarget)

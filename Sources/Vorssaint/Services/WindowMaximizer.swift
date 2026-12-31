@@ -147,6 +147,7 @@ final class WindowMaximizer: ObservableObject {
               !boolAttribute(window, "AXFullScreen"),
               let buttonFrame = greenButtonFrame(in: window, containing: point),
               let windowID = AXWindowResolver.windowID(for: window),
+              !isOnFullscreenSpace([candidate.windowID, windowID]),
               let frame = frame(of: window)
         else { return nil }
 
@@ -156,6 +157,17 @@ final class WindowMaximizer: ObservableObject {
                            frame: frame,
                            buttonFrame: buttonFrame.frame,
                            allowsNativeFallback: buttonFrame.allowsNativeFallback)
+    }
+
+    /// Asked only for a press on a green button. Without a fullscreen Space,
+    /// or without the Space queries, nothing changes and AXFullScreen decides.
+    private func isOnFullscreenSpace(_ windowIDs: [CGWindowID]) -> Bool {
+        guard let fullscreenSpaces = SpaceWindowBridge.topology(displayIDsByUUID: [:])?.fullscreenSpaces,
+              !fullscreenSpaces.isEmpty
+        else { return false }
+        return WindowMaximizerSupport.leavesGreenButtonToSystem(
+            windowSpaces: windowIDs.map(SpaceWindowBridge.spaces(of:)),
+            fullscreenSpaces: fullscreenSpaces)
     }
 
     /// The list is read here rather than cached: this only runs for a press on
