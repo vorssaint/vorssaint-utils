@@ -1547,7 +1547,7 @@ final class NotchService: ObservableObject {
     /// Opens a Teams, Zoom or Google Meet link from the countdown event.
     func joinCountdownMeeting() {
         guard let url = NotchCalendarService.shared.countdown?.event.meetingURL else { return }
-        NSWorkspace.shared.open(url)
+        NotchCalendarService.shared.join(url)
     }
 
     /// A floating capsule's Join icon is under the pointer, and the countdown

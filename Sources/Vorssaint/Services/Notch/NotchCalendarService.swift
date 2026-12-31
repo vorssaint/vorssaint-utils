@@ -86,6 +86,12 @@ final class NotchCalendarService: NSObject, ObservableObject {
         await (reader ?? NotchCalendarReader()).calendars()
     }
 
+    /// Opens a meeting link, in the Zoom app itself when it is installed.
+    func join(_ url: URL) {
+        let zoomInstalled = InstalledApps.url(for: NotchCalendarSupport.zoomBundleID) != nil
+        NSWorkspace.shared.open(NotchCalendarSupport.joinURL(url, zoomInstalled: zoomInstalled))
+    }
+
     func isChosen(_ event: NotchCalendarEvent) -> Bool {
         NotchCalendarSupport.isChosen(event, in: chosenCountdowns)
     }

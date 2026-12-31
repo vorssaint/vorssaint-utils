@@ -4158,6 +4158,21 @@ enum NotchTests {
                         url: nil, location: "",
                         notes: "Join: https://example.com/x?a=1&amp;b=2 https://meet.google.com/abc-defg-hij") == meet,
                      "a meeting link is taken from the event URL, location or notes, including Outlook HTML")
+        func joined(_ link: String, zoomInstalled: Bool = true) -> String {
+            NotchCalendarSupport.joinURL(URL(string: link)!, zoomInstalled: zoomInstalled).absoluteString
+        }
+        let invitation = "https://acme.zoom.us/j/123456789?pwd=a%2Bb.1&uname=x#success"
+        suite.expect(joined(invitation) == "zoommtg://acme.zoom.us/join?action=join&confno=123456789&pwd=a%2Bb.1",
+                     "Zoom joins in the app with the meeting number and an unchanged passcode")
+        suite.expect(joined("https://zoom.us/j/123456789/") == "zoommtg://zoom.us/join?action=join&confno=123456789",
+                     "a Zoom link without a passcode joins in the app")
+        suite.expect(joined(invitation, zoomInstalled: false) == invitation,
+                     "without Zoom installed the link opens in the browser")
+        for link in ["https://acme.zoom.us/j/123456789?tk=token&pwd=abc", "https://zoom.us/my/team.room",
+                     "https://zoom.us/w/123456789", "https://evilzoom.us/j/123456789",
+                     "zoommtg://zoom.us/join?confno=123456789", meet.absoluteString, teams.absoluteString] {
+            suite.expect(joined(link) == link, "a link the Zoom app cannot take as is stays unchanged: \(link)")
+        }
         defaults.set(true, forKey: DefaultsKey.notchEnabled)
         suite.expect(!NotchCalendarSupport.showsJoinButton(in: defaults),
                      "the closed-island Join control starts off")
