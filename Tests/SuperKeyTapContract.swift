@@ -281,7 +281,9 @@ enum SuperKeyTapContract {
         // Production receives keys on its dedicated tap thread.
         func runOnMainIfNeeded(_ work: @escaping () -> Void) { Queue.main.async(execute: work) }
         static func postKey(_ code: CGKeyCode) -> Bool { true }
-        static func selectNextInputSource() { inputSourceChanges += 1 }
+        enum InputSourceSelection {
+            static func selectNext() { State.inputSourceChanges += 1 }
+        }
     }
     class RecordingState {
         typealias DispatchQueue = Queue
