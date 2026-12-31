@@ -20,6 +20,9 @@ enum CommandBarCalculator {
         /// A round-trippable form to put back in the field: the number for a
         /// plain result, "value symbol" for a unit result, nil for a split.
         let reusableExpression: String?
+        /// A plain result without grouped thousands, for pasting into code,
+        /// terminals and strict number fields (issue #4558); nil otherwise.
+        var plain: String? = nil
     }
 
     static func evaluate(_ input: String,
@@ -73,7 +76,8 @@ enum CommandBarCalculator {
             return Result(formatted: formatted,
                           value: display,
                           closingBrackets: parsed.closingBrackets,
-                          reusableExpression: reusableNumber(display, decimalSeparator: decimalSeparator))
+                          reusableExpression: reusableNumber(display, decimalSeparator: decimalSeparator),
+                          plain: format(display, locale: locale, grouped: false))
         case .split(let split):
             let larger = significantRounded(split.larger.value)
             let smaller = significantRounded(split.smaller.value)
@@ -135,7 +139,7 @@ enum CommandBarCalculator {
 
     /// A plain number, grouped and with a scientific exponent when it would
     /// otherwise read as zero or a wall of zeros.
-    static func format(_ value: Double, locale: Locale = .current) -> String? {
+    static func format(_ value: Double, locale: Locale = .current, grouped: Bool = true) -> String? {
         let rounded = significantRounded(value)
         guard rounded.isFinite else { return nil }
         let formatter = NumberFormatter()
@@ -149,7 +153,7 @@ enum CommandBarCalculator {
             formatter.exponentSymbol = "e"
         } else {
             formatter.numberStyle = .decimal
-            formatter.usesGroupingSeparator = true
+            formatter.usesGroupingSeparator = grouped
             formatter.maximumFractionDigits = 8
         }
         return formatter.string(from: NSNumber(value: rounded == 0 ? 0 : rounded))
