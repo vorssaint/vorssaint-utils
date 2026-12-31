@@ -397,6 +397,26 @@ enum DockClickSupport {
         tileReadsRunning || !anotherTileReadsRunning()
     }
 
+    /// The app a tile stands for when nothing runs from the bundle the tile
+    /// names. Some apps keep a small launcher in Applications and run the real
+    /// app from a folder their updater manages, under the same identifier
+    /// (issue #5486). More than one match says nothing about which one the tile
+    /// means, and a second copy of an app with a tile of its own belongs to that
+    /// tile. `tilePaths` reads the whole Dock list, nil when part of it did not
+    /// answer, so only a tile with one such app running pays for it.
+    static func relocatedApp<App>(tileIdentifier: String?,
+                                  running: [App],
+                                  identifier: (App) -> String?,
+                                  path: (App) -> String?,
+                                  tilePaths: () -> [String]?) -> App? {
+        guard let tileIdentifier else { return nil }
+        let matches = running.filter { identifier($0) == tileIdentifier }
+        guard matches.count == 1, let app = matches.first, let appPath = path(app),
+              let tilePaths = tilePaths(), !tilePaths.contains(appPath)
+        else { return nil }
+        return app
+    }
+
     /// When an instance started, as seconds since the reference date. The
     /// kernel's process start time comes first because every process has one:
     /// Launch Services dates only the apps it opened, so an instance started by
