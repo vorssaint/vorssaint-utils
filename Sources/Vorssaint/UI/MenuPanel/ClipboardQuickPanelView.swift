@@ -556,6 +556,7 @@ private struct QuickEntryView: View, Equatable {
     /// would otherwise redraw the pane, and a long entry costs a frame or two
     /// each time.
     @State private var previewFollowTask: Task<Void, Never>?
+    @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     private static let previewFollowDelay: Duration = .milliseconds(120)
 
     private var history: ClipboardHistoryService { .shared }
@@ -586,6 +587,8 @@ private struct QuickEntryView: View, Equatable {
             if isRow { row } else { card }
         }
         .contentShape(Rectangle())
+        // The share menu opens from the entry it was chosen for.
+        .background(ShelfSharePickerAnchor(anchor: shareAnchor))
         .contextMenu { entryActions(entry) }
         .onHover { hovering in
             // A row arriving under a pointer that has not moved since the
@@ -1114,6 +1117,11 @@ private struct QuickEntryView: View, Equatable {
         Button(text.previewLabel) {
             history.previewQuickEntry(entry)
         }
+        if ClipboardHistoryShare.canShare(entry) {
+            Button(l10n.s.shelfActionShare) {
+                share(entry)
+            }
+        }
         Divider()
         Button(entry.isPinned ? text.unpin : text.pin) {
             history.togglePin(entry)
@@ -1130,6 +1138,16 @@ private struct QuickEntryView: View, Equatable {
         Divider()
         Button(text.delete, role: .destructive) {
             history.remove(entry)
+        }
+    }
+
+    /// Files that have moved since the copy, or a saved image that is gone,
+    /// leave nothing to share.
+    private func share(_ entry: ClipboardHistoryEntry) {
+        let urls = ClipboardHistoryShare.urls(for: entry, imageDirectory: ClipboardImageStore.directory)
+        guard !urls.isEmpty, shareAnchor.present(urls) else {
+            NSSound.beep()
+            return
         }
     }
 
