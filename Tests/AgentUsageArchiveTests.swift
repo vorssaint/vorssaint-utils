@@ -280,6 +280,7 @@ enum AgentUsageArchiveTests {
                      "a log written again in place while the app runs is read again at once, and the next launch counts only what it holds")
 
         openCode(suite, now: now)
+        antigravity(suite, now: now)
 
         // Developer builds keep the version of their release, and each one
         // may parse differently.
@@ -343,9 +344,10 @@ enum AgentUsageArchiveTests {
             ("AgentLimits", labels(sampleLimits), ["provider", "windows", "observedAt", "source"]),
             ("AgentLimitWindow", labels(sampleWindow), ["id", "kind", "minutes", "scope", "usedPercent", "resetsAt", "estimatedResetsAt"]),
             ("AgentLiveSession", labels(sampleTurn),
-             ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost"]),
+             ["id", "provider", "started", "lastActivity", "model", "project", "tokens", "cost",
+              "pricedResponses", "unpricedResponses", "unmeteredResponses"]),
             ("AgentLogCursor", labels(cursor),
-             ["path", "provider", "cursorAccess", "parent", "openCode", "offset", "identity", "pending", "discarding",
+             ["path", "provider", "cursorAccess", "parent", "openCode", "session", "offset", "identity", "pending", "discarding",
               "state", "cursorPromptFingerprint", "cursorPrefix", "coverageStore", "cachedCoverage", "needsUsageReplay",
               "modified", "restarted", "codexParentLog", "codexParentSearch", "fingerprinted"]),
             ("AgentLogCursor.Saved", labels(cursor.saved),
@@ -357,7 +359,7 @@ enum AgentUsageArchiveTests {
               "copilotTotals", "copilotRequests", "copilotRequestModels", "copilotReportedRequests",
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
-              "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
+              "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse", "namedWorkspace",
               "parentSession", "openCodeSessions", "runningCommands"])
         ]
         for layout in layouts {
@@ -435,6 +437,66 @@ enum AgentUsageArchiveTests {
                      "the database read again counts each reply once, at the cost OpenCode recorded, as a fresh read does")
         suite.expect(saving(store, again) == contents, "with only OpenCode read again, the next save holds what the last one did")
     }
+
+    /// Antigravity quota percentages and reset times stay in memory only, even
+    /// when a transcript advances and saves progress; transcript progress and
+    /// other providers' limits restore intact.
+    private static func antigravity(_ suite: TestSuite, now: Date) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "vorss-archive-agy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let logsDir = folder.appending(path: "custom-root/conv-42/.system_generated/logs", directoryHint: .isDirectory)
+        do { try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true) }
+        catch { suite.expect(false, "the Antigravity archive fixture creates its folder: \(error)"); return }
+        let transcript = logsDir.appending(path: "transcript.jsonl")
+        let root = AgentLogRoot(provider: .antigravity, url: folder.appending(path: "custom-root", directoryHint: .isDirectory))
+        let line1 = #"{"step_index":1,"type":"USER_INPUT","status":"DONE","created_at":"2026-09-22T14:44:23.000Z","content":"<USER_REQUEST>work</USER_REQUEST>\n[URI] -> [CorpusName]:\n/Users/me/code/app -> app\n"}"#
+        let line2 = #"{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-2.5-pro","input_tokens":100,"output_tokens":50,"created_at":"2026-09-22T14:44:25.000Z","content":"done"}"#
+        try? Data((line1 + "\n" + line2 + "\n").utf8).write(to: transcript)
+
+        let store = AgentUsageStore()
+        let cursor = AgentLogCursor(path: transcript.path, provider: .antigravity, roots: [root])
+        AgentLogReader.readAppended(cursor) { data in
+            let entries = AgentLogParser.parseAntigravity(data, state: &cursor.state, now: now)
+            store.apply(entries, file: cursor.path, provider: .antigravity, tracksTurns: true, modified: cursor.modified, now: now)
+        }
+        let codexLimit = AgentLimits(provider: .codex, windows: [
+            AgentLimitWindow(id: "codex.300", kind: .session, minutes: 300, scope: nil,
+                             usedPercent: 25, resetsAt: now.addingTimeInterval(3600))
+        ], observedAt: now, source: .sessionLog)
+        let agyLimit = AgentLimits(provider: .antigravity, windows: [
+            AgentLimitWindow(id: "antigravity.gemini-5h", kind: .session, minutes: 300, scope: nil,
+                             usedPercent: 40, resetsAt: now.addingTimeInterval(3600))
+        ], observedAt: now, source: .account)
+        store.setLimits(codexLimit)
+        store.setLimits(agyLimit)
+
+        let savedStore = store.saved
+        suite.expect(store.limits[.antigravity] == agyLimit && savedStore.limits == [codexLimit],
+                     "Antigravity quota percentages and reset times stay out of saved store snapshots while Codex limits remain")
+        let contents = AgentUsageArchive.Contents(providers: [.codex, .antigravity], store: savedStore, cursors: [cursor.saved])
+        let encoded = AgentUsageArchive.encode(contents, build: build)
+        let decoded = AgentUsageArchive.decode(encoded, build: build)
+        suite.expect(decoded == contents, "Antigravity transcript progress and namedWorkspace round-trip without quota limits")
+        if let decoded {
+            let resumed = AgentUsageArchive.resume(decoded, logs: [transcript.path], since: .distantPast)
+            let restoredCursor = resumed.cursors[transcript.path]
+            suite.expect(resumed.unchanged && resumed.store.limits[.antigravity] == nil
+                            && resumed.store.limits[.codex] == codexLimit
+                            && resumed.store.records.count == 1
+                            && restoredCursor?.session == "conv-42"
+                            && restoredCursor?.state.namedWorkspace == true,
+                         "restoring after a quota check leaves Antigravity limits empty and keeps transcript progress and conversation ID")
+            restoredCursor?.startOver(identity: restoredCursor?.identity ?? 0)
+            suite.expect(restoredCursor?.state.session == "conv-42",
+                         "a restored Antigravity cursor retains its conversation ID on restart without resolving roots")
+        }
+        // Defense in depth: even if Antigravity limits are placed in Contents directly, encode drops them.
+        var injected = contents
+        injected.store.limits.append(agyLimit)
+        let cleaned = AgentUsageArchive.decode(AgentUsageArchive.encode(injected, build: build), build: build)
+        suite.expect(cleaned?.store.limits == [codexLimit],
+                     "encoding never writes Antigravity account limits into the archive")
+    }
 }
 
 /// The production settle method against a recording archive: turning the
@@ -490,6 +552,7 @@ enum AgentUsageArchiveSaveTests {
         var enabled: Set<AgentProvider> = [.claude]
         var store = AgentUsageStore()
         var cursors: [String: AgentLogCursor] = [:]
+        var antigravityAccountLimits: AgentLimits?
     }
 
     static func run(_ suite: TestSuite) {
@@ -538,5 +601,43 @@ enum AgentUsageArchiveSaveTests {
                      "a log replaced or written again while the app ran is left out of saved progress, as is OpenCode's database")
         suite.expect(host.store.records.count == 1 && AgentUsageArchive.saved.last?.store.records.isEmpty == true,
                      "what OpenCode's database gave stays out of saved progress")
+
+        // Real service path: quota check populates in-memory Antigravity limits, then a
+        // transcript advances and triggers saveProgress; the archive omits those quota limits.
+        let now = Date()
+        let agyHost = Host()
+        agyHost.enabled = [.antigravity]
+        let agyLimit = AgentLimits(provider: .antigravity, windows: [
+            AgentLimitWindow(id: "antigravity.gemini-5h", kind: .session, minutes: 300, scope: nil,
+                             usedPercent: 45, resetsAt: now.addingTimeInterval(3600))
+        ], observedAt: now, source: .account)
+        agyHost.antigravityAccountLimits = agyLimit
+        agyHost.refreshStoredAntigravityLimits(now: now)
+        let agyLogsDir = folder.appending(path: "brain/conv-svc/.system_generated/logs", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: agyLogsDir, withIntermediateDirectories: true)
+        let agyTranscript = agyLogsDir.appending(path: "transcript.jsonl")
+        let agyLine = #"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-2.5-pro","input_tokens":50,"output_tokens":20,"created_at":"2026-09-22T14:44:25.000Z","content":"ok"}"#
+        try? Data((agyLine + "\n").utf8).write(to: agyTranscript)
+        let agyCursor = AgentLogCursor(path: agyTranscript.path, provider: .antigravity)
+        AgentLogReader.readAppended(agyCursor) { data in
+            let entries = AgentLogParser.parseAntigravity(data, state: &agyCursor.state, now: now)
+            agyHost.store.apply(entries, file: agyCursor.path, provider: .antigravity, tracksTurns: true,
+                                modified: agyCursor.modified, now: now)
+        }
+        agyHost.cursors[agyCursor.path] = agyCursor
+        agyHost.saveProgress(now: now)
+        if let savedContents = AgentUsageArchive.saved.last {
+            let wire = AgentUsageProductionArchive.encode(savedContents, build: "1.0-1")
+            let decoded = AgentUsageProductionArchive.decode(wire, build: "1.0-1")
+            let resumed = decoded.map { AgentUsageProductionArchive.resume($0, logs: [agyTranscript.path], since: .distantPast) }
+            suite.expect(agyHost.store.limits[.antigravity] == agyLimit
+                            && savedContents.store.limits.isEmpty
+                            && resumed?.store.limits[.antigravity] == nil
+                            && resumed?.store.records.count == 1
+                            && resumed?.cursors[agyTranscript.path]?.session == "conv-svc",
+                         "saving via the service after an Antigravity quota check keeps quota readings out of the archive while restoring transcript progress")
+        } else {
+            suite.expect(false, "saving after an Antigravity transcript advance produces an archive payload")
+        }
     }
 }

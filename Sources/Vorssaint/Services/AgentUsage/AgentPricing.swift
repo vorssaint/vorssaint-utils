@@ -246,14 +246,23 @@ enum AgentPricing {
     /// model runs; the family name in the middle does not.
     static func normalized(_ model: String) -> String {
         var id = model.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if let range = id.range(of: "claude-") { id = String(id[range.lowerBound...]) }
-        // Copilot names Claude point releases with a dot where Anthropic's
-        // own logs and the public price list use a dash.
-        if id.hasPrefix("claude-") { id = id.replacingOccurrences(of: ".", with: "-") }
         if let slash = id.lastIndex(of: "/") { id = String(id[id.index(after: slash)...]) }
-        for marker in ["@", "["] {
+        for marker in ["@", "[", "("] {
             if let index = id.firstIndex(of: Character(marker)) { id = String(id[..<index]) }
         }
+        id = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Antigravity labels models with spaces ("Claude Opus 5.5"); other
+        // providers' spaced names stay as they are.
+        if id.contains(" ") {
+            let hyphenated = id.replacingOccurrences(of: " ", with: "-")
+            if hyphenated.contains("claude-") || hyphenated.hasPrefix("gemini-") || hyphenated.hasPrefix("gpt-") {
+                id = hyphenated
+            }
+        }
+        if let range = id.range(of: "claude-") { id = String(id[range.lowerBound...]) }
+        // Copilot and Antigravity name Claude point releases with a dot where
+        // Anthropic's own logs and the public price list use a dash.
+        if id.hasPrefix("claude-") { id = id.replacingOccurrences(of: ".", with: "-") }
         return id
     }
 
@@ -341,6 +350,21 @@ enum AgentPricing {
             let versions = parts.filter { $0.allSatisfy({ $0.isNumber || $0 == "." }) }
             let version = versions.joined(separator: ".")
             let name = [words.first?.capitalized ?? "", version] + words.dropFirst().map(\.capitalized)
+            return name.filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        if id.hasPrefix("gemini-") {
+            var parts = id.dropFirst(7).split(separator: "-").map(String.init)
+            parts.removeAll { $0 == "latest" }
+            parts.removeAll { $0.count >= 6 && $0.allSatisfy(\.isNumber) }
+            // Reasoning effort and billing tier pick how the same model runs.
+            parts.removeAll { ["minimal", "low", "medium", "high", "xhigh", "max", "tiered"].contains($0) }
+            func isNumeric(_ part: String) -> Bool { part.allSatisfy { $0.isNumber || $0 == "." } }
+            // The version leads; numbers after a word are a build ("-001")
+            // or a preview date ("-05-20"), not part of it.
+            let versions = parts.prefix(while: isNumeric)
+            let words = parts.dropFirst(versions.count).filter { !isNumeric($0) }
+            let version = versions.joined(separator: ".")
+            let name = ["Gemini", version] + words.map(\.capitalized)
             return name.filter { !$0.isEmpty }.joined(separator: " ")
         }
         guard id.hasPrefix("gpt-") else { return id }

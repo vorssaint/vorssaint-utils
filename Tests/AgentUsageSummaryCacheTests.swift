@@ -118,6 +118,30 @@ enum AgentUsageSummaryCacheTests {
         apply(output: 5, key: "first")
         check("store insertion invalidates the cached summary")
         apply(output: 15, key: "first")
+        check("streamed update matches full summary")
+        // Unmetered Antigravity reply (no tokens, no cost), then merged with tokens and price.
+        let unmeteredRecord = AgentUsageRecord(provider: .antigravity, date: now, model: "claude-opus-5-5",
+                                               project: "project", session: "s", tokens: AgentTokens(),
+                                               cost: nil, savings: 0)
+        store.apply([.usage(key: "antigravity:s:1", record: unmeteredRecord, billable: AgentBillable())],
+                    file: "agy", provider: .antigravity, tracksTurns: false, modified: now, now: now)
+        let withUnmetered = check("an unmetered Antigravity reply matches full summary in the cache")
+        suite.expect(withUnmetered.usage(.today).byProvider[.antigravity]?.unmetered == 1
+                        && withUnmetered.usage(.today).byProvider[.antigravity]?.hasPartialCost == true
+                        && withUnmetered.usage(.today).fullyPriced,
+                     "cached summary tracks unmetered replies as partial cost without breaking dollar weighting")
+        let measuredTokens = AgentTokens(input: 100, output: 20)
+        let measuredBillable = AgentBillable(tokens: measuredTokens)
+        let measuredPrice = AgentPricing.cost(measuredBillable, model: "claude-opus-5-5")
+        let measuredRecord = AgentUsageRecord(provider: .antigravity, date: now, model: "claude-opus-5-5",
+                                              project: "project", session: "s", tokens: measuredTokens,
+                                              cost: measuredPrice.cost, savings: measuredPrice.savings)
+        store.apply([.usage(key: "antigravity:s:1", record: measuredRecord, billable: measuredBillable)],
+                    file: "agy", provider: .antigravity, tracksTurns: false, modified: now, now: now)
+        let afterMerge = check("merging tokens onto an unmetered Antigravity reply clears unmetered in the cache")
+        suite.expect(afterMerge.usage(.today).byProvider[.antigravity]?.unmetered == 0
+                        && afterMerge.usage(.today).byProvider[.antigravity]?.hasPartialCost == false,
+                     "cached summary clears unmetered once the response gains priced tokens")
         apply(output: 15, key: "first")
         check("store streaming and duplicate records preserve summary totals")
         apply(output: 5, key: "old", age: 80 * 86_400)
