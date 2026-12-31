@@ -63,6 +63,7 @@ enum CleanerScanFlowTests {
         typealias DispatchQueue = Queue
         @Published var phase: Phase = .idle
         var items: [Item] = []
+        var failedItems: [Item] = []
         var selectedCount: Int { items.filter(\.include).count }
         var scanningCategory: CleanerSupport.Category?
         var scanToken = UUID()
@@ -154,7 +155,7 @@ enum CleanerScanFlowTests {
 
     private static func cleanFixture(_ items: [Item], installedApps: Set<String> = [], escalate: Bool = true,
                                      onAction: ((CleanupAction) -> Bool)? = nil)
-        -> (phase: Phase, actions: [CleanupAction], appReads: Int, pluginReads: Int) {
+        -> (phase: Phase, actions: [CleanupAction], appReads: Int, pluginReads: Int, failedItems: [Item]) {
         Scanner.fixtureApps = installedApps
         Scanner.appReads = 0
         Scanner.pluginReads = 0
@@ -169,7 +170,7 @@ enum CleanerScanFlowTests {
         cleaner.items = items
         cleaner.cleanSelected(escalate: escalate)
         Queue.drain()
-        return (cleaner.phase, Scanner.actions, Scanner.appReads, Scanner.pluginReads)
+        return (cleaner.phase, Scanner.actions, Scanner.appReads, Scanner.pluginReads, cleaner.failedItems)
     }
 
     static func checkDeveloperCleanup(_ suite: TestSuite) {
@@ -186,8 +187,9 @@ enum CleanerScanFlowTests {
         workspace.runningApplications = [xcode]
         let scheduled = cleanFixture(scanned, escalate: false)
         suite.expect(scheduled.actions == ordinary.map { .trash($0.url) }
-                     && scheduled.phase == .done(freed: ordinary.reduce(0) { $0 + $1.size }, failed: 1),
-                     "opening Xcode after a scheduled scan protects DerivedData alone")
+                     && scheduled.phase == .done(freed: ordinary.reduce(0) { $0 + $1.size }, failed: 1)
+                     && scheduled.failedItems.map(\.url) == [derived.url],
+                     "opening Xcode after a scheduled scan protects DerivedData alone and names it")
 
         let manual = Scanner()
         manual.items = scanFixture(installedApps: [], attended: true).filter { $0.url == derived.url }
@@ -257,11 +259,13 @@ enum CleanerScanFlowTests {
             return true
         }
         suite.expect(afterEmpty.actions == [.emptyTrash, .trash(orphan.url)]
-                     && afterEmpty.phase == .done(freed: trash.size + orphan.size, failed: 2),
+                     && afterEmpty.phase == .done(freed: trash.size + orphan.size, failed: 2)
+                     && Set(afterEmpty.failedItems.map(\.url)) == Set(items.filter { $0.url != orphan.url }.map(\.url)),
                      "owners installed while the Trash is being emptied protect their agents from the first move")
 
         let refusedAgents = cleanFixture(items) { _ in false }
-        suite.expect(refusedAgents.actions == directMoves && refusedAgents.phase == .done(freed: 0, failed: items.count),
+        suite.expect(refusedAgents.actions == directMoves && refusedAgents.phase == .done(freed: 0, failed: items.count)
+                     && refusedAgents.failedItems.map(\.url) == items.map(\.url),
                      "failed login item moves count as failures without asking Finder for consent")
 
         var leftovers = found.filter { $0.category == .leftovers }
@@ -281,6 +285,7 @@ enum CleanerScanFlowTests {
         let mixedMoves = mixed.map { CleanupAction.trash($0.url) }
         suite.expect(afterConsent.actions == mixedMoves + [consent, .finder([unownedPreference.url])]
                      && afterConsent.phase == .done(freed: 0, failed: mixed.count)
+                     && afterConsent.failedItems.map(\.url) == mixed.map(\.url)
                      && afterConsent.appReads == 2 && afterConsent.pluginReads == 2,
                      "Finder receives only the still-unowned preference after consent, leaving the login item in place")
     }
@@ -531,6 +536,7 @@ enum CleanerScanFlowTests {
             show(panel, true)
             cleaner.scan(attended: true)
             Queue.drain()
+            let secondTrash = cleaner.items.first { $0.category == .trash }
             for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }
             Scanner.onAction = { _ in false }
             cleaner.cleanSelected(escalate: false)
@@ -539,10 +545,13 @@ enum CleanerScanFlowTests {
             show(panel, false)
             dismissUnseenSuccess()
             show(settings, true)
-            suite.expect(cleaner.phase == .done(freed: 0, failed: 1) && Scanner.actions == [.emptyTrash],
+            suite.expect(cleaner.phase == .done(freed: 0, failed: 1) && Scanner.actions == [.emptyTrash]
+                         && cleaner.failedItems.map(\.url) == secondTrash.map { [$0.url] },
                          "a failed second cleanup keeps its warning until explicitly dismissed")
             Scanner.actions = []
             cleaner.reset()
+            suite.expect(cleaner.failedItems.isEmpty,
+                         "resetting the cleaner clears previously failed items")
             cleaner.scan(attended: true)
             Queue.drain()
             for item in cleaner.items { cleaner.setInclude(item.category == .trash, for: item.id) }

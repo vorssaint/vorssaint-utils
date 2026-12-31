@@ -3,6 +3,7 @@
 
 import AppKit
 import Combine
+import os.log
 
 /// Finds junk the Mac accumulates — leftovers of uninstalled apps, orphaned
 /// startup items, caches, logs, developer build junk, the Trash, forgotten
@@ -28,6 +29,9 @@ import Combine
 ///    never followed and each item is bound to its observed file identity.
 final class JunkCleaner: ObservableObject {
     static let shared = JunkCleaner()
+
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
+                                    category: "Cleaner")
 
     enum Phase: Equatable {
         case idle
@@ -71,6 +75,7 @@ final class JunkCleaner: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published var items: [Item] = []
+    @Published private(set) var failedItems: [Item] = []
     /// The category currently being scanned, for the progress line.
     @Published private(set) var scanningCategory: CleanerSupport.Category?
 
@@ -122,6 +127,7 @@ final class JunkCleaner: ObservableObject {
         scanCancellation = nil
         scanHost = nil
         items = []
+        failedItems = []
         scanningCategory = nil
         phase = .idle
     }
@@ -160,6 +166,7 @@ final class JunkCleaner: ObservableObject {
         let cancellation = CleanerSupport.ScanCancellation()
         scanCancellation = cancellation
         items = []
+        failedItems = []
         phase = .scanning
         let screenshots = attended ? Self.screenshotSearch() : nil
 
@@ -233,12 +240,13 @@ final class JunkCleaner: ObservableObject {
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
         let token = scanToken
+        failedItems = []
         phase = .cleaning
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let fm = FileManager.default
             var freed: Int64 = 0
-            var failed = 0
+            var failed: [Item] = []
             var stubborn: [Item] = []
 
             // Emptying the Trash MUST come first: the row means the Trash as
@@ -246,14 +254,14 @@ final class JunkCleaner: ObservableObject {
             // the very items this clean just made recoverable, which reads
             // as "nothing ever went to the Trash".
             for item in chosen where item.category == .trash {
-                if Self.emptyTrash() { freed += item.size } else { failed += 1 }
+                if Self.emptyTrash() { freed += item.size } else { failed.append(item) }
             }
 
             // Emptying the Trash may have waited for Finder. Read ownership after it returns.
             let canRemove = Self.removalCheck(for: chosen)
             for item in chosen where item.category != .trash {
                 guard canRemove(item) else {
-                    failed += 1
+                    failed.append(item)
                     continue
                 }
                 do {
@@ -273,17 +281,22 @@ final class JunkCleaner: ObservableObject {
                 if !stillSafe.isEmpty {
                     Self.trashViaFinder(stillSafe.map(\.url))
                 }
-                let removed = stillSafe.filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
+                let removedIDs = Set(stillSafe
+                    .filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
+                    .map(\.id))
+                let removed = stillSafe.filter { removedIDs.contains($0.id) }
                 freed += removed.reduce(0) { $0 + $1.size }
-                failed += stubborn.count - removed.count
+                failed.append(contentsOf: stubborn.filter { !removedIDs.contains($0.id) })
             } else {
-                failed += stubborn.count
+                failed.append(contentsOf: stubborn)
             }
 
+            let failedCount = failed.count
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.scanToken == token, self.phase == .cleaning else { return }
                 self.items = []
-                self.phase = .done(freed: freed, failed: failed)
+                self.failedItems = failed
+                self.phase = .done(freed: freed, failed: failedCount)
             }
         }
     }
@@ -355,7 +368,12 @@ final class JunkCleaner: ObservableObject {
         \(targets)
         tell application "Finder" to delete targets
         """
-        _ = AppleScriptRunner.run(source)
+        let result = AppleScriptRunner.runDetailed(source)
+        if !result.ok {
+            let code = result.errorNumber.map(String.init) ?? "none"
+            let detail = result.message.isEmpty ? "no message" : result.message
+            Self.log.error("Finder trash failed for \(urls.count) item(s) (error \(code, privacy: .public)): \(detail, privacy: .private)")
+        }
     }
 
     /// Emptying the Trash is the one permanent action here, clearly labeled
