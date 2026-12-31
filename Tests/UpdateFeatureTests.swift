@@ -1314,6 +1314,13 @@ enum UpdateFeatureTests {
                && UpdateServiceSupport.isNewer("3.4.0-beta.3", than: "3.4.0-beta.2.1")
                && UpdateServiceSupport.isNewer("3.4.0", than: "3.4.0-beta.2.1"),
                "beta hotfixes follow their parent beta and precede the next beta and stable version")
+        suite.expect(UpdateServiceSupport.isInstallableAsset(named: "Vorssaint-3.4.7.dmg", onIntel: false)
+                && !UpdateServiceSupport.isInstallableAsset(named: "Vorssaint-3.4.7.dmg", onIntel: true),
+               "an Intel build does not offer an Apple Silicon disk image")
+        suite.expect(UpdateServiceSupport.isInstallableAsset(named: "Vorssaint-3.4.7-x86_64.dmg", onIntel: true)
+                && UpdateServiceSupport.isInstallableAsset(named: "Vorssaint-3.4.7-Universal.dmg", onIntel: true)
+                && !UpdateServiceSupport.isInstallableAsset(named: "Vorssaint-3.4.7-x86_64.zip", onIntel: true),
+               "an Intel build accepts disk images built for it")
         let betaHotfix = UpdateServiceSupport.ReleaseCandidate(
             tagName: "v3.4.0-beta.2.1", isPrerelease: true, isDraft: false,
             dmgURL: URL(string: "https://example.com/update.dmg"), dmgExpectedBytes: 1000, body: "Hotfix")

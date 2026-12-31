@@ -153,7 +153,7 @@ final class UpdateService: ObservableObject {
                 }
 
                 let candidates = releases.map { rel -> UpdateServiceSupport.ReleaseCandidate in
-                    let asset = rel.assets.first { $0.name.hasSuffix(".dmg") }
+                    let asset = rel.assets.first { UpdateServiceSupport.isInstallableAsset(named: $0.name) }
                     return UpdateServiceSupport.ReleaseCandidate(
                         tagName: rel.tagName,
                         isPrerelease: rel.prerelease ?? false,
