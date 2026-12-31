@@ -435,6 +435,125 @@ enum FeatureCatalogTests {
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
             "connectedDevices", "fanControl",
         ], "feature ids are stable (they persist inside availability keys)")
+
+        // MARK: Menu bar calendar title
+
+        suite.expect(MenuBarCalendarStyle.sanitized("bogus") == .dateAndTime
+                && MenuBarCalendarStyle.sanitized("weekdayTime") == .weekdayTime
+                && MenuBarCalendarStyle.sanitized("layout", fallback: .date) == .date,
+               "an unknown menu bar calendar style falls back to the line's default")
+        suite.expect(!MenuBarCalendarStyle.singleLineChoices.contains(.nextEvent)
+                && MenuBarCalendarStyle.rowChoices.contains(.nextEvent)
+                && MenuBarCalendarStyle.rowChoices.last == .custom,
+               "only a row of the two-line clock can hold the next event on its own")
+        let menuCalendarLocale = Locale(identifier: "en_US_POSIX")
+        var menuCalendarCalendar = Calendar(identifier: .gregorian)
+        menuCalendarCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let menuCalendarNow = Date(timeIntervalSince1970: 0)
+        let menuCalendarEvent = NotchCalendarEvent(
+            id: "event", title: "  Design   review  ", calendar: "Work",
+            start: menuCalendarNow.addingTimeInterval(600),
+            end: menuCalendarNow.addingTimeInterval(1200), allDay: false, location: "")
+        func menuLine(_ style: MenuBarCalendarStyle, _ custom: String = "") -> MenuBarCalendarLine {
+            MenuBarCalendarLine(style: style, customFormat: custom)
+        }
+        func menuTitle(_ lines: [MenuBarCalendarLine], seconds: Bool = false,
+                       nextEvent: Bool = false, events: [NotchCalendarEvent] = []) -> String {
+            MenuBarCalendarSupport.title(
+                now: menuCalendarNow, events: events,
+                format: MenuBarCalendarFormat(lines: lines), showsSeconds: seconds,
+                showsNextEvent: nextEvent, locale: menuCalendarLocale,
+                calendar: menuCalendarCalendar, untitled: "Untitled", maximumLength: 100)
+        }
+        func menuFormat(_ lines: [MenuBarCalendarLine], seconds: Bool) -> String {
+            MenuBarCalendarSupport.dateFormat(
+                format: MenuBarCalendarFormat(lines: lines), showsSeconds: seconds,
+                locale: menuCalendarLocale, calendar: menuCalendarCalendar)
+        }
+        suite.expect(menuTitle([menuLine(.custom, "yyyy-MM-dd")]) == "1970-01-01",
+               "a custom menu bar calendar pattern is used unchanged")
+        suite.expect(menuTitle([menuLine(.custom, "  ")]) == menuTitle([menuLine(.dateAndTime)]),
+               "an empty custom pattern falls back to date and time")
+        suite.expect(MenuBarCalendarSupport.compact("  a   b  c ", limit: 4) == "a b…",
+               "a long menu bar title collapses whitespace and truncates")
+        suite.expect(MenuBarCalendarSupport.compact("  Dec   18 \n Fri   22:28 ", limit: 40)
+                == "Dec 18\nFri 22:28",
+               "compacting a two-line menu bar title keeps its line break")
+        suite.expect(menuTitle([menuLine(.time)], nextEvent: true, events: [menuCalendarEvent])
+                .hasSuffix(" · Design review"),
+               "the next event follows the menu bar clock")
+        let defaultRows = menuTitle([menuLine(.date), menuLine(.weekdayTime)])
+            .split(separator: "\n").map(String.init)
+        suite.expect(defaultRows.count == 2 && defaultRows[0] == "Jan 1"
+                && defaultRows[1].hasPrefix("Thu ") && defaultRows[1].contains("12:00"),
+               "the default two-line clock puts the date above the weekday and time")
+        suite.expect(menuTitle([menuLine(.custom, "MMM d"), menuLine(.custom, "EEE HH:mm")])
+                == "Jan 1\nThu 00:00",
+               "each row takes its own custom pattern, so the month can lead")
+        let suffixRows = menuTitle([menuLine(.date), menuLine(.weekdayTime)],
+                                   nextEvent: true, events: [menuCalendarEvent])
+            .split(separator: "\n").map(String.init)
+        suite.expect(suffixRows.count == 2 && suffixRows[1].hasSuffix(" · Design review"),
+               "a next event stays on the last row of the two-line clock")
+        suite.expect(menuTitle([menuLine(.dateAndTime), menuLine(.nextEvent)],
+                               nextEvent: true, events: [menuCalendarEvent])
+                .hasSuffix("\nDesign review"),
+               "a next-event row shows the event alone and replaces the suffix")
+        suite.expect(menuTitle([menuLine(.date), menuLine(.nextEvent)]) == "Jan 1",
+               "a next-event row with nothing scheduled leaves a single line")
+        suite.expect(!menuFormat([menuLine(.date), menuLine(.nextEvent)], seconds: true).contains("s")
+                && menuFormat([menuLine(.date), menuLine(.weekdayTime)], seconds: true).contains("s")
+                && !menuFormat([menuLine(.date), menuLine(.weekdayTime)], seconds: false).contains("s"),
+               "the clock only ticks every second while a row shows seconds")
+        suite.expect(!MenuBarCalendarSupport.includesTime(
+                        MenuBarCalendarFormat(lines: [menuLine(.weekdayDate), menuLine(.nextEvent)]))
+                && MenuBarCalendarSupport.includesTime(
+                        MenuBarCalendarFormat(lines: [menuLine(.date), menuLine(.weekdayTime)]))
+                && MenuBarCalendarSupport.includesTime(
+                        MenuBarCalendarFormat(lines: [menuLine(.custom, "EEE HH:mm")]))
+                && !MenuBarCalendarSupport.includesTime(
+                        MenuBarCalendarFormat(lines: [menuLine(.custom, "'Hello' d MMM")])),
+               "the seconds option applies only when a row shows the time")
+        suite.expect(menuTitle([menuLine(.time)]).contains("12:00")
+                && menuTitle([menuLine(.dateAndTime)]).contains("Jan 1")
+                && menuTitle([menuLine(.dateAndTime)]).contains("12:00")
+                && menuTitle([menuLine(.weekdayDateAndTime)]).contains("12:00"),
+               "single-line menu bar clocks keep minutes when seconds are off")
+        let menuSuiteName = "com.vorssaint.tests.menu-bar-calendar.\(UUID().uuidString)"
+        if let menuDefaults = UserDefaults(suiteName: menuSuiteName) {
+            menuDefaults.set(true, forKey: DefaultsKey.menuBarCalendarTwoLines)
+            menuDefaults.set("custom", forKey: DefaultsKey.menuBarCalendarLine1Style)
+            menuDefaults.set(" MMM d ", forKey: DefaultsKey.menuBarCalendarLine1CustomFormat)
+            menuDefaults.set("bogus", forKey: DefaultsKey.menuBarCalendarLine2Style)
+            let twoRows = MenuBarCalendarSupport.format(in: menuDefaults)
+            menuDefaults.set(false, forKey: DefaultsKey.menuBarCalendarTwoLines)
+            menuDefaults.set("nextEvent", forKey: DefaultsKey.menuBarCalendarStyle)
+            let oneRow = MenuBarCalendarSupport.format(in: menuDefaults)
+            suite.expect(twoRows.lines == [menuLine(.custom, "MMM d"), menuLine(.weekdayTime)]
+                    && oneRow.lines == [menuLine(.dateAndTime)],
+                   "saved settings read back as one or two rows, each with a safe fallback")
+            menuDefaults.removePersistentDomain(forName: menuSuiteName)
+        }
+        suite.expect(MenuBarCalendarAlignment.sanitized("bogus") == .center
+                && MenuBarCalendarAlignment.sanitized("left") == .left
+                && MenuBarCalendarAlignment.sanitized("right") == .right,
+               "menu bar calendar alignment defaults to center and accepts left and right")
+        let iconDay = Date(timeIntervalSince1970: 0)
+        let nextIconDay = iconDay.addingTimeInterval(86400)
+        let iconKey = MenuBarCalendarIcon.cacheKey(
+            style: .date, now: iconDay, locale: menuCalendarLocale,
+            calendar: menuCalendarCalendar)
+        suite.expect(iconKey != MenuBarCalendarIcon.cacheKey(
+                        style: .date, now: nextIconDay, locale: menuCalendarLocale,
+                        calendar: menuCalendarCalendar)
+                && iconKey != MenuBarCalendarIcon.cacheKey(
+                        style: .date, now: iconDay, locale: Locale(identifier: "fr_FR"),
+                        calendar: menuCalendarCalendar)
+                && MenuBarCalendarIcon.cacheKey(
+                        style: .plain, now: iconDay, locale: menuCalendarLocale,
+                        calendar: menuCalendarCalendar) == "plain",
+               "the date icon refreshes for a new day or locale while the plain icon stays cached")
+
         suite.expect(MouseAccelerationSupport.validatedRegistryID(nil) == nil
                 && MouseAccelerationSupport.validatedRegistryID(0) == nil
                 && MouseAccelerationSupport.validatedRegistryID(42) == 42,
@@ -2418,10 +2537,11 @@ enum FeatureCatalogTests {
                "every feature anchor belongs to its destination page")
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
-                    .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
-                    .screenQR,
+                    .panelConfiguration, .menuBarCalendar, .keyboardBrightnessShortcuts,
+                    .monitorAlerts, .screenshotScrolling, .screenQR,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
+                && SettingsSectionAnchor.menuBarCalendar.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
                 && SettingsSectionAnchor.screenQR.page == .screenshot

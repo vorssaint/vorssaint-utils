@@ -199,11 +199,30 @@ enum SettingsDirectory {
                                    terms: item.terms)
             }
         let hub = FeatureStrings.hub(language)
+        let menuBarCalendar = FeatureStrings.menuBarCalendar(language)
         let featureItems = SettingsSearchSupport.featureItems(language: language) { feature in
             feature.hubTitle(s, hub: hub, language: language)
         }
         var items = SettingsSearchSupport.combinedItems(pageItems: pageItems,
                                                         featureItems: featureItems)
+        items.append(SettingsSearchItem(
+            id: .setting(.menuBarCalendar),
+            destination: FeatureSettingsDestination(
+                .general, sectionAnchor: .menuBarCalendar),
+            title: menuBarCalendar.title, icon: "calendar.badge.clock",
+            keywords: [menuBarCalendar.display, menuBarCalendar.format,
+                       menuBarCalendar.customFormat, menuBarCalendar.time,
+                       menuBarCalendar.date, menuBarCalendar.dateAndTime,
+                       menuBarCalendar.weekdayDate, menuBarCalendar.weekdayDateAndTime,
+                       menuBarCalendar.twoLine, menuBarCalendar.enable,
+                       menuBarCalendar.oneLine, menuBarCalendar.row1, menuBarCalendar.row2,
+                       menuBarCalendar.iconNone, menuBarCalendar.nextEvent,
+                       menuBarCalendar.iconStyle, menuBarCalendar.iconPlain,
+                       menuBarCalendar.alignment, menuBarCalendar.alignLeft,
+                       menuBarCalendar.alignCenter, menuBarCalendar.alignRight,
+                       menuBarCalendar.showSeconds, menuBarCalendar.showNextEvent,
+                       menuBarCalendar.weekNumbers],
+            feature: .notchCalendar))
         items.append(SettingsSearchItem(
             id: .setting(.panelConfiguration),
             destination: FeatureSettingsDestination(
@@ -251,6 +270,7 @@ enum SettingsDirectory {
         let notchEditor = FeatureStrings.notchEditor(language)
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
+        let menuBarCalendar = FeatureStrings.menuBarCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
@@ -334,7 +354,20 @@ enum SettingsDirectory {
                                        keywords: [s.launchAtLogin, s.languageLabel,
                                                   FeatureStrings.appearance(language).label,
                                                   FeatureStrings.appearance(language).dark,
-                                                  FeatureStrings.feedback(language).sectionTitle] + liquidGlass,
+                                                  FeatureStrings.feedback(language).sectionTitle,
+                                                  menuBarCalendar.title, menuBarCalendar.format,
+                                                  menuBarCalendar.time, menuBarCalendar.date,
+                                                  menuBarCalendar.dateAndTime, menuBarCalendar.weekdayDate,
+                                                  menuBarCalendar.weekdayDateAndTime, menuBarCalendar.twoLine,
+                                                  menuBarCalendar.customFormat,
+                                                  menuBarCalendar.enable, menuBarCalendar.oneLine,
+                                                  menuBarCalendar.row1, menuBarCalendar.row2,
+                                                  menuBarCalendar.iconNone, menuBarCalendar.nextEvent,
+                                                  menuBarCalendar.iconStyle, menuBarCalendar.iconPlain,
+                                                  menuBarCalendar.alignment, menuBarCalendar.alignLeft,
+                                                  menuBarCalendar.alignCenter, menuBarCalendar.alignRight,
+                                                  menuBarCalendar.showSeconds, menuBarCalendar.showNextEvent,
+                                                  menuBarCalendar.weekNumbers] + liquidGlass,
                                        // The first title of each feature places its sidebar row,
                                        // so these follow the sidebar's order.
                                        featureKeywords: [

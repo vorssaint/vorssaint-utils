@@ -97,6 +97,15 @@ enum SettingsFeatureTests {
             suite.expect(sidebar.prefix(3).map(\.id) == [.feature(.scrollInverter), .feature(.scrollHorizontal), .feature(.scrollZoom)],
                          "the sidebar places Zoom beside scrolling in \(language.rawValue)")
         }
+        let menuBarRow = SettingsSidebarItem(
+            id: .setting(.panelConfiguration),
+            destination: FeatureSettingsDestination(.general, sectionAnchor: .panelConfiguration),
+            title: "Menu bar", icon: "menubar.rectangle")
+        let calendarDestination = FeatureSettingsDestination(.general, sectionAnchor: .menuBarCalendar)
+        suite.expect(SettingsSidebarSupport.selection(for: calendarDestination, in: [menuBarRow])
+                == .setting(.panelConfiguration)
+                && calendarDestination.sidebarDestination == menuBarRow.destination,
+                     "the menu bar calendar opens inside the Menu bar row, which has its controls")
         for (language, strings) in LocalizationTests.languages {
             let captureRows = SettingsSidebarSupport.items(
                 page: .screenshot, title: "Screen capture", icon: "camera.viewfinder",

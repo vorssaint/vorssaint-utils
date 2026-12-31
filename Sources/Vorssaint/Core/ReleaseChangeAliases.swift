@@ -147,7 +147,7 @@ enum ReleaseChangeAliases {
         case .notchCalendar: return [.island("calendar"), "event countdown", "event countdowns", "week numbers",
             "join meeting", "join button", "zoom", "teams", "google meet",
             "calendar indicator", .island("appointment"), .island("appointments"), .island("next event"),
-            .island("upcoming event")]
+            .island("upcoming event"), "menu bar calendar", "menu bar date", "menu bar time", "calendar panel"]
         case .notchNotifications: return [.island("notifications"), .island("notification"), "notification banners",
             "system banner"]
         case .notchGestures: return ["dynamic island gestures", .island("gestures"), .island("gesture")]

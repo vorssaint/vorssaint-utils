@@ -95,7 +95,7 @@ enum SettingsSidebarSupport {
             return preferredID
         }
         if destination.sectionAnchor != nil,
-           let tool = items.first(where: { $0.destination == destination }) {
+           let tool = items.first(where: { $0.destination == destination.sidebarDestination }) {
             return tool.id
         }
         if items.contains(where: { $0.id == .page(destination.page) }) {
