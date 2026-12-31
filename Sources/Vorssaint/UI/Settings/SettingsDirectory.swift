@@ -10,7 +10,7 @@ struct SettingsSearchState: Equatable {
     }
 
     let hardware: Hardware
-    let bars, batteryRest, capsule, customSize, minimalMascot, groupsMinimizedWindows: Bool
+    let bars, batteryRest, capsule, customSize, minimalMascot, groupsMinimizedWindows, exploreButton: Bool
     private let switches: Set<String>
 
     init(defaults: UserDefaults, hardware: Hardware) {
@@ -23,6 +23,7 @@ struct SettingsSearchState: Equatable {
             ?? .minimal) == .minimal
         groupsMinimizedWindows = (defaults.string(forKey: DefaultsKey.switcherMinimizedPlacement)
             ?? WindowSwitchMinimizedPlacement.normal.rawValue) != WindowSwitchMinimizedPlacement.normal.rawValue
+        exploreButton = NotchQuickAccessConfiguration.stored(in: defaults).actions.contains(.explore)
         switches = Set([
             DefaultsKey.clamshellPreferred, DefaultsKey.keepAwakeMouseJiggleEnabled, DefaultsKey.brightnessControlEnabled,
             DefaultsKey.displayVolumeEnabled, DefaultsKey.displayVolumeKeysEnabled,
@@ -271,6 +272,7 @@ enum SettingsDirectory {
         let islandTerms: [SettingsSearchTerms] = [
             .init([notchEditor.layout, notch.size, notch.translucentBackground, notch.showOutline], notch: .layout),
             .init([notch.restingGlass], notch: .layout),
+            .init([notchEditor.rowExplore], notch: .layout, when: !state.exploreButton),
             .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
                   when: state.on(DefaultsKey.notchRestingGlass)),
             .init([notch.width, notch.maximumHeight], notch: .layout, when: state.customSize),

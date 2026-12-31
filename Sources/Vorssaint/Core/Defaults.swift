@@ -1012,6 +1012,7 @@ enum DefaultsKey {
     static let notchQuickAccessSide = "notchQuickAccessSide"
     static let notchQuickAccessSecond = "notchQuickAccessSecond"
     static let notchQuickAccessThird = "notchQuickAccessThird"
+    static let notchRowExplore = "notchRowExplore" // the top row offers Explore while no button around the island does
     static let notchVolume = "notchVolume"
     static let notchInputSource = "notchInputSource"
     static let notchLevelBelow = "notchLevelBelow" // the open island shows volume, brightness and keyboard light readings in a row along its bottom
@@ -1638,6 +1639,7 @@ enum Defaults {
         DefaultsKey.notchHiddenModules: "",
         DefaultsKey.notchModuleOrder: "",
         DefaultsKey.notchQuickAccessLayout: Data(),
+        DefaultsKey.notchRowExplore: true,
         DefaultsKey.notchVolume: true,
         DefaultsKey.notchInputSource: true,
         DefaultsKey.notchLevelBelow: false,

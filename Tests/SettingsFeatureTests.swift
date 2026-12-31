@@ -200,6 +200,13 @@ enum SettingsFeatureTests {
                      "hover mode hides click-only options even with the preference saved")
         defaults.removeObject(forKey: DefaultsKey.notchCloseOnPointerExit)
         defaults.removeObject(forKey: DefaultsKey.notchOpenOnHover)
+        suite.expect(pages(of: editor.rowExplore).isEmpty,
+                     "the row's Explore switch stays out of search while a button around the island opens Explore")
+        defaults.set(NotchQuickAccessConfiguration(buttons: NotchQuickAccessConfiguration.initial.buttons
+            .filter { $0.action != .explore }).encoded, forKey: DefaultsKey.notchQuickAccessLayout)
+        suite.expect(pages(of: editor.rowExplore) == [.notch],
+                     "search finds the row's Explore switch once no button around the island opens Explore")
+        defaults.removeObject(forKey: DefaultsKey.notchQuickAccessLayout)
 
         let music = FeatureStrings.notchMusicExtras(.enUS)
         let notch = FeatureStrings.notch(.enUS)
