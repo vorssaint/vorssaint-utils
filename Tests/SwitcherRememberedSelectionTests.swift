@@ -716,6 +716,21 @@ enum SwitcherRememberedSelectionTests {
         suite.expect(remembered.items.first?.pid == pid && remembered.items.first?.title == "Capture Editor"
                      && windows(on: 0) == [id] && windows(on: 1).isEmpty,
                      "the capture editor is listed on the first display with its own process ID")
+        // A capture editor floated over a full-screen Space leaves layer 0 (#3112).
+        Enumerator.raw[0][kCGWindowLayer as String] = Int(CGWindowLevelForKey(.floatingWindow))
+        let floated = Enumerator.Snapshot(accessibilityGranted: false, runningApps: [],
+                                          ownWindowTitles: [id: "Capture Editor"], screenFrames: bounds,
+                                          displayIDsByUUID: [:], floatingOwnWindowIDs: [id])
+        suite.expect(Enumerator.rememberSwitcherWindows(snapshot: snapshot, isCancelled: { false }).items.isEmpty,
+                     "an unmarked floating own window stays out of the switcher")
+        suite.expect(Enumerator.rememberSwitcherWindows(snapshot: floated, isCancelled: { false })
+                        .items.compactMap(\.windowID) == [id],
+                     "a capture editor floated over a full-screen Space stays in the switcher")
+        Enumerator.raw[0][kCGWindowOwnerPID as String] = NSNumber(value: pid + 1)
+        suite.expect(Enumerator.rememberSwitcherWindows(snapshot: floated, isCancelled: { false }).items.isEmpty,
+                     "the floating exception never admits another process's window")
+        Enumerator.raw[0][kCGWindowOwnerPID as String] = NSNumber(value: pid)
+        Enumerator.raw[0][kCGWindowLayer as String] = 0
         let inventory = Inventory()
         var requests: [pid_t?] = []
         inventory.onInvalidate = { owner in
