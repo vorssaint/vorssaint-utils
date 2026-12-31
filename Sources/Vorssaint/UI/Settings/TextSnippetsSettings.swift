@@ -109,6 +109,7 @@ struct TextSnippetsSettings: View {
                 }
                 ForEach(TextSnippetSupport.sortedForDisplay(snippets)) { snippet in
                     SnippetRow(snippet: snippet,
+                               reviewHint: SnippetScriptApproval.allows(snippet) ? nil : text.scriptNeedsReview,
                                modeLabel: snippet.expansion == .immediate
                                    ? text.expansionImmediate
                                    : text.expansionDelimiter,
@@ -137,7 +138,7 @@ struct TextSnippetsSettings: View {
                           snippet: TextSnippet(),
                           isNew: true,
                           others: snippets,
-                          save: { upsert($0) },
+                          save: { save($0) },
                           delete: nil)
         }
         .sheet(item: $editing) { snippet in
@@ -145,22 +146,26 @@ struct TextSnippetsSettings: View {
                           snippet: snippet,
                           isNew: false,
                           others: snippets.filter { $0.id != snippet.id },
-                          save: { upsert($0) },
+                          save: { save($0) },
                           delete: { remove(id: snippet.id) })
         }
     }
 
-    private func upsert(_ snippet: TextSnippet) {
+    /// Saving in the editor, where the script and its text are on screen, is
+    /// what allows the script on this Mac.
+    private func save(_ snippet: TextSnippet) {
         if let index = snippets.firstIndex(where: { $0.id == snippet.id }) {
             snippets[index] = snippet
         } else {
             snippets.append(snippet)
         }
+        SnippetScriptApproval.approve(snippet, among: snippets)
         persist()
     }
 
     private func remove(id: UUID) {
         snippets.removeAll { $0.id == id }
+        SnippetScriptApproval.approve(nil, among: snippets)
         persist()
     }
 
@@ -180,6 +185,7 @@ struct TextSnippetsSettings: View {
 
 private struct SnippetRow: View {
     let snippet: TextSnippet
+    let reviewHint: String?
     let modeLabel: String
     let toggle: (Bool) -> Void
     let edit: () -> Void
@@ -199,6 +205,11 @@ private struct SnippetRow: View {
                                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                                     .fill(Color.primary.opacity(0.07))
                             )
+                        if snippet.script != nil {
+                            Image(systemName: "terminal")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                         if !snippet.folder.isEmpty {
                             Label(snippet.folder, systemImage: "folder")
                                 .font(.caption2)
@@ -206,10 +217,16 @@ private struct SnippetRow: View {
                                 .lineLimit(1)
                         }
                     }
-                    Text(preview)
+                    Text(snippet.preview)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                    if let reviewHint {
+                        Text(reviewHint)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -224,10 +241,6 @@ private struct SnippetRow: View {
                 .controlSize(.small)
         }
         .padding(.vertical, 1)
-    }
-
-    private var preview: String {
-        snippet.replacement.replacingOccurrences(of: "\n", with: " ")
     }
 }
 
@@ -269,6 +282,62 @@ private struct SnippetEditor: View {
             }
             return other.trigger == sanitizedTrigger
         }
+    }
+
+    private var scriptPath: String {
+        (snippet.script?.path ?? "").trimmingCharacters(in: .whitespaces)
+    }
+
+    private var scriptOutput: Binding<TextSnippet.Script.Output?> {
+        Binding(get: { snippet.script?.output }, set: { output in
+            snippet.script = output.map { TextSnippet.Script(path: snippet.script?.path ?? "", output: $0) }
+        })
+    }
+
+    private var scriptCaption: String? {
+        switch snippet.script?.output {
+        case .text: return text.scriptTextCaption
+        case .action: return text.scriptActionCaption
+        case .file: return text.scriptFileCaption
+        case .unsupported: return text.scriptNeedsReview
+        case nil: return nil
+        }
+    }
+
+    @ViewBuilder private var scriptFields: some View {
+        Picker(text.scriptPickerLabel, selection: scriptOutput) {
+            if snippet.script?.output == .unsupported {
+                Text("—").tag(TextSnippet.Script.Output?.some(.unsupported))
+            }
+            Text(text.scriptOutputNone).tag(TextSnippet.Script.Output?.none)
+            Text(text.scriptOutputText).tag(TextSnippet.Script.Output?.some(.text))
+            Text(text.scriptOutputFile).tag(TextSnippet.Script.Output?.some(.file))
+            Text(text.scriptOutputAction).tag(TextSnippet.Script.Output?.some(.action))
+        }
+        if let scriptCaption {
+            HStack(spacing: 6) {
+                TextField(text.scriptPathLabel,
+                          text: Binding(get: { snippet.script?.path ?? "" },
+                                        set: { snippet.script?.path = $0 }))
+                Button(FeatureStrings.radialMenu(l10n.language).chooseButton) { chooseScript() }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(scriptCaption)
+                Text(text.scriptTrustCaption)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func chooseScript() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        snippet.script?.path = url.path
     }
 
     private var folderSuggestions: [String] {
@@ -375,6 +444,7 @@ private struct SnippetEditor: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                scriptFields
             }
             .formStyle(.columns)
             if triggerTooShort, !snippet.trigger.isEmpty {
@@ -403,11 +473,14 @@ private struct SnippetEditor: View {
                     saved.trigger = sanitizedTrigger
                     saved.name = snippet.name.trimmingCharacters(in: .whitespaces)
                     saved.folder = TextSnippetSupport.sanitizedFolder(snippet.folder)
+                    saved.script?.path = scriptPath
                     save(saved)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(triggerTooShort || duplicateTrigger || snippet.replacement.isEmpty)
+                .disabled(triggerTooShort || duplicateTrigger || snippet.script?.output == .unsupported
+                          || (snippet.script == nil ? snippet.replacement.isEmpty
+                              : !(scriptPath as NSString).expandingTildeInPath.hasPrefix("/")))
             }
         }
         .padding(18)

@@ -328,6 +328,22 @@ enum TransientPasteTests {
             pasteboard.setData(rich, forType: .rtf)
         }
 
+        // A script's file is offered as a file and as its own bytes, and the
+        // copied content comes back after it like after a text.
+        reset()
+        CGEventSource.held = []
+        let bytes = Data([1, 2, 3])
+        let card = SnippetScriptFile(url: URL(fileURLWithPath: "/x/a card.png"), imageData: (bytes, "public.png"))
+        var offered: (String?, Data?) = (nil, nil)
+        suite.expect(host.paste(card, willPostShortcut: {
+            offered = (pasteboard.string(forType: .fileURL), pasteboard.data(forType: .png))
+        }), "a file paste is admitted")
+        pump { pasteboard.string(forType: .string) == "original" && CGEvent.keyUps == 1 }
+        suite.expect(offered.0 == "file:///x/a%20card.png" && offered.1 == bytes,
+                     "a picture is offered as a file and as its original bytes")
+        suite.expect(pasteboard.data(forType: .rtf) == rich && pasteboard.string(forType: .fileURL) == nil,
+                     "the copied content returns after a file paste")
+
         reset()
         var before = 0, posted = 0, failed = 0
         suite.expect(host.paste("requested", willPostShortcut: { before += 1 },

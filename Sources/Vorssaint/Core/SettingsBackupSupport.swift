@@ -129,6 +129,9 @@ enum SettingsBackupSupport {
     /// out by construction (they are not preference keys), listed here only
     /// when they would otherwise slip in through the registered set.
     static let machineStateKeys: Set<String> = [
+        // Allowing a script is a decision made on one Mac. A file that could
+        // carry it would run its own scripts.
+        DefaultsKey.textSnippetScriptApprovals,
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,
         // Agent profiles are folders on this Mac whose sign-in the cards use,

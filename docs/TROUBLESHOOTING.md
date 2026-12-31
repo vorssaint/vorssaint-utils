@@ -59,6 +59,32 @@ macOS. If copying fresh text does not restore history, quit and reopen the
 source app and Vorssaint. Include the source app and macOS version in a report;
 do not include private clipboard content.
 
+## A text snippet does not run its script
+
+Choose an executable file under **Script** in the snippet editor. Check the
+path and the snippet text before saving. Saving allows that script to run
+with your account's access on this Mac. Backups and settings files carry the
+path and snippet text, but neither the executable nor this approval.
+
+The script receives the expanded text on standard input, including the
+clipboard only if you used `{{clipboard}}`. It has 30 seconds to exit with
+status zero. Use absolute paths for tools outside the system search path.
+
+- **Insert what it prints** takes up to 64 KiB of UTF-8 from standard output
+  and strips trailing line breaks. Send diagnostics to standard error.
+- **Run it, insert nothing** removes the trigger before starting the script.
+  Use this if the script handles its own paste.
+- **Insert the file it names** expects one absolute path to a nonempty file
+  on standard output. For a temporary attachment, write the file in the
+  private directory given to each run. For example, a script can finish with
+  `printf '%s\n' "$VORSSAINT_SNIPPET_DIR/card.png"` after creating the PNG.
+  The receiving app may read it later. Vorssaint keeps that directory for
+  a day and cleans up expired directories after a restart. Choose a location
+  outside it for files you need to keep longer.
+
+If you type again or change apps while waiting for text or a file, Vorssaint
+leaves the trigger in place and discards the result.
+
 ## Homebrew and your shell startup files
 
 Homebrew inside Vorssaint uses the proxy and `HOMEBREW_*` settings your shell

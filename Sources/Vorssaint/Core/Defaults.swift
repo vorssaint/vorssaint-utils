@@ -878,6 +878,8 @@ enum DefaultsKey {
     // Text snippets: type a trigger, get the expansion.
     static let textSnippetsEnabled = "textSnippetsEnabled"
     static let textSnippets = "textSnippets"              // Data: [TextSnippet] JSON
+    /// Fingerprints of the snippet scripts saved on this Mac, never exported.
+    static let textSnippetScriptApprovals = "textSnippetScriptApprovals"
     static let snippetLibraryEnabled = "snippetLibraryEnabled"
     static let snippetLibraryShortcut = "snippetLibraryShortcut"
     static let snippetSoundEnabled = "snippetSoundEnabled"

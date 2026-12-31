@@ -143,6 +143,11 @@ struct SnippetLibraryView: View {
                         Text(snippet.name.isEmpty ? snippet.trigger : snippet.name)
                             .font(.system(size: 13, weight: .medium))
                             .lineLimit(1)
+                        if snippet.script != nil {
+                            Image(systemName: "terminal")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         if !snippet.trigger.isEmpty {
                             Text(snippet.trigger)
                                 .font(.caption.monospaced())
@@ -154,7 +159,7 @@ struct SnippetLibraryView: View {
                                 )
                         }
                     }
-                    Text(preview(of: snippet))
+                    Text(snippet.preview)
                         .font(.caption)
                         .foregroundStyle(selected ? .secondary : .tertiary)
                         .lineLimit(1)
@@ -178,12 +183,6 @@ struct SnippetLibraryView: View {
         .onHover { inside in
             if inside { library.select(snippet.id) }
         }
-    }
-
-    private func preview(of snippet: TextSnippet) -> String {
-        snippet.replacement
-            .replacingOccurrences(of: "\n", with: " ")
-            .trimmingCharacters(in: .whitespaces)
     }
 
     private var footer: some View {

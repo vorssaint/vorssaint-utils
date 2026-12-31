@@ -1036,7 +1036,7 @@ enum CommandBarCatalog {
                     title: snippet.name,
                     subtitle: bar.kindSnippet,
                     keywords: snippet.trigger + " " + snippet.folder,
-                    icon: .symbol("text.append"),
+                    icon: .symbol(snippet.script == nil ? "text.append" : "terminal"),
                     trouble: Permissions.shared.accessibility ? nil : .needsPermission,
                     run: { _ in
                         SnippetLibraryService.shared.insert(snippet)
