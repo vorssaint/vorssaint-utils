@@ -56,7 +56,7 @@ struct NotchAgentsView: View {
                     Text(text.loading).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if providers.isEmpty {
+            } else if providers.isEmpty && rows.isEmpty {
                 NotchEmptyView(symbol: "sparkles", message: text.empty)
             } else if rows.isEmpty {
                 NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards)
@@ -133,6 +133,10 @@ struct NotchAgentsView: View {
         case .projects:
             NotchAgentShareCard(title: text.projectsCard, symbol: NotchAgentCard.projects.symbol,
                                 shares: snapshot.usage(shown).projects, byCost: snapshot.usage(shown).fullyPriced, text: text)
+        case .activity where tile.provider == .claude:
+            if let totals = snapshot.claudeAllTime {
+                ClaudeAllTimeCard(usage: totals, language: l10n.language)
+            }
         case .activity:
             NotchAgentActivityCard(snapshot: snapshot, text: text)
         case .resets:

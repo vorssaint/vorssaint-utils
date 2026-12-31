@@ -76,7 +76,37 @@ enum NotchAgentLimitReadingTests {
             suite.expect(countdown.isEmpty != showsCountdown,
                          "a reset countdown gives way only when the complete reading needs its room at \(width) pt")
         }
+        claudeReadings(suite, in: window)
         costReadings(suite, in: window)
+    }
+
+    @MainActor private static func claudeReadings(_ suite: TestSuite, in window: NSWindow) {
+        let start = Date(timeIntervalSince1970: 1_770_206_400)
+        let usage = ClaudeAllTimeUsage(input: 1_200_000_000, output: 600_000_000, cacheRead: 176_400_000_000,
+                                       cacheWrite: 1_800_000_000, total: 180_000_000_000, firstSessionDate: start)
+        for language in AppLanguage.allCases {
+            let locale = language.formattingLocale()
+            let copy = ClaudeAllTimeStrings.localized(language)
+            let text = FeatureStrings.notchAgents(language)
+            let size = CGSize(width: 320, height: NotchAgentSupport.chartHeight)
+            let host = NSHostingView(rootView: ClaudeAllTimeCard(usage: usage, language: language)
+                .environment(\.locale, locale).frame(width: size.width, height: size.height))
+            window.contentView = host
+            window.setContentSize(size)
+            settle(host)
+            let nodes = elements(host)
+            let date = copy.since(start.formatted(.dateTime.day().month().year().locale(locale)))
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil)).insetBy(dx: -1, dy: -1)
+            for reading in [date, text.tokens(usage.total.formatted(.number.locale(locale))),
+                            text.tokens(usage.cacheRead.formatted(.number.locale(locale)))] {
+                let visible = nodes.contains { node in
+                    guard readingText(node) == reading || node.accessibilityLabel?() == reading,
+                          let frame = node.accessibilityFrame?() else { return false }
+                    return !frame.isEmpty && bounds.contains(frame)
+                }
+                suite.expect(visible, "Claude profile reading inside the card in \(language.rawValue): \(reading)")
+            }
+        }
     }
 
     @MainActor private static func costReadings(_ suite: TestSuite, in window: NSWindow) {

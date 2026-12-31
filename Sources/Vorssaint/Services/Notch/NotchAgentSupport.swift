@@ -54,7 +54,7 @@ enum NotchAgentLimitFocus: String, CaseIterable, Identifiable {
 
 struct NotchAgentTile: Identifiable, Equatable {
     let card: NotchAgentCard
-    /// The account a limits card belongs to.
+    /// The provider of a limits, resets or profile activity card.
     let provider: AgentProvider?
     /// An explicitly chosen account's card; nil for the default reading.
     var accountID: String? = nil
@@ -127,6 +127,11 @@ enum NotchAgentSupport {
     static func cards(in defaults: UserDefaults = .standard) -> [NotchAgentCard] {
         let hidden = hiddenCards(in: defaults)
         return orderedCards(in: defaults).filter { !hidden.contains($0) }
+    }
+
+    static func showsClaudeAllTime(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchAgentsClaudeAllTime)
+            && providers(in: defaults).contains(.claude) && !hiddenCards(in: defaults).contains(.activity)
     }
 
     /// Added Codex accounts have cards only in the Limits card's place.
@@ -316,8 +321,16 @@ enum NotchAgentSupport {
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
-        let shown = activityOnly ? cards.filter { $0 == .live } : cards
-        return shown.flatMap { card -> [NotchAgentTile] in
+        return cards.flatMap { card -> [NotchAgentTile] in
+            // Claude's cache can outlive every log. Don't manufacture empty
+            // cards for a provider that only has a cumulative total.
+            if card == .activity {
+                var tiles = [NotchAgentTile]()
+                if !providers.isEmpty && !activityOnly { tiles.append(NotchAgentTile(card: card, provider: nil)) }
+                if snapshot.claudeAllTime != nil { tiles.append(NotchAgentTile(card: card, provider: .claude)) }
+                return tiles
+            }
+            guard !providers.isEmpty, !activityOnly || card == .live else { return [] }
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
                 if provider == .claude, let claudeAccount {
