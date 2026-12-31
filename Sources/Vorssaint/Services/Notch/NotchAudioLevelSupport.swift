@@ -8,13 +8,26 @@ import Foundation
 /// how a band's energy becomes a bar height, and how heights move over time.
 enum NotchAudioLevelSupport {
     static let bandCount = 7
-    /// Band edges in hertz, roughly a third of an octave apart from the bass
+    /// Band edges in hertz, roughly an octave apart from the bass
     /// up to the air, which is what a seven-bar meter usually shows.
     static let bandEdgesHz: [Double] = [50, 120, 250, 500, 1000, 2000, 4500, 12_000]
     /// Levels below this many decibels under full scale read as silence.
     static let floorDecibels = 60.0
-    /// Updates per second. Enough for motion, few enough to stay cheap.
-    static let updatesPerSecond = 30.0
+    /// Updates per second, one for each frame of an ordinary display.
+    static let updatesPerSecond = 60.0
+    /// How long the analysis, the smoothing and the display take to show a
+    /// sound once the tap has delivered it.
+    static let displayLead = 0.085
+
+    /// How far behind the newest sample the bars read, in seconds. A wireless
+    /// output plays its sound well after the player made it, about a sixth of
+    /// a second on AirPods. The tap hears it at once, so the bars wait for the
+    /// moment the sound is heard, less the time they need to be drawn. A
+    /// built-in speaker plays almost at once and leaves nothing to wait for.
+    static func holdBack(outputLatency: TimeInterval) -> TimeInterval {
+        guard outputLatency.isFinite else { return 0 }
+        return max(0, outputLatency - displayLead)
+    }
     /// How long a playing tap may stay silent before the bars go back to
     /// their synthetic motion for the rest of this play. Without the system
     /// audio recording permission a tap is created but only ever delivers
@@ -94,17 +107,22 @@ enum NotchAudioLevelSupport {
         return ranges
     }
 
-    /// Each band's mean magnitude on a decibel scale with a floor, as a
-    /// value from 0 to 1. Magnitudes are relative to full scale.
+    /// Each band's energy on a decibel scale with a floor, as a value from 0
+    /// to 1. Magnitudes are relative to full scale.
+    ///
+    /// The energy of every bin in the band is added up rather than averaged.
+    /// Music loses level per bin as it rises in pitch, but each band here
+    /// spans about an octave and holds more bins the higher it sits, so the
+    /// sum comes out level across the bands. The mean left the bass bars high
+    /// and the treble bars barely moving on every song.
     static func bandLevels(magnitudes: [Float], bands: [Range<Int>]) -> [Double] {
         bands.map { band in
             let clipped = band.clamped(to: 0..<magnitudes.count)
             guard !clipped.isEmpty else { return 0 }
-            var sum: Float = 0
-            for bin in clipped { sum += magnitudes[bin] }
-            let mean = Double(sum) / Double(clipped.count)
-            guard mean > 0 else { return 0 }
-            let decibels = 20 * log10(mean)
+            var energy: Double = 0
+            for bin in clipped { energy += Double(magnitudes[bin]) * Double(magnitudes[bin]) }
+            guard energy > 0 else { return 0 }
+            let decibels = 10 * log10(energy)
             return min(1, max(0, (decibels + floorDecibels) / floorDecibels))
         }
     }
@@ -117,24 +135,62 @@ enum NotchAudioLevelSupport {
         return min(bands - 1, max(0, Int(position.rounded(.down))))
     }
 
-    /// Bars rise fast and fall slowly, and the loudest band sets the scale so
-    /// a quiet album still fills the meter. The scale itself relaxes slowly.
+    /// Bars rise fast and fall slowly. Each bar rests a little under half
+    /// height at its band's usual level and moves with how far the band is
+    /// from that level right now, measured against how much the band usually
+    /// moves. A beat lifts its bar and a gap lowers it, whatever the band's
+    /// loudness, so a quiet album still fills the meter and every bar swings
+    /// with its own part of the music instead of sharing the bass's scale.
+    /// Heavily mastered music, which stays near its loudest, still moves
+    /// rather than holding every bar at the top.
     struct Smoother {
-        static let attack = 0.55
-        static let decay = 0.12
-        static let ceilingDecay = 0.995
-        static let peakTarget = 0.92
+        static let attack = 0.45
+        static let decay = 0.11
+        /// How fast a band's usual level and usual movement follow the music,
+        /// per update: under a second to settle on a new passage.
+        static let follow = 0.025
+        /// How many times its usual movement a band must move to reach the
+        /// top or the bottom of the bar from its resting height.
+        static let reach = 2.0
+        /// The least movement a band is measured against, about two and a
+        /// half decibels, so a steady tone is not blown up into motion.
+        static let minimumSpread = 0.04
+        static let restingHeight = 0.35
+        static let swing = 0.5
+        /// A band more than about eighteen decibels under the loudest band
+        /// fades out, gone at thirty-six. A band with nothing in it stays low
+        /// rather than dancing to its own faint noise.
+        static let maximumLift = 0.3
+        /// Raw levels at which a band falls silent and is fully heard again:
+        /// about fifty-four and forty-five decibels under full scale.
+        static let silentLevel = 0.1
+        static let audibleLevel = 0.25
+        static let peakTarget = 1.0
         private var levels: [Double] = []
-        private var ceiling = 0.05
+        private var usual: [Double] = []
+        private var movement: [Double] = []
 
         init() {}
 
         mutating func next(_ raw: [Double]) -> [Double] {
-            if levels.count != raw.count { levels = Array(repeating: 0, count: raw.count) }
-            ceiling = max(raw.max() ?? 0, ceiling * Self.ceilingDecay, 0.05)
-            let gain = Self.peakTarget / ceiling
+            if levels.count != raw.count {
+                levels = Array(repeating: 0, count: raw.count)
+                usual = levels
+                movement = levels
+            }
             for index in raw.indices {
-                let target = min(1, max(0, raw[index] * gain))
+                usual[index] += (raw[index] - usual[index]) * Self.follow
+                movement[index] += (abs(raw[index] - usual[index]) - movement[index]) * Self.follow
+            }
+            let loudest = usual.max() ?? 0
+            for index in raw.indices {
+                let spread = max(movement[index] * Self.reach, Self.minimumSpread)
+                let offset = (raw[index] - usual[index]) / spread
+                let position = min(1, max(0, Self.restingHeight + Self.swing * offset))
+                let present = (usual[index] - (loudest - 2 * Self.maximumLift)) / Self.maximumLift
+                let audible = (raw[index] - Self.silentLevel) / (Self.audibleLevel - Self.silentLevel)
+                let presence = min(1, max(0, min(present, audible)))
+                let target = position * presence * Self.peakTarget
                 let rate = target > levels[index] ? Self.attack : Self.decay
                 levels[index] += (target - levels[index]) * rate
             }

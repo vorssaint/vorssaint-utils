@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import QuartzCore
 
 enum NotchEqualizerTests {
@@ -17,6 +18,8 @@ enum NotchEqualizerTests {
             NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: self)
         }
     }
+
+    private final class Levels { @Published var value: [Double]? }
 
     static func run(expect: (Bool, String) -> Void) {
         let window = Window(contentRect: CGRect(x: 0, y: 0, width: 80, height: 40),
@@ -100,6 +103,45 @@ enum NotchEqualizerTests {
                    && layers().allSatisfy { $0.cornerRadius == 0.9 },
                    "music motion rises and falls within its reserved height with rounded ends")
         }
+        let levels = Levels()
+        func follow(_ animates: Bool = true) {
+            view.configure(animates: animates, bars: 7, barWidth: 2, height: 20, tint: .white,
+                           levels: animates ? levels.$value : nil)
+        }
+        func reads(_ level: Double) -> Bool {
+            !view.isMoving && heights().allSatisfy { abs($0 - max(2, 20 * CGFloat(0.1 + 0.9 * level))) < 0.0001 }
+        }
+        follow()
+        expect(view.isMoving, "bars waiting for the first level keep their usual motion")
+        levels.value = Array(repeating: 0.5, count: 7)
+        expect(reads(0.5), "the first level replaces the usual motion without a new configuration")
+        let followed = layers()
+        levels.value = Array(repeating: 1, count: 7)
+        expect(reads(1) && zip(followed, layers()).allSatisfy { $0 === $1 && $0.position == $1.position },
+               "each new level moves the same bars directly")
+        follow()
+        expect(reads(1), "a metadata update keeps the level on screen")
+        view.adopt(heights: Array(repeating: 7, count: 7))
+        levels.value = Array(repeating: 0.2, count: 7)
+        expect(heights().allSatisfy { $0 == 7 }, "a pose carried between displays holds against new levels")
+        view.releasePose()
+        levels.value = Array(repeating: 0.3, count: 7)
+        expect(reads(0.3), "a released pose follows the next level")
+        window.exposed = false
+        window.notifyVisibility()
+        levels.value = Array(repeating: 0.8, count: 7)
+        expect(isStopped(), "levels do not move bars nobody can see")
+        window.exposed = true
+        window.notifyVisibility()
+        expect(reads(0.8), "bars seen again show the latest level")
+        levels.value = nil
+        expect(view.isMoving, "losing the levels returns the bars to their usual motion")
+        levels.value = Array(repeating: 0.6, count: 7)
+        follow(false)
+        levels.value = Array(repeating: 0.9, count: 7)
+        expect(isStopped(), "paused bars let go of the levels and rest as dots")
+        configure()
+
         view.removeFromSuperview()
         expect(isStopped(), "removing the music surface ends its motion")
         container.addSubview(view)
@@ -207,8 +249,8 @@ enum NotchEqualizerTests {
         expect(wave.isMoving && wave.motionStart == phase
                && (wave.layer?.sublayers ?? []).allSatisfy { $0.bounds.height > $0.bounds.width },
                "a display change keeps the music wave drawn and in phase while the window is away")
-        wave.configure(animates: true, bars: 7, barWidth: 2, height: 20, tint: .white,
-                       levels: [1, 1, 1, 1, 1, 1, 1])
+        levels.value = Array(repeating: 1, count: 7)
+        wave.configure(animates: true, bars: 7, barWidth: 2, height: 20, tint: .white, levels: levels.$value)
         expect(wave.motionStart == phase
                && (wave.layer?.sublayers ?? []).allSatisfy { abs($0.bounds.height - 20) < 0.001 },
                "live levels keep updating the held wave without restarting its phase")
