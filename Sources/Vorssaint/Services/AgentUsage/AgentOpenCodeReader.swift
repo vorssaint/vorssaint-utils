@@ -243,7 +243,7 @@ enum AgentOpenCodeReader {
         // after it was killed, only as the next step starts. Without a finish,
         // an error or usage, it neither ends nor starts a turn.
         if version2, json["role"] as? String == "assistant", json["finish"] == nil, json["error"] == nil,
-           json["tokens"] == nil, (json["time"] as? [String: Any])?["completed"] != nil { return }
+           json["tokens"] == nil, (json["time"] as? [String: Any])?["completed"] != nil { json["cut_short"] = true }
         // OpenCode 2 marks where its loop stopped, so the parser does not
         // wait out the gap before a step it saves late.
         if version2 { json["version"] = 2 }

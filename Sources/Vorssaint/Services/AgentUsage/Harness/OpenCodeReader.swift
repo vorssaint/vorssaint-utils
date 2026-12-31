@@ -120,13 +120,19 @@ struct OpenCodeReader: AgentHarnessReader {
             // A step that starts after the last one settled is the loop going on.
             if let settled = sessionState.settledAt, date >= settled { sessionState.settledAt = nil }
 
+            if json["cut_short"] as? Bool == true {
+                if sessionState.writingReplyID == id { sessionState.writingReplyID = "" }
+                state.openCodeSessions[sessionID] = sessionState
+                return []
+            }
             var entries: [AgentLogEntry] = []
             // OpenCode completes each reply before it answers a prompt sent
             // meanwhile. A reply to a newer prompt while an older one never
             // completed means OpenCode stopped in the middle of it, as when
             // it was killed, and the newer prompt started a task of its own.
             if !id.isEmpty, !sessionState.writingReplyID.isEmpty, sessionState.writingReplyID != id,
-               sessionState.turnOpen, !parentID.isEmpty, parentID == sessionState.activeUserMessageID,
+               sessionState.turnOpen,
+               ((!parentID.isEmpty && parentID == sessionState.activeUserMessageID) || json["version"] as? Int == 2),
                let prompt = sessionState.activePromptDate, let started = sessionState.turnStarted, prompt > started {
                 entries.append(.turnEnded(nil, completed: false, duration: nil))
                 entries.append(.turnBegan(prompt))
@@ -134,7 +140,7 @@ struct OpenCodeReader: AgentHarnessReader {
             }
             if completed == nil && finish == nil && !hasError && !id.isEmpty {
                 sessionState.writingReplyID = id
-            } else if sessionState.writingReplyID == id {
+            } else if sessionState.writingReplyID == id || json["version"] as? Int == 2 {
                 sessionState.writingReplyID = ""
             }
             if !isAlreadyCompleted && matchesActivePrompt && !sessionState.turnOpen {
