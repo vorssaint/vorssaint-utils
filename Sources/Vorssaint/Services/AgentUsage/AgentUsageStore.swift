@@ -80,7 +80,9 @@ final class AgentUsageStore {
 
     func snapshot(plans: [AgentProvider: AgentPlan], providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current, cursorProjectsFound: Bool = false,
-                  cursorActivity: [CursorTranscriptActivity] = [], cursorLastActivity: Date? = nil) -> AgentUsageSnapshot {
+                  cursorActivity: [CursorTranscriptActivity] = [], cursorLastActivity: Date? = nil,
+                  antigravityFound: Bool = false,
+                  antigravityLive: [AgentLiveSession] = [], antigravityLastActivity: Date? = nil) -> AgentUsageSnapshot {
         var result = summary.snapshot(records: records, limits: limits, live: live, plans: plans,
                                       providers: providers, now: now, calendar: calendar)
         if providers.contains(.cursor) {
@@ -89,6 +91,17 @@ final class AgentUsageStore {
             if let cursorLastActivity {
                 result.seen.insert(.cursor)
                 result.lastActivity[.cursor] = max(result.lastActivity[.cursor] ?? .distantPast, cursorLastActivity)
+            }
+        }
+        if providers.contains(.antigravity) {
+            result.antigravityFound = antigravityFound
+            if !antigravityLive.isEmpty {
+                result.live = (result.live + antigravityLive).sorted { $0.lastActivity > $1.lastActivity }
+                result.seen.insert(.antigravity)
+            }
+            if let antigravityLastActivity {
+                result.seen.insert(.antigravity)
+                result.lastActivity[.antigravity] = max(result.lastActivity[.antigravity] ?? .distantPast, antigravityLastActivity)
             }
         }
         return result
@@ -641,7 +654,7 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.antigravity, AgentAntigravityReader.folder)].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -666,6 +679,7 @@ struct AgentLogRoot: Equatable {
         let prefix = url.path + "/"
         guard path.hasPrefix(prefix) else { return false }
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
+        if provider == .antigravity { return path == url.appending(path: AgentAntigravityReader.database).path }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
         if provider == .copilot {
@@ -985,6 +999,7 @@ enum AgentLogReader {
     static func isLog(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent
         if name == AgentOpenCodeReader.database || name == AgentOpenCodeReader.database + "-wal" { return true }
+        if name == AgentAntigravityReader.database || name == AgentAntigravityReader.database + "-wal" { return true }
         return path.hasSuffix(".jsonl")
     }
 
@@ -1157,6 +1172,8 @@ enum AgentLogReader {
                 }
                 continue
             }
+            // Antigravity's summary database is read directly by AgentUsageService.
+            if root.provider == .antigravity { continue }
             // A Copilot session can contain a complete workspace checkout,
             // databases and checkpoints. Its log has one fixed shallow path;
             // recursively walking the workspace can delay the first snapshot

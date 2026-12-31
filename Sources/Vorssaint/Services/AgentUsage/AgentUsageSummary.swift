@@ -117,6 +117,7 @@ struct AgentUsageSnapshot: Equatable {
     var seen: Set<AgentProvider> = []
     /// The enabled Cursor transcript root can exist before the first session.
     var cursorProjectsFound = false
+    var antigravityFound = false
     private(set) var hasUndatedCursorActivity = false
 
     func usage(_ period: AgentPeriod) -> AgentPeriodUsage { periods[period] ?? AgentPeriodUsage() }
@@ -132,7 +133,8 @@ struct AgentUsageSnapshot: Equatable {
     }
 
     func hasPartialCost(_ total: AgentTotals, byProvider: [AgentProvider: AgentTotals]) -> Bool {
-        total.hasPartialCost || (seen == [.cursor] && byProvider[.cursor] == nil)
+        total.hasPartialCost || (!seen.isEmpty && seen.isSubset(of: [.cursor, .antigravity])
+                                 && byProvider[.cursor] == nil && byProvider[.antigravity] == nil)
     }
 
     /// Apply transcript observations to the publication, leaving measured records and their rankings intact.
