@@ -318,9 +318,10 @@ struct EnergySettings: View {
                     ForEach(brightness.displays) { display in
                         VStack(alignment: .leading, spacing: 6) {
                             displayRow(display)
-                            if display.isActive, let audio = display.audio {
+                            if let audio = display.audio {
                                 MonitorSpeakerVolumeRow(displayName: display.label, audio: audio,
                                                         strings: strings, compact: false)
+                                    .disabled(!display.isActive)
                                     .padding(.leading, 38)
                             }
                         }
@@ -432,25 +433,25 @@ struct EnergySettings: View {
             if display.nameKey != nil {
                 DisplayRenameButton(display: display, language: l10n.language)
             }
+            Slider(value: Binding(get: { display.brightness },
+                                  set: { BrightnessService.shared.setBrightness(
+                                      $0, for: display.id, target: display.brightnessTarget,
+                                      showOSD: brightnessOSDEnabled) }),
+                   in: 0...1)
+                .disabled(!display.isActive || display.method == nil
+                    || brightness.isDisplayPending(display.id))
+                .accessibilityLabel(display.label)
             if display.isActive, display.method != nil {
-                Slider(value: Binding(get: { display.brightness },
-                                      set: { BrightnessService.shared.setBrightness(
-                                          $0, for: display.id, target: display.brightnessTarget,
-                                          showOSD: brightnessOSDEnabled) }),
-                       in: 0...1)
-                    .disabled(brightness.isDisplayPending(display.id))
-                    .accessibilityLabel(display.label)
                 Text("\(Int((display.brightness * 100).rounded()))%")
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .frame(width: 52, alignment: .trailing)
+            } else if !display.isActive {
+                Text(FeatureStrings.brightness(l10n.language).displayOff)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 52, alignment: .trailing)
             } else {
                 Spacer()
-                if !display.isActive {
-                    Text(FeatureStrings.brightness(l10n.language).displayOff)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 52, alignment: .trailing)
-                }
             }
             SoftwareDimmingButton(display: display)
             DisplayPowerButton(display: display)

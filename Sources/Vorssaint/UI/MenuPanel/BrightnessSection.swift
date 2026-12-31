@@ -137,15 +137,15 @@ struct BrightnessSection: View {
                 }
                 DisplayPowerButton(display: display, compact: true)
             }
-            if display.isActive, display.method != nil {
-                Slider(value: brightnessBinding(display), in: 0...1)
-                    .controlSize(.small)
-                    .disabled(service.isDisplayPending(display.id))
-                    .accessibilityLabel(display.label)
-            }
+            Slider(value: brightnessBinding(display), in: 0...1)
+                .controlSize(.small)
+                .disabled(!display.isActive || display.method == nil
+                    || service.isDisplayPending(display.id))
+                .accessibilityLabel(display.label)
             SoftwareDimmingButton(display: display, compact: true)
-            if display.isActive, let audio = display.audio {
+            if let audio = display.audio {
                 MonitorSpeakerVolumeRow(displayName: display.label, audio: audio, strings: strings, compact: true)
+                    .disabled(!display.isActive)
             }
         }
     }

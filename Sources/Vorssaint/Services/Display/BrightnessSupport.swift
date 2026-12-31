@@ -303,6 +303,41 @@ enum BrightnessSupport {
         }
     }
 
+    /// Keeps rows that were already on the previous list in their old places
+    /// after a rebuild, with new rows following in the order they arrived.
+    /// Rows match first by their primary key (the display number), then by the
+    /// secondary key (the monitor identity) when the primary changed, such as
+    /// after a monitor was switched off and came back under another number.
+    static func preservedRowOrder<Row>(_ rows: [Row],
+                                       following previous: [Row],
+                                       primary: (Row) -> String,
+                                       secondary: (Row) -> String?) -> [Row] {
+        guard !previous.isEmpty else { return rows }
+        var slots = [Row?](repeating: nil, count: previous.count)
+        var used = [Bool](repeating: false, count: previous.count)
+        var added: [Row] = []
+        for row in rows {
+            let primaryKey = primary(row)
+            let secondaryKey = secondary(row)
+            var match: Int?
+            if let index = previous.indices.first(where: { !used[$0] && primary(previous[$0]) == primaryKey }) {
+                match = index
+            } else if let secondaryKey,
+                      let index = previous.indices.first(where: {
+                          !used[$0] && secondary(previous[$0]) == secondaryKey
+                      }) {
+                match = index
+            }
+            if let match {
+                used[match] = true
+                slots[match] = row
+            } else {
+                added.append(row)
+            }
+        }
+        return slots.compactMap { $0 } + added
+    }
+
     /// Identifies one physical monitor on one connection path. A monitor may
     /// answer DDC directly but become write-only behind a particular hub, so
     /// neither the display fingerprint nor the port is sufficient alone.

@@ -364,6 +364,21 @@ final class BrightnessService: ObservableObject {
         "\(CGDisplayVendorNumber(id)):\(CGDisplayModelNumber(id)):\(CGDisplaySerialNumber(id))"
     }
 
+    /// Keeps rows that were already on the previous list in their old places
+    /// after a rebuild, with new rows following in the order discovery found
+    /// them. A display switched off and back on therefore stays where it was
+    /// instead of moving to the end of the list.
+    private static func orderedDisplayRows(_ rows: [BrightnessDisplay],
+                                           following previous: [BrightnessDisplay],
+                                           knownFingerprints: [CGDirectDisplayID: String]) -> [BrightnessDisplay] {
+        BrightnessSupport.preservedRowOrder(
+            rows, following: previous,
+            primary: { "id:\($0.id)" },
+            secondary: { row in
+                (row.restorationFingerprint ?? knownFingerprints[row.id]).map { "fp:\($0)" }
+            })
+    }
+
     /// Nil when CoreGraphics names no monitor: zeroes for a connection with
     /// nothing identified on it, all ones for a number no display uses, and
     /// the unknown vendor ('unkn') for a monitor IOKit could not identify.
@@ -2393,6 +2408,7 @@ final class BrightnessService: ObservableObject {
         var externalNames: [(id: UInt32, name: String)] = []
         var virtualIDs = Set<CGDirectDisplayID>()
         var systemResponses: [CGDirectDisplayID: Bool] = [:]
+        let previousByID = Dictionary(uniqueKeysWithValues: previousDisplays.map { ($0.id, $0) })
 
         for id in onlineIDs {
             guard let fingerprint = identities[id] else { continue }
@@ -2420,11 +2436,18 @@ final class BrightnessService: ObservableObject {
             let isActive = activeTopology.contains(id)
 
             if !isActive {
-                let level = memory.level(for: id, fingerprint: fingerprint) ?? 1.0
-                built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
-                                               method: nil, isActive: false,
-                                               brightness: level, readable: false,
-                                               restorationFingerprint: isBuiltIn ? nil : fingerprint))
+                let previous = previousByID[id]
+                let level = previous?.brightness
+                    ?? memory.level(for: id, fingerprint: fingerprint) ?? 1.0
+                var inactive = BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
+                                                 method: nil, isActive: false,
+                                                 brightness: level, readable: false,
+                                                 restorationFingerprint: isBuiltIn ? nil : fingerprint)
+                // Keep the row's controls (the speaker slider in particular)
+                // on screen while the display is off, so switching it off
+                // never changes the height or the layout of the row.
+                inactive.audio = previous?.audio
+                built.append(inactive)
                 continue
             }
 
@@ -2466,6 +2489,7 @@ final class BrightnessService: ObservableObject {
             onlineDisplayIDs: seenTopology, activeDisplayIDs: activeTopology,
             virtualDisplayIDs: virtualIDs)
 
+        var knownForOrder: [CGDirectDisplayID: String] = [:]
         stateLock.lock()
         let disabledSnapshots = managedDisabledDisplays
         let topologyChanged = seenTopology != knownTopology
@@ -2486,6 +2510,7 @@ final class BrightnessService: ObservableObject {
             recordDiscoveredTopology(online: seenTopology, active: activeTopology,
                                      mirrorSources: topology.mirrorSources,
                                      fingerprints: fingerprints)
+            knownForOrder = knownDisplayFingerprints
         }
         stateLock.unlock()
 
@@ -2524,8 +2549,7 @@ final class BrightnessService: ObservableObject {
             fingerprints, offline: offline.compactMapValues(\.restorationFingerprint))
 
         if canPublishDiscovery {
-            let previousByID = Dictionary(uniqueKeysWithValues: previousDisplays.map { ($0.id, $0) })
-            let discovered = built.map { display -> BrightnessDisplay in
+            let discovered = Self.orderedDisplayRows(built.map { display -> BrightnessDisplay in
                 guard display.isActive, continuing.contains(display.id),
                       let previous = previousByID[display.id], previous.isActive else {
                     var pending = display
@@ -2538,8 +2562,9 @@ final class BrightnessService: ObservableObject {
                                          brightness: previous.brightness,
                                          readable: previous.readable,
                                          canChooseDimming: previous.canChooseDimming,
-                                         brightnessTarget: previous.brightnessTarget)
-            }
+                                         brightnessTarget: previous.brightnessTarget,
+                                         audio: previous.audio)
+            }, following: previousDisplays, knownFingerprints: knownForOrder)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
                 self.publishDisplayNames(discovered, keys: nameKeys)
@@ -2863,6 +2888,8 @@ final class BrightnessService: ObservableObject {
             recordDiscoveredTopology(online: seenTopology, active: activeTopology,
                                      mirrorSources: topology.mirrorSources,
                                      fingerprints: fingerprints)
+            resolved = Self.orderedDisplayRows(resolved, following: previousDisplays,
+                                               knownFingerprints: knownDisplayFingerprints)
             rebuildingTopology = nil
         }
         stateLock.unlock()
