@@ -92,12 +92,14 @@ enum NotchAgentSupport {
     }
 
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
+                              hasAntigravityAccount: Bool = false,
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
             snapshot.seen.contains(provider)
                 || (provider == .cursor && snapshot.cursorProjectsFound)
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
+                || (provider == .antigravity && (hasAntigravityAccount || snapshot.limits[.antigravity] != nil))
         }
     }
 
@@ -108,6 +110,7 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .antigravity: return DefaultsKey.notchAgentsAntigravity
         }
     }
 
@@ -384,6 +387,7 @@ enum NotchAgentSupport {
         guard let limits else { return false }
         let age = now.timeIntervalSince(limits.observedAt)
         if account { return age >= accountStaleness }
+        if provider == .antigravity { return age >= AgentAntigravityServer.staleAfter }
         return provider == .claude && age >= AgentClaudeAppUsage.freshness
     }
 

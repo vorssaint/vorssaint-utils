@@ -639,12 +639,15 @@ struct AgentLogRoot: Equatable {
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
+        let antigravity = providers.contains(.antigravity) ? AgentAntigravityDBReader.roots(home: home).map {
+            AgentLogRoot(provider: .antigravity, url: canonical($0))
+        } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
          (.cursor, ".cursor/projects")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
-        }
+        } + antigravity
     }
 
     /// The path the file system reports for `url`; the path as given while
@@ -666,6 +669,7 @@ struct AgentLogRoot: Equatable {
         let prefix = url.path + "/"
         guard path.hasPrefix(prefix) else { return false }
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
+        if provider == .antigravity { return path == url.appending(path: AgentAntigravityDBReader.database).path }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
         if provider == .copilot {
@@ -985,6 +989,7 @@ enum AgentLogReader {
     static func isLog(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent
         if name == AgentOpenCodeReader.database || name == AgentOpenCodeReader.database + "-wal" { return true }
+        if name == AgentAntigravityDBReader.database || name == AgentAntigravityDBReader.database + "-wal" { return true }
         return path.hasSuffix(".jsonl")
     }
 
@@ -1153,6 +1158,14 @@ enum AgentLogReader {
             if root.provider == .opencode {
                 let path = root.url.appending(path: AgentOpenCodeReader.database).path
                 if let modified = AgentOpenCodeReader.modified(path), modified >= horizon {
+                    found.append((path, root.provider, modified, false))
+                }
+                continue
+            }
+            // Antigravity CLI and desktop store live conversation metadata in SQLite.
+            if root.provider == .antigravity {
+                let path = root.url.appending(path: AgentAntigravityDBReader.database).path
+                if let modified = AgentAntigravityDBReader.modified(path) {
                     found.append((path, root.provider, modified, false))
                 }
                 continue

@@ -243,6 +243,12 @@ enum AgentLogParser {
         CopilotReader().parse(line, state: &state, now: now)
     }
 
+    // MARK: Antigravity CLI
+
+    static func parseAntigravity(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
+        AntigravityReader().parse(line, state: &state, now: now)
+    }
+
     // MARK: Cursor
 
     /// Cursor agent transcripts under `~/.cursor/projects`. Only turn edges
