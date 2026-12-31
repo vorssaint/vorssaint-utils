@@ -72,9 +72,11 @@ struct CommandBarAppShortcutsView: View {
                                 .frame(width: 24, height: 24)
                                 .accessibilityHidden(true)
                         }
+                        // Copies only added folders hold share a name, so
+                        // the pointer tells them apart by where they live.
                         Text(entry.title)
                             .lineLimit(1)
-                            .help(entry.title)
+                            .help(entry.revealPath ?? entry.title)
                     }
                     .padding(.vertical, 4)
                 }
@@ -160,7 +162,8 @@ struct CommandBarAppShortcutsView: View {
                              pins: Set<String>) -> [CommandBarEntry] {
         let query = CommandBarSearch.normalized(query)
         // Several installed copies share one durable binding. Show that
-        // binding once, using the same last entry the service launches.
+        // binding once, using the same last entry the service launches. A
+        // copy only an added folder holds has a binding, and a row, of its own.
         let entries = service.appEntries.reversed()
         let unique = CommandBarSearch.firstOccurrences(of: entries.map(\.stableKey))
         let candidates = Array(entries)
