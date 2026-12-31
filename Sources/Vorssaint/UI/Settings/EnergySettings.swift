@@ -30,6 +30,7 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
     @AppStorage(DefaultsKey.keepAwakeRightClickToggle) private var keepAwakeRightClickToggle = false
+    @AppStorage(DefaultsKey.sleepWithoutWiFi) private var sleepWithoutWiFi = false
     @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
     @AppStorage(DefaultsKey.keepAwakePauseWhenLocked) private var keepAwakePauseWhenLocked = false
     @AppStorage(DefaultsKey.keepAwakeAutomationRequireAll) private var keepAwakeAutomationRequireAll = false
@@ -235,6 +236,10 @@ struct EnergySettings: View {
                         caption: displaySleepStrings.allowDisplaySleepCaption) {
                 Toggle(displaySleepStrings.allowDisplaySleep, isOn: $keepAwakeAllowDisplaySleep).labelsHidden()
             }
+            SettingsRow(symbol: "wifi.slash", title: KeepAwakeWiFiStrings.localized(l10n.language).title) {
+                Toggle(KeepAwakeWiFiStrings.localized(l10n.language).title, isOn: $sleepWithoutWiFi).labelsHidden()
+            }
+            if sleepWithoutWiFi { KeepAwakeWiFiDelay(language: l10n.language) }
             SettingsRow(symbol: "cursorarrow.motionlines", title: l10n.s.keepAwakeMouseJiggle,
                         caption: l10n.s.keepAwakeMouseJiggleCaption) {
                 Toggle(l10n.s.keepAwakeMouseJiggle, isOn: $keepAwakeMouseJiggle).labelsHidden()

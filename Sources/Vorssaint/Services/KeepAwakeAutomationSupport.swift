@@ -176,3 +176,23 @@ enum KeepAwakeAutomationSupport {
         return sessionActive ? .none : .activate
     }
 }
+
+/// A session started offline should never surprise the user by putting the
+/// Mac to sleep. Only an observed transition starts the grace period.
+struct WiFiLossGrace {
+    private var wasConnected = false
+    private var lostAt: TimeInterval?
+
+    mutating func update(connected: Bool, now: TimeInterval, minutes: Int) -> TimeInterval? {
+        if connected { lostAt = nil }
+        else if wasConnected { lostAt = now }
+        wasConnected = connected
+        return lostAt.map { max(0, $0 + Double(KeepAwakeDelay.minutes(minutes) * 60) - now) }
+    }
+}
+
+enum KeepAwakeDelay {
+    static func minutes(_ value: Int) -> Int {
+        (1...240).contains(value) ? value : 5
+    }
+}

@@ -4,12 +4,14 @@
 import Foundation
 
 extension KeepAwakeLidSleepContract {
-    enum EndReason { case manual, timer, battery, quit }
+    enum EndReason { case manual, timer, battery, wifi, quit }
     enum SessionTrigger { case manual, launch, automation }
     enum AppFeature {
         enum keepAwake { static var isAvailable = true }
     }
     enum DefaultsKey {
+        static let wifiLossMinutes = "wifiMinutes"
+        static let sleepWithoutWiFi = "wifi"
         static let clamshellPreferred = "preferred"
         static let sleepDisabledFlag = "disabled"
         static let keepAwakePauseWhenLocked = "pause"

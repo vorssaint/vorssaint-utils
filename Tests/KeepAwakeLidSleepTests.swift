@@ -6,6 +6,12 @@ import Foundation
 /// Runs the production retry body without sleeping the computer. Native facts,
 /// transport and time are controlled; the sleep policy itself is production.
 enum KeepAwakeLidSleepContract {
+    final class TestWiFiWatch {
+        var canSleep = true
+        var minutes: Int?
+        func configure(minutes: Int?) { self.minutes = minutes }
+    }
+
     typealias IOPMAssertionID = UInt32
     typealias IOPMAssertionLevel = UInt32
     static let kIOPMAssertionLevelOn = 255
@@ -189,6 +195,92 @@ enum KeepAwakeLidSleepTests {
     private typealias C = KeepAwakeLidSleepContract
 
     static func run(expect: (Bool, String) -> Void) {
+        let lifecycle = C.reset()
+        lifecycle.isActive = true
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+        C.UserDefaults.standard.set(999, forKey: C.DefaultsKey.wifiLossMinutes)
+        lifecycle.syncWiFi()
+        expect(lifecycle.wifiWatch.minutes == 5, "invalid restored Wi-Fi delay falls back to five minutes")
+        lifecycle.sessionPausedForScreenLock = true
+        lifecycle.syncWiFi()
+        expect(lifecycle.wifiWatch.minutes == nil, "pausing stops Wi-Fi observation")
+        lifecycle.sessionPausedForScreenLock = false
+        lifecycle.syncWiFi()
+        lifecycle.deactivate(reason: .manual)
+        expect(lifecycle.wifiWatch.minutes == nil, "manual stop cancels Wi-Fi observation")
+        var wifi = WiFiLossGrace()
+        expect(wifi.update(connected: false, now: 0, minutes: 5) == nil, "offline start remains awake")
+        _ = wifi.update(connected: true, now: 10, minutes: 5)
+        expect(wifi.update(connected: false, now: 15, minutes: 5) == 300, "loss starts five minutes")
+        expect(wifi.update(connected: false, now: 25, minutes: 5) == 290, "duplicate loss keeps deadline")
+        expect(wifi.update(connected: false, now: 25, minutes: 1) == 50, "edited grace honors elapsed time")
+        expect(wifi.update(connected: true, now: 30, minutes: 1) == nil, "reconnection cancels sleep")
+        _ = wifi.update(connected: false, now: 40, minutes: 1)
+        expect(wifi.update(connected: false, now: 100, minutes: 1) == 0, "fresh loss expires independently")
+        for clamshell in [false, true] {
+            let session = C.reset()
+            session.isActive = true
+            session.clamshellActive = clamshell
+            C.BrightnessService.lid = false
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+            session.wifiExpired()
+            if clamshell { expect(C.calls == 0, "wait for restoration before requesting sleep") }
+            C.drain()
+            expect(!session.isActive && C.calls == 1, "Wi-Fi expiry sleeps with lid open")
+        }
+        for restoring in [true, false] {
+            let removed = C.reset()
+            removed.isActive = true
+            removed.clamshellActive = restoring
+            C.BrightnessService.lid = false
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+            removed.syncWiFi()
+            if !restoring { C.results = [1, 0] }
+            removed.wifiExpired()
+            let attempts = restoring ? 0 : 1
+            expect(!removed.isActive && removed.wifiSleepPending && C.calls == attempts,
+                   "Wi-Fi expiry leaves an inactive session waiting for restoration or retry")
+            C.AppFeature.keepAwake.isAvailable = false
+            removed.syncWithFeatures()
+            expect(!removed.wifiSleepPending && removed.wifiWatch.minutes == nil,
+                   "removing Keep Awake cancels pending Wi-Fi sleep and observation")
+            C.drain()
+            C.DispatchQueue.main.advance()
+            expect(C.calls == attempts && !removed.clamshellRestorePending,
+                   "feature removal lets restoration finish without sleeping an open Mac")
+        }
+        let queued = C.reset()
+        queued.isActive = true
+        C.BrightnessService.lid = false
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+        C.results = [1, 0]
+        queued.wifiExpired()
+        C.AppFeature.keepAwake.isAvailable = false
+        // The retry may run before the hub delivers syncWithFeatures().
+        C.DispatchQueue.main.advance()
+        expect(C.calls == 1 && !queued.wifiSleepPending,
+               "a retry rechecks feature availability before requesting sleep")
+        let reconnect = C.reset()
+        reconnect.isActive = true
+        reconnect.clamshellActive = true
+        C.BrightnessService.lid = false
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+        reconnect.wifiExpired()
+        reconnect.wifiWatch.canSleep = false
+        C.drain()
+        expect(C.calls == 0 && !reconnect.wifiSleepPending, "returning Wi-Fi cancels a pending sleep")
+        let failed = C.reset()
+        failed.isActive = true
+        failed.clamshellActive = true
+        C.BrightnessService.lid = false
+        C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.sleepWithoutWiFi)
+        C.Sudoers.results = [false]
+        failed.wifiExpired()
+        C.drain()
+        expect(!failed.wifiSleepPending && C.calls == 0, "authorization cannot retain an old Wi-Fi request")
+        failed.deactivate(reason: .quit)
+        expect(C.calls == 0, "quit never replays a stale Wi-Fi sleep")
+
         func allowed(_ policy: Bool?, _ assertions: [[String: Any]]?,
                      external: Bool? = false, power: Bool? = true) -> Bool {
             KeepAwakeAutomationSupport.lidSleepIsAllowed(systemAllowsSleep: policy,

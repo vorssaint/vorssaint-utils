@@ -532,6 +532,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             switch reason {
             case .timer:
                 Notifier.post(title: strings.notifySessionEndedTitle, body: strings.notifySessionEndedBody)
+            case .wifi:
+                Notifier.post(title: strings.notifySessionEndedTitle,
+                              body: KeepAwakeWiFiStrings.localized(L10n.shared.language).ended)
             case .battery:
                 Notifier.post(title: strings.notifyBatteryTitle, body: strings.notifyBatteryBody)
             default:
