@@ -843,6 +843,8 @@ extension Strings {
         monitorShowBatteryTemperature: "電池溫度",
         monitorShowPeripheralBattery: "外置電池",
         peripheralBatteryNoDevices: "無外置電池",
+        peripheralBatteryOrderCaption: "前兩顆電池顯示在選單列中。",
+        peripheralBatteryOrderReset: "使用預設順序",
         monitorGraphsSection: "圖表",
 
         updateBannerTitle: "有可用更新",

@@ -440,7 +440,7 @@ struct MetricDetailView: View {
                                 l10n.s.peripheralBatteryNoDevices,
                                 wrapsValue: true))
             } else {
-                for device in PeripheralBatterySupport.sorted(snapshot.peripheralBatteries).prefix(5) {
+                for device in PeripheralBatterySupport.prioritized(snapshot.peripheralBatteries).prefix(5) {
                     rows.append(row(device.name, "\(device.percent)%"))
                 }
             }
@@ -504,7 +504,7 @@ struct MetricDetailView: View {
             if PowerSampler.hasInternalBattery {
                 return snapshot.power?.chargePercent.map { "\($0)%" } ?? "-"
             }
-            return PeripheralBatterySupport.sorted(snapshot.peripheralBatteries).first
+            return PeripheralBatterySupport.prioritized(snapshot.peripheralBatteries).first
                 .map { "\($0.percent)%" } ?? "-"
         case .power:
             return snapshot.power?.systemWatts.map(MetricFormat.wattsCompact) ?? "-"
@@ -540,7 +540,7 @@ struct MetricDetailView: View {
                     externalConnected: snapshot.power?.externalConnected ?? false,
                     hasBattery: true))
             }
-            return PeripheralBatterySupport.sorted(snapshot.peripheralBatteries).first?.name
+            return PeripheralBatterySupport.prioritized(snapshot.peripheralBatteries).first?.name
                 ?? l10n.s.peripheralBatteryNoDevices
         case .power:
             return powerSubtitle(snapshot.power)

@@ -879,6 +879,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Temperatura de la bateria",
         monitorShowPeripheralBattery: "Bateria dels perifèrics",
         peripheralBatteryNoDevices: "No s’ha trobat cap dispositiu",
+        peripheralBatteryOrderCaption: "Les dues primeres bateries apareixen a la barra de menús.",
+        peripheralBatteryOrderReset: "Usa l’ordre predeterminat",
         monitorGraphsSection: "Gràfics",
         updateBannerTitle: "Actualització disponible",
         updateBannerAction: "Actualitza",

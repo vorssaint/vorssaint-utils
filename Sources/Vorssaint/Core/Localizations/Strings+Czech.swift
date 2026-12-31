@@ -841,6 +841,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Teplota baterie",
         monitorShowPeripheralBattery: "Baterie příslušenství",
         peripheralBatteryNoDevices: "Nebyla nalezena žádná zařízení",
+        peripheralBatteryOrderCaption: "První dvě baterie se zobrazí v panelu nabídek.",
+        peripheralBatteryOrderReset: "Použít výchozí pořadí",
         monitorGraphsSection: "Grafy",
 
         updateBannerTitle: "Dostupná aktualizace",

@@ -24,6 +24,8 @@ struct PowerSection: View {
     @AppStorage(DefaultsKey.monitorPwrHealth) private var pwrHealth = true
     @AppStorage(DefaultsKey.panelPowerOrder) private var powerOrderRaw = ""
     @State private var draggingBlock: Block?
+    @State private var reorderPeripherals = false
+    @State private var peripheralPriority = PeripheralBatterySupport.priorityIDs()
 
     var body: some View {
         PanelSection(.power, title: l10n.s.powerSection, collapsible: collapsible,
@@ -272,36 +274,84 @@ struct PowerSection: View {
     }
 
     private func peripheralBatteryRows(editing: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let devices = monitor.snapshot.peripheralBatteries
+        let ordered = PeripheralBatterySupport.ordered(devices, priority: peripheralPriority)
+        return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 subsectionLabel(l10n.s.monitorShowPeripheralBattery)
                 Spacer(minLength: 0)
+                if devices.count > 1 {
+                    Button {
+                        reorderPeripherals.toggle()
+                    } label: {
+                        Image(systemName: reorderPeripherals ? "checkmark.circle.fill" : "arrow.up.arrow.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.s.peripheralBatteryOrderCaption)
+                    .accessibilityLabel(l10n.s.peripheralBatteryOrderCaption)
+                }
                 if editing {
                     PanelInlineHideButton(isVisible: $showPeripherals)
                 }
             }
-            ForEach(PeripheralBatterySupport.sorted(monitor.snapshot.peripheralBatteries).prefix(5)) { device in
+            if reorderPeripherals {
+                PriorityDeviceList(
+                    priorityUIDs: ordered.map(\.id),
+                    isAvailable: { id in devices.contains { $0.id == id } },
+                    displayName: { id in devices.first { $0.id == id }?.name },
+                    currentUID: nil,
+                    emptyText: l10n.s.peripheralBatteryNoDevices,
+                    onMove: { ids in
+                        peripheralPriority = ids
+                        PeripheralBatterySupport.setPriorityIDs(ids)
+                    },
+                    onRemove: { id in
+                        let ids = peripheralPriority.filter { $0 != id }
+                        peripheralPriority = ids
+                        PeripheralBatterySupport.setPriorityIDs(ids)
+                    })
                 HStack(spacing: 8) {
-                    Image(systemName: peripheralIcon(for: device.kind))
-                        .font(.system(size: 9))
+                    Text(l10n.s.peripheralBatteryOrderCaption)
+                        .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
-                        .frame(width: 10)
-                    Text(device.name)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text("\(device.percent)%")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button(l10n.s.peripheralBatteryOrderReset) {
+                        peripheralPriority = []
+                        PeripheralBatterySupport.setPriorityIDs([])
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9.5))
                 }
             }
-            let extra = max(0, monitor.snapshot.peripheralBatteries.count - 5)
-            if extra > 0 {
-                Text("+\(extra)")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+            if !reorderPeripherals {
+                ForEach(ordered.prefix(5)) { device in
+                    HStack(spacing: 8) {
+                        Image(systemName: peripheralIcon(for: device.kind))
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 10)
+                        Text(device.name)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Text("\(device.percent)%")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                }
+                let extra = max(0, monitor.snapshot.peripheralBatteries.count - 5)
+                if extra > 0 {
+                    Text("+\(extra)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
     }
