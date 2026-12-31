@@ -57,7 +57,15 @@ enum NotchGestureTests {
                "a left swipe changes one track after its threshold")
         for _ in 0..<100 { suite.expect(feed(-50, 0) == nil, "one physical swipe never skips multiple tracks") }
         suite.expect(feed(45, 0, began: true) == .previousTrack, "a right swipe selects the previous track")
-        suite.expect(feed(40, 40, began: true) == nil, "diagonal motion is not guessed as a track or panel gesture")
+        suite.expect(feed(40, 40, began: true) == .open && feed(40, 40, began: true, expanded: true) == nil,
+               "a slanted swipe is read as up or down, never guessed as a track or panel gesture")
+        suite.expect(feed(-5, 6, began: true) == nil && feed(-6, 8) == nil && feed(8, 9) == .open
+               && feed(5, -12, began: true, expanded: true) == nil && feed(-9, -9, expanded: true) == .close,
+               "a swipe that leans to one side and back still opens and closes")
+        suite.expect(feed(-10, 2, began: true) == nil && feed(-4, 12) == nil && feed(0, 12) == .open,
+               "a swipe that sets out sideways and turns down opens")
+        suite.expect(feed(12, 20, began: true, horizontal: false) == .open,
+               "with nothing to skip, a leaning swipe opens at once")
         suite.expect(feed(1, 0, began: true, expanded: true) == nil
                && feed(0, -24, expanded: true) == .close,
                "small horizontal touchdown noise cannot lock out a vertical closing swipe")
