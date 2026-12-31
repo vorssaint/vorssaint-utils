@@ -59,6 +59,16 @@ macOS. If copying fresh text does not restore history, quit and reopen the
 source app and Vorssaint. Include the source app and macOS version in a report;
 do not include private clipboard content.
 
+## Deleting a snippet expansion leaves part of an emoji
+
+Pressing Delete right after a snippet expands takes the expansion back and
+restores the trigger. Vorssaint removes the expansion one character at a time,
+counting characters the way standard Mac text fields do, so an emoji built
+from several parts, such as a family or a flag, counts as one. A few apps
+delete such an emoji one part at a time. In those apps, undoing an expansion
+that contains one can leave part of it behind. Delete the rest by hand, or
+keep combined emoji out of snippets you use there.
+
 ## Homebrew and your shell startup files
 
 Homebrew inside Vorssaint uses the proxy and `HOMEBREW_*` settings your shell
