@@ -4539,6 +4539,12 @@ enum PointerInputFeatureTests {
         suite.expect(!QuitProtectionSupport.usesNativeQuitRequest(
                     for: .close, bundleIdentifier: "com.apple.ScreenSharing"),
                "close stays a window shortcut in a remote screen")
+        suite.expect(!QuitProtectionSupport.usesNativeQuitRequest(
+                    for: .quit, bundleIdentifier: Defaults.finderBundleIdentifier)
+                && !QuitProtectionSupport.usesNativeQuitRequest(
+                    for: .quit, bundleIdentifier: Defaults.finderBundleIdentifier,
+                    confirmedWithExtraModifier: true),
+               "Finder never uses native terminate requests from quit confirmation")
 
         suite.expect(QuitProtectionSupport.scopeAllows(.all, bundleIdentifier: nil, exceptions: []),
                "all-app scope protects even an app without a bundle identifier")
@@ -4558,6 +4564,28 @@ enum PointerInputFeatureTests {
                                                  bundleIdentifier: "com.example.other",
                                                  exceptions: ["com.example.editor"]),
                "all-except scope protects an unselected bundle")
+        suite.expect(!QuitProtectionSupport.protects(shortcut: .quit,
+                                                     scope: .all,
+                                                     bundleIdentifier: Defaults.finderBundleIdentifier,
+                                                     exceptions: [])
+                && !QuitProtectionSupport.protects(shortcut: .quit,
+                                                   scope: .selectedOnly,
+                                                   bundleIdentifier: Defaults.finderBundleIdentifier,
+                                                   exceptions: [Defaults.finderBundleIdentifier])
+                && !QuitProtectionSupport.protects(shortcut: .quit,
+                                                   scope: .allExceptSelected,
+                                                   bundleIdentifier: Defaults.finderBundleIdentifier,
+                                                   exceptions: []),
+               "Command-Q protection excludes Finder across every scope")
+        suite.expect(QuitProtectionSupport.protects(shortcut: .close,
+                                                    scope: .all,
+                                                    bundleIdentifier: Defaults.finderBundleIdentifier,
+                                                    exceptions: [])
+                && QuitProtectionSupport.protects(shortcut: .quit,
+                                                  scope: .all,
+                                                  bundleIdentifier: "com.example.editor",
+                                                  exceptions: []),
+               "Command-W still protects Finder windows and Command-Q still protects ordinary apps")
 
         let commandTab = GlobalShortcut(keyCode: 48, modifiers: [.command])
         let commandShiftTab = GlobalShortcut(keyCode: 48, modifiers: [.command, .shift])
