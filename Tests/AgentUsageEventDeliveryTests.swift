@@ -10,6 +10,8 @@ enum AgentUsageEventDeliveryTests {
         static var minimum: TimeInterval? = 10
         static var threshold: Double? = 0.2
         static var budget: Double? = 1
+        static var milestones = true
+        static func announcesMilestones() -> Bool { milestones }
         static func finishMinimum() -> TimeInterval? { minimum }
         static func limitThreshold() -> Double? { threshold }
         static func dailyBudget() -> Double? { budget }
@@ -44,15 +46,19 @@ enum AgentUsageEventDeliveryTests {
             NotchAgentSupport.minimum = 10
             NotchAgentSupport.threshold = 0.2
             NotchAgentSupport.budget = 1
+            NotchAgentSupport.milestones = true
         }
         let host = Host()
         let finished = AgentUsageEvent.finished(provider: .claude, duration: 20, cost: 0.5,
                                                   tokens: 30, project: "example")
         let window = AgentLimitWindow(id: "test", kind: .session, minutes: 300, scope: nil,
                                       usedPercent: 90, resetsAt: nil)
+        let milestone = AgentUsageEvent.milestone(
+            provider: .claude, milestone: AgentMilestone(kind: .commit, date: Date(timeIntervalSince1970: 2_000_000)),
+            project: "example")
         let events: [AgentUsageEvent] = [finished, .limitWarning(provider: .claude, window: window),
                                        .limitReset(provider: .claude, window: window),
-                                       .budgetReached(spent: 2, budget: 1, partial: false)]
+                                       .budgetReached(spent: 2, budget: 1, partial: false), milestone]
         for event in events { host.report(event) }
         // Stop/restart can finish on main before any queued event is delivered.
         host.session += 1
@@ -65,7 +71,7 @@ enum AgentUsageEventDeliveryTests {
         for event in events { host.report(event) }
         drain()
         suite.expect(host.events.values == events,
-                     "the current session still delivers completion, warning, renewal and budget events")
+                     "the current session still delivers completion, warning, renewal, budget and milestone events")
 
         for partial in [false, true] {
             let budgetHost = Host()
@@ -132,6 +138,7 @@ enum AgentUsageEventDeliveryTests {
         host.report(finished)
         host.report(events[1])
         host.report(events[2])
+        host.report(milestone)
         drain()
         suite.expect(host.events.values.isEmpty, "delivery still respects disabled providers")
         host.providers = [.claude, .codex, .copilot]
@@ -142,6 +149,8 @@ enum AgentUsageEventDeliveryTests {
         host.report(events[2])
         NotchAgentSupport.budget = nil
         host.report(events[3])
+        NotchAgentSupport.milestones = false
+        host.report(milestone)
         drain()
         suite.expect(host.events.values.isEmpty, "duration and disabled-alert preferences still filter current events")
     }

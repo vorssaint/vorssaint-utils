@@ -41,7 +41,7 @@ struct ClaudeReader: AgentHarnessReader {
                 // Resetting the context discards it without a completion notice.
                 let wasOpen = state.turnOpen
                 state.turnOpen = false
-                state.runningCommands.removeAll()
+                state.forgetCommands()
                 if wasOpen { return [.turnEnded(nil, completed: false, duration: nil)] }
             }
             return []
@@ -56,13 +56,23 @@ struct ClaudeReader: AgentHarnessReader {
                 if !results.isEmpty {
                     // A result can quote other commands or contain a log.
                     // Only its own call identifier completes that command.
+                    var committed = false
                     for result in results {
-                        if let id = result["tool_use_id"] as? String { state.runningCommands.remove(id) }
+                        guard let id = result["tool_use_id"] as? String, state.runningCommands.remove(id) != nil else { continue }
+                        committed = state.committingCommands.remove(id) != nil && result["is_error"] as? Bool != true
+                    }
+                    // Claude Code writes each result on a line of its own,
+                    // with what it recognized beside it.
+                    let outcome = json["toolUseResult"] as? [String: Any]
+                    if results.count == 1, outcome?["interrupted"] as? Bool != true,
+                       let milestone = AgentMilestone.completed(gitOperation: outcome?["gitOperation"], committed: committed,
+                                                                date: AgentLogParser.timestamp(json["timestamp"]) ?? now) {
+                        return [.turnActive(nil), .milestone(milestone)]
                     }
                 } else {
                     // A prompt inside an open turn, as when a session killed
                     // in the middle of a command resumes, leaves it behind.
-                    state.runningCommands = []
+                    state.forgetCommands()
                 }
             }
             return [.turnActive(nil)]
@@ -74,7 +84,7 @@ struct ClaudeReader: AgentHarnessReader {
               json["isMeta"] as? Bool != true, json["isSidechain"] as? Bool != true else { return [] }
         adopt(json, into: &state)
         state.turnOpen = true
-        state.runningCommands = []
+        state.forgetCommands()
         return [.turnBegan(AgentLogParser.timestamp(json["timestamp"]) ?? now)]
     }
 
@@ -124,7 +134,12 @@ struct ClaudeReader: AgentHarnessReader {
         default:
             for block in message["content"] as? [[String: Any]] ?? []
             where block["type"] as? String == "tool_use" && block["name"] as? String == "Bash" {
-                if let id = block["id"] as? String { state.runningCommands.insert(id) }
+                guard let id = block["id"] as? String else { continue }
+                state.runningCommands.insert(id)
+                // A command sent to the background answers before it is done.
+                let input = block["input"] as? [String: Any]
+                if input?["run_in_background"] as? Bool != true, let command = input?["command"] as? String,
+                   AgentShellCommit.isProven(bySuccessOf: command) { state.committingCommands.insert(id) }
             }
             // Ahead of the usage, so a reply that opens the turn again, as
             // after an offline end, counts toward it.

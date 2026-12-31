@@ -6,9 +6,10 @@ import Foundation
 
 /// What one log line says, reduced to the few facts the island keeps. Only
 /// usage counters, model names, times and folder names leave a line, besides
-/// the identifiers of Claude's shell commands still running, held in memory
-/// only; prompts, replies and tool output are never decoded into anything
-/// that is stored.
+/// the identifiers of Claude's shell commands still running and what they
+/// brought about, as a commit or a pull request, both held in memory only;
+/// prompts, replies, commands and tool output are never decoded into
+/// anything that is stored.
 enum AgentLogEntry: Equatable {
     /// `key` identifies the response across duplicate lines and files.
     case usage(key: String, record: AgentUsageRecord, billable: AgentBillable)
@@ -25,6 +26,8 @@ enum AgentLogEntry: Equatable {
     /// the agent stopped there and its turn is over.
     case turnSettled(Date)
     case turnEnded(Date?, completed: Bool, duration: TimeInterval?)
+    /// The turn committed, pushed, or opened or merged a pull request.
+    case milestone(AgentMilestone)
     case reset(Date)
 }
 
@@ -93,6 +96,14 @@ struct AgentLogState: Equatable {
     /// Claude's shell commands still waiting for their result, by tool call.
     /// They run on the Mac, so the turn goes on without the network.
     var runningCommands: Set<String> = []
+    /// Those among them whose success means a commit was made. Only their
+    /// identifiers are kept, not the commands.
+    var committingCommands: Set<String> = []
+
+    mutating func forgetCommands() {
+        runningCommands = []
+        committingCommands = []
+    }
 
     mutating func setUnmeteredResponse(_ response: CursorUnmeteredResponse?, id: String) {
         let previous = cursorUnmeteredResponses[id]

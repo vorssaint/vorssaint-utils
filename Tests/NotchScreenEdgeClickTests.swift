@@ -60,6 +60,7 @@ enum NotchScreenEdgeClickTests {
         }
     }
     class State {
+        var openedPages: [URL] = []
         var running = true, suspended = false, expanded = false, peeking = false
         var captureControls: Bool?, notice: NotchNotice?, departingNotice: NotchNotice?
         var noticeExpanded = false
@@ -266,6 +267,17 @@ enum NotchScreenEdgeClickTests {
                          "a top-edge click on a \(shown.event) notice opens its page")
             suite.expect(service.notice == nil, "a \(shown.event) notice that opened its page does not return after closing")
             suite.expect(service.screenEdgeClickMonitors.isEmpty, "opening from a notice removes the edge monitors")
+        }
+        let page = URL(string: "https://github.com/example/app/pull/7")!
+        for url in [page, nil] {
+            let service = Service()
+            let step = NotchNotice(event: .agents, title: "Pull request opened", detail: "#7", symbol: "arrow.triangle.pull",
+                                   milestone: AgentMilestone(kind: .pullRequestOpened, date: Date(), number: 7, url: url))
+            service.notice = step
+            service.activateNotice(step)
+            suite.expect(service.openedPages == [url].compactMap { $0 } && service.openings == (url == nil ? 1 : 0)
+                            && service.notice == nil,
+                         "a pull request's notice opens its page, or the AI Agents page when it has no address")
         }
         let native = Service()
         native.notice = track

@@ -94,6 +94,13 @@ struct NotchNoticeView: View {
                         NotchAgentMark(provider: agent, size: 13)
                     } else if notice.event == .track {
                         NotchTrackArtwork(size: min(18, geometry.stripHeight - 6))
+                    } else if notice.milestone != nil {
+                        Image(systemName: notice.symbol)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(tint)
+                            .modifier(NotchMilestoneLanding())
+                            // Each step lands on its own, also over the last one.
+                            .id(notice.milestone?.date)
                     } else {
                         Image(systemName: notice.symbol)
                             .font(.system(size: 14, weight: .medium))
@@ -151,6 +158,19 @@ struct NotchNoticeView: View {
                 .truncationMode(notice.event == .accessory ? .middle : .tail)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// A commit, push or pull request bounces once as its notice lands, then
+/// holds still. Under Reduce Motion it is simply there.
+struct NotchMilestoneLanding: ViewModifier {
+    @State private var landed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .symbolEffect(.bounce, value: reduceMotion ? false : landed)
+            .onAppear { landed = true }
     }
 }
 

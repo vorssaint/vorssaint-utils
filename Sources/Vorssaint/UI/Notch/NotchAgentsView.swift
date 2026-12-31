@@ -647,6 +647,7 @@ private struct NotchAgentLiveCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
+                if let milestone = session.milestone { step(milestone) }
                 Text(AgentFormat.clock(now.timeIntervalSince(session.started)))
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
@@ -667,6 +668,34 @@ private struct NotchAgentLiveCard: View {
         }
         .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
               + text.cached(AgentFormat.percent(session.tokens.cacheHitRate ?? 0)))
+    }
+
+    /// The turn's latest commit, push or pull request. Two rows fill the
+    /// card, so it shares the project's line as a mark, named in its tooltip;
+    /// a pull request's opens its page.
+    @ViewBuilder private func step(_ milestone: AgentMilestone) -> some View {
+        let number = milestone.number.map { "#\($0)" } ?? ""
+        let name = [text.milestone(milestone.kind), number].filter { !$0.isEmpty }.joined(separator: " ")
+        let mark = HStack(spacing: 2) {
+            Image(systemName: milestone.symbol)
+            if !number.isEmpty { Text(number).monospacedDigit() }
+        }
+        .font(.system(size: 9.5, weight: .medium))
+        .foregroundStyle(.secondary)
+        .fixedSize()
+        .contentShape(Rectangle())
+        if let url = milestone.url {
+            Button { NSWorkspace.shared.open(url) } label: { mark }
+                .buttonStyle(.plain)
+                .help(name)
+                .accessibilityLabel(name)
+                .accessibilityAddTraits(.isLink)
+        } else {
+            mark
+                .help(name)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(name)
+        }
     }
 
     private func idleRow(_ provider: AgentProvider) -> some View {

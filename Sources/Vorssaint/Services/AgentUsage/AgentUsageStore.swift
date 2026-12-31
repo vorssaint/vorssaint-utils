@@ -35,6 +35,8 @@ final class AgentUsageStore {
     private var replies: [String: Date] = [:]
     /// Off while the logs are first read, so history never replays as news.
     var reportsTransitions = false
+    /// The steps of the last minutes, so none is announced twice.
+    private var told: [AgentMilestone] = []
     /// A turn that ended longer ago than this is history found late, like a
     /// session an agent moved to its archive, not news.
     static let lateEnd: TimeInterval = 5 * 60
@@ -165,6 +167,20 @@ final class AgentUsageStore {
                     turns[file] = AgentLiveSession(id: file, provider: provider, started: moment, lastActivity: moment,
                                                    model: "", project: "", tokens: AgentTokens(), cost: 0)
                 }
+            case .milestone(let milestone):
+                // A log read again from its start repeats the steps its open
+                // turn already told of.
+                guard tracksTurns, var turn = turns[file],
+                      turn.milestone.map({ milestone.date > $0.date }) ?? true else { continue }
+                turn.milestone = milestone
+                turns[file] = turn
+                // An earlier turn read again, or a session continued in a
+                // new log that copies its lines, keeps their times.
+                told.removeAll { now.timeIntervalSince($0.date) > Self.lateEnd }
+                guard now.timeIntervalSince(milestone.date) <= Self.lateEnd, !told.contains(milestone) else { continue }
+                told.append(milestone)
+                guard reportsTransitions else { continue }
+                events.append(.milestone(provider: provider, milestone: milestone, project: turn.project))
             case .turnSettled(let date):
                 guard tracksTurns, var turn = turns[file] ?? waiting.removeValue(forKey: file) else { continue }
                 turn.lastActivity = max(turn.lastActivity, date)

@@ -152,6 +152,10 @@ struct NotchCapsuleNoticeView: View {
         } else if notice.event == .track {
             NotchCapsuleTrackArtwork(side: min(CapsuleLayout.symbolWidth, CapsuleLayout.artworkSide(geometry)))
                 .frame(width: CapsuleLayout.symbolWidth)
+        } else if notice.milestone != nil {
+            NotchCapsuleSymbol(name: notice.symbol, tint: tint)
+                .modifier(NotchMilestoneLanding())
+                .id(notice.milestone?.date)
         } else {
             NotchCapsuleSymbol(name: notice.symbol, tint: tint)
         }

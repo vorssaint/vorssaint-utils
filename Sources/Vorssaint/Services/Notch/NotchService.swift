@@ -20,6 +20,9 @@ struct NotchNotice: Equatable {
     /// With the companion on, it takes the symbol's place in the notice and
     /// plays this, so the notice itself is its reaction.
     var mascot: NotchMascotReaction? = nil
+    /// The commit, push or pull request an AI notice tells of. A click opens
+    /// the pull request's page, when there is one, instead of the island.
+    var milestone: AgentMilestone? = nil
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
     var minimumWings = NotchNoticeWings.zero
@@ -2591,6 +2594,14 @@ final class NotchService: ObservableObject {
             }
             return
         }
+        if let link = selectedNotice.milestone?.url {
+            // As with a message, the pointer still over the island must not
+            // turn into a hover opening.
+            settleNotificationHover()
+            if notice?.clickTarget == selectedNotice.clickTarget { dismissNotice() }
+            NSWorkspace.shared.open(link)
+            return
+        }
         open(selectedNotice.event == .download ? .downloads : selectedNotice.event == .timer ? .timer
              : selectedNotice.event == .accessory ? .system : selectedNotice.event == .systemNotification ? .notifications
              : selectedNotice.event == .clipboard ? .clipboard : selectedNotice.event == .agents ? .agents
@@ -5032,6 +5043,14 @@ final class NotchService: ObservableObject {
                              symbol: provider.symbol, agent: provider))
             // After the notice, the companion cheers the finished task.
             reactMascot(.celebrate)
+        case .milestone(let provider, let milestone, let project):
+            // The companion cheers a pull request, not every commit.
+            let cheers = milestone.kind == .pullRequestOpened || milestone.kind == .pullRequestMerged
+            show(NotchNotice(event: .agents, title: text.milestone(milestone.kind),
+                             detail: [milestone.number.map { "#\($0)" } ?? "", project.isEmpty ? provider.displayName : project]
+                                .filter { !$0.isEmpty }.joined(separator: " · "),
+                             symbol: milestone.symbol, agent: provider, mascot: cheers ? .celebrate : nil, milestone: milestone))
+            if cheers { reactMascot(.celebrate) }
         case .limitWarning(let provider, let limit):
             show(NotchNotice(event: .agents, title: "\(provider.displayName) · \(window(limit))",
                              detail: NotchAgentSupport.limitShare(limit, display: NotchAgentSupport.limitDisplay(),
