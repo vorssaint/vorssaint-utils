@@ -54,6 +54,27 @@ enum PointerOnDisplayContract {
     /// `SpaceHop` starting and taking one step toward a window on a hidden
     /// Space, with an app and a pointer warp that only record what they did.
     final class Hop {
+        static var current: Hop?
+        var activationObserver: NSObjectProtocol?
+        final class NSWorkspace {
+            static let shared = NSWorkspace()
+            var frontmostApplication: App?
+            let notificationCenter = NotificationCenter()
+            static let didActivateApplicationNotification = Notification.Name("activation")
+            static let applicationUserInfoKey = "app"
+            static func activate(_ pid: pid_t) {
+                shared.frontmostApplication = App(pid)
+                shared.notificationCenter.post(name: didActivateApplicationNotification, object: nil,
+                                               userInfo: [applicationUserInfoKey: App(pid)])
+            }
+        }
+        enum WindowUseTracker {
+            static var shared = SwitcherQuickCommitTests.HistoryFixture()
+        }
+        typealias WriteGuard = SwitcherActivationWriteGuard
+        let writeGuard = WriteGuard()
+        let appPID: pid_t = 2
+        var travelOrigin: Set<UInt64>?
         typealias NSScreen = Screen
         typealias NSEvent = Event
         typealias SpaceWindowBridge = Bridge
@@ -66,7 +87,10 @@ enum PointerOnDisplayContract {
         }
         final class App {
             static let current = App()
+            let processIdentifier: pid_t
+            init(_ pid: pid_t = 0) { processIdentifier = pid }
             var isHidden = false
+            var isTerminated = false
             var unhides = 0
             func unhide() { unhides += 1 }
             var cooperativeActivationSucceeds = true
@@ -86,38 +110,46 @@ enum PointerOnDisplayContract {
             }
         }
         enum Handoff {
+            static let isHandingOff = false
             static func yield(to app: App) { HopCalls.values.append("yield") }
         }
         enum Activator {
-            static var raises = false
-            static func raiseWindowOnHiddenSpace(windowID: CGWindowID, pid: pid_t) -> Bool {
+            static var result = SpaceHopSupport.WindowRaise.failed
+            static var interruptLookup = false
+            static func focusedWindowID(for pid: pid_t) -> CGWindowID? { 1 }
+            static func focusAfterSpaceHop(windowID: CGWindowID, appPID: pid_t, windowOwnerPID: pid_t,
+                                           sourcePID: pid_t?, state: SwitcherWindowFocusRetryState, writeGuard: WriteGuard) {
+                HopCalls.values.append("focus:\(windowID)")
+            }
+            static func raiseWindowOnHiddenSpace(windowID: CGWindowID, pid: pid_t,
+                                                 writeGuard: WriteGuard) -> SpaceHopSupport.WindowRaise {
+                if interruptLookup { writeGuard.invalidate(); return .failed }
                 HopCalls.values.append("raise:\(windowID):\(pid)")
-                return raises
+                return result
             }
         }
         let app = App()
         let windowOwnerPID: pid_t = 1
         let windowID: CGWindowID = 1
-        var cancelled = false
         var arrowPressesLeft = SpaceHopSupport.maximumArrowSteps
         var originalCursorLocation: CGPoint?
         var warpedCursorLocation: CGPoint?
         var warps: [CGPoint] = []
         var appIsAlreadyHere = false
-        var focusCalls = 0
+        let sourcePID: pid_t? = nil
+        let focusState = SwitcherWindowFocusRetryState(targetWindowID: 1, targetStartedMinimized: false,
+                                                       targetWasObservedRestored: true, knownWindowIDs: [1])
+        var visible = false
         var waits = 0
         var capturesTravel = false
         var travelCompletion: ((TravelOutcome) -> Void)?
-        func windowSpaceIsVisible() -> Bool { false }
+        func windowSpaceIsVisible() -> Bool { visible }
         func appHasWindowOnVisibleSpace() -> Bool {
             HopCalls.values.append("visible")
             return appIsAlreadyHere
         }
-        func focusOnArrival() {
-            focusCalls += 1
-            HopCalls.values.append("focus")
-        }
-        func finish() {}
+        func schedule(after delay: TimeInterval, _ work: @escaping () -> Void) { work() }
+        func restoreCursorIfNeeded() {}
         func waitForTravel(from visibleBefore: Set<UInt64>, then completion: @escaping (TravelOutcome) -> Void) {
             waits += 1
             HopCalls.values.append("wait")
@@ -228,9 +260,8 @@ enum PointerOnDisplayContract {
         suite.expect(visibleHop.app.unhides == 0 && hiddenHop.app.unhides == 1,
                      "a Space hop unhides its app only when the app is hidden")
 
-        // The extracted production start must try the exact window before
-        // deciding whether to replay a shortcut. Fronting a hidden window
-        // through the window server can cancel the native travel.
+        // When targeting fails, an accepted AXRaise still gets a chance to
+        // travel before the first shortcut, even with a visible sibling.
         Bridge.windowSpaces = [11]
         Event.mouseLocation = NSPoint(x: 700, y: 500)
         for raises in [false, true] {
@@ -238,7 +269,7 @@ enum PointerOnDisplayContract {
                 for acceptsActivation in [false, true] {
                     HopCalls.values = []
                     Bridge.presses = 0
-                    Hop.Activator.raises = raises
+                    Hop.Activator.result = raises ? .accessibilityOnly : .failed
                     let hop = Hop()
                     hop.appIsAlreadyHere = here
                     hop.app.cooperativeActivationSucceeds = acceptsActivation
@@ -259,10 +290,20 @@ enum PointerOnDisplayContract {
                                  && hop.app.fallbackOptions == (acceptsActivation ? [] : [options]),
                                  "Space hop keeps the same cooperative and fallback options for \(state)")
                     suite.expect(Bridge.presses == (movesImmediately ? 1 : 0)
-                                 && hop.waits == 1 && hop.focusCalls == 0,
+                                 && hop.waits == 1 && !HopCalls.values.contains("focus:1"),
                                  "Space hop waits for native travel or its first shortcut for \(state)")
                 }
             }
+        }
+
+        Hop.Activator.result = .targeted
+        for here in [false, true] {
+            HopCalls.values = []
+            let hop = Hop()
+            hop.appIsAlreadyHere = here
+            hop.start()
+            suite.expect(HopCalls.values == ["visible", "raise:1:1", "wait"],
+                         "targeted activation waits without another front request, app activation or shortcut")
         }
 
         let outcomes: [(Hop.TravelOutcome, String, Bool)] = [
@@ -270,20 +311,53 @@ enum PointerOnDisplayContract {
             (.stalled, "stalled travel", false),
             (.landedShort, "travel to an intermediate Space", false),
         ]
+        let interrupted = Hop()
+        Hop.current = interrupted
+        interrupted.observeActivations()
+        interrupted.travelOrigin = [999]
+        Hop.NSWorkspace.activate(3)
+        suite.expect(interrupted.writeGuard.isActive,
+                     "fronting an intermediate desktop's app preserves travel")
+        interrupted.travelOrigin = Bridge.current?.visibleSpaces
+        Hop.NSWorkspace.activate(interrupted.appPID)
+        suite.expect(interrupted.writeGuard.isActive,
+                     "the requested activation preserves travel")
+        Hop.NSWorkspace.activate(3)
+        suite.expect(interrupted.activationObserver == nil
+                     && !interrupted.writeGuard.isActive && Hop.current == nil,
+                     "without MRU tracking, an unrelated activation cancels travel and invalidates pending writes")
+        let stopped = Hop()
+        let tracker = SwitcherQuickCommitTests.HistoryFixture()
+        Hop.WindowUseTracker.shared = tracker
+        _ = tracker.recordActivation(10)
+        let activation = stopped.writeGuard.activation
+        tracker.recordSwitch(to: 1, pid: 2, from: 2, visible: false, activation: activation)
+        tracker.beginActivation(activation)
+        tracker.beginSpaceHop(to: 1, pid: 2, known: [1], activation: activation)
+        Hop.current = stopped
+        stopped.observeActivations()
+        stopped.travelOrigin = [999]
+        Hop.NSWorkspace.activate(3)
+        tracker.endNavigation()
+        stopped.finish()
+        tracker.recordObservedFocus(windowID: 4, pid: 3)
+        suite.expect(tracker.observedPID == 3 && tracker.windows == [4, 2, 1]
+                     && stopped.activationObserver == nil && Hop.current == nil,
+                     "interrupted travel on a crossed desktop follows its app without a second notification")
         for (outcome, name, arrives) in outcomes {
             Bridge.presses = 0
-            Hop.Activator.raises = true
             let hop = Hop()
             hop.appIsAlreadyHere = true
             hop.capturesTravel = true
             hop.start()
             HopCalls.values = []
+            hop.visible = arrives
+            Hop.NSWorkspace.shared.frontmostApplication = Hop.App(hop.windowOwnerPID)
             hop.completeTravel(outcome)
-            suite.expect(hop.focusCalls == (arrives ? 1 : 0)
-                         && Bridge.presses == (arrives ? 0 : 1)
+            suite.expect(Bridge.presses == (arrives ? 0 : 1)
                          && hop.waits == (arrives ? 1 : 2)
-                         && HopCalls.values == (arrives ? ["focus"] : ["press", "wait"]),
-                         "Space hop handles \(name) by focusing the target or trying one shortcut")
+                         && HopCalls.values == (arrives ? ["focus:1"] : ["press", "wait"]),
+                         "targeted \(name) needs one keyboard handoff even when AX reports focus, or one shortcut if short")
             hop.travelCompletion = nil
         }
         for outcome in [Hop.TravelOutcome.stalled, .landedShort] {
@@ -291,7 +365,7 @@ enum PointerOnDisplayContract {
             let hop = Hop()
             hop.capturesTravel = true
             hop.start()
-            hop.cancelled = true
+            hop.writeGuard.invalidate()
             HopCalls.values = []
             hop.completeTravel(outcome)
             suite.expect(Bridge.presses == 0 && hop.waits == 1
@@ -299,15 +373,32 @@ enum PointerOnDisplayContract {
                          && hop.warps.isEmpty && HopCalls.values.isEmpty,
                          "a cancelled hop cannot replay a shortcut after unsuccessful native travel")
         }
+        let beforeLookup = Hop()
+        Hop.current = beforeLookup
+        beforeLookup.writeGuard.invalidate()
+        HopCalls.values = []
+        beforeLookup.start()
+        suite.expect(Hop.current == nil && HopCalls.values.isEmpty,
+                     "input before travel registration prevents even the initial raise")
+        let duringLookup = Hop()
+        Hop.current = duringLookup
+        duringLookup.appIsAlreadyHere = true
+        Hop.Activator.interruptLookup = true
+        Bridge.presses = 0
+        HopCalls.values = []
+        duringLookup.start()
+        Hop.Activator.interruptLookup = false
+        suite.expect(Hop.current == nil && HopCalls.values == ["visible"] && Bridge.presses == 0,
+                     "input during lookup prevents fallback activation and Space shortcuts")
         let cancelledHop = Hop()
-        cancelledHop.cancelled = true
+        cancelledHop.writeGuard.invalidate()
         Bridge.presses = 0
         cancelledHop.stepWithSpaceShortcut()
         suite.expect(Bridge.presses == 0 && cancelledHop.waits == 0
                      && cancelledHop.arrowPressesLeft == SpaceHopSupport.maximumArrowSteps
                      && cancelledHop.warps.isEmpty,
                      "a hop cancelled before its first step does not press or move the pointer")
-        Hop.Activator.raises = false
+        Hop.Activator.result = .failed
         HopCalls.values = []
 
         // With 64-point icons the Dock's strip is 160 points deep, measured

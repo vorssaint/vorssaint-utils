@@ -12,11 +12,13 @@ struct WindowFocusHistory {
         let pid: pid_t
         // A switch to a host's window may keep the keyboard in its embedded helper.
         let focusPID: pid_t
+        let loading: Bool
         let id = UUID()
 
-        init(pid: pid_t, focusPID: pid_t? = nil) {
+        init(pid: pid_t, focusPID: pid_t? = nil, loading: Bool = false) {
             self.pid = pid
             self.focusPID = focusPID ?? pid
+            self.loading = loading
         }
 
         func involves(_ pid: pid_t) -> Bool { self.pid == pid || focusPID == pid }
@@ -42,6 +44,19 @@ struct WindowFocusHistory {
         let observedWindows: [CGWindowID]
         let latest: Observation?
         let recentSwitch: (windowID: CGWindowID, previousWindowID: CGWindowID)?
+        var navigation: Navigation?
+    }
+
+    struct Navigation {
+        let cursor: CGWindowID
+        let sibling: CGWindowID
+        var keyFocus: Observation?
+
+        func contains(_ id: CGWindowID) -> Bool { id == cursor || id == sibling }
+
+        func isIntact(in windows: Set<CGWindowID>) -> Bool {
+            windows.contains(cursor) && windows.contains(sibling)
+        }
     }
 
     /// The first focus retry marks the end of the immediate switch handoff.
@@ -49,15 +64,76 @@ struct WindowFocusHistory {
 
     private enum Use: Equatable {
         case app(Request)
+        case startup(pid_t, Set<CGWindowID>, loading: Bool)
         case window(CGWindowID, Request? = nil)
     }
 
     private var recent: [Use] = []
+    // An empty list means the app has windows, but none are visible.
+    private var visibleWindows: [pid_t: [CGWindowID]] = [:]
     private(set) var current: Request?
     private(set) var revision = UUID()
-    private var lastFocus: Observation?
+    private(set) var lastFocus: Observation?
+    private(set) var navigation: Navigation?
+    private var pendingRaise: (target: CGWindowID, source: CGWindowID?, wasKey: Bool, navigating: Bool)?
+    private var reversalOrigin: (request: Request, focus: Observation)?
+    private var promotion: (target: CGWindowID, rank: Int?, baseline: Int?, origin: Request?, activation: WindowActivation?)?
+    private struct SpaceHandoff {
+        let pid: pid_t
+        let target: CGWindowID
+        let known: Set<CGWindowID>
+        let ownsPromotion: Bool
+        typealias Focus = (window: CGWindowID, confirmed: Bool)
+        var targetFocus: Focus?
+        var sibling: Focus?
+        var newFocus: Focus?
+
+        mutating func prune(keeping live: (CGWindowID) -> Bool) {
+            func retained(_ focus: Focus?) -> Focus? {
+                guard let focus, live(focus.window) else { return nil }
+                return focus
+            }
+            targetFocus = retained(targetFocus)
+            sibling = retained(sibling)
+            newFocus = retained(newFocus)
+        }
+    }
+    private var spaceHop: SpaceHandoff?
     // Only the watcher's current AX call needs removals. Its reply may name a window for the first time.
     private var destroyedDuringFocusRead: Set<CGWindowID>?
+    private(set) var travel: WindowActivation?
+    private var interruptedRead = false
+
+    mutating func beginSpaceHop(to target: CGWindowID, pid: pid_t, known: Set<CGWindowID>,
+                                activation: WindowActivation) {
+        // All hops own observation. Only a selection that actually promoted a
+        // window can undo that promotion, even if another caller chose the same ID.
+        travel = activation
+        interruptedRead = false
+        let promoted = promotion?.activation === activation && promotion?.target == target
+        spaceHop = SpaceHandoff(pid: pid, target: target, known: known, ownsPromotion: promoted,
+                               sibling: promoted ? lastFocus?.previousWindowID.map { ($0, false) } : nil)
+    }
+
+    /// Input can precede the final visibility sample. Remember a discarded
+    /// read even if its reply returns before the main thread finishes travel.
+    mutating func interruptTravel() -> Bool {
+        guard let travel else { return false }
+        if destroyedDuringFocusRead != nil {
+            interruptedRead = true
+            destroyedDuringFocusRead = nil
+        }
+        travel.stopWrites()
+        return true
+    }
+
+    mutating func finishTravel() -> Bool {
+        let refresh = interruptedRead || destroyedDuringFocusRead != nil
+        destroyedDuringFocusRead = nil
+        interruptedRead = false
+        travel = nil
+        return refresh
+    }
 
     func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil,
                        now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> FrontAppFocus {
@@ -80,16 +156,46 @@ struct WindowFocusHistory {
             recentSwitch = nil
         }
         return FrontAppFocus(windowID: present ? lastFocus.windowID : nil, observedWindows: observed,
-                             latest: lastFocus, recentSwitch: recentSwitch)
+                             latest: lastFocus, recentSwitch: recentSwitch, navigation: navigation)
     }
 
-    mutating func activate(_ pid: pid_t, recording: Bool = true) -> Request? {
+    mutating func settlePromotion(outcome: WindowActivation.Outcome, frontmostPID: pid_t?,
+                                  history: inout [CGWindowID]) {
+        guard let hop = spaceHop else { return }
+        spaceHop = nil
+        if outcome != .committed, hop.ownsPromotion {
+            restorePromotion()
+            if history.contains(hop.target) { history = restoringPromotion(in: history) }
+            lastFocus = nil
+            revision = UUID()
+        }
+        guard let current, current.involves(hop.pid) else { return }
+        // A new window is a real visit on either side of the transition.
+        // A known sibling is only a fallback when travel failed in this app.
+        let fallback = outcome != .committed && frontmostPID.map(current.involves) != false
+        let sibling = fallback ? hop.sibling : nil
+        guard let visit = hop.newFocus ?? (outcome == .committed ? hop.targetFocus : sibling) else { return }
+        focus(visit.window, for: current, observedByAccessibility: visit.confirmed)
+        history = WindowUseOrder.promoting(visit.window, in: history)
+    }
+
+    mutating func activate(_ pid: pid_t, recording: Bool = true, initial: Bool = false) -> Request? {
         if !recording, let current { invalidate(current.pid, keepingActivation: true) }
-        invalidate(pid)
-        current = recording ? Request(pid: pid) : nil
+        invalidate(pid, reactivated: recording)
+        // The handoff can briefly activate Vorssaint before the destination.
+        if recording, spaceHop?.pid != pid { spaceHop = nil }
+        // The initial front app predates tracking. Its siblings already have
+        // WindowServer positions, unlike late arrivals after a new activation.
+        current = recording ? Request(pid: pid, loading: !initial && spaceHop == nil && visibleWindows[pid] == nil) : nil
+        navigation = nil
+        pendingRaise = nil
         lastFocus = nil
         if let current {
-            promote(.app(current))
+            if let spaceHop, spaceHop.ownsPromotion {
+                promote(.window(spaceHop.target, current))
+            } else {
+                promote(.app(current))
+            }
         }
         return current
     }
@@ -110,6 +216,49 @@ struct WindowFocusHistory {
     @discardableResult
     mutating func focus(_ window: CGWindowID, for request: Request, observedByAccessibility: Bool = true) -> Bool {
         if current == request {
+            // Activation can focus an existing window on the departing desktop
+            // before the selected window's Space arrives. That is not a visit.
+            // AX can name the target before its Space arrives. Only the
+            // travel outcome can commit that provisional visit.
+            if let hop = spaceHop, hop.pid == request.pid {
+                if window != hop.target, !hop.known.contains(window) {
+                    spaceHop?.newFocus = (window, observedByAccessibility)
+                    _ = interruptTravel()
+                    return false
+                }
+                if hop.newFocus != nil { return false }
+                if window == hop.target, !hop.ownsPromotion {
+                    spaceHop?.targetFocus = (window, observedByAccessibility)
+                    return false
+                }
+                if window != hop.target {
+                    if observedByAccessibility {
+                        spaceHop?.sibling = (window, true)
+                    }
+                    return false
+                }
+            }
+            // WindowServer can echo either window before AX establishes the pair.
+            if !observedByAccessibility, let pair = raisePair, pair.contains(window),
+               lastFocus?.observedByAccessibility == true || (pendingRaise != nil && window == pair.sibling) {
+                return false
+            }
+            // A raised dialog can leave its parent as the AX key window. Undo
+            // its provisional promotion, keeping the pair only for navigation.
+            if leavesNavigation(window) {
+                endNavigation()
+            } else if observedByAccessibility, pendingRaise == nil,
+                      let key = navigation?.keyFocus, key.windowID != window {
+                // The app moved keyboard focus after our raise had already settled.
+                navigation = nil
+            } else if let lastFocus, observedByAccessibility, restoreRaise(before: window) {
+                if pendingRaise?.navigating == true, lastFocus.windowID != window {
+                    navigation = Navigation(cursor: lastFocus.windowID, sibling: window)
+                }
+                self.lastFocus = nil
+            }
+            // WindowServer can echo the raise before AX reports the key window.
+            if observedByAccessibility || lastFocus?.windowID != window { pendingRaise = nil }
             recent.removeAll { use in
                 if case .app(let pending) = use { return pending.pid == request.pid }
                 return false
@@ -121,6 +270,7 @@ struct WindowFocusHistory {
                                     confirmation: revision, wasObserved: true,
                                     observedByAccessibility: observedByAccessibility,
                                     switchedAt: sameWindow ? lastFocus?.switchedAt : nil)
+            if observedByAccessibility { navigation?.keyFocus = lastFocus }
             return true
         }
         // Keep the activation identity after its first answer, so an in-flight
@@ -128,6 +278,7 @@ struct WindowFocusHistory {
         guard let anchor = recent.firstIndex(where: { use in
             switch use {
             case .app(let pending): return pending == request
+            case .startup: return false
             case .window(_, let pending): return pending == request
             }
         }) else { return false }
@@ -139,6 +290,7 @@ struct WindowFocusHistory {
         recent = recent.filter { use in
             switch use {
             case .app(let pending): return pending != request
+            case .startup: return true
             case .window(let id, _): return seen.insert(id).inserted
             }
         }
@@ -148,47 +300,237 @@ struct WindowFocusHistory {
     }
 
     mutating func switched(to window: CGWindowID?, pid: pid_t, previous: CGWindowID?, focusPID: pid_t? = nil,
-                           sourceRequest: Request? = nil,
-                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+                           sourceRequest: Request? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                           windowHistory: [CGWindowID] = [], visible: Bool = true,
+                           activation: WindowActivation? = nil) {
+        spaceHop = nil
         // Cross-app source windows belong in global history, outside the target app's focus pair.
         let sameApp = focusPID != nil || current?.involves(pid) == true
+        // Keep the first provisional promotion's ranks across rapid reversals.
+        // Returning to the already-key parent has no promotion to undo.
+        let reversing = visible && pendingRaise?.navigating == true && pendingRaise?.wasKey == false && lastFocus?.windowID == previous
+            && lastFocus?.previousWindowID == window
+        reversalOrigin = nil
+        if reversing, let current, let lastFocus { reversalOrigin = (current, lastFocus) }
+        if sameApp, let window, let previous,
+           reversing || (navigation?.sibling == window && navigation?.cursor == previous) {
+            navigation = Navigation(cursor: window, sibling: previous, keyFocus: navigation?.keyFocus)
+        } else {
+            navigation = nil
+        }
         // Invalidate an AX read already in flight before the explicit switch.
+        let origin = current
         if let current { invalidate(current.pid, keepingActivation: previous == nil) }
         invalidate(pid)
         if let focusPID, focusPID != pid { invalidate(focusPID) }
         let request = Request(pid: pid, focusPID: focusPID)
         current = request
-        if let previous { promote(.window(previous, sourceRequest)) }
+        if let previous, navigation == nil { promote(.window(previous, sourceRequest)) }
         if let window {
+            let source = sameApp && previous != window ? previous : nil
+            if navigation == nil || !reversing {
+                let wasKey = lastFocus?.observedByAccessibility == true && lastFocus?.windowID == window
+                // The global history promotes the source after this call. Save
+                // the same post-source position as the focus history above.
+                var baseline = windowHistory.firstIndex(of: window)
+                if let rank = baseline, navigation == nil, let previous, previous != window,
+                   !windowHistory[..<rank].contains(previous) { baseline = rank + 1 }
+                promotion = (window, index(of: window), baseline, origin, activation)
+                pendingRaise = visible ? (window, source, wasKey, true) : nil
+            }
             promote(.window(window, request))
-            lastFocus = Observation(windowID: window, previousWindowID: sameApp && previous != window ? previous : nil,
+            lastFocus = Observation(windowID: window, previousWindowID: source,
                                     confirmation: revision, wasObserved: false, observedByAccessibility: false,
                                     switchedAt: now)
         } else {
             promote(.app(request))
+            pendingRaise = nil
             lastFocus = nil
         }
+    }
+
+    func leavesNavigation(_ window: CGWindowID) -> Bool {
+        navigation?.contains(window) == false
+    }
+
+    mutating func cancelUnwrittenSwitch(history: inout [CGWindowID]) {
+        if let navigation, navigation.keyFocus == nil, let origin = reversalOrigin,
+           lastFocus?.wasObserved == false, navigation.sibling == origin.focus.windowID,
+           history.contains(navigation.sibling), index(of: navigation.sibling) != nil {
+            destroyedDuringFocusRead = nil
+            current = origin.request
+            lastFocus = origin.focus
+            promote(.window(navigation.sibling, origin.request))
+            history = WindowUseOrder.promoting(navigation.sibling, in: history)
+            return
+        }
+        guard navigation == nil, let lastFocus, !lastFocus.wasObserved,
+              promotion?.target == lastFocus.windowID else { return }
+        destroyedDuringFocusRead = nil
+        restorePromotion()
+        if history.contains(lastFocus.windowID) { history = restoringPromotion(in: history) }
+        // The original app never lost focus, so no activation will rebind its observer.
+        current = promotion?.origin
+        self.lastFocus = nil
+        revision = UUID()
+    }
+
+    /// User input or focus outside the pair ends the switch gesture.
+    mutating func endNavigation(keepConfirmation: Bool = false) {
+        reversalOrigin = nil
+        if let key = navigation?.keyFocus, let current, restoreRaise(before: key.windowID) {
+            promote(.window(key.windowID, current))
+            lastFocus = key
+        }
+        spaceHop = nil
+        if keepConfirmation, navigation == nil, pendingRaise != nil {
+            pendingRaise?.navigating = false
+            return
+        }
+        navigation = nil
+        pendingRaise = nil
+    }
+
+    func needsConfirmation(_ request: Request) -> Bool {
+        current == request && pendingRaise != nil
+    }
+
+    private func isRaisedSibling(of window: CGWindowID) -> Bool {
+        guard let lastFocus, let pendingRaise, pendingRaise.target != window else { return false }
+        return lastFocus.previousWindowID == nil || lastFocus.includes(window)
+    }
+
+    private mutating func restoreRaise(before window: CGWindowID) -> Bool {
+        isRaisedSibling(of: window) && restorePromotion()
+    }
+
+    @discardableResult
+    private mutating func restorePromotion() -> Bool {
+        guard let promotion, let position = index(of: promotion.target) else { return false }
+        recent.remove(at: position)
+        if let rank = promotion.rank { recent.insert(.window(promotion.target), at: min(rank, recent.count)) }
+        return true
+    }
+
+    // Before the first AX confirmation there is no established navigation pair.
+    var raisePair: Navigation? {
+        if let navigation { return navigation }
+        guard let pendingRaise, let source = pendingRaise.source else { return nil }
+        return Navigation(cursor: pendingRaise.target, sibling: source)
+    }
+
+    private mutating func cancelRemovedPair() {
+        if navigation?.keyFocus == nil, let source = pendingRaise?.source, restoreRaise(before: source) {
+            lastFocus = nil
+        }
+        endNavigation()
+    }
+
+    func restoringNavigation(in history: [CGWindowID], removing: Bool = false) -> [CGWindowID] {
+        guard let key = navigation?.keyFocus?.windowID ?? (removing ? pendingRaise?.source : nil) else { return history }
+        return restoringRaise(before: key, in: history)
+    }
+
+    func restoringRaise(before window: CGWindowID, in history: [CGWindowID]) -> [CGWindowID] {
+        // A third window can take focus before the dialog's confirmation arrives.
+        let key = leavesNavigation(window) ? navigation?.keyFocus?.windowID : nil
+        guard isRaisedSibling(of: key ?? window) else { return history }
+        return restoringPromotion(in: history)
+    }
+
+    private func restoringPromotion(in history: [CGWindowID]) -> [CGWindowID] {
+        guard let promotion else { return history }
+        let target = promotion.target
+        var result = history.filter { $0 != target }
+        if let rank = promotion.baseline { result.insert(target, at: min(rank, result.count)) }
+        return result
+    }
+
+    // Saved ranks exclude the provisionally promoted target. Only removals
+    // before its original position move the insertion point.
+    mutating func adjustBaseline(in history: [CGWindowID], removing: (CGWindowID) -> Bool) {
+        guard pendingRaise != nil || spaceHop != nil,
+              let target = promotion?.target, let rank = promotion?.baseline else { return }
+        let preceding = history.lazy.filter { $0 != target }.prefix(rank)
+        promotion?.baseline = rank - preceding.filter(removing).count
+    }
+
+    private mutating func pruneWindows(keeping live: (CGWindowID) -> Bool) {
+        spaceHop?.prune(keeping: live)
+        func retained(_ use: Use) -> Use? {
+            switch use {
+            case .window(let id, _): return live(id) ? use : nil
+            case .startup(let pid, let ids, let loading):
+                let remaining = ids.filter(live)
+                return remaining.isEmpty && !loading ? nil : .startup(pid, remaining, loading: loading)
+            // Only an actual termination removes activation evidence.
+            case .app: return use
+            }
+        }
+        if pendingRaise != nil || spaceHop != nil, let target = promotion?.target, let rank = promotion?.rank {
+            let preceding = recent.lazy.filter { use in
+                if case .window(let id, _) = use { return id != target }
+                return true
+            }.prefix(rank)
+            promotion?.rank = preceding.reduce(0) { $0 + (retained($1) == nil ? 0 : 1) }
+        }
+        recent = recent.compactMap(retained)
+    }
+
+    private func representative(for pid: pid_t) -> CGWindowID? {
+        guard let visible = visibleWindows[pid], visible.count == 1 else { return nil }
+        return visible.first
+    }
+
+    /// Bind late arrivals to the activation, not to a later focus of one sibling.
+    mutating func inventory(_ entries: [WindowUseOrder.Entry], filterPID: pid_t? = nil, revision capturedRevision: UUID) {
+        guard revision == capturedRevision else { return }
+        let apps = Dictionary(grouping: entries.filter { $0.windowID != nil }, by: \.pid)
+        let visible = apps.mapValues { $0.filter(\.visible).compactMap(\.windowID) }
+        if let filterPID { visibleWindows[filterPID] = visible[filterPID] } else { visibleWindows = visible }
+        // AX can replace the activation with a focused window before the first scan.
+        // Only the oldest window of that activation anchors its siblings.
+        var bound = Set<pid_t>()
+        for index in recent.indices.reversed() {
+            let request: Request
+            switch recent[index] {
+            case .startup(let pid, let ids, true):
+                // Restoration can span several scans after the request retires.
+                if bound.insert(pid).inserted, let windows = apps[pid], filterPID == nil || filterPID == pid {
+                    recent[index] = .startup(pid, ids.union(windows.compactMap(\.windowID)), loading: true)
+                }
+                continue
+            case .app(let pending), .window(_, let pending?): request = pending
+            default: continue
+            }
+            guard request.loading, bound.insert(request.pid).inserted,
+                  let windows = apps[request.pid], filterPID == nil || filterPID == request.pid else { continue }
+            let ids = Set(windows.compactMap(\.windowID))
+            recent.insert(.startup(request.pid, ids, loading: true), at: index + 1)
+        }
+        recent = Array(recent.prefix(WindowUseOrder.limit))
     }
 
     mutating func reconcile(windows: Set<CGWindowID>, revision capturedRevision: UUID) {
         // A WindowServer query must not erase focus recorded while it ran.
         guard revision == capturedRevision else { return }
-        recent.removeAll {
-            switch $0 {
-            case .window(let id, _): return !windows.contains(id)
-            // The running-app snapshot can predate a launch notification.
-            // Only an actual termination removes activation evidence.
-            case .app: return false
-            }
-        }
+        if raisePair?.isIntact(in: windows) == false { cancelRemovedPair() }
+        pruneWindows(keeping: windows.contains)
     }
 
     /// Unlike omission from a scan, destruction also retires the last observation of this ID.
     mutating func destroyed(_ windowID: CGWindowID, wasRanked: Bool = false) {
+        if spaceHop?.target == windowID { _ = interruptTravel() }
         destroyedDuringFocusRead?.insert(windowID)
-        let position = index(of: windowID)
-        guard wasRanked || position != nil || lastFocus?.includes(windowID) == true else { return }
-        if let position { recent.remove(at: position) }
+        if raisePair?.contains(windowID) == true { cancelRemovedPair() }
+        if pendingRaise?.target == windowID { pendingRaise = nil }
+        if let pid = visibleWindows.first(where: { $0.value.contains(windowID) })?.key {
+            visibleWindows[pid]?.removeAll { $0 == windowID }
+            revision = UUID()
+        }
+        let observed = index(of: windowID) != nil
+        pruneWindows { $0 != windowID }
+        guard wasRanked || observed || lastFocus?.includes(windowID) == true else { return }
         revision = UUID()
         if lastFocus?.windowID == windowID {
             lastFocus = nil
@@ -207,7 +549,10 @@ struct WindowFocusHistory {
     }
 
     mutating func terminated(_ pid: pid_t) {
+        if promotion?.origin?.involves(pid) == true { promotion?.origin = nil }
         invalidate(pid)
+        visibleWindows.removeValue(forKey: pid)
+        recent.removeAll { if case .startup(pid, _, _) = $0 { return true }; return false }
         if current?.involves(pid) == true { current = nil }
         revision = UUID()
     }
@@ -218,10 +563,22 @@ struct WindowFocusHistory {
         var result: [Int] = []
         var seen = Set<Int>()
         for use in recent {
+            if case .startup(let pid, let ids, _) = use {
+                for index in baseline where entries[index].pid == pid {
+                    if let id = entries[index].windowID, ids.contains(id), seen.insert(index).inserted {
+                        result.append(index)
+                    }
+                }
+                continue
+            }
             let index = baseline.first { index in
                 switch use {
                 case .window(let id, _): return entries[index].windowID == id
-                case .app(let request): return entries[index].pid == request.pid
+                case .app(let request):
+                    guard entries[index].pid == request.pid else { return false }
+                    guard let id = representative(for: request.pid) else { return true }
+                    return entries[index].windowID == id
+                case .startup: return false
                 }
             }
             if let index, seen.insert(index).inserted { result.append(index) }
@@ -230,13 +587,33 @@ struct WindowFocusHistory {
         return result
     }
 
+    private mutating func preserveStartupRank(for pid: pid_t) {
+        // A second activation can precede the first scan. Preserve the
+        // original sibling rank even if the same window is promoted again.
+        if !recent.contains(where: { if case .startup(pid, _, true) = $0 { return true }; return false }),
+           let index = recent.lastIndex(where: { use in
+               switch use {
+               case .app(let request), .window(_, let request?): return request.pid == pid && request.loading
+               default: return false
+               }
+           }) {
+            recent.insert(.startup(pid, [], loading: true), at: index + 1)
+        }
+    }
+
     /// Superseded requests lose their anchors, but confirmed history remains.
-    private mutating func invalidate(_ pid: pid_t, keepingActivation: Bool = false) {
+    private mutating func invalidate(_ pid: pid_t, keepingActivation: Bool = false, reactivated: Bool = false) {
+        let inventoried = visibleWindows[pid] != nil
+        if !inventoried { preserveStartupRank(for: pid) }
         recent = recent.compactMap { use in
             switch use {
+            case .startup(pid, let ids, true) where reactivated && inventoried:
+                return ids.isEmpty ? nil : .startup(pid, ids, loading: false)
+            case .startup: return use
             case .app(let request):
                 guard request.involves(pid) else { return use }
-                return keepingActivation ? .app(Request(pid: request.pid, focusPID: request.focusPID)) : nil
+                guard keepingActivation else { return nil }
+                return .app(Request(pid: request.pid, focusPID: request.focusPID, loading: request.loading))
             case .window(let id, let request):
                 return request?.involves(pid) == true ? .window(id) : use
             }
@@ -268,10 +645,12 @@ enum WindowUseOrder {
     struct Entry: Equatable {
         let windowID: CGWindowID?
         let pid: pid_t
+        let visible: Bool
 
-        init(windowID: CGWindowID?, pid: pid_t) {
+        init(windowID: CGWindowID?, pid: pid_t, visible: Bool = true) {
             self.windowID = windowID
             self.pid = pid
+            self.visible = visible
         }
     }
 

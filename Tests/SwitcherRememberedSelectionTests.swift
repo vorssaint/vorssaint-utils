@@ -119,6 +119,9 @@ enum SwitcherRememberedSelectionTests {
             }
             static var physicalOrder: [CGWindowID]?
             var windows: [CGWindowID] { Tracker.shared.history }
+            func endNavigation(cancelledBeforeWrite: Bool = false) {
+                Self.history.endNavigation(cancelledBeforeWrite: cancelledBeforeWrite)
+            }
             struct FrontToBack {
                 let windows: [CGWindowID]
                 let apps: [pid_t]
@@ -132,10 +135,19 @@ enum SwitcherRememberedSelectionTests {
             func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
             }
-            func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
-                              sourceRequest: WindowFocusHistory.Request? = nil) {
+            func resolvingFocus(_ confirmed: CGWindowID?, in snapshot: WindowFocusHistory.FrontAppFocus)
+                -> WindowFocusHistory.FrontAppFocus {
                 Self.history.windowHistory = windows
-                Self.history.recordSwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
+                let result = Self.history.resolvingFocus(confirmed, in: snapshot)
+                Tracker.shared.history = Self.history.windowHistory
+                return result
+            }
+            func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
+                              sourceRequest: WindowFocusHistory.Request? = nil, visible: Bool = true,
+                              activation: WindowActivation? = nil) {
+                Self.history.windowHistory = windows
+                Self.history.recordSwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID,
+                                          sourceRequest: sourceRequest, visible: visible, activation: activation)
                 Tracker.shared.history = Self.history.windowHistory
             }
             func confirmSwitchSource(_ window: CGWindowID, replacing previous: CGWindowID, for request: WindowFocusHistory.Request) {

@@ -1021,6 +1021,29 @@ enum SwitcherModelFeatureTests {
             frontmostExecutablePath: { appPathWasRead = true; return "/Applications/Other.app/Contents/MacOS/Other" }(),
             excludedBundleIdentifiers: ["com.example.focused"])
         suite.expect(!appPathWasRead, "an app's path is not read while no program is listed by its path")
+        for reached in [false, true] {
+            let selection = WindowActivation()
+            var interruptions = 0
+            selection.beginTravel { interruptions += 1 }
+            suite.expect(selection.carriesSelectionForward, "queued shortcuts retain a pending Space destination")
+            suite.expect(selection.beginWrite() && !selection.stopWrites() && !selection.beginWrite(),
+                         "input stops subsequent writes without deciding whether travel arrived")
+            selection.stopWrites()
+            suite.expect(interruptions == 1 && selection.finish(visible: reached) == (reached ? .committed : .rolledBack)
+                         && selection.finish(visible: !reached) == nil && selection.carriesSelectionForward == reached,
+                         "only the first live visibility decision settles an interrupted selection")
+        }
+        let replaced = WindowActivation()
+        replaced.recordArrival()
+        suite.expect(replaced.finish(visible: false, superseded: true) == .committed && !replaced.isActive,
+                     "replacement cancels writes without undoing an earlier arrival")
+        let abandoned = WindowActivation()
+        suite.expect(abandoned.finish(visible: false, superseded: true) == .superseded && !abandoned.beginWrite(),
+                     "replacement before arrival retires the previous selection")
+        suite.expect(!SpaceHopSupport.hasArrived(windowSpaces: [], visibleSpaces: [3])
+                     && !SpaceHopSupport.hasArrived(windowSpaces: [3], visibleSpaces: [])
+                     && SpaceHopSupport.hasArrived(windowSpaces: [3, 4], visibleSpaces: [4]),
+                     "arrival requires a positively identified visible Space for the target")
         suite.expect(SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [4], visibleSpaces: [3]),
                "a window whose only Space is not visible is parked on a hidden Space")
         suite.expect(!SpaceHopSupport.isParkedOnHiddenSpace(windowSpaces: [3], visibleSpaces: [3]),
@@ -1144,14 +1167,6 @@ enum SwitcherModelFeatureTests {
                                           visibleSpaces: [0],
                                           target: 40) == nil,
                "space travel refuses hops beyond the press cap")
-        suite.expect(SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: true) == .moveASpace,
-               "an app with a window on the visible Space cannot travel by being activated, so the move is asked for right away")
-        suite.expect(SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: false) == .waitForActivationTravel,
-               "an app with no window on the visible Space travels on activation, so that travel is waited on")
-        suite.expect(SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: true, directRaiseSucceeded: true) == .waitForActivationTravel,
-               "an accepted direct window raise gets time to travel before trying shortcuts (issue #2210)")
-        suite.expect(SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: false, directRaiseSucceeded: true) == .waitForActivationTravel,
-               "direct window raise always waits for activation travel")
         // Issue #1733: every arrival pulse raised the target again, so a window
         // that the first pulse already left focused and in front flickered.
         suite.expect(SpaceHopSupport.arrivalPulseShouldFocus(isFirstPulse: true,

@@ -6,6 +6,71 @@ import Foundation
 enum WindowFocusHistoryTests {
     static func run(expect: (Bool, String) -> Void) {
         typealias Entry = WindowUseOrder.Entry
+        var seeded = WindowFocusHistory()
+        let front = seeded.activate(1, initial: true)!
+        seeded.focus(11, for: front)
+        let existing = [Entry(windowID: 11, pid: 1), Entry(windowID: 20, pid: 2), Entry(windowID: 12, pid: 1)]
+        seeded.inventory(existing, revision: seeded.revision)
+        expect(seeded.order(existing, baseline: [0, 1, 2]) == [0, 1, 2],
+               "starting the tracker preserves interleaved windows of already running apps")
+
+        var startup = WindowFocusHistory()
+        let old = startup.activate(1)!
+        startup.focus(11, for: old)
+        let loading = startup.activate(2)!
+        var early = startup
+        early.focus(10, for: loading)
+        var partial = early
+        let earlyNewer = early.activate(3)!
+        early.focus(22, for: earlyNewer)
+        let newer = startup.activate(3)!
+        startup.focus(22, for: newer)
+        let late = [Entry(windowID: 11, pid: 1), Entry(windowID: 10, pid: 2),
+                    Entry(windowID: 20, pid: 2), Entry(windowID: 22, pid: 3)]
+        var beforeScan = early
+        partial.inventory([late[1]], filterPID: 2, revision: partial.revision)
+        partial.switched(to: 22, pid: 3, previous: 10)
+        partial.inventory(late, revision: partial.revision)
+        expect(partial.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [22, 10, 20, 11],
+               "switching away between startup scans preserves late siblings' original rank")
+        let reactivated = beforeScan.activate(2)!
+        beforeScan.focus(10, for: reactivated)
+        beforeScan.reconcile(windows: [10, 11, 22], revision: beforeScan.revision)
+        for var switching in [early, beforeScan] {
+            switching.switched(to: 21, pid: 2, previous: 10)
+            let all = late + [Entry(windowID: 21, pid: 2)]
+            switching.inventory([late[1], all[4]], filterPID: 2, revision: switching.revision)
+            switching.inventory(all, revision: switching.revision)
+            expect(switching.order(all, baseline: Array(all.indices)).map { all[$0].windowID } == [21, 10, 22, 20, 11],
+                   "an explicit switch preserves the original rank across staggered startup scans")
+        }
+        beforeScan.inventory(late, revision: beforeScan.revision)
+        expect(beforeScan.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [10, 22, 20, 11],
+               "reactivation before inventory does not move untouched siblings ahead of the previous window")
+        early.inventory(late, revision: early.revision)
+        expect(early.order(late, baseline: Array(late.indices)).map { late[$0].windowID } == [22, 10, 20, 11],
+               "focus before the first scan preserves the startup rank of late siblings")
+        func startupOrder() -> [UInt32] {
+            startup.order(late, baseline: Array(late.indices)).compactMap { late[$0].windowID }
+        }
+        startup.inventory(late, revision: old.id)
+        expect(startupOrder() == [22, 10, 11, 20], "a stale scan cannot bind startup ranks")
+        startup.inventory([late[1]], filterPID: 2, revision: startup.revision)
+        startup.inventory([late[1], late[2]], filterPID: 2, revision: startup.revision)
+        expect(startupOrder() == [22, 10, 20, 11], "late siblings share the loading app's rank")
+        let resumed = startup.activate(2)!
+        startup.focus(20, for: resumed)
+        expect(startupOrder() == [20, 22, 10, 11], "only the focused sibling moves ahead of the intervening app")
+        startup.destroyed(10)
+        expect(startupOrder() == [20, 22, 11, 10], "a reused ID has no startup rank")
+        startup.inventory([Entry(windowID: 10, pid: 2, visible: false), late[2]], revision: startup.revision)
+        _ = startup.activate(2)
+        expect(startupOrder().first == 20 && startup.frontAppFocus(for: 2).windowID == nil,
+               "the sole visible window represents an app without becoming observed focus")
+        startup.inventory([Entry(windowID: 10, pid: 2, visible: false), late[2], Entry(windowID: 21, pid: 2)],
+                          revision: startup.revision)
+        startup.destroyed(21)
+        expect(startupOrder().first == 20, "closing a sibling leaves the sole visible window ahead of hidden ones")
         let entries = [Entry(windowID: 20, pid: 2), Entry(windowID: 10, pid: 1),
                        Entry(windowID: 30, pid: 3), Entry(windowID: 11, pid: 1)]
         // C was recorded long ago. A then B activate while AX is unavailable.
@@ -174,5 +239,23 @@ enum WindowFocusHistoryTests {
         expect(bounded.count == 300 && Set(bounded).count == 300 && bounded[255] == 44 && bounded[256] == 0,
                "bounded activation history preserves all remaining entries exactly once")
         expect(history.order([], baseline: []).isEmpty, "empty window lists remain empty")
+
+        var raise = WindowFocusHistory()
+        _ = raise.activate(30)
+        raise.switched(to: 31, pid: 30, previous: 32, windowHistory: [32, 31], visible: true)
+        let raised = raise.current!
+        expect(raise.needsConfirmation(raised), "a visible raise waits for focus confirmation")
+        var burst = raise
+        burst.focus(31, for: raised, observedByAccessibility: false)
+        expect(burst.needsConfirmation(raised) && burst.restoringRaise(before: 32, in: [31, 32]) == [32, 31]
+               && burst.focus(32, for: raised) && !burst.needsConfirmation(raised),
+               "a WindowServer echo leaves the parent free to confirm focus and restore the dialog's rank")
+        expect(raise.focus(31, for: raised) && !raise.needsConfirmation(raised),
+               "confirmed focus on the raised window ends the pending confirmation")
+        raise.switched(to: 33, pid: 30, previous: 31, visible: false)
+        expect(!raise.needsConfirmation(raise.current!), "a hidden window does not need raise confirmation")
+        raise.switched(to: 34, pid: 30, previous: 33, visible: true)
+        raise.endNavigation()
+        expect(!raise.needsConfirmation(raise.current!), "other input cancels a pending raise confirmation")
     }
 }

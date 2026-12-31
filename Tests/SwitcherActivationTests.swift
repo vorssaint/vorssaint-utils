@@ -101,6 +101,12 @@ enum SwitcherActivationTests {
         static func yield(to app: App) { events.append("yield:\(app.processIdentifier)") }
     }
     enum Activator {
+        enum NSApp {
+            static let windows: [NSWindow] = []
+            static func activate(ignoringOtherApps: Bool) { events.append("activate-own") }
+        }
+        typealias DispatchQueue = Queue
+        typealias NSWorkspace = Workspace
         typealias NSRunningApplication = App
         typealias ActivationHandoff = Handoff
         typealias SpaceWindowBridge = Bridge
@@ -210,6 +216,11 @@ enum SwitcherActivationTests {
         enum Permissions { static var shared = PermissionState() }
         enum SpaceWindowBridge {
             static var hiddenWindows: Set<CGWindowID> = []
+            static var fronts = true
+            static func frontWindow(_ windowID: CGWindowID, ownerPID: pid_t, sendPress: Bool) -> Bool {
+                transportEvents.append("front:\(windowID):\(ownerPID):\(sendPress)")
+                return fronts
+            }
             static func isParkedOnHiddenSpace(_ windowID: CGWindowID) -> Bool {
                 hiddenWindows.contains(windowID)
             }
@@ -231,6 +242,7 @@ enum SwitcherActivationTests {
             activationAXQueue.reset()
             Permissions.shared = PermissionState()
             SpaceWindowBridge.hiddenWindows = []
+            SpaceWindowBridge.fronts = true
             transportEvents = []
             missingWindows = []
             minimizedWindows = []
@@ -262,11 +274,13 @@ enum SwitcherActivationTests {
             transportEvents.append("timeout:\(element.pid)")
             return .success
         }
+        static var afterLookup: (() -> Void)?
         static func axElement(windowID: CGWindowID, in app: Element, pid: pid_t? = nil,
-                              searchesLonger: Bool = false) -> Element? {
+                              searchesLonger: Bool = false, isCancelled: () -> Bool = { false }) -> Element? {
             let mode = pid.map { (searchesLonger ? "longer:" : "remote:") + "\($0)" } ?? "published"
             transportEvents.append("resolve:\(windowID):\(app.pid):\(mode)")
-            guard !missingWindows.contains(windowID) else { return nil }
+            afterLookup?()
+            guard !isCancelled(), !missingWindows.contains(windowID) else { return nil }
             return Element(pid: app.pid, windowID: windowID)
         }
         static func AXUIElementCopyAttributeValue(_ element: Element, _ attribute: CFString,
@@ -327,6 +341,9 @@ enum SwitcherActivationTests {
     }
     final class Workspace {
         static let shared = Workspace()
+        static let didActivateApplicationNotification = NSWorkspace.didActivateApplicationNotification
+        static let applicationUserInfoKey = NSWorkspace.applicationUserInfoKey
+        let notificationCenter = NotificationCenter()
         var frontmostApplication = App(processIdentifier: 20)
     }
     final class Queue {
@@ -400,6 +417,10 @@ enum SwitcherActivationTests {
         }
         reset(); Bridge.postEventRecord = nil; select()
         suite.expect(!events.contains("front:77") && events.contains("activate:20:false"), "missing event transport cannot claim success")
+        reset(); Bridge.postEventRecord = nil
+        suite.expect(Bridge.frontWindow(77, ownerPID: 20, sendPress: false)
+                     && events == ["owner:20", "front:77"] && frontOptions == [0x200],
+                     "direct Space travel targets the window without requiring or posting a mouse press")
         reset(); Bridge.setFrontProcess = nil; select()
         suite.expect(events.contains("activate:20:false"), "missing front transport recovers")
         reset(); Bridge.processForPID = { _, _ in -1 }; select()
@@ -419,6 +440,23 @@ enum SwitcherActivationTests {
         suite.expect(!events.contains("activate:20:true") && events.contains("front:77"), "returning to an identified source still selects its window")
         reset(); Activator.activateApp(app, plan: SwitcherSupport.activationPlan(targetsSpecificWindow: false))
         suite.expect(events == ["yield:20", "activate:20:true"], "explicit app selection still brings all its windows forward")
+        for cancel in [false, true] {
+            reset()
+            Workspace.shared.frontmostApplication = App(processIdentifier: 10)
+            let guardToken = SwitcherActivationWriteGuard()
+            let state = Activator.SwitcherAppActivationRetryState(targetPID: 20)
+            let plan = SwitcherSupport.activationPlan(targetsSpecificWindow: false)
+            Activator.scheduleAppActivationRetries(targetPID: 20, sourcePID: 10, plan: plan,
+                                                   state: state, generation: 1, writeGuard: guardToken,
+                                                   delays: [0.18, 0.38, 0.68])
+            Queue.main.pending.removeFirst()()
+            suite.expect(events == ["yield:20", "activate:20:true"], "a stalled fullscreen app switch retries")
+            events = []
+            if cancel { guardToken.invalidate() }
+            Queue.main.finish()
+            suite.expect(!state.isActive && events.count == (cancel ? 0 : 4),
+                         "input stops remaining retries even while the fullscreen source stays frontmost")
+        }
         reset(); let restored = Activator.activateSource(pid: -1, windowID: nil, windowOwnerPID: nil)
         suite.expect(!restored && events.isEmpty, "an exited source cannot receive restoration")
 
@@ -550,6 +588,10 @@ enum SwitcherActivationTests {
     }
 
     private static func runInputCancellationContracts(_ suite: TestSuite) {
+        let missing = SwitcherActivationWriteGuard()
+        Activator.activateOwnWindow(77, writeGuard: missing)
+        suite.expect(missing.cancelBeforeWrite() && !missing.activation.carriesSelectionForward,
+                     "a vanished own-process window leaves activation unwritten and cannot seed a queued shortcut")
         let app = App(processIdentifier: 20)!
         let plan = SwitcherSupport.activationPlan(targetsSpecificWindow: true)
         func select(_ writeGuard: SwitcherActivationWriteGuard) {
@@ -633,6 +675,20 @@ enum SwitcherActivationTests {
             perform(operation, active)
             suite.expect(!writes().isEmpty,
                          "uninterrupted preparation, focus and staging retain their window writes")
+            if operation == 0 {
+                suite.expect(!active.cancelBeforeWrite(), "completed preparation keeps the recorded selection")
+            }
+
+            AX.reset()
+            let resolving = SwitcherActivationWriteGuard()
+            AX.afterLookup = resolving.invalidate
+            perform(operation, resolving)
+            AX.afterLookup = nil
+            if operation == 0 {
+                suite.expect(resolving.cancelBeforeWrite(), "cancelled lookup leaves the selection provisional")
+            }
+            suite.expect(!resolving.isActive && writes().isEmpty && !AX.transportEvents.contains { $0.hasPrefix("read:") },
+                         "cancelling during resolution skips follow-up AX reads and writes")
 
             AX.reset()
             let cancelled = SwitcherActivationWriteGuard()
@@ -860,32 +916,47 @@ enum SwitcherActivationTests {
 
     private static func runHiddenSpaceContracts(_ suite: TestSuite) {
         typealias AX = HiddenSpaceActivator
-        func raise(pid: pid_t = 20) -> Bool {
-            AX.raiseWindowOnHiddenSpace(windowID: 77, pid: pid)
+        func raise(pid: pid_t = 20) -> SpaceHopSupport.WindowRaise {
+            AX.raiseWindowOnHiddenSpace(windowID: 77, pid: pid, writeGuard: SwitcherActivationWriteGuard())
         }
         AX.reset(); AX.Permissions.shared.accessibility = false
-        suite.expect(!raise() && AX.transportEvents.isEmpty,
+        suite.expect(raise() == .failed && AX.transportEvents.isEmpty,
                      "a hidden-Space raise does not query Accessibility without permission")
         for pid in [pid_t(-1), 0, ProcessInfo.processInfo.processIdentifier] {
             AX.reset()
-            suite.expect(!raise(pid: pid) && AX.transportEvents.isEmpty,
+            suite.expect(raise(pid: pid) == .failed && AX.transportEvents.isEmpty,
                          "a hidden-Space raise rejects invalid or own process \(pid) before any AX call")
         }
+        AX.reset()
+        let interrupted = SwitcherActivationWriteGuard()
+        AX.afterLookup = interrupted.invalidate
+        let cancelled = AX.raiseWindowOnHiddenSpace(windowID: 77, pid: 20, writeGuard: interrupted)
+        AX.afterLookup = nil
+        suite.expect(cancelled == .failed && interrupted.cancelBeforeWrite() && !AX.transportEvents.contains {
+            $0.hasPrefix("front:") || $0.hasPrefix("set:") || $0.hasPrefix("action:")
+        }, "input during hidden-window lookup prevents all subsequent focus writes")
         AX.reset(); AX.missingWindows = [77]
         let unresolved = raise()
-        suite.expect(!unresolved && AX.transportEvents == ["app:20", "timeout:20", "resolve:77:20:longer:20"],
+        suite.expect(unresolved == .failed && AX.transportEvents == ["app:20", "timeout:20", "resolve:77:20:longer:20"],
                      "an unresolved hidden-Space target cannot mutate or raise another window")
         for result in [AXError.success, .cannotComplete] {
             AX.reset(); AX.raiseResult = result
             let raised = raise()
-            suite.expect(raised == (result == .success),
-                         "hidden-Space raise reports the AX action result rather than resolution alone")
-            suite.expect(AX.transportEvents.last == "action:77:AXRaise"
-                            && AX.transportEvents.filter { $0.hasPrefix("action:") }.count == 1,
-                         "the hidden-Space action raises only the selected window")
+            suite.expect(raised == .targeted,
+                         "an accepted front request gets time to travel even when AXRaise times out")
+            suite.expect(AX.transportEvents.suffix(2) == ["front:77:20:false", "action:77:AXRaise"]
+                         && !AX.transportEvents.contains { $0.hasPrefix("set:") },
+                         "the exact window is fronted before AXRaise without intermediate focus writes")
             suite.expect(AX.transportEvents.contains("resolve:77:20:longer:20"),
                          "the single hidden-Space raise searches longer, for the actual window owner")
         }
+
+        AX.reset(); AX.SpaceWindowBridge.fronts = false
+        suite.expect(raise() == .accessibilityOnly && AX.transportEvents.contains("set:77:AXFocused")
+                     && AX.transportEvents.last == "action:77:AXRaise",
+                     "a refused front request preserves the Accessibility fallback")
+        AX.raiseResult = .cannotComplete
+        suite.expect(raise() == .failed, "a rejected front request and failed AXRaise need application fallback")
 
         let windowPlan = SwitcherSupport.activationPlan(targetsSpecificWindow: true)
         func stage(plan: SwitcherActivationPlan? = nil) -> Bool {

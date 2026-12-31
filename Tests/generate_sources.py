@@ -221,13 +221,34 @@ def main():
           + "}\n")
     write("SwitcherHistoryReconcile.swift", "import Foundation\nimport CoreGraphics\n"
           + "extension SwitcherQuickCommitTests.HistoryFixture {\n"
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func beginActivation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func finishActivation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func cancelUnwrittenSelectionLocked(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func beginSpaceHop(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endSpaceHop(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift",
                         "    func reconcile(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func endNavigation(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func resolvingFocus(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func endNavigationLocked(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func recordActivation(")
+              .replace("private func", "func", 1)
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordSwitch(")
-              .replace("sourceRequest: sourceRequest)", "sourceRequest: sourceRequest, now: SwitcherHoverSelectionTests.Queue.time)", 1)
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func applySwitch(")
+              .replace("windowHistory: windowHistory", "now: SwitcherHoverSelectionTests.Queue.time, windowHistory: windowHistory", 1)
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func confirmRaise(")
+              .replace("private func", "func", 1)
+              .replace("DispatchQueue.main.asyncAfter(", "self.scheduleConfirmation(")
+              .replace("NSWorkspace.shared.frontmostApplication?.processIdentifier", "self.frontmostPID")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func observeSelection(")
+              .replace("NSWorkspace.shared.frontmostApplication?.processIdentifier", "self.frontmostPID")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func confirmSwitchSource(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordObservedFocus(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func recordFocus(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    func recordDestroyedWindow(")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func retargetObserver(")
+              .replace("private func", "func", 1).replace("retryTimer", "pendingRetry")
+          + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func refreshFocus(")
           + declaration("Sources/Vorssaint/Services/Switcher/WindowUseTracker.swift", "    private func readFocusedWindow(")
               .replace("private func", "func", 1).replace("WindowActivator.focusedWindowID(for: ", "readAXFocus(")
           + "}\n")
@@ -655,8 +676,12 @@ def main():
           + declaration(activator, "final class SwitcherActivationWriteGuard {")
               .replace("NSEvent", "SwitcherActivationTests.InputEvent")
           + "extension SwitcherActivationTests.Activator {\n"
+          + declaration(activator, "private final class SwitcherAppActivationRetryState {")
+              .replace("private final class", "final class", 1)
           + "".join(declaration(activator, prefix).replace("private static", "static", 1)
-                    for prefix in ["    private static func activateApp(",
+                    for prefix in ["    private static func activateOwnWindow(",
+                                   "    private static func activateApp(",
+                                   "    private static func scheduleAppActivationRetries(",
                                    "    static func activateAppCooperatively(",
                                    "    private static func activateSource(",
                                    "    static func activationMinimizedState(",
@@ -3003,9 +3028,14 @@ def main():
           + "extension PointerOnDisplayContract.Bridge {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    struct Topology {")
           + "}\nextension PointerOnDisplayContract.Hop {\n"
+          + declaration(hop, "    private func finish(").replace("private ", "@discardableResult ", 1)
+          + declaration(hop, "    static func cancelPending()").replace("static func", "@discardableResult static func", 1)
           + "".join(declaration(hop, prefix).replace("private ", "", 1)
-                    for prefix in ["    private enum TravelOutcome {", "    private func start() {",
-                                   "    private func stepWithSpaceShortcut()"])
+                    for prefix in ["    static func isIntermediateActivation(",
+                                   "    private func observeActivations()",
+                                   "    private enum TravelOutcome {", "    private func start() {",
+                                   "    private func activateApp(options:", "    private func stepWithSpaceShortcut()",
+                                   "    private func focusOnArrival()"])
           + "}\nextension PointerOnDisplayContract.Overlay {\n"
           + declaration(selection, "    func refreshGuideVisibility()")
           + "}\nextension PointerOnDisplayContract.Dock {\n"
