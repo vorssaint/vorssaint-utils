@@ -66,7 +66,9 @@ final class PastePlainService: ObservableObject {
         // later pastes, and held modifier keys don't matter to a menu
         // press. The strip-and-restore dance below stays as the fallback
         // for every app without that command.
-        if plain != nil, pressNativeMatchStyleItem() { return }
+        if plain != nil,
+           QuickToolsSupport.allowsNativeMatchStylePaste(bundleIdentifier: frontmostBundleIdentifier()),
+           pressNativeMatchStyleItem() { return }
 
         var releasedHotkey = false
         let willPostShortcut = { [weak self] in
@@ -127,6 +129,10 @@ final class PastePlainService: ObservableObject {
             return false
         }
         return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+    }
+
+    private func frontmostBundleIdentifier() -> String? {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     }
 
     /// Depth 3 is a direct item of a top level menu (bar, bar item, menu,
