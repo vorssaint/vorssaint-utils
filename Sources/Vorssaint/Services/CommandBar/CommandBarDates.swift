@@ -112,6 +112,9 @@ enum CommandBarDates {
         let tokens = CommandBarSearch.normalized(trimmed).split(separator: " ").map(String.init)
         guard tokens.count >= 2 else { return nil }
 
+        if let result = writtenDateAnswer(tokens, now: now, calendar: calendar, locale: locale) {
+            return result
+        }
         if let result = relativeDate(tokens, now: now, calendar: calendar, locale: locale) {
             return result
         }
@@ -119,6 +122,53 @@ enum CommandBarDates {
             return result
         }
         return timeSomewhereElse(tokens, now: now, locale: locale)
+    }
+
+    private static func writtenDateAnswer(_ tokens: [String], now: Date,
+                                          calendar: Calendar, locale: Locale) -> Result? {
+        func date(_ words: ArraySlice<String>, near reference: Date) -> Date? {
+            parseDate(words.joined(separator: " "), now: reference, calendar: calendar,
+                      locale: locale, nearest: true)
+        }
+        if tokens.starts(with: ["days", "between"]), let and = tokens.firstIndex(of: "and"),
+           let start = date(tokens[2..<and], near: now),
+           let end = date(tokens[(and + 1)...], near: start) {
+            return dayCount(from: start, to: end, calendar: calendar, locale: locale)
+        }
+
+        let offset: ArraySlice<String>
+        let anchor: ArraySlice<String>
+        let backwards: Bool
+        if let sign = tokens.firstIndex(where: { $0 == "+" || $0 == "-" }) {
+            anchor = tokens[..<sign]
+            offset = tokens[(sign + 1)...]
+            backwards = tokens[sign] == "-"
+        } else if let before = tokens.firstIndex(of: "before") {
+            anchor = tokens[(before + 1)...]
+            offset = tokens[..<before]
+            backwards = true
+        } else {
+            return nil
+        }
+        guard (1...2).contains(offset.count), let first = offset.first else { return nil }
+        let digits = first.prefix(while: \.isNumber)
+        guard let amount = Int(digits), amount <= 10_000 else { return nil }
+        let suffix = String(first.dropFirst(digits.count))
+        guard suffix.isEmpty || offset.count == 1 else { return nil }
+        let unit = offset.dropFirst().first ?? suffix
+        let component: Calendar.Component
+        switch unit {
+        case "": component = .day
+        case "mo": component = .month
+        default:
+            guard let known = units[unit] else { return nil }
+            component = known
+        }
+        guard let start = date(anchor, near: now),
+              let result = calendar.date(byAdding: component, value: backwards ? -amount : amount,
+                                         to: start) else { return nil }
+        return Result(formatted: longDate(result, calendar: calendar, locale: locale),
+                      detail: weekday(result, calendar: calendar, locale: locale))
     }
 
     /// "in 3 weeks", "daqui 3 semanas", "3 days ago", "hoje + 10 dias".
@@ -151,8 +201,8 @@ enum CommandBarDates {
         guard let date = calendar.date(byAdding: component,
                                        value: backwards ? -amount : amount,
                                        to: now) else { return nil }
-        return Result(formatted: longDate(date, locale: locale),
-                      detail: weekday(date, locale: locale))
+        return Result(formatted: longDate(date, calendar: calendar, locale: locale),
+                      detail: weekday(date, calendar: calendar, locale: locale))
     }
 
     /// "days until 25/12", "dias ate 25/12": how far away a written date is.
@@ -165,9 +215,14 @@ enum CommandBarDates {
         let written = tokens[(untilIndex + 1)...].joined(separator: " ")
         guard let target = parseDate(written, now: now, calendar: calendar, locale: locale)
         else { return nil }
-        let startOfToday = calendar.startOfDay(for: now)
+        return dayCount(from: now, to: target, calendar: calendar, locale: locale)
+    }
+
+    private static func dayCount(from start: Date, to target: Date,
+                                 calendar: Calendar, locale: Locale) -> Result? {
+        let startOfDay = calendar.startOfDay(for: start)
         let startOfTarget = calendar.startOfDay(for: target)
-        guard let days = calendar.dateComponents([.day], from: startOfToday, to: startOfTarget).day
+        guard let days = calendar.dateComponents([.day], from: startOfDay, to: startOfTarget).day
         else { return nil }
         let formatter = DateComponentsFormatter()
         formatter.calendar = {
@@ -179,7 +234,7 @@ enum CommandBarDates {
         formatter.unitsStyle = .full
         guard let counted = formatter.string(from: DateComponents(day: abs(days)))
         else { return nil }
-        return Result(formatted: counted, detail: longDate(target, locale: locale))
+        return Result(formatted: counted, detail: longDate(target, calendar: calendar, locale: locale))
     }
 
     /// "time in tokyo", "hora em londres", "tokyo time".
@@ -213,54 +268,98 @@ enum CommandBarDates {
 
     // MARK: - Writing and reading dates
 
-    private static func longDate(_ date: Date, locale: Locale) -> String {
+    private static func longDate(_ date: Date, calendar: Calendar, locale: Locale) -> String {
         let formatter = DateFormatter()
+        formatter.timeZone = calendar.timeZone
         formatter.locale = locale
         formatter.dateStyle = .long
         formatter.timeStyle = .none
         return formatter.string(from: date)
     }
 
-    private static func weekday(_ date: Date, locale: Locale) -> String {
+    private static func weekday(_ date: Date, calendar: Calendar, locale: Locale) -> String {
         let formatter = DateFormatter()
+        formatter.timeZone = calendar.timeZone
         formatter.locale = locale
         formatter.setLocalizedDateFormatFromTemplate("EEEE")
         return formatter.string(from: date)
     }
 
-    /// A date the person wrote, read the way their Mac writes dates. A year
-    /// left out means the next time that day comes around, which is what
-    /// someone counting the days to a birthday means.
+    /// A countdown looks forward. Arithmetic uses the closest occurrence instead.
     private static func parseDate(_ written: String,
                                   now: Date,
                                   calendar: Calendar,
-                                  locale: Locale) -> Date? {
-        let short = DateFormatter()
-        short.locale = locale
-        short.calendar = calendar
-        short.dateStyle = .short
-        short.timeStyle = .none
-        if let date = short.date(from: written) { return date }
+                                  locale: Locale,
+                                  nearest: Bool = false) -> Date? {
+        let day: Int
+        let month: Int
+        var explicitYear: Int?
+        let words = written.split(separator: " ")
+        if nearest && (2...3).contains(words.count) {
+            let dayFirst = Int(words[0]) != nil
+            let name = String(words[dayFirst ? 1 : 0])
+            let number = words[dayFirst ? 0 : 1]
+            guard let value = Int(number), number.allSatisfy(\.isNumber),
+                  let index = monthNumber(name, calendar: calendar, locale: locale) else { return nil }
+            day = value
+            month = index
+            if words.count == 3 {
+                guard words[2].count == 4, words[2].allSatisfy(\.isNumber),
+                      let year = Int(words[2]), year > 0 else { return nil }
+                explicitYear = year
+            }
+        } else {
+            if nearest {
+                let fields = written.components(separatedBy: CharacterSet(charactersIn: "/.-"))
+                guard (2...3).contains(fields.count),
+                      fields.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
+            }
+            let short = DateFormatter()
+            short.locale = locale
+            short.calendar = calendar
+            short.timeZone = calendar.timeZone
+            short.dateStyle = .short
+            short.timeStyle = .none
+            if let date = short.date(from: written) { return date }
 
-        // Without a year the formatter refuses, so the missing year is filled
-        // in: the first year, from this one, where that day exists and has not
-        // gone by. A 29 February waits for the next leap year instead of
-        // sliding into a neighbouring day.
-        let parts = written.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        let order = dayComesFirst(locale: locale)
-        let day = order ? parts[0] : parts[1]
-        let month = order ? parts[1] : parts[0]
+            let parts = written.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            guard parts.count == 2 else { return nil }
+            let order = dayComesFirst(locale: locale)
+            day = order ? parts[0] : parts[1]
+            month = order ? parts[1] : parts[0]
+        }
         guard (1...31).contains(day), (1...12).contains(month) else { return nil }
         let year = calendar.component(.year, from: now)
-        let startOfToday = calendar.startOfDay(for: now)
-        for candidateYear in year...(year + 8) {
+        let today = calendar.startOfDay(for: now)
+        // Even across a skipped leap year, February 29 recurs within eight years.
+        let first = explicitYear ?? (nearest ? year - 8 : year)
+        let last = explicitYear ?? (year + 8)
+        var closest: Date?
+        for candidateYear in first...last {
             let components = DateComponents(year: candidateYear, month: month, day: day)
             guard let candidate = calendar.date(from: components),
                   calendar.component(.month, from: candidate) == month,
-                  calendar.component(.day, from: candidate) == day,
-                  candidate >= startOfToday else { continue }
-            return candidate
+                  calendar.component(.day, from: candidate) == day else { continue }
+            if candidate >= today {
+                if let closest, today.timeIntervalSince(closest) < candidate.timeIntervalSince(today) {
+                    return closest
+                }
+                return candidate
+            }
+            if nearest { closest = candidate }
+        }
+        return closest
+    }
+
+    private static func monthNumber(_ name: String, calendar: Calendar, locale: Locale) -> Int? {
+        var local = calendar
+        for language in [locale, Locale(identifier: "en_US")] {
+            local.locale = language
+            for names in [local.monthSymbols, local.shortMonthSymbols] {
+                if let index = names.firstIndex(where: { CommandBarSearch.normalized($0) == name }) {
+                    return index + 1
+                }
+            }
         }
         return nil
     }
