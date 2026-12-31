@@ -26,6 +26,9 @@ enum DefaultsKey {
     static let batteryLimit = "batteryLimitPercent"       // 0 = never
     static let keepAwakeAutoStart = "keepAwakeAutoStart"  // start Keep Awake when the app launches
     static let keepAwakeRightClickToggle = "keepAwakeRightClickToggle"
+    static let lockOnLidClose = "keepAwakeLockOnLidClose"
+    static let lockWhenIdle = "keepAwakeLockWhenIdle"
+    static let idleLockMinutes = "keepAwakeIdleLockMinutes"
     static let keepAwakeAllowDisplaySleep = "keepAwakeAllowDisplaySleep"
     static let keepAwakeExternalDisplay = "keepAwakeExternalDisplay"
     static let keepAwakeConnectedToPower = "keepAwakeConnectedToPower"
@@ -1294,7 +1297,10 @@ enum Defaults {
         DefaultsKey.batteryLimit: 10,
         DefaultsKey.keepAwakeAutoStart: false,
         DefaultsKey.keepAwakeRightClickToggle: false,
-        DefaultsKey.keepAwakeAllowDisplaySleep: false,
+        DefaultsKey.lockOnLidClose: false,
+        DefaultsKey.lockWhenIdle: false,
+        DefaultsKey.idleLockMinutes: 5,
+        DefaultsKey.keepAwakeAllowDisplaySleep: true,
         DefaultsKey.keepAwakeExternalDisplay: false,
         DefaultsKey.keepAwakeConnectedToPower: false,
         DefaultsKey.keepAwakePowerDisconnectDelay: 0,

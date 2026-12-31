@@ -30,7 +30,10 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
     @AppStorage(DefaultsKey.keepAwakeRightClickToggle) private var keepAwakeRightClickToggle = false
-    @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
+    @AppStorage(DefaultsKey.lockOnLidClose) private var lockLid = false
+    @AppStorage(DefaultsKey.lockWhenIdle) private var lockIdle = false
+    @AppStorage(DefaultsKey.idleLockMinutes) private var lockMinutes = 5
+    @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = true
     @AppStorage(DefaultsKey.keepAwakePauseWhenLocked) private var keepAwakePauseWhenLocked = false
     @AppStorage(DefaultsKey.keepAwakeAutomationRequireAll) private var keepAwakeAutomationRequireAll = false
     @AppStorage(DefaultsKey.showCountdown) private var showCountdown = false
@@ -156,6 +159,7 @@ struct EnergySettings: View {
             SettingsRow(symbol: "lock.fill", title: automationStrings.pauseWhenLockedToggle,
                         caption: automationStrings.pauseWhenLockedCaption) {
                 Toggle(automationStrings.pauseWhenLockedToggle, isOn: $keepAwakePauseWhenLocked)
+                    .disabled(!keepAwakePauseWhenLocked && (lockLid || lockIdle))
                     .labelsHidden()
             }
         }
@@ -235,9 +239,24 @@ struct EnergySettings: View {
                         caption: displaySleepStrings.allowDisplaySleepCaption) {
                 Toggle(displaySleepStrings.allowDisplaySleep, isOn: $keepAwakeAllowDisplaySleep).labelsHidden()
             }
+            let locks = KeepAwakeLockStrings.localized(l10n.language)
+            SettingsRow(symbol: "laptopcomputer", title: locks.lid) {
+                Toggle(locks.lid, isOn: $lockLid).labelsHidden()
+                    .disabled(!lockLid && (keepAwakePauseWhenLocked || !QuickTogglesService.canLockSession))
+            }
+            SettingsRow(symbol: "lock", title: locks.idle) {
+                KeepAwakeLockModePicker(strings: locks,
+                    customAvailable: !keepAwakePauseWhenLocked && !keepAwakeMouseJiggle && QuickTogglesService.canLockSession,
+                    custom: $lockIdle, allowDisplaySleep: $keepAwakeAllowDisplaySleep)
+            }
+            if lockIdle { KeepAwakeLockDelayPicker(title: locks.delay, minutes: $lockMinutes) }
+            if awake.lockFailed || ((lockIdle || lockLid) && !QuickTogglesService.canLockSession) {
+                Text(locks.failure).font(.caption).foregroundStyle(.red)
+            }
             SettingsRow(symbol: "cursorarrow.motionlines", title: l10n.s.keepAwakeMouseJiggle,
                         caption: l10n.s.keepAwakeMouseJiggleCaption) {
                 Toggle(l10n.s.keepAwakeMouseJiggle, isOn: $keepAwakeMouseJiggle).labelsHidden()
+                    .disabled(!keepAwakeMouseJiggle && lockIdle)
             }
             if keepAwakeMouseJiggle {
                 VStack(alignment: .leading, spacing: 8) {

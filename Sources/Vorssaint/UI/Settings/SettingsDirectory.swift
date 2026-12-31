@@ -366,6 +366,11 @@ enum SettingsDirectory {
                                                         .pauseWhenLockedToggle,
                                                       FeatureStrings.keepAwakeDisplaySleep(language)
                                                         .allowDisplaySleep,
+                                                      KeepAwakeLockStrings.localized(language).lid,
+                                                      KeepAwakeLockStrings.localized(language).idle,
+                                                      KeepAwakeLockStrings.localized(language).delay,
+                                                      KeepAwakeLockStrings.localized(language).system,
+                                                      KeepAwakeLockStrings.localized(language).custom,
                                                       s.keepAwakeOptions, s.keepAwakeAutoStart,
                                                       s.keepAwakeRightClickToggle, s.keepAwakeMouseJiggle]),
                                         (.brightness, [brightness.pageTitle, brightness.enable]),

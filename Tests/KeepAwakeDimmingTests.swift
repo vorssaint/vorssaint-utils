@@ -22,6 +22,71 @@ enum KeepAwakeDimmingTests {
     }
 
     static func run(expect: (Bool, String) -> Void) {
+        let idle = KeepAwakeIdleDeadline(baseline: 100)
+        expect(idle.remaining(minutes: 1, now: 100, hidIdle: 600) == 60,
+               "unlock and wake start fresh even without HID input")
+        expect(idle.remaining(minutes: 1, now: 160, hidIdle: 5) == 55,
+               "recent input reschedules idle locking")
+        expect(idle.remaining(minutes: 1, now: 160, hidIdle: 90) == 0,
+               "a full minute of inactivity requests a lock")
+        let watching = C.reset()
+        watching.isActive = true
+        watching.lockLid = true
+        watching.syncLidDimmingObserver()
+        C.LidDisplayDimmer.reading = 0.6
+        watching.clamshellActive = true
+        watching.dimScreenOnLidClose = true
+        expect(C.LidDisplayDimmer.written == [0] && C.DimmingObserver.registrations == 1,
+               "an existing lock observer still dims an already closed lid")
+        let locker = C.Service.QuickTogglesService.self
+        expect(locker.calls == 0, "arming does not lock an already closed laptop")
+        C.BrightnessService.lid = false
+        watching.lidStateMayHaveChangedForDimming()
+        locker.ok = false
+        C.BrightnessService.lid = true
+        watching.lidStateMayHaveChangedForDimming()
+        watching.lidStateMayHaveChangedForDimming()
+        expect(locker.calls == 1 && watching.lockFailed && watching.isActive && C.calls == 0,
+               "a lock failure is visible without ending the session or sleeping")
+        locker.ok = true
+        watching.requestLock()
+        expect(!watching.lockFailed, "successful lock clears a previous failure")
+
+        let session = C.reset()
+        let prefs = C.UserDefaults.standard
+        prefs.set(true, forKey: C.DefaultsKey.lockWhenIdle)
+        prefs.set(1, forKey: C.DefaultsKey.idleLockMinutes)
+        session.isActive = true
+        session.syncLocks()
+        let first = session.idleTimer
+        expect(first != nil && locker.calls == 2, "arming ignores input from before activation")
+        session.idleDeadline = KeepAwakeIdleDeadline(baseline: ProcessInfo.processInfo.systemUptime - 61)
+        first?.fire()
+        expect(locker.calls == 3 && session.idleTimer !== first, "lock rearms even if notification is missing")
+        session.screenLockStateDidChange(locked: true)
+        expect(session.idleTimer == nil, "locked sessions stop idle work")
+        session.screenLockStateDidChange(locked: false)
+        expect(session.idleTimer != nil && locker.calls == 3, "unlock starts a new idle period")
+        let pending = session.idleTimer
+        prefs.set(false, forKey: C.DefaultsKey.lockWhenIdle)
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakeAllowDisplaySleep)
+        prefs.set(true, forKey: C.DefaultsKey.lockOnLidClose)
+        session.syncWithPreferences()
+        expect(pending?.isValid == false && session.idleTimer == nil && session.wakeObserver == nil,
+               "following macOS cancels the custom countdown")
+        expect(session.hasSystemAssertion && !session.hasDisplayAssertion && session.lockLid,
+               "system mode leaves display sleep to macOS and preserves lid lock and background work")
+        prefs.set(true, forKey: C.DefaultsKey.lockWhenIdle)
+        session.syncLocks()
+        expect(session.idleMinutes == 1 && session.idleTimer != nil, "custom mode restores the saved delay")
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakeMouseJiggleEnabled)
+        session.syncLocks()
+        expect(session.idleTimer == nil && session.wakeObserver == nil, "imported jiggle setting suppresses idle lock")
+        prefs.set(true, forKey: C.DefaultsKey.lockOnLidClose)
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+        session.syncLocks()
+        expect(!session.lockLid, "pause takes precedence over an imported lid lock")
+
         let alreadyClosed = C.reset()
         alreadyClosed.isActive = true
         alreadyClosed.clamshellActive = true

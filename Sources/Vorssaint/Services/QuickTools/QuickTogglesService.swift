@@ -289,6 +289,12 @@ final class QuickTogglesService: ObservableObject {
         }
     }
 
+    static var canLockSession: Bool { lockScreenFunction != nil }
+
+    static func lockSession() -> Bool {
+        lockScreenFunction?() == 0
+    }
+
     func turnDisplayOff() {
         guard available, beginRun(.displayOff) else { return }
         workQueue.async {

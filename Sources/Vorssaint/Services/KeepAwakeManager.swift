@@ -89,6 +89,12 @@ final class KeepAwakeManager: ObservableObject {
     private var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var lastExternalDisplayConnected: Bool?
     private var lastExternalPowerConnected = false
+    @Published private(set) var lockFailed = false
+    private var lockLid = false
+    private var idleDeadline: KeepAwakeIdleDeadline?
+    private var idleTimer: Timer?
+    private var idleMinutes: Int?
+    private var wakeObserver: NSObjectProtocol?
     private var screenLocked = false
     private var sessionPausedForScreenLock = false
     private var automationSuppressedUntilConditionsClear = false
@@ -117,6 +123,58 @@ final class KeepAwakeManager: ObservableObject {
     private var clamshellSetupRetried = false
     /// A reply to a settings change already waiting for the next run loop turn.
     private var preferenceSyncScheduled = false
+
+    private func syncLocks() {
+        let prefs = UserDefaults.standard
+        let enabled = isActive && !isTerminating && !sessionPausedForScreenLock
+            && !prefs.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let lid = enabled && prefs.bool(forKey: DefaultsKey.lockOnLidClose)
+        if lid != lockLid {
+            lockLid = lid
+            syncLidDimmingObserver()
+        }
+        let idle = enabled && !screenLocked && prefs.bool(forKey: DefaultsKey.lockWhenIdle)
+            && !prefs.bool(forKey: DefaultsKey.keepAwakeMouseJiggleEnabled)
+        if !idle && !lid { lockFailed = false }
+        let minutes = idle ? KeepAwakeLockDelay.minutes(prefs.integer(forKey: DefaultsKey.idleLockMinutes)) : nil
+        guard minutes != idleMinutes else { return }
+        idleMinutes = minutes
+        idleTimer?.invalidate()
+        idleTimer = nil
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+        guard idle else { idleDeadline = nil; return }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.checkIdle(reset: true) }
+        checkIdle(reset: idleDeadline == nil)
+    }
+
+    private func checkIdle(reset: Bool) {
+        idleTimer?.invalidate()
+        guard let idleMinutes, let anyInput = CGEventType(rawValue: UInt32.max) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if reset { idleDeadline = KeepAwakeIdleDeadline(baseline: now) }
+        guard let idleDeadline else { return }
+        let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
+        var remaining = idleDeadline.remaining(minutes: idleMinutes, now: now, hidIdle: idle)
+        if remaining == 0 {
+            requestLock()
+            // Notifications normally stop this timer. Rearm if one was missed.
+            self.idleDeadline = KeepAwakeIdleDeadline(baseline: now)
+            remaining = Double(idleMinutes * 60)
+        }
+        let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] _ in
+            self?.checkIdle(reset: false)
+        }
+        idleTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func requestLock() {
+        lockFailed = !QuickTogglesService.lockSession()
+        if lockFailed { Self.log.error("Keep Awake could not lock the session") }
+    }
 
     private init() {
         clamshellPreferred = UserDefaults.standard.bool(forKey: DefaultsKey.clamshellPreferred)
@@ -230,6 +288,7 @@ final class KeepAwakeManager: ObservableObject {
         syncAutomationMonitoring()
         if isActive, !sessionPausedForScreenLock, !applyAssertions() { return }
         syncMouseJiggleTimer()
+        syncLocks()
     }
 
     /// Called by automation controls so a deliberate preference change can
@@ -313,6 +372,7 @@ final class KeepAwakeManager: ObservableObject {
         if !sessionPausedForScreenLock { startBatteryWatch(battery: initialBattery) }
         guard isActive else { return }
         syncMouseJiggleTimer()
+        syncLocks()
         if clamshellPreferred, !sessionPausedForScreenLock {
             applyClamshellPreference()
         }
@@ -393,6 +453,7 @@ final class KeepAwakeManager: ObservableObject {
         sessionMinutes = nil
         activeAutomationConditions.removeAll()
         isActive = false
+        syncLocks()
         sessionPausedForScreenLock = false
         stopBatteryWatch()
         stopMouseJiggleTimer()
@@ -432,7 +493,8 @@ final class KeepAwakeManager: ObservableObject {
 
     private func syncScreenLockMonitoring() {
         let enabled = AppFeature.keepAwake.isAvailable
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+            && (UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+                || UserDefaults.standard.bool(forKey: DefaultsKey.lockWhenIdle))
         let center = DistributedNotificationCenter.default()
 
         if enabled {
@@ -463,6 +525,7 @@ final class KeepAwakeManager: ObservableObject {
     private func screenLockStateDidChange(locked: Bool) {
         guard screenLocked != locked else { return }
         screenLocked = locked
+        syncLocks()
         syncSessionWithScreenLock()
         evaluateAutomation()
     }
@@ -473,6 +536,7 @@ final class KeepAwakeManager: ObservableObject {
         guard isActive, !sessionPausedForScreenLock, screenLocked,
               UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) else { return }
         sessionPausedForScreenLock = true
+        syncLocks()
         releaseAssertions()
         if clamshellNeedsRestore { disableClamshell(synchronous: false) }
         stopBatteryWatch()
@@ -639,6 +703,7 @@ final class KeepAwakeManager: ObservableObject {
                 startBatteryWatch(battery: battery)
                 guard isActive, applyAssertions(automationMatched: satisfied) else { return }
                 syncMouseJiggleTimer()
+                syncLocks()
                 if clamshellPreferred { applyClamshellPreference() }
             }
         case .activate:
@@ -1171,13 +1236,20 @@ final class KeepAwakeManager: ObservableObject {
     private func syncLidDimmingObserver() {
         let armed = clamshellActive && dimScreenOnLidClose
         if !armed { applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness)) }
-        guard armed || savedDisplayBrightness != nil else {
+        guard armed || lockLid || savedDisplayBrightness != nil else {
             if lidDimmingNotification != 0 { IOObjectRelease(lidDimmingNotification) }
             lidDimmingNotification = 0
             if let lidDimmingNotificationPort { IONotificationPortDestroy(lidDimmingNotificationPort) }
             lidDimmingNotificationPort = nil
             lidClosedForDimming = nil
             return
+        }
+        // Locking may already own the observer when dimming is enabled.
+        defer {
+            if armed, lidClosedForDimming == true, savedDisplayBrightness == nil {
+                applyDimmingAction(LidDimmingSupport.lidClosed(
+                    currentBrightness: LidDisplayDimmer.currentBrightness()))
+            }
         }
         guard lidDimmingNotificationPort == nil else { return }
         let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
@@ -1197,12 +1269,6 @@ final class KeepAwakeManager: ObservableObject {
         lidDimmingNotificationPort = port
         IONotificationPortSetDispatchQueue(port, DispatchQueue.main)
         lidClosedForDimming = BrightnessService.lidClosed()
-        // The option can be enabled from an external display while the lid is
-        // already shut. No transition follows registration in that case.
-        if armed, lidClosedForDimming == true, savedDisplayBrightness == nil {
-            applyDimmingAction(LidDimmingSupport.lidClosed(
-                currentBrightness: LidDisplayDimmer.currentBrightness()))
-        }
     }
 
     /// General interest fires on far more than lid transitions, so the
@@ -1211,11 +1277,12 @@ final class KeepAwakeManager: ObservableObject {
     /// callback already queued when the feature was torn down: it lands here
     /// as a no-op instead of acting on a mode that already ended.
     private func lidStateMayHaveChangedForDimming() {
-        guard (clamshellActive && dimScreenOnLidClose) || savedDisplayBrightness != nil else { return }
-        let closed = BrightnessService.lidClosed() ?? false
+        guard lockLid || (clamshellActive && dimScreenOnLidClose) || savedDisplayBrightness != nil else { return }
+        guard let closed = BrightnessService.lidClosed() else { return }
         guard closed != lidClosedForDimming else { return }
         lidClosedForDimming = closed
         if closed {
+            if lockLid { requestLock() }
             if clamshellActive, dimScreenOnLidClose {
                 applyDimmingAction(LidDimmingSupport.lidClosed(currentBrightness: LidDisplayDimmer.currentBrightness()))
             }
