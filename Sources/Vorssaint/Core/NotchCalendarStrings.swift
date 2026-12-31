@@ -48,6 +48,8 @@ struct NotchCalendarStrings {
     let weekNumbers: String
     /// Read out for each of those numbers, which the grid shows bare.
     let weekNumber: String
+    /// Leaves all-day events out of the island's pages.
+    let hideAllDay: String
     /// Heads the per-calendar checkboxes in Settings.
     let calendars: String
 }
@@ -91,6 +93,7 @@ extension FeatureStrings {
             joinButtonHint: "Show a Join button when a countdown event has a Teams, Zoom, or Google Meet link. A meeting under way stays on the island until it ends so you can join late or rejoin.",
             weekNumbers: "Week numbers",
             weekNumber: "Week %d",
+            hideAllDay: "Hide all-day events",
             calendars: "Calendars shown")
         case .nl: return NotchCalendarStrings(
             title: "Agenda",
@@ -128,6 +131,7 @@ extension FeatureStrings {
             joinButtonHint: "Toon een knop ‘Neem deel’ als een afspraak met aftelling een link naar Teams, Zoom of Google Meet bevat. Een lopende vergadering blijft tot het einde in het eiland staan, zodat je later kunt deelnemen of opnieuw kunt aansluiten.",
             weekNumbers: "Weeknummers",
             weekNumber: "Week %d",
+            hideAllDay: "Verberg afspraken die de hele dag duren",
             calendars: "Getoonde agenda’s")
         case .ptBR: return NotchCalendarStrings(
             title: "Calendário",
@@ -165,6 +169,7 @@ extension FeatureStrings {
             joinButtonHint: "Mostra um botão Entrar quando o evento da contagem tiver um link do Teams, Zoom ou Google Meet. Uma reunião em andamento permanece no notch até terminar para você entrar atrasado ou de novo.",
             weekNumbers: "Números das semanas",
             weekNumber: "Semana %d",
+            hideAllDay: "Ocultar eventos de dia inteiro",
             calendars: "Calendários exibidos")
         case .es: return NotchCalendarStrings(
             title: "Calendario",
@@ -202,6 +207,7 @@ extension FeatureStrings {
             joinButtonHint: "Muestra un botón Unirse cuando el evento de la cuenta atrás tiene un enlace de Teams, Zoom o Google Meet. Una reunión en curso permanece en el notch hasta que termine para unirte tarde o volver a entrar.",
             weekNumbers: "Números de semana",
             weekNumber: "Semana %d",
+            hideAllDay: "Ocultar eventos de todo el día",
             calendars: "Calendarios mostrados")
         case .ca: return NotchCalendarStrings(
             title: "Calendari",
@@ -239,6 +245,7 @@ extension FeatureStrings {
             joinButtonHint: "Mostra un botó per unir-se quan un esdeveniment amb compte enrere té un enllaç de Teams, Zoom o Google Meet. Una reunió en curs es queda a la Dynamic Island fins que s’acaba, perquè t’hi puguis unir tard o tornar-hi a entrar.",
             weekNumbers: "Números de setmana",
             weekNumber: "Setmana %d",
+            hideAllDay: "Amaga els esdeveniments de tot el dia",
             calendars: "Calendaris visibles")
         case .sk: return NotchCalendarStrings(
             title: "Kalendár",
@@ -276,6 +283,7 @@ extension FeatureStrings {
             joinButtonHint: "Zobrazí tlačidlo Pripojiť sa, keď má odpočítavaná udalosť odkaz na Teams, Zoom alebo Google Meet. Prebiehajúca schôdza ostane vo výreze až do konca, aby ste sa mohli pripojiť neskoro alebo znova.",
             weekNumbers: "Čísla týždňov",
             weekNumber: "%d. týždeň",
+            hideAllDay: "Skryť celodenné udalosti",
             calendars: "Zobrazené kalendáre")
         case .cs: return NotchCalendarStrings(
             title: "Kalendář",
@@ -313,6 +321,7 @@ extension FeatureStrings {
             joinButtonHint: "Zobrazí tlačítko Připojit se, když má odpočítávaná událost odkaz na Teams, Zoom nebo Google Meet. Probíhající schůzka zůstane ve výřezu až do konce, abyste se mohli připojit pozdě nebo znovu.",
             weekNumbers: "Čísla týdnů",
             weekNumber: "%d. týden",
+            hideAllDay: "Skrýt celodenní události",
             calendars: "Zobrazené kalendáře")
         case .de: return NotchCalendarStrings(
             title: "Kalender",
@@ -350,6 +359,7 @@ extension FeatureStrings {
             joinButtonHint: "Zeigt eine Teilnehmen-Taste, wenn der Countdown-Termin einen Teams-, Zoom- oder Google-Meet-Link hat. Ein laufendes Meeting bleibt bis zum Ende auf der Insel, damit du dich verspätet oder erneut verbinden kannst.",
             weekNumbers: "Kalenderwochen",
             weekNumber: "Kalenderwoche %d",
+            hideAllDay: "Ganztägige Ereignisse ausblenden",
             calendars: "Angezeigte Kalender")
         case .fr: return NotchCalendarStrings(
             title: "Calendrier",
@@ -387,6 +397,7 @@ extension FeatureStrings {
             joinButtonHint: "Affiche un bouton Rejoindre lorsque l’événement du compte à rebours a un lien Teams, Zoom ou Google Meet. Une réunion en cours reste dans l’encoche jusqu’à sa fin pour rejoindre en retard ou de nouveau.",
             weekNumbers: "Numéros de semaine",
             weekNumber: "Semaine %d",
+            hideAllDay: "Masquer les événements de toute la journée",
             calendars: "Calendriers affichés")
         case .it: return NotchCalendarStrings(
             title: "Calendario",
@@ -424,6 +435,7 @@ extension FeatureStrings {
             joinButtonHint: "Mostra un pulsante Partecipa quando l’evento del conto alla rovescia ha un link Teams, Zoom o Google Meet. Una riunione in corso resta sull’isola fino alla fine per entrare in ritardo o di nuovo.",
             weekNumbers: "Numeri delle settimane",
             weekNumber: "Settimana %d",
+            hideAllDay: "Nascondi eventi di tutto il giorno",
             calendars: "Calendari mostrati")
         case .ru: return NotchCalendarStrings(
             title: "Календарь",
@@ -461,6 +473,7 @@ extension FeatureStrings {
             joinButtonHint: "Показывает кнопку «Войти», когда у события отсчёта есть ссылка Teams, Zoom или Google Meet. Текущая встреча остаётся в вырезе до конца, чтобы подключиться с опозданием или снова.",
             weekNumbers: "Номера недель",
             weekNumber: "Неделя %d",
+            hideAllDay: "Скрывать события на весь день",
             calendars: "Показываемые календари")
         case .tr: return NotchCalendarStrings(
             title: "Takvim",
@@ -498,6 +511,7 @@ extension FeatureStrings {
             joinButtonHint: "Geri sayım etkinliğinde Teams, Zoom veya Google Meet bağlantısı varken bir Katıl düğmesi gösterir. Devam eden toplantı bitene kadar adada kalır; geç katılabilir veya yeniden girebilirsiniz.",
             weekNumbers: "Hafta numaraları",
             weekNumber: "%d. hafta",
+            hideAllDay: "Tüm gün süren etkinlikleri gizle",
             calendars: "Gösterilen takvimler")
         case .ja: return NotchCalendarStrings(
             title: "カレンダー",
@@ -535,6 +549,7 @@ extension FeatureStrings {
             joinButtonHint: "カウントダウン中の予定にTeams、Zoom、またはGoogle Meetのリンクがあるとき参加ボタンを表示します。進行中の会議は終了まで島に残り、遅刻や再参加に使えます。",
             weekNumbers: "週番号",
             weekNumber: "第%d週",
+            hideAllDay: "終日の予定を非表示",
             calendars: "表示するカレンダー")
         case .ko: return NotchCalendarStrings(
             title: "캘린더",
@@ -572,6 +587,7 @@ extension FeatureStrings {
             joinButtonHint: "카운트다운 일정에 Teams, Zoom 또는 Google Meet 링크가 있을 때 참가 버튼을 표시합니다. 진행 중인 회의는 끝날 때까지 섬에 남아 늦게 참가하거나 다시 들어갈 수 있습니다.",
             weekNumbers: "주 번호",
             weekNumber: "%d주차",
+            hideAllDay: "하루 종일 일정 숨기기",
             calendars: "표시할 캘린더")
         case .zhHans: return NotchCalendarStrings(
             title: "日历",
@@ -609,6 +625,7 @@ extension FeatureStrings {
             joinButtonHint: "当倒计时日程包含 Teams、Zoom 或 Google Meet 链接时显示加入按钮。进行中的会议会留在灵动岛直到结束，方便迟到加入或重新进入。",
             weekNumbers: "周数",
             weekNumber: "第%d周",
+            hideAllDay: "隐藏全天日程",
             calendars: "显示的日历")
         case .zhTW: return NotchCalendarStrings(
             title: "行事曆",
@@ -646,6 +663,7 @@ extension FeatureStrings {
             joinButtonHint: "當倒數行程包含 Teams、Zoom 或 Google Meet 連結時顯示加入按鈕。進行中的會議會留在動態島直到結束，方便遲到加入或重新進入。",
             weekNumbers: "週數",
             weekNumber: "第%d週",
+            hideAllDay: "隱藏整天行程",
             calendars: "顯示的行事曆")
         case .zhHK: return NotchCalendarStrings(
             title: "日曆",
@@ -683,6 +701,7 @@ extension FeatureStrings {
             joinButtonHint: "當倒數行程包含 Teams、Zoom 或 Google Meet 連結時顯示加入按鈕。進行中的會議會留在動態島直到結束，方便遲到加入或重新進入。",
             weekNumbers: "週數",
             weekNumber: "第%d週",
+            hideAllDay: "隱藏全天行程",
             calendars: "顯示的日曆")
         case .uk: return NotchCalendarStrings(
             title: "Календар",
@@ -720,6 +739,7 @@ extension FeatureStrings {
             joinButtonHint: "Показує кнопку «Приєднатися», коли подія відліку має посилання Teams, Zoom або Google Meet. Поточна зустріч лишається на Dynamic Island до кінця, щоб приєднатися із запізненням або знову.",
             weekNumbers: "Номери тижнів",
             weekNumber: "Тиждень %d",
+            hideAllDay: "Приховувати події на весь день",
             calendars: "Календарі для показу")
         }
     }
