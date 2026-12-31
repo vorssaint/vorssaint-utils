@@ -1072,6 +1072,8 @@ extension Strings {
         highlightsSeeAll: "Все изменения",
         switcherCurrentSpaceOnly: "Показывать только текущий рабочий стол",
         switcherCurrentSpaceOnlyCaption: "Показывает окна текущего рабочего стола. Если включён показ полноэкранных окон, они также видны с других рабочих столов.",
+        switcherCurrentSpaceFirst: "Сначала текущий рабочий стол",
+        switcherCurrentSpaceFirstCaption: "Окна текущего рабочего стола идут перед окнами других рабочих столов. Внутри каждой группы сохраняется порядок недавнего использования.",
         shelfFileMissing: "Файл больше не существует",
         previewSizeSmall: "Маленький",
         mixerSoundEffectsOutputTitle: "Системные звуки",

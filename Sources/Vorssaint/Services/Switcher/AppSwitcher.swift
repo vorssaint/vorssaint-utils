@@ -1314,10 +1314,13 @@ final class AppSwitcher: ObservableObject {
             readFrontAppWindows(origin: origin)
             return
         }
-        let ready = windowInventory.readyForSession(currentSpaceOnly: currentSpaceOnly)
+        // Listing the current desktop first orders by Space as much as
+        // listing it alone filters by it, so both wait for a Space change.
+        let dependsOnSpace = currentSpaceOnly || currentSpaceFirst
+        let ready = windowInventory.readyForSession(dependsOnSpace: dependsOnSpace)
         let individual = usesIndividualWindows(requested.scope)
         if let announced = origin.announcedWindows {
-            guard individual, !currentSpaceOnly || announced.spaceRevision == windowInventory.currentSpaceRevision else {
+            guard individual, !dependsOnSpace || announced.spaceRevision == windowInventory.currentSpaceRevision else {
                 discardPendingSessionStart(generation: generation, reason: "window_scope_changed")
                 return
             }
@@ -2457,6 +2460,10 @@ final class AppSwitcher: ObservableObject {
 
     private var currentSpaceOnly: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.switcherCurrentSpaceOnly)
+    }
+
+    private var currentSpaceFirst: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.switcherCurrentSpaceFirst)
     }
 
     private var usesWindowRow: Bool {

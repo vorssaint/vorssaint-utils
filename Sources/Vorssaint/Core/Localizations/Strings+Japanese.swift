@@ -1071,6 +1071,8 @@ extension Strings {
         highlightsSeeAll: "すべての変更を見る",
         switcherCurrentSpaceOnly: "現在のデスクトップのみ表示",
         switcherCurrentSpaceOnlyCaption: "現在のデスクトップのウインドウを表示します。フルスクリーンのウインドウの表示が有効な場合は、ほかのデスクトップのフルスクリーンのウインドウも表示します。",
+        switcherCurrentSpaceFirst: "現在のデスクトップを先に表示",
+        switcherCurrentSpaceFirstCaption: "現在のデスクトップのウインドウをほかのデスクトップのウインドウより前に表示します。各グループ内は最近使った順のままです。",
         shelfFileMissing: "ファイルはもう存在しません",
         previewSizeSmall: "小",
         mixerSoundEffectsOutputTitle: "システムサウンド",

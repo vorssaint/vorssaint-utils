@@ -1941,6 +1941,28 @@ enum SwitcherModelFeatureTests {
                                                           displayBounds: bothDisplays, targetIndex: 1)
         suite.expect(SwitcherSupport.groupWindowsByApp(localWindows).map(\.id) == ["right"],
                "grouping after display filtering retains the same app's window on the target monitor")
+        // Recent use: elsewhere-1, here-1, elsewhere-2, windowless, here-2.
+        func spaceItem(_ name: String, windowID: CGWindowID?, elsewhere: Bool) -> SwitcherItem {
+            displayScopedItem(name, frame: .zero, windowID: windowID).withHiddenSpaceState(elsewhere)
+        }
+        let byUse = [spaceItem("elsewhere-1", windowID: 11, elsewhere: true),
+                     spaceItem("here-1", windowID: 12, elsewhere: false),
+                     spaceItem("elsewhere-2", windowID: 13, elsewhere: true),
+                     spaceItem("windowless", windowID: nil, elsewhere: false),
+                     spaceItem("here-2", windowID: 14, elsewhere: false)]
+        let hereFirst = SwitcherSupport.currentDesktopFirst(byUse, isOnHiddenSpace: \.isOnHiddenSpace)
+        suite.expect(hereFirst.map(\.id) == ["here-1", "windowless", "here-2", "elsewhere-1", "elsewhere-2"],
+               "the current desktop comes first and each desktop group keeps its recent-use order")
+        suite.expect(SwitcherSupport.currentDesktopFirst(byUse, isOnHiddenSpace: { _ in false }).map(\.id) == byUse.map(\.id),
+               "with every window on the current desktop the recent-use order is unchanged")
+        suite.expect(SwitcherSupport.currentDesktopFirst([], isOnHiddenSpace: \.isOnHiddenSpace).isEmpty,
+               "an empty list stays empty")
+        suite.expect(SwitcherSupport.groupWindowsByApp(hereFirst).map(\.id) == ["here-1"],
+               "grouping by app after ordering keeps a window from the current desktop for the app")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.switcherCurrentSpaceFirst] as? Bool == false,
+               "listing the current desktop first is opt-in, so recent use alone orders the switcher by default")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.switcherCurrentSpaceFirst),
+               "the current-desktop-first choice travels in settings backup")
         let crowdedOtherDisplay = Array(repeating: onLeftDisplay, count: 24) + [onRightDisplay]
         suite.expect(Array(SwitcherSupport.itemsOnDisplay(crowdedOtherDisplay,
                                                     displayBounds: bothDisplays, targetIndex: 1)

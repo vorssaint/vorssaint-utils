@@ -1072,6 +1072,8 @@ extension Strings {
         highlightsSeeAll: "모든 변경 사항 보기",
         switcherCurrentSpaceOnly: "현재 데스크탑만 표시",
         switcherCurrentSpaceOnlyCaption: "현재 데스크탑의 윈도우를 표시합니다. 전체 화면 윈도우 표시가 켜져 있으면 다른 데스크탑의 전체 화면 윈도우도 표시합니다.",
+        switcherCurrentSpaceFirst: "현재 데스크탑 먼저 표시",
+        switcherCurrentSpaceFirstCaption: "현재 데스크탑의 윈도우가 다른 데스크탑의 윈도우보다 먼저 표시됩니다. 각 그룹은 최근 사용 순서를 유지합니다.",
         shelfFileMissing: "파일이 더 이상 존재하지 않습니다",
         previewSizeSmall: "작게",
         mixerSoundEffectsOutputTitle: "시스템 사운드",

@@ -345,8 +345,8 @@ final class SwitcherWindowInventory {
     }
 
     /// The shortcut can precede the workspace notification for its new Space.
-    func readyForSession(currentSpaceOnly: Bool) -> Bool {
-        if currentSpaceOnly { checkSpaces(notified: false) }
+    func readyForSession(dependsOnSpace: Bool) -> Bool {
+        if dependsOnSpace { checkSpaces(notified: false) }
         return isReady
     }
 

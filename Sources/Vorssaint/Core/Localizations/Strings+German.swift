@@ -1071,6 +1071,8 @@ extension Strings {
         highlightsSeeAll: "Alle Änderungen ansehen",
         switcherCurrentSpaceOnly: "Nur den aktuellen Schreibtisch anzeigen",
         switcherCurrentSpaceOnlyCaption: "Zeigt Fenster des aktuellen Schreibtischs an. Wenn Vollbildfenster angezeigt werden, erscheinen sie auch von anderen Schreibtischen.",
+        switcherCurrentSpaceFirst: "Aktuellen Schreibtisch zuerst auflisten",
+        switcherCurrentSpaceFirstCaption: "Fenster des aktuellen Schreibtischs erscheinen vor denen anderer Schreibtische. Jede Gruppe behält die Reihenfolge der letzten Nutzung.",
         shelfFileMissing: "Die Datei existiert nicht mehr",
         previewSizeSmall: "Klein",
         mixerSoundEffectsOutputTitle: "Systemtöne",

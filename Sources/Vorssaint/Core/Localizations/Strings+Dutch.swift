@@ -1069,6 +1069,8 @@ extension Strings {
         highlightsSeeAll: "Bekijk alle wijzigingen",
         switcherCurrentSpaceOnly: "Toon alleen het huidige bureaublad",
         switcherCurrentSpaceOnlyCaption: "Toont vensters van het huidige bureaublad. Schermvullende vensters van andere bureaubladen verschijnen ook zolang ‘Toon schermvullende vensters’ aanstaat.",
+        switcherCurrentSpaceFirst: "Toon het huidige bureaublad eerst",
+        switcherCurrentSpaceFirstCaption: "Vensters van het huidige bureaublad staan vóór die van andere bureaubladen. Elke groep behoudt de volgorde van recent gebruik.",
         shelfFileMissing: "Het bestand bestaat niet meer",
         previewSizeSmall: "Klein",
         mixerSoundEffectsOutputTitle: "Systeemgeluiden",

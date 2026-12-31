@@ -273,6 +273,30 @@ enum SwitcherQuickCommitTests {
                                                      knownWindowIDs: [44, 45], isCancelled: { false })
         suite.expect(reordered.list.items.map(\.id) == [source.id, destination.id, raised.id],
                      "raising an already known window without focusing it preserves the observed previous window")
+
+        // With the current desktop first, a previous window on another
+        // desktop does not jump ahead of a window on this one.
+        let here = SwitcherItem.window(id: 46, title: "Here", appName: "Editor", pid: host,
+                                       isOnScreen: true, frame: frame)
+        let elsewhere = SwitcherItem.window(id: 47, title: "Elsewhere", appName: "Editor", pid: host,
+                                            isOnScreen: false, frame: frame).withHiddenSpaceState(true)
+        let preferences = SwitcherFullscreenScopeTests.Preferences.standard
+        let previousValues = preferences.values
+        defer { preferences.values = previousValues }
+        Reader.items = [source, here, elsewhere]
+        tracker.history = [47]
+        Opening.WindowUseTracker.physicalOrder = [43, 46]
+        Opening.WindowUseTracker.confirmedFocus = nil
+        Opening.WindowUseTracker.confirmedFocus = 47
+        Opening.WindowActivator.focusedWindow = 43
+        for first in [false, true] {
+            preferences.values[DefaultsKey.switcherCurrentSpaceFirst] = first
+            let tiered = Reader.readFrontAppSelection(snapshot: snapshot, frontmostPID: host, displayScope: nil,
+                                                      knownWindowIDs: [43, 46, 47], isCancelled: { false })
+            let expected = first ? [source.id, here.id, elsewhere.id] : [source.id, elsewhere.id, here.id]
+            suite.expect(tiered.list.items.map(\.id) == expected,
+                         "the previous window elsewhere is promoted within its desktop tier (first: \(first)), got \(tiered.list.items.map(\.id))")
+        }
     }
 
     private static func embeddedHelperQueries(_ suite: TestSuite) {

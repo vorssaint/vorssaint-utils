@@ -370,6 +370,15 @@ enum SwitcherRememberedSelectionTests {
         let capped = select()
         suite.expect(capped.items.count == 48 && capped.items.contains { $0.pid == 300 },
                      "the visible cap reserves an entry for another app on a crowded desktop")
+        // With every desktop listed, the current one first, an app with a
+        // window here is not represented by its fullscreen window elsewhere.
+        Preferences.standard.values = [DefaultsKey.switcherMergeTabs: true, DefaultsKey.switcherCurrentSpaceFirst: true]
+        remembered = Enumerator.WindowList(
+            items: [window(1), window(2, pid: 2, hiddenSpace: true, fullscreen: true), window(3, pid: 2)],
+            sourceItems: [])
+        Tracker.shared.history = [2, 3, 1]
+        suite.expect(select().items.compactMap(\.windowID) == [1, 3],
+                     "current-desktop-first keeps the app's window here over its fullscreen window elsewhere")
     }
 
     private static func backgroundTitles(_ suite: TestSuite) {
@@ -554,7 +563,7 @@ enum SwitcherRememberedSelectionTests {
         var pending: UInt64?
         var results: [UInt64: [CGWindowID]] = [:]
         func resume() {
-            guard let generation = pending, inventory.readyForSession(currentSpaceOnly: true),
+            guard let generation = pending, inventory.readyForSession(dependsOnSpace: true),
                   let selection = inventory.selection(for: generation, scope: .frontmostApp,
                                                       frontmostPID: new.pid, displayScope: nil) else { return }
             results[generation] = selection.list.items.compactMap(\.windowID)

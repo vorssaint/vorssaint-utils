@@ -1041,6 +1041,8 @@ extension Strings {
         highlightsSeeAll: "Усі зміни",
         switcherCurrentSpaceOnly: "Показувати лише поточний робочий стіл",
         switcherCurrentSpaceOnlyCaption: "Показує вікна поточного робочого стола. Якщо ввімкнено показ повноекранних вікон, вони також відображаються з інших робочих столів.",
+        switcherCurrentSpaceFirst: "Спершу поточний робочий стіл",
+        switcherCurrentSpaceFirstCaption: "Вікна поточного робочого стола йдуть перед вікнами інших робочих столів. Кожна група зберігає порядок нещодавнього використання.",
         shelfFileMissing: "Файл більше не існує",
         previewSizeSmall: "Малий",
         mixerSoundEffectsOutputTitle: "Системні звуки",

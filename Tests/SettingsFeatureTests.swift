@@ -200,6 +200,12 @@ enum SettingsFeatureTests {
                      "hover mode hides click-only options even with the preference saved")
         defaults.removeObject(forKey: DefaultsKey.notchCloseOnPointerExit)
         defaults.removeObject(forKey: DefaultsKey.notchOpenOnHover)
+        suite.expect(pages(of: Strings.enUS.switcherCurrentSpaceFirst) == [.switcher],
+                     "search offers listing the current desktop first while every desktop is listed")
+        defaults.set(true, forKey: DefaultsKey.switcherCurrentSpaceOnly)
+        suite.expect(pages(of: Strings.enUS.switcherCurrentSpaceFirst).isEmpty,
+                     "search leaves out the current-desktop-first switch while only the current desktop is listed")
+        defaults.removeObject(forKey: DefaultsKey.switcherCurrentSpaceOnly)
 
         let music = FeatureStrings.notchMusicExtras(.enUS)
         let notch = FeatureStrings.notch(.enUS)
