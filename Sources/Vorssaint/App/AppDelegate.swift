@@ -213,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
-                    .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
+                    .mouseClickDebounce, .superKey, .quitWindowProtection, .shortcutCheatSheet, .mixer, .musicBlock, .notch,
                 ]
                 // Cleaning Mode owns these taps until it releases the lock.
                 if AppFeature.cleaningMode.isAvailable && CleaningModeManager.shared.isActive {

@@ -284,6 +284,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/EventTap.swift
         Sources/Vorssaint/Core/QuitProtectionSupport.swift
         Sources/Vorssaint/Core/QuitProtectionStrings.swift
+        Sources/Vorssaint/Core/CheatSheetStrings.swift
+        Sources/Vorssaint/Services/CheatSheet/CheatSheetSupport.swift
         Sources/Vorssaint/Core/CalendarPermissionReader.swift
         Sources/Vorssaint/Core/Defaults.swift
         Sources/Vorssaint/Core/DefaultsChangeObserver.swift
