@@ -7,16 +7,17 @@ import CoreGraphics
 import Foundation
 import IOKit
 
-/// Middle-click emulation for trackpads: a three-finger PHYSICAL click (four
-/// while macOS three-finger drag owns three fingers) becomes a middle click
-/// (mouse wheel click), and an opt-in tap mode fires
-/// it from a light three or four finger tap (issue #161). By default taps,
-/// swipes and resting fingers never click. Contact data comes from the
-/// MultitouchSupport private framework (the only source; every middle-click
-/// utility uses it), loaded via dlopen/dlsym so a macOS that changes it
-/// degrades to the feature simply staying off. Requires Accessibility for
-/// the event tap. The same tap recognizer also opens the radial menu from a
-/// four-finger tap, so the service runs for either feature.
+/// Middle-click emulation, from two triggers that work together or alone. A
+/// three-finger PHYSICAL click (four while macOS three-finger drag owns three
+/// fingers) becomes a middle click (mouse wheel click), and an opt-in tap mode
+/// fires it from a light three or four finger tap (issue #161). An opt-in key
+/// + click fires it from any mouse or trackpad, read from the click's own
+/// flags. By default taps, swipes and resting fingers never click. Contact
+/// data comes from the MultitouchSupport private framework (the only source;
+/// every middle-click utility uses it), loaded via dlopen/dlsym so a macOS
+/// that changes it degrades to the touch triggers simply staying off. Requires
+/// Accessibility for the event tap. The same tap recognizer also opens the
+/// radial menu from a four-finger tap, so the service runs for either feature.
 final class MiddleClickService: ObservableObject {
     static let shared = MiddleClickService()
 
@@ -48,12 +49,32 @@ final class MiddleClickService: ObservableObject {
     /// Whether presses are turned into middle clicks. Off while the service
     /// runs only for the radial menu's tap. Guarded by `tapStateLock`.
     private var middleClickOn = false
-    /// A physical primary or secondary press is currently being relayed as a
-    /// middle button, so its drag and release must transform too.
-    private var middleButtonHeld = false
-    /// A duplicate native down was dropped; its drag and up must be dropped as
-    /// well instead of leaking an orphan event or ending the real held click.
-    private var suppressedButtonSequence = false
+    /// The three-finger press trigger. Guarded by `tapStateLock`.
+    private var threeFingerOn = false
+    /// The chord whose click becomes a middle click, empty while key + click
+    /// is off. Guarded by `tapStateLock`.
+    private var keyClickKeys: CGEventFlags = []
+    /// A trigger reads trackpad contact. Key + click alone does not, so it
+    /// runs with no trackpad and leaves the contact callbacks off. Main thread.
+    private var touchWanted = false
+    /// The physical button whose press is currently being relayed as the
+    /// middle button, so its drag and release must transform too. Only its
+    /// own release ends the press. Nil while no press is relayed.
+    private var middleButtonSource: CGMouseButton?
+    /// The chord that started the held press, kept out of its drags and
+    /// release as well. Empty for a press made without it.
+    private var middleButtonKeys: CGEventFlags = []
+    /// Whether the held press came with the press fingers on the trackpad,
+    /// chord or not. The trackpad has one physical button, so any other press
+    /// during it is a synthesized duplicate, any movement is its drag, and
+    /// only its fingers bounce. A key + click from a mouse leaves the other
+    /// button a click of its own.
+    private var middleButtonFingerPress = false
+    /// Buttons whose duplicate native down was dropped. Each one's up, and any
+    /// drag that does not continue the middle drag, must be dropped as well
+    /// instead of leaking an orphan event or ending the real held click,
+    /// whichever button is released first.
+    private var suppressedButtons: Set<CGMouseButton> = []
     /// The process that received the transformed down. A recovery up targets
     /// the same process even while this app is terminating.
     private var middleButtonTargetPID: pid_t?
@@ -105,7 +126,12 @@ final class MiddleClickService: ObservableObject {
         let defaults = UserDefaults.standard
         let enabled = AppFeature.middleClick.isAvailable
             && defaults.bool(forKey: DefaultsKey.middleClickEnabled)
-        let tap = enabled ? Defaults.sanitizedMiddleClickTapFingers(
+        let triggers = MiddleClickSupport.triggers(
+            featureOn: enabled,
+            threeFingerOn: defaults.bool(forKey: DefaultsKey.middleClickThreeFingerEnabled),
+            keyClickOn: defaults.bool(forKey: DefaultsKey.middleClickKeyClickEnabled),
+            storedKeys: defaults.string(forKey: DefaultsKey.middleClickKeyClickKeys))
+        let tap = triggers.threeFinger ? Defaults.sanitizedMiddleClickTapFingers(
             defaults.integer(forKey: DefaultsKey.middleClickTapFingers)) : 0
         let radialMenuTap = MiddleClickSupport.radialMenuTapFingers(
             radialMenuWantsTap: AppFeature.radialMenu.isAvailable
@@ -113,7 +139,12 @@ final class MiddleClickService: ObservableObject {
                 && RadialMenuSupport.decodeProfiles(defaults.data(forKey: DefaultsKey.radialMenuProfiles),
                                                     defaults: defaults).contains(where: \.trackpadTap),
             middleClickTapFingers: tap)
-        tapStateLock.withLock { middleClickOn = enabled }
+        tapStateLock.withLock {
+            middleClickOn = triggers.anyOn
+            threeFingerOn = triggers.threeFinger
+            keyClickKeys = triggers.keys
+        }
+        touchWanted = triggers.threeFinger || radialMenuTap > 0
         stateLock.lock()
         tapFingers = tap
         radialMenuTapFingers = radialMenuTap
@@ -121,7 +152,7 @@ final class MiddleClickService: ObservableObject {
         stateLock.unlock()
         refreshDragGestureConflict()
         if SessionActivitySupport.tapShouldRun(
-            featureWanted: enabled || radialMenuTap > 0,
+            featureWanted: triggers.anyOn || radialMenuTap > 0,
             accessibilityGranted: AXIsProcessTrusted(),
             sessionIsActive: SessionActivity.shared.isActive
         ) {
@@ -139,8 +170,10 @@ final class MiddleClickService: ObservableObject {
         dragGestureCache = (enabled, ProcessInfo.processInfo.systemUptime)
         dragGestureRefreshScheduled = false
         dragLock.unlock()
-        if systemDragGestureConflict != enabled {
-            systemDragGestureConflict = enabled
+        // The system gesture only gets in the way of the three-finger press.
+        let conflict = enabled && tapStateLock.withLock { threeFingerOn }
+        if systemDragGestureConflict != conflict {
+            systemDragGestureConflict = conflict
         }
         stateLock.lock()
         tapDragConflict = enabled
@@ -183,8 +216,13 @@ final class MiddleClickService: ObservableObject {
     // MARK: - Lifecycle
 
     private func start() {
-        guard tapStateLock.withLock({ tap }) == nil else { return }
-        guard Multitouch.available else {
+        guard tapStateLock.withLock({ tap }) == nil else {
+            // Already running: the triggers may have changed.
+            syncMultitouch()
+            return
+        }
+        // Only the touch triggers need the framework; key + click does not.
+        guard Multitouch.available || tapStateLock.withLock({ !keyClickKeys.isEmpty }) else {
             touchDeviceMissing = true
             return
         }
@@ -217,7 +255,7 @@ final class MiddleClickService: ObservableObject {
         }
         CGEvent.tapEnable(tap: tap, enable: true)
 
-        startMultitouch()
+        syncMultitouch()
         installObservers()
         isRunning = true
     }
@@ -242,7 +280,7 @@ final class MiddleClickService: ObservableObject {
         removeObservers()
         tapStateLock.withLock {
             lastTransformEnd = nil
-            suppressedButtonSequence = false
+            suppressedButtons = []
         }
         stateLock.lock()
         fingerCount = 0
@@ -257,9 +295,20 @@ final class MiddleClickService: ObservableObject {
     /// Trackpads come and go across sleep and Bluetooth: drop every contact
     /// registration and rebuild from the current device list.
     private func restartMultitouch() {
-        guard tapStateLock.withLock({ tap }) != nil else { return }
+        guard touchWanted, tapStateLock.withLock({ tap }) != nil else { return }
         stopMultitouch()
         startMultitouch()
+    }
+
+    /// Contact frames run only while a trigger reads them, and without one a
+    /// missing trackpad is nothing to warn about.
+    private func syncMultitouch() {
+        if touchWanted {
+            startMultitouch()
+        } else {
+            stopMultitouch()
+            touchDeviceMissing = false
+        }
     }
 
     private func startMultitouch() {
@@ -458,7 +507,12 @@ final class MiddleClickService: ObservableObject {
     /// transformed into a second one.
     private func postMiddleTap() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.tapStateLock.withLock({ self.tap }) != nil else { return }
+            guard let self else { return }
+            // A press relayed as the middle button still holds it down, so a
+            // second middle click would reach the app in the middle of it.
+            guard self.tapStateLock.withLock({ self.tap != nil && self.middleButtonSource == nil }) else {
+                return
+            }
             let position = CGEvent(source: nil)?.location ?? .zero
             // Nothing is synthesized over an app on the exception list.
             guard !MouseAppExceptions.shared.excludesPointerTarget(.middleClick, at: position) else { return }
@@ -518,6 +572,7 @@ final class MiddleClickService: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         switch type {
         case .leftMouseDown, .rightMouseDown:
+            let button = MiddleClickSupport.nativeButton(for: type)
             stateLock.lock()
             if tapStartUptime != nil { tapSawButton = true }
             stateLock.unlock()
@@ -526,20 +581,30 @@ final class MiddleClickService: ObservableObject {
                 tapStateLock.unlock()
                 return Unmanaged.passUnretained(event)
             }
-            if suppressedButtonSequence {
+            if suppressedButtons.contains(button) {
                 tapStateLock.unlock()
                 return nil
             }
             var releaseLostHold = false
-            if middleButtonHeld {
+            if let source = middleButtonSource {
+                if button != source && !middleButtonFingerPress {
+                    // Without the press fingers on the trackpad, as from a
+                    // mouse, a key + click leaves the other button a click of
+                    // its own: it reaches the app unchanged, and either button
+                    // may be released first.
+                    tapStateLock.unlock()
+                    return Unmanaged.passUnretained(event)
+                }
                 // A lost release must not swallow the user's clicks forever.
                 if now - middleButtonHeldSince > 10 {
                     releaseLostHold = true
                 } else {
-                    // Duplicate synthesized press while the middle button is
-                    // already being relayed: drop its whole sequence without
-                    // ending the real held click.
-                    suppressedButtonSequence = true
+                    // A second press of the held button, or any press during a
+                    // three-finger press on the trackpad's single click, is a
+                    // synthesized duplicate while the middle button is already
+                    // being relayed: drop its whole sequence without ending
+                    // the real held click.
+                    suppressedButtons.insert(button)
                     tapStateLock.unlock()
                     return nil
                 }
@@ -559,53 +624,79 @@ final class MiddleClickService: ObservableObject {
             let age = now - lastFrameUptime
             let settledFor = now - fingerCountSince
             stateLock.unlock()
-            let sinceLastTransformEnd = tapStateLock.withLock { lastTransformEnd }
+            let (sinceLastTransformEnd, pressOn, clickKeys) = tapStateLock.withLock {
+                (lastTransformEnd, threeFingerOn, keyClickKeys)
+            }
+            let keyClick = MiddleClickSupport.isKeyClick(type: type, flags: event.flags, keys: clickKeys)
+            let dragGesture = dragGestureEnabled(now: now)
             let action = MiddleClickSupport.actionForClick(
                 fingerCount: count,
                 frameAge: age,
                 settledFor: settledFor,
                 sinceLastTransformEnd: sinceLastTransformEnd.map { now - $0 },
-                systemDragGestureEnabled: dragGestureEnabled(now: now)
+                systemDragGestureEnabled: dragGesture,
+                keyClick: keyClick,
+                fingerPressOn: pressOn
             )
             switch action {
             case .passThrough:
                 return Unmanaged.passUnretained(event)
             case .swallow:
-                tapStateLock.withLock { suppressedButtonSequence = true }
+                tapStateLock.withLock { _ = suppressedButtons.insert(button) }
                 return nil
             case .transform:
                 let targetPID = event.getIntegerValueField(.eventTargetUnixProcessID)
+                let heldKeys: CGEventFlags = keyClick ? clickKeys : []
+                let fingerPress = MiddleClickSupport.pressFingersOnPad(fingerCount: count, frameAge: age,
+                                                                       systemDragGestureEnabled: dragGesture)
                 tapStateLock.withLock {
-                    middleButtonHeld = true
+                    middleButtonSource = button
                     middleButtonHeldSince = now
                     middleButtonTargetPID = targetPID > 0 ? pid_t(targetPID) : nil
+                    middleButtonKeys = heldKeys
+                    middleButtonFingerPress = fingerPress
                 }
-                return Unmanaged.passUnretained(asMiddle(event, type: .otherMouseDown))
+                return Unmanaged.passUnretained(
+                    MiddleClickSupport.asMiddle(event, type: .otherMouseDown, dropping: heldKeys))
             }
         case .leftMouseDragged, .rightMouseDragged:
-            let (held, suppressed) = tapStateLock.withLock {
-                (middleButtonHeld, suppressedButtonSequence)
+            let button = MiddleClickSupport.nativeButton(for: type)
+            let (source, suppressed, heldKeys, fingerPress) = tapStateLock.withLock {
+                (middleButtonSource, suppressedButtons.contains(button), middleButtonKeys,
+                 middleButtonFingerPress)
             }
-            if held {
-                return Unmanaged.passUnretained(asMiddle(event, type: .otherMouseDragged))
+            // The held button's movement drags the middle button. A press on
+            // the trackpad is one physical click that macOS may report for
+            // either button, so there any movement continues the middle drag;
+            // during a key + click from a mouse the other button is a click of
+            // its own and keeps its own drag.
+            if let source, button == source || fingerPress {
+                return Unmanaged.passUnretained(
+                    MiddleClickSupport.asMiddle(event, type: .otherMouseDragged, dropping: heldKeys))
             }
             return suppressed ? nil : Unmanaged.passUnretained(event)
         case .leftMouseUp, .rightMouseUp:
+            let button = MiddleClickSupport.nativeButton(for: type)
             tapStateLock.lock()
-            if suppressedButtonSequence {
-                suppressedButtonSequence = false
+            if suppressedButtons.remove(button) != nil {
                 tapStateLock.unlock()
                 return nil
             }
-            guard middleButtonHeld else {
+            guard middleButtonSource == button else {
                 tapStateLock.unlock()
                 return Unmanaged.passUnretained(event)
             }
-            middleButtonHeld = false
+            middleButtonSource = nil
             middleButtonTargetPID = nil
-            lastTransformEnd = now
+            let heldKeys = middleButtonKeys
+            middleButtonKeys = []
+            // Only the trackpad's fingers bounce, so only their press arms the
+            // bounce guard; a key + click from a mouse leaves the next press alone.
+            if middleButtonFingerPress { lastTransformEnd = now }
+            middleButtonFingerPress = false
             tapStateLock.unlock()
-            return Unmanaged.passUnretained(asMiddle(event, type: .otherMouseUp))
+            return Unmanaged.passUnretained(
+                MiddleClickSupport.asMiddle(event, type: .otherMouseUp, dropping: heldKeys))
         default:
             return Unmanaged.passUnretained(event)
         }
@@ -615,12 +706,15 @@ final class MiddleClickService: ObservableObject {
     /// when the native release was lost or the event tap is being torn down.
     private func releaseHeldMiddleButton() {
         tapStateLock.lock()
-        suppressedButtonSequence = false
-        guard middleButtonHeld else {
+        suppressedButtons = []
+        guard middleButtonSource != nil else {
             tapStateLock.unlock()
             return
         }
-        middleButtonHeld = false
+        middleButtonSource = nil
+        middleButtonKeys = []
+        let fingerPress = middleButtonFingerPress
+        middleButtonFingerPress = false
         let targetPID = middleButtonTargetPID
         middleButtonTargetPID = nil
         tapStateLock.unlock()
@@ -637,15 +731,9 @@ final class MiddleClickService: ObservableObject {
         // CGEvent posting is asynchronous. During app termination, keep this
         // process alive just long enough for WindowServer to deliver the up.
         Thread.sleep(forTimeInterval: 0.02)
-        tapStateLock.withLock { lastTransformEnd = ProcessInfo.processInfo.systemUptime }
-    }
-
-    /// Rewrites the event in place: same position, timestamp and modifiers,
-    /// but a middle-button event instead of its native button.
-    private func asMiddle(_ event: CGEvent, type: CGEventType) -> CGEvent {
-        event.type = type
-        event.setIntegerValueField(.mouseEventButtonNumber, value: 2)
-        return event
+        if fingerPress {
+            tapStateLock.withLock { lastTransformEnd = ProcessInfo.processInfo.systemUptime }
+        }
     }
 }
 
