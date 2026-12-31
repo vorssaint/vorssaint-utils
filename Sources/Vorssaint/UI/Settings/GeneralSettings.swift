@@ -8,6 +8,7 @@ import ServiceManagement
 struct GeneralSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var appearance = AppAppearanceController.shared
+    @ObservedObject private var iconColors = IconColorController.shared
     @ObservedObject private var hotkeys = HotkeyManager.shared
     // Seeded from the stored choice so the switch does not flash off while
     // the status read is still on its way.
@@ -88,6 +89,8 @@ struct GeneralSettings: View {
         }
     }
 
+    private var iconColorStrings: IconColorStrings { FeatureStrings.iconColors(l10n.language) }
+
     private var appearanceCard: some View {
         SettingsCard(title: appearanceStrings.label) {
             HStack(spacing: 10) {
@@ -103,6 +106,18 @@ struct GeneralSettings: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Divider()
+            SettingsChoiceRow(symbol: "swatchpalette", title: iconColorStrings.label,
+                              selection: $iconColors.style) {
+                ForEach(IconColorStyle.allCases) { style in
+                    Text(iconColorStrings.title(style)).tag(style)
+                }
+            }
+            Text(iconColorStrings.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, settingsRowTextInset)
 #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 Divider()
