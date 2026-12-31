@@ -87,6 +87,7 @@ final class AudioInputDeviceManager: ObservableObject {
 
     func stop() {
         removeVolumeListeners()
+        releaseZeroMutes()
         // Priority selections are meant to survive a quit and the next
         // launch. Only the singular preferred-microphone override is restored.
         if !inputPriorityIsActive {
@@ -196,18 +197,20 @@ final class AudioInputDeviceManager: ObservableObject {
             let gain = Float32(clamped)
             let mute = MicMuteService.shared
             let deviceID = device.audioObjectID
+            let isCurrent = {
+                Self.defaultInputDeviceID() == deviceID && Self.inputDeviceUID(for: deviceID) == uid
+                    && mute.inputVolumeAdjustmentLifetime == muteLifetime
+                    && self.volumeWriteLock.withLock { self.volumeWriteLifetime == lifetime }
+            }
             mute.withUnmutedInput(lifetime: muteLifetime) {
                 Self.writeInputVolume(on: deviceID) { address in
-                    mute.writeMixerGain(for: uid, isCurrent: {
-                        Self.defaultInputDeviceID() == deviceID && Self.inputDeviceUID(for: deviceID) == uid
-                            && mute.inputVolumeAdjustmentLifetime == muteLifetime
-                            && self.volumeWriteLock.withLock { self.volumeWriteLifetime == lifetime }
-                    }) {
+                    mute.writeMixerGain(for: uid, isCurrent: isCurrent) {
                         var address = address
                         var value = gain
                         return AudioObjectSetPropertyData(deviceID, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
                     }
                 }
+                Self.matchZeroMute(on: deviceID, uid: uid, requested: gain, isCurrent: isCurrent)
             }
             DispatchQueue.main.async {
                 guard self.volumeWriteLock.withLock({ self.volumeWriteLifetime == lifetime }) else { return }
@@ -328,6 +331,10 @@ final class AudioInputDeviceManager: ObservableObject {
 
         halQueue.async { [weak self] in
             let snapshot = Self.readSnapshot(request)
+            if let uid = snapshot.resolution.effectiveUID,
+               let device = snapshot.devices.first(where: { $0.uid == uid }) {
+                Self.followZeroMute(on: device.audioObjectID, uid: uid)
+            }
             DispatchQueue.main.async {
                 self?.apply(snapshot, generation: generation)
             }
@@ -594,6 +601,7 @@ final class AudioInputDeviceManager: ObservableObject {
                   self.volumeRefreshGeneration == generation else { return }
             self.halQueue.async { [weak self] in
                 guard let reading = Self.volumeReading(on: deviceID, uid: uid) else { return }
+                Self.followZeroMute(on: deviceID, uid: uid)
                 DispatchQueue.main.async {
                     guard let self,
                           self.listenerInstalled,
@@ -665,6 +673,138 @@ final class AudioInputDeviceManager: ObservableObject {
         for var address in channelInputVolumeAddresses(for: deviceID) where isSettable(deviceID, &address) {
             guard write(address) != nil else { return }
         }
+    }
+
+    // MARK: - Silence at 0%
+
+    /// Zero is the lowest gain an input offers, not silence: a MacBook Air
+    /// microphone reports -12 dB there. An input the mixer holds at 0%
+    /// therefore has its mute switch engaged as well. Each such UID maps to
+    /// the switch elements engaged here, so raising the level never opens one
+    /// that something else muted. Changed only on `halQueue`.
+    private static var zeroMutes: [String: [UInt32]] {
+        get {
+            UserDefaults.standard.dictionary(forKey: DefaultsKey.mixerZeroMutedInputs) as? [String: [UInt32]] ?? [:]
+        }
+        set {
+            guard newValue != zeroMutes else { return }
+            if newValue.isEmpty {
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.mixerZeroMutedInputs)
+            } else {
+                UserDefaults.standard.set(newValue, forKey: DefaultsKey.mixerZeroMutedInputs)
+            }
+        }
+    }
+
+    /// Hands the switches back while the app is not running to release them:
+    /// a level raised in System Settings would otherwise stay silent. The
+    /// inputs stay listed, so the next launch mutes the ones still at 0%.
+    /// Synchronous for the same reason as `restoreOriginalInputDevice`.
+    /// Removing the app forgets them, as no launch will follow.
+    func releaseZeroMutes(forgetting: Bool = false) {
+        let mute = MicMuteService.shared
+        // Under an active Mic Mute these inputs have to stay silent.
+        guard !Self.zeroMutes.isEmpty, let lifetime = mute.inputVolumeAdjustmentLifetime else { return }
+        halQueue.sync {
+            mute.withUnmutedInput(lifetime: lifetime) {
+                for device in Self.inputDevices(defaultUID: nil) where Self.zeroMutes[device.uid] != nil {
+                    Self.releaseZeroMute(on: device.audioObjectID, uid: device.uid, forgetting: forgetting) {
+                        Self.inputDeviceUID(for: device.audioObjectID) == device.uid
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs on `halQueue`. The level can also change outside the mixer, or
+    /// while the input was away or the app was closed.
+    private static func followZeroMute(on deviceID: AudioObjectID, uid: String) {
+        let mute = MicMuteService.shared
+        guard zeroMutes[uid] != nil, let lifetime = mute.inputVolumeAdjustmentLifetime else { return }
+        mute.withUnmutedInput(lifetime: lifetime) {
+            matchZeroMute(on: deviceID, uid: uid, requested: nil) {
+                inputDeviceUID(for: deviceID) == uid && mute.inputVolumeAdjustmentLifetime == lifetime
+            }
+        }
+    }
+
+    /// Runs on `halQueue` within Mic Mute's queue. `requested` is the level
+    /// the user just chose, or nil when following a change made elsewhere.
+    private static func matchZeroMute(on deviceID: AudioObjectID, uid: String, requested: Float32?,
+                                      isCurrent: () -> Bool) {
+        let held = zeroMutes[uid]
+        // The level that was actually reached decides: a driver can refuse it.
+        guard held != nil || requested == 0, isCurrent(), let gain = inputVolume(for: deviceID) else { return }
+        // Drivers may settle slightly above a requested zero.
+        let floor = (requested ?? 0) > 0 ? 0 : MicMuteSupport.residualGainLimit
+        if gain > floor {
+            releaseZeroMute(on: deviceID, uid: uid, forgetting: true, isCurrent: isCurrent)
+        } else if requested == 0 || held?.isEmpty == true {
+            // Without a request a switch is engaged once, never re-asserted
+            // against a driver that answers each write with a notification.
+            engageZeroMute(on: deviceID, uid: uid, isCurrent: isCurrent)
+        }
+    }
+
+    private static func engageZeroMute(on deviceID: AudioObjectID, uid: String, isCurrent: () -> Bool) {
+        var held = zeroMutes[uid] ?? []
+        var isMutable = false
+        let channels = channelInputVolumeAddresses(for: deviceID).map(\.mElement)
+        for element in [kAudioObjectPropertyElementMain] + channels {
+            guard let muted = isMuted(deviceID, element) else { continue }
+            if !muted {
+                var address = muteAddress(element)
+                guard isSettable(deviceID, &address) else { continue }
+                // Recorded before the write, so an exit in between cannot
+                // leave an engaged switch that nothing remembers.
+                let claim = Set(held).union([element]).sorted()
+                zeroMutes[uid] = claim
+                guard isCurrent(), setMuted(true, deviceID, element) == noErr else {
+                    zeroMutes[uid] = held
+                    continue
+                }
+                held = claim
+            }
+            isMutable = true
+            // The main switch covers every channel.
+            if element == kAudioObjectPropertyElementMain, isMuted(deviceID, element) == true { break }
+        }
+        // An input without a usable switch has only its lowest gain.
+        zeroMutes[uid] = isMutable || !held.isEmpty ? held : nil
+    }
+
+    private static func releaseZeroMute(on deviceID: AudioObjectID, uid: String, forgetting: Bool,
+                                        isCurrent: () -> Bool) {
+        guard let held = zeroMutes[uid] else { return }
+        // A switch that could not be released is still this app's to release.
+        let remaining = held.filter { element in
+            guard isMuted(deviceID, element) != false else { return false }
+            return !isCurrent() || setMuted(false, deviceID, element) != noErr
+        }
+        zeroMutes[uid] = forgetting && remaining.isEmpty ? nil : remaining
+    }
+
+    private static func muteAddress(_ element: AudioObjectPropertyElement) -> AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute,
+                                   mScope: kAudioDevicePropertyScopeInput,
+                                   mElement: element)
+    }
+
+    /// Nil when the input has no such switch or it cannot be read.
+    private static func isMuted(_ deviceID: AudioObjectID, _ element: AudioObjectPropertyElement) -> Bool? {
+        var address = muteAddress(element)
+        guard AudioObjectHasProperty(deviceID, &address) else { return nil }
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value != 0
+    }
+
+    private static func setMuted(_ muted: Bool, _ deviceID: AudioObjectID,
+                                 _ element: AudioObjectPropertyElement) -> OSStatus {
+        var address = muteAddress(element)
+        var value: UInt32 = muted ? 1 : 0
+        return AudioObjectSetPropertyData(deviceID, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value)
     }
 
     private static func inputDevices(defaultUID: String?) -> [MixerInputDevice] {

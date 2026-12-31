@@ -155,6 +155,7 @@ enum SettingsBackupSupport {
         DefaultsKey.micMuteMixerHandoffUID,
         DefaultsKey.micMuteManualCheckNeeded,
         DefaultsKey.micMuteMutedDevices,
+        DefaultsKey.mixerZeroMutedInputs,
         DefaultsKey.cleanerLastAutoRun,
         // When the last check ran and what it found belong to one Mac.
         DefaultsKey.appUpdatesLastCheck,
