@@ -99,6 +99,9 @@ struct ShelfTilesView: NSViewRepresentable {
     /// The island lays tiles out sideways: rows fill its height and columns
     /// continue past its edge, so a short strip never scrolls down.
     var sideways = false
+    var dragToReorder = false
+    /// Without a Quick Look callback, double-click opens the file externally.
+    var filePreviewCallback: ((UUID, URL) -> Void)?
 
     static let tileSize = NSSize(width: 78, height: 88)
     static let spacing: CGFloat = 10
@@ -133,11 +136,16 @@ struct ShelfTilesView: NSViewRepresentable {
         // still offer optimizing instead of landing straight on the shelf.
         document.acceptsDrops = !sideways
         document.sideways = sideways
+        document.wantsLayer = true
         scroll.documentView = document
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        if let document = scroll.documentView as? FlippedView {
+            document.dragToReorder = dragToReorder
+            document.filePreviewCallback = filePreviewCallback
+        }
         Self.rebuildTiles(scroll: scroll, items: items, selection: selection, expandedBatches: expandedBatches,
                           pinnedIDs: pinnedIDs, revealID: revealID, revealSerial: revealSerial, coordinator: context.coordinator)
     }
@@ -316,9 +324,110 @@ struct ShelfTilesView: NSViewRepresentable {
         }
     }
 
-    private final class FlippedView: ShelfPanelMoveView {
+    fileprivate final class FlippedView: ShelfPanelMoveView {
         var sideways = false
+        var dragToReorder = false
+        var filePreviewCallback: ((UUID, URL) -> Void)?
         override var isFlipped: Bool { true }
+
+        private(set) var previewTarget: (id: UUID, placement: ShelfTileDropPlacement)?
+        private let gaps = CAShapeLayer()
+        private var pendingExit: DispatchWorkItem?
+
+        override func willRemoveSubview(_ subview: NSView) {
+            resetPreview()
+            super.willRemoveSubview(subview)
+        }
+
+        // Crossing the spacing between tiles should not briefly close the gap.
+        func leaveSlot(_ id: UUID) {
+            guard previewTarget?.id == id else { return }
+            pendingExit?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.resetPreview(animated: true)
+            }
+            pendingExit = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065, execute: work)
+        }
+
+        // Animate the presentation layers only. AppKit must keep hit-testing
+        // the original grid, even as another tile slides beneath the pointer.
+        func preview(_ id: UUID, placement: ShelfTileDropPlacement) {
+            pendingExit?.cancel()
+            pendingExit = nil
+            guard dragToReorder, previewTarget?.id != id || previewTarget?.placement != placement else { return }
+            let tiles = subviews.compactMap { $0 as? ShelfTileView }
+            guard let slots = ShelfService.shared.previewSlots(relativeTo: id, placement: placement),
+                  slots.count <= tiles.count else { resetPreview(); return }
+            previewTarget = (id, placement)
+            let holes = CGMutablePath()
+            var destinations: [UUID: CGRect] = [:]
+            for (slot, tile) in zip(slots, tiles) {
+                if let slot {
+                    destinations[slot] = tile.frame
+                } else {
+                    holes.addRoundedRect(in: tile.frame.insetBy(dx: 1, dy: 1), cornerWidth: 10, cornerHeight: 10)
+                }
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            gaps.frame = bounds
+            gaps.fillColor = NSColor.white.withAlphaComponent(0.06).cgColor
+            gaps.strokeColor = NSColor.white.withAlphaComponent(0.28).cgColor
+            gaps.path = holes
+            if gaps.superlayer == nil { layer?.insertSublayer(gaps, at: 0) }
+            CATransaction.commit()
+            for tile in tiles { tile.previewFrame(destinations[tile.itemID]) }
+        }
+
+        func resetPreview(animated: Bool = false) {
+            guard previewTarget != nil else { return }
+            pendingExit?.cancel()
+            pendingExit = nil
+            previewTarget = nil
+            gaps.removeFromSuperlayer()
+            for case let tile as ShelfTileView in subviews {
+                tile.previewFrame(tile.frame, animated: animated)
+            }
+        }
+
+        // Register the empty strip only for a child drag. At all other
+        // times the island's own surface handles incoming files.
+        private func endTarget(_ sender: NSDraggingInfo) -> UUID? {
+            guard dragToReorder, let last = subviews.last, ShelfService.shared.canExtractDrag else { return nil }
+            let point = convert(sender.draggingLocation, from: nil)
+            let afterLast = sideways
+                ? point.x > last.frame.maxX || (point.x >= last.frame.minX && point.y > last.frame.maxY)
+                : point.y > last.frame.maxY || (point.y >= last.frame.minY && point.x > last.frame.maxX)
+            guard afterLast else { return nil }
+            return ShelfService.shared.items.last?.id
+        }
+
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            if let id = endTarget(sender) {
+                preview(id, placement: .after)
+                return .move
+            }
+            if let id = previewTarget?.id { leaveSlot(id) }
+            return sideways ? [] : super.draggingUpdated(sender)
+        }
+
+        override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+            draggingUpdated(sender)
+        }
+
+        override func draggingExited(_ sender: NSDraggingInfo?) {
+            if !sideways { super.draggingExited(sender) }
+            if let id = previewTarget?.id { leaveSlot(id) }
+        }
+
+        override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+            resetPreview()
+            if let id = endTarget(sender) {
+                return ShelfService.shared.reorderInternalDrag(relativeTo: id, placement: .after)
+            }
+            return !sideways && super.performDragOperation(sender)
+        }
 
         // The island is a fixed window, so its empty tile space must not
         // drag it the way it drags the floating shelf.
@@ -329,11 +438,22 @@ struct ShelfTilesView: NSViewRepresentable {
     }
 }
 
+extension ShelfTilesView {
+    init(shelf: ShelfService, sideways: Bool = false, dragToReorder: Bool,
+         filePreviewCallback: ((UUID, URL) -> Void)?) {
+        self.init(items: shelf.visibleItems, contentRevision: shelf.contentRevision,
+                  selection: shelf.selection, expandedBatches: shelf.expandedBatches,
+                  pinnedIDs: shelf.pinnedIDs, revealID: shelf.revealTargetID, revealSerial: shelf.addSerial,
+                  sideways: sideways, dragToReorder: dragToReorder, filePreviewCallback: filePreviewCallback)
+    }
+}
+
 /// One tile. Click toggles selection; dragging starts a drag of the whole
 /// selection (or just this tile if it isn't selected); a successful drop
 /// removes the dragged tiles from the shelf.
 final class ShelfTileView: NSView, NSDraggingSource {
     private var item: ShelfService.Item
+    fileprivate var itemID: UUID { item.id }
     private let isSelected: Bool
     private let isExpanded: Bool
     private let isPinned: Bool
@@ -389,15 +509,18 @@ final class ShelfTileView: NSView, NSDraggingSource {
         let hasThumbnail = item.hasContentThumbnail
         iconView.frame = well.bounds.insetBy(dx: hasThumbnail ? 4 : 13, dy: hasThumbnail ? 4 : 8)
         iconView.image = item.icon
+        // Even a read-only NSImageView registers file drops. AppKit routes
+        // them independently of hitTest, interrupting the tile at its center.
+        iconView.unregisterDraggedTypes()
     }
 
     private func syncChrome() {
         layer?.backgroundColor = isSelected
-            ? NSColor.controlAccentColor.withAlphaComponent(0.16).cgColor
+            ? NSColor.controlAccentColor.withAlphaComponent(0.09).cgColor
             : nil
         if isSelected || isDropTargeted {
-            layer?.borderWidth = 2
-            layer?.borderColor = NSColor.controlAccentColor.cgColor
+            layer?.borderWidth = isDropTargeted ? 2 : 1
+            layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(isDropTargeted ? 1 : 0.55).cgColor
         } else {
             layer?.borderWidth = 0
             layer?.borderColor = nil
@@ -408,6 +531,30 @@ final class ShelfTileView: NSView, NSDraggingSource {
         guard isDropTargeted != targeted else { return }
         isDropTargeted = targeted
         syncChrome()
+    }
+
+    fileprivate func previewFrame(_ destination: CGRect?, animated: Bool = true) {
+        guard let layer else { return }
+        let key = "shelf.reorder"
+        let previous = layer.presentation()?.transform ?? CATransform3DIdentity
+        layer.removeAnimation(forKey: key)
+        let returning = destination == frame
+        let motion = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if returning && (!motion || CATransform3DIsIdentity(previous)) { return }
+        let animation = CABasicAnimation(keyPath: destination == nil ? "opacity" : "transform")
+        if let destination {
+            let offset = CATransform3DMakeTranslation(destination.minX - frame.minX, destination.minY - frame.minY, 0)
+            animation.fromValue = NSValue(caTransform3D: previous)
+            animation.toValue = NSValue(caTransform3D: offset)
+        } else {
+            animation.fromValue = 0
+            animation.toValue = 0
+        }
+        animation.duration = motion ? 0.18 : 0
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        animation.isRemovedOnCompletion = returning
+        animation.fillMode = .forwards
+        layer.add(animation, forKey: key)
     }
 
     private func buildSubviews() {
@@ -461,6 +608,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
             let badgeY: CGFloat = item.isBatch ? 22 : 4
             let badge = NSImageView(frame: NSRect(x: 4, y: badgeY, width: 16, height: 16))
             badge.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+            badge.unregisterDraggedTypes()
             badge.contentTintColor = .controlAccentColor
             addSubview(badge)
         }
@@ -469,6 +617,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
         if isPinned {
             let badge = NSImageView(frame: NSRect(x: 58, y: 4, width: 17, height: 17))
             badge.image = NSImage(systemSymbolName: "pin.circle.fill", accessibilityDescription: nil)
+            badge.unregisterDraggedTypes()
             badge.contentTintColor = .controlAccentColor
             pinBadge = badge
             addSubview(badge)
@@ -607,6 +756,13 @@ final class ShelfTileView: NSView, NSDraggingSource {
         pin.target = self
         pin.image = NSImage(systemSymbolName: isPinned ? "pin.slash" : "pin", accessibilityDescription: nil)
         menu.addItem(pin)
+        if item.isBatch {
+            let ungroup = NSMenuItem(title: FeatureStrings.notchFiles(L10n.shared.language).ungroup,
+                                     action: #selector(ungroup), keyEquivalent: "")
+            ungroup.target = self
+            ungroup.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: nil)
+            menu.addItem(ungroup)
+        }
         // Notes and links have nothing to open or reveal.
         guard !files.urls.isEmpty else { return menu }
         menu.addItem(.separator())
@@ -705,7 +861,13 @@ final class ShelfTileView: NSView, NSDraggingSource {
         case .openFile:
             guard let first, first.file == item.fileCandidate,
                   let origin = ShelfActionOrigin(self), origin.sharesPresentation(with: first.origin) else { return }
-            shelf.resolveFileForOpening(first.file, from: origin) { reference in
+            shelf.resolveFileForOpening(first.file, from: origin) { [weak self] reference in
+                guard let self else { return }
+                if item.supportsQuickLook,
+                   let callback = (superview as? ShelfTilesView.FlippedView)?.filePreviewCallback {
+                    callback(item.id, reference.filePathURL ?? first.file.url)
+                    return
+                }
                 // Use ShelfWorkspaceOpening's Objective-C signature to pass
                 // the verified NSURL itself, even on systems that bridge it to a path.
                 let workspace: AnyObject = NSWorkspace.shared
@@ -727,7 +889,12 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     @objc private func removeSelf() {
-        ShelfService.shared.removeItem(item.id)
+        window?.makeKey()
+        ShelfService.shared.removeFromFiles([item.id])
+    }
+
+    @objc private func ungroup() {
+        ShelfService.shared.ungroup(item.id)
     }
 
     @objc private func togglePin() {
@@ -800,6 +967,16 @@ final class ShelfTileView: NSView, NSDraggingSource {
         }
     }
 
+    private var strip: ShelfTilesView.FlippedView? { superview as? ShelfTilesView.FlippedView }
+    private weak var extractionStrip: ShelfTilesView.FlippedView?
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        guard !item.isBatch, let strip, strip.sideways, strip.dragToReorder,
+              ShelfService.shared.canExtractDrag else { return }
+        extractionStrip = strip
+        strip.registerForDraggedTypes(ShelfService.tileDropTypes)
+    }
+
     // MARK: NSDraggingSource
 
     func draggingSession(_ session: NSDraggingSession,
@@ -812,6 +989,9 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        extractionStrip?.unregisterDraggedTypes()
+        extractionStrip = nil
+        strip?.resetPreview()
         // A non-empty operation means the drop was accepted somewhere — pull the
         // dragged tiles out of the shelf. A cancelled drag leaves them.
         DispatchQueue.main.async {
@@ -823,31 +1003,43 @@ final class ShelfTileView: NSView, NSDraggingSource {
     // MARK: NSDraggingDestination
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let operation = mergeOperation(for: sender)
-        setDropTargeted(operation != [])
-        if operation != [] { ShelfService.shared.noteInteraction() }
+        let operation = draggingUpdated(sender)
+        if operation != [], !ShelfService.shared.isEdgePeeking {
+            ShelfService.shared.noteInteraction()
+        }
         return operation
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let operation = mergeOperation(for: sender)
-        setDropTargeted(operation != [])
-        return operation
+        let placement = dropPlacement(for: sender)
+        setDropTargeted(placement == .merge)
+        if let placement, placement != .merge {
+            strip?.preview(item.id, placement: placement)
+        } else {
+            strip?.resetPreview(animated: true)
+        }
+        guard placement != nil else { return [] }
+        return ShelfService.shared.isInternalDragActive ? .move : .copy
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
         setDropTargeted(false)
+        strip?.leaveSlot(item.id)
     }
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        ShelfService.shared.canMergePasteboard(sender.draggingPasteboard, into: item.id)
+        dropPlacement(for: sender) != nil
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        let merged = ShelfService.shared.merge(draggingInfo: sender, into: item.id)
+        guard let placement = dropPlacement(for: sender) else { return false }
+        strip?.resetPreview()
         setDropTargeted(false)
-        pendingRebuildAfterDrag = merged
-        return merged
+        let shelf = ShelfService.shared
+        pendingRebuildAfterDrag = placement == .merge
+            ? shelf.merge(draggingInfo: sender, into: item.id)
+            : shelf.reorderInternalDrag(relativeTo: item.id, placement: placement)
+        return pendingRebuildAfterDrag
     }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) {
@@ -864,10 +1056,19 @@ final class ShelfTileView: NSView, NSDraggingSource {
                                    pinnedIDs: ShelfService.shared.pinnedIDs)
     }
 
-    private func mergeOperation(for sender: NSDraggingInfo) -> NSDragOperation {
-        guard ShelfService.shared.canMergePasteboard(sender.draggingPasteboard, into: item.id) else {
-            return []
+    private func dropPlacement(for sender: NSDraggingInfo) -> ShelfTileDropPlacement? {
+        let shelf = ShelfService.shared
+        guard let placement = shelf.tileDropPlacement(for: item.id, dragToReorder: strip?.dragToReorder == true) else { return nil }
+        if placement == .merge {
+            return shelf.canMergePasteboard(sender.draggingPasteboard, into: item.id) ? .merge : nil
         }
-        return ShelfService.shared.isInternalDragActive ? .move : .copy
+        // Only the entry edge has a threshold. Once open, the entire slot accepts the drop.
+        if let strip, let source = sender.draggingSource as? ShelfTileView {
+            guard !source.item.isBatch else { return nil }
+            if source.superview === strip, strip.previewTarget?.id != item.id,
+               !ShelfReorderSupport.reachedTarget(strip.convert(sender.draggingLocation, from: nil),
+                                                  from: source.frame, to: frame) { return nil }
+        }
+        return placement
     }
 }

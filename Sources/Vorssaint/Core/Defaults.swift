@@ -227,10 +227,13 @@ enum DefaultsKey {
     static let shelfShiftToOpen = "shelfShiftToOpen"
     static let shelfDropZoneEnabled = "shelfDropZoneEnabled"
     static let shelfDockPlacement = "shelfDockPlacement"   // ShelfDockPlacement raw value
+    static let shelfPillPosition = "shelfLocalPillPosition" // Display and normalized anchor by placement
     static let shelfEdgeDragEnabled = "shelfEdgeDragEnabled"
     static let shelfCloseAfterDrop = "shelfCloseAfterDrop"
     static let shelfRemoveAfterDrop = "shelfRemoveAfterDrop"
     static let shelfClearOnClose = "shelfClearOnClose"
+    static let notchFilesDragToReorder = "notchFilesDragToReorder"
+    static let notchFilesInlineImagePreview = "notchFilesInlineImagePreview"
     static let shelfShortcutAddsFinderSelection = "shelfShortcutAddsFinderSelection"
     static let shelfAutomaticExclusions = "shelfAutomaticExclusions" // [bundle id] blocks automatic opening only
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
@@ -1549,6 +1552,8 @@ enum Defaults {
         DefaultsKey.notchRestingGlassTint: NotchRestingGlass.defaultTint,
         DefaultsKey.notchRestingGlassFrost: NotchRestingGlass.defaultFrost,
         DefaultsKey.notchShelf: true,
+        DefaultsKey.notchFilesInlineImagePreview: false,
+        DefaultsKey.notchFilesDragToReorder: false,
         DefaultsKey.notchDragReveal: true,
         DefaultsKey.notchCaptureControls: true,
         DefaultsKey.notchQuickPanel: true,

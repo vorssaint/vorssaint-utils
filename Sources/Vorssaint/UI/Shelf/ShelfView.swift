@@ -13,208 +13,242 @@ struct ShelfView: View {
     var dismissSystemImage: String = "xmark"
     var dismissHelp: String? = nil
     var onDismiss: (() -> Void)? = nil
-    /// The docked shelf shows the brand mark as a quiet watermark, so it reads
-    /// as the app's own tray rather than a plain floating card.
-    var brandWatermark: Bool = false
+    var docked = false
 
     @EnvironmentObject private var shelf: ShelfService
     @ObservedObject private var l10n = L10n.shared
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var clearButtonHovered = false
-    @State private var shareButtonHovered = false
     /// The system share sheet points at a real view, which SwiftUI does not
     /// hand out; this invisible one sits behind the share button.
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
-    @State private var pinButtonHovered = false
-    @State private var closeButtonHovered = false
+    @State private var moreHovered = false
+    @State private var expandedTools = false
+    @StateObject private var filePreview = ShelfFilePreview()
+    @AppStorage(DefaultsKey.notchFilesDragToReorder) private var dragToReorder = false
+    @AppStorage(DefaultsKey.notchFilesInlineImagePreview) private var quickLookEnabled = false
 
     private static let panelWidth: CGFloat = 304
-    private static let tileAreaHeight: CGFloat = 188
+    private static let tileAreaHeight = 2 * (ShelfTilesView.tileSize.height + ShelfTilesView.inset) + ShelfTilesView.spacing
+    private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
+
+    private var reveal: ShelfService.PanelReveal? {
+        docked ? shelf.dockedReveal : shelf.panelReveal
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        let expanded = reveal?.isExpanded ?? true
+        let opening = reveal?.isExpanded == true
+        let spring = expanded ? Animation.spring(response: 0.40, dampingFraction: 0.9)
+                              : Animation.spring(response: ShelfService.PanelReveal.closingDuration, dampingFraction: 1)
+        let fade = expanded ? Animation.easeOut(duration: 0.22).delay(0.045)
+                            : Animation.easeIn(duration: 0.11)
+        VStack(alignment: .leading, spacing: 8) {
             header
             tiles
-            if !shelf.items.isEmpty {
+            if !shelf.items.isEmpty || shelf.canUndoFilesEdit {
                 bottomBar
             }
         }
         .padding(14)
         .frame(width: Self.panelWidth)
-        .background(
-            ZStack {
-                HUDBackdrop(cornerRadius: 18)
-                if brandWatermark { brandWatermarkLayer }
-            }
-        )
+        .opacity(expanded ? 1 : 0)
+        .animation(reduceMotion || reveal == nil ? nil : fade, value: opening)
+        .background(HUDBackdrop(cornerRadius: 18))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(isDropTargeted ? Color.accentColor : Color.white.opacity(0.12),
                               lineWidth: isDropTargeted ? 2 : 1)
         )
-        .overlay(alignment: .topLeading) {
-            topMoveHandle
-        }
+        .scaleEffect(expanded ? 1 : 0.16, anchor: reveal?.origin ?? .center)
+        .opacity(expanded ? 1 : 0)
+        .animation(reduceMotion || reveal == nil ? nil : spring, value: opening)
+        .overlay(alignment: .topLeading) { topMoveHandle }
+        .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.15), value: isDropTargeted)
         .animation(.easeOut(duration: 0.18), value: shelf.items)
-        .onHover { inside in
-            shelf.setPointerInsidePanel(inside)
+        .onHover { shelf.setPointerInsidePanel($0) }
+        .onChange(of: shelf.contentRevision) {
+            if let id = filePreview.itemID, !shelf.visibleItems.contains(where: { $0.id == id }) {
+                filePreview.dismiss()
+            }
         }
-
+        .onChange(of: shelf.items.isEmpty) { if shelf.items.isEmpty { expandedTools = false } }
+        .onChange(of: quickLookEnabled) { if !quickLookEnabled { filePreview.dismiss() } }
+        .onReceive(NotificationCenter.default.publisher(for: ShelfService.willHidePanel)) { note in
+            guard let window = shareAnchor.view?.window, note.object as? NSWindow === window else { return }
+            expandedTools = false
+            filePreview.dismiss()
+        }
+        .onDisappear {
+            expandedTools = false
+            filePreview.dismiss()
+        }
     }
 
-    private var isDropTargeted: Bool {
-        shelf.dropTargeted
-    }
-
-    /// The official mark, large and faint in the corner: unmistakably ours,
-    /// never loud enough to fight the tiles.
-    private var brandWatermarkLayer: some View {
-        BrandMark(width: 128, tint: colorScheme == .light ? Color.black : Color.white)
-            .opacity(colorScheme == .light ? 0.05 : 0.08)
-            .rotationEffect(.degrees(-8))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .offset(x: 34, y: 26)
-            .allowsHitTesting(false)
-    }
+    private var isDropTargeted: Bool { shelf.dropTargeted }
 
     private var header: some View {
-        HStack(spacing: 7) {
+        let sorting = dragToReorder && !shelf.items.isEmpty
+        return HStack(spacing: 7) {
             // Drag this region to move the panel; the tiles below stay free to
             // start item drags.
             HStack(spacing: 7) {
-                Image(systemName: "tray.full")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                Image(systemName: sorting ? "arrow.up.arrow.down" : "tray")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 18, height: 20)
+                    .foregroundStyle(sorting ? Color.accentColor : .secondary)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: sorting)
+                    .accessibilityLabel(text.dragToReorder)
+                    .accessibilityHidden(!sorting)
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if !shelf.items.isEmpty {
+                if !shelf.items.isEmpty && shelf.selection.isEmpty {
                     Text("\(shelf.itemCount)")
-                        .font(.system(size: 11, weight: .bold))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.secondary.opacity(0.18)))
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 16)
+                        .background(.primary.opacity(0.07), in: Capsule())
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
             .overlay(WindowMoveHandle())
 
-            if !brandWatermark { pinButton }
-            closeButton
+            if !docked {
+                ShelfFooterIconButton(systemImage: shelf.isPinned ? "pin.fill" : "pin",
+                                      isActive: shelf.isPinned, width: 30,
+                                      title: shelf.isPinned ? l10n.s.shelfUnpin : l10n.s.shelfPin) {
+                    shelf.togglePin()
+                }
+            }
+            ShelfFooterIconButton(systemImage: dismissSystemImage, tint: .primary, width: 30,
+                                  title: dismissHelp ?? l10n.s.menuClose, action: onDismiss ?? { shelf.close() })
         }
     }
 
     private var topMoveHandle: some View {
         WindowMoveHandle(acceptsDrops: true)
-            .frame(width: Self.panelWidth - (brandWatermark ? 58 : 96), height: 55)
-    }
-
-    private var pinButton: some View {
-        Button { shelf.togglePin() } label: {
-            Image(systemName: shelf.isPinned ? "pin.fill" : "pin")
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 30, height: 30)
-                .background(
-                    Circle().fill(shelf.isPinned
-                                  ? Color.accentColor.opacity(pinButtonHovered ? 0.30 : 0.20)
-                                  : Color.white.opacity(pinButtonHovered ? 0.18 : 0.11))
-                )
-                .overlay(
-                    Circle().strokeBorder(shelf.isPinned
-                                          ? Color.accentColor.opacity(0.65)
-                                          : Color.white.opacity(pinButtonHovered ? 0.75 : 0.32),
-                                          lineWidth: 1)
-                )
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(shelf.isPinned ? Color.accentColor : Color.secondary)
-        .onHover { pinButtonHovered = $0 }
-        .help(shelf.isPinned ? l10n.s.shelfUnpin : l10n.s.shelfPin)
-        .accessibilityLabel(shelf.isPinned ? l10n.s.shelfUnpin : l10n.s.shelfPin)
-    }
-
-    private var closeButton: some View {
-        Button { (onDismiss ?? { shelf.close() })() } label: {
-            Image(systemName: dismissSystemImage)
-                .font(.system(size: 13, weight: .semibold))
-                .frame(width: 30, height: 30)
-                .background(
-                    Circle()
-                        .fill(Color.white.opacity(closeButtonHovered ? 0.18 : 0.11))
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(closeButtonHovered ? 0.75 : 0.32), lineWidth: 1)
-                )
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .onHover { closeButtonHovered = $0 }
-        .help(dismissHelp ?? l10n.s.menuClose)
+            .frame(width: Self.panelWidth - (docked ? 58 : 96), height: 52)
+            .help(dragToReorder && !shelf.items.isEmpty ? text.dragToReorder : l10n.s.shelfHint)
     }
 
     private var bottomBar: some View {
-        HStack(spacing: 8) {
-            Text(l10n.s.shelfHint)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            shareButton
-            clearButton
+        HStack(spacing: 6) {
+            if shelf.items.isEmpty {
+                Spacer(minLength: 0)
+                undoButton
+            } else {
+                moreButton
+                if expandedTools {
+                    expandedToolsRow
+                } else {
+                    Spacer(minLength: 0)
+                }
+                shareButton
+                clearButton
+            }
         }
-        .frame(minHeight: 30)
+        .frame(maxWidth: .infinity, minHeight: 30, alignment: .trailing)
+        .overlay(alignment: .top) {
+            Divider().offset(y: -4).allowsHitTesting(false)
+        }
+    }
+
+    /// The four quiet tools shared with the notch shelf: undo, reorder mode,
+    /// select or deselect every visible tile, and inline Quick Look.
+    private var expandedToolsRow: some View {
+        let allSelected = shelf.allVisibleItemsSelected
+        return HStack(spacing: 6) {
+            undoButton
+            ShelfFooterIconButton(systemImage: "arrow.up.arrow.down",
+                                  isActive: dragToReorder,
+                                  title: text.dragToReorder) {
+                dragToReorder.toggle()
+            }
+            ShelfFooterIconButton(systemImage: allSelected ? "minus.circle" : "checkmark.circle",
+                                  isActive: allSelected,
+                                  title: allSelected ? FeatureStrings.clipboard(l10n.language).clearSelection : l10n.s.menuSelectAll) {
+                shelf.toggleVisibleSelection()
+            }
+            ShelfFooterIconButton(systemImage: quickLookEnabled ? "eye.fill" : "eye",
+                                  isActive: quickLookEnabled,
+                                  title: text.previewFiles + " · Quick Look") {
+                quickLookEnabled.toggle()
+            }
+        }
+        .overlay(alignment: .trailing) {
+            Divider().frame(height: 14).offset(x: 3).allowsHitTesting(false)
+        }
+        .transition(reduceMotion ? .opacity : .offset(x: -10).combined(with: .opacity))
+    }
+
+    private var undoButton: some View {
+        ShelfFooterIconButton(systemImage: "arrow.uturn.backward",
+                              isEnabled: shelf.canUndoFilesEdit,
+                              title: l10n.s.menuUndo + " (⌘Z)") {
+            shelf.standalonePanel?.makeKey()
+            shelf.undoFilesEdit()
+        }
+    }
+
+    private var moreButton: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.24)) {
+                expandedTools.toggle()
+            }
+        } label: {
+            HStack(spacing: 0) {
+                ShelfFooterFace(symbol: expandedTools ? "chevron.left" : "ellipsis",
+                                tint: .primary, hovered: moreHovered)
+                if !expandedTools {
+                    Text(text.moreActions)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .foregroundStyle(moreHovered ? .primary : .secondary)
+                        .transition(.opacity)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { moreHovered = $0 }
+        .help(expandedTools ? l10n.s.shelfCollapse : text.moreActions)
+        .accessibilityLabel(expandedTools ? l10n.s.shelfCollapse : text.moreActions)
     }
 
     private var shareButton: some View {
-        // Nothing to send means a button that has to read as unavailable,
-        // hover included, instead of looking exactly like the live one.
-        let enabled = shelf.hasFilesForActions
-        let hovered = shareButtonHovered && enabled
-        return Button(action: shareAction) {
-            footerButtonFace(systemImage: "square.and.arrow.up", tint: .accentColor, hovered: hovered)
-                .background(ShelfSharePickerAnchor(anchor: shareAnchor))
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(hovered ? Color.accentColor : Color.secondary)
-        .opacity(enabled ? 1 : 0.4)
-        .onHover { shareButtonHovered = $0 }
-        .disabled(!enabled)
-        .help(l10n.s.shelfActionShare)
-        .accessibilityLabel(l10n.s.shelfActionShare)
+        ShelfFooterIconButton(systemImage: "square.and.arrow.up", isEnabled: shelf.hasFilesForActions,
+                              title: l10n.s.shelfActionShare, action: shareAction)
+            .background(ShelfSharePickerAnchor(anchor: shareAnchor))
     }
 
-    private var clearButton: some View {
-        Button(action: trashAction) {
-            footerButtonFace(systemImage: shelf.selection.isEmpty ? "trash" : "trash.fill",
-                             tint: .red,
-                             hovered: clearButtonHovered)
+    @ViewBuilder private var clearButton: some View {
+        if shelf.selection.isEmpty {
+            // A borderless SwiftUI Menu shrinks its hit area to the label.
+            // Anchor the native confirmation to the entire footer button.
+            NotchMenuButton(title: l10n.s.shelfClearAll, items: [
+                NotchMenuItem(title: l10n.s.shelfClearAll, symbol: "trash") { [shelf] in
+                    shelf.standalonePanel?.makeKey()
+                    shelf.removeFromFiles()
+                },
+                NotchMenuItem(title: l10n.s.uninstallerCancel)
+            ], cornerRadius: 8) {
+                ShelfFooterFace(symbol: "trash", tint: .red, hovered: clearButtonHovered)
+                    .contentShape(Rectangle())
+            }
+            .onHover { clearButtonHovered = $0 }
+            .help(l10n.s.shelfClearAll)
+            .accessibilityLabel(l10n.s.shelfClearAll)
+        } else {
+            ShelfFooterIconButton(systemImage: "trash.fill", tint: .red,
+                                  title: l10n.s.shelfRemoveSelected, action: removeSelectedAction)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(clearButtonHovered ? Color.red.opacity(0.82) : Color.secondary)
-        .onHover { clearButtonHovered = $0 }
-        .help(shelf.selection.isEmpty ? l10n.s.shelfClearAll : l10n.s.shelfRemoveSelected)
-    }
-
-    /// The shared face of the footer's two buttons.
-    private func footerButtonFace(systemImage: String, tint: Color, hovered: Bool) -> some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 12, weight: .semibold))
-            .frame(width: 42, height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tint.opacity(hovered ? 0.20 : 0.07))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(tint.opacity(hovered ? 0.34 : 0.12), lineWidth: 0.8)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
     private var title: String {
@@ -228,35 +262,32 @@ struct ShelfView: View {
         if shelf.items.isEmpty {
             emptyState
         } else {
-            ShelfTilesView(items: shelf.visibleItems,
-                           contentRevision: shelf.contentRevision,
-                           selection: shelf.selection,
-                           expandedBatches: shelf.expandedBatches,
-                           pinnedIDs: shelf.pinnedIDs,
-                           revealID: shelf.revealTargetID,
-                           revealSerial: shelf.addSerial)
+            ShelfTilesView(shelf: shelf, dragToReorder: dragToReorder,
+                           filePreviewCallback: quickLookEnabled ? { id, url in
+                               filePreview.show(id: id, url: url, shelf: shelf, presenter: shelf.standalonePanel)
+                           } : nil)
                 .frame(height: Self.tileAreaHeight)
         }
     }
 
     private var emptyState: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
-            .foregroundStyle(.secondary.opacity(0.4))
-            .frame(height: Self.tileAreaHeight)
-            .overlay(
-                VStack(spacing: 8) {
-                    Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 21))
-                        .foregroundStyle(.secondary)
-                    Text(l10n.s.shelfEmpty)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                }
-            )
-            .overlay(WindowMoveHandle(acceptsDrops: true))
+        VStack(spacing: 10) {
+            Image(systemName: "tray.and.arrow.down")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(isDropTargeted ? Color.accentColor : .secondary)
+                .frame(width: 48, height: 48)
+                .background((isDropTargeted ? Color.accentColor : .primary).opacity(0.07), in: Circle())
+                .accessibilityHidden(true)
+            Text(l10n.s.shelfEmpty)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.tileAreaHeight)
+        .contentShape(Rectangle())
+        .overlay(WindowMoveHandle(acceptsDrops: true))
     }
 
     private func shareAction() {
@@ -271,12 +302,55 @@ struct ShelfView: View {
         }
     }
 
-    private func trashAction() {
-        if shelf.selection.isEmpty {
-            shelf.clear()
-        } else {
-            shelf.removeItems(Array(shelf.selection))
+    private func removeSelectedAction() {
+        shelf.standalonePanel?.makeKey()
+        shelf.removeFromFiles(Array(shelf.selection))
+    }
+}
+
+private struct ShelfFooterFace: View {
+    let symbol: String
+    let tint: Color
+    let hovered: Bool
+    var active = false
+    var width: CGFloat = 34
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(active || hovered ? tint : Color.primary.opacity(0.65))
+            .frame(width: width, height: 30)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.primary.opacity(hovered ? 0.10 : (active ? 0.055 : 0)))
+            }
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.13), value: hovered)
+    }
+}
+
+private struct ShelfFooterIconButton: View {
+    let systemImage: String
+    var tint: Color = .accentColor
+    var isActive = false
+    var isEnabled = true
+    var width: CGFloat = 34
+    let title: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            ShelfFooterFace(symbol: systemImage, tint: tint, hovered: hovered && isEnabled,
+                            active: isActive, width: width)
         }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
+        .disabled(!isEnabled)
+        .onHover { hovered = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 
