@@ -223,6 +223,7 @@ enum SwitcherFullscreenScopeTests {
         let historyRevision = UUID()
         var history: [CGWindowID] = []
         static func frontToBack() -> FrontToBack { FrontToBack(windows: [], apps: []) }
+        func recordInventory(_ windows: [SwitcherItem], filterPID: pid_t?, revision: UUID) {}
         func reconcile(
             existingWindows: Set<CGWindowID>,
             frontToBack: FrontToBack,

@@ -42,6 +42,7 @@ enum SwitcherRememberedSelectionTests {
         typealias NSRunningApplication = Enumerator.RunningApplication
         typealias NSWindow = OwnWindow
         typealias Permissions = SwitcherHoverSelectionTests.Permissions
+        static func AXIsProcessTrusted() -> Bool { Permissions.shared.accessibility }
 
         final class Desktop {
             let notificationCenter = NotificationCenter()
@@ -119,6 +120,9 @@ enum SwitcherRememberedSelectionTests {
             }
             static var physicalOrder: [CGWindowID]?
             var windows: [CGWindowID] { Tracker.shared.history }
+            func endNavigation(cancelledBeforeWrite: Bool = false) {
+                Self.history.endNavigation(cancelledBeforeWrite: cancelledBeforeWrite)
+            }
             struct FrontToBack {
                 let windows: [CGWindowID]
                 let apps: [pid_t]
@@ -132,10 +136,19 @@ enum SwitcherRememberedSelectionTests {
             func frontAppFocus(for pid: pid_t, appPID: pid_t? = nil) -> WindowFocusHistory.FrontAppFocus {
                 Self.history.focusHistory.frontAppFocus(for: pid, appPID: appPID, now: SwitcherHoverSelectionTests.Queue.time)
             }
-            func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
-                              sourceRequest: WindowFocusHistory.Request? = nil) {
+            func resolvingFocus(_ confirmed: CGWindowID?, in snapshot: WindowFocusHistory.FrontAppFocus)
+                -> WindowFocusHistory.FrontAppFocus {
                 Self.history.windowHistory = windows
-                Self.history.recordSwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
+                let result = Self.history.resolvingFocus(confirmed, in: snapshot)
+                Tracker.shared.history = Self.history.windowHistory
+                return result
+            }
+            func recordSwitch(to windowID: CGWindowID?, pid: pid_t, from previous: CGWindowID?, focusPID: pid_t? = nil,
+                              sourceRequest: WindowFocusHistory.Request? = nil, visible: Bool = true,
+                              activation: WindowActivation? = nil) {
+                Self.history.windowHistory = windows
+                Self.history.recordSwitch(to: windowID, pid: pid, from: previous, focusPID: focusPID,
+                                          sourceRequest: sourceRequest, visible: visible, activation: activation)
                 Tracker.shared.history = Self.history.windowHistory
             }
             func confirmSwitchSource(_ window: CGWindowID, replacing previous: CGWindowID, for request: WindowFocusHistory.Request) {
@@ -183,6 +196,7 @@ enum SwitcherRememberedSelectionTests {
             static var rejectedIDs: Set<CGWindowID> = []
             static var apps: [AppSnapshot] = []
             static var reads: [pid_t?] = []
+            static var unverifiedSurfaces: [SwitcherItem] = []
             static func stackRow(_ item: SwitcherItem, owner: pid_t? = nil, layer: Int = 0) -> [String: Any] {
                 let frame = item.frame.isEmpty ? CGRect(x: 0, y: 0, width: 400, height: 300) : item.frame
                 return [kCGWindowNumber as String: NSNumber(value: item.windowID ?? 0),
@@ -211,6 +225,7 @@ enum SwitcherRememberedSelectionTests {
                 reads.append(filterPID)
                 let captured = forFrontAppSession ? (firstFrontAppItems ?? items) : items
                 var result = WindowList(items: captured.filter { filterPID == nil || $0.pid == filterPID }, sourceItems: [])
+                if !snapshot.accessibilityGranted { result.items += unverifiedSurfaces }
                 if forFrontAppSession {
                     firstFrontAppItems = nil
                     if !focusByRead.isEmpty { WindowActivator.focusedWindow = focusByRead.removeFirst() }
@@ -544,12 +559,20 @@ enum SwitcherRememberedSelectionTests {
             Queues.scans.drain()
             Queues.main.deliveries.drain()
         }
+        let wasGranted = Opening.Permissions.shared.accessibility
+        Opening.Permissions.shared.accessibility = false
+        Windows.unverifiedSurfaces = [window(3, pid: other.pid)]
         inventory.start()
+        Opening.Permissions.shared.accessibility = true
         suite.expect(inventory.excludesFrontmostApp(pid: new.pid, regularBundleIdentifier: "test.excluded")
                      && !inventory.isReady && Windows.reads.isEmpty && Queues.main.debounce.pending.isEmpty
                      && Queues.scans.pending.count == 1,
                      "Never show resolves a regular front app before the startup scan without requesting another read")
         finishScan()
+        suite.expect(inventory.knownWindowIDs == [1],
+                     "the first scan checks live AX trust before admitting unverified helper surfaces")
+        Windows.unverifiedSurfaces = []
+        Opening.Permissions.shared.accessibility = wasGranted
 
         var pending: UInt64?
         var results: [UInt64: [CGWindowID]] = [:]

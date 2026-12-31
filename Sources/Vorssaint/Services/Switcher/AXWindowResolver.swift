@@ -50,9 +50,9 @@ enum AXWindowResolver {
     /// `searchesLonger` is for a single lookup that a whole switch depends on.
     /// Anything that can ask again and again leaves it off.
     static func element(for windowID: CGWindowID, in axApp: AXUIElement, pid: pid_t? = nil,
-                        searchesLonger: Bool = false) -> AXUIElement? {
+                        searchesLonger: Bool = false, isCancelled: () -> Bool = { false }) -> AXUIElement? {
         var appPID: pid_t = 0
-        guard windowID != 0,
+        guard !isCancelled(), windowID != 0,
               AXUIElementGetPid(axApp, &appPID) == .success,
               appPID > 0, appPID != ProcessInfo.processInfo.processIdentifier,
               pid == nil || pid == appPID else { return nil }
@@ -60,26 +60,29 @@ enum AXWindowResolver {
         if AXUIElementCopyAttributeValue(axApp, kAXWindowsAttribute as CFString, &publishedValue) == .success,
            let publishedWindows = publishedValue as? [AXUIElement] {
             for candidate in publishedWindows {
-                if let window = actionElement(candidate, matching: windowID, ownerPID: appPID) {
+                guard !isCancelled() else { return nil }
+                if let window = actionElement(candidate, matching: windowID, ownerPID: appPID, isCancelled: isCancelled) {
                     return window
                 }
             }
         }
 
         for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
+            guard !isCancelled() else { return nil }
             var attributeValue: CFTypeRef?
             if AXUIElementCopyAttributeValue(axApp, attribute as CFString, &attributeValue) == .success,
                let value = attributeValue,
                CFGetTypeID(value) == AXUIElementGetTypeID() {
                 let candidate = (value as! AXUIElement)
-                if let window = actionElement(candidate, matching: windowID, ownerPID: appPID) {
+                if let window = actionElement(candidate, matching: windowID, ownerPID: appPID, isCancelled: isCancelled) {
                     return window
                 }
             }
         }
 
         guard let pid, let element = resolveRemoteElement(windowID: windowID, pid: pid,
-                                                          searchesLonger: searchesLonger) else { return nil }
+                                                          searchesLonger: searchesLonger, isCancelled: isCancelled),
+              !isCancelled() else { return nil }
         // The remote lookup is for a window its app leaves out of the list
         // while the window is still there, on another Space or in full
         // screen. An app also stops listing a window it closed and kept, and
@@ -96,13 +99,13 @@ enum AXWindowResolver {
     /// window. Share one deadline across the list, references and candidates,
     /// and stop at the first unanswered message. Never probe remote tokens.
     static func publishedElement(for windowID: CGWindowID, in axApp: AXUIElement,
-                                 deadline: TimeInterval) -> AXUIElement? {
+                                 deadline: TimeInterval, isCancelled: () -> Bool = { false }) -> AXUIElement? {
         var pid: pid_t = 0
         guard windowID != 0, deadline.isFinite,
               AXUIElementGetPid(axApp, &pid) == .success,
               pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return nil }
         for attribute in [kAXWindowsAttribute, kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
-            guard prepareForRequest(axApp, deadline: deadline) else { return nil }
+            guard !isCancelled(), prepareForRequest(axApp, deadline: deadline) else { return nil }
             var value: CFTypeRef?
             let result = AXUIElementCopyAttributeValue(axApp, attribute as CFString, &value)
             if result == .cannotComplete { return nil }
@@ -116,12 +119,12 @@ enum AXWindowResolver {
                 continue
             }
             for candidate in candidates {
-                guard ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+                guard !isCancelled(), ProcessInfo.processInfo.systemUptime < deadline else { return nil }
                 guard prepareForRequest(candidate, deadline: deadline) else { continue }
                 var id: CGWindowID = 0
                 let idResult = _AXUIElementGetWindow(candidate, &id)
                 if idResult == .cannotComplete { return nil }
-                guard idResult == .success, id == windowID,
+                guard idResult == .success, id == windowID, !isCancelled(),
                       prepareForRequest(candidate, deadline: deadline) else { continue }
                 var role: CFTypeRef?
                 let roleResult = AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute as CFString, &role)
@@ -139,21 +142,22 @@ enum AXWindowResolver {
     /// before returning an action target. Each exact object gets its own timeout;
     /// the matching published reference adds at most one role request.
     private static func actionElement(_ candidate: AXUIElement, matching windowID: CGWindowID,
-                                      ownerPID: pid_t) -> AXUIElement? {
-        guard AXUIElementSetMessagingTimeout(candidate, 0.35) == .success,
+                                      ownerPID: pid_t, isCancelled: () -> Bool) -> AXUIElement? {
+        guard !isCancelled(), AXUIElementSetMessagingTimeout(candidate, 0.35) == .success,
               self.windowID(for: candidate) == windowID,
-              isWindow(candidate, ownerPID: ownerPID) else { return nil }
+              !isCancelled(), isWindow(candidate, ownerPID: ownerPID), !isCancelled() else { return nil }
         return candidate
     }
 
     /// Adapts the shared scan for activation, position and minimize callers.
     /// Restore their ordinary timeout after the short lookup requests.
     private static func resolveRemoteElement(windowID: CGWindowID, pid: pid_t,
-                                             searchesLonger: Bool) -> AXUIElement? {
+                                             searchesLonger: Bool, isCancelled: () -> Bool) -> AXUIElement? {
         guard let element = elementsOnHiddenSpace(
                 windowIDs: [windowID], pid: pid,
                 budget: searchesLonger ? chosenWindowBudget : remoteLookupBudget,
-                limit: searchesLonger ? chosenWindowIDLimit : remoteElementIDLimit)[windowID],
+                limit: searchesLonger ? chosenWindowIDLimit : remoteElementIDLimit,
+                isCancelled: isCancelled)[windowID],
               AXUIElementSetMessagingTimeout(element, 0.35) == .success else { return nil }
         return element
     }

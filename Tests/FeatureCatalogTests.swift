@@ -1817,6 +1817,17 @@ enum FeatureCatalogTests {
 
         suite.expect(activeSet(.fullDiskAccess) == [.cleaner, .uninstaller],
                "cleaner and uninstaller are on-demand full disk users")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.browserFavicons)
+                     && Defaults.registeredDefaults[DefaultsKey.browserFavicons] as? Bool == false,
+               "browser favicons are opt-in and travel with a settings backup")
+        suite.expect(activeSet(.fullDiskAccess, on: [DefaultsKey.switcherEnabled, DefaultsKey.dockPreviewEnabled])
+                     == [.cleaner, .uninstaller],
+               "ordinary window previews do not ask for Safari cache access")
+        suite.expect(activeSet(.fullDiskAccess, on: [DefaultsKey.switcherEnabled, DefaultsKey.browserFavicons])
+                     == [.cleaner, .uninstaller, .switcher]
+                     && activeSet(.fullDiskAccess, on: [DefaultsKey.dockPreviewEnabled, DefaultsKey.browserFavicons])
+                     == [.cleaner, .uninstaller, .dockPreview],
+               "only enabled preview features use Safari cache access with browser favicons on")
         suite.expect(activeSet(.automationFinder, on: [DefaultsKey.finderCutPasteEnabled])
                 == [.finderCutPaste, .uninstaller, .quickToggles],
                "finder automation is used by cut and paste, the uninstaller and the quick toggles")

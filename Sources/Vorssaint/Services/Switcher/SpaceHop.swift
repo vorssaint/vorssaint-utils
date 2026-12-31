@@ -8,10 +8,8 @@ import AppKit
 /// verified against the window server and escalating only when the previous
 /// stage did not make the window's Space visible:
 ///
-///  1. Accessibility is asked to raise the exact window, including windows an
-///     app omits from its published list, and the app is activated cooperatively.
-///     A successful raise or an app with no visible window gets time to travel
-///     natively. Otherwise the window server fronts the target before stepping.
+///  1. Front the selected window and raise it through Accessibility. If that
+///     fails, fall back to cooperative application activation.
 ///  2. If the Space still is not visible, the user's own "move a space"
 ///     shortcut is replayed (key and modifiers read from the system, honoring
 ///     remaps; skipped entirely when the user disabled it), one step at a
@@ -45,7 +43,7 @@ final class SpaceHop {
                               appPID: pid_t,
                               windowOwnerPID: pid_t,
                               sourcePID: pid_t?,
-                              app: NSRunningApplication) -> Bool {
+                              app: NSRunningApplication, writeGuard: SwitcherActivationWriteGuard) -> Bool {
         let topology = SpaceWindowBridge.topology()
         // The topology decides whether the window can be reached at all, so
         // the check only runs when there is a topology to check against.
@@ -62,17 +60,47 @@ final class SpaceHop {
             targetWasObservedRestored: true,
             knownWindowIDs: WindowActivator.focusSnapshot(ownerPID: windowOwnerPID))
         let hop = SpaceHop(windowID: windowID, appPID: appPID, windowOwnerPID: windowOwnerPID,
-                           sourcePID: sourcePID, focusState: focusState, app: app)
+                           sourcePID: sourcePID, focusState: focusState, app: app, writeGuard: writeGuard)
         current = hop
+        hop.observeActivations()
+        WindowUseTracker.shared.beginSpaceHop(to: windowID, pid: appPID, known: focusState.knownWindowIDs,
+                                              activation: writeGuard.activation)
+        writeGuard.activation.beginTravel { [weak hop] in
+            DispatchQueue.main.async { [weak hop] in hop?.finish() }
+        }
         hop.start()
         return true
     }
 
-    static func cancelPending() {
-        current?.restoreCursorIfNeeded()
-        current?.cancelled = true
-        current?.writeGuard?.invalidate()
-        current = nil
+    @discardableResult
+    static func cancelPending() -> CGWindowID? {
+        current?.finish(superseded: true)
+    }
+
+    // Moving through another desktop can briefly front its top application.
+    // A different activation on the same desktop supersedes our pending writes.
+    static func isIntermediateActivation(_ pid: pid_t) -> Bool {
+        guard let hop = current, pid != hop.appPID else { return false }
+        if pid == hop.windowOwnerPID { return true }
+        if hop.writeGuard.isActive, let before = hop.travelOrigin,
+           let visible = SpaceWindowBridge.topology()?.visibleSpaces,
+           !visible.isEmpty, visible != before { return true }
+        cancelPending()
+        return false
+    }
+
+    // Dock previews can start a hop without the switcher's MRU tracker.
+    private var activationObserver: NSObjectProtocol?
+    private func observeActivations() {
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, Self.current === self,
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+            let pid = app.processIdentifier
+            if pid == ProcessInfo.processInfo.processIdentifier && ActivationHandoff.isHandingOff { return }
+            _ = Self.isIntermediateActivation(pid)
+        }
     }
 
     private let windowID: CGWindowID
@@ -81,15 +109,16 @@ final class SpaceHop {
     private let sourcePID: pid_t?
     private let focusState: SwitcherWindowFocusRetryState
     private let app: NSRunningApplication
-    private var cancelled = false
-    private var writeGuard: SwitcherActivationWriteGuard?
+    private let writeGuard: SwitcherActivationWriteGuard
+    private var travelOrigin: Set<UInt64>?
     private var arrowPressesLeft = SpaceHopSupport.maximumArrowSteps
     private var originalCursorLocation: CGPoint?
     private var warpedCursorLocation: CGPoint?
 
     private init(windowID: CGWindowID, appPID: pid_t, windowOwnerPID: pid_t,
                  sourcePID: pid_t?, focusState: SwitcherWindowFocusRetryState,
-                 app: NSRunningApplication) {
+                 app: NSRunningApplication, writeGuard: SwitcherActivationWriteGuard) {
+        self.writeGuard = writeGuard
         self.windowID = windowID
         self.appPID = appPID
         self.windowOwnerPID = windowOwnerPID
@@ -99,38 +128,45 @@ final class SpaceHop {
     }
 
     private func start() {
-        if app.isHidden { app.unhide() }
+        guard writeGuard.isActive else { finish(); return }
+        if app.isHidden, writeGuard.beginWrite() { app.unhide() }
         // Snapshot before raising: the target may already become visible while
         // Accessibility is processing the request.
         let appIsAlreadyHere = appHasWindowOnVisibleSpace()
-        let directRaiseSucceeded = WindowActivator.raiseWindowOnHiddenSpace(windowID: windowID,
-                                                                             pid: windowOwnerPID)
-        let firstStage = SpaceHopSupport.firstStage(appHasWindowOnVisibleSpace: appIsAlreadyHere,
-                                                    directRaiseSucceeded: directRaiseSucceeded)
-        if firstStage == .moveASpace {
+        let raise = WindowActivator.raiseWindowOnHiddenSpace(windowID: windowID, pid: windowOwnerPID,
+                                                            writeGuard: writeGuard)
+        guard writeGuard.isActive else { finish(); return }
+        switch raise {
+        case .targeted:
+            break
+        case .accessibilityOnly:
+            activateApp(options: [])
+        case .failed where appIsAlreadyHere:
+            // Activating a visible sibling won't move Spaces (issue #422).
+            guard writeGuard.beginWrite() else { finish(); return }
             SpaceWindowBridge.frontWindow(windowID, ownerPID: windowOwnerPID)
-        }
-        // frontWindow's synthetic press or activating all windows can divert
-        // native travel to a sibling. Hand off keyboard focus cooperatively
-        // even when the app already has a visible window.
-        let options: NSApplication.ActivationOptions =
-            appIsAlreadyHere || directRaiseSucceeded ? [] : [.activateAllWindows]
-        ActivationHandoff.yield(to: app)
-        if !app.activate(from: NSRunningApplication.current, options: options) {
-            app.activate(options: options)
-        }
-        switch firstStage {
-        case .moveASpace:
+            activateApp(options: [])
             stepWithSpaceShortcut()
-        case .waitForActivationTravel:
-            let visibleBefore = SpaceWindowBridge.topology()?.visibleSpaces ?? []
-            waitForTravel(from: visibleBefore) { outcome in
-                if outcome == .arrived {
-                    self.focusOnArrival()
-                } else {
-                    self.stepWithSpaceShortcut()
-                }
+            return
+        case .failed:
+            activateApp(options: [.activateAllWindows])
+        }
+        let visibleBefore = SpaceWindowBridge.topology()?.visibleSpaces ?? []
+        waitForTravel(from: visibleBefore) { outcome in
+            if outcome == .arrived {
+                self.focusOnArrival()
+            } else {
+                self.stepWithSpaceShortcut()
             }
+        }
+    }
+
+    private func activateApp(options: NSApplication.ActivationOptions) {
+        guard writeGuard.beginWrite() else { return }
+        ActivationHandoff.yield(to: app)
+        guard writeGuard.isActive else { return }
+        if !app.activate(from: NSRunningApplication.current, options: options), writeGuard.isActive {
+            app.activate(options: options)
         }
     }
 
@@ -151,15 +187,19 @@ final class SpaceHop {
                                 deadline: DispatchTime? = nil,
                                 then completion: @escaping (TravelOutcome) -> Void) {
         let deadline = deadline ?? .now() + Self.arrivalTimeout
+        travelOrigin = visibleBefore
         schedule(after: Self.arrivalPollInterval) {
-            guard !self.cancelled else { return }
+            guard self.writeGuard.isActive else { self.finish(); return }
+            self.travelOrigin = nil
             guard let visibleNow = SpaceWindowBridge.topology()?.visibleSpaces else {
                 completion(.stalled)
                 return
             }
-            if !SpaceWindowBridge.isParkedOnHiddenSpace(self.windowID, visibleSpaces: visibleNow) {
+            if SpaceHopSupport.hasArrived(windowSpaces: SpaceWindowBridge.spaces(of: self.windowID),
+                                          visibleSpaces: visibleNow) {
+                self.writeGuard.activation.recordArrival()
                 completion(.arrived)
-            } else if visibleNow != visibleBefore {
+            } else if !visibleNow.isEmpty, visibleNow != visibleBefore {
                 completion(.landedShort)
             } else if .now() < deadline {
                 self.waitForTravel(from: visibleBefore, deadline: deadline, then: completion)
@@ -170,9 +210,21 @@ final class SpaceHop {
     }
 
     /// The hop is over (arrived, gave up or was replaced); drop the keep-alive.
-    private func finish() {
+    @discardableResult
+    private func finish(superseded: Bool = false) -> CGWindowID? {
+        let activation = writeGuard.activation
+        guard Self.current === self,
+              let outcome = activation.finish(visible: windowSpaceIsVisible(), superseded: superseded) else { return nil }
+        Self.current = nil
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+            self.activationObserver = nil
+        }
         restoreCursorIfNeeded()
-        if SpaceHop.current === self { SpaceHop.current = nil }
+        var front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if front == ProcessInfo.processInfo.processIdentifier && ActivationHandoff.isHandingOff { front = nil }
+        WindowUseTracker.shared.endSpaceHop(activation, outcome: outcome, frontmostPID: front)
+        return outcome == .committed ? nil : windowID
     }
 
     private func restoreCursorIfNeeded() {
@@ -191,8 +243,9 @@ final class SpaceHop {
     /// the moment a press changes nothing (shortcut intercepted, edge of the
     /// row, topology changed under us).
     private func stepWithSpaceShortcut() {
-        guard !cancelled else { return }
+        guard writeGuard.isActive else { finish(); return }
         if windowSpaceIsVisible() {
+            writeGuard.activation.recordArrival()
             focusOnArrival()
             return
         }
@@ -227,11 +280,13 @@ final class SpaceHop {
                     originalCursorLocation = CGEvent(source: nil)?.location
                 }
                 let targetPoint = CGPoint(x: bounds.midX, y: bounds.midY)
+                guard writeGuard.isActive else { finish(); return }
                 warpedCursorLocation = targetPoint
                 CGWarpMouseCursorPosition(targetPoint)
             }
         }
         let visibleBefore = topology.visibleSpaces
+        guard writeGuard.isActive else { finish(); return }
         SpaceWindowBridge.pressSpaceShortcut(shortcut)
         waitForTravel(from: visibleBefore) { outcome in
             switch outcome {
@@ -247,19 +302,17 @@ final class SpaceHop {
         }
     }
 
-    /// Accessibility starts describing the window shortly after its Space
-    /// becomes visible; a couple of pulses cover the settling time. Only the
-    /// first one raises unconditionally; the others retry unless the target's
-    /// Space is visible and it is the focused window of the process that owns it, with that process in front.
+    /// The pre-travel front request omits the activation press. AX can already
+    /// report the target as focused before it has keyboard input.
     private func focusOnArrival() {
-        let writeGuard = self.writeGuard ?? SwitcherActivationWriteGuard()
-        self.writeGuard = writeGuard
         for (index, delay) in [0.15, 0.45, 0.9].enumerated() {
-            schedule(after: delay) {
-                guard !self.cancelled, writeGuard.isActive, !self.app.isTerminated else { return }
+            schedule(after: delay) { [writeGuard] in
+                guard writeGuard.isActive, !self.app.isTerminated else { return }
+                let visible = self.windowSpaceIsVisible()
+                if visible { writeGuard.activation.recordArrival() }
                 guard SpaceHopSupport.arrivalPulseShouldFocus(
                     isFirstPulse: index == 0,
-                    targetSpaceIsVisible: self.windowSpaceIsVisible(),
+                    targetSpaceIsVisible: visible,
                     targetWindowID: self.windowID,
                     windowOwnerPID: self.windowOwnerPID,
                     frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
@@ -280,7 +333,8 @@ final class SpaceHop {
 
     /// Whether some visible Space now contains the target window.
     private func windowSpaceIsVisible() -> Bool {
-        !SpaceWindowBridge.isParkedOnHiddenSpace(windowID)
+        guard let visible = SpaceWindowBridge.topology()?.visibleSpaces else { return false }
+        return SpaceHopSupport.hasArrived(windowSpaces: SpaceWindowBridge.spaces(of: windowID), visibleSpaces: visible)
     }
 
     /// An on-screen window (layer 0, visible) means the app is present on a

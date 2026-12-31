@@ -49,7 +49,7 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.vorssaint.window-capture", qos: .userInitiated)
     private let lock = NSLock()
     private let now: () -> TimeInterval
-    private let checkPermission: () -> Void
+    private let checkPermission: (() -> Void)?
     private var pendingCount = 0
     private var turnStartedAt: TimeInterval?
     private var pausedUntil: TimeInterval = 0
@@ -59,15 +59,20 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     /// `checkPermission` asks the question every capture makes the system
     /// ask, with nothing else waiting on the answer.
     init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         checkPermission: @escaping () -> Void = {}) {
+         checkPermission: (() -> Void)? = nil) {
         self.now = now
         self.checkPermission = checkPermission
     }
 
     func capture<Value>(waitingForOtherCaptures: Bool = true,
+                        allowed: (() -> Bool)? = nil,
                         _ operation: @escaping () -> Value?) async -> Value? {
-        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { finish in
-            finish(autoreleasepool(invoking: operation))
+        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { cancelled, finish in
+            guard let start = self.captureStart(allowed: allowed?() ?? true, cancelled: cancelled) else {
+                finish(nil, nil)
+                return
+            }
+            finish(autoreleasepool(invoking: operation), start)
         }
     }
 
@@ -76,18 +81,42 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     /// which would wait on its own turn.
     func perform<Value>(waitingForOtherCaptures: Bool = true,
                         _ operation: @escaping () async -> Value?) async -> Value? {
-        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { finish in
+        await perform(waitingForOtherCaptures: waitingForOtherCaptures) { _ in await operation() }
+    }
+
+    func perform<Value>(waitingForOtherCaptures: Bool = true,
+                        allowed: (() async -> Bool)? = nil,
+                        _ operation: @escaping (_ retryAllowed: () async -> Bool) async -> Value?) async -> Value? {
+        await submit(waitingForOtherCaptures: waitingForOtherCaptures) { cancelled, finish in
             // The next turn waits for this one to return, not for this block.
             self.queue.suspend()
             Task.detached(priority: .userInitiated) {
-                finish(await operation())
-                self.queue.resume()
+                defer { self.queue.resume() }
+                let permitted = await allowed?() ?? true
+                guard var start = self.captureStart(allowed: permitted, cancelled: cancelled) else {
+                    finish(nil, nil)
+                    return
+                }
+                let value = await operation {
+                    guard !cancelled(), self.acceptsRetry else { return false }
+                    if let allowed {
+                        let before = self.now()
+                        let permitted = await allowed()
+                        // Discount eligibility waits only for backoff, not for
+                        // the live turn deadline or permission freshness.
+                        start += self.now() - before
+                        guard permitted else { return false }
+                    }
+                    return !cancelled() && self.acceptsRetry
+                }
+                finish(value, start)
             }
         }
     }
 
     private func submit<Value>(waitingForOtherCaptures: Bool,
-                               _ run: @escaping (_ finish: @escaping (Value?) -> Void) -> Void) async -> Value? {
+                               _ run: @escaping (_ cancelled: @escaping () -> Bool,
+                                                _ finish: @escaping (Value?, TimeInterval?) -> Void) -> Void) async -> Value? {
         guard !Task.isCancelled else { return nil }
         let request = Request<Value>()
         return await withTaskCancellationHandler {
@@ -103,12 +132,12 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
                     return
                 }
                 queue.async {
-                    guard let start = self.beginTurn(unlessCancelled: { request.isFinished }) else {
+                    guard self.beginTurn(unlessCancelled: { request.isFinished }) else {
                         self.lock.withLock { self.pendingCount -= 1 }
                         request.finish(nil)
                         return
                     }
-                    run { value in
+                    run({ request.isFinished }) { value, start in
                         self.endTurn(startedAt: start)
                         request.finish(value)
                     }
@@ -131,18 +160,41 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
     /// what it last saw instead of reading a refusal as a missing window.
     var acceptsCaptures: Bool { lock.withLock { acceptsTurns(at: now()) } }
 
+    // Even without a preview check, dispatch can outlast the turn's preflight.
+    private func captureStart(allowed: Bool, cancelled: () -> Bool) -> TimeInterval? {
+        guard allowed else { return nil }
+        return lock.withLock {
+            let time = now()
+            guard acceptsTurns(at: time), checkPermission == nil || hasFreshCheck(at: time),
+                  !cancelled() else { return nil }
+            return time
+        }
+    }
+
+    // Unlike a new turn, a retry cannot renew an expired preflight.
+    var acceptsRetry: Bool {
+        lock.withLock {
+            let time = now()
+            return turnStartedAt != nil && acceptsTurns(at: time) && hasFreshCheck(at: time)
+        }
+    }
+
+    private func hasFreshCheck(at time: TimeInterval) -> Bool {
+        promptCheckAt.map { time - $0 < Self.permissionCheckLifetime } ?? false
+    }
+
     /// Starts a turn, asking the check again first when its last prompt
-    /// answer is old. Nil leaves the turn without a capture.
-    private func beginTurn(unlessCancelled cancelled: () -> Bool) -> TimeInterval? {
-        guard !cancelled() else { return nil }
+    /// answer is old. False leaves the turn without a capture.
+    private func beginTurn(unlessCancelled cancelled: () -> Bool) -> Bool {
+        guard !cancelled() else { return false }
         let checkIsDue = lock.withLock { () -> Bool? in
             let time = now()
             guard time >= pausedUntil else { return nil }
             turnStartedAt = time
-            return promptCheckAt.map { time - $0 >= Self.permissionCheckLifetime } ?? true
+            return !hasFreshCheck(at: time)
         }
-        guard let checkIsDue else { return nil }
-        if checkIsDue {
+        guard let checkIsDue else { return false }
+        if checkIsDue, let checkPermission {
             let asked = now()
             checkPermission()
             let answered = now()
@@ -155,21 +207,23 @@ final class WindowServerCaptureQueue: @unchecked Sendable {
                     pauseAfterSlowTurn(at: answered, took: answered - asked, reason: "Screen Recording check")
                 }
             }
-            guard prompt else { return nil }
+            guard prompt else { return false }
         }
         // Cancelled while the check was asked: still no capture.
         guard !cancelled() else {
             lock.withLock { turnStartedAt = nil }
-            return nil
+            return false
         }
-        return now()
+        return true
     }
 
-    private func endTurn(startedAt start: TimeInterval) {
+    private func endTurn(startedAt start: TimeInterval?) {
         lock.withLock {
-            let time = now()
             pendingCount -= 1
             turnStartedAt = nil
+            // An abandoned eligibility check neither triggers nor resets backoff.
+            guard let start else { return }
+            let time = now()
             if time - start >= Self.slowCapture {
                 pauseAfterSlowTurn(at: time, took: time - start, reason: "capture")
             } else {

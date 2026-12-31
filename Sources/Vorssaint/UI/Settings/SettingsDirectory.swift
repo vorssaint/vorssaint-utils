@@ -456,7 +456,7 @@ enum SettingsDirectory {
                                                      s.switcherScreenPlacementLabel, s.switcherCurrentDisplayOnly,
                                                      s.switcherCurrentSpaceOnly,
                                                      previews.sectionTitle, s.minimalWindowPreviews,
-                                                     previews.listTitle]),
+                                                     previews.browserFavicons, previews.listTitle]),
                                        ], terms: [
                                         .init([s.switcherTreatHiddenAppsLikeMinimized], feature: .switcher,
                                               when: state.groupsMinimizedWindows),
@@ -467,7 +467,7 @@ enum SettingsDirectory {
                                        icon: "dock.rectangle",
                                        featureKeywords: [
                                         (.dockPreview, [s.dockPreviewName, s.dockPreviewEnable, previews.sectionTitle,
-                                                        s.minimalWindowPreviews, previews.listTitle]),
+                                                        s.minimalWindowPreviews, previews.browserFavicons, previews.listTitle]),
                                         (.dockClick, [FeatureStrings.hub(language).titleDockClick,
                                                       s.dockClickMinimize, s.dockClickHide,
                                                       s.dockClickCycleWindows]),

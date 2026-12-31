@@ -372,8 +372,8 @@ extension AppFeature {
         // Only emptying the Trash asks the Finder; every other quick toggle
         // (dark mode included) works without a permission.
         case .quickToggles: return [.automationFinder]
-        case .switcher: return [.accessibility, .screenRecording]
-        case .dockPreview: return [.accessibility, .screenRecording]
+        case .switcher: return [.accessibility, .screenRecording, .fullDiskAccess]
+        case .dockPreview: return [.accessibility, .screenRecording, .fullDiskAccess]
         case .screenOCR: return [.screenRecording]
         case .screenshot: return [.screenRecording]
         // The sound of the Mac is read through an audio grant of its own.
@@ -524,6 +524,8 @@ extension AppFeature {
                 return !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("music")
             case (.switcher, .screenRecording):
                 return !boolFor(DefaultsKey.switcherSimpleMode)
+            case (.switcher, .fullDiskAccess), (.dockPreview, .fullDiskAccess):
+                return boolFor(DefaultsKey.browserFavicons)
             case (.notchWatch, .screenRecording):
                 return isAvailable(.notch) && boolFor(DefaultsKey.notchEnabled)
                     && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("watch")

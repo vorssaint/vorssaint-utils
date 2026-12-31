@@ -161,6 +161,7 @@ enum SwitcherHoverSelectionTests {
     }
     enum Activator {
         static var activated: [String] = []
+        static var abandonNext = false
         static var onActivation: ((SwitcherItem) -> Void)?
         static var lastHandoffSourcePID: pid_t?
         static var lastSourceWindowID: CGWindowID?
@@ -171,7 +172,15 @@ enum SwitcherHoverSelectionTests {
         static func activate(_ item: SwitcherItem, sourceWasFullscreen: Bool,
                              sourcePID: pid_t?, handoffSourcePID: pid_t?,
                              sourceWindowID: CGWindowID?, sourceWindowOwnerPID: pid_t?,
-                             windowServerSnapshot: Any? = nil) {
+                             windowServerSnapshot: Any? = nil, writeGuard: SwitcherActivationWriteGuard) {
+            WindowUseTracker.history.beginActivation(writeGuard.activation)
+            if abandonNext {
+                abandonNext = false
+                WindowUseTracker.history.finishActivation(writeGuard.activation)
+                SwitcherRememberedSelectionTests.Tracker.shared.history = WindowUseTracker.history.windows
+                return
+            }
+            guard writeGuard.beginWrite() else { return }
             activated.append(item.id)
             lastHandoffSourcePID = handoffSourcePID
             lastSourceWindowID = sourceWindowID
@@ -243,11 +252,12 @@ enum SwitcherHoverSelectionTests {
             observed?.groupedSource(frontmostPID: frontmostPID, representative: representative)
         }
         func selection(for generation: UInt64, scope: SwitcherSessionScope, frontmostPID: pid_t,
-                       displayScope: SwitcherFullscreenScopeTests.Enumerator.DisplayScope?, confirmedFocus: CGWindowID? = nil)
+                       displayScope: SwitcherFullscreenScopeTests.Enumerator.DisplayScope?,
+                       source: SwitcherWindowInventory.SelectionSource? = nil)
             -> (list: SwitcherFullscreenScopeTests.Enumerator.WindowList, focusedWindowID: CGWindowID?)? {
             if let observed {
                 return observed.selection(for: generation, scope: scope, frontmostPID: frontmostPID,
-                                          displayScope: displayScope, confirmedFocus: confirmedFocus)
+                                          displayScope: displayScope, source: source)
             }
             return items.map { (.init(items: $0, sourceItems: $0), nil) }
         }
@@ -321,6 +331,10 @@ enum SwitcherHoverSelectionTests {
         var yieldsToExclusiveFullscreen = false
         var routeYieldsToExclusiveFullscreen = false
         var routeQuickWindowCommit: UInt64?
+        enum SpaceHop {
+            static func cancelPending() -> CGWindowID? { nil }
+        }
+        var cancelRouteActivation: (() -> Bool)?
         var routeHasInteractiveSession: Bool { routeSessionActive && routeQuickWindowCommit == nil }
         var routePendingStarts: [SwitcherPendingSessionStart] = []
         var routePendingSessionStart: SwitcherPendingSessionStart? { routePendingStarts.first }
@@ -390,9 +404,11 @@ enum SwitcherHoverSelectionTests {
         var recordedIDs: [String] = []
         var useTracker: SwitcherRememberedSelectionTests.SessionOpening.WindowUseTracker?
         func recordUse(_ item: SwitcherItem, previous: CGWindowID?, focusPID: pid_t? = nil,
-                       sourceRequest: WindowFocusHistory.Request? = nil) {
+                       sourceRequest: WindowFocusHistory.Request? = nil, activation: WindowActivation) {
             recordedIDs.append(item.id)
-            useTracker?.recordSwitch(to: item.windowID, pid: item.pid, from: previous, focusPID: focusPID, sourceRequest: sourceRequest)
+            useTracker?.recordSwitch(to: item.windowID, pid: item.pid, from: previous, focusPID: focusPID,
+                                     sourceRequest: sourceRequest, visible: item.isOnScreen && !item.isMinimized,
+                                     activation: activation)
         }
         var onLetter: (SwitcherLetterAction, () -> Bool) -> Void = { _, _ in
             preconditionFailure("quit-protection commands are covered separately")
@@ -941,6 +957,33 @@ enum SwitcherHoverSelectionTests {
                          "only the reopened Switcher session can publish thumbnails")
             service.cancelSession()
         }
+
+        Fake.reset(holding: [1])
+        let lockedService = Service()
+        lockedService.syncWithPreferences()
+        lockedService.open()
+        let targets = Array(lockedService.windows.prefix(2))
+        let key = DefaultsKey.switcherPreviewExcludedApps
+        var updates: [CGWindowID] = []
+        let refresh = provider.refreshPreviews(for: targets, excludedAppsKey: key) { id, _ in updates.append(id) }
+        suite.expect(wait { Fake.entered.wait(timeout: .now()) == .success }, "first preview starts before lock")
+        Fake.lock.withLock { Fake.screenVisible = false }
+        Fake.release.signal()
+        suite.expect(requestsFinished(refresh) && Fake.lock.withLock { Fake.calls == [1] }
+                     && updates.isEmpty && provider.cachedPreview(for: 1) == nil,
+                     "locking discards the in-flight result and prevents the next preview capture")
+
+        Fake.reset()
+        Fake.lock.withLock {
+            Fake.whileChecking = { Fake.lock.withLock { Fake.screenVisible = false } }
+        }
+        let queued = provider.refreshPreviews(for: targets, excludedAppsKey: key) { id, _ in updates.append(id) }
+        suite.expect(requestsFinished(queued) && Fake.lock.withLock { Fake.checks == 1 && Fake.calls.isEmpty },
+                     "a lock during queue preflight prevents even the first native capture")
+        let warm = Task.detached { await provider.warmPreviews(for: targets, excludedAppsKey: key) }
+        suite.expect(requestsFinished(warm) && Fake.lock.withLock { Fake.calls.isEmpty },
+                     "warming skips windows enumerated while the screen locked")
+        lockedService.cancelSession()
 
         // Switching to icon-only mode can leave the panel open with a captured
         // image awaiting publication and the next native call in progress.
@@ -2178,7 +2221,9 @@ enum SwitcherHoverSelectionTests {
     }
 
     private enum GlobalWindowGesture: CaseIterable {
-        case repeatBeforeRefresh, repeatBeforeMain, repeatDuringActivation, typeDuringWait, typeAfterTwoReleases
+        case repeatBeforeRefresh, repeatBeforeMain, repeatDuringActivation, repeatAfterNonKeyRaise, repeatAfterAbandonment
+        case holdThroughRollback, holdThroughArrival
+        case typeDuringWait, typeAfterTwoReleases
         case repeatWithOtherShortcut, typeOnConfirmedTarget, typeOnUnfocusedTarget, typeInOtherApp
         case typeWithoutEventPID, typeWithForeignEventPID
         case hold, heldEscape, closedWindow
@@ -2237,6 +2282,42 @@ enum SwitcherHoverSelectionTests {
             delivered.append(recipient ?? Activator.activated.dropFirst(before.count).last ?? c.id)
         }
         service.useTracker = .shared
+        if gesture == .holdThroughRollback || gesture == .holdThroughArrival {
+            let history = WindowUseTracker.history
+            let previousActivation = Activator.onActivation
+            defer { Activator.onActivation = previousActivation }
+            Desktop.WindowActivator.focusedWindow = b.windowID
+            Activator.onActivation = { item in
+                Activator.onActivation = nil
+                guard let activation = history.latestActivation, let id = item.windowID else { return }
+                history.beginSpaceHop(to: id, pid: item.pid, known: [1, 2, 3], activation: activation)
+                activation.beginTravel {}
+            }
+            keyDown()
+            modifierUp()
+            keyDown()
+            settleFocus()
+            captureInventory()
+            settleFocus()
+            guard service.sessionActive, service.sessionStartWindowID == a.windowID,
+                  history.focusHistory.travel != nil,
+                  let index = service.windows.firstIndex(where: { $0.id == c.id }) else {
+                suite.expect(false, "\(label) adopts the pending destination while the second shortcut is held")
+                return
+            }
+            let arrived = gesture == .holdThroughArrival
+            history.finishTravel(visible: arrived, frontmost: b.pid)
+            SwitcherRememberedSelectionTests.Tracker.shared.history = history.windows
+            service.select(index: index)
+            modifierUp()
+            settleFocus()
+            let expected = arrived ? a : b
+            suite.expect(Activator.activated == before + [a.id, c.id]
+                         && Activator.lastSourceWindowID == expected.windowID
+                         && history.windows.dropFirst().first == expected.windowID,
+                         "\(label) commits C with the settled source, not an unvisited Space destination")
+            return
+        }
         if [.typeOnConfirmedTarget, .typeOnUnfocusedTarget, .typeInOtherApp, .typeWithoutEventPID, .typeWithForeignEventPID].contains(gesture) {
             let previousActivation = Activator.onActivation, previousApp = Workspace.shared.frontmostApplication
             defer {
@@ -2287,11 +2368,20 @@ enum SwitcherHoverSelectionTests {
                          "\(label) gives the original W only to the selected window that has keyboard focus")
             return
         }
-        if [.repeatBeforeRefresh, .repeatBeforeMain, .repeatDuringActivation, .repeatWithOtherShortcut].contains(gesture) {
+        if [.repeatBeforeRefresh, .repeatBeforeMain, .repeatDuringActivation, .repeatAfterNonKeyRaise, .repeatAfterAbandonment,
+            .repeatWithOtherShortcut].contains(gesture) {
             Desktop.WindowActivator.focusedWindow = b.windowID
+            Activator.abandonNext = gesture == .repeatAfterAbandonment
+            defer { Activator.abandonNext = false }
             let previousActivation = Activator.onActivation
             defer { Activator.onActivation = previousActivation }
-            if gesture == .repeatDuringActivation {
+            if gesture == .repeatAfterNonKeyRaise {
+                Activator.onActivation = { item in
+                    Activator.onActivation = nil
+                    suite.expect(item.id == a.id, "\(label) raises A before the queued return")
+                    Desktop.WindowUseTracker.shared.recordObservedFocus(windowID: b.windowID!, pid: b.pid)
+                }
+            } else if gesture == .repeatDuringActivation {
                 Activator.onActivation = { item in
                     Activator.onActivation = nil
                     let wasBusy = Queue.mainIsBusy, waits = Queue.waitsWhileBusy
@@ -2317,9 +2407,20 @@ enum SwitcherHoverSelectionTests {
             settleFocus()
             captureInventory()
             settleFocus()
+            if gesture == .repeatAfterAbandonment {
+                suite.expect(Activator.activated == before + [a.id] && service.recordedIDs == [a.id, a.id]
+                             && Activator.lastSourceWindowID == b.windowID && !service.keyboardInputOwnership.isOwned,
+                             "\(label) the next flick starts from B when the first attempt to activate A never wrote")
+                return
+            }
             suite.expect(Activator.activated == before + [a.id, b.id] && service.recordedIDs == [a.id, b.id]
                          && Activator.lastSourceWindowID == a.windowID && !service.keyboardInputOwnership.isOwned,
                          "\(label) preserves both released gestures from B to A and back to B")
+            if gesture == .repeatAfterNonKeyRaise {
+                let focus = Desktop.WindowUseTracker.shared.frontAppFocus(for: b.pid)
+                suite.expect(focus.navigation?.cursor == b.windowID && focus.navigation?.keyFocus?.windowID == b.windowID,
+                             "\(label) the queued destination is not evidence that A took keyboard focus")
+            }
             typeLetter()
             settleFocus()
             suite.expect(delivered == [b.id] && commands.isEmpty && Activator.activated == before + [a.id, b.id],

@@ -60,10 +60,7 @@ final class WindowPreviewProvider {
                          maxPixelSize: CGFloat = defaultMaxPixelSize,
                          excludedAppsKey: String,
                          onUpdate: @escaping (CGWindowID, CGImage) -> Void) -> Task<Void, Never>? {
-        guard Permissions.shared.screenRecording, Self.screenIsInView(),
-              !Self.captureIsPaused(excludedAppsKey: excludedAppsKey) else {
-            return nil
-        }
+        guard Self.captureAllowed(excludedAppsKey: excludedAppsKey) else { return nil }
 
         var seen = Set<CGWindowID>()
         let targets: [PreviewTarget] = items.compactMap { item in
@@ -97,11 +94,10 @@ final class WindowPreviewProvider {
             var pending: [PreviewTarget] = []
             for target in targets {
                 guard !Task.isCancelled else { return }
-                let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
-                guard !captureIsPaused else { return }
-                let capturedImage = await Self.captureViaWindowServer(target.id)
+                let capturedImage = await Self.captureViaWindowServer(target.id, excludedAppsKey: excludedAppsKey)
                 guard !Task.isCancelled else { return }
                 guard let image = capturedImage else {
+                    guard await MainActor.run(body: { Self.captureAllowed(excludedAppsKey: excludedAppsKey) }) else { return }
                     pending.append(target)
                     continue
                 }
@@ -116,8 +112,7 @@ final class WindowPreviewProvider {
                         let copy = Downsampler.bitmapCopy(of: rectified)
                         await MainActor.run {
                             guard !Task.isCancelled, !self.cache.contains(target.id) else { return }
-                            self.store(copy, for: target.id)
-                            onUpdate(target.id, copy.image)
+                            self.store(copy, for: target.id, excludedAppsKey: excludedAppsKey, onUpdate: onUpdate)
                         }
                     }
                     continue
@@ -139,24 +134,19 @@ final class WindowPreviewProvider {
                 let scaled = Downsampler.bitmapCopy(of: image, maxPixelSize: maxPixelSize)
                 await MainActor.run {
                     guard !Task.isCancelled else { return }
-                    self.store(scaled, for: target.id)
-                    onUpdate(target.id, scaled.image)
+                    self.store(scaled, for: target.id, excludedAppsKey: excludedAppsKey, onUpdate: onUpdate)
                 }
             }
             guard !pending.isEmpty else { return }
 
-            let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
-            guard !captureIsPaused else { return }
-
-            guard let content = await Self.windowServerCaptures.perform({
+            let allowed = { await MainActor.run { Self.captureAllowed(excludedAppsKey: excludedAppsKey) } }
+            guard let content = await Self.windowServerCaptures.perform(allowed: allowed, { _ in
                 try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             }) else { return }
             let scWindows = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
 
             for target in pending {
                 guard !Task.isCancelled else { return }
-                let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
-                guard !captureIsPaused else { return }
                 guard let scWindow = scWindows[target.id]
                     ?? Self.bestWindowMatch(for: target, in: content.windows) else { continue }
 
@@ -174,8 +164,16 @@ final class WindowPreviewProvider {
                 configuration.showsCursor = false
 
                 let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-                guard let image = await Self.windowServerCaptures.perform({
-                    try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                guard let image = await Self.windowServerCaptures.perform(allowed: allowed, { retryAllowed in
+                    await Self.captureScreenshot(retryAllowed: retryAllowed) {
+                        try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                    } retry: {
+                        let sample = try await SCScreenshotManager.captureSampleBuffer(
+                            contentFilter: filter, configuration: configuration)
+                        guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return nil }
+                        let image = CIImage(cvPixelBuffer: pixels)
+                        return Self.rectifyContext.createCGImage(image, from: image.extent)
+                    }
                 }) else { continue }
                 guard !Task.isCancelled else { return }
 
@@ -191,8 +189,7 @@ final class WindowPreviewProvider {
                         let copy = Downsampler.bitmapCopy(of: rectified)
                         await MainActor.run {
                             guard !Task.isCancelled, !self.cache.contains(target.id) else { return }
-                            self.store(copy, for: target.id)
-                            onUpdate(target.id, copy.image)
+                            self.store(copy, for: target.id, excludedAppsKey: excludedAppsKey, onUpdate: onUpdate)
                         }
                     }
                     continue
@@ -201,10 +198,21 @@ final class WindowPreviewProvider {
                 let copy = Downsampler.bitmapCopy(of: image, maxPixelSize: maxPixelSize)
                 await MainActor.run {
                     guard !Task.isCancelled else { return }
-                    self.store(copy, for: target.id)
-                    onUpdate(target.id, copy.image)
+                    self.store(copy, for: target.id, excludedAppsKey: excludedAppsKey, onUpdate: onUpdate)
                 }
             }
+        }
+    }
+
+    static func captureScreenshot(retryAllowed: () async -> Bool, screenshot: () async throws -> CGImage,
+                                  retry: () async throws -> CGImage?) async -> CGImage? {
+        do {
+            return try await screenshot()
+        } catch let error as SCStreamError where error.code == .internalError {
+            guard await retryAllowed() else { return nil }
+            return try? await retry()
+        } catch {
+            return nil
         }
     }
 
@@ -238,7 +246,7 @@ final class WindowPreviewProvider {
     /// Cancelling a caller must not let another capture overlap its
     /// unfinished system call.
     private static let windowServerCaptures = WindowServerCaptureQueue(
-        checkPermission: WindowServerCaptureQueue.screenRecordingCheck ?? {})
+        checkPermission: WindowServerCaptureQueue.screenRecordingCheck)
 
     /// ScreenCaptureKit captures that run on their own, like Watch's
     /// readings, take their turn with the window-server ones.
@@ -254,9 +262,13 @@ final class WindowPreviewProvider {
     /// Background warming passes `waitingForOtherCaptures: false`: it is
     /// optional work and skips a window rather than queue behind a slow capture.
     static func captureViaWindowServer(_ windowID: CGWindowID,
+                                       excludedAppsKey: String? = nil,
                                        waitingForOtherCaptures: Bool = true) async -> CGImage? {
         guard windowServerConnection != 0, let capture = windowServerCapture else { return nil }
-        return await windowServerCaptures.capture(waitingForOtherCaptures: waitingForOtherCaptures) {
+        let allowed: (() -> Bool)? = excludedAppsKey.map { key in
+            { DispatchQueue.main.sync { Self.captureAllowed(excludedAppsKey: key) } }
+        }
+        return await windowServerCaptures.capture(waitingForOtherCaptures: waitingForOtherCaptures, allowed: allowed) {
             var id = UInt32(windowID)
             guard let array = capture(windowServerConnection, &id, 1, windowServerCaptureOptions)?
                 .takeRetainedValue(),
@@ -371,9 +383,12 @@ final class WindowPreviewProvider {
         return Set(info.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
     }
 
-    private func store(_ bitmap: Downsampler.Bitmap, for id: CGWindowID) {
+    private func store(_ bitmap: Downsampler.Bitmap, for id: CGWindowID, excludedAppsKey: String,
+                       onUpdate: ((CGWindowID, CGImage) -> Void)? = nil) {
+        guard Self.captureAllowed(excludedAppsKey: excludedAppsKey) else { return }
         cache.insert(bitmap.image, cost: bitmap.cost, for: id)
         lastTouched[id] = ProcessInfo.processInfo.systemUptime
+        onUpdate?(id, bitmap.image)
     }
 
     // MARK: - Opportunistic warming
@@ -419,15 +434,13 @@ final class WindowPreviewProvider {
     private func scheduleWarm(pid: pid_t) {
         // Only the switcher warms, so its own paused apps apply.
         let excludedAppsKey = DefaultsKey.switcherPreviewExcludedApps
-        guard Permissions.shared.screenRecording, Self.screenIsInView(),
-              !Self.captureIsPaused(excludedAppsKey: excludedAppsKey) else { return }
+        guard Self.captureAllowed(excludedAppsKey: excludedAppsKey) else { return }
         pendingWarmPid = pid
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self,
                   self.pendingWarmPid == pid,
                   self.activationToken != nil,
-                  Self.screenIsInView(),
-                  !Self.captureIsPaused(excludedAppsKey: excludedAppsKey)
+                  Self.captureAllowed(excludedAppsKey: excludedAppsKey)
             else { return }
             self.pendingWarmPid = nil
             warmTask?.cancel()
@@ -445,45 +458,54 @@ final class WindowPreviewProvider {
                         continuation.resume(returning: WindowEnumerator.listWindows(for: pid, snapshot: snapshot))
                     }
                 }
-                guard !items.isEmpty, !Task.isCancelled else { return }
-                for item in items {
-                    guard !Task.isCancelled, let id = item.previewWindowID else { continue }
-                    let captureIsPaused = await MainActor.run { Self.captureIsPaused(excludedAppsKey: excludedAppsKey) }
-                    guard !captureIsPaused else { return }
-                    let capturedImage = await Self.captureViaWindowServer(id, waitingForOtherCaptures: false)
-                    guard !Task.isCancelled else { return }
-                    guard let image = capturedImage else { continue }
-                    if let grid = SwitcherSupport.alphaGrid(of: image),
-                       SwitcherSupport.captureLooksTransformed(alphaGrid: grid) {
-                        let needsPreview = await MainActor.run { !Task.isCancelled && !self.cache.contains(id) }
-                        guard needsPreview else { continue }
-                        if let rectified = Self.rectifiedStripCapture(image) {
-                            let copy = Downsampler.bitmapCopy(of: rectified)
-                            await MainActor.run {
-                                guard !Task.isCancelled, !self.cache.contains(id) else { return }
-                                self.store(copy, for: id)
-                            }
-                        }
-                        continue
-                    }
-                    // Same clipped-capture guard as the refresh path, without a
-                    // fallback: warming only ever adds good thumbnails, so a
-                    // sliced one is dropped rather than cached.
-                    if !item.isMinimized,
-                       !SwitcherSupport.captureCoversWindow(imageWidth: image.width,
-                                                            imageHeight: image.height,
-                                                            windowSize: item.frame.size) {
-                        continue
-                    }
-                    let scaled = Downsampler.bitmapCopy(of: image, maxPixelSize: Self.defaultMaxPixelSize)
-                    await MainActor.run {
-                        guard !Task.isCancelled else { return }
-                        self.store(scaled, for: id)
-                    }
-                }
-                await MainActor.run { self.pruneCache(keeping: []) }
+                await self.warmPreviews(for: items, excludedAppsKey: excludedAppsKey)
             }
         }
+    }
+
+    private func warmPreviews(for items: [SwitcherItem], excludedAppsKey: String) async {
+        guard !items.isEmpty, !Task.isCancelled else { return }
+        for item in items {
+            guard !Task.isCancelled else { return }
+            guard let id = item.previewWindowID else { continue }
+            let capturedImage = await Self.captureViaWindowServer(id, excludedAppsKey: excludedAppsKey,
+                                                                 waitingForOtherCaptures: false)
+            guard !Task.isCancelled else { return }
+            guard let image = capturedImage else {
+                guard await MainActor.run(body: { Self.captureAllowed(excludedAppsKey: excludedAppsKey) }) else { return }
+                continue
+            }
+            if let grid = SwitcherSupport.alphaGrid(of: image),
+               SwitcherSupport.captureLooksTransformed(alphaGrid: grid) {
+                let needsPreview = await MainActor.run { !Task.isCancelled && !self.cache.contains(id) }
+                guard needsPreview else { continue }
+                if let rectified = Self.rectifiedStripCapture(image) {
+                    let copy = Downsampler.bitmapCopy(of: rectified)
+                    await MainActor.run {
+                        guard !Task.isCancelled, !self.cache.contains(id) else { return }
+                        self.store(copy, for: id, excludedAppsKey: excludedAppsKey)
+                    }
+                }
+                continue
+            }
+            // Warming has no fallback, so drop clipped captures.
+            if !item.isMinimized,
+               !SwitcherSupport.captureCoversWindow(imageWidth: image.width,
+                                                    imageHeight: image.height,
+                                                    windowSize: item.frame.size) {
+                continue
+            }
+            let scaled = Downsampler.bitmapCopy(of: image, maxPixelSize: Self.defaultMaxPixelSize)
+            await MainActor.run {
+                guard !Task.isCancelled else { return }
+                self.store(scaled, for: id, excludedAppsKey: excludedAppsKey)
+            }
+        }
+        await MainActor.run { self.pruneCache(keeping: []) }
+    }
+
+    static func captureAllowed(excludedAppsKey: String) -> Bool {
+        Permissions.shared.screenRecording && screenIsInView() && !captureIsPaused(excludedAppsKey: excludedAppsKey)
     }
 
     /// Apps still become active with the displays off, as when a script
