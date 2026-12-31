@@ -15,6 +15,9 @@ enum ScreenshotCanvasModelTests {
         var color: ScreenshotSupport.ColorID = .red
         var stroke: ScreenshotSupport.StrokeID = .medium
         var arrowStyle: ScreenshotSupport.ArrowStyleID = .filled
+        var arrowWidth: CGFloat = ScreenshotSupport.defaultArrowWidth
+        var draggingArrowBend = false
+        var arrowWidthUndoID: UUID?
         var sticker: ScreenshotSupport.StickerID = .check
         var textSize = 24
         var blurLevel = ScreenshotSupport.BlurStrength.defaultLevel
@@ -432,6 +435,88 @@ enum ScreenshotCanvasModelTests {
                      "the copy keeps every pixel")
     }
 
+    /// Draws an arrow, bends it from its middle handle, moves an end and
+    /// straightens it again, all through the editor's own drag handling.
+    private static func bendingArrows(_ suite: TestSuite) {
+        let host = Host(image: frame(width: 200, height: 100))
+        host.tool = .arrow
+        host.beginDrag(at: CGPoint(x: 20, y: 50))
+        host.continueDrag(to: CGPoint(x: 180, y: 50))
+        host.endDrag(at: CGPoint(x: 180, y: 50), isTap: false)
+        guard let arrow = host.annotations.last, arrow.tool == .arrow else {
+            suite.expect(false, "the arrow tool draws an arrow")
+            return
+        }
+        suite.expect(arrow.points.count == 2,
+                     "a newly drawn arrow is straight")
+        host.tool = .select
+        host.selectedID = arrow.id
+        let history = host.undoStack.count
+
+        func drag(_ from: CGPoint, _ to: CGPoint) {
+            host.beginDrag(at: from)
+            host.continueDrag(to: to)
+            host.endDrag(at: to, isTap: false)
+        }
+
+        drag(CGPoint(x: 100, y: 50), CGPoint(x: 100, y: 20))
+        let bent = host.annotations.first { $0.id == arrow.id }?.points ?? []
+        suite.expect(host.selectedID == arrow.id
+                     && bent.count == 3 && bent[2] == CGPoint(x: 100, y: 20)
+                     && host.undoStack.count == history + 1,
+                     "dragging the middle handle bends the arrow in one undo step")
+        suite.expect(host.hitTest(CGPoint(x: 100, y: 22)) == arrow.id
+                     && host.hitTest(CGPoint(x: 100, y: 50)) == nil,
+                     "a bent arrow is picked along its curve, not along the straight line")
+
+        drag(CGPoint(x: 180, y: 50), CGPoint(x: 180, y: 90))
+        let moved = host.annotations.first { $0.id == arrow.id }?.points ?? []
+        suite.expect(moved.count == 3 && moved[1] == CGPoint(x: 180, y: 90)
+                     && ScreenshotSupport.arrowArc(moved) != nil,
+                     "moving an end of a bent arrow keeps it bent")
+
+        guard moved.count == 3 else { return }
+        let middle = ScreenshotSupport.midpoint(moved[0], moved[1])
+        drag(moved[2], CGPoint(x: middle.x + 2, y: middle.y - 2))
+        let straightened = host.annotations.first { $0.id == arrow.id }?.points ?? []
+        suite.expect(straightened.count == 2,
+                     "dropping the bend back on the straight line straightens the arrow")
+
+        host.undo()
+        suite.expect(host.annotations.first { $0.id == arrow.id }?.points.count == 3,
+                     "undo brings the bend back")
+    }
+
+    /// The slider sets the drawn arrow's width, and a slider drag over a
+    /// selected arrow undoes in one step.
+    private static func arrowThicknessSlider(_ suite: TestSuite) {
+        let host = Host(image: frame(width: 200, height: 100))
+        host.tool = .arrow
+        host.arrowWidth = 12
+        host.beginDrag(at: CGPoint(x: 20, y: 50))
+        host.continueDrag(to: CGPoint(x: 180, y: 50))
+        host.endDrag(at: CGPoint(x: 180, y: 50), isTap: false)
+        guard let arrow = host.annotations.last else {
+            suite.expect(false, "the arrow tool draws an arrow")
+            return
+        }
+        suite.expect(arrow.lineWidth == 12,
+                     "a new arrow takes the slider's thickness")
+        host.tool = .select
+        host.selectedID = arrow.id
+        let history = host.undoStack.count
+        for width in [14, 18, 22] as [CGFloat] {
+            host.arrowWidth = width
+            host.applyStyleToSelection()
+        }
+        suite.expect(host.annotations.first { $0.id == arrow.id }?.lineWidth == 22
+                     && host.undoStack.count == history + 1,
+                     "dragging the slider over a selected arrow is one undo step")
+        host.undo()
+        suite.expect(host.annotations.first { $0.id == arrow.id }?.lineWidth == 12,
+                     "undo restores the arrow's thickness from before the slider drag")
+    }
+
     static func run(_ suite: TestSuite) {
         historyStopsByBytes(suite)
         closingWithInlineText(suite)
@@ -446,6 +531,8 @@ enum ScreenshotCanvasModelTests {
         spotlightAfterExpansion(suite)
         spotlightPastTheEdge(suite)
         leavingExpansion(suite)
+        bendingArrows(suite)
+        arrowThicknessSlider(suite)
         let base = ScreenshotCanvasSupportTests.image(width: 40, height: 40)
         let host = Host(image: base)
         let pasted = ScreenshotCanvasSupportTests.image(width: 20, height: 10)
