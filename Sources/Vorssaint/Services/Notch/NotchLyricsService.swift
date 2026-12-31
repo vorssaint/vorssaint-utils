@@ -17,6 +17,8 @@ final class NotchLyricsService: ObservableObject {
     private var session: URLSession?
     private var generation = UUID()
     private var visible = false
+    private var panelVisible = false
+    private var stripVisible = false
     private var online = false
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
@@ -65,7 +67,26 @@ final class NotchLyricsService: ObservableObject {
         return start.context == playback?.commandContext && shortened == next
     }
 
+    func syncedLyrics(for playback: NotchPlayback) -> NotchLyrics? {
+        let identity = NotchMusicIdentity(playback)
+        guard playback.hasPosition, track == identity || isShortened(identity, playback: playback),
+              let lyrics, !lyrics.instrumental, !lyrics.lines.isEmpty else { return nil }
+        return lyrics
+    }
+
+    // Share one current song, request and offset across both presentations.
+    func setStripVisible(_ showing: Bool, playback: NotchPlayback?) {
+        guard showing || stripVisible else { return }
+        stripVisible = showing
+        reconcile(playback: playback, visible: panelVisible || stripVisible)
+    }
+
     func update(playback: NotchPlayback?, visible: Bool) {
+        panelVisible = visible
+        reconcile(playback: playback, visible: panelVisible || stripVisible)
+    }
+
+    private func reconcile(playback: NotchPlayback?, visible: Bool) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
         let wanted = visible && next != nil
@@ -108,7 +129,7 @@ final class NotchLyricsService: ObservableObject {
         settledAttempt = nil
         visible = false
         state = .idle
-        if let playback { update(playback: playback, visible: wasVisible) }
+        if let playback { reconcile(playback: playback, visible: wasVisible) }
     }
 
     func retry() {
@@ -126,6 +147,8 @@ final class NotchLyricsService: ObservableObject {
     func resetOffset() { memory.resetOffset() }
 
     func hide() {
+        panelVisible = false
+        stripVisible = false
         cancel()
         visible = false
         if !NotchLyricsSupport.isEnabled() {
@@ -138,6 +161,8 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func stop() {
+        panelVisible = false
+        stripVisible = false
         cancel()
         visible = false
         online = false

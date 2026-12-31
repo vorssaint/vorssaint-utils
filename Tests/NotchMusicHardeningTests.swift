@@ -717,6 +717,14 @@ enum NotchMusicHardeningTests {
         service.update(playback: current, visible: true)
         _ = service.memory.replace(imported, for: identity)
         service.memory.adjustOffset(by: 0.75)
+        service.setStripVisible(true, playback: current)
+        service.update(playback: current, visible: false)
+        suite.expect(service.visible && service.syncedLyrics(for: current) == imported
+                     && service.syncedLyrics(for: next) == nil && service.loads.isEmpty,
+                     "a collapsed strip keeps the current import and never displays another song's words")
+        service.update(playback: current, visible: true)
+        service.setStripVisible(false, playback: current)
+        suite.expect(service.visible && service.memory.offset == 0.75, "opening the player keeps the same offset")
         let generation = service.generation
         service.hide()
         suite.expect(!service.visible && service.generation != generation && service.lyrics == imported

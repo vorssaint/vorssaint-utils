@@ -50,7 +50,12 @@ enum NotchMusicVisibilityTests {
     enum NotchPanel { static let normalLevel = 0 }
     enum NSEvent { static let mouseLocation = CGPoint.zero }
 
+    final class MenuLyrics {
+        var enabled = false
+        func sync(enabled: Bool) { self.enabled = enabled }
+    }
     class State {
+        let menuLyrics = MenuLyrics()
         var activitySelection = NotchActivitySelection()
         var timerCompanions: [NotchCompactActivity] = []
         func compactCompanions(of primary: NotchCompactActivity) -> [NotchCompactActivity] {
@@ -258,6 +263,18 @@ enum NotchMusicVisibilityTests {
             suite.expect(!reader.running && service.compactActivity == nil && service.idleContent == .none
                    && service.surfaceSize == closed,
                    "selecting Nothing retracts already visible music and stops its reader with cached playback still present")
+            defaults.set(true, forKey: DefaultsKey.notchCompactLyrics)
+            service.syncVisibleConsumers()
+            suite.expect(service.menuLyrics.enabled && reader.running && service.compactActivity == nil
+                         && service.surfaceSize == closed && service.surfaceShift == 0,
+                         "menu lyrics keep playback available without moving or widening the resting island")
+            service.hiddenInFullscreen = true
+            service.syncVisibleConsumers()
+            suite.expect(!service.menuLyrics.enabled && !reader.running, "fullscreen suppresses the menu lyric reader")
+            service.hiddenInFullscreen = false
+            defaults.set(false, forKey: DefaultsKey.notchCompactLyrics)
+            service.syncVisibleConsumers()
+            suite.expect(!service.menuLyrics.enabled && !reader.running, "disabling menu lyrics releases the reader")
             let reopened = Service()
             reopened.modules = service.modules
             reopened.geometry = service.geometry

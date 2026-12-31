@@ -169,6 +169,15 @@ final class NotchEqualizerView: NSView {
         let center = Double(bars.count - 1) / 2
         swings = bars.indices.map { index in
             let distance = abs(Double(index) - center) / max(1, center)
+            // The five-bar menu waveform keeps the outside bars alive and
+            // staggers their peaks around the kick in the middle.
+            if bars.count == 5 {
+                let crest = 1 - 0.45 * distance
+                return (low: max(barWidth, height * 0.18 * crest),
+                        high: max(barWidth, height * crest),
+                        rise: [0.43, 0.31, 0.36, 0.29, 0.49][index],
+                        lead: [0.07, 0.31, 0.18, 0.04, 0.41][index])
+            }
             let envelope = pow(1 - distance, 1.5)
             return (low: max(barWidth, height * (0.12 + envelope * 0.25)),
                     high: max(barWidth, height * (0.12 + envelope * 0.88)),
@@ -189,7 +198,20 @@ final class NotchEqualizerView: NSView {
             // The reader already smooths its levels and sends thirty a
             // second, so a live bar is set straight onto the layer.
             if let live {
-                let level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
+                let level: Double
+                if bars.count == 5, live.count == 7 {
+                    // Put bass in the center. Preserve all seven bands and
+                    // give the higher frequencies a shorter outer contour.
+                    switch index {
+                    case 0: level = live[5] * 0.74
+                    case 1: level = max(live[1], live[2]) * 0.90
+                    case 2: level = live[0]
+                    case 3: level = max(live[3], live[4]) * 0.90
+                    default: level = live[6] * 0.74
+                    }
+                } else {
+                    level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
+                }
                 resting = max(barWidth, height * CGFloat(0.1 + 0.9 * min(1, max(0, level))))
             } else if swinging {
                 resting = swingHeight(index, at: now)

@@ -78,7 +78,7 @@ enum NotchEqualizerTests {
         container.isHidden = false
         expect(view.isMoving, "unhiding an ancestor resumes music animation")
 
-        for count in [1, 3, 4, 7] {
+        for count in [1, 3, 4, 5, 7] {
             configure(count: count, width: 1.8, height: 14)
             expect(layers().count == count, "changing the music indicator replaces obsolete bars")
             let width = CGFloat(count) * 1.8 + CGFloat(count - 1) * 1.8 * 0.85
@@ -100,6 +100,11 @@ enum NotchEqualizerTests {
                    && layers().allSatisfy { $0.cornerRadius == 0.9 },
                    "music motion rises and falls within its reserved height with rounded ends")
         }
+        view.configure(animates: true, bars: 5, barWidth: 2, height: 15, tint: .white,
+                       levels: [1, 0, 0, 0, 0, 0, 0])
+        expect(heights() == [2, 2, 15, 2, 2] && !view.isMoving,
+               "live bass drives the center bar without a second animation clock")
+        configure()
         view.removeFromSuperview()
         expect(isStopped(), "removing the music surface ends its motion")
         container.addSubview(view)

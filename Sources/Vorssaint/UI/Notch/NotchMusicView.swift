@@ -110,7 +110,7 @@ struct NotchMusicView: View {
             guard !preview else { return }
             NotchService.shared.setMusicDetailsVisible(false)
             NotchService.shared.setPageLayer(.music, close: nil)
-            NotchLyricsService.shared.hide()
+            NotchLyricsService.shared.update(playback: service.playback, visible: false)
             service.setQueueVisible(false)
             shuffle.stop()
         }
