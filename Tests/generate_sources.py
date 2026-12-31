@@ -3451,6 +3451,7 @@ def main():
               "    private func isSnapped(",
               "    private func cancelSettle(",
               "    private func edgeSnapTarget(",
+              "    private func setCustomZoneShiftDown(",
               "    private func customZoneTarget(",
               "    private var ordinaryEdgeSnapEnabled:",
               "    private var edgeSnapLayout:",

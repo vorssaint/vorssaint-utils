@@ -349,10 +349,6 @@ enum WindowEdgeSnapRuntimeTests {
         var settleTimers: [CGWindowID: SettleTimer] = [:]
 
         func syncWithPreferences() {}
-        func setCustomZoneShiftDown(_ held: Bool) {
-            customZonesShiftDown = held && customZonesEnabled
-            syncCustomZoneOverlaysForDrag()
-        }
         var customOverlayShown = false
         var customHighlight: WindowCustomZoneTarget?
         var customPlacements: [WindowCustomZoneTarget] = []
@@ -965,6 +961,16 @@ enum WindowEdgeSnapRuntimeTests {
             suite.expect(h.customPlacements.isEmpty && !h.customOverlayShown,
                          "content drags and resizes cannot apply a custom destination")
         }
+
+        let stationary = host()
+        edgeSnappingEnabled = true
+        pressAndTrack(stationary)
+        move(stationary, to: edgePoint)
+        suite.expect(stationary.edgeSnapDrag?.target != nil, "edge preview before Shift")
+        stationary.setCustomZoneShiftDown(true)
+        suite.expect(stationary.edgeSnapDrag?.target == nil, "Shift clears the stationary edge preview")
+        stationary.setCustomZoneShiftDown(false)
+        suite.expect(stationary.edgeSnapDrag?.target != nil, "releasing Shift restores the stationary preview")
 
         let ordinaryOff = host()
         WindowEdgeSnapSupport.isSystemTopWindowOverviewDragEnabled = true

@@ -2227,9 +2227,10 @@ final class WindowLayoutService: ObservableObject {
         let allowed = held && customZonesEnabled && pointerTapDemand.contains(.edgeSnap) && AXIsProcessTrusted()
         guard customZonesShiftDown != allowed else { return }
         customZonesShiftDown = allowed
-        syncCustomZoneOverlaysForDrag()
-        if allowed, edgeSnapDrag?.isMoving == true, let location = edgeSnapLastPointer {
-            setCustomZoneHighlight(customZoneTarget(atQuartzPoint: location))
+        if edgeSnapDrag?.isMoving == true, let location = edgeSnapLastPointer {
+            updateEdgeSnapDrag(at: location, forceSample: false, now: Self.uptimeSeconds)
+        } else {
+            syncCustomZoneOverlaysForDrag()
         }
     }
 
