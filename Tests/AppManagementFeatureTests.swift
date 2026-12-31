@@ -254,8 +254,6 @@ enum AppManagementFeatureTests {
                 && !WhatsAppDownloadSupport.missedAutomaticCheck(
                     now: scheduleDate(20, 12, 0), lastRun: nil, calendar: utcCalendar),
                "missed WhatsApp checks recover after nine without a first-enable surprise")
-        let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
-        let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
         func captureWindow(_ owner: String, _ layer: Int) -> Bool {
             ExtraBrightnessSupport.isNativeCaptureWindow(owner, layer)
         }
@@ -268,43 +266,27 @@ enum AppManagementFeatureTests {
                 && !captureWindow("screencaptureui", 25)
                 && !captureWindow("Screenshot", 1499),
                "ordinary capture windows are outside the picker layer")
-        suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
-               "the 2021/2023 500 nit panels take the stronger curve")
-        suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,
-               "600 nit panels from M3 onwards take the gentler curve")
-        suite.expect(ExtraBrightnessSupport.panelReference(model: "Mac99,9").bonus == 0.48
-               && ExtraBrightnessSupport.panelReference(model: nil).bonus == 0.48,
-               "unknown and future models fall back to the conservative curve")
-        suite.expect(ExtraBrightnessSupport.boostFactor(level: 0, maxEDR: 2.66, reference: panel600) == 1.0,
-               "zero level applies no brightness boost")
-        suite.expect(abs(ExtraBrightnessSupport.boostFactor(level: 1, maxEDR: 2.66, reference: panel600) - 1.48) < 0.0001,
-               "full level on a 600 nit panel tops out at the sustainable 1.48x")
-        suite.expect(abs(ExtraBrightnessSupport.boostFactor(level: 1, maxEDR: 16.0, reference: panel600) - 1.48) < 0.0001,
-               "huge reported headroom never pushes past what the panel sustains")
-        suite.expect(abs(ExtraBrightnessSupport.boostFactor(level: 1, maxEDR: 3.2, reference: panel500) - 1.58) < 0.0001,
-               "full level on a 500 nit panel tops out at 1.58x")
-        suite.expect(abs(ExtraBrightnessSupport.boostFactor(level: 1, maxEDR: 1.33, reference: panel600) - 1.24) < 0.0001,
-               "a partial headroom grant scales the boost down proportionally")
-        suite.expect(abs(ExtraBrightnessSupport.boostFactor(level: 0.5, maxEDR: 2.66, reference: panel600) - 1.24) < 0.0001,
-               "half level applies half the panel bonus")
-        suite.expect(ExtraBrightnessSupport.renderFactor(level: 1, currentEDR: 1.0, potentialEDR: 16.0,
-                                                   reference: panel600)
-               == ExtraBrightnessSupport.engagementFactor,
+        func renderFactor(_ level: Double, current: Double, potential: Double = 16) -> Double {
+            ExtraBrightnessSupport.renderFactor(level: level, currentEDR: current, potentialEDR: potential)
+        }
+        for headroom in [4.0, 3.2, 2.66, 2.0, 1.2] {
+            suite.expect(renderFactor(1, current: headroom) == headroom,
+                   "full extra brightness follows the current \(headroom)x grant, even as it falls")
+        }
+        suite.expect(abs(renderFactor(0.5, current: 4) - 2) < 0.0001,
+               "half level uses one stop of a two-stop grant")
+        suite.expect(renderFactor(0, current: 4) == 1 && renderFactor(0, current: 1) == 1,
+               "zero level stays neutral before and after engagement")
+        suite.expect(renderFactor(-0.1, current: 4) == 1 && renderFactor(1.1, current: 4) == 4,
+               "out-of-range levels stay between neutral and the live grant")
+        suite.expect(renderFactor(1, current: 1) == ExtraBrightnessSupport.engagementFactor,
                "before the panel engages, the overlay shows only the small engagement boost")
-        suite.expect(abs(ExtraBrightnessSupport.renderFactor(level: 0.1, currentEDR: 1.0, potentialEDR: 16.0,
-                                                       reference: panel600) - 1.048) < 0.0001,
-               "the engagement nudge never exceeds the level's own target")
-        suite.expect(abs(ExtraBrightnessSupport.renderFactor(level: 1, currentEDR: 2.66, potentialEDR: 16.0,
-                                                       reference: panel600) - 1.48) < 0.0001,
-               "with the reference headroom engaged the full level renders the full bonus")
-        suite.expect(ExtraBrightnessSupport.renderFactor(level: 0, currentEDR: 2.66, potentialEDR: 16.0,
-                                                   reference: panel600) == 1.0,
-               "zero level renders no boost even with headroom engaged")
-        suite.expect(abs(ExtraBrightnessSupport.renderFactor(level: 1, currentEDR: 1.2, potentialEDR: 16.0,
-                                                       reference: panel600) - 1.2) < 0.0001,
-               "the rendered factor never exceeds the headroom macOS is granting right now")
-        suite.expect(ExtraBrightnessSupport.renderFactor(level: 1, currentEDR: 1.0, potentialEDR: 1.0,
-                                                   reference: panel600) == 1.0,
+        let lowNudge = renderFactor(0.1, current: 1)
+        suite.expect(lowNudge > 1 && lowNudge < ExtraBrightnessSupport.engagementFactor,
+               "low levels get a smaller engagement nudge")
+        suite.expect(renderFactor(1, current: 1, potential: 1.08) == 1.08,
+               "the engagement nudge respects limited potential headroom")
+        suite.expect(renderFactor(1, current: 1, potential: 1) == 1,
                "a mode without any potential headroom gets no boost attempt at all")
         for model in ["MacBookPro18,1", "MacBookPro18,4", "Mac14,5", "Mac14,10",
                       "Mac15,3", "Mac15,11", "Mac16,1", "Mac16,7", "Mac17,2", "Mac17,9"] {
@@ -443,7 +425,11 @@ enum AppManagementFeatureTests {
         var ebGlide = 1.0
         for _ in 0..<16 { ebGlide = ExtraBrightnessSupport.rampedFactor(previous: ebGlide, target: 1.48) }
         suite.expect(ebGlide == 1.48,
-               "switching the boost on glides to full strength within about four seconds")
+               "switching the boost on glides to 1.48x within about four seconds")
+        let highTarget = renderFactor(1, current: 4)
+        for _ in 0..<100 { ebGlide = ExtraBrightnessSupport.rampedFactor(previous: ebGlide, target: highTarget) }
+        suite.expect(ebGlide == 4,
+               "a sustained grant lets the ramp continue past the old ceiling")
         suite.expect(CleanerSupport.isProtectedBundleID("com.apple.Music")
                && CleanerSupport.isProtectedBundleID("com.apple")
                && CleanerSupport.isProtectedBundleID("group.com.apple.notes")
