@@ -1267,6 +1267,7 @@ final class NotchService: ObservableObject {
             running = true
             installObservers()
         }
+        NotchTrackpadSwipeService.shared.syncWithPreferences()
         syncShortcut()
         if !NotchTimerSupport.isEnabled() { NotchTimerService.shared.stop() }
         // A watch keeps reading while the island is away, as on the lock
@@ -1382,6 +1383,7 @@ final class NotchService: ObservableObject {
         preferenceSyncWork?.cancel(); preferenceSyncWork = nil
         hotkey.unregister()
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
+        NotchTrackpadSwipeService.shared.stop()
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
