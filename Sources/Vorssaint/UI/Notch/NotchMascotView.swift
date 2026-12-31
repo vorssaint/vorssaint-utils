@@ -36,6 +36,7 @@ final class NotchMascotRig: NSObject {
     private(set) var mood = NotchMascotMood.idle
     /// Whether it blinks now and then and, after a long rest, grows sleepy.
     private(set) var idles = false
+    var allowsIdleGlance = true
     var reduceMotion = false
 
     private let hopper = CALayer()
@@ -63,9 +64,15 @@ final class NotchMascotRig: NSObject {
     /// When the visit it plays is over, on the media clock.
     private var visitEnds: CFTimeInterval = 0
     private var blinkRelay: NotchMascotAnimationRelay?
-    /// Blinks wait until a visit has gone by.
+    private var blinkTimer: Timer?
+    private var glanceTimer: Timer?
     private var blinksResume: CFTimeInterval = 0
     private var configured = false
+
+    deinit {
+        blinkTimer?.invalidate()
+        glanceTimer?.invalidate()
+    }
 
     override init() {
         super.init()
@@ -750,17 +757,19 @@ final class NotchMascotRig: NSObject {
 
     private func syncBlinking() {
         guard idles, mood.expression.blinks, size > 0 else { stopBlinking(); return }
-        guard leftEye.animation(forKey: "blink") == nil else { return }
+        guard blinkTimer == nil, leftEye.animation(forKey: "blink") == nil else { return }
         scheduleBlink()
     }
 
     private func stopBlinking() {
+        blinkTimer?.invalidate()
+        blinkTimer = nil
+        glanceTimer?.invalidate()
+        glanceTimer = nil
         blinkRelay?.target = nil
         blinkRelay = nil
         leftEye.removeAnimation(forKey: "blink")
         rightEye.removeAnimation(forKey: "blink")
-        // A glance on its way goes with the blink it led to; one under way
-        // finishes, so the eyes never jump.
         if let glance = attention.animation(forKey: "idleGlance"), glance.beginTime > CACurrentMediaTime() {
             attention.removeAnimation(forKey: "idleGlance")
         }
@@ -774,36 +783,53 @@ final class NotchMascotRig: NSObject {
         syncBlinking()
     }
 
-    /// One blink, a few seconds from now. It starts the next one when it ends,
-    /// so blinking costs a short animation every few seconds and nothing in between.
     private func scheduleBlink() {
         let now = CACurrentMediaTime()
         let interval = NotchMascotSupport.blinkInterval(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         let delay = max(0, blinksResume - now) + Double.random(in: interval)
         let twice = Double.random(in: 0...1) < 0.18
+        if !twice, allowsIdleGlance, !reduceMotion, now - attended > 3, delay > 1.1,
+           Double.random(in: 0...1) < NotchMascotSupport.glanceChance {
+            let glanceDelay = delay - 1.1
+            let timer = Timer(timeInterval: glanceDelay, repeats: false) { [weak self] _ in
+                self?.performIdleGlance()
+            }
+            timer.tolerance = min(0.2, glanceDelay * 0.2)
+            glanceTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.performBlink(twice: twice)
+        }
+        timer.tolerance = min(0.5, delay * 0.25)
+        blinkTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func performIdleGlance() {
+        glanceTimer = nil
+        guard idles, !reduceMotion, size > 0, CACurrentMediaTime() - attended > 3 else { return }
+        let away = CATransform3DMakeTranslation((Bool.random() ? 1 : -1) * size * 0.12, 0, 0)
+        let glance = CAKeyframeAnimation(keyPath: "transform")
+        glance.values = [CATransform3DIdentity, away, away, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
+        glance.keyTimes = [0, 0.2, 0.8, 1]
+        glance.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1),
+                                  CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeInEaseOut)]
+        glance.duration = 1.3
+        glance.isAdditive = true
+        glance.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        attention.add(glance, forKey: "idleGlance")
+    }
+
+    private func performBlink(twice: Bool) {
+        blinkTimer = nil
+        guard idles, mood.expression.blinks, size > 0 else { return }
         let blink = CAKeyframeAnimation(keyPath: "transform.scale.y")
         blink.values = twice ? [1, 0.1, 1, 1, 0.1, 1] : [1, 0.1, 1]
         blink.keyTimes = twice ? [0, 0.2, 0.4, 0.58, 0.78, 1] : [0, 0.45, 1]
         blink.duration = twice ? 0.44 : 0.17
-        blink.beginTime = now + delay
-        // Reduce Motion: the eyes close and open without a motion between.
+        blink.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         if reduceMotion { blink.calculationMode = .discrete }
-        // Now and then its eyes wander to one side, and the blink comes as
-        // they find their way back, as eyes do. Not while they follow
-        // something, which would pull them apart.
-        if !twice, !reduceMotion, now - attended > 3, Double.random(in: 0...1) < NotchMascotSupport.glanceChance {
-            let away = CATransform3DMakeTranslation((Bool.random() ? 1 : -1) * size * 0.12, 0, 0)
-            let glance = CAKeyframeAnimation(keyPath: "transform")
-            glance.values = [CATransform3DIdentity, away, away, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
-            glance.keyTimes = [0, 0.2, 0.8, 1]
-            glance.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1),
-                                      CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeInEaseOut)]
-            glance.duration = 1.3
-            // On top of wherever the eyes look, so nothing else is undone.
-            glance.isAdditive = true
-            glance.beginTime = blink.beginTime - 1.1
-            attention.add(glance, forKey: "idleGlance")
-        }
         let relay = NotchMascotAnimationRelay(target: self)
         blinkRelay = relay
         blink.delegate = relay
@@ -1239,7 +1265,9 @@ struct NotchMascotTrackView: NSViewRepresentable {
     var yieldsToActivities = false
 
     func makeNSView(context: Context) -> NotchMascotHostView {
-        NotchMascotHostView(frame: CGRect(x: 0, y: 0, width: track.width, height: track.height))
+        let view = NotchMascotHostView(frame: CGRect(x: 0, y: 0, width: track.width, height: track.height))
+        view.mascot.allowsIdleGlance = false
+        return view
     }
 
     func updateNSView(_ view: NotchMascotHostView, context: Context) {

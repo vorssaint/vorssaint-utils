@@ -706,7 +706,8 @@ struct NotchRestingStrip: View {
                         case .music:
                             if music.playback?.isPlaying == true {
                                 NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 11,
-                                                       tint: music.artworkTint?.color ?? .white)
+                                                       tint: music.artworkTint?.color ?? .white,
+                                                       settlesAfter: service.expanded || service.peeking ? nil : 6.0)
                             }
                         case .battery:
                             if let percent = service.power.chargePercent {

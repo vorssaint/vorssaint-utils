@@ -1216,17 +1216,13 @@ enum NotchMascotSupport {
     /// A blink comes this long after the previous one, twice as long in Low
     /// Power Mode, where it blinks less.
     static func blinkInterval(lowPower: Bool) -> ClosedRange<TimeInterval> {
-        lowPower ? 5.2...12.8 : 2.6...6.4
+        lowPower ? 8.0...17.0 : 4.0...8.5
     }
 
-    /// The share of blinks at rest its eyes wander to one side before:
-    /// about once in twenty seconds, enough to look about without fidgeting.
     static let glanceChance = 0.25
 
-    /// After this many blinks at rest its eyes grow heavy: about three minutes
-    /// by day, under a minute late at night.
     static func blinksBeforeSleep(hour: Int) -> Int {
-        hour >= 22 || hour < 6 ? 12 : 36
+        hour >= 22 || hour < 6 ? 8 : 14
     }
 
     /// Installed on the Features page, switched on, and in an island that is on.

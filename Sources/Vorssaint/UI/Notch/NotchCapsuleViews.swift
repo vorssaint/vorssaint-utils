@@ -233,7 +233,8 @@ struct NotchCapsuleRestingView: View {
                                         radius: CapsuleLayout.artworkSide(geometry) / 2)
                     }
                     if music.playback?.isPlaying == true {
-                        NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 10, tint: music.artworkTint?.color ?? .white)
+                        NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 10, tint: music.artworkTint?.color ?? .white,
+                                               settlesAfter: 6.0)
                     }
                 case .none:
                     EmptyView()
@@ -300,7 +301,8 @@ struct NotchCapsuleMusicStrip: View {
                                            bars: NotchLayout.compactMusicBarCount,
                                            barWidth: NotchLayout.compactMusicBarWidth,
                                            height: CapsuleLayout.barsHeight(geometry),
-                                           tint: tint?.color ?? .white)
+                                           tint: tint?.color ?? .white,
+                                           settlesAfter: service.expanded || service.peeking ? nil : 6.0)
                         .opacity(showsControl ? 0 : 1)
                     if showsControl {
                         NotchMusicStripButton(playing: playing, tint: tint?.color ?? .white,
@@ -385,10 +387,12 @@ struct NotchCapsuleTimerStrip: View {
 /// The working agents' marks, side by side, each in a frame wider than it.
 private struct NotchCapsuleAgentMarks: View {
     let providers: [AgentProvider]
+    var settlesAfter: TimeInterval? = 4.8
 
     var body: some View {
         HStack(spacing: 1) {
-            ForEach(providers) { NotchAgentGlyph(provider: $0, size: CapsuleLayout.agentMarkSize(working: providers.count)) }
+            ForEach(providers) { NotchAgentGlyph(provider: $0, size: CapsuleLayout.agentMarkSize(working: providers.count),
+                                                 settlesAfter: settlesAfter) }
         }
     }
 }
@@ -425,8 +429,8 @@ private struct NotchCapsuleCompanionMark: View {
             NotchMusicCover(artwork: music.artwork, side: side, radius: side / 2, source: music.playback?.track)
         case .calendar:
             if let countdown = calendar.countdown {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    NotchCapsuleCalendarStrip.clockMark(countdown, now: context.date)
+                NotchCountdownTimeline(until: countdown.target) { date in
+                    NotchCapsuleCalendarStrip.clockMark(countdown, now: date)
                 }
             }
         case .timer, .keepAwake, .watch:
@@ -460,8 +464,9 @@ struct NotchCapsuleAgentStrip: View {
         let working = working(live)
         NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
             HStack(spacing: CapsuleLayout.spacing) {
-                NotchCapsuleAgentMarks(providers: working)
-                NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                NotchCapsuleAgentMarks(providers: working, settlesAfter: service.expanded || service.peeking ? nil : 4.8)
+                NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                          started: live.map(\.started).min()) { date in
                     let text = reading(at: date, live: live)
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
@@ -588,27 +593,23 @@ struct NotchCapsuleCalendarStrip: View {
     @ViewBuilder private func content(_ countdown: NotchCalendarCountdown?) -> some View {
         if let countdown {
             let companion = service.compactCompanion
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            NotchCountdownTimeline(until: countdown.target) { date in
                 let title = CapsuleLayout.calendarTitle(countdown, language: l10n.language)
-                let remaining = NotchCalendarSupport.countdownText(until: countdown.target, now: context.date)
+                let remaining = NotchCalendarSupport.countdownText(until: countdown.target, now: date)
                 let showsJoin = joinButton && countdown.event.meetingURL != nil
                 NotchCapsuleRow(size: size, geometry: geometry,
                                 leading: companion == .music ? CapsuleLayout.artworkInset(geometry) : CapsuleLayout.endPadding) {
                     if let companion {
-                        // Paired, what shares the capsule takes the title's place,
-                        // and the title moves to the tooltip and VoiceOver.
                         HStack(spacing: CapsuleLayout.markGap(.calendar)) {
                             NotchCapsuleCompanionMark(companion: companion, geometry: geometry)
                             if showsJoin { joinControl }
-                            Self.clockMark(countdown, now: context.date)
+                            Self.clockMark(countdown, now: date)
                         }
                     } else {
                         HStack(spacing: CapsuleLayout.spacing) {
                             Self.dot(countdown.event)
                             Text(title).capsuleTitle().truncationMode(.tail)
                             if showsJoin { joinControl }
-                            // The time left keeps its place; the start or end time
-                            // beside it gives way first when the bar is short.
                             ViewThatFits(in: .horizontal) {
                                 HStack(spacing: CapsuleLayout.markSpacing) {
                                     Self.clock(remaining, ongoing: countdown.ongoing)
@@ -627,7 +628,7 @@ struct NotchCapsuleCalendarStrip: View {
                 .modifier(NotchCapsuleCalendarAccessibility(
                     label: "\(countdown.ongoing ? text.ongoing : text.next): \(title)",
                     value: NotchCalendarSupport.countdownAccessibilityText(
-                        until: countdown.target, now: context.date, locale: l10n.language.formattingLocale()),
+                        until: countdown.target, now: date, locale: l10n.language.formattingLocale()),
                     hint: FeatureStrings.notch(l10n.language).open,
                     help: title,
                     join: showsJoin ? text.joinMeeting : nil,

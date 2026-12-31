@@ -147,11 +147,12 @@ struct NotchAgentGlyph: View {
     let provider: AgentProvider
     var size: CGFloat = 13
     var working = true
+    var settlesAfter: TimeInterval? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        NotchAgentGlyphBridge(provider: provider, size: size, animates: working && !reduceMotion)
-            // Room for the widest mark, the Claude one, drawn past its size.
+        NotchAgentGlyphBridge(provider: provider, size: size, animates: working && !reduceMotion,
+                              settlesAfter: settlesAfter)
             .frame(width: size * 1.45 + 1, height: size * 1.45 + 1)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
@@ -174,6 +175,7 @@ private struct NotchAgentGlyphBridge: NSViewRepresentable {
     let provider: AgentProvider
     let size: CGFloat
     let animates: Bool
+    let settlesAfter: TimeInterval?
 
     func makeNSView(context: Context) -> NotchAgentAnimationView { NotchAgentAnimationView() }
     func updateNSView(_ view: NotchAgentAnimationView, context: Context) {
@@ -195,7 +197,7 @@ private struct NotchAgentGlyphBridge: NSViewRepresentable {
             markSize = size
             tint = NSColor(provider.tint)
         }
-        view.configureGlyph(image: image, size: markSize, tint: tint, animates: animates)
+        view.configureGlyph(image: image, size: markSize, tint: tint, animates: animates, settlesAfter: settlesAfter)
     }
     static func dismantleNSView(_ view: NotchAgentAnimationView, coordinator: ()) { view.stop() }
 }

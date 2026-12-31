@@ -235,6 +235,19 @@ enum NotchEqualizerTests {
         panel.contentView = nil
         panel.close()
 
+        window.shown = true
+        window.exposed = true
+        let settlingWave = NotchEqualizerView(frame: CGRect(x: 0, y: 0, width: 40, height: 20))
+        container.addSubview(settlingWave)
+        settlingWave.configure(animates: true, bars: 4, barWidth: 2, height: 14, tint: .white, settlesAfter: 6.0)
+        expect(settlingWave.isMoving, "settling music bars start moving")
+        settlingWave.step(at: CACurrentMediaTime() + 6.5)
+        expect(!settlingWave.isMoving && settlingWave.barHeights().contains { $0 > 2 },
+               "settling music bars stop their display link after timeout while holding a playing waveform")
+        settlingWave.configure(animates: true, bars: 4, barWidth: 2, height: 14, tint: .white, settlesAfter: nil)
+        expect(settlingWave.isMoving, "clearing the settle timeout resumes music bar motion")
+        settlingWave.removeFromSuperview()
+
         let swing = (0...40).map { NotchDecorativeClock.swing(Double($0) / 10) }
         expect(abs(swing[0]) < 1e-9 && abs(swing[10] - 1) < 1e-9 && abs(swing[20]) < 1e-9
                && abs(swing[5] - 0.5) < 1e-9 && swing.allSatisfy { $0 >= 0 && $0 <= 1 }

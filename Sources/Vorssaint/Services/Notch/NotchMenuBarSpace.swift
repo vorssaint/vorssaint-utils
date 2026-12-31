@@ -17,7 +17,7 @@ enum NotchMenuBarSpace {
               let menuItems = NotchMenuBarLayout.completeFrames(items, limit: 64, read: reader.frame)
         else { return nil }
         var statusItems: [CGRect] = []
-        guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
         for window in windows {
             guard let number = window[kCGWindowNumber as String] as? Int, number != ownWindow,
                   let layer = window[kCGWindowLayer as String] as? Int,
@@ -99,7 +99,7 @@ enum NotchMenuBarSpace {
     /// The same filters serve both the footprint check and the click check.
     private static func clickableStatusItems(screen: CGRect, barHeight: CGFloat,
                                              primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect?) -> [(window: Int, frame: CGRect)]? {
-        guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return nil }
         let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
         var statusItems: [(window: Int, frame: CGRect)] = []

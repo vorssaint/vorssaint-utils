@@ -12,16 +12,16 @@ struct NotchEqualizerBars: View {
     var barWidth: CGFloat = 2.5
     var height: CGFloat = 14
     var tint: Color = .white
-    /// Band levels from 0 to 1 read from the player's audio. When present the
-    /// bars follow them instead of the stepped synthetic motion.
     var live: [Double]? = nil
+    var settlesAfter: TimeInterval? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let count = max(1, bars)
         NotchEqualizerBridge(animates: isPlaying && !reduceMotion, bars: count,
                              barWidth: barWidth, height: height, tint: NSColor(tint),
-                             levels: isPlaying && !reduceMotion ? live : nil)
+                             levels: isPlaying && !reduceMotion ? live : nil,
+                             settlesAfter: settlesAfter)
             .frame(width: CGFloat(count) * barWidth + CGFloat(count - 1) * barWidth * 0.85,
                    height: height)
             // A hosted view has no baseline of its own, so beside text it
@@ -41,12 +41,13 @@ private struct NotchEqualizerBridge: NSViewRepresentable {
     let height: CGFloat
     let tint: NSColor
     let levels: [Double]?
+    let settlesAfter: TimeInterval?
 
     func makeNSView(context: Context) -> NotchEqualizerView { NotchEqualizerView() }
 
     func updateNSView(_ view: NotchEqualizerView, context: Context) {
         view.configure(animates: animates, bars: bars, barWidth: barWidth, height: height,
-                       tint: tint, levels: levels)
+                       tint: tint, levels: levels, settlesAfter: settlesAfter)
     }
 
     static func dismantleNSView(_ view: NotchEqualizerView, coordinator: ()) { view.stop() }
@@ -58,6 +59,10 @@ final class NotchEqualizerView: NSView {
     private var height: CGFloat = 0
     private var animates = false
     private var levels: [Double]?
+    private var settlesAfter: TimeInterval?
+    private var settled = false
+    private var settleOrigin: CFTimeInterval = 0
+    private var currentTint: CGColor?
     private var visibilityObservers: [NSObjectProtocol] = []
     /// Each bar's swing: its lowest and highest height, how long it takes
     /// to rise, and how far into its swing it starts.
@@ -92,12 +97,20 @@ final class NotchEqualizerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func configure(animates: Bool, bars count: Int, barWidth: CGFloat, height: CGFloat,
-                   tint: NSColor, levels: [Double]? = nil) {
+                   tint: NSColor, levels: [Double]? = nil, settlesAfter: TimeInterval? = nil) {
         let count = max(1, count)
+        let nextTint = tint.cgColor
+        if !animates || (!self.animates && animates) || settlesAfter == nil
+            || bars.count != count || (currentTint != nil && currentTint != nextTint) {
+            settled = false
+            settleOrigin = CACurrentMediaTime()
+        }
         self.animates = animates
         self.levels = levels
+        self.settlesAfter = settlesAfter
         self.barWidth = barWidth
         self.height = height
+        currentTint = nextTint
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if bars.count != count {
@@ -108,7 +121,7 @@ final class NotchEqualizerView: NSView {
                 return bar
             }
         }
-        for bar in bars { bar.backgroundColor = tint.cgColor }
+        for bar in bars { bar.backgroundColor = nextTint }
         CATransaction.commit()
         updateBars()
     }
@@ -116,6 +129,7 @@ final class NotchEqualizerView: NSView {
     func stop() {
         animates = false
         levels = nil
+        settled = false
         updateBars()
         visibilityObservers.forEach(NotificationCenter.default.removeObserver)
         visibilityObservers = []
@@ -152,7 +166,7 @@ final class NotchEqualizerView: NSView {
         updateBars()
     }
 
-    override func viewDidHide() { super.viewDidHide(); updateBars() }
+    override func viewDidHide() { super.viewDidHide(); settled = false; updateBars() }
     override func viewDidUnhide() { super.viewDidUnhide(); updateBars() }
     override func layout() { super.layout(); updateBars() }
 
@@ -174,20 +188,19 @@ final class NotchEqualizerView: NSView {
                     high: max(barWidth, height * (0.12 + envelope * 0.88)),
                     rise: .pi / (5.2 + Double(index) * 0.61), lead: Double(index) * 0.17)
         }
-        let swinging = moving && live == nil && swings.contains { $0.high > $0.low }
-        // Metadata, tint and layout updates must not restart the motion.
-        // Neither does becoming visible again: every copy shares one origin.
+        let swinging = moving && !settled && live == nil && swings.contains { $0.high > $0.low }
         if swinging, !joinedWave {
             motionStart = Self.waveOrigin
             joinedWave = true
+        }
+        if swinging, settleOrigin == 0 {
+            settleOrigin = CACurrentMediaTime()
         }
         let now = CACurrentMediaTime()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, bar) in bars.enumerated() {
-            var resting: CGFloat = moving ? swings[index].low : barWidth
-            // The reader already smooths its levels and sends thirty a
-            // second, so a live bar is set straight onto the layer.
+            var resting: CGFloat = moving ? (settled ? settledHeight(index) : swings[index].low) : barWidth
             if let live {
                 let level = live[NotchAudioLevelSupport.barIndex(index, of: bars.count, bands: live.count)]
                 resting = max(barWidth, height * CGFloat(0.1 + 0.9 * min(1, max(0, level))))
@@ -198,8 +211,6 @@ final class NotchEqualizerView: NSView {
             bar.position = CGPoint(x: CGFloat(index) * barWidth * 1.85 + barWidth / 2, y: bounds.midY)
             bar.cornerRadius = barWidth / 2
         }
-        // The pose already on the other display wins over a fresh reading,
-        // including one made because the window just became visible.
         if let pinned = pinnedHeights, pinned.count == bars.count, moving {
             for (index, bar) in bars.enumerated() { bar.bounds.size.height = pinned[index] }
         } else {
@@ -207,6 +218,14 @@ final class NotchEqualizerView: NSView {
         }
         CATransaction.commit()
         if swinging { clock.start(in: self) } else { clock.stop() }
+    }
+
+    private func settledHeight(_ index: Int) -> CGFloat {
+        let swing = swings[index]
+        guard swing.high > swing.low else { return swing.low }
+        let pattern: [CGFloat] = [0.42, 0.88, 0.62, 0.34, 0.78, 0.52, 0.38]
+        let fraction = pattern[index % pattern.count]
+        return swing.low + (swing.high - swing.low) * fraction
     }
 
     private func swingHeight(_ index: Int, at time: CFTimeInterval) -> CGFloat {
@@ -218,10 +237,30 @@ final class NotchEqualizerView: NSView {
 
     func step(at time: CFTimeInterval) {
         guard clock.isRunning, pinnedHeights == nil else { return }
+        if let settlesAfter, time - settleOrigin >= settlesAfter {
+            settled = true
+            clock.stop()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (index, bar) in bars.enumerated() where index < swings.count {
+                bar.bounds.size.height = settledHeight(index)
+            }
+            CATransaction.commit()
+            return
+        }
+        var changed = false
+        var heights: [CGFloat] = []
+        heights.reserveCapacity(bars.count)
+        for index in bars.indices where index < swings.count {
+            let next = swingHeight(index, at: time)
+            heights.append(next)
+            if abs(bars[index].bounds.size.height - next) >= 0.25 { changed = true }
+        }
+        guard changed else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for (index, bar) in bars.enumerated() where index < swings.count {
-            bar.bounds.size.height = swingHeight(index, at: time)
+        for (index, height) in heights.enumerated() {
+            bars[index].bounds.size.height = height
         }
         CATransaction.commit()
     }

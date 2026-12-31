@@ -30,19 +30,19 @@ struct NotchCalendarStrip: View {
 
     @ViewBuilder private func content(_ countdown: NotchCalendarCountdown?) -> some View {
         if let countdown {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            NotchCountdownTimeline(until: countdown.target) { date in
                 let displayTitle = Self.displayTitle(countdown.event, untitled: text.untitled)
-                let remaining = NotchCalendarSupport.countdownText(until: countdown.target, now: context.date)
+                let remaining = NotchCalendarSupport.countdownText(until: countdown.target, now: date)
                 let showsJoin = joinButton && countdown.event.meetingURL != nil
                 Group {
                     if let companion = service.compactCompanion, geometry.compactActivityWingWidth > 0 {
                         paired(countdown, companion: companion, title: displayTitle, remaining: remaining,
-                               now: context.date, showsJoin: showsJoin)
+                               now: date, showsJoin: showsJoin)
                     } else if usesFullRow {
-                        soloFullRow(countdown, title: displayTitle, remaining: remaining, now: context.date,
+                        soloFullRow(countdown, title: displayTitle, remaining: remaining, now: date,
                                     showsJoin: showsJoin)
                     } else {
-                        soloWings(countdown, title: displayTitle, remaining: remaining, now: context.date,
+                        soloWings(countdown, title: displayTitle, remaining: remaining, now: date,
                                   showsJoin: showsJoin)
                     }
                 }
@@ -295,6 +295,30 @@ private struct NotchCountdownAccessibility: ViewModifier {
                     .accessibilityValue(value)
                     .accessibilityHint(hint)
                     .help(help)
+            }
+        }
+    }
+}
+
+struct NotchCountdownTimeline<Content: View>: View {
+    let target: Date
+    @ViewBuilder var content: (Date) -> Content
+
+    init(until target: Date, @ViewBuilder content: @escaping (Date) -> Content) {
+        self.target = target
+        self.content = content
+    }
+
+    var body: some View {
+        let now = Date()
+        let remaining = target.timeIntervalSince(now)
+        if remaining <= 0 {
+            content(now)
+        } else {
+            let offset = remaining.truncatingRemainder(dividingBy: 1)
+            let start = now.addingTimeInterval(offset > 0 ? offset - 1 : 0)
+            TimelineView(.periodic(from: start, by: 1)) { context in
+                content(context.date)
             }
         }
     }

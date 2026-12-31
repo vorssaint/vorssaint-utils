@@ -16,9 +16,15 @@ final class NotchAgentAnimationView: NSView {
     private var isPulse = false
     private var size: CGFloat = 0
     private var animates = false
+    private var settlesAfter: TimeInterval?
+    private var settled = false
     private var visibilityObserver: NSObjectProtocol?
+    static let animationRate: Float = 12
     private(set) var motionStart: CFTimeInterval = 0
-    private lazy var clock = NotchDecorativeClock { [weak self] time in self?.step(at: time) }
+    private var appliedScale: Double = .nan
+    private var appliedOpacity: Double = .nan
+    private lazy var clock = NotchDecorativeClock(rate: Self.animationRate) { [weak self] time in self?.step(at: time) }
+    var animationFrameRateRange: CAFrameRateRange? { clock.displayLink?.preferredFrameRateRange }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -39,21 +45,26 @@ final class NotchAgentAnimationView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func configureGlyph(image: NSImage?, size: CGFloat, tint: NSColor?, animates: Bool) {
+    func configureGlyph(image: NSImage?, size: CGFloat, tint: NSColor?, animates: Bool,
+                        settlesAfter: TimeInterval? = nil) {
         let changed = self.image !== image || self.size != size || self.tint != tint || isPulse
+        if !animates || (!self.animates && animates) || settlesAfter == nil { settled = false }
         isPulse = false
         self.image = image
         self.tint = tint
         self.size = size
         self.animates = animates
+        self.settlesAfter = settlesAfter
         if changed { renderArtwork() }
         updateLayers()
     }
 
-    func configurePulse(size: CGFloat, tint: NSColor, animates: Bool) {
+    func configurePulse(size: CGFloat, tint: NSColor, animates: Bool, settlesAfter: TimeInterval? = nil) {
+        if !animates || (!self.animates && animates) || settlesAfter == nil { settled = false }
         isPulse = true
         self.size = size
         self.animates = animates
+        self.settlesAfter = settlesAfter
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         dot.fillColor = tint.cgColor
@@ -64,6 +75,7 @@ final class NotchAgentAnimationView: NSView {
 
     func stop() {
         animates = false
+        settled = false
         updateLayers()
         if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
         visibilityObserver = nil
@@ -118,14 +130,14 @@ final class NotchAgentAnimationView: NSView {
         CATransaction.commit()
     }
 
-    override func viewDidHide() { super.viewDidHide(); updateLayers() }
+    override func viewDidHide() { super.viewDidHide(); settled = false; updateLayers() }
     override func viewDidUnhide() { super.viewDidUnhide(); updateLayers() }
     override func layout() { super.layout(); updateLayers() }
 
     var isMoving: Bool { clock.isRunning }
 
     private func updateLayers() {
-        let moving = animates && !isHiddenOrHasHiddenAncestor
+        let moving = animates && !settled && !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
         // Snapshot, time and geometry updates keep the motion's phase.
         if moving, !clock.isRunning { motionStart = CACurrentMediaTime() }
@@ -143,6 +155,8 @@ final class NotchAgentAnimationView: NSView {
         for shape in [dot, ring] where shape.path?.boundingBox != box {
             shape.path = CGPath(ellipseIn: box, transform: nil)
         }
+        appliedScale = .nan
+        appliedOpacity = .nan
         show(at: moving ? CACurrentMediaTime() : nil)
         CATransaction.commit()
         if moving { clock.start(in: self) } else { clock.stop() }
@@ -151,24 +165,50 @@ final class NotchAgentAnimationView: NSView {
     /// The glyph grows and brightens and settles back, and the pulse's ring
     /// spreads from the dot as it fades, in the rhythm of the animations they
     /// replace. With no time, both rest.
-    private func show(at time: CFTimeInterval?) {
-        var glyph = (scale: 1.0, opacity: 1.0)
-        var spreading = (scale: 1.0, opacity: 0.0)
+    private func values(at time: CFTimeInterval?) -> (scale: Double, opacity: Double) {
         if let time, isPulse {
             let spread = NotchDecorativeClock.pulse(time - motionStart, period: 1.6)
-            spreading = (1 + 0.9 * spread, 0.6 * (1 - spread))
+            return (1 + 0.9 * spread, 0.6 * (1 - spread))
         } else if let time {
             let breath = NotchDecorativeClock.swing((time - motionStart) / 1.2)
-            glyph = (0.84 + 0.16 * breath, 0.7 + 0.3 * breath)
+            return (0.84 + 0.16 * breath, 0.7 + 0.3 * breath)
         }
-        artwork.transform = CATransform3DMakeScale(glyph.scale, glyph.scale, 1)
-        artwork.opacity = Float(glyph.opacity)
-        ring.transform = CATransform3DMakeScale(spreading.scale, spreading.scale, 1)
-        ring.opacity = Float(spreading.opacity)
+        return isPulse ? (1.0, 0.0) : (1.0, 1.0)
+    }
+
+    private func show(at time: CFTimeInterval?) {
+        let next = values(at: time)
+        appliedScale = next.scale
+        appliedOpacity = next.opacity
+        if isPulse {
+            artwork.transform = CATransform3DIdentity
+            artwork.opacity = 1
+            ring.transform = CATransform3DMakeScale(next.scale, next.scale, 1)
+            ring.opacity = Float(next.opacity)
+        } else {
+            artwork.transform = CATransform3DMakeScale(next.scale, next.scale, 1)
+            artwork.opacity = Float(next.opacity)
+            ring.transform = CATransform3DIdentity
+            ring.opacity = 0
+        }
     }
 
     func step(at time: CFTimeInterval) {
         guard clock.isRunning else { return }
+        if let settlesAfter, time - motionStart >= settlesAfter {
+            settled = true
+            clock.stop()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            ring.isHidden = true
+            show(at: nil)
+            CATransaction.commit()
+            return
+        }
+        let next = values(at: time)
+        if appliedScale.isFinite && abs(next.scale - appliedScale) < 0.004 && abs(next.opacity - appliedOpacity) < 0.008 {
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         show(at: time)

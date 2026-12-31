@@ -37,6 +37,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var mouseEventsBeforeHide: Bool?
     private var frameProbe: NotchFrameProbe?
     private var missionControlTimer: Timer?
+    private var missionControlPolling = false
+    private static let missionControlQueue = DispatchQueue(label: "com.vorssaint.notch.mission-control", qos: .utility)
     private var concealedForMissionControl = false
     private var missionControlAlpha: CGFloat = 1
     private var missionControlMouseEvents = false
@@ -680,7 +682,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     private var missionControlCheckInterval: TimeInterval {
-        overviewWasVisible || concealedForMissionControl ? 0.08 : 0.25
+        overviewWasVisible || concealedForMissionControl ? 0.08 : 1.0
     }
 
     private func updateMissionControlTimer() {
@@ -693,11 +695,32 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if missionControlTimer?.timeInterval != interval {
             missionControlTimer?.invalidate()
             let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-                self?.refreshMissionControlState()
+                self?.pollMissionControlState()
             }
-            timer.tolerance = interval / 2
+            timer.tolerance = min(0.35, interval / 2)
             missionControlTimer = timer
             RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    private func pollMissionControlState() {
+        if overviewWasVisible || concealedForMissionControl {
+            refreshMissionControlState()
+            return
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard !missionControlPolling, now - lastMissionControlCheck >= missionControlCheckInterval else { return }
+        lastMissionControlCheck = now
+        missionControlPolling = true
+        let screen = currentGeometry.screen
+        Self.missionControlQueue.async { [weak self] in
+            let overview = NotchFrameProbe.overviewIsVisible(on: screen)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.missionControlPolling = false
+                guard self.panel.isVisible || self.concealedForMissionControl else { return }
+                self.applyMissionControlOverview(overview, now: ProcessInfo.processInfo.systemUptime, immediate: false)
+            }
         }
     }
 
@@ -705,16 +728,14 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         guard immediate || now - lastMissionControlCheck >= missionControlCheckInterval else { return }
         lastMissionControlCheck = now
-        // Most of the time no overview is up. Poll less often then, but keep
-        // the original restore cadence and immediate checks before revealing.
-        defer { updateMissionControlTimer() }
         let overview = NotchFrameProbe.overviewIsVisible(on: currentGeometry.screen)
+        applyMissionControlOverview(overview, now: now, immediate: immediate)
+    }
+
+    private func applyMissionControlOverview(_ overview: Bool, now: TimeInterval, immediate: Bool) {
+        defer { updateMissionControlTimer() }
         let appeared = overview && !overviewWasVisible
         overviewWasVisible = overview
-        // The window list costs a fraction of a millisecond; a probe reading
-        // waits up to a frame for the window server. Without an overview the
-        // desktop needs no reading at all. While one stays up the reading is
-        // repeated slowly, and once it closes the desktop is confirmed promptly.
         guard overview || concealedForMissionControl else { return }
         let interval = concealedForMissionControl && !overview ? 0.08 : 0.5
         guard immediate || appeared || now - lastMissionControlProbe >= interval else { return }
@@ -990,9 +1011,29 @@ private final class NotchFrameProbe {
     /// systems had Dock's overview window at layer 18. This is only a reason
     /// to run the frame probe, never a visibility decision by itself, and the
     /// size check leaves Stage Manager's strip out.
+    private static let overviewCacheLock = NSLock()
+    private static var cachedOverviewWindows: [[String: Any]]?
+    private static var cachedOverviewTimestamp: TimeInterval = -.infinity
+
+    private static func onScreenWindows() -> [[String: Any]]? {
+        let now = ProcessInfo.processInfo.systemUptime
+        overviewCacheLock.lock()
+        if let cached = cachedOverviewWindows, now - cachedOverviewTimestamp < 0.2 {
+            overviewCacheLock.unlock()
+            return cached
+        }
+        overviewCacheLock.unlock()
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        overviewCacheLock.lock()
+        cachedOverviewWindows = windows
+        cachedOverviewTimestamp = ProcessInfo.processInfo.systemUptime
+        overviewCacheLock.unlock()
+        return windows
+    }
+
     static func overviewIsVisible(on screen: CGRect) -> Bool {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
-                as? [[String: Any]] else { return false }
+        guard let windows = onScreenWindows() else { return false }
         return windows.contains { window in
             let owner = window[kCGWindowOwnerName as String] as? String
             let layer = window[kCGWindowLayer as String] as? Int
@@ -1256,6 +1297,7 @@ private final class NotchCanvas: NSView {
     private var outlineEnabled = false
     private var outlineColor = NSColor.white
     private let contentVisibility = CALayer()
+    private var contentVisibilityGeneration = 0
     /// The companion beside the camera while it steps into a notice or back
     /// out, kept out of the content, which fades, blurs and grows as it
     /// arrives, so it stays sharp in its place throughout.
@@ -1296,6 +1338,7 @@ private final class NotchCanvas: NSView {
         layer?.backgroundColor = NSColor.black.cgColor
         layer?.masksToBounds = true
         layer?.mask = silhouette
+        backdrop.isHidden = !backdropPresentation.usesGlass
         addSubview(backdrop)
         addSubview(host)
         mascotBridge.isHidden = true
@@ -1318,7 +1361,7 @@ private final class NotchCanvas: NSView {
         contentVisibility.name = "notch.contentVisibility"
         contentVisibility.backgroundColor = NSColor.black.cgColor
         contentVisibility.opacity = 1
-        host.layer?.mask = contentVisibility
+        host.layer?.mask = nil
         setContentSize(size)
     }
 
@@ -1478,7 +1521,8 @@ private final class NotchCanvas: NSView {
         visiblePath.map { backdropPresentation.contour == backdropContour($0) } ?? false
     }
     var backdropProbeIndependent: Bool {
-        host.layer?.mask === contentVisibility && backdrop.layer?.mask == nil
+        (contentProbeAnimating ? host.layer?.mask === contentVisibility : host.layer?.mask == nil)
+            && backdrop.layer?.mask == nil
             && (backdrop.layer?.presentation()?.opacity ?? backdrop.layer?.opacity) == 1
     }
 #endif
@@ -1623,6 +1667,7 @@ private final class NotchCanvas: NSView {
     func setUsesGlass(_ enabled: Bool) {
         guard usesGlass != enabled else { return }
         backdropPresentation.usesGlass = enabled
+        backdrop.isHidden = !enabled
         updateCanvasBlack()
     }
 
@@ -1700,6 +1745,34 @@ private final class NotchCanvas: NSView {
 
     deinit { backdropDisplayLink?.invalidate() }
 
+    private func attachContentVisibilityMask() {
+        contentVisibility.frame = host.bounds
+        if host.layer?.mask !== contentVisibility {
+            host.layer?.mask = contentVisibility
+        }
+    }
+
+    private func detachContentVisibilityMask() {
+        contentVisibilityGeneration += 1
+        if host.layer?.mask != nil {
+            host.layer?.mask = nil
+        }
+    }
+
+    private func scheduleContentVisibilityMaskDetach(after duration: CFTimeInterval) {
+        contentVisibilityGeneration += 1
+        let generation = contentVisibilityGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.contentVisibilityGeneration == generation,
+                  self.contentVisibility.animation(forKey: "notch.opacity") == nil,
+                  !self.departsContent else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.host.layer?.mask = nil
+            CATransaction.commit()
+        }
+    }
+
     func transitionContent(_ kind: NotchContentTransition, shapeSnaps: Bool = false) {
         guard kind != .none else { return }
         let currentOpacity = contentVisibility.presentation()?.opacity ?? contentVisibility.opacity
@@ -1711,6 +1784,7 @@ private final class NotchCanvas: NSView {
         CATransaction.setDisableActions(true)
         if kind == .replace || kind == .slideNext || kind == .slidePrevious {
             contentVisibility.opacity = 1
+            detachContentVisibilityMask()
             let transition = CATransition()
             if kind != .replace {
                 transition.type = .push
@@ -1724,15 +1798,9 @@ private final class NotchCanvas: NSView {
             }
             host.layer?.add(transition, forKey: kCATransition)
         } else {
-            // Mask only the content pixels. A black overlay would obscure the
-            // glass; alphaValue would remove the hosting view's AX/hit frame.
+            attachContentVisibilityMask()
             let animation = CAKeyframeAnimation(keyPath: "opacity")
             let start: Float = kind == .dismiss || currentOpacity == 1 ? 0 : currentOpacity
-            // Give the silhouette a head start before revealing full-width
-            // content; content arriving small and out of focus can show
-            // sooner than sharp content could. Reversals continue from the
-            // opacity already on screen. A shape that snaps into place only
-            // needs its first frames drawn.
             let keyTimes: [NSNumber] = kind == .dismiss ? [0, 0.65, 1] : shapeSnaps ? [0, 0.25, 1] : [0, 0.35, 1]
             let duration: CFTimeInterval = kind == .dismiss ? 0.40 : shapeSnaps ? 0.2 : 0.45
             animation.values = [start, start, 1]
@@ -1741,8 +1809,6 @@ private final class NotchCanvas: NSView {
             animation.calculationMode = .linear
             animation.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
             if kind == .depart {
-                // Departing content shrinks with the shape and stays hidden
-                // until the view has swapped it out, however late that is.
                 animation.values = [currentOpacity, 0]
                 animation.keyTimes = [0, 1]
                 animation.duration = 0.16
@@ -1753,8 +1819,11 @@ private final class NotchCanvas: NSView {
             }
             contentVisibility.opacity = 1
             contentVisibility.add(animation, forKey: "notch.opacity")
-            // A fade is not motion; a shape that snaps into place brings no
-            // blur or growth, and departing content only leaves.
+            if kind == .depart {
+                contentVisibilityGeneration += 1
+            } else {
+                scheduleContentVisibilityMaskDetach(after: duration + 0.02)
+            }
             if !shapeSnaps, kind != .depart {
                 beginArrival(opening: kind == .reveal, keyTimes: keyTimes, duration: duration,
                              resuming: start > 0 ? presentedArrival ?? (blur: 0, scale: 1) : nil)
@@ -1785,16 +1854,17 @@ private final class NotchCanvas: NSView {
         guard departsContent else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        attachContentVisibilityMask()
         let animation = CABasicAnimation(keyPath: "opacity")
         animation.fromValue = 0
         animation.toValue = 1
-        // The swapped view reaches the screen with a later update.
         animation.beginTime = CACurrentMediaTime() + 0.06
         animation.fillMode = .backwards
         animation.duration = 0.14
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
         contentVisibility.removeAnimation(forKey: "notch.opacity")
         contentVisibility.add(animation, forKey: "notch.opacity")
+        scheduleContentVisibilityMaskDetach(after: 0.22)
         CATransaction.commit()
     }
 
@@ -1803,6 +1873,7 @@ private final class NotchCanvas: NSView {
         CATransaction.setDisableActions(true)
         contentVisibility.removeAnimation(forKey: "notch.opacity")
         contentVisibility.opacity = 1
+        detachContentVisibilityMask()
         host.layer?.removeAnimation(forKey: kCATransition)
         CATransaction.commit()
         endArrival()
@@ -2018,10 +2089,11 @@ private final class NotchCanvas: NSView {
         CATransaction.setDisableActions(true)
         stage = NotchStage.size(including: CGSize(width: max(stage.width, bounds.width), height: max(stage.height, bounds.height)))
         let centre = stageCentreX?() ?? bounds.midX
-        // The mask keeps the stage's size too: resized with the window, it was
-        // drawn anew for the new bounds and could come up empty for the frame
-        // the window changed, hiding the whole island as it began to open.
-        let maskFrame = CGRect(x: centre - stage.width / 2, y: 0, width: stage.width, height: stage.height)
+        let animatingShape = motionTimeline != nil || motionStart != nil
+            || silhouette.animation(forKey: Self.motionKey) != nil
+        let maskFrame = animatingShape || bounds.isEmpty
+            ? CGRect(x: centre - stage.width / 2, y: 0, width: stage.width, height: stage.height)
+            : bounds
         if silhouette.frame != maskFrame {
             silhouette.frame = maskFrame
             edge.frame = maskFrame
