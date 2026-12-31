@@ -240,8 +240,11 @@ private struct NotchMasterFader: View {
             .disabled(!mixer.canToggleOutputMute)
             .accessibilityLabel(muted ? l10n.s.actionUnmute : l10n.s.actionMute)
             if let level {
+                // The volume keys move this fader too, so it eases there as
+                // the top row's volume bar does.
                 NotchLevelSlider(value: Binding(get: { level }, set: { adjustOutput(volume: $0) }),
-                                 label: l10n.s.mixerSystemOutputTitle, vertical: true, trackThickness: 28)
+                                 label: l10n.s.mixerSystemOutputTitle, vertical: true, trackThickness: 28,
+                                 easesChanges: true)
                     .frame(width: 40, height: NotchMixerFaderLayout.trackHeight(in: height))
                 NotchEditablePercent(percent: MixerRoutingSupport.displayPercent(forVolume: level), maximum: 100,
                                      editorID: "notch-system-output", editingID: $editingVolumeID,
