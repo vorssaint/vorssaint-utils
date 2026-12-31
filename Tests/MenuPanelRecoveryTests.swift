@@ -220,7 +220,13 @@ enum MenuPanelRecoveryTests {
                 panelWindowNumber: panelWindowNumber, event: event, secondsSinceLastReopen: secondsSinceLastReopen)
         }
     }
+    final class FilePicker {
+        var isPresenting = false
+        var cancellations = 0
+        func cancel() { cancellations += 1 }
+    }
     class Fixture {
+        let popoverFilePicker = FilePicker()
         let popover = Popover()
         let statusController = StatusController()
         var popoverIsClosing = false
@@ -712,6 +718,11 @@ enum MenuPanelRecoveryTests {
                    "modal presentation keeps panel open even when Settings window overlaps")
             PanelInteractionState.shared.isPresentingPopoverModal = false
 
+            host.popoverFilePicker.isPresenting = true
+            expect(!host.shouldDismissPopover(forLocalEvent: overlapEvent),
+                   "a reopened menu stays open while its file chooser is visible")
+            host.popoverFilePicker.isPresenting = false
+
             let popoverEvent = event(window: 71)!
             expect(!host.shouldDismissPopover(forLocalEvent: popoverEvent),
                    "interaction with the panel itself does not dismiss the popover")
@@ -743,6 +754,8 @@ enum MenuPanelRecoveryTests {
             notifyCloses(host)
             let window = host.popover.contentViewController!.view.window!
             host.closePopoverNow(animated: true, reason: .statusItem, completion: nil)
+            expect(host.popoverFilePicker.cancellations == 1,
+                   "closing from the status item cancels the file picker before the fade completes")
             expect(host.popover.isShown && host.popoverIsClosing && window.alphaValue == 0 && window.ignoresMouseEvents,
                    "an animated close fades the panel out and stops it taking clicks")
             NSAnimationContext.finish()

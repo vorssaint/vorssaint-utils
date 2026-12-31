@@ -165,6 +165,8 @@ final class MediaWorkspaceSelection: ObservableObject {
     @Published var outputURL: URL?
     @Published var outputWasChosenManually = false
     @Published var tool: MediaTool?
+    @Published var modalPanel: NSSavePanel?
+    weak var inputPanel: NSOpenPanel?
     @Published var trimStart = 0.0
     @Published var trimEnd = 0.0
     @Published fileprivate(set) var state: MediaServiceState = .idle

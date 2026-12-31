@@ -58,6 +58,7 @@ struct NotchView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
+            .environment(\.menuPanelFilePicker, service.mediaFilePicker)
             .environment(\.notchGlassSurface, usesGlassSurface)
             .tint(.white)
             .accessibilityIdentifier("notch.surface")
@@ -539,7 +540,7 @@ struct NotchView: View {
 
     @ViewBuilder private var content: some View {
         if service.showingAppPanel {
-            MenuPanelView(notchSize: pageSize)
+            MenuPanelView(notchSize: pageSize, filePicker: service.mediaFilePicker)
         } else if let metric = service.selectedMetric {
             if metric == .fan {
                 NotchFanControlView()
