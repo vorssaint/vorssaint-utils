@@ -678,6 +678,10 @@ enum DefaultsKey {
     static let commandBarLinks = "commandBarLinks"           // Data: [CommandBarLink] JSON
     static let commandBarRowShortcuts = "commandBarRowShortcuts" // {row key: shortcut}
     static let commandBarPositionOffset = "commandBarPositionOffset" // "dx,dy" from the default spot
+    static let commandBarAlignment = "commandBarAlignment"   // "left-top" and so on; "" is the default spot
+    static let commandBarWidth = "commandBarWidth"           // points; 0 is the default width
+    static let commandBarListHeight = "commandBarListHeight" // points; 0 fits the list to its rows
+    static let commandBarLook = "commandBarLook"             // automatic | standard | glass
     static let commandBarEmojiSkinTone = "commandBarEmojiSkinTone" // "" is the yellow default
     static let commandBarEmojiTileSize = "commandBarEmojiTileSize" // small | medium | large tiles in the grid
     static let commandBarEmojiShortcutEnabled = "commandBarEmojiShortcutEnabled" // the emoji grid's own global key
@@ -1960,6 +1964,10 @@ enum Defaults {
         DefaultsKey.commandBarFileIgnores: "",
         DefaultsKey.commandBarShortcut: GlobalShortcut.commandBarDefault.storageValue,
         DefaultsKey.commandBarPositionOffset: "",
+        DefaultsKey.commandBarAlignment: "",
+        DefaultsKey.commandBarWidth: 0.0,
+        DefaultsKey.commandBarListHeight: 0.0,
+        DefaultsKey.commandBarLook: CommandBarLook.automatic.rawValue,
         DefaultsKey.commandBarEmojiSkinTone: "",
         DefaultsKey.commandBarEmojiTileSize: CommandBarEmojiTileSize.medium.rawValue,
         DefaultsKey.commandBarEmojiShortcutEnabled: false,

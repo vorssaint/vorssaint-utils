@@ -1396,6 +1396,72 @@ enum CommandBarFeatureTests {
                 && lowerLeft == CGPoint(x: -1424, y: 16),
                "the command bar stays fully inside a screen on both axes")
 
+        // MARK: Command bar size and place
+
+        let barDesk = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        for vertical in CommandBarAlignment.Vertical.allCases {
+            for horizontal in CommandBarAlignment.Horizontal.allCases {
+                let place = CommandBarAlignment(horizontal: horizontal, vertical: vertical)
+                suite.expect(CommandBarAlignment(raw: place.raw) == place,
+                       "a command bar place survives storage (\(place.raw))")
+                let corner = CommandBarLayout.topLeft(place, width: 560, fullHeight: 600, in: barDesk)
+                suite.expect(barDesk.insetBy(dx: 16, dy: 16).contains(
+                        CGRect(x: corner.x, y: corner.y - 600, width: 560, height: 600)),
+                       "a full command bar fits the screen at every place (\(place.raw))")
+                let near = CommandBarLayout.snap(topLeft: CGPoint(x: corner.x + 9, y: corner.y - 9),
+                                                 width: 560, fullHeight: 600, in: barDesk)
+                suite.expect(near.alignment == place && near.topLeft == corner,
+                       "a drag that ends near a place takes it (\(place.raw))")
+            }
+        }
+        suite.expect(CommandBarAlignment(raw: "").raw.isEmpty && CommandBarAlignment(raw: "left") == .standard
+                && CommandBarAlignment(raw: "up-left") == .standard,
+               "an unreadable command bar place falls back to the default one")
+        suite.expect(CommandBarLayout.topLeft(.standard, width: 560, fullHeight: 600, in: barDesk)
+                == CGPoint(x: 680, y: 756),
+               "the default place is the spot the bar has always opened on")
+        let loose = CommandBarLayout.snap(topLeft: CGPoint(x: 300, y: 900), width: 560, fullHeight: 600, in: barDesk)
+        suite.expect(loose.alignment == nil && loose.topLeft == CGPoint(x: 300, y: 900),
+               "a drag that ends far from every line stays where it was let go")
+
+        let barFrame = CGRect(x: 680, y: 200, width: 560, height: 500)
+        let grownRight = CommandBarLayout.resized(from: barFrame, side: 1, translation: 100, anchor: nil, in: barDesk)
+        let grownLeft = CommandBarLayout.resized(from: barFrame, side: -1, translation: -100, anchor: nil, in: barDesk)
+        let grownBoth = CommandBarLayout.resized(from: barFrame, side: 1, translation: 100, anchor: .center, in: barDesk)
+        suite.expect(grownRight.x == 680 && grownRight.width == 660
+                && grownLeft.x == 580 && grownLeft.width == 660,
+               "a freely placed command bar grows only on the dragged side")
+        suite.expect(grownBoth.x == 580 && grownBoth.width == 760,
+               "a centered command bar stays centered while it is resized")
+        suite.expect(CommandBarLayout.resized(from: barFrame, side: 1, translation: -900, anchor: nil, in: barDesk).width
+                == CommandBarLayout.widthRange.lowerBound
+                && CommandBarLayout.resized(from: barFrame, side: 1, translation: 9000, anchor: nil, in: barDesk).width
+                == CommandBarLayout.widthRange.upperBound,
+               "the command bar width stays inside its limits")
+        suite.expect(CommandBarLayout.width(stored: 0, in: barDesk) == 560
+                && CommandBarLayout.width(stored: .nan, in: barDesk) == 560
+                && CommandBarLayout.width(stored: 900, in: CGRect(x: 0, y: 0, width: 800, height: 600)) == 768,
+               "a stored command bar width is ignored when unset and never wider than the screen")
+        suite.expect(CommandBarLayout.listHeight(stored: 0, below: 756, in: barDesk) == nil
+                && CommandBarLayout.listHeight(stored: 300, below: 756, in: barDesk) == 300
+                && CommandBarLayout.listHeight(stored: 900, below: 756, in: barDesk) == 592,
+               "a stored list height is optional and never runs off the lower edge")
+        suite.expect(CommandBarLook.resolved(raw: "nonsense") == .automatic
+                && CommandBarLook.automatic.wantsGlass(appUsesGlass: true)
+                && !CommandBarLook.automatic.wantsGlass(appUsesGlass: false)
+                && CommandBarLook.glass.wantsGlass(appUsesGlass: false)
+                && !CommandBarLook.standard.wantsGlass(appUsesGlass: true),
+               "the command bar look follows the app unless one was chosen")
+        for key in [DefaultsKey.commandBarAlignment, DefaultsKey.commandBarWidth,
+                    DefaultsKey.commandBarListHeight, DefaultsKey.commandBarLook] {
+            suite.expect(SettingsBackupSupport.exportKeys().contains(key), "\(key) travels in backups")
+        }
+        for language in AppLanguage.allCases {
+            let words = FeatureStrings.commandBarLayout(language)
+            suite.expect(!Mirror(reflecting: words).children.contains { ($0.value as? String ?? "").isEmpty },
+                   "every command bar layout label is written (\(language.rawValue))")
+        }
+
         // MARK: Command bar color conversion
 
         for (input, expected) in [

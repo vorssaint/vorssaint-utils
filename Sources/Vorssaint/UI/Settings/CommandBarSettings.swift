@@ -230,6 +230,8 @@ struct CommandBarSettings: View {
                 Text(text.pageTitle)
             }
 
+            CommandBarLayoutSettings()
+
             Section {
                 Button {
                     showsAppShortcuts = true
