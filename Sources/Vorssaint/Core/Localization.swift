@@ -11,9 +11,8 @@ enum CountAgreement {
     /// Russian and Ukrainian: the number's last digits decide. 21 takes the
     /// first form and 22 the middle one, while 11 through 14 fall back to the last.
     case byLastDigits
-    /// Slovak: the whole number decides. Only one itself takes the first form
-    /// and only two through four the middle one, so 21 and 22 read
-    /// "21 súborov" and "22 súborov" the same way 25 does.
+    /// Slovak and Czech use the whole number. Only 1 takes the first form
+    /// and only 2 through 4 take the middle one. Both 21 and 22 take the last.
     case byWholeNumber
 }
 
@@ -21,11 +20,13 @@ enum CountAgreement {
 /// language; the onboarding and Settings let the user override it at any time.
 enum AppLanguage: String, CaseIterable, Identifiable {
     case enUS = "en-US"
+    case nl = "nl"
     case ptBR = "pt-BR"
     case tr = "tr"
     case ru = "ru"
     case es = "es"
     case sk = "sk"
+    case cs = "cs"
     case de = "de"
     case fr = "fr"
     case it = "it"
@@ -35,17 +36,16 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case zhHans = "zh-Hans"
     case zhTW = "zh-TW"
     case zhHK = "zh-HK"
+    case ca = "ca"
 
     var id: String { rawValue }
 
-    /// How this language agrees a counted noun with the number in front of
-    /// it. Three of the fifteen put a distinct form between one and many, and
-    /// they disagree on which numbers take it, so the count itself is not
-    /// enough to pick a form without knowing the language's rule.
+    /// Some languages have an intermediate form between one and many.
+    /// Which numbers take that form depends on the language.
     var countAgreement: CountAgreement {
         switch self {
         case .ru, .uk: return .byLastDigits
-        case .sk: return .byWholeNumber
+        case .sk, .cs: return .byWholeNumber
         default: return .oneAndMany
         }
     }
@@ -54,11 +54,13 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .enUS: return "English (US)"
+        case .nl: return "Nederlands"
         case .ptBR: return "Português (Brasil)"
         case .tr: return "Türkçe"
         case .ru: return "Русский"
         case .es: return "Español"
         case .sk: return "Slovenčina"
+        case .cs: return "Čeština"
         case .de: return "Deutsch"
         case .fr: return "Français"
         case .it: return "Italiano"
@@ -68,6 +70,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .zhHK: return "繁體中文（香港）"
         case .zhTW: return "繁體中文（台灣）"
         case .uk: return "Українська"
+        case .ca: return "Català"
         }
     }
 
@@ -83,23 +86,22 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     static var systemDefault: AppLanguage {
-        let preferred = Locale.preferredLanguages.first ?? "en"
-        let p = preferred.lowercased()
+        systemLanguage(for: Locale.preferredLanguages.first ?? "en")
+    }
 
-        if p.hasPrefix("zh-hk") || p.hasPrefix("zh-hant-hk") {
-            return .zhHK
+    static func systemLanguage(for preferred: String) -> AppLanguage {
+        let parts = preferred.lowercased().split(omittingEmptySubsequences: false) { $0 == "-" || $0 == "_" }
+        guard let code = parts.first else { return .enUS }
+        switch code {
+        case "pt": return .ptBR
+        case "zh":
+            let variant = parts.dropFirst()
+            if variant.first == "hk" || variant.starts(with: ["hant", "hk"]) { return .zhHK }
+            if variant.first == "tw" || variant.first == "hant" { return .zhTW }
+            return .zhHans
+        default:
+            return AppLanguage(rawValue: String(code)) ?? .enUS
         }
-
-        if p.hasPrefix("zh-tw") || p.hasPrefix("zh-hant-tw") || p.hasPrefix("zh-hant") {
-            return .zhTW
-        }
-
-        let matches: [(String, AppLanguage)] = [
-            ("pt", .ptBR), ("tr", .tr), ("ru", .ru), ("es", .es), ("sk", .sk), ("de", .de),
-            ("fr", .fr), ("it", .it), ("ja", .ja), ("ko", .ko), ("uk", .uk), ("zh", .zhHans),
-        ]
-        for (prefix, language) in matches where preferred.hasPrefix(prefix) { return language }
-        return .enUS
     }
 }
 
@@ -125,16 +127,23 @@ final class L10n: ObservableObject {
 }
 
 extension Strings {
+    /// Czech uses a noun for the menu and keeps the verb on edit controls.
+    static func editMenuTitle(_ language: AppLanguage) -> String {
+        language == .cs ? "Úpravy" : localized(language).menuEdit
+    }
+
     /// The catalog for a language other than the current one, as the
     /// feature string tables offer theirs.
     static func localized(_ language: AppLanguage) -> Strings {
         switch language {
         case .enUS: return .enUS
+        case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
         case .es: return .es
         case .sk: return .sk
+        case .cs: return .cs
         case .de: return .de
         case .fr: return .fr
         case .it: return .it
@@ -144,12 +153,13 @@ extension Strings {
         case .zhHK: return .zhHK
         case .zhTW: return .zhTW
         case .uk: return .uk
+        case .ca: return .ca
         }
     }
 }
 
 /// Flat, compiler-checked catalog of UI strings. Adding a field here forces
-/// both translations to be provided.
+/// every translation to be provided.
 struct Strings {
     // MARK: Menu bar & context menu
     let statusIdleTooltip: String
@@ -355,7 +365,11 @@ struct Strings {
     let ocrName: String
     let ocrCaption: String
     let ocrCopied: String
+    let copiedToClipboard: String
     let ocrNoText: String
+    let qrScanName: String
+    let qrScanCaption: String
+    let qrScanNone: String
     let colorPickerName: String
     let colorPickerCaption: String
     let colorPickerFormatLabel: String
@@ -500,6 +514,12 @@ struct Strings {
     let uninstallerChoose: String
     let uninstallerPickerTitle: String
     let uninstallerPickerSearch: String
+    let uninstallerLastUsedFormat: String   // + date
+    let uninstallerNeverUsed: String
+    let uninstallerSortName: String
+    let uninstallerSortSize: String
+    let uninstallerSizeUnavailable: String
+    let uninstallerSortLastUsed: String
     let uninstallerPickerEmpty: String
     let uninstallerEmptyNote: String
     let uninstallerFDANote: String
@@ -729,6 +749,8 @@ struct Strings {
     let shelfStep3: String
     let shelfShakeToggle: String
     let shelfShakeCaption: String
+    let shelfShiftToggle: String
+    let shelfShiftCaption: String
     let shelfDropZoneToggle: String
     let shelfDropZoneCaption: String
     let shelfDropZoneCaptionTopCenter: String
@@ -802,6 +824,7 @@ struct Strings {
     let mixerOutputUnavailable: String
     let mixerOutputFallback: String
     let mixerBypassedCaption: String
+    let mixerOtherAudioName: String
     let mixerOutputTooltip: String
     let mixerAirPlayChooseSpeaker: String
     let mixerSystemOutputTitle: String
@@ -941,6 +964,8 @@ struct Strings {
     let monitorCombineTemperaturesCaption: String
     let monitorSeparateMenuBarMetrics: String
     let monitorSeparateMenuBarMetricsCaption: String
+    let monitorMenuBarReadingClicks: String
+    let monitorMenuBarReadingClicksCaption: String
     let monitorNetworkUploadFirst: String
     let monitorShowCPU: String
     let monitorShowMemory: String
@@ -1237,6 +1262,7 @@ struct Strings {
     let launchAtLoginNeedsApproval: String
     let ocrRemoveLineBreaksToggle: String
     let ocrRemoveLineBreaksCaption: String
+    let ocrShowCopyConfirmationToggle: String
     let ocrQRToggle: String
     let ocrQRCaption: String
     let ocrQRCopied: String
@@ -1531,7 +1557,11 @@ extension Strings {
         ocrName: "Copiar texto da tela",
         ocrCaption: "Selecione uma área da tela e o texto reconhecido é copiado, pronto para colar.",
         ocrCopied: "Texto copiado",
+        copiedToClipboard: "Copiado para a área de transferência",
         ocrNoText: "Nenhum texto encontrado",
+        qrScanName: "Escanear QR code",
+        qrScanCaption: "Selecione uma área da tela. Se houver um QR code, o conteúdo aparece para copiar ou abrir o link.",
+        qrScanNone: "Nenhum QR code encontrado",
         colorPickerName: "Conta-gotas de cor",
         colorPickerCaption: "Capture a cor de qualquer pixel da tela e copie no formato que preferir.",
         colorPickerFormatLabel: "Formato copiado",
@@ -1672,6 +1702,12 @@ extension Strings {
         uninstallerChoose: "Escolher app…",
         uninstallerPickerTitle: "Escolher app",
         uninstallerPickerSearch: "Buscar apps",
+        uninstallerLastUsedFormat: "Último uso: %@",
+        uninstallerNeverUsed: "Nenhum uso recente registrado",
+        uninstallerSortName: "Nome",
+        uninstallerSortSize: "Tamanho",
+        uninstallerSizeUnavailable: "Tamanho indisponível",
+        uninstallerSortLastUsed: "Último uso",
         uninstallerPickerEmpty: "Nenhum app encontrado",
         uninstallerEmptyNote: "Nada é removido sem a sua confirmação.",
         uninstallerFDANote: "Conceda Acesso Total ao Disco para uma análise mais completa.",
@@ -1897,6 +1933,8 @@ extension Strings {
         shelfStep3: "Arraste cada item de volta para qualquer app quando precisar.",
         shelfShakeToggle: "Abrir sacudindo o mouse durante o arraste",
         shelfShakeCaption: "Sacuda o ponteiro rapidamente segurando um item para chamar a área perto do cursor.",
+        shelfShiftToggle: "Abrir apertando Shift durante o arraste",
+        shelfShiftCaption: "Aperte Shift segurando um item para chamar a área perto do cursor.",
         shelfDropZoneToggle: "Guardar arquivos na barra de menus ao arrastar",
         shelfDropZoneCaption: "Ao arrastar um arquivo, a área aparece embaixo do ícone na barra de menus. O que você soltar fica guardado ali, num botão que você encolhe e abre com um clique e que some quando a área fica vazia.",
         shelfDropZoneCaptionTopCenter: "Ao arrastar um arquivo, a área aparece como um selo no topo, no centro da tela. O que você soltar fica guardado ali, num selo que você abre com um clique e que some quando a área fica vazia.",
@@ -1963,6 +2001,7 @@ extension Strings {
         mixerOutputUnavailable: "Saída indisponível",
         mixerOutputFallback: "Usando o padrão até esse dispositivo voltar.",
         mixerBypassedCaption: "Este app controla o próprio áudio.",
+        mixerOtherAudioName: "Outros / Áudio do sistema",
         mixerOutputTooltip: "Escolher saída",
         mixerAirPlayChooseSpeaker: "Escolher alto-falante AirPlay…",
         mixerSystemOutputTitle: "Saída",
@@ -2091,6 +2130,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "Quando uso e temperatura do mesmo item estiverem ativos, mostra tudo em um bloco só.",
         monitorSeparateMenuBarMetrics: "Separar métricas em itens próprios",
         monitorSeparateMenuBarMetricsCaption: "Separa os blocos ativos na barra de menus e mantém uso e temperatura juntos quando combinar estiver ativo.",
+        monitorMenuBarReadingClicks: "Clicar numa métrica abre os detalhes",
+        monitorMenuBarReadingClicksCaption: "Cada bloco na barra de menus abre os próprios detalhes, como os itens separados. O ícone continua abrindo o painel.",
         monitorNetworkUploadFirst: "Upload acima do download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memória",
@@ -2311,8 +2352,8 @@ extension Strings {
         shelfShortcutToggle: "Atalho da área temporária",
         switcherUsageHintFormat: "Segure %@ para navegar; solte para ativar a janela. Shift ou ← volta; W fecha a janela; Q encerra o app; Esc cancela.",
         musicBlockSection: "Teclas de mídia",
-        musicBlockTitle: "Impedir que o Música abra sozinho",
-        musicBlockCaption: "Bloqueia a abertura do app de música após detectar uma tecla de mídia. Requer acesso à Acessibilidade. Comandos de fones sem uma tecla detectada são preservados.",
+        musicBlockTitle: "Impedir que teclas de mídia abram o Música",
+        musicBlockCaption: "Bloqueia a abertura do app de música após detectar uma tecla de mídia. Requer acesso à Acessibilidade. Fones sem fio enviam comandos sem tecla, então um toque neles ou colocá-los no ouvido ainda pode abrir o app.",
         musicBlockUnavailable: "Esta proteção está indisponível agora. Desligue e ligue a opção para tentar novamente.",
         musicBlockReplacementLabel: "Abrir no lugar",
         musicBlockReplacementNone: "Nenhum",
@@ -2372,6 +2413,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "O item de login está registrado, mas o macOS ainda precisa da sua aprovação. Nos Ajustes do Sistema, permita que o Vorssaint abra no login e funcione em segundo plano.",
         ocrRemoveLineBreaksToggle: "Remover quebras de linha",
         ocrRemoveLineBreaksCaption: "Remove as quebras de linha para que o texto copiado seja colado como um único parágrafo.",
+        ocrShowCopyConfirmationToggle: "Mostrar uma confirmação ao copiar texto",
         ocrQRToggle: "Ler QR codes",
         ocrQRCaption: "Se a área tiver um QR code, o conteúdo dele aparece para copiar ou abrir.",
         ocrQRCopied: "QR code copiado",
@@ -2667,7 +2709,11 @@ extension Strings {
         ocrName: "Copy text from screen",
         ocrCaption: "Select an area of the screen and the recognized text is copied, ready to paste.",
         ocrCopied: "Text copied",
+        copiedToClipboard: "Copied to clipboard",
         ocrNoText: "No text found",
+        qrScanName: "Scan QR code",
+        qrScanCaption: "Select an area of the screen. A QR code in it is shown so you can copy it or open the link.",
+        qrScanNone: "No QR code found",
         colorPickerName: "Color picker",
         colorPickerCaption: "Grab the color of any pixel on screen and copy it in your favorite format.",
         colorPickerFormatLabel: "Copied format",
@@ -2808,6 +2854,12 @@ extension Strings {
         uninstallerChoose: "Choose app…",
         uninstallerPickerTitle: "Choose app",
         uninstallerPickerSearch: "Search apps",
+        uninstallerLastUsedFormat: "Last used: %@",
+        uninstallerNeverUsed: "No recent use recorded",
+        uninstallerSortName: "Name",
+        uninstallerSortSize: "Size",
+        uninstallerSizeUnavailable: "Size unavailable",
+        uninstallerSortLastUsed: "Last used",
         uninstallerPickerEmpty: "No apps found",
         uninstallerEmptyNote: "Nothing is removed without your confirmation.",
         uninstallerFDANote: "Grant Full Disk Access for a more thorough scan.",
@@ -3033,6 +3085,8 @@ extension Strings {
         shelfStep3: "Drag each item back out to any app when you need it.",
         shelfShakeToggle: "Open by shaking the mouse while dragging",
         shelfShakeCaption: "Shake the pointer quickly while holding an item to summon it near the cursor.",
+        shelfShiftToggle: "Open by pressing Shift while dragging",
+        shelfShiftCaption: "Press Shift while holding an item to summon the shelf near the cursor.",
         shelfDropZoneToggle: "Keep dragged files in the menu bar",
         shelfDropZoneCaption: "While you drag a file, the shelf appears below the menu bar icon. Whatever you drop is kept right there, in a button you shrink and open with a click that goes away once the shelf is empty.",
         shelfDropZoneCaptionTopCenter: "While you drag a file, the shelf appears as a badge at the top center of the screen. Whatever you drop is kept right there, in a badge you open with a click that goes away once the shelf is empty.",
@@ -3099,6 +3153,7 @@ extension Strings {
         mixerOutputUnavailable: "Output unavailable",
         mixerOutputFallback: "Using default until this device returns.",
         mixerBypassedCaption: "This app manages its own audio.",
+        mixerOtherAudioName: "Other / System audio",
         mixerOutputTooltip: "Choose output",
         mixerAirPlayChooseSpeaker: "Choose AirPlay speaker…",
         mixerSystemOutputTitle: "Output",
@@ -3227,6 +3282,8 @@ extension Strings {
         monitorCombineTemperaturesCaption: "When usage and temperature for the same item are enabled, show them in one block.",
         monitorSeparateMenuBarMetrics: "Separate metrics into their own items",
         monitorSeparateMenuBarMetricsCaption: "Separates active blocks in the menu bar and keeps usage and temperature together when combine is on.",
+        monitorMenuBarReadingClicks: "Click a metric to open its details",
+        monitorMenuBarReadingClicksCaption: "Each block in the menu bar opens its own details, as separate items do. The icon still opens the panel.",
         monitorNetworkUploadFirst: "Upload above download",
         monitorShowCPU: "CPU",
         monitorShowMemory: "Memory",
@@ -3447,8 +3504,8 @@ extension Strings {
         shelfShortcutToggle: "Shelf shortcut",
         switcherUsageHintFormat: "Hold %@ to navigate; release to activate the window. Shift or ← goes back; W closes the window; Q quits the app; Esc cancels.",
         musicBlockSection: "Media keys",
-        musicBlockTitle: "Stop Music from opening on its own",
-        musicBlockCaption: "Blocks the music app opening after a detected media key. Requires Accessibility access. Headphone commands without a detected key are left alone.",
+        musicBlockTitle: "Stop media keys from opening Music",
+        musicBlockCaption: "Blocks the music app opening after a detected media key. Requires Accessibility access. Wireless headphones send their commands without a key, so pressing them or putting them on can still open it.",
         musicBlockUnavailable: "This protection is unavailable right now. Turn it off and on to try again.",
         musicBlockReplacementLabel: "Open instead",
         musicBlockReplacementNone: "None",
@@ -3508,6 +3565,7 @@ extension Strings {
         launchAtLoginNeedsApproval: "The login item is registered, but macOS still needs your approval. In System Settings, allow Vorssaint to open at login and to run in the background.",
         ocrRemoveLineBreaksToggle: "Remove line breaks",
         ocrRemoveLineBreaksCaption: "Removes line breaks so copied text pastes as one paragraph.",
+        ocrShowCopyConfirmationToggle: "Show a pop-up after copying text",
         ocrQRToggle: "Read QR codes",
         ocrQRCaption: "If the area has a QR code, its content is shown to copy or open.",
         ocrQRCopied: "QR code copied",

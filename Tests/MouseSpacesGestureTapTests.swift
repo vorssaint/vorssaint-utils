@@ -51,6 +51,15 @@ enum MouseSpacesGestureTapTests {
         func post(_ shortcut: GlobalShortcut) {}
         func perform(_ action: MouseSpacesGestureSupport.Action) { actions.append(action) }
         func recordReplay(_ event: CGEvent) { replayed.append(event) }
+        /// Whether the tap's callback still waits for the handler that posts
+        /// through its proxy, and which buttons are physically down.
+        var proxyIsAwaited = true
+        var pressedButtons = 0
+        func postThroughProxy(_ event: CGEvent) -> Bool {
+            guard proxyIsAwaited else { return false }
+            recordReplay(event)
+            return true
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -95,6 +104,30 @@ enum MouseSpacesGestureTapTests {
             suite.expect(tap.handle(proxy: nil, type: replayed.type, event: replayed) != nil
                     && tap.spacesGesture == nil,
                          "the returned middle down is not captured again")
+        }
+
+        // A press goes back through the proxy of the tap only while its
+        // callback still waits for this handler. Once it does not, the event
+        // it held has already gone on by itself.
+        if let proxy = CGEventTapProxy(bitPattern: 0x1) {
+            func releases(_ service: Service) -> Bool {
+                service.handle(proxy: proxy, type: .otherMouseUp, event: event(.otherMouseUp)) != nil
+            }
+            let awaited = service()
+            suite.expect(!passes(.otherMouseDown, through: awaited) && releases(awaited)
+                    && awaited.replayed.count == 1,
+                         "a short click whose callback still waits gets its press back through the proxy")
+            let abandoned = service()
+            abandoned.proxyIsAwaited = false
+            suite.expect(!passes(.otherMouseDown, through: abandoned) && releases(abandoned)
+                    && abandoned.replayed.isEmpty,
+                         "a press is not put back behind a release that already went on without it")
+            let stillHeld = service()
+            stillHeld.proxyIsAwaited = false
+            stillHeld.pressedButtons = 1 << 2
+            stillHeld.replaySpacesPress(event(.otherMouseDown), proxy: proxy, at: nil)
+            suite.expect(stillHeld.replayed.count == 1,
+                         "a press whose button is still down goes back another way once the proxy is gone")
         }
 
         let nudge = service()

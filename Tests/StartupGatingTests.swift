@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import CoreGraphics
+import EventKit
 import Foundation
 
 /// Launch decisions for display recovery, the shelf anchor and Command Bar shortcuts.
@@ -73,7 +74,47 @@ enum StartupGatingTests {
         suite.expect(hubChangeLine?.contains("AppFeature.commandBar.isAvailable") == true,
                      "a Command Bar that is not installed is not asked about hub changes, got \(hubChangeLine ?? "nothing")")
 
+        let permissions = source("Sources/Vorssaint/Core/Permissions.swift")
+        suite.expect(permissions.contains("calendarReader.refresh") && !permissions.contains("EKEventStore.authorizationStatus"),
+                     "creating Permissions and refreshing it both use the background calendar check")
+        let agenda = source("Sources/Vorssaint/Services/Notch/NotchCalendarService.swift")
+        let service = agenda.components(separatedBy: "final class NotchCalendarService:").last ?? ""
+        suite.expect(service.contains("await reader.hasFullAccess") && !service.contains("EKEventStore.authorizationStatus"),
+                     "the agenda rechecks access before publishing events without asking EventKit on the main thread")
+        testCalendarPermission(suite)
+        NotchCalendarRestartTests.run(suite)
         testCommandBarShortcuts(suite)
+    }
+
+    private static func testCalendarPermission(_ suite: TestSuite) {
+        let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        var reads = 0
+        let reader = CalendarPermissionReader {
+            reads += 1
+            suite.expect(!Thread.isMainThread, "calendar authorization never waits for EventKit on the main thread")
+            if reads == 1 {
+                entered.signal()
+                _ = resume.wait(timeout: .now() + 2)
+                return .denied
+            }
+            return .fullAccess
+        }
+        var received: [EKAuthorizationStatus] = []
+        reader.refresh { received.append($0) }
+        suite.expect(entered.wait(timeout: .now() + 2) == .success, "a calendar check runs while launch continues")
+        for _ in 0..<4 { reader.refresh { received.append($0) } }
+        reader.refresh { status in
+            suite.expect(Thread.isMainThread, "the calendar permission is published on the main thread")
+            received.append(status)
+        }
+        resume.signal()
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while received.isEmpty, Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005))
+        }
+        suite.expect(received == [.fullAccess] && reads == 2,
+                     "refreshes during a stalled check publish only the latest authorization")
     }
 
     private static func testCommandBarShortcuts(_ suite: TestSuite) {

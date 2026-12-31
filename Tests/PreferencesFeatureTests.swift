@@ -32,6 +32,15 @@ enum PreferencesFeatureTests {
                "a chosen replacement app bundle path is authority on one Mac and must not travel in a settings backup")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenshotSaveSubfolder),
                "a screenshot subfolder name is a pattern rather than a path, so it still follows settings backups")
+        let ocrConfirmationKey = DefaultsKey.screenOCRShowCopyConfirmation
+        suite.expect(registeredDefaults[ocrConfirmationKey] as? Bool == true,
+               "screen text copies show a confirmation by default")
+        let ocrBackup = SettingsBackupSupport.payload(appVersion: "test") { $0 == ocrConfirmationKey ? false : nil }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: ocrBackup)?[ocrConfirmationKey] as? Bool == false,
+               "settings backups preserve a disabled screen text copy confirmation")
+        let invalidOCRBackup = SettingsBackupSupport.payload(appVersion: "test") { $0 == ocrConfirmationKey ? "false" : nil }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: invalidOCRBackup)?[ocrConfirmationKey] == nil,
+               "a malformed confirmation preference cannot disable the default")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.commandBarFileScopes)
             && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.whatsAppOrganizerDestinationPath)
             && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchDownloadsFolderBookmark)

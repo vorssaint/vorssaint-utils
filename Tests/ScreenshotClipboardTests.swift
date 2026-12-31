@@ -21,9 +21,17 @@ enum ScreenshotClipboardTests {
     final class Pasteboard {
         let contents = AppKit.NSPasteboard(name: .init("Vorssaint.ScreenshotClipboardTests.\(UUID().uuidString)"))
         var acceptsWrites = true
+        var beforeCount: (() -> Void)?
+        var changeCount: Int {
+            precondition(!Thread.isMainThread)
+            beforeCount?()
+            return contents.changeCount
+        }
+        var wroteOnMain = false
         func clearContents() { contents.clearContents() }
         func writeObjects(_ objects: [NSPasteboardWriting]) -> Bool {
-            acceptsWrites && contents.writeObjects(objects)
+            wroteOnMain = Thread.isMainThread
+            return acceptsWrites && contents.writeObjects(objects)
         }
         func declareVorssaintSource() { contents.declareVorssaintSource() }
     }
@@ -106,6 +114,37 @@ enum ScreenshotClipboardTests {
                 checkImage(suite, type: .png, scale: scale)
                 checkImage(suite, type: .tiff, scale: scale)
 
+                copyDirectory = nil
+                suite.expect(Editor.copyImage(export, fileNamePrefix: "Copy", savedFile: url)
+                    && pasteboard.contents.string(forType: .fileURL) == url.absoluteString,
+                             "copying again reuses the saved PNG even without a clipboard cache")
+                copyDirectory = folder
+                let replaced = folder.appendingPathComponent("replaced.png")
+                try Data([1, 2, 3]).write(to: replaced)
+                let missing = folder.appendingPathComponent("missing.png")
+                for original in [missing, replaced] {
+                    let copied = Editor.copyImage(export, fileNamePrefix: "Copy", savedFile: original)
+                    let published = pasteboard.contents.string(forType: .fileURL).flatMap { URL(string: $0) }
+                    suite.expect(copied && published != original
+                        && published.flatMap { try? Data(contentsOf: $0) } == png,
+                                 "a missing or replaced saved file falls back to the captured image")
+                }
+
+                // Caches can be a link to a folder on another drive.
+                let linked = folder.appendingPathComponent("Linked-\(Int(scale))")
+                try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: folder)
+                let before = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+                for unusable in [nil, linked] {
+                    copyDirectory = unusable
+                    suite.expect(Editor.copyImage(export, fileNamePrefix: "Copy"),
+                                 "a screenshot is still copied when its cache folder cannot be used")
+                    checkImageOnly(suite)
+                    checkImage(suite, type: .png, scale: scale)
+                }
+                suite.expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == before,
+                             "nothing is written through a linked cache folder")
+                copyDirectory = folder
+
                 let fileEditor = Editor()
                 fileEditor.model.output = export
                 fileEditor.copyToClipboard()
@@ -120,6 +159,9 @@ enum ScreenshotClipboardTests {
                 UserDefaults.standard.set(true, forKey: DefaultsKey.screenshotCopyImageOnly)
                 suite.expect(Editor.copyFile(url, payload: payload),
                              "copying a saved capture honors the image-only preference")
+                checkImageOnly(suite)
+                suite.expect(Editor.copyImage(export, fileNamePrefix: "Copy", savedFile: url),
+                             "repeating a saved copy honors image-only mode")
                 checkImageOnly(suite)
                 checkImage(suite, type: .png, scale: scale)
                 checkImage(suite, type: .tiff, scale: scale)
@@ -158,6 +200,7 @@ enum ScreenshotClipboardTests {
         suite.expect(!Editor.copyClipboardPayload(.init(png: nil, tiff: nil))
             && pasteboard.contents.string(forType: .string) == "keep this copy",
                      "an empty image payload fails without destroying the current clipboard")
+        recentCaptures(suite)
     }
 
     private static func editedImage(scale: CGFloat) -> ScreenshotRenderer.Export? {

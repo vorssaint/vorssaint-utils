@@ -313,6 +313,11 @@ final class AirPlayRouteManager: NSObject, ObservableObject {
     private lazy var streams = AirPlayStreamRegistry(mixer: mixerSource)
     private let streamLock = NSLock()
 
+    /// A connected speaker can be paused while the tap still has a clock.
+    var hasRunningRenderer: Bool {
+        streamLock.withLock { airPlayRenderer != nil }
+    }
+
     /// Adds one engine's stream to the mix. The engine owns the returned
     /// registration and ends it when it stops; nil when no renderer could be
     /// started. Each app is heard once, through its newest live engine, and
@@ -411,9 +416,7 @@ final class AirPlayRouteManager: NSObject, ObservableObject {
     /// so updates that arrive out of order still settle on the right answer.
     private func updateStreamCheck() {
         dispatchPrecondition(condition: .onQueue(.main))
-        streamLock.lock()
-        let streaming = airPlayRenderer != nil
-        streamLock.unlock()
+        let streaming = hasRunningRenderer
         let wanted = AirPlayAvailability.runsBackupCheck(rendererRunning: streaming, mixerActive: onChange != nil,
                                                          available: isAvailable)
         if wanted, pollTimer == nil {
@@ -819,6 +822,12 @@ final class AudioRingBuffer: @unchecked Sendable {
     private var head: UnsafeMutablePointer<Int64> { positions }
     private var tail: UnsafeMutablePointer<Int64> { positions + 1 }
 
+    /// Producer only. Start at the requested level, then slide changes across
+    /// the next block just as the device callback does.
+    private var previousGain: Float?
+
+    func resetGain() { previousGain = nil }
+
     /// Producer: Called from Core Audio realtime IO thread. Zero allocations, no locks.
     /// `frames` holds `channels` interleaved samples per frame: a mono source
     /// plays on both sides, and only the first two of more channels are kept.
@@ -832,11 +841,15 @@ final class AudioRingBuffer: @unchecked Sendable {
 
         let mask = Int64(capacityFrames - 1)
         let right = min(1, channels - 1)
+        let start = previousGain ?? gain
+        previousGain = gain
+        let step = (gain - start) / Float(count)
         for i in 0..<count {
+            let level = start + Float(i) * step
             let slot = Int((t + Int64(i)) & mask) * 2
             let frame = i * channels
-            storage[slot] = frames[frame] * gain
-            storage[slot + 1] = frames[frame + right] * gain
+            storage[slot] = frames[frame] * level
+            storage[slot + 1] = frames[frame + right] * level
         }
         _ = OSAtomicAdd64Barrier(Int64(count), tail)
     }
