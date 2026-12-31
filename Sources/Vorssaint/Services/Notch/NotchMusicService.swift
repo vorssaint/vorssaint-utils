@@ -351,26 +351,25 @@ final class NotchMusicService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow), execute: work)
     }
 
-    /// One averaged pixel is all a halo needs, and it costs nothing next to
-    /// decoding the cover itself. Runs on the reader's queue, once per cover.
+    /// A few thousand pixels are enough to find the cover's colour, and cost
+    /// nothing next to decoding the cover itself. Runs on the reader's queue,
+    /// once per cover.
     private static func artworkTint(of image: NSImage) -> NotchArtworkTint? {
         guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let drawn = pixel.withUnsafeMutableBytes { buffer -> Bool in
+        let side = 48
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
             guard let base = buffer.baseAddress,
-                  let context = CGContext(data: base, width: 1, height: 1, bitsPerComponent: 8,
-                                          bytesPerRow: 4, space: space,
+                  let context = CGContext(data: base, width: side, height: side, bitsPerComponent: 8,
+                                          bytesPerRow: side * 4, space: space,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return false }
             context.interpolationQuality = .medium
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
             return true
         }
-        guard drawn else { return nil }
-        return NotchArtworkTint.from(red: Double(pixel[0]) / 255,
-                                     green: Double(pixel[1]) / 255,
-                                     blue: Double(pixel[2]) / 255)
+        return drawn ? NotchArtworkTint.dominant(rgba: pixels) : nil
     }
 
     func stop() {
