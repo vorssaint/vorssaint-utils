@@ -5013,6 +5013,16 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
     }
 
+    /// Loaded again only when the chosen sound changes.
+    private var finishTone: (url: URL, sound: NSSound?)?
+
+    /// The finished notice's sound, and the preview Settings plays when one is picked.
+    func playFinishSound() {
+        guard let url = NotchAgentSupport.finishSoundURL() else { NSSound.beep(); return }
+        if finishTone?.url != url { finishTone = (url, NSSound(contentsOf: url, byReference: true)) }
+        if let sound = finishTone?.sound { sound.stop(); sound.play() } else { NSSound.beep() }
+    }
+
     private func showAgentEvent(_ event: AgentUsageEvent) {
         let text = FeatureStrings.notchAgents(L10n.shared.language)
         let locale = L10n.shared.language.formattingLocale()
@@ -5026,6 +5036,9 @@ final class NotchService: ObservableObject {
         }
         switch event {
         case .finished(let provider, let duration, let cost, _, _):
+            // The sound does not wait on the notice: an island hidden over a
+            // full-screen app shows nothing, and that is when it is needed.
+            if NotchAgentSupport.playsFinishSound() { playFinishSound() }
             show(NotchNotice(event: .agents, title: text.finished(provider.displayName),
                              detail: [AgentFormat.duration(duration, locale: locale), cost > 0 ? AgentFormat.cost(cost) : ""]
                                 .filter { !$0.isEmpty }.joined(separator: " · "),

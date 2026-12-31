@@ -22,6 +22,9 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
+    @AppStorage(DefaultsKey.notchAgentsFinishSound) private var finishSound = false
+    @AppStorage(DefaultsKey.notchAgentsFinishSoundName) private var finishSoundName = Defaults.defaultAgentFinishSoundName
+    @AppStorage(DefaultsKey.notchAgentsFinishSoundPath) private var finishSoundPath = ""
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
     @AppStorage(DefaultsKey.notchAgentsDailyBudget) private var dailyBudget = 0.0
@@ -120,6 +123,12 @@ struct NotchAgentsSettingsControls: View {
                     }
                 }
                 .padding(.leading, settingsRowTextInset)
+                switchRow("speaker.wave.2", text.finishSound, isOn: $finishSound)
+                    .padding(.leading, settingsRowTextInset)
+                if finishSound {
+                    finishSoundRow
+                        .padding(.leading, settingsRowTextInset)
+                }
             }
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
@@ -288,6 +297,60 @@ struct NotchAgentsSettingsControls: View {
                 roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
             }
         }
+    }
+
+    /// The snippet sound menu, ending in a file of one's own: its last item
+    /// opens the panel instead of becoming the selection.
+    private var finishSoundRow: some View {
+        let sounds = FeatureStrings.snippets(l10n.language)
+        return SettingsMenuRow(symbol: "music.note", title: sounds.soundPickerLabel, selection: finishSoundSelection) {
+            ForEach(AlertSoundStrings.sortedNames(TextSnippetSupport.alertSoundNames, language: l10n.language),
+                    id: \.self) { name in
+                Text(AlertSoundStrings.displayName(for: name, language: l10n.language)).tag(name)
+            }
+            if finishSoundPath.isEmpty, TextSnippetSupport.resolvedSoundName(
+                stored: finishSoundName, fallback: Defaults.defaultAgentFinishSoundName) != finishSoundName {
+                Text(sounds.soundUnavailable).tag(finishSoundName)
+            }
+            Divider()
+            if !finishSoundPath.isEmpty {
+                Text(FileManager.default.isReadableFile(atPath: finishSoundPath)
+                     ? (FileManager.default.displayName(atPath: finishSoundPath) as NSString).deletingPathExtension
+                     : sounds.soundUnavailable)
+                    .tag(finishSoundPath)
+            }
+            Text(FeatureStrings.radialMenu(l10n.language).chooseButton).tag(Self.chooseSoundFile)
+        }
+    }
+
+    /// Sound names are file names and a chosen file's path is absolute, so
+    /// neither is ever empty: the empty tag is the item that opens the panel.
+    private static let chooseSoundFile = ""
+
+    private var finishSoundSelection: Binding<String> {
+        Binding {
+            finishSoundPath.isEmpty ? finishSoundName : finishSoundPath
+        } set: { picked in
+            if picked == Self.chooseSoundFile {
+                // The panel opens once the menu has closed.
+                DispatchQueue.main.async { chooseFinishSound() }
+            } else if picked != finishSoundPath {
+                finishSoundName = picked
+                finishSoundPath = ""
+                NotchService.shared.playFinishSound()
+            }
+        }
+    }
+
+    private func chooseFinishSound() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        finishSoundPath = url.path
+        NotchService.shared.playFinishSound()
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {

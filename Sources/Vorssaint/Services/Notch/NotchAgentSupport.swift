@@ -195,6 +195,25 @@ enum NotchAgentSupport {
         return value.isFinite ? min(3600, max(0, value)) : defaultFinishMinimum
     }
 
+    /// The finished notice's sound is part of that alert, so it stops with it.
+    static func playsFinishSound(in defaults: UserDefaults = .standard) -> Bool {
+        finishMinimum(in: defaults) != nil && defaults.bool(forKey: DefaultsKey.notchAgentsFinishSound)
+    }
+
+    /// A chosen file while it is still there, otherwise the chosen system
+    /// sound, resolved as the snippet sound is so a name this Mac lacks
+    /// falls back instead of going silent.
+    static func finishSoundURL(in defaults: UserDefaults = .standard,
+                               available: [String] = TextSnippetSupport.alertSoundNames,
+                               fileExists: (String) -> Bool = { FileManager.default.isReadableFile(atPath: $0) }) -> URL? {
+        if let path = defaults.string(forKey: DefaultsKey.notchAgentsFinishSoundPath), !path.isEmpty, fileExists(path) {
+            return URL(fileURLWithPath: path)
+        }
+        return TextSnippetSupport.resolvedSoundName(stored: defaults.string(forKey: DefaultsKey.notchAgentsFinishSoundName),
+                                                    available: available, fallback: Defaults.defaultAgentFinishSoundName)
+            .map(TextSnippetSupport.soundFileURL(for:))
+    }
+
     /// Percent used that earns a warning; nil while warnings are off.
     static func limitThreshold(in defaults: UserDefaults = .standard) -> Double? {
         guard defaults.object(forKey: DefaultsKey.notchAgentsLimitAlert) as? Bool ?? true else { return nil }
