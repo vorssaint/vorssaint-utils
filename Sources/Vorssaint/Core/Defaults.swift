@@ -452,6 +452,7 @@ enum DefaultsKey {
     static let menuBarMetricOrder = "menuBarMetricOrder" // comma-separated MenuBarMetric raw values
     static let menuBarCombineTemperatures = "menuBarCombineTemperatures" // usage/charge + temperature in one block when possible
     static let menuBarSeparateMetrics = "menuBarSeparateMetrics" // one status item per active metric
+    static let menuBarPinnedControls = "menuBarPinnedControls" // MenuBarPinList: controls with a menu bar item of their own
     static let menuBarReadingClicks = "menuBarReadingClicks" // a click on a metric in the combined item opens its details, as a separate item does
     static let menuBarNetworkUploadFirst = "menuBarNetworkUploadFirst" // network menu bar block shows upload above download
     static let menuBarLabelStyle = "menuBarLabelStyle"     // compact | classic

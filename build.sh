@@ -407,6 +407,10 @@ if (( TEST )); then
         Sources/Vorssaint/Core/CPUCoreStrings.swift
         Sources/Vorssaint/Core/MonitorLayoutStrings.swift
         Sources/Vorssaint/Core/KeepAwakeStrings.swift
+        Sources/Vorssaint/Core/MenuBarControls.swift
+        Sources/Vorssaint/Core/MenuBarEditorLayout.swift
+        Sources/Vorssaint/Core/MenuBarPinStrings.swift
+        Sources/Vorssaint/App/PinnedControlsController.swift
         Sources/Vorssaint/Core/BluetoothSleepStrings.swift
         Sources/Vorssaint/Core/PermissionGuideStrings.swift
         Sources/Vorssaint/Core/PermissionSupport.swift

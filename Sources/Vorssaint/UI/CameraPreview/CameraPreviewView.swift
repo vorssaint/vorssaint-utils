@@ -12,6 +12,9 @@ struct CameraPreviewView: View {
     /// The picker over the image on hover. The island turns it off: its top
     /// row holds the picker and the stop button, clear of the image.
     var showsCameraMenu = true
+    /// Under a pinned button the image reaches every edge, arrow included, and
+    /// the popover shapes it. Elsewhere it is a rounded card of its own.
+    var fillsSurface = false
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = CameraPreviewService.shared
     @State private var hovering = false
@@ -21,6 +24,16 @@ struct CameraPreviewView: View {
     }
 
     var body: some View {
+        Group {
+            if fillsSurface { surface } else { card }
+        }
+        // The surface is always black, so the controls (spinner, menu,
+        // buttons) must draw for a dark background in either system look.
+        .environment(\.colorScheme, .dark)
+        .onHover { hovering = $0 }
+    }
+
+    private var card: some View {
         let outline = RoundedRectangle(cornerRadius: CameraPreviewLayout.cornerRadius, style: .continuous)
         return ZStack {
             Color.black
@@ -31,17 +44,30 @@ struct CameraPreviewView: View {
         .animation(.easeInOut(duration: 0.15), value: hovering)
         .clipShape(outline)
         .overlay(outline.strokeBorder(Color.white.opacity(0.14), lineWidth: CameraPreviewLayout.borderWidth))
-        // The surface is always black, so the controls (spinner, menu,
-        // buttons) must draw for a dark background in either system look.
-        .environment(\.colorScheme, .dark)
-        .onHover { hovering = $0 }
+    }
+
+    private var surface: some View {
+        ZStack { content }
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: .bottom) { controls }
+            .animation(.easeInOut(duration: 0.15), value: hovering)
+            .background {
+                ZStack {
+                    Color.black
+                    if service.state == .running, let session = service.session {
+                        CameraLayerView(session: session, gravity: .resizeAspectFill)
+                    }
+                }
+                .ignoresSafeArea()
+            }
     }
 
     @ViewBuilder
     private var content: some View {
         switch service.state {
         case .running:
-            if let session = service.session {
+            // `surface` draws it behind everything, past the safe area.
+            if !fillsSurface, let session = service.session {
                 let video = CameraPreviewLayout.videoSize(in: size)
                 CameraLayerView(session: session)
                     .frame(width: video.width, height: video.height)
@@ -154,16 +180,17 @@ struct CameraPreviewView: View {
 /// (re)applied on every update.
 private struct CameraLayerView: NSViewRepresentable {
     let session: AVCaptureSession
+    /// Shows the whole frame of the current camera as the island or input changes.
+    var gravity = AVLayerVideoGravity.resizeAspect
 
     final class LayerHostView: NSView {
         let previewLayer: AVCaptureVideoPreviewLayer
 
-        init(session: AVCaptureSession) {
+        init(session: AVCaptureSession, gravity: AVLayerVideoGravity = .resizeAspect) {
             previewLayer = AVCaptureVideoPreviewLayer(session: session)
             super.init(frame: .zero)
             wantsLayer = true
-            // Fit the frame delivered by the current camera as the island or input changes.
-            previewLayer.videoGravity = .resizeAspect
+            previewLayer.videoGravity = gravity
             layer = previewLayer
             applyMirroring()
         }
@@ -187,7 +214,7 @@ private struct CameraLayerView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> LayerHostView {
-        LayerHostView(session: session)
+        LayerHostView(session: session, gravity: gravity)
     }
 
     func updateNSView(_ view: LayerHostView, context: Context) {

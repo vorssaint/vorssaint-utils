@@ -18,6 +18,10 @@ struct GeneralToolSettings: View {
                 switch anchor {
                 case .panelConfiguration:
                     SettingsCard(title: l10n.s.menuBarSection) {
+                        MenuBarEditor()
+                    }
+                    .settingsSectionAnchor(.panelConfiguration, cornerRadius: 16)
+                    SettingsCard(title: l10n.s.monitorPanelSection) {
                         Text(text.panelIntro)
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -33,7 +37,6 @@ struct GeneralToolSettings: View {
                             }
                         }
                     }
-                    .settingsSectionAnchor(.panelConfiguration, cornerRadius: 16)
                 case .mixer:
                     MixerSection(settingsMode: true)
                         .settingsSectionAnchor(.mixer, cornerRadius: 16)

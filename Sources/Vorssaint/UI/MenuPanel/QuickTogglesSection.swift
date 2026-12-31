@@ -98,6 +98,8 @@ struct QuickTogglesList: View {
                                  dragging: $draggingItem) {
                 itemView(item)
                     .disabled(toggles.state(for: item) == .running)
+                    .menuBarPinIcon(item.menuBarControlID, editing: editing)
+                    .menuBarPinMenu(item.menuBarControlID)
             }
         }
         .onAppear {

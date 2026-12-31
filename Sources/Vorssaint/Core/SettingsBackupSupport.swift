@@ -96,6 +96,7 @@ enum SettingsBackupSupport {
         DefaultsKey.menuBarNetwork,
         DefaultsKey.menuBarBattery,
         DefaultsKey.menuBarPower,
+        DefaultsKey.menuBarPinnedControls,
         DefaultsKey.panelSectionOrder,
         DefaultsKey.panelUtilityOrder,
         DefaultsKey.panelControlOrder,
@@ -627,6 +628,8 @@ enum SettingsBackupSupport {
         switch key {
         case DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird:
             return value is String
+        case DefaultsKey.menuBarPinnedControls:
+            return value is [String: Any]
         default: break
         }
         guard let expected = Defaults.registeredDefaults[key] else {

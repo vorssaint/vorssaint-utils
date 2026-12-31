@@ -134,6 +134,7 @@ struct EnergySettings: View {
             } else {
                 sessionRow(status: sessionStatus)
             }
+            MenuBarPinRow(controlID: KeepAwakeMenuBarControl.id)
             VStack(alignment: .leading, spacing: 8) {
                 Text(l10n.s.defaultDurationLabel)
                     .font(.subheadline.weight(.medium))

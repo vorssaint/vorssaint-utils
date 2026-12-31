@@ -311,10 +311,7 @@ enum CommandBarCatalog {
                           id: "toggle.mouseButtonShortcuts.spacesGesture"),
                 ]
             }
-            // Two keys means two different switches; which one a single row
-            // would flip is a guess, and a guess here changes the person's Mac.
-            guard feature.enabledKeys.count == 1,
-                  let key = feature.enabledKeys.first else { return [] }
+            guard let key = feature.soleSwitchKey else { return [] }
             let name = feature.hubTitle(s, hub: hub, language: language)
             return [entry(for: feature,
                           key: key,
@@ -324,6 +321,21 @@ enum CommandBarCatalog {
     }
 
     // MARK: - App actions
+
+    /// Runs one row from outside the bar. A row that needs an argument or a
+    /// confirmation has nowhere to ask for it there and does nothing. `toggle`
+    /// stands in for the row's action where a second click has to undo it.
+    static func perform(actionID: String, toggle: (() -> Void)? = nil) {
+        let language = L10n.shared.language
+        guard let entry = actionEntries(L10n.shared.s, language: language,
+                                        bar: FeatureStrings.commandBar(language), automationDenied: false)
+            .first(where: { $0.id == actionID }) else { return }
+        if case .needsSetup(_, let page) = entry.trouble {
+            openSettings(at: page)
+        } else if entry.confirmationPrompt == nil, entry.numericRange == nil {
+            if let toggle { afterBeat { toggle() } } else { entry.run(nil) }
+        }
+    }
 
     private static func actionEntries(_ s: Strings,
                                       language: AppLanguage,

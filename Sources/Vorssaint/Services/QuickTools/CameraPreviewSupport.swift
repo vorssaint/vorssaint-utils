@@ -6,6 +6,8 @@ import Foundation
 enum CameraPreviewLayout {
     static let cornerRadius: CGFloat = 14
     static let borderWidth: CGFloat = 1
+    /// Under a pinned button, in the shape most cameras deliver.
+    static let popoverSize = CGSize(width: 400, height: 225)
 
     /// Keep the corners of the rectangular video inside the rounded inner border.
     static func videoSize(in surface: CGSize) -> CGSize {

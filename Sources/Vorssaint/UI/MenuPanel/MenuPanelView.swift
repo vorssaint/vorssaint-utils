@@ -26,6 +26,9 @@ final class MenuPanelFocus: ObservableObject {
     @Published private(set) var request: MenuPanelFocusRequest?
     @Published private(set) var activeMetric: MetricDetailKind?
     @Published private(set) var isSwitchingMetricAnchor = false
+    /// The tab whose own menu bar icon opened the panel. Only that section
+    /// shows then, without the tabs around it.
+    @Published var pinnedSection: PanelSectionID?
     @Published private(set) var popoverIsVisible = false
     private var serial = 0
 
@@ -34,18 +37,21 @@ final class MenuPanelFocus: ObservableObject {
     func showNormalPanel() {
         serial += 1
         activeMetric = nil
+        pinnedSection = nil
         request = MenuPanelFocusRequest(target: .normal, serial: serial)
     }
 
-    func focus(_ section: PanelSectionID) {
+    func focusPinned(_ section: PanelSectionID) {
         serial += 1
         activeMetric = nil
+        pinnedSection = section
         request = MenuPanelFocusRequest(target: .section(section), serial: serial)
     }
 
     func focus(_ metric: MetricDetailKind) {
         serial += 1
         activeMetric = metric
+        pinnedSection = nil
         request = MenuPanelFocusRequest(target: .metric(metric), serial: serial)
     }
 
@@ -111,6 +117,8 @@ struct MenuPanelView: View {
         Group {
             if let notchSize {
                 embeddedPanel(size: notchSize)
+            } else if let pinned = panelFocus.pinnedSection {
+                pinnedPanel(pinned)
             } else if selectedMetric != nil {
                 metricPanel
             } else {
@@ -131,12 +139,17 @@ struct MenuPanelView: View {
             }
         }
         .onChange(of: monitorNeeds) { _, _ in
+            // Closing a pinned tab falls back to the panel's own one, unseen.
+            guard notchSize != nil || panelFocus.popoverIsVisible else { return }
             syncMonitorSampling()
         }
         .onChange(of: updates.state) { _, state in
             if !state.showsMenuPanelBanner {
                 updateBannerHeight = 0
             }
+        }
+        .onChange(of: brightnessEnabled) { _, enabled in
+            if !enabled, panelFocus.pinnedSection == .brightness { appDelegate()?.closePopover() }
         }
         .onChange(of: panelFocus.request) { _, request in
             applyFocus(request)
@@ -168,11 +181,10 @@ struct MenuPanelView: View {
         switch request.target {
         case .normal:
             selectedMetric = nil
-        case .section(let section):
-            guard isSectionVisible(section) else { return }
+        case .section:
+            // The panel keeps the tab it was on for its own icon.
             selectedMetric = nil
-            selectedSection = section
-            focusedSection = section
+            focusedSection = nil
         case .metric(let metric):
             focusedSection = nil
             selectedMetric = metric
@@ -184,12 +196,16 @@ struct MenuPanelView: View {
     /// host already supplies the title and material; one native scroll view
     /// keeps long sections usable without nesting two scroll regions.
     private func embeddedPanel(size: CGSize) -> some View {
-        VStack(spacing: 12) {
-            Group {
-                if let selectedMetric { metricNavigationHeader(selectedMetric) }
-                else { sectionNavigation }
+        let isAlone = panelFocus.pinnedSection != nil
+        let hasHeader = !isAlone || selectedMetric != nil
+        return VStack(spacing: 12) {
+            if hasHeader {
+                Group {
+                    if let selectedMetric { metricNavigationHeader(selectedMetric) }
+                    else { sectionNavigation }
+                }
+                .frame(height: 38)
             }
-            .frame(height: 38)
             OverlayScrollView(measuredHeight: $navigableContentHeight) {
                 Group {
                     if let selectedMetric { MetricDetailView(kind: selectedMetric) }
@@ -199,8 +215,8 @@ struct MenuPanelView: View {
                 .environment(\.notchPresentation, true)
                 .environment(\.colorScheme, .dark)
             }
-            .frame(width: size.width, height: max(0, size.height - 96))
-            footer
+            .frame(width: size.width, height: max(0, size.height - (hasHeader ? 50 : 0) - (isAlone ? 0 : 46)))
+            if !isAlone { footer }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
     }
@@ -224,6 +240,32 @@ struct MenuPanelView: View {
         }
         .padding(12)
         .frame(width: 332, height: navigablePanelHeight)
+        .panelGlassSurface()
+    }
+
+    /// One section on its own, and a detail it opens in the same place.
+    /// Settings and Quit are in the icon's menu.
+    private func pinnedPanel(_ id: PanelSectionID) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let selectedMetric {
+                metricNavigationHeader(selectedMetric)
+                    .frame(height: 24)
+                OverlayScrollView(measuredHeight: $metricContentHeight) {
+                    MetricDetailView(kind: selectedMetric)
+                        .frame(width: 308)
+                }
+                .frame(width: 308, height: min(metricContentHeight == 0 ? estimatedMetricContentHeight
+                                                   : metricContentHeight, maxHeight - 60))
+            } else {
+                OverlayScrollView(measuredHeight: $navigableContentHeight) {
+                    section(for: id, collapsible: false)
+                        .frame(width: 308)
+                }
+                .frame(width: 308, height: min(navigableContentHeight == 0 ? estimatedNavigableContentHeight
+                                                   : navigableContentHeight, maxHeight - 24))
+            }
+        }
+        .padding(12)
         .panelGlassSurface()
     }
 
@@ -263,7 +305,8 @@ struct MenuPanelView: View {
     }
 
     private var activeSection: PanelSectionID {
-        visibleSections.contains(selectedSection) ? selectedSection : (visibleSections.first ?? .keepAwake)
+        if let pinned = panelFocus.pinnedSection { return pinned }
+        return visibleSections.contains(selectedSection) ? selectedSection : (visibleSections.first ?? .keepAwake)
     }
 
     private var navigableScrollHeight: CGFloat {
@@ -319,35 +362,34 @@ struct MenuPanelView: View {
         }
     }
 
-    /// Renders the section for an id, honoring its "show in panel" toggle. Each
+    /// Renders the section for an id. The tabs already honor its "show in
+    /// panel" toggle, and a menu bar icon of its own opens it regardless. Each
     /// section self-hides when it has nothing to show, so the order is stable
     /// whether or not a section is currently populated.
     @ViewBuilder
     private func section(for id: PanelSectionID, collapsible: Bool = true) -> some View {
         switch id {
         case .keepAwake: KeepAwakeCard(collapsible: collapsible)
-        case .brightness: if showBrightness { BrightnessSection(collapsible: collapsible) }
-        case .mixer: if showMixer { mixerOrPrioritySection(collapsible: collapsible) }
+        case .brightness: BrightnessSection(collapsible: collapsible)
+        case .mixer: mixerOrPrioritySection(collapsible: collapsible)
         case .system:
-            if showSystem {
-                SystemSection(collapsible: collapsible) {
-                    focusedSection = nil
-                    selectedMetric = .connectedDevices
-                }
+            SystemSection(collapsible: collapsible) {
+                focusedSection = nil
+                selectedMetric = .connectedDevices
             }
-        case .network: if showNetwork { NetworkSection(collapsible: collapsible) }
-        case .disk: if showDisk { DiskSection(collapsible: collapsible) }
-        case .power: if showPower { PowerSection(collapsible: collapsible) }
+        case .network: NetworkSection(collapsible: collapsible)
+        case .disk: DiskSection(collapsible: collapsible)
+        case .power: PowerSection(collapsible: collapsible)
         case .fanControl:
             // The popover retains its host after closing; detach the curve editor
             // so cooling heartbeats cannot keep laying out an unseen panel.
-            if showFanControl, notchSize != nil || panelFocus.popoverIsVisible {
+            if notchSize != nil || panelFocus.popoverIsVisible {
                 FanControlSection(collapsible: collapsible)
             }
         case .utilities: UtilitiesSection(mediaHost: mediaHost, collapsible: collapsible, startCleaning: startCleaning)
         case .controls: QuickControlsSection(collapsible: collapsible)
         case .toggles: QuickTogglesSection(collapsible: collapsible)
-        case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
+        case .wallpaper: WallpaperSection(collapsible: collapsible)
         }
     }
 
@@ -395,6 +437,20 @@ struct MenuPanelView: View {
                 // symbol's, and hears which one is showing.
                 .accessibilityLabel(id.title(l10n.s))
                 .accessibilityAddTraits(isActive ? .isSelected : [])
+                // A button keeps the pointer to itself, so a drag to the menu
+                // bar starts on this layer, which passes a plain click on.
+                .overlay {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedSection = id
+                            focusedSection = id
+                        }
+                        .menuBarPinDrag(id.menuBarControlID)
+                        .help(id.title(l10n.s))
+                        .accessibilityHidden(true)
+                }
+                .menuBarPinMenu(id.menuBarControlID)
             }
         }
         .padding(4)
@@ -417,7 +473,7 @@ struct MenuPanelView: View {
         HStack(spacing: 8) {
             Button {
                 selectedMetric = nil
-                selectedSection = kind.panelSection
+                if panelFocus.pinnedSection == nil { selectedSection = kind.panelSection }
                 MenuPanelFocus.shared.clearMetricFocus()
             } label: {
                 Image(systemName: "chevron.left")
@@ -686,6 +742,8 @@ struct UtilitiesSection: View {
                                          order: itemOrderBinding,
                                          dragging: $draggingItem) {
                         itemView(item, editing: editing)
+                            .menuBarPinIcon(ToolMenuBarControls.id(for: item.feature), editing: editing)
+                            .menuBarPinMenu(ToolMenuBarControls.id(for: item.feature))
                     }
                 }
             }
@@ -1278,6 +1336,8 @@ struct QuickControlsSection: View {
                                              order: itemOrderBinding,
                                              dragging: $draggingItem) {
                             itemView(item, editing: editing)
+                                .menuBarPinIcon(pinID(for: item.feature), editing: editing)
+                                .menuBarPinMenu(pinID(for: item.feature))
                         }
                     }
                 }
@@ -1448,6 +1508,11 @@ struct QuickControlsSection: View {
         case .superKey: return showSuperKey
         case .mouseClickDebounce: return showMouseClickDebounce
         }
+    }
+
+    /// The Shelf's switch gives way to its tool, which opens it.
+    private func pinID(for feature: AppFeature) -> String? {
+        FeatureSwitchMenuBarControls.id(for: feature) ?? ToolMenuBarControls.id(for: feature)
     }
 
     @ViewBuilder
@@ -2776,6 +2841,7 @@ struct KeepAwakeCard: View {
                         statusLine
                         Spacer(minLength: 4)
                     }
+                    MenuBarPinIcon(controlID: KeepAwakeMenuBarControl.id)
                     Toggle(l10n.s.keepAwakeTitle, isOn: activeBinding)
                         .toggleStyle(.switch)
                         .labelsHidden()
@@ -2807,7 +2873,7 @@ struct KeepAwakeCard: View {
                 // seems to do nothing.
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     if let percent = awake.batteryProtectionPercent() {
-                        Label(batteryNote(percent), systemImage: "battery.25percent")
+                        Label(Self.batteryNote(percent, l10n.language), systemImage: "battery.25percent")
                             .font(.system(size: 10))
                             .foregroundStyle(.orange)
                     } else {
@@ -2835,6 +2901,7 @@ struct KeepAwakeCard: View {
             keepAwakeActiveIcon = Defaults.sanitizedKeepAwakeActiveIcon(keepAwakeActiveIcon).rawValue
             keepAwakeMouseJiggleInterval = Defaults.sanitizedKeepAwakeMouseJiggleInterval(keepAwakeMouseJiggleInterval)
         }
+        .menuBarPinMenu(KeepAwakeMenuBarControl.id)
     }
 
     private var optionsDisclosure: some View {
@@ -3093,8 +3160,8 @@ struct KeepAwakeCard: View {
             : String(format: "%d:%02d", minutes, seconds)
     }
 
-    private func batteryNote(_ percent: Int) -> String {
-        switch l10n.language {
+    static func batteryNote(_ percent: Int, _ language: AppLanguage) -> String {
+        switch language {
         case .enUS: return "Battery at \(percent)%. Plug in or lower the battery limit to start"
         case .nl: return "Batterij op \(percent)%. Sluit de netvoeding aan of verlaag de batterijlimiet om te starten"
         case .ptBR: return "Bateria em \(percent)%. Conecte o carregador ou reduza o limite de bateria para iniciar"

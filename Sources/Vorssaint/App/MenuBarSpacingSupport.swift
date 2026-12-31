@@ -235,7 +235,8 @@ enum MenuBarSpacingSupport {
     /// (user request). Every gate protects the same invariant: the status
     /// item must never end up with no image and no text, and hiding must
     /// never swallow a signal the user opted into.
-    /// - `metricsEnabled` keeps a countdown-only title from hiding the glyph.
+    /// - `metricsEnabled` keeps a countdown-only title from hiding the glyph,
+    ///   unless a pinned button is there to lead back to the app.
     /// - `renderedTitleLength` covers the launch gap where metrics are on
     ///   but the first sample has not landed yet (empty title).
     /// - `separateMetrics` keeps the glyph when metrics live in their own
@@ -245,11 +246,11 @@ enum MenuBarSpacingSupport {
     static func shouldHideStatusIcon(optionEnabled: Bool,
                                      separateMetrics: Bool,
                                      metricsEnabled: Bool,
+                                     pinnedItemsShown: Int = 0,
                                      renderedTitleLength: Int,
                                      mustShowForSignal: Bool) -> Bool {
         optionEnabled
-            && !separateMetrics
-            && metricsEnabled
+            && ((!separateMetrics && metricsEnabled) || pinnedItemsShown > 0)
             && renderedTitleLength > 0
             && !mustShowForSignal
     }
@@ -264,17 +265,18 @@ enum MenuBarSpacingSupport {
     /// Whether the whole main status item may hide in the separate-items
     /// mode, where each metric is its own clickable item and the main one
     /// carries only the glyph. It may only vanish while at least one metric
-    /// item is actually installed (the panel stays reachable through them),
+    /// item is actually installed (the panel stays reachable through them) or
+    /// a pinned button is (its menu leads to Settings and Quit),
     /// its own title is empty (an active countdown renders there and must
     /// not disappear), and no signal needs the glyph back.
     static func shouldHideMainStatusItem(optionEnabled: Bool,
                                          separateMetrics: Bool,
                                          metricItemsShown: Int,
+                                         pinnedItemsShown: Int = 0,
                                          renderedTitleLength: Int,
                                          mustShowForSignal: Bool) -> Bool {
         optionEnabled
-            && separateMetrics
-            && metricItemsShown > 0
+            && ((separateMetrics && metricItemsShown > 0) || pinnedItemsShown > 0)
             && renderedTitleLength == 0
             && !mustShowForSignal
     }

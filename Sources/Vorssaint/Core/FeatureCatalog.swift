@@ -302,6 +302,13 @@ extension AppFeature {
         }
     }
 
+    /// The key a plain on-or-off control may flip. Two keys mean two different
+    /// switches; which one a single control would flip is a guess, and a guess
+    /// here changes the person's Mac.
+    var soleSwitchKey: String? {
+        enabledKeys.count == 1 ? enabledKeys.first : nil
+    }
+
     /// Turn on the feature's main behavior at install time. Features with
     /// several independent controls start with one useful behavior, except
     /// audio priority, whose output and input controls work together. The

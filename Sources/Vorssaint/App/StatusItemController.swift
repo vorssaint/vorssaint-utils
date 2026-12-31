@@ -40,6 +40,11 @@ final class StatusItemController {
     /// Dynamic Island or for separate metrics, as opposed to macOS dropping
     /// it. Recovery leaves such an item alone.
     private(set) var mainItemHiddenByChoice = false
+    /// The pinned controls that have an item of their own right now. Any of
+    /// them can stand in for the glyph.
+    var pinnedControlIDs: Set<String> = [] {
+        didSet { if pinnedControlIDs != oldValue { refresh() } }
+    }
     private var heldMicBadgeActive: Bool?
     private var heldKeepAwakeSignal: Bool?
     /// A settings reply already waiting for the next turn of the run loop.
@@ -352,8 +357,10 @@ final class StatusItemController {
     }
 
     private var currentKeepAwakeSignal: Bool {
-        MenuBarSpacingSupport.keepAwakeSignals(active: KeepAwakeManager.shared.isActive,
-                                               tint: .current, style: .current)
+        // Its own pinned button already shows the session.
+        !pinnedControlIDs.contains(KeepAwakeMenuBarControl.id)
+            && MenuBarSpacingSupport.keepAwakeSignals(active: KeepAwakeManager.shared.isActive,
+                                                      tint: .current, style: .current)
     }
 
     /// Whether a running Keep Awake session brings back the glyph the
@@ -407,6 +414,7 @@ final class StatusItemController {
             optionEnabled: optionEnabled,
             separateMetrics: separateMetrics,
             metricsEnabled: MenuBarMetric.anyEnabled(in: defaults),
+            pinnedItemsShown: pinnedControlIDs.count,
             renderedTitleLength: button.attributedTitle.length,
             mustShowForSignal: signal || keepAwakeSignal)
         // In the separate-items mode the metrics are their own clickable
@@ -418,10 +426,15 @@ final class StatusItemController {
                 optionEnabled: optionEnabled,
                 separateMetrics: separateMetrics,
                 metricItemsShown: renderedMetricItemCount,
+                // Combined readings are about to fill the item themselves.
+                pinnedItemsShown: !separateMetrics && MenuBarMetric.anyEnabled(in: defaults)
+                    ? 0 : pinnedControlIDs.count,
                 renderedTitleLength: button.attributedTitle.length,
                 mustShowForSignal: signal || keepAwakeSignal)
         mainItemHiddenByChoice = mainItemHidden
+        // A pinned cup already shows the session; the glyph would be a second one.
         let keepAwakeActive = KeepAwakeManager.shared.isActive
+            && !pinnedControlIDs.contains(KeepAwakeMenuBarControl.id)
 
         // refresh() runs on every monitor tick and lands here; re-rendering
         // the same image every 2 seconds would be wasted composition, so the
@@ -642,6 +655,7 @@ final class StatusItemController {
                     optionEnabled: defaults.bool(forKey: DefaultsKey.menuBarHideIconWithMetrics),
                     separateMetrics: separateMetrics,
                     metricsEnabled: !metrics.isEmpty,
+                    pinnedItemsShown: pinnedControlIDs.count,
                     renderedTitleLength: 1,
                     mustShowForSignal: signal || keepAwakeSignal)
             let full = NSMutableAttributedString(string: glyphHidden ? "" : " ")

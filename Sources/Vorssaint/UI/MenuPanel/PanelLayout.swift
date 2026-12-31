@@ -168,7 +168,13 @@ enum PanelLayout {
     /// from Settings rather than from an empty panel screen. The one rule the
     /// live panel and its preview in Settings both read.
     static func isVisibleInPanel(_ id: PanelSectionID) -> Bool {
-        guard id.isAvailable, isShown(id) else { return false }
+        isShown(id) && canOpen(id)
+    }
+
+    /// Whether the section has something to show. A tab hidden from the panel
+    /// still opens from a menu bar icon of its own.
+    static func canOpen(_ id: PanelSectionID) -> Bool {
+        guard id.isAvailable else { return false }
         return id != .brightness || defaults.bool(forKey: DefaultsKey.brightnessControlEnabled)
     }
 
