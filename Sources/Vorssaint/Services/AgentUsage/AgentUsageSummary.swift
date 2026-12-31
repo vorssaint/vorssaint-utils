@@ -104,7 +104,8 @@ struct AgentUsageSnapshot: Equatable {
     var periods: [AgentPeriod: AgentPeriodUsage] = [:]
     /// Oldest first, ending with today.
     var days: [AgentBucket] = []
-    /// Today's hours, from midnight.
+    /// Today's hours, from midnight. One per local hour, 23 or 25 when
+    /// daylight saving changes the length of the day.
     var hours: [AgentBucket] = []
     var limits: [AgentProvider: AgentLimits] = [:]
     var plans: [AgentProvider: AgentPlan] = [:]
@@ -208,6 +209,10 @@ enum AgentUsageSummary {
     static let blockHistory: TimeInterval = 24 * 3600
     static let burnWindow: TimeInterval = 30 * 60
 
+    fileprivate static func endOfDay(startingAt today: Date, calendar: Calendar) -> Date {
+        calendar.dateInterval(of: .day, for: today)?.end ?? today.addingTimeInterval(86_400)
+    }
+
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                          live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
                          providers: Set<AgentProvider>, now: Date,
@@ -222,8 +227,17 @@ enum AgentUsageSummary {
         let starts: [Date] = (0..<AgentUsageSnapshot.dayCount).reversed().compactMap {
             calendar.date(byAdding: .day, value: -$0, to: today)
         }
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
-        let hourStarts: [Date] = (0..<24).compactMap { calendar.date(byAdding: .hour, value: $0, to: today) }
+        let tomorrow = endOfDay(startingAt: today, calendar: calendar)
+        // Every hour that starts before the next midnight. A fixed 24 elapsed
+        // hours runs into the next day when the clocks spring forward, and
+        // stops an hour early when they fall back.
+        var hourStarts: [Date] = []
+        var hour = today
+        while hour < tomorrow {
+            hourStarts.append(hour)
+            guard let next = calendar.date(byAdding: .hour, value: 1, to: hour), next > hour else { break }
+            hour = next
+        }
         var days = starts.map { AgentBucket(start: $0) }
         var hours = hourStarts.map { AgentBucket(start: $0) }
         var periods: [AgentPeriod: AgentPeriodUsage] = [:]
@@ -398,7 +412,7 @@ final class AgentUsageSummaryCache {
             starts = history!.days.map(\.start)
             hourStarts = history!.hours.map(\.start)
             let today = calendar.startOfDay(for: now)
-            tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+            tomorrow = AgentUsageSummary.endOfDay(startingAt: today, calendar: calendar)
             for position in records.indices {
                 accumulate(records[position], previous: nil)
                 if isRecent(records[position], now: now) { recentPositions.insert(position) }

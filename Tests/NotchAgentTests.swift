@@ -24,6 +24,7 @@ enum NotchAgentTests {
         HarnessReaderContractTests.run(suite)
         timestamps(suite)
         summary(suite)
+        daylightSavingHours(suite)
         AgentUsageSummaryCacheTests.run(suite)
         limits(suite)
         strip(suite)
@@ -2439,6 +2440,47 @@ enum NotchAgentTests {
         suite.expect(AgentUsageSummary.index(of: now, in: [now.addingTimeInterval(-10), now, now.addingTimeInterval(10)]) == 1
                         && AgentUsageSummary.index(of: now.addingTimeInterval(-20), in: [now]) == nil,
                      "a time falls in the last bucket that starts at or before it")
+    }
+
+    private static func daylightSavingHours(_ suite: TestSuite) {
+        var calendar = Calendar(identifier: .gregorian)
+        let changes = [
+            ("America/Los_Angeles", 3, 8, 23),
+            ("America/Los_Angeles", 11, 1, 25),
+            ("America/Santiago", 9, 6, 23)
+        ]
+        for (zone, month, day, hours) in changes {
+            calendar.timeZone = TimeZone(identifier: zone)!
+            func at(_ hour: Int, _ minute: Int = 0) -> Date {
+                calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+            }
+            let today = calendar.startOfDay(for: at(12))
+            let tomorrow = calendar.date(from: DateComponents(year: 2026, month: month, day: day + 1))!
+            var records: [AgentUsageRecord] = []
+            if hours == 25 {
+                records.append(record(.claude, AgentTimestamp.parse("2026-11-01T08:30:00Z")!, cost: 2))
+                records.append(record(.claude, AgentTimestamp.parse("2026-11-01T09:30:00Z")!, cost: 5))
+            }
+            records.append(record(.claude, at(23, 30), cost: 3))
+            records.append(record(.claude, tomorrow, cost: 7))
+            let snapshot = AgentUsageSummary.snapshot(records: records, limits: [:], live: [], plans: [:],
+                                                      providers: [.claude], now: at(23, 45), calendar: calendar)
+            let cached = AgentUsageSummaryCache().snapshot(records: records, limits: [:], live: [], plans: [:],
+                                                           providers: [.claude], now: at(23, 45), calendar: calendar)
+            let starts = snapshot.hours.map(\.start)
+            let steps = zip(starts, starts.dropFirst()).allSatisfy { $1.timeIntervalSince($0) == 3600 }
+            suite.expect(starts.count == hours && starts.first == today && starts.last == at(23) && steps,
+                         "\(zone) has \(hours) hour bars from the start of the day through 11 PM")
+            suite.expect(snapshot.hours.last?.total.cost == 3 && snapshot.hours == cached.hours,
+                         "\(zone) keeps 11:30 PM in the last bar and excludes the next midnight in both summaries")
+            if hours == 25 {
+                for summary in [snapshot, cached] {
+                    let repeated = summary.hours.filter { calendar.component(.hour, from: $0.start) == 1 }
+                    suite.expect(repeated.map(\.total.cost) == [2, 5],
+                                 "the two 1:30 AM records occupy separate 1 AM bars in chronological order")
+                }
+            }
+        }
     }
 
     private static func limits(_ suite: TestSuite) {
