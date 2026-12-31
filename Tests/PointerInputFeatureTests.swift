@@ -1156,12 +1156,12 @@ enum PointerInputFeatureTests {
                 && abs(coastOneTwentyHertzTravelled.horizontal + 80) < 0.001,
                "a full-coast glide lands on the full wheel distance at 60 and 120 Hz")
 
-        suite.expect(FocusFollowsMouseSupport.sanitizedDelay(0)
+        suite.expect(FocusFollowsMouseSupport.sanitizedDelay(-50)
                 == FocusFollowsMouseSupport.delayRange.lowerBound
                 && FocusFollowsMouseSupport.sanitizedDelay(4_000)
                 == FocusFollowsMouseSupport.delayRange.upperBound,
                "focus follows mouse clamps a damaged delay preference")
-        for delay in [100, 250, 1_000, 2_000, 2_500, 3_000] {
+        for delay in [0, 50, 100, 250, 1_000, 2_000, 2_500, 3_000] {
             suite.expect(FocusFollowsMouseSupport.sanitizedDelay(delay) == delay,
                    "focus follows mouse preserves a supported delay of \(delay) ms")
         }
@@ -1326,6 +1326,11 @@ enum PointerInputFeatureTests {
         suite.expect(focusFollowsMouseState.nextEvaluation(at: 13, delayMilliseconds: 250)?.point
                 == CGPoint(x: 100, y: 20),
                "a deferred focus check can consume the settled target after input protections lift")
+        var noDelayFocusState = FocusFollowsMouseState()
+        noDelayFocusState.recordMovement(to: CGPoint(x: 40, y: 70), at: 30)
+        suite.expect(noDelayFocusState.nextEvaluation(at: 30, delayMilliseconds: 0)?.point
+                == CGPoint(x: 40, y: 70),
+               "a zero focus delay evaluates the window on the first check after movement")
         focusFollowsMouseState.recordMovement(to: CGPoint(x: 110, y: 20), at: 14)
         focusFollowsMouseState.reset()
         suite.expect(focusFollowsMouseState.point == nil && !focusFollowsMouseState.hasPendingEvaluation,
