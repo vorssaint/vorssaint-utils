@@ -92,6 +92,9 @@ struct MetricsTests {
                 MixerLimiterIdleTests.run(suite)
                 MixerFeatureTests.run(suite)
             }),
+            ("safari-tab-audio", { SafariTabAudioTests.run(suite) }),
+            ("safari-tab-mixer", { SafariTabMixerTests.run(suite) }),
+            ("notch-sound-sources", { NotchSoundSourcesTests.run(suite) }),
             ("audio-priority", { AudioPriorityTests.run(suite) }),
             ("shelf", { ShelfFeatureTests.run(suite) }),
             ("overlays", { OverlayPanelTests.run(suite) }),

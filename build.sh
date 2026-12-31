@@ -372,6 +372,10 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FeaturePresets.swift
         Sources/Vorssaint/Core/FeatureHubStrings.swift
         Sources/Vorssaint/Core/MixerScreenSharingStrings.swift
+        Sources/Vorssaint/Core/SafariTabAudioStrings.swift
+        Sources/Vorssaint/Services/Audio/SafariTabAudioSupport.swift
+        Sources/Vorssaint/Services/Audio/SafariTabMixerSupport.swift
+        Sources/Vorssaint/Services/Notch/NotchSoundSourcesSupport.swift
         Sources/Vorssaint/Core/ShortcutSettingsStrings.swift
         Sources/Vorssaint/Core/SwitcherShortcutStrings.swift
         Sources/Vorssaint/Core/SettingsBackupSupport.swift

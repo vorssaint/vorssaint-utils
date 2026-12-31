@@ -390,6 +390,7 @@ enum LocalizationTests {
             let additional: [(String, (AppLanguage) -> Any)] = [
                 ("settingsNavigation", { SettingsNavigationStrings.localized($0) }),
                 ("mixerScreenSharing", { MixerScreenSharingStrings.localized($0) }),
+                ("safariTabAudio", { SafariTabAudioStrings.localized($0) }),
                 ("imageConverter", { MediaImageConverterStrings.localized($0) }),
                 ("directionalLayout", { WindowDirectionalStrings.localized($0) }),
                 ("stageManager", { WindowStageManagerStrings.localized($0) }),

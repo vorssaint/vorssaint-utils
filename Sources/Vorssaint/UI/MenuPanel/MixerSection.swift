@@ -15,6 +15,8 @@ struct MixerSection: View {
     @ObservedObject private var inputManager = AudioInputDeviceManager.shared
     @ObservedObject private var audioPriority = AudioPriorityService.shared
     @ObservedObject private var micMute = MicMuteService.shared
+    @ObservedObject private var safariTabs = SafariTabAudioService.shared
+    @AppStorage(DefaultsKey.mixerSplitSafariTabs) private var splitSafariTabs = true
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var windowsGlass = false
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var islandGlass = false
     @AppStorage(DefaultsKey.mixerAppArrangement)
@@ -28,6 +30,8 @@ struct MixerSection: View {
     @State private var editingVolumeID: String?
     @State private var draggingAppID: String?
     @State private var dropTarget: MixerAppDropTarget?
+    @State private var onScreen = false
+    @State private var tabsRegistered = false
     var collapsible = true
     var settingsMode = false
 
@@ -53,7 +57,24 @@ struct MixerSection: View {
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("NSSystemColorsDidChangeNotification"))) { _ in
             refreshSliderTint()
         }
-        .onAppear { mixer.refreshApps() }
+        .onAppear {
+            mixer.refreshApps()
+            onScreen = true
+            syncTabVisibility()
+        }
+        .onDisappear {
+            onScreen = false
+            syncTabVisibility()
+        }
+        .onChange(of: splitSafariTabs) { _, _ in syncTabVisibility() }
+    }
+
+    /// The tab list is scanned only while this section shows and the setting is on.
+    private func syncTabVisibility() {
+        let wanted = onScreen && splitSafariTabs
+        guard wanted != tabsRegistered else { return }
+        tabsRegistered = wanted
+        SafariTabAudioService.shared.setViewVisible(wanted, token: "mixerPanel")
     }
 
     private var mixerControls: some View {
@@ -453,6 +474,13 @@ struct MixerSection: View {
     @ViewBuilder
     private var rowList: some View {
         ForEach(visibleApps) { app in
+            appRow(app)
+            safariTabRows(below: app)
+        }
+    }
+
+    private func appRow(_ app: MixerApp) -> some View {
+        Group {
             MixerRow(app: app,
                      normalTint: normalSliderTint,
                      accentRevision: accentRevision,
@@ -481,6 +509,37 @@ struct MixerSection: View {
                                     visibleIDs: visibleApps.compactMap(\.persistenceID))
                         }
                     }))
+        }
+    }
+
+    /// Safari's own row stays the master level; each tab that plays or is
+    /// muted gets an indented row beneath it.
+    @ViewBuilder
+    private func safariTabRows(below app: MixerApp) -> some View {
+        if splitSafariTabs,
+           SafariTabMixerSupport.isSafariRow(bundleIdentifier: app.persistenceID, ownerPid: app.ownerPid,
+                                             safariPID: safariTabs.safariPID) {
+            let plan = SafariTabMixerSupport.plan(enabled: true, tabs: safariTabs.tabs, issue: safariTabs.issue)
+            let text = SafariTabAudioStrings.localized(l10n.language)
+            ForEach(plan.tabs) { tab in
+                SafariTabMixerRow(tab: tab,
+                                  javaScriptAvailable: safariTabs.javaScriptAvailable,
+                                  normalTint: normalSliderTint,
+                                  accentRevision: accentRevision,
+                                  glassEnabled: glassEnabled)
+            }
+            if let hint = plan.hint {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(hint == .accessibility ? text.accessibilityHint : text.automationHint,
+                          systemImage: "info.circle")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(l10n.s.permissionOpenSettings) { hint.settingsPane.open() }
+                        .controlSize(.small)
+                }
+                .padding(.leading, SafariTabMixerRow.indent)
+            }
         }
     }
 
@@ -556,6 +615,8 @@ struct MixerOptionsControls: View {
     private var headphonesDisconnectVolumePercent = Defaults.defaultMixerHeadphonesDisconnectVolumePercent
     @AppStorage(DefaultsKey.preciseVolumeRollerEnabled)
     private var preciseVolumeRollerEnabled = false
+    @AppStorage(DefaultsKey.mixerSplitSafariTabs)
+    private var splitSafariTabs = true
     @State private var showListChooser = false
     var includeSharedAudioFeatures = true
 
@@ -563,6 +624,9 @@ struct MixerOptionsControls: View {
         VStack(alignment: .leading, spacing: 8) {
             if AppVolumeMixer.isSupported {
                 inactiveAppsVisibilityToggle
+            }
+            if AppVolumeMixer.isSupported {
+                splitSafariTabsToggle
             }
             headphoneDisconnectProtectionToggle
             preciseVolumeRollerToggle
@@ -584,6 +648,25 @@ struct MixerOptionsControls: View {
             .foregroundStyle(.secondary)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var splitSafariTabsToggle: some View {
+        let text = SafariTabAudioStrings.localized(l10n.language)
+        return VStack(alignment: .leading, spacing: 3) {
+            Toggle(text.splitSafariTabs, isOn: $splitSafariTabs)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5, weight: .medium))
+                .onChange(of: splitSafariTabs) { _, _ in
+                    // The preferences observer covers this too; the call only
+                    // makes the list appear without waiting for its next turn.
+                    SafariTabAudioService.shared.syncWithPreferences()
+                }
+
+            Text(text.splitSafariTabsCaption)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var headphoneDisconnectProtectionToggle: some View {
@@ -1120,6 +1203,95 @@ private struct MixerRow: View {
     }
 }
 
+/// One Safari tab under Safari's row: its name, its own level and mute.
+/// The icon column of the app rows is left empty, so the tab reads as
+/// belonging to the row above.
+private struct SafariTabMixerRow: View {
+    static let indent: CGFloat = 42
+    @ObservedObject private var l10n = L10n.shared
+    @Environment(\.colorScheme) private var colorScheme
+    let tab: SafariAudioTab
+    let javaScriptAvailable: Bool
+    let normalTint: Color
+    let accentRevision: Int
+    let glassEnabled: Bool
+
+    private var text: SafariTabAudioStrings { SafariTabAudioStrings.localized(l10n.language) }
+    private var name: String { SafariTabAudioSupport.displayName(title: tab.title, pid: tab.webContentPID) }
+    private var canSetVolume: Bool { SafariTabMixerSupport.canSetVolume(tab) }
+    private var percent: Int { Int((SafariTabMixerSupport.sliderValue(for: tab) * 100).rounded()) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: "safari")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+                if tab.isAudible {
+                    Circle()
+                        .fill(PanelMetricColor.green(for: colorScheme))
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1))
+                        .offset(x: 1, y: 1)
+                }
+            }
+            .accessibilityHidden(true)
+
+            Text(name)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { SafariTabAudioService.shared.reveal(tab.id) }
+                .help(name)
+
+            MixerVolumeSlider(value: volumeBinding,
+                              normalTint: normalTint,
+                              boostTint: normalTint,
+                              isBoosting: false,
+                              accentRevision: accentRevision,
+                              glassEnabled: glassEnabled,
+                              maximum: 1,
+                              accessibilityLabel: text.tabVolume(name),
+                              valueLabel: "\(percent)%")
+                .frame(width: 96)
+                .disabled(!canSetVolume)
+                .allowsHitTesting(canSetVolume)
+
+            Button {
+                SafariTabAudioService.shared.toggleMute(tab.id)
+            } label: {
+                Image(systemName: tab.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(tab.isMuted ? PanelMetricColor.red(for: colorScheme) : Color.secondary)
+                    .frame(width: 16)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tab.isMuted ? text.unmuteTab : text.muteTab)
+            .help(tab.isMuted ? text.unmuteTab : text.muteTab)
+        }
+        .padding(.leading, Self.indent)
+        .help(canSetVolume ? "" : text.javaScriptHint)
+        .contextMenu {
+            Button(text.goToTab) { SafariTabAudioService.shared.reveal(tab.id) }
+            if SafariTabMixerSupport.canTogglePlayPause(javaScriptAvailable: javaScriptAvailable) {
+                Button(tab.isPaused == true ? text.play : text.pause) {
+                    SafariTabAudioService.shared.togglePlayPause(tab.id)
+                }
+            }
+        }
+    }
+
+    private var volumeBinding: Binding<Double> {
+        Binding(
+            get: { SafariTabMixerSupport.sliderValue(for: tab) },
+            set: { SafariTabAudioService.shared.setVolume($0, for: tab.id) }
+        )
+    }
+}
+
 /// The percentage keeps its compact read-only appearance until clicked, then
 /// becomes a selected text field so the next keystroke replaces the old value.
 struct EditableVolumePercent<Label: View>: View {
@@ -1533,3 +1705,13 @@ private struct LiquidGlassMixerSlider: View {
     }
 }
 #endif
+
+extension SafariTabMixerSupport.SettingsPane {
+    /// Opens the matching System Settings pane.
+    func open() {
+        switch self {
+        case .accessibility: Permissions.shared.openAccessibilitySettings()
+        case .automation: Permissions.shared.openAutomationSettings()
+        }
+    }
+}

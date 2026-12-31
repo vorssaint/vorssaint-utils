@@ -45,7 +45,8 @@ enum FeatureGroup: String, CaseIterable {
 /// System permissions surfaced by the hub's transparency portal.
 enum AppPermission: String, CaseIterable {
     case accessibility, screenRecording, fullDiskAccess, filesAndFolders, notifications,
-         automationFinder, automationPlayback, audioCapture, microphone, camera, appManagement, calendar
+         automationFinder, automationPlayback, automationSafari, audioCapture, microphone, camera, appManagement,
+         calendar
 }
 
 enum PermissionPollingSupport {
@@ -85,6 +86,13 @@ extension AppFeature {
         case .screenOCR, .cleaningMode, .screenshot, .commandBar, .screenRecorder, .wallpaper, .notchWatch,
              .notchMascot, .finderNewFile:
             return false
+        // Safari tabs check their own grant on every scan, so they alone
+        // never keep the watcher alive.
+        case .mixer:
+            return boolFor(DefaultsKey.preciseVolumeRollerEnabled)
+        case .notch:
+            return Self.notchControlsUseAccessibility(isAvailable: { boolFor($0.availabilityKey) },
+                                                      boolFor: boolFor)
         default:
             return true
         }
@@ -353,7 +361,7 @@ extension AppFeature {
         case .notchWatch: return [.screenRecording, .notifications]
         case .notchNotifications: return [.accessibility]
         case .notchCalendar: return [.calendar]
-        case .notch: return [.accessibility, .automationPlayback]
+        case .notch: return [.accessibility, .automationPlayback, .automationSafari]
         case .mouseAcceleration, .spacesOrder:
             return []
         case .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseNavigation, .mouseButtonShortcuts, .middleClick,
@@ -388,7 +396,7 @@ extension AppFeature {
         case .homebrew: return [.appManagement]
         case .appUpdates: return [.notifications, .appManagement]
         case .diskImageInstaller: return [.appManagement]
-        case .mixer: return [.audioCapture, .accessibility]
+        case .mixer: return [.audioCapture, .accessibility, .automationSafari]
         case .musicBlock: return [.accessibility]
         case .monitorCPU, .monitorMemory, .monitorDisk, .monitorPower: return [.notifications]
         case .clipboardHistory, .shelf, .urlCleaner,
@@ -538,11 +546,12 @@ extension AppFeature {
                 return isAvailable(.notch) && boolFor(DefaultsKey.notchEnabled)
                     && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("calendar")
             case (.notch, .accessibility):
-                return (boolFor(DefaultsKey.notchVolume) && isAvailable(.mixer))
-                    || (boolFor(DefaultsKey.notchKeyboardLight) && isAvailable(.brightness))
-                    || (boolFor(DefaultsKey.notchBrightness) && isAvailable(.brightness)
-                        && boolFor(DefaultsKey.brightnessControlEnabled))
-                    || (boolFor(DefaultsKey.notchClipboardWindow) && isAvailable(.clipboardHistory))
+                return notchControlsUseAccessibility(isAvailable: isAvailable, boolFor: boolFor)
+                    || notchUsesSafariTabs(boolFor: boolFor, stringFor: stringFor)
+            // The island's player opens its Safari tab with the source list
+            // off too, so that option does not count here.
+            case (.notch, .automationSafari):
+                return notchUsesSafariTabs(boolFor: boolFor, stringFor: stringFor)
             case (.radialMenu, .accessibility):
                 if let profiles = dataFor(DefaultsKey.radialMenuProfiles) {
                     return RadialMenuSupport.needsAccessibility(RadialMenuSupport.decodeProfiles(profiles))
@@ -555,6 +564,9 @@ extension AppFeature {
                 return boolFor(DefaultsKey.keepAwakeMouseJiggleEnabled)
             case (.mixer, .accessibility):
                 return boolFor(DefaultsKey.preciseVolumeRollerEnabled)
+                    || boolFor(DefaultsKey.mixerSplitSafariTabs)
+            case (.mixer, .automationSafari):
+                return boolFor(DefaultsKey.mixerSplitSafariTabs)
             case (.brightness, .accessibility):
                 return boolFor(DefaultsKey.brightnessKeysEnabled)
                     || boolFor(DefaultsKey.brightnessOSDEnabled)
@@ -596,6 +608,20 @@ extension AppFeature {
         }
     }
 
+    private static func notchControlsUseAccessibility(isAvailable: (AppFeature) -> Bool,
+                                                      boolFor: (String) -> Bool) -> Bool {
+        (boolFor(DefaultsKey.notchVolume) && isAvailable(.mixer))
+            || (boolFor(DefaultsKey.notchKeyboardLight) && isAvailable(.brightness))
+            || (boolFor(DefaultsKey.notchBrightness) && isAvailable(.brightness)
+                && boolFor(DefaultsKey.brightnessControlEnabled))
+            || (boolFor(DefaultsKey.notchClipboardWindow) && isAvailable(.clipboardHistory))
+    }
+
+    private static func notchUsesSafariTabs(boolFor: (String) -> Bool, stringFor: (String) -> String?) -> Bool {
+        boolFor(DefaultsKey.mixerSplitSafariTabs)
+            && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("music")
+    }
+
     /// Monitor alert keys and the metric feature each one belongs to. An
     /// alert only counts while its metric is available in the hub.
     static let monitorAlertPairs: [(key: String, feature: AppFeature)] = [
@@ -634,7 +660,7 @@ extension AppPermission {
         case .fullDiskAccess: return "externaldrive.badge.person.crop"
         case .filesAndFolders: return "folder.badge.person.crop"
         case .notifications: return "bell.badge"
-        case .automationFinder, .automationPlayback: return "gearshape.2"
+        case .automationFinder, .automationPlayback, .automationSafari: return "gearshape.2"
         case .audioCapture: return "waveform"
         case .microphone: return "mic"
         case .calendar: return "calendar"

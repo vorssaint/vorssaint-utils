@@ -6,7 +6,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 
 | Permission | Optional | Powers |
 |---|---|---|
-| Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, optional notch notification mirroring and keyboard feedback |
+| Accessibility | Yes | Scroll direction, Window Layout, the app and window switcher, Dock Preview, Dock click to minimize, middle click, paste as plain text, Finder cut and paste, quit on close, radial menu key actions, separate Safari tabs, optional notch notification mirroring and keyboard feedback |
 | Screen Recording | Yes | Window previews, screenshots, copy text from screen, magnified color picking, screen recordings and Mac sound in audio-only recordings |
 | System Audio Recording | Yes | Volume Mixer, optional live equalizer and Mac sound in audio-only and screen recordings |
 | Microphone | Yes | Microphone audio in audio-only and screen recordings, only when you turn it on |
@@ -17,7 +17,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Notifications | Yes | Keep awake, battery, Monitor and update alerts |
 | Full Disk Access | Yes | A deeper uninstaller scan and the optional cleanup offer for apps moved to the Trash |
 | Administrator (one time) | Yes | Password free closed lid toggling |
-| Automation | Yes | Finder actions and supported music playback controls |
+| Automation | Yes | Finder actions, supported music playback controls and separate Safari tab volume |
 | App Management | Yes | App installs, updates and removal |
 
 ## Accessibility
@@ -39,6 +39,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 - **Radial menu**, for wheel actions that press a key combo or a media key
   for you and for the optional side button trigger; opening apps, files and
   links with the keyboard shortcut alone needs nothing.
+- **Separate Safari tabs** in the Volume Mixer and Dynamic Island, which finds the tabs playing sound through Safari's windows, toolbar and tab bar, opens the tab you pick and, where page controls are unavailable, presses Safari's own speaker button to mute it. It never reads page content through this permission.
 
 **If you say no.** These features stay off. Vorssaint sees the moment you grant the permission and brings them to life with no relaunch.
 
@@ -158,8 +159,9 @@ Download monitoring watches only the folder you choose in the system picker. Fol
 - **Uninstaller**, which moves leftover files to the Trash.
 - **Empty the Trash** in Quick toggles, which asks Finder to empty it. The other quick toggles, dark mode included, need no permission.
 - **Dynamic Island playback**, when a music app requires Automation to control its own playback while another app is active. Only playback commands declared by the selected app are used; an explicit button requests permission before a new action can be sent. The shuffle button on the music page reads and switches only the shuffle setting the app declares, and reads whether shuffle is available for what is playing when the app declares that too. Until the app is allowed, its first press only asks for this permission, even for an app whose playback controls work without it.
+- **Separate Safari tabs** in the Volume Mixer and Dynamic Island, which reads a tab's name and runs a small script in its page to read and set its volume, mute and play or pause. This also needs **Allow JavaScript from Apple Events** in Safari's Develop menu. macOS asks the first time you mute a tab, at most once each time Vorssaint runs.
 
-**If you say no.** Those Finder steps will not go through. Music stays visible, and you can open its player to control it there. You can switch Automation back on in System Settings, under Privacy and Security, Automation.
+**If you say no.** Those Finder steps will not go through. Music stays visible, and you can open its player to control it there. Safari tabs that play sound are still listed and can be opened and muted with Safari's own speaker button, but their volume and play or pause stay unavailable. You can switch Automation back on in System Settings, under Privacy and Security, Automation.
 
 **Optional.** Yes.
 

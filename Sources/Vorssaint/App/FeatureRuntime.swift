@@ -316,6 +316,7 @@ final class FeatureRuntime: ObservableObject {
             PreciseVolumeRollerService.shared.syncWithPreferences()
             AppVolumeMixer.shared.syncWithPreferences()
             AudioInputDeviceManager.shared.syncWithPreferences()
+            MainActor.assumeIsolated { SafariTabAudioService.shared.syncWithPreferences() }
         },
         .soundOutputSwitcher: {
             AppVolumeMixer.shared.syncWithPreferences()
@@ -361,7 +362,11 @@ final class FeatureRuntime: ObservableObject {
         .cameraPreview: { CameraPreviewService.shared.syncWithPreferences() },
         .wallpaper: { WallpaperService.shared.syncWithPreferences() },
         .radialMenu: { RadialMenuService.shared.syncWithPreferences() },
-        .notch: { NotchService.shared.syncWithPreferences() },
+        .notch: {
+            NotchService.shared.syncWithPreferences()
+            // The island's music view lists Safari tabs too.
+            MainActor.assumeIsolated { SafariTabAudioService.shared.syncWithPreferences() }
+        },
         .notchGestures: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
         },

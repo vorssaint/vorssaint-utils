@@ -2780,7 +2780,7 @@ struct NotchGeometry: Equatable {
                       detailHeight: CGFloat? = nil, shortcutCount: Int = 4,
                       sliderCount: Int = 2, controlsHaveMusic: Bool = true, musicHasContent: Bool = true,
                       musicShowsVolume: Bool = false,
-                      musicExtraHeight: CGFloat = 0,
+                      musicExtraHeight: CGFloat = 0, musicOtherSources: Int = 0,
                       fileMediaHeight: CGFloat? = nil, systemCards: Int = 6, toolCount: Int? = 8,
                       capturePreviewHeight: CGFloat? = nil,
                       timerHasSession: Bool = false, timerMode: NotchTimerMode = .timer,
@@ -2816,12 +2816,25 @@ struct NotchGeometry: Equatable {
                 let empty = !controlsHaveMusic && sliderCount <= 0 && shortcutCount <= 0
                 contentHeight = min(room, empty ? NotchLayout.emptyHeight : home.height)
             case .music:
+                let others = max(0, musicOtherSources)
+                if NotchSoundSourcesSupport.usesList(hasMainPlayer: musicHasContent, otherSources: others, showAllSources: true) {
+                    // Every source in place of the player: the island fits
+                    // the rows in view, and a custom height keeps its limit
+                    // while the list scrolls.
+                    let rows = NotchSoundSourcesSupport.sourceCount(hasMainPlayer: musicHasContent, otherSources: others)
+                    let list = NotchSoundSourcesSupport.listPageHeight(rows: rows, band: musicBandHeight)
+                    contentHeight = (layout == .custom ? min(budget, list) : list) + max(0, musicExtraHeight)
+                    break
+                }
                 let player = NotchLayout.musicPlayerHeight(band: musicBandHeight, playing: musicHasContent)
                 // Presets grow for the optional row; a custom height keeps
                 // its limit and the page can scroll to the controls.
                 let volume = musicShowsVolume ? NotchLayout.rowSpacing + NotchLayout.levelRowHeight : 0
                 let room = budget + (layout == .custom ? 0 : volume)
-                contentHeight = min(room, player + volume) + max(0, musicExtraHeight)
+                // The idle page's one other source grows the island as the
+                // extras do; the limits below still bound it.
+                let source = others > 0 ? NotchSoundSourcesSupport.idlePageHeight : 0
+                contentHeight = min(room, player + volume) + max(0, musicExtraHeight) + source
             case .system:
                 let cards = max(0, systemCards)
                 contentHeight = min(budget, cards == 0 ? NotchLayout.emptyHeight

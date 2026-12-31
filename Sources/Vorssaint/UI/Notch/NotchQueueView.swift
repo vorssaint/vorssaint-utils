@@ -48,7 +48,7 @@ struct NotchQueueView: View {
                 .notchScrollEdgeFade()
             } else if !service.queueLoading {
                 NotchEmptyView(symbol: "list.bullet", message: service.upcoming == nil ? text.queueUnavailable : text.queueEmpty) {
-                    NotchPillButton(title: text.openPlayer, prominent: true) { RadialNowPlayingApplication.open(playback.track) }
+                    NotchPillButton(title: text.openPlayer, prominent: true) { NotchSoundSourcesService.shared.openPlayer(playback) }
                 }
             }
         }

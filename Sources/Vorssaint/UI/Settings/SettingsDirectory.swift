@@ -282,7 +282,7 @@ enum SettingsDirectory {
             .init([activities.keepAwakeActivity], notch: .module(.controls)),
             .init([notch.playingMusic, notchMusic.includeOtherPlayers, notchMusic.showVolume, notchMusic.preferredPlayer,
                    notchMusic.enableLyrics, notchMusic.browserCovers, notchMusic.enableQueue, notchMusic.liveEqualizer,
-                   "music"], notch: .module(.music)),
+                   SafariTabAudioStrings.localized(language).showAllSources, "music"], notch: .module(.music)),
             .init([notchMusic.online], feature: .notchLyrics, notch: .module(.music), when: state.on(DefaultsKey.notchLyricsEnabled)),
             .init([notchCalendar.countdown, notchCalendar.countdownLead, notchCalendar.timeLeft,
                    notchCalendar.joinButton, notchCalendar.joinMeeting, notchCalendar.weekNumbers],
