@@ -436,7 +436,8 @@ def main():
               "    struct ClipboardPayload:",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export) ->",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
-              "    static func copyClipboardPayload("])
+              "    static func copyClipboardPayload(", "    func save()", "    func saveAndCopy()",
+              "    private func writeToSaveFolder("])
           + "}\n}\n")
     write("RecentCaptureCopy.swift", "import AppKit\nimport CryptoKit\nimport ImageIO\nextension ScreenshotClipboardTests {\n"
           + "enum ScreenshotSelectionController {\n"

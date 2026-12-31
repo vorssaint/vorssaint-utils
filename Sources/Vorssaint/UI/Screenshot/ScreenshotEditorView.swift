@@ -920,6 +920,10 @@ struct ScreenshotEditorView: View {
                     commitEditingTextIfNeeded()
                     controller.save()
                 }
+                Button(strings.defaultActionSaveAndCopy) {
+                    commitEditingTextIfNeeded()
+                    controller.saveAndCopy()
+                }
                 Button(strings.saveAsButton) {
                     commitEditingTextIfNeeded()
                     controller.saveAs()

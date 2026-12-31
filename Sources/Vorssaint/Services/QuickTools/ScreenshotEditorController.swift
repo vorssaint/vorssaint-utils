@@ -1809,24 +1809,49 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     }
 
     func save() {
-        guard let export = model.exportImage(),
-              let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat)
-        else { return }
+        guard let export = model.exportImage(), let url = writeToSaveFolder(export) else { return }
+        model.markExported()
+        QuickToolHUD.show(icon: "camera.viewfinder",
+                          message: String(format: strings.savedHUDFormat,
+                                          url.deletingLastPathComponent().lastPathComponent))
+        window?.close()
+    }
+
+    /// Saves like Save, then copies the same result, as the Save & Copy
+    /// default action does for a capture that skips the editor. A rejected
+    /// copy keeps the editor open with the saved message, so Copy can be
+    /// tried again.
+    func saveAndCopy() {
+        guard let export = model.exportImage(), let url = writeToSaveFolder(export) else { return }
+        model.markExported()
+        let copied = Self.copyImage(export, fileNamePrefix: strings.fileNamePrefix, savedFile: url)
+        QuickToolHUD.show(icon: "camera.viewfinder",
+                          message: String(format: copied ? strings.savedAndCopiedHUDFormat
+                                                         : strings.savedHUDFormat,
+                                          url.deletingLastPathComponent().lastPathComponent))
+        if copied {
+            window?.close()
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    /// Writes the export to the screenshot folder. A failed write beeps and
+    /// gives back the file number it took.
+    private func writeToSaveFolder(_ export: ScreenshotRenderer.Export) -> URL? {
+        guard let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat) else { return nil }
         let (url, consumedNumber) = ScreenshotService.saveDestination(
             strings: strings, fileExtension: file.format.fileExtension)
         do {
             try file.data.write(to: url, options: .atomic)
             ScreenshotSupport.markAsScreenCapture(url)
-            model.markExported()
-            QuickToolHUD.show(icon: "camera.viewfinder",
-                              message: String(format: strings.savedHUDFormat,
-                                              url.deletingLastPathComponent().lastPathComponent))
-            window?.close()
+            return url
         } catch {
             if let consumedNumber {
                 ScreenshotService.rewindNumberSequence(toReuse: consumedNumber)
             }
             NSSound.beep()
+            return nil
         }
     }
 
