@@ -37,6 +37,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
+            DefaultsKey.monitorAlertHighCharge,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
             DefaultsKey.menuBarSeparateMetrics,
         ].filter { defaults.bool(forKey: $0) })
@@ -228,6 +229,9 @@ enum SettingsDirectory {
                       when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBattery)),
                 .init([alerts.batteryTemperatureThreshold], feature: .monitorPower,
                       when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBatteryTemperature)),
+                .init([alerts.highCharge], feature: .monitorPower, when: state.hardware.battery),
+                .init([alerts.highChargeThreshold], feature: .monitorPower,
+                      when: state.hardware.battery && state.on(DefaultsKey.monitorAlertHighCharge)),
             ]))
         if state.hardware.keyboardLight {
             items.append(SettingsSearchSupport.keyboardBrightnessShortcutItem(language: language))
