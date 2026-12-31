@@ -17,4 +17,12 @@ enum SudoersSupport {
     static func clamshellRule(uid: uid_t) -> String {
         "#\(uid) ALL=(root) NOPASSWD: /usr/bin/pmset disablesleep 1, /usr/bin/pmset disablesleep 0"
     }
+
+    /// The Low Power Mode NOPASSWD rule: the two exact `pmset -a lowpowermode`
+    /// calls and nothing else, granted by uid like the closed-lid rule. It is
+    /// a file of its own so either feature can come and go without touching
+    /// the other one's permission.
+    static func lowPowerRule(uid: uid_t) -> String {
+        "#\(uid) ALL=(root) NOPASSWD: /usr/bin/pmset -a lowpowermode 1, /usr/bin/pmset -a lowpowermode 0"
+    }
 }
