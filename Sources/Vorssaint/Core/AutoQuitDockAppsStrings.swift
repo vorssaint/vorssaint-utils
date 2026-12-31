@@ -12,6 +12,28 @@ struct AutoQuitDockAppsStrings {
 }
 
 extension FeatureStrings {
+    static func autoQuitDelay(_ language: AppLanguage) -> (title: String, immediately: String) {
+        switch language {
+        case .enUS: return ("Quit after", "Immediately")
+        case .nl: return ("Stoppen na", "Onmiddellijk")
+        case .ptBR: return ("Encerrar após", "Imediatamente")
+        case .tr: return ("Çıkış gecikmesi", "Hemen")
+        case .ru: return ("Завершать через", "Сразу")
+        case .es: return ("Salir después de", "Inmediatamente")
+        case .ca: return ("Surt al cap de", "Immediatament")
+        case .sk: return ("Ukončiť po", "Okamžite")
+        case .cs: return ("Ukončit po", "Okamžitě")
+        case .de: return ("Beenden nach", "Sofort")
+        case .fr: return ("Quitter après", "Immédiatement")
+        case .it: return ("Chiudi dopo", "Subito")
+        case .ja: return ("終了までの時間", "すぐに")
+        case .ko: return ("종료 대기 시간", "즉시")
+        case .uk: return ("Завершувати через", "Одразу")
+        case .zhHans: return ("退出延迟", "立即")
+        case .zhTW, .zhHK: return ("結束延遲", "立即")
+        }
+    }
+
     static func autoQuitDockApps(_ language: AppLanguage) -> AutoQuitDockAppsStrings {
         switch language {
         case .enUS: return .enUS

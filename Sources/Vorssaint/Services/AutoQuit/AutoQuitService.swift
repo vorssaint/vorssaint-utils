@@ -59,6 +59,7 @@ final class AutoQuitService: ObservableObject {
     private var closeRequestRunLoopSource: CFRunLoopSource?
     private var recentCloseButtonRequests: [pid_t: Date] = [:]
     private var lastScheduledChecks: [pid_t: Date] = [:]
+    private var pendingQuitChecks: [pid_t: DispatchWorkItem] = [:]
     /// Apps whose attach is waiting on a retry, so a second round never starts.
     private var retryingApps = Set<pid_t>()
     private var minimizedWindows: [pid_t: AutoQuitSupport.MinimizedWindows<AXUIElement>] = [:]
@@ -242,6 +243,7 @@ final class AutoQuitService: ObservableObject {
         hadWindows[pid] = nil
         recentCloseButtonRequests[pid] = nil
         lastScheduledChecks[pid] = nil
+        cancelPendingQuit(pid: pid)
         retryingApps.remove(pid)
         minimizedWindows[pid] = nil
         pendingRefreshes.remove(pid)
@@ -259,6 +261,7 @@ final class AutoQuitService: ObservableObject {
 
         if notification == (kAXWindowMiniaturizedNotification as String) {
             markMinimizedWindow(pid: pid, element: element)
+            cancelPendingQuit(pid: pid)
             return
         }
         if notification == (kAXWindowDeminiaturizedNotification as String) {
@@ -272,6 +275,13 @@ final class AutoQuitService: ObservableObject {
             scheduleRefresh(pid: pid)
         }
         let event = Self.autoQuitEvent(for: notification)
+        if event == .windowCreated, pendingQuitChecks[pid] != nil,
+           Self.isStandardWindow(element, minimized: nil, pid: pid,
+                                 deadline: ProcessInfo.processInfo.systemUptime + Self.windowScanBudget,
+                                 bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier) == true {
+            // A window can open and close again before the coalesced refresh.
+            cancelPendingQuit(pid: pid)
+        }
         if AutoQuitSupport.shouldScheduleWindowCheck(for: event,
                                                      hasRecentCloseRequest: hasRecentCloseButtonRequest(pid: pid)) {
             scheduleWindowChecks(pid: pid)
@@ -332,6 +342,7 @@ final class AutoQuitService: ObservableObject {
     private static let windowWatchRetryOffsets: [TimeInterval] = [0.5, 1.5, 4.0]
 
     private func scheduleWindowChecks(pid: pid_t) {
+        guard let observer = observers[pid] else { return }
         // Closing several windows at once (or a click plus the window going
         // away right after it) would otherwise pile up a round of checks per
         // window. One round covers them all.
@@ -341,14 +352,62 @@ final class AutoQuitService: ObservableObject {
         let origin = DispatchTime.now()
         for offset in Self.closeCheckOffsets {
             DispatchQueue.main.asyncAfter(deadline: origin + offset) { [weak self] in
-                self?.checkWindows(pid: pid)
+                guard let self, let currentObserver = self.observers[pid],
+                      CFEqual(currentObserver, observer) else { return }
+                self.checkWindows(pid: pid)
             }
         }
     }
 
-    private func checkWindows(pid: pid_t, confirm: Bool = true) {
-        guard running, hadWindows[pid] == true,
-              let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return }
+    private func checkWindows(pid: pid_t) {
+        guard pendingQuitChecks[pid] == nil, quitCandidate(pid: pid) != nil else { return }
+        let windowlessSince = DispatchTime.now()
+
+        // Full-screen transitions can briefly leave an app without a window.
+        // Wait for that transition to settle before counting this as a close.
+        scheduleQuitCheck(pid: pid, deadline: windowlessSince + 1.2) { service in
+            service.confirmClose(pid: pid, windowlessSince: windowlessSince)
+        }
+    }
+
+    private func confirmClose(pid: pid_t, windowlessSince: DispatchTime) {
+        let delay = AutoQuitSupport.validatedDelaySeconds(
+            UserDefaults.standard.integer(forKey: DefaultsKey.autoQuitDelaySeconds))
+        guard let app = quitCandidate(pid: pid, recheckBeforeQuit: delay == 0) else { return }
+        guard delay > 0 else {
+            quit(app, pid: pid)
+            return
+        }
+
+        // A close button can hide the app. Carry forward that confirmed close
+        // even after the short grace period for detecting close requests ends.
+        let closedWhileHidden = app.isHidden
+        scheduleQuitCheck(pid: pid, deadline: windowlessSince + .seconds(delay)) { service in
+            guard let app = service.quitCandidate(pid: pid, closedWhileHidden: closedWhileHidden,
+                                                  recheckBeforeQuit: true) else { return }
+            service.quit(app, pid: pid)
+        }
+    }
+
+    private func scheduleQuitCheck(pid: pid_t, deadline: DispatchTime,
+                                   action: @escaping (AutoQuitService) -> Void) {
+        let check = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingQuitChecks[pid] = nil
+            action(self)
+        }
+        pendingQuitChecks[pid] = check
+        DispatchQueue.main.asyncAfter(deadline: deadline, execute: check)
+    }
+
+    private func cancelPendingQuit(pid: pid_t) {
+        pendingQuitChecks.removeValue(forKey: pid)?.cancel()
+    }
+
+    private func quitCandidate(pid: pid_t, closedWhileHidden: Bool = false,
+                               recheckBeforeQuit: Bool = false) -> NSRunningApplication? {
+        guard running, Permissions.shared.accessibility, hadWindows[pid] == true,
+              let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return nil }
         let appIsExcepted = AutoQuitSupport.isQuitExempt(bundleIdentifier: app.bundleIdentifier,
                                                         bundleURL: app.bundleURL,
                                                         isInDock: app.activationPolicy == .regular,
@@ -356,8 +415,8 @@ final class AutoQuitService: ObservableObject {
                                                         dockApps: dockApps)
         // Cheap early-outs before any synchronous AX IPC: excepted apps and
         // hidden apps without close intent can never quit below.
-        guard !appIsExcepted else { return }
-        if app.isHidden && !hasRecentCloseButtonRequest(pid: pid) { return }
+        guard !appIsExcepted else { return nil }
+        if app.isHidden && !closedWhileHidden && !hasRecentCloseButtonRequest(pid: pid) { return nil }
 
         let appElement = AXUIElementCreateApplication(pid)
         let deadline = ProcessInfo.processInfo.systemUptime + Self.windowScanBudget
@@ -374,30 +433,19 @@ final class AutoQuitService: ObservableObject {
                 appIsTerminated: app.isTerminated,
                 appIsExcepted: appIsExcepted,
                 appIsHidden: hidden,
-                hiddenByCloseRequest: hidden && hasRecentCloseButtonRequest(pid: pid),
+                hiddenByCloseRequest: hidden && (closedWhileHidden || hasRecentCloseButtonRequest(pid: pid)),
                 hasKnownMinimizedWindow: knownMinimized,
                 hasUserFacingWindow: hasWindow)
                 && !hasRunningDependentApplication(hostBundleIdentifier: app.bundleIdentifier, excluding: pid)
                 && ProcessInfo.processInfo.systemUptime < deadline
         }
-        guard canQuit() else { return }
+        guard canQuit() else { return nil }
+        // Recheck immediately before termination under the same AX budget.
+        if recheckBeforeQuit && !canQuit() { return nil }
+        return app
+    }
 
-        // Zero windows can be a transient state, most notably when leaving full
-        // screen with the green button: the full-screen window is destroyed a
-        // moment before the windowed one reappears. Quitting on that flicker
-        // would close the app as if the user pressed Cmd-Q. So re-check once the
-        // transition has settled, and only quit if the app is still window-less.
-        if confirm {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                self?.checkWindows(pid: pid, confirm: false)
-            }
-            return
-        }
-
-        // Read again immediately before terminating, including after the
-        // dependency lookup. Never reuse the earlier empty snapshot.
-        guard canQuit() else { return }
-
+    private func quit(_ app: NSRunningApplication, pid: pid_t) {
         hadWindows[pid] = false
         recentCloseButtonRequests[pid] = nil
         minimizedWindows[pid] = nil
@@ -446,6 +494,7 @@ final class AutoQuitService: ObservableObject {
         let foundUserWindow = !windows.isEmpty || serverWindow == true
         if foundUserWindow {
             hadWindows[pid] = true
+            cancelPendingQuit(pid: pid)
         }
         // Every user window needs a destroy notification. Accessibility can
         // list none despite the window server seeing one, or an individual
