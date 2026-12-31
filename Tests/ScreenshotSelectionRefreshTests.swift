@@ -328,6 +328,11 @@ enum ScreenshotSelectionRefreshContract {
         expect(color.finished, "keyboard color confirmation ends the picker session")
         expect(QuickToolsSupport.sampledPoint == CGPoint(x: 23, y: 39),
                "keyboard confirmation samples the nudged pointer in flipped display coordinates")
+        let dragging = Chooser(.screenshot)
+        dragging.panels[0].overlayView.previewRectangle = CGRect(x: 5, y: 5, width: 40, height: 40)
+        dragging.panels[0].overlayView.isDragging = true
+        dragging.confirmSelectionWithKeyboard()
+        expect(dragging.outcome == nil && !dragging.finished, "Return ignores a stale preview during a drag")
         for blocked in ["refresh", "drag", "finished", "missing image"] {
             let c = Chooser(.color)
             switch blocked {

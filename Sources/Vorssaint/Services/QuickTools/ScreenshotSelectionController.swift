@@ -646,16 +646,15 @@ final class ScreenshotSelectionController {
     // MARK: - Confirmations (called by the views)
 
     private func confirmSelectionWithKeyboard() {
+        guard !panels.contains(where: { $0.overlayView.isDragging }) else { return }
         if isPickingColor {
-            guard acceptsCaptureInput, !panels.contains(where: { $0.overlayView.isDragging }),
-                  let panel = panelUnderMouse() else { return }
+            guard acceptsCaptureInput, let panel = panelUnderMouse() else { return }
             let location = currentPointerLocation ?? NSEvent.mouseLocation
             let point = CGPoint(x: location.x - panel.screenFrame.minX,
                                 y: panel.screenFrame.maxY - location.y)
             confirmColor(at: point, on: panel)
         } else if acceptsWindowClick {
             if let panel = panels.first(where: { $0.overlayView.hasLockedRectangle }) {
-                guard !panel.overlayView.isDragging else { return }
                 confirmRegion(panel.overlayView.lockedRectangle, on: panel,
                               windowTarget: panel.overlayView.lockedWindowTarget(for: panel.overlayView.lockedRectangle))
             } else if let panel = panelUnderMouse(), let rectangle = panel.overlayView.previewRectangle {
@@ -1620,6 +1619,7 @@ private final class ScreenshotOverlayView: NSView {
             return
         }
         guard selection.width >= 2, selection.height >= 2 else {
+            clearLockedRectangle()
             selection = .zero
             controller.setSelectionInProgress(false)
             needsDisplay = true
