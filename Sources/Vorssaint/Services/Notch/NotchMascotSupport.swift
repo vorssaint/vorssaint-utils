@@ -894,9 +894,8 @@ enum NotchMascotMotion {
             case .countdown, .retreat: return NotchMascotPath()
             }
         }
-        var left = track
-        left.mirrored = false
-        left.rest = track.width - track.rest
+        var left = track.leftSide
+        left.hidden = track.hidden.map { (track.width - $0.upperBound)...(track.width - $0.lowerBound) }
         var path = self.path(for: kind, on: left)
         path.x = path.x.map { track.width - $0 }
         path.gaze = path.gaze.map { -$0 }
@@ -1362,10 +1361,13 @@ enum NotchMascotSupport {
                          floats: true, bodyHeight: strip.stripBodyHeight)
         }
         guard !strip.compactActivityUsesFooter else { return nil }
-        let wing = strip.compactActivityWingWidth
+        let wings = strip.agentStripLayout?.wings
+        let wing = (side == .left ? wings?.leading : wings?.trailing) ?? strip.compactActivityWingWidth
         guard wing >= self.size(stripHeight: strip.stripHeight, floats: false) + wingRoom else { return nil }
-        return track(stripWidth: strip.compactActivitySize.width, stripHeight: strip.stripHeight, wing: wing,
-                     cameraWidth: strip.compactActivityCameraGap, floats: false, bodyHeight: strip.stripBodyHeight,
-                     side: side)
+        var result = track(stripWidth: strip.compactActivitySize.width, stripHeight: strip.stripHeight, wing: wing,
+                           cameraWidth: strip.compactActivityCameraGap, floats: false, bodyHeight: strip.stripBodyHeight,
+                           side: side)
+        if let wings { result.hidden = wings.leading...(wings.leading + strip.compactActivityCameraGap) }
+        return result
     }
 }

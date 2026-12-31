@@ -18,6 +18,7 @@ struct NotchMirrorView: View {
             // its native tracking area and activation button, like the live island.
             .background(NotchShape.island(height: mirror.size.height, geometry: mirror.geometry)
                 .fill(Color.black.opacity(0.01)))
+            .offset(x: mirror.geometry.surfaceShift)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)

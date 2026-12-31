@@ -149,7 +149,8 @@ enum NotchMirrorContract {
         }
         func compactGeometry(for activity: NotchCompactActivity?, companion: NotchCompactActivity?,
                              base: NotchGeometry?) -> NotchGeometry {
-            base!.compactTimerGeometry(showsDownloads: false, wing: 60)
+            if activity == .agents { return base!.compactAgentGeometry(providers: 1, reading: "1:00:00") }
+            return base!.compactTimerGeometry(showsDownloads: false, wing: 60)
         }
         func makeMirror(geometry: NotchGeometry, size: CGSize) -> NotchMirror {
             let host = Host()
@@ -284,7 +285,7 @@ enum NotchMirrorContract {
         service.syncMirrors()
         let notch = service.mirrors[1]
         var builtInBase = service.baseGeometry(for: builtIn)
-        builtInBase.compactSideRoom = NotchMenuBarLayout.sideRoom(screen: builtInBase.screen, cameraWidth: builtInBase.cameraWidth,
+        builtInBase.compactMenuRoom = NotchMenuBarLayout.sideRoom(screen: builtInBase.screen, cameraWidth: builtInBase.cameraWidth,
                                                                   barHeight: builtInBase.menuBarHeight, occupied: [])
         let strip = service.compactGeometry(for: .timer, companion: nil, base: builtInBase)
         suite.expect(capsule?.model.shown == false && capsule?.host.hides == 1 && capsule?.host.panel.isVisible == false
@@ -294,6 +295,16 @@ enum NotchMirrorContract {
                      "the copy steps aside where the island arrives and one appears where it left, drawn for the camera")
         suite.expect(notch?.model.geometry.compactSideRoom == builtInBase.compactSideRoom,
                      "an island that may cover menus gives its copy the room of an empty bar")
+
+        service.compactActivity = .agents
+        service.syncMirrors()
+        let agent = builtInBase.compactAgentGeometry(providers: 1, reading: "1:00:00")
+        suite.expect(agent.surfaceShift > 0 && notch?.model.strip == agent
+                        && notch?.model.geometry.surfaceShift == agent.surfaceShift
+                        && notch?.host.panel.frame == agent.frame(for: agent.compactActivitySize),
+                     "the mirrored agent strip and its window share the offset on the copy's own display")
+        service.compactActivity = .timer
+        service.syncMirrors()
 
         notch?.host.hover?(true)
         service.hidesUntilHover = true

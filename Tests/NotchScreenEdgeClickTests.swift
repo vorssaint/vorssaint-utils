@@ -87,7 +87,7 @@ enum NotchScreenEdgeClickTests {
         var hoverWork: DispatchWorkItem?
         var hoverState = NotchHoverState()
         var compactActivity: NotchCompactActivity?
-        var menuSpaceRoom: CGFloat?
+        var menuSpaceRoom: NotchWingWidths?
         var statusItemOverlap = false
         var openings = 0, countdownOpenings = 0
         var opened: NotchModule?
@@ -413,12 +413,12 @@ enum NotchScreenEdgeClickTests {
             service.syncScreenEdgeClicks()
             suite.expect(blocked == nil && service.screenEdgeClickMonitors.isEmpty,
                          "a notice without a verified center leaves the top row with the menu")
-            service.applyMenuSpace(0)
+            service.applyMenuSpace(.zero)
             menuBarEvent(.leftMouseDown, at: top)
             service.applyMenuSpace(blocked)
             suite.expect(service.screenEdgeClickMonitors.isEmpty && service.screenEdgePress == nil,
                          "a menu taking the simulated center cancels the press")
-            service.applyMenuSpace(0)
+            service.applyMenuSpace(.zero)
             menuBarEvent(.leftMouseUp, at: top)
             suite.expect(service.openings == 0, "restoring clearance never rearms an interrupted press")
             menuBarEvent(.leftMouseDown, at: top)
@@ -467,7 +467,7 @@ enum NotchScreenEdgeClickTests {
             menuBarEvent(.leftMouseDown, at: point)
             suite.expect(capsule.screenEdgePress != nil, "the wide notice took the original press")
             capsule.notice = nil
-            capsule.applyMenuSpace(room)
+            capsule.applyMenuSpace(.equal(room))
             capsule.windowHost?.acceptsPoint = false
             menuBarEvent(.leftMouseUp, at: point)
             suite.expect(capsule.opened == (room == 0 ? nil : .music),

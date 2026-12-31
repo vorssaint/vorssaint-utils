@@ -144,7 +144,7 @@ enum NotchScreenRefreshContract {
         var coversMenus = false
         var menuSpaceTimer: Timer?
         var menuSpaceGeneration = 0
-        var menuSpaceRoom: CGFloat?
+        var menuSpaceRoom: NotchWingWidths?
         var statusItemOverlap = false
         var cgStatusItemOverlap = false
         func syncHostedStatusMonitoring() {}
@@ -201,17 +201,17 @@ enum NotchScreenRefreshContract {
         var clickedSinceOpening = false
         var preferenceSyncs = 0
         var reads = 0
-        var appliedRooms: [CGFloat?] = []
+        var appliedRooms: [NotchWingWidths?] = []
         var presentations = 0
         var presentedDisplays: [CGDirectDisplayID?] = []
         var presentationHook: (() -> Void)?
         var collapses = 0
         func syncWithPreferences() { preferenceSyncs += 1 }
         func readMenuSpace() { reads += 1 }
-        func applyEffectiveMenuSpace(_ room: CGFloat?) {
-            guard geometry.compactSideRoom != room else { return }
+        func applyEffectiveMenuSpace(_ room: NotchWingWidths?) {
+            guard geometry.compactMenuRoom != room else { return }
             appliedRooms.append(room)
-            geometry.compactSideRoom = room
+            geometry.compactMenuRoom = room
             presentations += 1
         }
         func refreshPresentation(animated: Bool) {
@@ -489,7 +489,7 @@ enum NotchScreenRefreshContract {
                + "without Accessibility or a menu reader")
         covering.accessibilityGranted = true
         covering.syncMenuSpaceMonitoring()
-        suite.expect(covering.menuSpaceTimer == nil && covering.reads == 0 && covering.geometry.compactSideRoom == emptyBar
+        suite.expect(covering.menuSpaceTimer == nil && covering.reads == 0 && covering.geometry.compactMenuRoom == emptyBar
                && covering.statusItemOverlapTimer == nil,
                "Show over menus keeps the idle island visible without polling full menu geometry when the pointer is away")
         covering.inside = true
@@ -527,13 +527,13 @@ enum NotchScreenRefreshContract {
                                                       cameraWidth: idleSimulated.geometry.cameraWidth,
                                                       barHeight: idleSimulated.geometry.menuBarHeight, occupied: [])
         suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.appliedRooms == [idleEmptyBar]
-               && idleSimulated.geometry.compactSideRoom == idleEmptyBar,
+               && idleSimulated.geometry.compactMenuRoom == idleEmptyBar,
                "an external display without Accessibility keeps the idle island visible when menu coverage is enabled")
         idleSimulated.accessibilityGranted = true
         idleSimulated.inside = true
         idleSimulated.syncMenuSpaceMonitoring()
         suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.statusItemOverlapTimer != nil
-                     && idleSimulated.geometry.compactSideRoom == idleEmptyBar && idleSimulated.reads == 0,
+                     && idleSimulated.geometry.compactMenuRoom == idleEmptyBar && idleSimulated.reads == 0,
                      "with Show over menus an absent AX result cannot hide the idle island; the pointer still enables the fast check")
         idleSimulated.inside = false
         idleSimulated.compactActivity = true
@@ -547,7 +547,7 @@ enum NotchScreenRefreshContract {
         NSWorkspace.shared.frontmostApplication = RunningApplication(bundleIdentifier: "com.example.editor")
         idleSimulated.applicationDidActivate()
         suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.appliedRooms == roomsBeforeFocusChange
-               && idleSimulated.geometry.compactSideRoom == idleEmptyBar,
+               && idleSimulated.geometry.compactMenuRoom == idleEmptyBar,
                "the external island remains visible when focus moves between Settings and another app")
         let readsBeforePolicyChange = idleSimulated.reads
         idleSimulated.accessibilityGranted = true

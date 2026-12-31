@@ -679,19 +679,21 @@ enum NotchMascotTests {
     private static func activityTrackContracts(_ suite: TestSuite) {
         let roomy = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
                                   cameraWidth: 185, layout: .spacious, compactSideRoom: 300)
-        let agents = roomy.compactAgentGeometry(wing: 57.2)
-        let wing = agents.compactActivityWingWidth
+        let agents = roomy.compactAgentGeometry(providers: 1, reading: "1:00:00")
+        let wing = agents.agentStripLayout?.wings.leading ?? 0
         let left = NotchMascotSupport.track(overActivity: agents, size: agents.compactActivitySize)
         let right = NotchMascotSupport.track(overActivity: agents, size: agents.compactActivitySize, side: .right)
         suite.expect(left.map {
             $0.width == agents.compactActivitySize.width && $0.hidden == wing...(wing + 185)
                 && $0.rest - $0.size / 2 >= 4 && $0.rest + $0.size / 2 <= wing - 4
         } == true, "over an activity's strip it comes out whole in the wing on its side of the camera")
-        suite.expect(right.map { $0.mirrored && abs($0.rest - ($0.width - (left?.rest ?? 0))) < 0.01 } == true,
-                     "on the right it comes out in the right wing")
+        suite.expect(right.map {
+            $0.mirrored && $0.hidden == left?.hidden && $0.rest - $0.size / 2 >= wing + 185 + 4
+                && $0.rest + $0.size / 2 <= $0.width - 4
+        } == true, "on the right it comes out beside the same camera, inside the wider reading wing")
         var crowded = roomy
         crowded.compactSideRoom = 30
-        let cutout = crowded.compactAgentGeometry(wing: 57)
+        let cutout = crowded.compactAgentGeometry(providers: 1, reading: "9:59")
         suite.expect(NotchMascotSupport.track(overActivity: cutout, size: cutout.compactActivitySize) == nil,
                      "a strip that keeps to the cutout has no wing for it, so it stays behind the camera")
         let capsule = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1920, height: 1080), safeAreaTop: 0,

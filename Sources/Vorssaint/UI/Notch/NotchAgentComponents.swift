@@ -152,7 +152,7 @@ struct NotchAgentGlyph: View {
     var body: some View {
         NotchAgentGlyphBridge(provider: provider, size: size, animates: working && !reduceMotion)
             // Room for the widest mark, the Claude one, drawn past its size.
-            .frame(width: size * 1.45 + 1, height: size * 1.45 + 1)
+            .frame(width: NotchAgentStripLayout.glyphSide(size), height: NotchAgentStripLayout.glyphSide(size))
             .accessibilityHidden(true)
             .allowsHitTesting(false)
     }

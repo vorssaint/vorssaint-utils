@@ -22,7 +22,7 @@ struct NotchNotice: Equatable {
     var mascot: NotchMascotReaction? = nil
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
-    var minimumWings = NotchNoticeWings.zero
+    var minimumWings = NotchWingWidths.zero
     /// A centered preview must still cover the point on the banner that opened it.
     var minimumPreviewWidth: CGFloat = 0
 
@@ -38,18 +38,18 @@ struct NotchNotice: Equatable {
     }
 
     /// Track notices keep equal wings; other notices fit each side independently.
-    var preferredWings: NotchNoticeWings { preferredWings(wrapsMessage: false) }
+    var preferredWings: NotchWingWidths { preferredWings(wrapsMessage: false) }
 
     /// The sides this notice takes beside a camera, as its strip draws them.
-    func wings(in geometry: NotchGeometry) -> NotchNoticeWings {
+    func wings(in geometry: NotchGeometry) -> NotchWingWidths {
         geometry.noticeWings(preferredWings(
             wrapsMessage: NotchNotificationBannerLayout.messageLines(stripHeight: geometry.stripHeight) > 1))
     }
 
-    func preferredWings(wrapsMessage: Bool) -> NotchNoticeWings {
+    func preferredWings(wrapsMessage: Bool) -> NotchWingWidths {
         if let notification {
             let fitted = NotchNotificationBannerLayout.wings(for: notification, wrapsMessage: wrapsMessage)
-            return NotchNoticeWings(leading: max(minimumWings.leading, fitted.leading),
+            return NotchWingWidths(leading: max(minimumWings.leading, fitted.leading),
                                     trailing: max(minimumWings.trailing, fitted.trailing))
         }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
@@ -60,7 +60,7 @@ struct NotchNotice: Equatable {
         // meter takes the same width on the other side.
         if level != nil, event != .accessory {
             let wing = ceil(Self.levelInset + 18 + 8 + max(leading, measured("100%")))
-            return NotchNoticeWings(leading: wing, trailing: wing)
+            return NotchWingWidths(leading: wing, trailing: wing)
         }
         // Long accessory names still use bounded truncation.
         let maximum: CGFloat = event == .track ? Self.trackMaximumWing
@@ -68,13 +68,13 @@ struct NotchNotice: Equatable {
         func fitted(_ content: CGFloat) -> CGFloat { min(maximum, max(Self.minimumWing, ceil(content) + 16 + cameraGap)) }
         // An empty title leaves the mark alone, without the space after it.
         let mark = fitted(leading > 0 ? leading + 18 + 8 : 18)
-        guard level == nil else { return NotchNoticeWings(leading: mark, trailing: mark) }
+        guard level == nil else { return NotchWingWidths(leading: mark, trailing: mark) }
         let trailing = fitted(measured(detail))
         if event == .track {
             let wing = max(mark, trailing)
-            return NotchNoticeWings(leading: wing, trailing: wing)
+            return NotchWingWidths(leading: wing, trailing: wing)
         }
-        return NotchNoticeWings(leading: mark, trailing: trailing)
+        return NotchWingWidths(leading: mark, trailing: trailing)
     }
 
     /// The wider side, for what still takes one width for both.
@@ -339,7 +339,7 @@ final class NotchService: ObservableObject {
     private var menuSpaceGeneration = 0
     /// The last room a measurement, or the cover-menus fallback, asked for,
     /// before a status item under the pointer temporarily hides the island.
-    private var menuSpaceRoom: CGFloat?
+    private var menuSpaceRoom: NotchWingWidths?
     /// The resting island has stepped aside for a status item the pointer is
     /// on. An item lying under it with the pointer elsewhere changes nothing:
     /// a menu bar that stays full would keep the island away for good.
@@ -749,7 +749,13 @@ final class NotchService: ObservableObject {
         case .downloads:
             let name = NotchDownloadService.shared.items.first { $0.active && !$0.completed }?.name
             return geometry.compactDownloadGeometry(wing: NotchDownloadSupport.compactWing(for: name, in: geometry))
-        case .agents: return geometry.compactAgentGeometry(wing: agentStripWing(in: geometry))
+        case .agents:
+            let snapshot = AgentUsageService.shared.snapshot
+            let reading = NotchAgentSupport.stripReading(snapshot, readout: NotchAgentSupport.readout(),
+                                                         display: NotchAgentSupport.limitDisplay(),
+                                                         focus: NotchAgentSupport.limitFocus(), now: Date())
+            return geometry.compactAgentGeometry(providers: Set(snapshot.live.map(\.provider)).count, reading: reading,
+                                                 centered: base == nil && showsCompactActivityPicker)
         case .watch: return geometry.compactWatchGeometry(wing: watchStripWing(in: geometry))
         case .calendar:
             let showsJoin = calendarStripShowsJoin
@@ -875,29 +881,6 @@ final class NotchService: ObservableObject {
             + (calendarClockShape as NSString).size(withAttributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
             ]).width.rounded(.up)
-    }
-
-    /// The wider of the two sides, the reading or the working agents' marks,
-    /// with the clearance from the silhouette's curve that the strip keeps
-    /// and air beside the camera.
-    private func agentStripWing(in geometry: NotchGeometry) -> CGFloat {
-        let provisional = geometry.compactAgentGeometry(wing: NotchAgentSupport.stripWingRange.lowerBound)
-        let size = NotchAgentSupport.stripTextSize(height: provisional.compactActivityContentHeight)
-        let shape = NotchAgentSupport.readingShape(NotchAgentSupport.stripReading(
-            AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
-            display: NotchAgentSupport.limitDisplay(), focus: NotchAgentSupport.limitFocus(), now: Date()))
-        let width = (shape as NSString).size(withAttributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
-        ]).width
-        let reading = width.rounded(.up) + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
-        // The marks on the other side, drawn as the strip draws them: two
-        // working agents share a smaller size, each in a frame wider than it.
-        let working = Set(AgentUsageService.shared.snapshot.live.map(\.provider)).count
-        let mark = CGFloat(working > 1 ? 11 : 14)
-        let frame = mark * 1.45 + 1
-        let marks = CGFloat(max(1, working)) * frame + CGFloat(max(0, working - 1))
-            + provisional.compactActivityEdgeInset(boxHeight: mark + 4, radius: (mark + 4) / 2)
-        return max(reading, marks) + NotchAgentSupport.stripCameraGap
     }
 
     var musicShowsVolume: Bool { NotchSupport.showsMusicVolume() }
@@ -1083,26 +1066,27 @@ final class NotchService: ObservableObject {
         if peeking { return geometry.peek }
         if showsCompactActivityPicker { return compactActivityPickerLayout.size }
         if compactActivity != nil {
-            var resting = compactActivityGeometry.compactActivitySize
+            let strip = compactActivityGeometry
+            var resting = strip.compactActivitySize
             // A strip naming its song reaches further on its cover's side,
             // where the emphasis has the least room.
             let named = namedMusicWings
             if let named { resting.width += named.leading - named.trailing }
             return hoverEmphasized
                 ? NotchHoverEmphasis.size(from: resting, geometry: geometry,
-                                          reach: named.map { ($0.leading - $0.trailing) / 2 } ?? 0)
+                                          reach: named.map { ($0.leading - $0.trailing) / 2 } ?? 0,
+                                          fittedWings: strip.agentStripLayout?.wings)
                 : resting
         }
         let resting = geometry.restingSize(showsContent: idleContent != .none || mascotShows(on: geometry))
         return hoverEmphasized ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
     }
 
-    /// How far the island's centre sits right of the camera's. Only a closed
-    /// notice beside a camera, or the music strip naming its song, reaches
-    /// further toward its wider side. A capsule runs its strips end to end.
+    /// How far the closed island reaches toward its wider side.
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
         if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
+        if !peeking, compactActivity == .agents { return compactActivityGeometry.surfaceShift }
         return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
     }
 
@@ -1803,7 +1787,8 @@ final class NotchService: ObservableObject {
                       self.hoverOpeningEnabled, !self.statusItemOverlap,
                       !self.restingMenuItemOwnsPoint(NSEvent.mouseLocation),
                       self.windowHost?.blocksHoverReveal() == false,
-                      self.geometry.contains(NSEvent.mouseLocation, in: self.watchesHiddenHover ? self.geometry.collapsed : self.surfaceSize) else { return }
+                      (self.watchesHiddenHover ? self.geometry.contains(NSEvent.mouseLocation, in: self.geometry.collapsed)
+                        : self.windowHost?.containsHover(NSEvent.mouseLocation) == true) else { return }
                 // Following the closed island ends as it opens or peeks.
                 self.removeHoverExitMonitors()
                 if UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverExpands) {
@@ -3286,7 +3271,7 @@ final class NotchService: ObservableObject {
     /// Beside a camera, the sides of a strip naming its song: the words and
     /// the cover on the camera's left, the bars alone on its right. Nil while
     /// it shows only the cover and the bars, or already shows the song.
-    var namedMusicWings: NotchNoticeWings? {
+    var namedMusicWings: NotchWingWidths? {
         guard musicStripNamesSong, !geometry.floats else { return nil }
         // The song the strip shows, which may still be the one a skip left.
         let live = NotchMusicService.shared.playback
@@ -3487,7 +3472,7 @@ final class NotchService: ObservableObject {
             var base: NotchGeometry?
             if id != displayID || id == mirrorHeldForArrival, !hidesAtRest, !fullscreenDisplays.contains(id) {
                 var geometry = baseGeometry(for: screen)
-                geometry.compactSideRoom = mirrorSideRoom(on: screen, geometry: geometry)
+                geometry.compactMenuRoom = mirrorSideRoom(on: screen, geometry: geometry)
                 if activity == nil {
                     let resting = mirrorSurface(on: geometry, activity: nil).size
                     if hostedStatusItemOverlaps(geometry.frame(for: resting), geometry: geometry, displayID: id) {
@@ -3502,7 +3487,7 @@ final class NotchService: ObservableObject {
                     base = geometry
                 }
             }
-            guard let base else {
+            guard var base else {
                 // A full-screen Space already slides the screen, so only an app's
                 // own full screen eases its copy away.
                 let byApp = id != displayID && fullscreenDisplays.contains(id) && !fullscreenSpaceDisplays.contains(id)
@@ -3517,6 +3502,7 @@ final class NotchService: ObservableObject {
                 continue
             }
             let (strip, size) = mirrorSurface(on: base, activity: activity)
+            base.surfaceShift = strip.surfaceShift
             let mirror = mirrors[id] ?? makeMirror(geometry: base, size: size)
             mirrors[id] = mirror
             mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
@@ -3578,7 +3564,7 @@ final class NotchService: ObservableObject {
 
     /// Another display's menus are never measured. A copy covers them when
     /// the island may, or where there are none, and otherwise gives way.
-    private func mirrorSideRoom(on screen: NSScreen, geometry: NotchGeometry) -> CGFloat? {
+    private func mirrorSideRoom(on screen: NSScreen, geometry: NotchGeometry) -> NotchWingWidths? {
         let hasMenuBar = NSScreen.screensHaveSeparateSpaces || NSScreen.withMenuBar == screen
         guard NotchSupport.coversMenus() || !hasMenuBar else { return nil }
         return NotchMenuBarLayout.sideRoom(screen: geometry.screen, cameraWidth: geometry.cameraWidth,
@@ -3649,7 +3635,7 @@ final class NotchService: ObservableObject {
                                            compactActivity: compactActivityIsVisible || stripNotice != nil)
         guard !area.isEmpty else { return nil }
         let frame = geometry.frame(for: size)
-        return CGRect(x: frame.minX + area.minX, y: frame.maxY - area.maxY, width: area.width, height: area.height)
+        return CGRect(x: frame.minX + area.minX - geometry.surfaceShift, y: frame.maxY - area.maxY, width: area.width, height: area.height)
     }
 
     private func syncScreenEdgeClicks() {
@@ -3852,18 +3838,22 @@ final class NotchService: ObservableObject {
         }
     }
 
-    private func applyMenuSpace(_ room: CGFloat?) {
+    private func applyMenuSpace(_ room: NotchWingWidths?) {
         menuSpaceRoom = room
         applyEffectiveMenuSpace(statusItemOverlap ? nil : room)
     }
 
-    private func applyEffectiveMenuSpace(_ room: CGFloat?) {
-        guard geometry.compactSideRoom != room else { return }
+    private func applyEffectiveMenuSpace(_ room: NotchWingWidths?) {
+        guard geometry.compactMenuRoom != room else { return }
         let previousSize = surfaceSize
-        let grows = (room ?? 0) > (geometry.compactSideRoom ?? 0)
-        geometry.compactSideRoom = room
+        let previousRoom = geometry.compactMenuRoom ?? .zero
+        let nextRoom = room ?? .zero
+        let grows = compactActivity == .agents
+            ? nextRoom.leading >= previousRoom.leading && nextRoom.trailing >= previousRoom.trailing
+            : nextRoom.narrowest > previousRoom.narrowest
+        geometry.compactMenuRoom = room
         // Losing a safe center must also hide an unchanged bare cutout.
-        if previousSize != surfaceSize || panel?.isVisible != true || room == nil {
+        if previousSize != surfaceSize || compactActivity == .agents || panel?.isVisible != true || room == nil {
             refreshPresentation(animated: grows)
         } else { syncScreenEdgeClicks() }
     }
@@ -4175,7 +4165,7 @@ final class NotchService: ObservableObject {
         if !inside || restingMenuSpaceFrame == nil {
             stopStatusItemOverlapMonitoring()
         }
-        if geometry.compactSideRoom == menuSpaceRoom { refreshPresentation(animated: false) }
+        if geometry.compactMenuRoom == menuSpaceRoom { refreshPresentation(animated: false) }
         else { applyEffectiveMenuSpace(menuSpaceRoom) }
         // The measurement that ran while the island was aside may describe
         // a bar with no room left. Refresh it now that the island is back.
@@ -4266,7 +4256,7 @@ final class NotchService: ObservableObject {
         displayID = screen.notchDisplayID
         var next = baseGeometry(for: screen)
         let sameMenuBar = next.hasSameMenuBar(as: geometry)
-        if sameMenuBar { next.compactSideRoom = geometry.compactSideRoom }
+        if sameMenuBar { next.compactMenuRoom = geometry.compactMenuRoom }
         let access = NotchQuickAccessConfiguration.current()
         next.quickAccessBottomInset = access.hasBottom ? NotchQuickAccessLayout.gutter : 0
         // Read with the floating buttons rather than on every layout pass,

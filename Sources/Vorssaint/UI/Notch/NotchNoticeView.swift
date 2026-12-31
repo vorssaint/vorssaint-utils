@@ -12,7 +12,7 @@ struct NotchNoticeView: View {
     var hidesMascot = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var wings: NotchNoticeWings { notice.wings(in: geometry) }
+    private var wings: NotchWingWidths { notice.wings(in: geometry) }
     private var tint: Color {
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.

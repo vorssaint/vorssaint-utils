@@ -1153,7 +1153,7 @@ enum NotchTests {
                          "either field grows both wings together before reaching the cap")
         }
         for track in [titleHeavy, artistHeavy] {
-            suite.expect(track.preferredWings == NotchNoticeWings(leading: 160, trailing: 160),
+            suite.expect(track.preferredWings == NotchWingWidths(leading: 160, trailing: 160),
                          "a long title or artist caps both New Track wings equally at 160 points")
             for geometry in [narrow, NotchGeometry(screen: CGRect(x: 0, y: 0, width: 420, height: 480),
                                                    safeAreaTop: 32, cameraWidth: 210),
@@ -1262,7 +1262,7 @@ enum NotchTests {
             let camera = crowded.frame(for: crowded.restingSize(showsContent: false))
             let occupied = [CGRect(x: screen.minX, y: bar.minY, width: camera.minX - screen.minX - 10, height: height),
                             CGRect(x: camera.maxX + 10, y: bar.minY, width: screen.maxX - camera.maxX - 10, height: height)]
-            crowded.compactSideRoom = NotchMenuBarLayout.sideRoom(screen: screen, cameraWidth: crowded.cameraWidth,
+            crowded.compactMenuRoom = NotchMenuBarLayout.sideRoom(screen: screen, cameraWidth: crowded.cameraWidth,
                                                                  barHeight: height, occupied: occupied)
             for size in [crowded.collapsed, crowded.compactMusicGeometry.compactActivitySize,
                          crowded.compactTimerGeometry(showsDownloads: true).compactActivitySize] {
@@ -1397,7 +1397,7 @@ enum NotchTests {
         }
         func room() -> CGFloat? {
             status([window]).flatMap { NotchMenuBarLayout.measuredSideRoom(
-                screen: screen, cameraWidth: 180, barHeight: 32, menuItems: [menu], statusItems: $0) }
+                screen: screen, cameraWidth: 180, barHeight: 32, menuItems: [menu], statusItems: $0)?.narrowest }
         }
         suite.expect(status([]) == nil && status([window]) == nil,
                      "a readable owner alone cannot prove clearance with an absent host window or an unreadable slot")
@@ -1849,7 +1849,7 @@ enum NotchTests {
                "the words take the wider of the title and the artist, measured once per song")
         let named = Layout.namedWings(title: "Midnight City", artist: " M83 ", geometry: compactMusic, room: .infinity)
         let expected = (Layout.endInset + words + Layout.spacing + wing - inset).rounded(.up)
-        suite.expect(named == NotchNoticeWings(leading: expected, trailing: wing),
+        suite.expect(named == NotchWingWidths(leading: expected, trailing: wing),
                "the named side holds the words and the cover as it rests, and the bars keep their side")
         if let named {
             // The view keeps the cover's gap to the camera, wing - inset - side, and gives the words the rest.
@@ -1859,10 +1859,10 @@ enum NotchTests {
         }
         let long = Layout.namedWings(title: String(repeating: "A very long song title ", count: 12), artist: nil,
                                      geometry: compactMusic, room: .infinity)
-        suite.expect(long == NotchNoticeWings(leading: Layout.maximumWing, trailing: wing),
+        suite.expect(long == NotchWingWidths(leading: Layout.maximumWing, trailing: wing),
                "a long title stops at a notice's widest side and ends in an ellipsis")
         suite.expect(Layout.namedWings(title: String(repeating: "A very long song title ", count: 12), artist: nil,
-                                       geometry: compactMusic, room: 120.6) == NotchNoticeWings(leading: 120, trailing: wing)
+                                       geometry: compactMusic, room: 120.6) == NotchWingWidths(leading: 120, trailing: wing)
                && Layout.namedWings(title: "Midnight City", artist: "M83", geometry: compactMusic, room: wing) == nil
                && Layout.namedWings(title: "Midnight City", artist: "M83", geometry: compactMusic, room: -1) == nil,
                "the named side stops at the menus beside the island, and with no room past the cover the song stays unnamed")
@@ -3377,7 +3377,7 @@ enum NotchTests {
         let menuScreen = CGRect(x: 0, y: 0, width: 1470, height: 956)
         let freeRoom = NotchMenuBarLayout.sideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             occupied: [CGRect(x: 0, y: 924, width: 610, height: 32), CGRect(x: 950, y: 924, width: 520, height: 32)])
-        suite.expect(freeRoom == 27, "compact wings stop before the app menu, including its spacing")
+        suite.expect(freeRoom == NotchWingWidths(leading: 27, trailing: 117), "compact wings stop before the app menu, including its spacing")
         suite.expect(NotchMenuBarLayout.sideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             occupied: [CGRect(x: 630, y: 924, width: 60, height: 32)]) == nil,
                "occupied camera space cannot be treated as a free menu gap")
@@ -3388,7 +3388,7 @@ enum NotchTests {
                "menus measured only on another display do not prove room on the selected display")
         suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             menuItems: [CGRect(x: 0, y: 924, width: 610, height: 32), secondaryMenu],
-            statusItems: [primaryStatus]) == 27,
+            statusItems: [primaryStatus])?.narrowest == 27,
                "menus on another display do not affect a measured gap on the selected display")
         suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             menuItems: [], statusItems: [primaryStatus]) == nil,
@@ -3399,12 +3399,12 @@ enum NotchTests {
         let shortMenu = CGRect(x: 0, y: 924, width: 300, height: 32)
         let crowdedStatus = CGRect(x: 860, y: 924, width: 610, height: 32)
         suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
-            menuItems: [shortMenu], statusItems: [crowdedStatus]) == 27,
+            menuItems: [shortMenu], statusItems: [crowdedStatus])?.narrowest == 27,
                "short app menus do not let the island cover status items beside the camera")
         suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             menuItems: [CGRect(x: 0, y: 924, width: 610, height: 32)],
             statusItems: [primaryStatus, CGRect(x: 700, y: 924, width: 30, height: 32)],
-            physicalCamera: CGRect(x: 645, y: 924, width: 180, height: 32)) == 27,
+            physicalCamera: CGRect(x: 645, y: 924, width: 180, height: 32))?.narrowest == 27,
                "a status item parked wholly behind the camera leaves the gaps unchanged")
         suite.expect(NotchMenuBarLayout.measuredSideRoom(screen: menuScreen, cameraWidth: 180, barHeight: 32,
             menuItems: [shortMenu], statusItems: [CGRect(x: 810, y: 924, width: 40, height: 32)]) == nil,
@@ -3439,7 +3439,7 @@ enum NotchTests {
         suite.expect(expired.extras(AXUIElementCreateApplication(getpid())) == nil,
                      "an expired AX read cannot report an empty extras bar as free space")
         let constrained = NotchGeometry(screen: menuScreen, safeAreaTop: 32, cameraWidth: 180,
-                                        menuBarHeight: 24, compactSideRoom: freeRoom)
+                                        menuBarHeight: 24, compactSideRoom: freeRoom?.narrowest)
         suite.expect(constrained.collapsed.height == 32 && constrained.musicStrip.height == 32,
                "quiet idle and the lateral strip keep the menu bar's height")
         suite.expect(constrained.restingWingWidth == 0,

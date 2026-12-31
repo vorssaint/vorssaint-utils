@@ -204,6 +204,7 @@ struct NotchView: View {
                     .modifier(NotchMascotActivityVisit(service: service,
                                                        track: service.mascotTrack(overActivityStrip: strip),
                                                        ownStrip: true))
+                    .offset(x: activity == .agents ? service.surfaceShift : 0)
                     .transition(companionSwap)
             }
         } else if let departingMusic = service.departingMusic ?? service.lingeringMusic {

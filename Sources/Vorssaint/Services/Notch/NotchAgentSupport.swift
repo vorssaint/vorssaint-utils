@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import CoreGraphics
-import Foundation
+import AppKit
 
 /// The cards the AI page can show, in the order a person arranges them. Raw
 /// values are stored in the saved order, so cases are never renamed.
@@ -63,6 +62,55 @@ struct NotchAgentTile: Identifiable, Equatable {
     /// When nothing is running, the Now card lists each visible provider.
     var idleProviderCount = 0
     var id: String { card.rawValue + (provider.map { "." + $0.rawValue } ?? "") + (accountID.map { "." + $0 } ?? "") }
+}
+
+/// The two sides of the working-agent strip, measured in the same font and
+/// glyph frames SwiftUI draws. Only whole provider marks get a place.
+struct NotchAgentStripLayout: Equatable {
+    static let markSpacing: CGFloat = 1
+    static let minimumTextScale: CGFloat = 0.6
+    static func glyphSide(_ size: CGFloat) -> CGFloat { size * 1.45 + 1 }
+
+    let wings: NotchWingWidths
+    let markSize: CGFloat
+    let markInset: CGFloat
+    let visibleMarks: Int
+    let showsReading: Bool
+    let textSize: CGFloat
+    let textInset: CGFloat
+    let textCameraInset: CGFloat
+
+    init(in geometry: NotchGeometry, providers: Int, reading: String, centered: Bool) {
+        let height = geometry.stripHeight
+        markSize = NotchTimerSupport.stripAgentMarkSize(height: height, working: providers)
+        let side = Self.glyphSide(markSize)
+        markInset = geometry.compactActivityEdgeInset(boxHeight: side, radius: side / 2)
+        textSize = NotchAgentSupport.stripTextSize(height: height)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: textSize, weight: .medium)
+        textInset = geometry.compactActivityEdgeInset(boxHeight: font.capHeight, radius: 0)
+
+        // A manual width fit can place the layout gap inside the hardware.
+        let left = geometry.screen.midX - geometry.cameraWidth / 2
+        let right = left + geometry.cameraWidth
+        let markCameraInset = NotchAgentSupport.stripCameraGap + max(0, left - (geometry.physicalCamera?.minX ?? left))
+        textCameraInset = NotchAgentSupport.stripCameraGap + max(0, (geometry.physicalCamera?.maxX ?? right) - right)
+
+        let room = geometry.compactMenuRoom ?? .zero
+        let edge = max(0, (geometry.screen.width - 24 - geometry.cameraWidth) / 2)
+        let leadingRoom = min(edge, centered ? room.narrowest : room.leading).rounded(.down)
+        let trailingRoom = min(edge, centered ? room.narrowest : room.trailing).rounded(.down)
+        let available = max(0, leadingRoom - markCameraInset - markInset)
+        visibleMarks = min(providers, Int((available + Self.markSpacing) / (side + Self.markSpacing)))
+        let marksWidth = CGFloat(visibleMarks) * side + CGFloat(max(0, visibleMarks - 1)) * Self.markSpacing
+        let leading = visibleMarks > 0 ? ceil(markInset + marksWidth + markCameraInset) : 0
+        let textWidth = (reading as NSString).size(withAttributes: [.font: font]).width
+        let textPadding = textInset + textCameraInset
+        showsReading = textWidth * Self.minimumTextScale + textPadding <= trailingRoom
+        let trailing = showsReading ? min(trailingRoom, ceil(textPadding + textWidth)) : 0
+        // The picker keeps a centered header so switching activities leaves its buttons in place.
+        let widest = max(leading, trailing)
+        wings = NotchWingWidths(leading: centered ? widest : leading, trailing: centered ? widest : trailing)
+    }
 }
 
 enum NotchAgentSupport {
@@ -224,9 +272,6 @@ enum NotchAgentSupport {
 
     // MARK: Strip
 
-    /// A wing is never narrower than the music strip's, nor wide enough to
-    /// crowd the menus beside the camera.
-    static let stripWingRange: ClosedRange<CGFloat> = 44...80
     /// Air between the camera and what sits beside it.
     static let stripCameraGap: CGFloat = 6
 

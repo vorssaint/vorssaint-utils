@@ -322,7 +322,7 @@ enum NotchPresentationRefreshContract {
         var musicStripShowsControl = false
         var calendarJoinHovered = false
         var calendarStripJoinsOnActivate = false
-        var namedMusicWings: NotchNoticeWings?
+        var namedMusicWings: NotchWingWidths?
         var musicStripNamesSong = false
         var musicStripStandIn: NotchCompactMusicSnapshot?
         func musicStripSnapshot(for reading: NotchCompactMusicSnapshot) -> NotchCompactMusicSnapshot {
@@ -333,7 +333,7 @@ enum NotchPresentationRefreshContract {
         var menuSpaceSyncs = 0
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
         func syncHostedStatusMonitoring() {}
-        var menuSpaceRoom: CGFloat?
+        var menuSpaceRoom: NotchWingWidths?
         var statusItemOverlap = false
         var displayID: CGDirectDisplayID? = 1
         var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
@@ -489,7 +489,7 @@ enum NotchPresentationRefreshContract {
         }
         let notched = Service()
         notched.geometry.compactSideRoom = 64
-        notched.menuSpaceRoom = 64
+        notched.menuSpaceRoom = .equal(64)
         notched.expanded = false
         notched.refreshPresentation(animated: false)
         let whole = notched.geometry.frame(for: notched.surfaceSize)
@@ -631,7 +631,7 @@ enum NotchPresentationRefreshContract {
         let simulated = Service()
         simulated.geometry = NotchGeometry(screen: simulated.geometry.screen, safeAreaTop: 0, cameraWidth: 0,
                                            compactSideRoom: 64)
-        simulated.menuSpaceRoom = 64
+        simulated.menuSpaceRoom = .equal(64)
         simulated.expanded = false
         var presents = 0
         simulated.windowHost?.onPresent = { _ in presents += 1 }
@@ -813,7 +813,7 @@ enum NotchPresentationRefreshContract {
         leaving.expanded = false
         leaving.compactActivityIsVisible = true
         leaving.compactActivity = .music
-        leaving.namedMusicWings = NotchNoticeWings(leading: 140, trailing: 38)
+        leaving.namedMusicWings = NotchWingWidths(leading: 140, trailing: 38)
         leaving.musicStripNamesSong = true
         leaving.rememberPresentedMusic(playback: NotchPlayback(track: 1), artwork: nil, tint: nil)
         leaving.namedMusicWings = nil
@@ -1260,7 +1260,7 @@ enum NotchPresentationRefreshContract {
         simulated.refreshPresentation(animated: false)
         suite.expect(simulated.panel?.isVisible == false && !simulated.edgeClicksEnabled,
                "an unmeasured simulated cutout does not cover a menu or receive screen-edge clicks")
-        simulated.applyMenuSpace(0)
+        simulated.applyMenuSpace(.zero)
         suite.expect(simulated.panel?.isVisible == true && simulated.edgeClicksEnabled
                && simulated.windowHost?.frame == simulated.geometry.frame(for: simulated.surfaceSize),
                "a confirmed free center can show the simulated cutout without side room")
@@ -1275,7 +1275,7 @@ enum NotchPresentationRefreshContract {
                "a center collision hides even an unchanged bare simulated cutout")
         for active in [false, true] {
             simulated.compactActivityIsVisible = active
-            simulated.applyMenuSpace(64)
+            simulated.applyMenuSpace(.equal(64))
             suite.expect(simulated.panel?.isVisible == true && simulated.edgeClicksEnabled,
                    "free menu space restores idle and active simulated content")
             simulated.applyMenuSpace(nil)
@@ -1393,7 +1393,7 @@ enum NotchPresentationRefreshContract {
         roomless.refreshPresentation()
         suite.expect(roomless.panel?.isVisible == false && roomless.hiddenUntilHover,
                      "with no room beside a simulated cutout, a hidden island set to show activity waits for the pointer")
-        roomless.applyMenuSpace(64)
+        roomless.applyMenuSpace(.equal(64))
         suite.expect(roomless.panel?.isVisible == true && !roomless.hiddenUntilHover,
                      "room from the menus brings a waiting activity into view")
         roomless.applyMenuSpace(nil)
