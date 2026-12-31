@@ -149,6 +149,7 @@ enum BrightnessSupport {
     /// Audio mute and, on some monitors, screen blanking.
     static let audioMuteCode: UInt8 = 0x8D
     private static let audioMuteSupported: UInt16 = 2
+    private static let zeroLatchMuteMaximum: UInt16 = 0xFF
     static let mccsVersionCode: UInt8 = 0xDF
     /// A zero high byte leaves the screen alone on both writes.
     static let audioMutedValue: UInt16 = 1
@@ -1000,11 +1001,13 @@ enum BrightnessSupport {
     }
 
     /// Whether a monitor whose mute is not the MCCS control still takes the
-    /// unmute when it leaves zero. A Samsung S34C65xT reads 0 unmuted and 1
-    /// muted, and stays silent after reaching zero until it is told to unmute.
-    /// Accept this quirk only for a scalar reply advertising audio mute support.
+    /// unmute when it leaves zero. A Samsung S34C65xT reads 0 with a maximum of
+    /// 255, and stays silent after reaching zero until it is told to unmute.
+    /// Accept this quirk only for a reply advertising audio mute support, or
+    /// that one-byte maximum.
     static func unmutesLeavingZero(muteReply current: UInt16, maximum: UInt16, mccsVersion: UInt16? = nil) -> Bool {
-        !usesScalarMute(mccsVersion: mccsVersion) && current == 0 && maximum == audioMuteSupported
+        !usesScalarMute(mccsVersion: mccsVersion) && current == 0
+            && (maximum == audioMuteSupported || maximum == zeroLatchMuteMaximum)
     }
 
     static func muteDeviceValue(_ muted: Bool) -> UInt16 {
