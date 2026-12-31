@@ -233,6 +233,8 @@ extension Strings {
         middleClickEnableCaption: "Prémer el trackpad amb tres dits funciona com un clic amb la roda del ratolí: obre enllaços en una pestanya nova, tanca pestanyes i fa tot el que fa el botó central.",
         middleClickDragConflict: "L’arrossegament amb tres dits del macOS està activat i fa servir tres dits, així que fes clic amb quatre dits per al clic central. Per fer-ne servir tres, desactiva l’arrossegament amb tres dits a l’app Configuració del Sistema > Accessibilitat > Control del punter > Opcions del trackpad.",
         middleClickNoTrackpad: "No es poden llegir els tocs del trackpad. Connecta un trackpad compatible.",
+        middleClickEdge: "Ignora a cada costat",
+        middleClickBottom: "Ignora a la vora inferior",
         middleClickTapPicker: "Un toc suau també fa clic",
         middleClickTapOff: "Desactivat",
         middleClickTapThreeFingers: "3 dits",

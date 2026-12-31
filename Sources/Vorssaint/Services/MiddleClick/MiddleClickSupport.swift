@@ -15,6 +15,13 @@ enum MiddleClickClickAction: Equatable {
 }
 
 enum MiddleClickSupport {
+    static func rejectsEdgeContact(x: Float, y: Float, side: Int, bottom: Int) -> Bool {
+        let margin = Float(min(max(side, 0), 25)) / 100
+        // Normalized trackpad coordinates start at the lower left.
+        return (side > 0 && !(margin...1 - margin).contains(x))
+            || (bottom > 0 && !(y >= Float(min(bottom, 25)) / 100))
+    }
+
     /// How recent the last contact frame must be for its finger count to
     /// describe "now". Frames stream continuously while fingers touch the
     /// trackpad, so anything older means the fingers already lifted.

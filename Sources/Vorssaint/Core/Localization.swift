@@ -355,6 +355,8 @@ struct Strings {
     let middleClickEnableCaption: String
     let middleClickDragConflict: String
     let middleClickNoTrackpad: String
+    let middleClickEdge: String
+    let middleClickBottom: String
     let middleClickTapPicker: String
     let middleClickTapOff: String
     let middleClickTapThreeFingers: String
@@ -1547,6 +1549,8 @@ extension Strings {
         middleClickEnableCaption: "Pressionar o trackpad com três dedos funciona como o clique da rodinha do mouse: abre links em nova aba, fecha abas e tudo mais que o botão do meio faz.",
         middleClickDragConflict: "O arrastar com três dedos do macOS está ativado e usa três dedos, então clique com quatro dedos para o clique do meio. Para usar três, desative-o nos Ajustes do Sistema em Acessibilidade, Controle do Cursor, Opções do Trackpad.",
         middleClickNoTrackpad: "Não é possível ler os toques no trackpad. Conecte um trackpad compatível.",
+        middleClickEdge: "Ignorar em cada lateral",
+        middleClickBottom: "Ignorar na borda inferior",
         middleClickTapPicker: "Toque leve também clica",
         middleClickTapOff: "Desligado",
         middleClickTapThreeFingers: "3 dedos",
@@ -2699,6 +2703,8 @@ extension Strings {
         middleClickEnableCaption: "Pressing the trackpad with three fingers works like a mouse wheel click: open links in a new tab, close tabs and everything else the middle button does.",
         middleClickDragConflict: "macOS three-finger drag is turned on and uses three fingers, so click with four fingers for the middle click. To use three, turn three-finger drag off in System Settings under Accessibility, Pointer Control, Trackpad Options.",
         middleClickNoTrackpad: "Can’t read trackpad touches. Connect a supported trackpad.",
+        middleClickEdge: "Ignore on each side",
+        middleClickBottom: "Ignore at bottom",
         middleClickTapPicker: "A light tap also clicks",
         middleClickTapOff: "Off",
         middleClickTapThreeFingers: "3 fingers",

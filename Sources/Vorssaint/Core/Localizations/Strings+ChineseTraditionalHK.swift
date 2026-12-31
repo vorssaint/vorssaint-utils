@@ -181,6 +181,8 @@ extension Strings {
         middleClickEnableCaption: "用三隻手指按下觸控板，效果等同於滑鼠滾輪點按：在新分頁開啟連結、關閉分頁，以及中鍵能做的一切。",
         middleClickDragConflict: "macOS 的三指拖移已開啟並佔用三指，因此請用四指按下來進行中鍵點按。如要使用三指，請在系統設定的輔助使用、指標控制、觸控板選項中將其關閉。",
         middleClickNoTrackpad: "無法讀取觸控板的觸碰輸入。請連接支援的觸控板。",
+        middleClickEdge: "左右兩側各忽略",
+        middleClickBottom: "忽略底部區域",
         middleClickTapPicker: "輕點也可點按",
         middleClickTapOff: "關閉",
         middleClickTapThreeFingers: "3 隻手指",

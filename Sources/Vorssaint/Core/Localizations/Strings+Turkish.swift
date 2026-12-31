@@ -181,6 +181,8 @@ extension Strings {
         middleClickEnableCaption: "İzleme dörtgenine üç parmakla basmak fare tekerleği tıklaması gibi çalışır: bağlantıları yeni sekmede açma, sekmeleri kapatma ve orta düğmenin yaptığı her şey.",
         middleClickDragConflict: "macOS’un üç parmakla sürükleme özelliği açık ve üç parmağı kullanıyor; orta tıklama için dört parmakla tıklayın. Üç parmak kullanmak için Sistem Ayarları’nda Erişilebilirlik, İmleç Denetimi, Trackpad Seçenekleri bölümünden kapatın.",
         middleClickNoTrackpad: "İzleme dörtgenindeki dokunuşlar okunamıyor. Desteklenen bir izleme dörtgeni bağlayın.",
+        middleClickEdge: "Her iki yanda yok say",
+        middleClickBottom: "Alt kenarda yok say",
         middleClickTapPicker: "Hafif dokunuş da tıklar",
         middleClickTapOff: "Kapalı",
         middleClickTapThreeFingers: "3 parmak",
