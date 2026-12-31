@@ -471,14 +471,14 @@ struct EnergySettings: View {
                         }
                 }
                 if extraBrightnessEnabled {
-                    HStack(spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(l10n.s.extraBrightnessLevelLabel)
-                        Slider(value: extraBrightnessLevelBinding, in: ExtraBrightnessSupport.levelRange,
-                               step: ExtraBrightnessSupport.levelStep)
-                        Text("\(extraBrightnessLevel)%")
-                            .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 52, alignment: .trailing)
+                        VStack(spacing: 2) {
+                            Slider(value: extraBrightnessLevelBinding, in: ExtraBrightnessSupport.levelRange,
+                                   step: ExtraBrightnessSupport.levelStep)
+                            ExtraBrightnessNitsScale(level: extraBrightnessLevel,
+                                                     font: .system(.caption, design: .monospaced))
+                        }
                     }
                     .padding(.leading, settingsRowTextInset)
                 }

@@ -574,6 +574,7 @@ extension Strings {
         extraBrightnessName: "Додаткова яскравість",
         extraBrightnessCaption: "Використовує запас HDR дисплея, щоб перевищити максимальну яскравість. Споживає більше заряду акумулятора, і Mac може нагріватися.",
         extraBrightnessLevelLabel: "Інтенсивність",
+        extraBrightnessNitsFormat: "%d ніт",
         extraBrightnessUnsupported: "Доступно лише на XDR-дисплеях, наприклад у MacBook Pro 14 та 16 дюймів.",
         shelfHotkeyLabel: "Клавіатурне скорочення",
         shelfOpenNow: "Відкрити зараз",

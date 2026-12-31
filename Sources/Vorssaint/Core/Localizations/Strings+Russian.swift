@@ -591,6 +591,7 @@ extension Strings {
         extraBrightnessName: "Дополнительная яркость",
         extraBrightnessCaption: "Использует запас HDR дисплея, чтобы выйти за максимальную яркость. Расходует больше батареи, и Mac может нагреваться.",
         extraBrightnessLevelLabel: "Интенсивность",
+        extraBrightnessNitsFormat: "%d нит",
         extraBrightnessUnsupported: "Доступно только на дисплеях XDR, например у MacBook Pro 14 и 16 дюймов.",
         shelfHotkeyLabel: "Горячая клавиша",
         shelfOpenNow: "Открыть сейчас",

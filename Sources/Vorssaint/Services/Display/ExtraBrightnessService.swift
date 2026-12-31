@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import IOKit
 import Metal
 import QuartzCore
 
@@ -99,6 +100,50 @@ final class ExtraBrightnessService: ObservableObject {
     func levelDidChange() {
         guard pollTimer != nil else { return }
         renderIfNeeded(immediate: true)
+    }
+
+    // MARK: - Nits estimate
+
+    /// White in nits on the built-in panel at the level slider's two ends and
+    /// at `level` (in percent), for the level slider's scale. Nil when the
+    /// panel publishes no backlight reading.
+    func nitsScale(level: Int) -> ExtraBrightnessSupport.NitsScale? {
+        guard let screen = Self.builtInXDRScreen(), let backlight = Self.backlightNits() else { return nil }
+        let headroom = Double(screen.maximumExtendedDynamicRangeColorComponentValue)
+        let potential = Double(screen.maximumPotentialExtendedDynamicRangeColorComponentValue)
+        guard let white = ExtraBrightnessSupport.sdrWhiteNits(backlightNits: backlight, headroom: headroom)
+        else { return nil }
+        func nits(atPercent percent: Double) -> Int {
+            let factor = ExtraBrightnessSupport.renderFactor(level: percent / 100, currentEDR: headroom,
+                                                             potentialEDR: potential, reference: Self.panelReference)
+            return ExtraBrightnessSupport.displayNits(white * factor)
+        }
+        return .init(low: nits(atPercent: ExtraBrightnessSupport.levelRange.lowerBound),
+                     current: nits(atPercent: Double(level)),
+                     high: nits(atPercent: ExtraBrightnessSupport.levelRange.upperBound))
+    }
+
+    /// The built-in backlight level in nits, from an undocumented framebuffer
+    /// key in 16.16 fixed point. Only the framebuffer that drives a backlight
+    /// carries `BLNitsCap`. Divided by the headroom, it matched the standard
+    /// white nits WindowServer logs on a Mac14,10 running macOS 27.3.1.
+    private static func backlightNits() -> Double? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOMobileFramebufferShim"),
+                                           &iterator) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(iterator) }
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            defer { IOObjectRelease(service); service = IOIteratorNext(iterator) }
+            func fixedPoint(_ key: String) -> Double? {
+                (IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?
+                    .takeRetainedValue() as? NSNumber).map { $0.doubleValue / 65536 }
+            }
+            guard let cap = fixedPoint("BLNitsCap"), let level = fixedPoint("IOMFBBrightnessLevel"),
+                  level > 0, level <= cap * 1.1 else { continue }
+            return level
+        }
+        return nil
     }
 
     // MARK: - Detection

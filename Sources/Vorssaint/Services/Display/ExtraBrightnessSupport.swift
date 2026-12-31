@@ -64,6 +64,27 @@ enum ExtraBrightnessSupport {
     static let levelRange: ClosedRange<Double> = 10...100
     static let levelStep: Double = 5
 
+    /// White in nits at the level slider's two ends and at its current level.
+    struct NitsScale: Equatable {
+        let low: Int
+        let current: Int
+        let high: Int
+    }
+
+    /// Standard white in nits from the backlight level macOS reports. The
+    /// backlight runs at standard white times the granted headroom, and macOS
+    /// scales pixels down to match. Nil for a missing or zero reading.
+    static func sdrWhiteNits(backlightNits: Double, headroom: Double) -> Double? {
+        guard backlightNits > 0, backlightNits.isFinite, headroom.isFinite else { return nil }
+        return backlightNits / max(headroom, 1)
+    }
+
+    /// The reading is an estimate, so it shows in tens, or in whole nits on a
+    /// dim screen where tens would hide the change.
+    static func displayNits(_ nits: Double) -> Int {
+        nits < 100 ? Int(nits.rounded()) : Int((nits / 10).rounded()) * 10
+    }
+
     /// Panels that only fake EDR by dimming the rest of the screen (every
     /// MacBook Air, the Intel MacBook Pro, the iMac) report a potential
     /// headroom of exactly 2.0; true XDR panels report far above it (16.0

@@ -320,6 +320,16 @@ enum AppManagementFeatureTests {
                                                             potentialEDR: 2.0),
                    "\(model) has no XDR panel and its fake 2x headroom does not qualify")
         }
+        suite.expect(abs((ExtraBrightnessSupport.sdrWhiteNits(backlightNits: 1229, headroom: 5.35) ?? 0) - 229.7) < 0.1,
+               "standard white is the backlight level divided by the granted headroom")
+        suite.expect(ExtraBrightnessSupport.sdrWhiteNits(backlightNits: 500, headroom: 0.5) == 500,
+               "a headroom below 1 leaves the backlight level as standard white")
+        suite.expect(ExtraBrightnessSupport.sdrWhiteNits(backlightNits: 0, headroom: 5) == nil,
+               "a zero backlight reading gives no estimate")
+        suite.expect(ExtraBrightnessSupport.displayNits(26.4) == 26 && ExtraBrightnessSupport.displayNits(99.4) == 99,
+               "a dim screen shows whole nits")
+        suite.expect(ExtraBrightnessSupport.displayNits(363) == 360 && ExtraBrightnessSupport.displayNits(725) == 730,
+               "a brighter screen shows nits in tens")
         suite.expect(ExtraBrightnessSupport.isSupportedPanel(model: "Mac99,1",
                                                        localizedName: "Built-in Display",
                                                        potentialEDR: 16.0),

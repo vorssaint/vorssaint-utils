@@ -590,6 +590,7 @@ extension Strings {
         extraBrightnessName: "Luminosità extra",
         extraBrightnessCaption: "Usa la riserva HDR dello schermo per superare la luminosità massima. Consuma più batteria e il Mac può scaldarsi.",
         extraBrightnessLevelLabel: "Intensità",
+        extraBrightnessNitsFormat: "%d nit",
         extraBrightnessUnsupported: "Disponibile solo su schermi XDR, come quelli dei MacBook Pro da 14 e 16 pollici.",
         shelfHotkeyLabel: "Scorciatoia",
         shelfOpenNow: "Apri ora",

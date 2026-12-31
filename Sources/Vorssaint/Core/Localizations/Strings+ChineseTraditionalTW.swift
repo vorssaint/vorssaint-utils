@@ -591,6 +591,7 @@ extension Strings {
         extraBrightnessName: "超亮度",
         extraBrightnessCaption: "利用顯示器的HDR餘裕突破最高亮度。會更耗電，Mac可能會發熱。",
         extraBrightnessLevelLabel: "強度",
+        extraBrightnessNitsFormat: "%d 尼特",
         extraBrightnessUnsupported: "僅適用於XDR顯示器，例如14吋和16吋MacBook Pro。",
         shelfHotkeyLabel: "快速鍵",
         shelfOpenNow: "立即開啟",

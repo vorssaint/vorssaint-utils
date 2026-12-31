@@ -588,6 +588,7 @@ extension Strings {
         extraBrightnessName: "Extra helderheid",
         extraBrightnessCaption: "Gebruikt de HDR-ruimte van het beeldscherm om boven de maximale helderheid te komen. Verbruikt meer batterij en de Mac kan warm worden.",
         extraBrightnessLevelLabel: "Intensiteit",
+        extraBrightnessNitsFormat: "%d nits",
         extraBrightnessUnsupported: "Alleen beschikbaar op XDR-beeldschermen, zoals die van de 14- en 16-inch MacBook Pro.",
         shelfHotkeyLabel: "Sneltoets",
         shelfOpenNow: "Open nu",

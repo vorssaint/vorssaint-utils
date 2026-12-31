@@ -773,6 +773,7 @@ struct Strings {
     let extraBrightnessName: String
     let extraBrightnessCaption: String
     let extraBrightnessLevelLabel: String
+    let extraBrightnessNitsFormat: String
     let extraBrightnessUnsupported: String
     let shelfHotkeyLabel: String
     let shelfOpenNow: String
@@ -1957,6 +1958,7 @@ extension Strings {
         extraBrightnessName: "Brilho extra",
         extraBrightnessCaption: "Usa a reserva HDR da tela para passar do brilho máximo. Consome mais bateria e o Mac pode esquentar.",
         extraBrightnessLevelLabel: "Intensidade",
+        extraBrightnessNitsFormat: "%d nits",
         extraBrightnessUnsupported: "Disponível apenas em telas XDR, como as dos MacBook Pro de 14 e 16 polegadas.",
         shelfHotkeyLabel: "Atalho",
         shelfOpenNow: "Abrir agora",
@@ -3109,6 +3111,7 @@ extension Strings {
         extraBrightnessName: "Extra brightness",
         extraBrightnessCaption: "Uses the display’s HDR headroom to go past the maximum brightness. Uses more battery and the Mac can run warm.",
         extraBrightnessLevelLabel: "Intensity",
+        extraBrightnessNitsFormat: "%d nits",
         extraBrightnessUnsupported: "Available only on XDR displays, such as the ones on the 14 and 16 inch MacBook Pro.",
         shelfHotkeyLabel: "Shortcut",
         shelfOpenNow: "Open now",
