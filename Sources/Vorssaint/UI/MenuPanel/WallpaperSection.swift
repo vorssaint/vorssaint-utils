@@ -13,6 +13,7 @@ struct WallpaperSection: View {
     @State private var page = 1
     @State private var isRemovingSources = false
     @State private var viewerID = UUID()
+    @State private var selectedAppearance: WallpaperSupport.AppearanceSlot = .light
     var collapsible = true
 
     private var text: WallpaperFeatureStrings {
@@ -43,6 +44,9 @@ struct WallpaperSection: View {
                      collapsible: collapsible) {
             VStack(alignment: .leading, spacing: 10) {
                 controls
+                if service.pairedAppearanceEnabled {
+                    appearancePair
+                }
                 if isRemovingSources, !service.removableChipSources.isEmpty {
                     sourceRemoveStrip
                 }
@@ -60,6 +64,7 @@ struct WallpaperSection: View {
             }
             .onAppear {
                 // own folders can change on disk; keep Apple catalog cache
+                selectedAppearance = .current(isDark: service.currentAppearanceIsDark)
                 service.beginViewing(viewerID)
             }
             .onDisappear {
@@ -109,6 +114,16 @@ struct WallpaperSection: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle(text.pairToggle, isOn: Binding(
+                get: { service.pairedAppearanceEnabled },
+                set: { enabled in
+                    selectedAppearance = .current(isDark: service.currentAppearanceIsDark)
+                    service.setPairedAppearanceEnabled(enabled)
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             HStack(spacing: 8) {
                 Button(text.addImage) { service.addImages(inNotch: inNotch) }
                     .buttonStyle(.bordered)
@@ -126,6 +141,72 @@ struct WallpaperSection: View {
                     .controlSize(.small)
                 }
                 Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var appearancePair: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                appearanceSlot(.light)
+                appearanceSlot(.dark)
+            }
+            Text(text.pairHint)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                service.toggleAppearance()
+            } label: {
+                Label(service.currentAppearanceIsDark ? text.switchToLight : text.switchToDark,
+                      systemImage: service.currentAppearanceIsDark ? "sun.max.fill" : "moon.fill")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    private func appearanceSlot(_ slot: WallpaperSupport.AppearanceSlot) -> some View {
+        let isSelected = selectedAppearance == slot
+        let path = service.path(for: slot)
+        return Button {
+            selectedAppearance = slot
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                WallpaperSlotThumbnail(path: path)
+                    .overlay(alignment: .bottomLeading) {
+                        Text(slot == .light ? text.lightSlot : text.darkSlot)
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(4)
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                    }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+        .help(slot == .light ? text.chooseForLight : text.chooseForDark)
+        .accessibilityLabel(slot == .light ? text.chooseForLight : text.chooseForDark)
+        .overlay(alignment: .topTrailing) {
+            if path != nil {
+                Button {
+                    service.clearPairedWallpaper(slot)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .red)
+                        .font(.system(size: 13))
+                        .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+                }
+                .buttonStyle(.plain)
+                .help(text.clearSlot)
+                .accessibilityLabel(text.clearSlot)
+                .offset(x: 4, y: -4)
             }
         }
     }
@@ -216,7 +297,7 @@ struct WallpaperSection: View {
                             appliesEnabled: !isRemovingSources && !service.isApplying,
                             removeLabel: text.removeAdded
                         ) {
-                            service.apply(entry)
+                            apply(entry)
                         } onRemove: {
                             service.removeOwnEntry(entry)
                         }
@@ -278,12 +359,44 @@ struct WallpaperSection: View {
     }
 
 
+    private func apply(_ entry: WallpaperSupport.Entry) {
+        if service.pairedAppearanceEnabled {
+            service.assign(entry, to: selectedAppearance)
+        } else {
+            service.apply(entry)
+        }
+    }
+
     private var emptyMessage: String {
         switch service.filter {
         case .all: return text.emptyAll
         case .own: return text.emptyOwn
         case .apple: return text.emptyApple
         }
+    }
+}
+
+private struct WallpaperSlotThumbnail: View {
+    let path: String?
+    @State private var image: NSImage?
+
+    var body: some View {
+        WallpaperThumbnailView(image: image, height: 44)
+            .task(id: path) {
+                image = nil
+                guard let path, !path.isEmpty else { return }
+                let url = URL(fileURLWithPath: path)
+                if let cached = WallpaperThumbnailCache.image(for: url) {
+                    image = cached
+                    return
+                }
+                let generation = WallpaperThumbnailCache.snapshotGeneration()
+                let loaded = await WallpaperThumbnailCache.load(url: url, generation: generation)
+                guard !Task.isCancelled,
+                      WallpaperThumbnailCache.matchesGeneration(generation)
+                else { return }
+                image = loaded
+            }
     }
 }
 

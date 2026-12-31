@@ -13,6 +13,7 @@ struct QuickToolsSettings: View {
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var cameraPreview = CameraPreviewService.shared
     @ObservedObject private var scratchpad = ScratchpadService.shared
+    @ObservedObject private var wallpaper = WallpaperService.shared
     @ObservedObject private var brightness = BrightnessService.shared
     @AppStorage(DefaultsKey.quickLauncherShortcutEnabled) private var launcherShortcutEnabled = true
     @AppStorage(DefaultsKey.micMuteShortcutEnabled) private var micShortcutEnabled = false
@@ -20,6 +21,7 @@ struct QuickToolsSettings: View {
     @AppStorage(DefaultsKey.quitAppsShortcutEnabled) private var quitAllShortcutEnabled = false
     @AppStorage(DefaultsKey.quitAppsExceptFrontShortcutEnabled) private var quitOthersShortcutEnabled = false
     @AppStorage(DefaultsKey.cameraPreviewShortcutEnabled) private var cameraShortcutEnabled = false
+    @AppStorage(DefaultsKey.wallpaperAppearanceShortcutEnabled) private var wallpaperShortcutEnabled = true
     @AppStorage(DefaultsKey.scratchpadShortcutEnabled) private var scratchpadShortcutEnabled = false
     @AppStorage(DefaultsKey.scratchpadRetention) private var scratchpadRetention = ScratchpadRetention.never.rawValue
     @AppStorage(DefaultsKey.scratchpadCloseOnClickOutside) private var scratchpadCloseOnClickOutside = true
@@ -230,6 +232,41 @@ struct QuickToolsSettings: View {
 
             if AppFeature.wallpaper.isAvailable {
                 Section {
+                    Toggle(FeatureStrings.wallpaper(l10n.language).pairToggle,
+                           isOn: Binding(
+                            get: { wallpaper.pairedAppearanceEnabled },
+                            set: { wallpaper.setPairedAppearanceEnabled($0) }
+                           ))
+                    if wallpaper.pairedAppearanceEnabled {
+                        Text(FeatureStrings.wallpaper(l10n.language).pairHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        wallpaper.toggleAppearance()
+                    } label: {
+                        Label(wallpaper.currentAppearanceIsDark
+                                ? FeatureStrings.wallpaper(l10n.language).switchToLight
+                                : FeatureStrings.wallpaper(l10n.language).switchToDark,
+                              systemImage: wallpaper.currentAppearanceIsDark
+                                ? "sun.max.fill" : "moon.fill")
+                    }
+                    Toggle(FeatureStrings.wallpaper(l10n.language).shortcutTitle,
+                           isOn: $wallpaperShortcutEnabled)
+                        .onChange(of: wallpaperShortcutEnabled) { _, _ in
+                            wallpaper.syncWithPreferences()
+                        }
+                    ShortcutPreferenceRow(role: .wallpaperAppearance,
+                                          isEnabled: wallpaperShortcutEnabled,
+                                          label: FeatureStrings.wallpaper(l10n.language)
+                                            .shortcutTitle) {
+                        wallpaper.syncWithPreferences()
+                    }
+                    if wallpaperShortcutEnabled, wallpaper.shortcutRegistrationFailed {
+                        Text(l10n.s.shortcutUnavailable)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                     Toggle(FeatureStrings.wallpaper(l10n.language).applyAllDisplays,
                            isOn: Binding(
                             get: { WallpaperService.shared.applyAllDisplays },
