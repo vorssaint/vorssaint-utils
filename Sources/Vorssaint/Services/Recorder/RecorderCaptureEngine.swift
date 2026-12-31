@@ -48,6 +48,9 @@ final class RecorderCaptureEngine: NSObject {
     private let lifecycleLock = NSLock()
     private var lifecycle = RecorderCaptureLifecycle()
     private var stream: SCStream?
+    /// The recorded window's shape, read once as its recording starts. Nil for
+    /// a display or an area, which have no transparent corners.
+    private(set) var windowMask: CGImage?
 
     /// True while pixels are being delivered. Read from the main thread.
     var isRunning: Bool {
@@ -108,7 +111,16 @@ final class RecorderCaptureEngine: NSObject {
             // keeps, so it can be smoothed and pressed. Leaving the system one in
             // the frame would put two pointers in the video.
             configuration.showsCursor = false
-            configuration.shouldBeOpaque = true
+            if region.windowID != nil {
+                // A window's rounded corners are transparent. `shouldBeOpaque`
+                // backs them with white, which shows as white wedges at every
+                // corner. A black background fills only what the window leaves
+                // transparent, the same black the stage and canvas use.
+                configuration.shouldBeOpaque = false
+                configuration.backgroundColor = CGColor.black
+            } else {
+                configuration.shouldBeOpaque = true
+            }
             // Shadows belong to the desktop, not to the thing being recorded, and
             // they would be baked into the frame the background is drawn behind.
             configuration.ignoreShadowsDisplay = true
@@ -129,6 +141,12 @@ final class RecorderCaptureEngine: NSObject {
             configuration.channelCount = 2
             // A HUD of ours making a sound has no business in the recording.
             configuration.excludesCurrentProcessAudio = true
+        }
+
+        windowMask = nil
+        if let region, region.windowID != nil {
+            windowMask = await Self.windowMask(filter: filter, like: configuration)
+            guard !isCancelled() else { return .streamFailed }
         }
 
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
@@ -197,6 +215,25 @@ final class RecorderCaptureEngine: NSObject {
     private func stopAndDrain(_ stream: SCStream) async {
         try? await stream.stopCapture()
         queue.sync {}
+    }
+
+    /// One frame of the window with its transparency kept, in the same pixels
+    /// as the recording, reduced to the window's shape.
+    private static func windowMask(filter: SCContentFilter,
+                                   like recording: SCStreamConfiguration) async -> CGImage? {
+        let configuration = SCStreamConfiguration()
+        configuration.width = recording.width
+        configuration.height = recording.height
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.scalesToFit = recording.scalesToFit
+        configuration.preservesAspectRatio = recording.preservesAspectRatio
+        configuration.captureResolution = recording.captureResolution
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        guard let frame = try? await SCScreenshotManager.captureImage(contentFilter: filter,
+                                                                      configuration: configuration)
+        else { return nil }
+        return RecorderSupport.windowMask(fromAlphaOf: frame)
     }
 
     // MARK: - Filter

@@ -41,6 +41,7 @@ final class RecorderTakeStore: @unchecked Sendable {
         }
         var pointerURL: URL { folder.appendingPathComponent(RecorderSupport.takePointerName) }
         var typingURL: URL { folder.appendingPathComponent(RecorderSupport.takeTypingName) }
+        var windowMaskURL: URL { folder.appendingPathComponent(RecorderSupport.takeWindowMaskName) }
         var editURL: URL { folder.appendingPathComponent(RecorderSupport.takeEditName) }
     }
 

@@ -66,6 +66,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     private var audioTrackIDs: [RecorderAudioSource: CMPersistentTrackID] = [:]
     private(set) var audioSources: Set<RecorderAudioSource> = []
     private(set) var pointerTrack = RecorderPointerTrack()
+    private var windowMask: CGImage?
     private(set) var typingTrack = RecorderTypingTrack()
     /// True when the recording carries a pointer track at all. Without one the
     /// pointer and zoom controls have nothing to act on and are hidden rather
@@ -104,6 +105,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         player.isMuted = false
         pointerTrack = RecorderPointerTrack.decoded(try? Data(contentsOf: take.pointerURL))
         typingTrack = RecorderTypingTrack.decoded(try? Data(contentsOf: take.typingURL))
+        windowMask = RecorderSupport.loadWindowMask(at: take.windowMaskURL)
         loadEditPresets()
         loadBackdropPresets()
         observeTime()
@@ -383,6 +385,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         guard duration > 0, sourceSize.width > 0, !isPickingBlurArea, !isAimingZoom else { return }
         let document = document
         let track = pointerTrack
+        let windowMask = windowMask
         let sourceSize = sourceSize
         let frameRate = sourceFrameRate
         let duration = duration
@@ -393,7 +396,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                                                        track: track,
                                                        sourceSize: sourceSize,
                                                        frameRate: frameRate,
-                                                       duration: duration) else {
+                                                       duration: duration,
+                                                       windowMask: windowMask) else {
                 item.videoComposition = nil
                 return
             }
