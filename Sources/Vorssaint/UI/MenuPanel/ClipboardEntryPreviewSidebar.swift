@@ -287,6 +287,16 @@ struct ClipboardEntryPreviewSidebar: View {
                 .disabled(!ClipboardHistoryEditing.canSave(original: entry.text, draft: draft))
             } else {
                 if entry.kind == .text {
+                    let qrText = FeatureStrings.clipboardQRCode(l10n.language)
+                    let qrValidation = ClipboardQRCodeSupport.validate(entry.text)
+                    Button {
+                        ClipboardHistoryService.shared.showQRCode(entry)
+                    } label: {
+                        Image(systemName: "qrcode")
+                    }
+                    .disabled(!ClipboardQRCodeSupport.canEncode(entry))
+                    .help(qrHelpText(for: qrValidation, strings: qrText))
+                    .accessibilityLabel(qrText.showAction)
                     Button(text.edit) {
                         beginEditing(entry)
                     }
@@ -384,5 +394,14 @@ struct ClipboardEntryPreviewSidebar: View {
     private func saveEditing(_ entry: ClipboardHistoryEntry) {
         guard ClipboardHistoryService.shared.updateText(entry, to: draft) else { return }
         cancelEditing()
+    }
+
+    private func qrHelpText(for validation: ClipboardQRCodeSupport.ValidationResult,
+                            strings: ClipboardQRCodeStrings) -> String {
+        switch validation {
+        case .valid: return strings.showAction
+        case .invalid(.empty): return strings.noText
+        case .invalid(.tooLong): return strings.tooLong
+        }
     }
 }

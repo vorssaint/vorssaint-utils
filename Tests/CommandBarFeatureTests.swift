@@ -743,6 +743,10 @@ enum CommandBarFeatureTests {
                     "confirmationPrompt: String(format: clipboard.clearRecentConfirmFormat, recentIDs.count)")
                 && clipboardActionsCode.contains("ClipboardHistoryService.shared.clearRecent(recentIDs)"),
                "the Command Bar clears only the unpinned clipboard items it counted, after confirmation")
+        suite.expect(clipboardActionsCode.contains("id: \"action.clipboardQRCode\"")
+                && clipboardActionsCode.contains("title: clipboardQR.commandTitle")
+                && clipboardActionsCode.contains("ClipboardQRCodeController.shared.showForCurrentPasteboard()"),
+               "the Command Bar exposes a QR code action for the current clipboard text")
         for accepts in [true, false] {
             CopyAnswerHost.Pasteboard.general.accepts = accepts
             CopyAnswerHost.HUD.shown = []

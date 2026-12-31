@@ -1111,6 +1111,12 @@ private struct QuickEntryView: View, Equatable {
         Button(text.copy) {
             history.copyOnlyQuickEntry(entry)
         }
+        if entry.kind == .text {
+            Button(FeatureStrings.clipboardQRCode(language).showAction) {
+                history.showQRCode(entry)
+            }
+            .disabled(!ClipboardQRCodeSupport.canEncode(entry))
+        }
         Button(text.previewLabel) {
             history.previewQuickEntry(entry)
         }

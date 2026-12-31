@@ -461,6 +461,12 @@ struct NotchClipboardView: View {
                 if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     NotchIconButton(symbol: "pencil", title: text.edit) { history.editImage(entry) }
                 }
+                if ClipboardQRCodeSupport.canEncode(entry) {
+                    NotchIconButton(symbol: "qrcode",
+                                    title: FeatureStrings.clipboardQRCode(l10n.language).showAction) {
+                        history.showQRCode(entry)
+                    }
+                }
                 NotchIconButton(symbol: copiedID == entry.id ? "checkmark" : "doc.on.doc",
                                 title: copiedID == entry.id ? text.copied : text.copy) { copy(entry) }
                 NotchIconButton(symbol: entry.isPinned ? "pin.fill" : "pin",
@@ -481,6 +487,12 @@ struct NotchClipboardView: View {
             Button(l10n.s.menuPaste) { paste(entry) }
         }
         Button(text.copy) { copy(entry) }
+        if entry.kind == .text {
+            Button(FeatureStrings.clipboardQRCode(l10n.language).showAction) {
+                history.showQRCode(entry)
+            }
+            .disabled(!ClipboardQRCodeSupport.canEncode(entry))
+        }
         Divider()
         Button(entry.isPinned ? text.unpin : text.pin) { history.togglePin(entry) }
         Button(entry.note == nil ? text.addNote : text.editNote) { history.promptNote(for: entry) { NotchService.shared.presentationWindow } }

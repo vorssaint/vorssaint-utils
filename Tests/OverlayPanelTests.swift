@@ -35,6 +35,7 @@ enum OverlayPanelTests {
             "Sources/Vorssaint/Services/QuickTools/ScreenshotQuickPreviewController.swift",
             "Sources/Vorssaint/Services/QuickTools/ScreenshotPinController.swift",
             "Sources/Vorssaint/Services/QuickTools/QRResultController.swift",
+            "Sources/Vorssaint/Services/Clipboard/ClipboardQRCodeController.swift",
             "Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift",
             "Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift",
             "Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
