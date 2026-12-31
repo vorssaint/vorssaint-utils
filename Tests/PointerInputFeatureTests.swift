@@ -1986,6 +1986,17 @@ enum PointerInputFeatureTests {
 
         // Finder Cut & Paste follows the keyboard layout (issue #4683).
         typealias CutPasteKeys = FinderCutPasteKeySupport
+        func shortcut(_ key: Int, _ flags: CGEventFlags) -> CutPasteKeys.Command? {
+            CutPasteKeys.command(forKeyCode: Int64(key), flags: flags, label: { _ in nil })
+        }
+        suite.expect(shortcut(kVK_ANSI_X, .maskCommand) == .cut, "⌘X cuts in Finder")
+        suite.expect(shortcut(kVK_ANSI_X, [.maskCommand, .maskShift]) == nil,
+                     "⇧⌘X stays available to global shortcuts")
+        suite.expect(shortcut(kVK_ANSI_C, [.maskCommand, .maskShift]) == nil,
+                     "⇧⌘C leaves cut marks alone")
+        suite.expect(shortcut(kVK_ANSI_V, [.maskCommand, .maskShift]) == nil,
+                     "⇧⌘V does not move cut files or paste an image")
+
         if let dvorak = testLayoutData(for: "com.apple.keylayout.Dvorak"),
            let dvorakCommand = testLayoutData(for: "com.apple.keylayout.DVORAK-QWERTYCMD"),
            let us = testLayoutData(for: "com.apple.keylayout.US"),
