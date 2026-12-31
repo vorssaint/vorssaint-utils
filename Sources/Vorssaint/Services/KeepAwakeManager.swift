@@ -1037,18 +1037,27 @@ final class KeepAwakeManager: ObservableObject {
     /// out (#1729). Request the sleep that closing the lid would have caused.
     /// `pmset` returns before powerd has handed the cleared flag to the
     /// kernel, which refuses sleep until it has, so a refusal is retried.
+    /// The facts the lid gate reads lag the same way: right after an unplug
+    /// the lid policy, power source or display list can still describe the
+    /// session that just ended (#4370), so a closed lid the gate refuses is
+    /// rechecked too. Quit does not wait for those facts to settle.
     private func sleepIfLidAlreadyClosed(attemptsLeft: Int = 10, synchronous: Bool = false,
                                           generation: Int? = nil) {
         let generation = generation ?? lidSleepGeneration
         guard generation == lidSleepGeneration else { return }
         lidSleepAttemptsRemaining = 0
         guard !isActive || sessionPausedForScreenLock, !clamshellActive else { return }
-        guard BrightnessService.lidClosed() == true, Self.lidSleepIsAllowed() else { return }
-        let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
-        guard rootDomain != 0 else { return }
-        let result = IOPMSleepSystem(rootDomain)
-        IOServiceClose(rootDomain)
-        guard result != kIOReturnSuccess, attemptsLeft > 1 else { return }
+        guard BrightnessService.lidClosed() == true else { return }
+        if Self.lidSleepIsAllowed() {
+            let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
+            guard rootDomain != 0 else { return }
+            let result = IOPMSleepSystem(rootDomain)
+            IOServiceClose(rootDomain)
+            guard result != kIOReturnSuccess else { return }
+        } else if synchronous {
+            return
+        }
+        guard attemptsLeft > 1 else { return }
         if synchronous {
             // The existing bounded retry must finish before quit returns.
             // Re-read the lid and external protections after every refusal.
