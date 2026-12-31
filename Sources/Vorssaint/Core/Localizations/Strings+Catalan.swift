@@ -299,6 +299,8 @@ extension Strings {
         switcherInstantSelectionCaption: "Mou el ressaltat i la posició de desplaçament immediatament mentre navegues per apps i finestres.",
         switcherIgnoreHoverSelection: "Ignora la selecció en passar el punter",
         switcherIgnoreHoverSelectionCaption: "El ressaltat no es mou quan passes el punter per sobre de les apps i les finestres. Si fas clic a una, s’obre igualment.",
+        switcherIgnoreShiftAlone: "Ignora Majúscules sola",
+        switcherIgnoreShiftAloneCaption: "Prémer només Majúscules deixa el ressaltat on és. Majúscules amb Tab encara torna enrere.",
         switcherMergeTabs: "Mostra una entrada per app",
         switcherMergeTabsCaption: "Agrupa totes les finestres d’una app en una sola entrada al selector, en lloc d’una entrada per finestra.",
         switcherWindowlessApps: "Apps sense cap finestra oberta",

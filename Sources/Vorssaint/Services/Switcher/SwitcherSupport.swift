@@ -1732,10 +1732,13 @@ enum SwitcherSupport {
         return victims
     }
 
+    /// `ignoresShiftAlone` leaves the bare press inert; Shift with the
+    /// navigation key is handled as a key press and still steps back.
     static func shouldNavigateBackwardOnShiftPress(shiftIsNavigationModifier: Bool,
                                                    wasShiftHeld: Bool,
-                                                   isShiftHeld: Bool) -> Bool {
-        shiftIsNavigationModifier && isShiftHeld && !wasShiftHeld
+                                                   isShiftHeld: Bool,
+                                                   ignoresShiftAlone: Bool = false) -> Bool {
+        !ignoresShiftAlone && shiftIsNavigationModifier && isShiftHeld && !wasShiftHeld
     }
 
     /// Keeps the overflow icon row from scrolling past either end.

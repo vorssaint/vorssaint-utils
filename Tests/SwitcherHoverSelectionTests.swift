@@ -528,6 +528,25 @@ enum SwitcherHoverSelectionTests {
         _ = keyboard.handle(type: .keyDown, event: keyEvent(KeyCode.enter))
         suite.expect(Activator.activated == [expectedKeyboard], "Enter still commits pinned selection")
 
+        let shiftKey = DefaultsKey.switcherIgnoreShiftAlone
+        let previousShift = defaults.object(forKey: shiftKey)
+        defer {
+            if let previousShift { defaults.set(previousShift, forKey: shiftKey) }
+            else { defaults.removeObject(forKey: shiftKey) }
+        }
+        for ignoreShift in [false, true] {
+            defaults.set(ignoreShift, forKey: shiftKey)
+            let service = fresh()
+            let held = service.routeShortcut.modifiers.cgFlags
+            _ = service.handle(type: .flagsChanged, event: keyEvent(56, flags: held.union(.maskShift)))
+            suite.expect(service.selectedIndex == (ignoreShift ? 1 : 0) && service.sessionActive,
+                         "a bare Shift press steps back only while Shift alone is not ignored")
+            _ = service.handle(type: .keyDown, event: keyEvent(service.routeShortcut.keyCode,
+                                                               flags: held.union(.maskShift)))
+            suite.expect(service.selectedIndex == 0,
+                         "Shift with the switcher key steps back exactly once whether or not Shift alone is ignored")
+        }
+
         let routing = Service()
         var gameCoversDisplay = false
         let watch = SwitcherExclusiveFullscreenWatch(frontmostPID: { 400 },

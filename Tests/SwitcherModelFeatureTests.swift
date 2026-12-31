@@ -868,6 +868,19 @@ enum SwitcherModelFeatureTests {
         suite.expect(SettingsBackupSupport.sanitizedSettings(from: oldBackup)?[DefaultsKey.switcherIgnoreHoverSelection] == nil
                      && SettingsBackupSupport.keysToClear(whenImporting: [:]).contains(DefaultsKey.switcherIgnoreHoverSelection),
                      "an older backup clears the ignore-hover choice back to its registered false default")
+        suite.expect(registeredDefaults[DefaultsKey.switcherIgnoreShiftAlone] as? Bool == false
+               && SettingsBackupSupport.exportKeys().contains(DefaultsKey.switcherIgnoreShiftAlone),
+               "App Switcher keeps the bare Shift step by default and carries ignore-Shift-alone in backups")
+        for value in [false, true] {
+            let ignoreShiftBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
+                key == DefaultsKey.switcherIgnoreShiftAlone ? value : nil
+            }
+            suite.expect(SettingsBackupSupport.sanitizedSettings(from: ignoreShiftBackup)?[DefaultsKey.switcherIgnoreShiftAlone] as? Bool == value,
+                   "App Switcher restores either ignore-Shift-alone choice from a settings backup")
+        }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: oldBackup)?[DefaultsKey.switcherIgnoreShiftAlone] == nil
+                     && SettingsBackupSupport.keysToClear(whenImporting: [:]).contains(DefaultsKey.switcherIgnoreShiftAlone),
+                     "an older backup clears the ignore-Shift-alone choice back to its registered false default")
         suite.expect(SwitcherSupport.hoverMovesSelection(ignoreHoverSelection: false)
                && !SwitcherSupport.hoverMovesSelection(ignoreHoverSelection: true),
                "hover moves the highlight until ignore-hover selection is on, and then leaves it")
@@ -4538,6 +4551,11 @@ enum SwitcherModelFeatureTests {
                                                                    wasShiftHeld: false,
                                                                    isShiftHeld: true),
                "App Switcher shift-only back navigation stays off when Shift belongs to the shortcut")
+        suite.expect(!SwitcherSupport.shouldNavigateBackwardOnShiftPress(shiftIsNavigationModifier: true,
+                                                                   wasShiftHeld: false,
+                                                                   isShiftHeld: true,
+                                                                   ignoresShiftAlone: true),
+               "App Switcher shift-only back navigation stays off when Shift alone is ignored")
 
         func syntheticCapture(_ draw: (CGContext, CGSize) -> Void) -> CGImage? {
             let size = CGSize(width: 320, height: 200)

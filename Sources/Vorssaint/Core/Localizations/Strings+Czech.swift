@@ -245,6 +245,8 @@ extension Strings {
         switcherInstantSelectionCaption: "Při procházení aplikací a oken okamžitě přesune zvýraznění a posune seznam.",
         switcherIgnoreHoverSelection: "Ignorovat výběr při najetí",
         switcherIgnoreHoverSelectionCaption: "Pohyb ukazatele po aplikacích a oknech nechá zvýraznění na místě. Kliknutí stále otevře položku.",
+        switcherIgnoreShiftAlone: "Ignorovat samotný Shift",
+        switcherIgnoreShiftAloneCaption: "Samotné stisknutí klávesy Shift nechá zvýraznění na místě. Shift s Tab stále jde zpět.",
         switcherMergeTabs: "Zobrazit jednu položku na aplikaci",
         switcherMergeTabsCaption: "Sloučí všechna okna aplikace do jedné položky v přepínači místo jedné položky na každé okno.",
         switcherWindowlessApps: "Aplikace bez otevřeného okna",
