@@ -45,22 +45,23 @@ enum DiskCapacityTests {
         static var volumes: [URL] = []
         static var importantReads: [String] = []
         static var metadataReads = 0
+        static var counterIDs: [String: String] = [:]
+        static var counters: [String: DiskIOCounters] = [:]
+        static let maxGap: TimeInterval = 15
+        var previous: [String: (counters: DiskIOCounters, time: TimeInterval)] = [:]
+        var sessionTotals: [String: DiskIOCounters] = [:]
         static let metadataRefreshInterval: TimeInterval = 30
         static let backgroundMetadataRefreshInterval: TimeInterval = 3600
         var metadataCache: [String: (metadata: Sampler.DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
 
         static func diskutilInfo(for path: String) -> Sampler.DiskMetadata {
             metadataReads += 1
-            return Sampler.DiskMetadata()
+            return Sampler.DiskMetadata(ioCounterIDs: counterIDs[path].map { [$0] } ?? [])
         }
         static func statfsIdentity(for path: String) -> (bsdName: String?, fileSystemType: String?) {
             ("disk4s1", path == "/" ? "apfs" : "exfat")
         }
-        static func readCounters() -> [String: DiskIOCounters] { [:] }
-        func ratesAndTotals(for diskID: String, counters: DiskIOCounters, now: TimeInterval)
-            -> (readBytesPerSec: Double?, writeBytesPerSec: Double?, totalRead: UInt64?, totalWritten: UInt64?) {
-            (nil, nil, nil, nil)
-        }
+        static func readCounters() -> [String: DiskIOCounters] { counters }
     }
 
     final class Delivery {
@@ -79,6 +80,8 @@ enum DiskCapacityTests {
             Fixture.volumes = []
             Fixture.importantReads = []
             Fixture.metadataReads = 0
+            Fixture.counterIDs = [:]
+            Fixture.counters = [:]
         }
         let sampler = Sampler()
         var external = URL()
@@ -183,6 +186,35 @@ enum DiskCapacityTests {
         alertTiming(suite, sample: sample)
         alertVolumes(suite, sample: sample)
         alertDelivery(suite, sample: sample)
+        sharedDiskActivity(suite)
+    }
+
+    private static func sharedDiskActivity(_ suite: TestSuite) {
+        let sampler = Sampler()
+        let a = URL(path: "/Volumes/A")
+        let b = URL(path: "/Volumes/B")
+        let other = URL(path: "/Volumes/Other")
+        Fixture.volumes = [a, b, other]
+        Fixture.counterIDs = [a.path: "disk4", b.path: "disk4", other.path: "disk5"]
+        Fixture.counters = ["disk4": DiskIOCounters(read: 100, written: 200), "disk5": DiskIOCounters()]
+        _ = sampler.sample(now: 1)
+
+        Fixture.counters["disk4"] = DiskIOCounters(read: 140, written: 260)
+        let next = sampler.sample(now: 3).devices
+        let shared = next.filter { $0.ioCounterID == "disk4" }
+        suite.expect(shared.count == 2 && shared.allSatisfy {
+            $0.readBytesPerSec == 20 && $0.writeBytesPerSec == 30
+                && $0.totalReadBytes == 40 && $0.totalWrittenBytes == 60
+        }, "volumes on one counter share the same rates and count each byte once")
+        suite.expect(next.first { $0.mountPath == other.path }?.readBytesPerSec == 0,
+                     "an idle disk has independent rates")
+
+        Fixture.volumes = [b, a]
+        Fixture.counters["disk4"] = DiskIOCounters(read: 150, written: 260)
+        let reversed = sampler.sample(now: 4).devices
+        suite.expect(reversed.count == 2 && reversed.allSatisfy {
+            $0.readBytesPerSec == 10 && $0.writeBytesPerSec == 0 && $0.totalReadBytes == 50
+        }, "volume order does not change the next reading")
     }
 
     private static func alertTiming(_ suite: TestSuite, sample: ([URL]) -> DiskReading) {

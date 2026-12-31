@@ -34,13 +34,17 @@ final class DiskSampler {
 
     func sample(now: TimeInterval, refreshMetadata: Bool = true) -> DiskReading {
         let counters = Self.readCounters()
+        // Several volumes can use one physical counter. Advance its baseline only once per sample.
+        var activityByDisk: [String: (readBytesPerSec: Double?, writeBytesPerSec: Double?,
+                                      totalRead: UInt64?, totalWritten: UInt64?)] = [:]
         let devices = Self.mountedVolumes().map { volume -> DiskDeviceReading in
             let metadata = metadata(for: volume, now: now, refresh: refreshMetadata)
             let wholeDisk = metadata.wholeDisk
             let counter = Self.bestCounter(from: metadata.ioCounterIDs, counters: counters)
             let ioCounters = counter?.counters ?? DiskIOCounters()
             let diskID = counter?.id ?? wholeDisk ?? metadata.bsdName ?? volume.mountPath
-            let rates = ratesAndTotals(for: diskID, counters: ioCounters, now: now)
+            let rates = activityByDisk[diskID] ?? ratesAndTotals(for: diskID, counters: ioCounters, now: now)
+            activityByDisk[diskID] = rates
             let isInternal = metadata.isInternal ?? volume.isInternal
             let isRemovable = metadata.isRemovable ?? volume.isRemovable
             let isEjectable = (metadata.isEjectable ?? volume.isEjectable) || (!isInternal && isRemovable)
