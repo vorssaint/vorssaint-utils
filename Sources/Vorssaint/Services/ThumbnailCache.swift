@@ -26,8 +26,14 @@ enum Downsampler {
     /// Decodes a file's first image no larger than `maxPixelSize` on its
     /// longest edge. Synchronous: callers keep it off the main thread.
     static func thumbnail(at url: URL, maxPixelSize: CGFloat) -> Thumbnail? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
-        return thumbnail(source: source, maxPixelSize: maxPixelSize)
+        if let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions),
+           let result = thumbnail(source: source, maxPixelSize: maxPixelSize) {
+            return result
+        }
+        if url.pathExtension.lowercased() == "svg" {
+            return svgThumbnail(at: url, maxPixelSize: maxPixelSize)
+        }
+        return nil
     }
 
     static func thumbnail(from data: Data, maxPixelSize: CGFloat) -> Thumbnail? {
@@ -43,6 +49,53 @@ enum Downsampler {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ] as CFDictionary
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        return Thumbnail(image: NSImage(cgImage: cgImage, size: .zero),
+                         cgImage: cgImage,
+                         cost: cost(of: cgImage))
+    }
+
+    /// Rasterizes SVG data into a plain bitmap thumbnail; ImageIO returns no
+    /// frames for vector SVGs, so AppKit's SVG image rep renders them instead.
+    static func svgThumbnail(at url: URL, maxPixelSize: CGFloat) -> Thumbnail? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return svgThumbnail(from: data, maxPixelSize: maxPixelSize)
+    }
+
+    static func svgThumbnail(from data: Data, maxPixelSize: CGFloat, allowUpscale: Bool = true) -> Thumbnail? {
+        guard maxPixelSize > 0, maxPixelSize.isFinite else { return nil }
+        if let source = CGImageSourceCreateWithData(data as CFData, sourceOptions),
+           CGImageSourceGetCount(source) > 0 {
+            return nil
+        }
+        guard let image = NSImage(data: data) else { return nil }
+        let size = image.size
+        guard size.width > 0, size.height > 0, size.width.isFinite, size.height.isFinite else { return nil }
+        let rawScale = maxPixelSize / max(size.width, size.height)
+        let scale = allowUpscale ? rawScale : min(1, rawScale)
+        let pixelWidth = max(1, Int((size.width * scale).rounded()))
+        let pixelHeight = max(1, Int((size.height * scale).rounded()))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ),
+        let graphicsContext = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = graphicsContext
+        graphicsContext.imageInterpolation = .high
+        image.draw(in: NSRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight),
+                   from: .zero,
+                   operation: .copy,
+                   fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let cgImage = rep.cgImage else { return nil }
         return Thumbnail(image: NSImage(cgImage: cgImage, size: .zero),
                          cgImage: cgImage,
                          cost: cost(of: cgImage))

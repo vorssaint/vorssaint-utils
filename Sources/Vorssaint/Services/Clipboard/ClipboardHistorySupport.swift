@@ -3,7 +3,9 @@
 
 import AppKit
 import Carbon.HIToolbox
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// How the history window shows its entries: a list in a window that keeps
 /// the size the user gives it, or a shelf of cards along the bottom of the
@@ -416,7 +418,9 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     func contentSearchText(imageLabel: String) -> String {
         switch kind {
         case .text: return text
-        case .image: return "\(imageLabel) png \(imageDimensionsLabel)"
+        case .image:
+            let format = imageFile.map { ClipboardHistoryImageSupport.isSVGFileName($0) ? "svg" : "png" } ?? "png"
+            return "\(imageLabel) \(format) \(imageDimensionsLabel)"
         case .files:
             let names = fileNames.joined(separator: " ")
             let hasImage = filePaths.contains { ClipboardHistoryImageSupport.isImageFileName($0) }
@@ -1297,6 +1301,9 @@ extension NSPasteboard.PasteboardType {
     /// Added by the system to a copy that arrived from another device over
     /// Universal Clipboard, which no app on this Mac made.
     static let remoteClipboard = NSPasteboard.PasteboardType("com.apple.is-remote-clipboard")
+    /// Vector SVG data placed on the pasteboard by design tools and browsers.
+    static let svgImage = NSPasteboard.PasteboardType(UTType.svg.identifier)
+    static let svgXML = NSPasteboard.PasteboardType("image/svg+xml")
 }
 
 extension NSPasteboard {
@@ -1415,6 +1422,42 @@ enum ClipboardHistoryImageSupport {
               !name.isEmpty, (name as NSString).lastPathComponent == name
         else { return nil }
         return NSImage(contentsOf: directory.appendingPathComponent(name))
+    }
+
+    static func isSVGFileName(_ name: String) -> Bool {
+        (name as NSString).pathExtension.lowercased() == "svg"
+    }
+
+    static func svgDimensions(from data: Data) -> (width: Int, height: Int)? {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil),
+           CGImageSourceGetCount(source) > 0 {
+            return nil
+        }
+        return svgDimensions(from: NSImage(data: data))
+    }
+
+    static func svgDimensions(at url: URL) -> (width: Int, height: Int)? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return svgDimensions(from: data)
+    }
+
+    private static func svgDimensions(from image: NSImage?) -> (width: Int, height: Int)? {
+        guard let size = image?.size,
+              size.width > 0, size.height > 0,
+              size.width.isFinite, size.height.isFinite
+        else { return nil }
+        return (max(1, Int(ceil(size.width))), max(1, Int(ceil(size.height))))
+    }
+
+    private static let maxSVGFallbackPixelSize: CGFloat = 4_096
+
+    static func svgRasterizedRepresentations(from data: Data) -> (png: Data?, tiff: Data?)? {
+        guard let thumbnail = Downsampler.svgThumbnail(
+            from: data, maxPixelSize: maxSVGFallbackPixelSize, allowUpscale: false
+        ) else { return nil }
+        let rep = NSBitmapImageRep(cgImage: thumbnail.cgImage)
+        return (rep.representation(using: .png, properties: [:]),
+                rep.representation(using: .tiff, properties: [:]))
     }
 
     static let imageExtensions: Set<String> = [
