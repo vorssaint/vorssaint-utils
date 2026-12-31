@@ -2564,6 +2564,7 @@ def main():
           + "var inputURLs: [URL] { fixture.inputs }\n"
           + "var inputURL: URL? { inputURLs.first }\nfunc applyMediaDefaults(for url: URL?, tool: MediaTool) {}\n"
           + "func applyInputs(_ urls: [URL], for tool: MediaTool) { fixture.tool = tool; fixture.inputs = urls }\n"
+          + "func addMergeInputs(_ urls: [URL]) { fixture.inputs = MediaPDFMerger.appending(urls, to: fixture.inputs) }\n"
           + "typealias AppFeature = ShelfDropRoutingContract.AppFeature\n"
           + declaration(media_workspace, "    private func changeTool(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private func setInputs(").replace("private func", "func", 1)
