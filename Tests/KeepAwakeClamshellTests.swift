@@ -69,6 +69,9 @@ extension KeepAwakeLidSleepContract {
             if configured { disabled = on }
             return configured
         }
+        static func sleepDisabled() -> Bool? {
+            Shell.status == 0 ? disabled : nil
+        }
         static func install(completion: @escaping (Bool) -> Void) {
             installCompletions.append { ok in completion(ok && isConfigured()) }
         }
@@ -347,6 +350,56 @@ enum KeepAwakeClamshellTests {
         launchAndAutomation(expect: expect)
         batteryProtection(expect: expect)
         delayedRecovery(expect: expect)
+
+        let desynced = active()
+        C.Sudoers.disabled = false
+        desynced.refreshPasswordlessStatus(); C.drain()
+        expect(desynced.clamshellActive && C.Sudoers.disabled,
+               "opening the panel re-arms a closed-lid session the system reset")
+
+        let wakeDesync = active()
+        C.Sudoers.disabled = false
+        C.Shell.status = 1
+        C.NSWorkspace.shared.notificationCenter.post(name: C.NSWorkspace.didWakeNotification, object: nil)
+        C.drain()
+        expect(wakeDesync.clamshellActive && !C.Sudoers.disabled && C.Sudoers.calls.isEmpty,
+               "an unreadable pmset on wake leaves closed-lid state unchanged")
+        C.Shell.status = 0
+        C.NSWorkspace.shared.notificationCenter.post(name: C.NSWorkspace.didWakeNotification, object: nil)
+        C.drain()
+        expect(wakeDesync.clamshellActive && C.Sudoers.disabled && C.Sudoers.calls == [true]
+               && C.Sudoers.probeWrites.isEmpty,
+               "waking from sleep re-arms a reset closed-lid session without probing sudoers")
+        wakeDesync.deactivate(reason: .manual); C.drain()
+        expect(wakeDesync.clamshellWakeObserver == nil,
+               "ending the closed-lid session removes its wake observer")
+
+        let powerDesync = active()
+        powerDesync.recoveryCompleted = true
+        powerDesync.matchingConditions = [.power]
+        powerDesync.setPowerMonitoringEnabled(true)
+        if let source = powerDesync.powerSourceRunLoopSource {
+            C.Sudoers.disabled = false
+            source.notify()
+            C.DispatchQueue.main.advance()
+            C.drain()
+            expect(powerDesync.clamshellActive && C.Sudoers.disabled && C.Sudoers.calls == [true]
+                   && C.Sudoers.probeWrites.isEmpty,
+                   "a power-source update re-arms a reset closed-lid session when it stays active")
+
+            powerDesync.sessionTrigger = .automation
+            powerDesync.matchingConditions = []
+            C.Sudoers.calls = []
+            C.Sudoers.disabled = false
+            source.notify()
+            C.DispatchQueue.main.advance()
+            C.drain()
+            expect(!powerDesync.isActive && !powerDesync.clamshellActive && C.Sudoers.calls == [false],
+                   "losing power on an automatic session does not re-arm before deactivating")
+            powerDesync.setPowerMonitoringEnabled(false)
+        } else {
+            expect(false, "power monitoring registers its callback for closed-lid reconcile")
+        }
 
         let staleStatus = C.reset(); staleStatus.isActive = true
         staleStatus.refreshPasswordlessStatus()

@@ -30,6 +30,7 @@ final class KeepAwakeManager: ObservableObject {
         didSet {
             guard clamshellActive != oldValue else { return }
             syncLidDimmingObserver()
+            syncClamshellWakeObserver()
         }
     }
     @Published private(set) var passwordlessClamshell = false
@@ -106,6 +107,7 @@ final class KeepAwakeManager: ObservableObject {
     private var lidSleepAttemptsRemaining = 0
     private var lidDimmingNotificationPort: IONotificationPortRef?
     private var lidDimmingNotification: io_object_t = 0
+    private var clamshellWakeObserver: NSObjectProtocol?
     private var lidClosedForDimming: Bool?
     private var savedDisplayBrightness: Double?
     private static let screenLockNotification = Notification.Name("com.apple.screenIsLocked")
@@ -144,11 +146,56 @@ final class KeepAwakeManager: ObservableObject {
         let generation = clamshellOperationGeneration
         DispatchQueue.global(qos: .utility).async {
             let configured = Sudoers.isConfigured()
+            let sleepDisabled = Sudoers.sleepDisabled()
             DispatchQueue.main.async {
                 guard !self.isTerminating, !self.clamshellRestorePending,
                       self.clamshellOperationGeneration == generation else { return }
                 self.passwordlessClamshell = configured
+                self.reconcileClamshell(sleepDisabled: sleepDisabled)
             }
+        }
+    }
+
+    /// Re-checks `SleepDisabled` without probing sudoers so wake and power
+    /// events can re-arm a closed-lid session the system cleared.
+    private func reconcileClamshellState() {
+        guard clamshellActive, !isTerminating, !clamshellRestorePending else { return }
+        let generation = clamshellOperationGeneration
+        DispatchQueue.global(qos: .utility).async {
+            let sleepDisabled = Sudoers.sleepDisabled()
+            DispatchQueue.main.async {
+                guard !self.isTerminating, !self.clamshellRestorePending,
+                      self.clamshellOperationGeneration == generation else { return }
+                self.reconcileClamshell(sleepDisabled: sleepDisabled)
+            }
+        }
+    }
+
+    private func reconcileClamshell(sleepDisabled: Bool?) {
+        // The system can reset SleepDisabled while a session runs: show the
+        // real state and re-arm the preference instead of claiming sleep is off.
+        guard clamshellActive, sleepDisabled == false else { return }
+        clamshellActive = false
+        if clamshellPreferred, isActive, !sessionPausedForScreenLock {
+            enableClamshell()
+        }
+    }
+
+    private func syncClamshellWakeObserver() {
+        if clamshellActive {
+            guard clamshellWakeObserver == nil else { return }
+            clamshellWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.reconcileClamshellState()
+                }
+            }
+        } else if let clamshellWakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(clamshellWakeObserver)
+            self.clamshellWakeObserver = nil
         }
     }
 
@@ -640,6 +687,8 @@ final class KeepAwakeManager: ObservableObject {
                 guard isActive, applyAssertions(automationMatched: satisfied) else { return }
                 syncMouseJiggleTimer()
                 if clamshellPreferred { applyClamshellPreference() }
+            } else if clamshellActive {
+                reconcileClamshellState()
             }
         case .activate:
             let initialBattery = powerEnabled ? battery : batterySnapshot()

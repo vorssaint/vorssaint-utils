@@ -67,6 +67,13 @@ enum KeepAwakeLidSleepContract {
         static var lid: Bool? = true
         static func lidClosed() -> Bool? { lid }
     }
+    enum NSWorkspace {
+        static let shared = Workspace()
+        static let didWakeNotification = Notification.Name("vorssaint.tests.keepAwake.didWake")
+        final class Workspace {
+            var notificationCenter = NotificationCenter()
+        }
+    }
     /// Only the built-in panel this fixture models; a value the production
     /// code would treat as "the panel already reads asleep" is `nil`, not 0.
     enum LidDisplayDimmer {
@@ -150,6 +157,7 @@ enum KeepAwakeLidSleepContract {
         Sudoers.sleepStateProbeSuspensions = 0; Sudoers.probeWrites = []
         AdminShell.completions = []; AdminShell.prompts = 0; AdminShell.syncResult = false
         Shell.status = 0; Shell.output = nil
+        NSWorkspace.shared.notificationCenter = NotificationCenter()
         Thread.waits = 0; Thread.onWait = nil; onSleep = nil
         return Service()
     }

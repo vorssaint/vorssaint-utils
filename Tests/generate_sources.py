@@ -3216,6 +3216,9 @@ def main():
     keep_awake = "Sources/Vorssaint/Services/KeepAwakeManager.swift"
     keep_awake_methods = [
         "    func refreshPasswordlessStatus(",
+        "    private func reconcileClamshellState(",
+        "    private func reconcileClamshell(",
+        "    private func syncClamshellWakeObserver(",
         "    func toggle(",
         "    func syncWithFeatures(",
         "    func syncWithPreferences(",
@@ -3310,6 +3313,7 @@ def main():
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
+          + "var clamshellWakeObserver: NSObjectProtocol?\n"
           + "var lidClosedForDimming: Bool?\nvar savedDisplayBrightness: Double?\n"
           + declaration(keep_awake, "    @Published private(set) var clamshellActive = false {")
                 .replace("@Published private(set) ", "", 1)
