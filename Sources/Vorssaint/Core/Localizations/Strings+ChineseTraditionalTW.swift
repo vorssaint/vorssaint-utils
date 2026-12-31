@@ -1075,6 +1075,8 @@ extension Strings {
         shelfFileMissing: "檔案已不存在",
         previewSizeSmall: "小",
         mixerSoundEffectsOutputTitle: "系統聲音",
+        mixerAlertVolume: "提示聲音量",
+        mixerAlertVolumeUnavailable: "無法使用提示聲音量",
         mixerSoundEffectsOutputTooltip: "選擇提示音與音效的播放裝置",
         monitorOpenActivityMonitor: "打開活動監視器",
         dockClickHide: "點按 Dock 圖示隱藏 App",

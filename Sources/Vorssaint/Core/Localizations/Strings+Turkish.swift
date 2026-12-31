@@ -1074,6 +1074,8 @@ extension Strings {
         shelfFileMissing: "Dosya artık yok",
         previewSizeSmall: "Küçük",
         mixerSoundEffectsOutputTitle: "Sistem sesleri",
+        mixerAlertVolume: "Uyarı ses düzeyi",
+        mixerAlertVolumeUnavailable: "Uyarı ses düzeyi kullanılamıyor",
         mixerSoundEffectsOutputTooltip: "Uyarıların ve ses efektlerinin çalacağı çıkışı seç",
         monitorOpenActivityMonitor: "Etkinlik Monitörü’nü aç",
         dockClickHide: "Dock simgesine tıklayınca uygulamayı gizle",

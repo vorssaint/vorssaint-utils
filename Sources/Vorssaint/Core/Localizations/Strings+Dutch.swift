@@ -1072,6 +1072,8 @@ extension Strings {
         shelfFileMissing: "Het bestand bestaat niet meer",
         previewSizeSmall: "Klein",
         mixerSoundEffectsOutputTitle: "Systeemgeluiden",
+        mixerAlertVolume: "Volume van meldingen",
+        mixerAlertVolumeUnavailable: "Volume van meldingen niet beschikbaar",
         mixerSoundEffectsOutputTooltip: "Kies waar waarschuwingen en geluidseffecten worden afgespeeld",
         monitorOpenActivityMonitor: "Open Activiteitenweergave",
         dockClickHide: "Klik op het Dock-symbool om de app te verbergen",

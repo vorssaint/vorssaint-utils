@@ -1571,14 +1571,13 @@ private struct SystemAlertVolumeControl: View {
     let accentRevision: Int
     let glassEnabled: Bool
     @Binding var editingVolumeID: String?
-    @State private var level: Int?
-    @State private var requestedLevel: Int?
-    @State private var requestGeneration = 0
+    @ObservedObject private var volume = SystemAlertVolumeModel.shared
+    @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         Group {
-            if let level {
-                let percent = requestedLevel ?? level
+            if let level = volume.level {
+                let percent = volume.requestedLevel ?? level
                 HStack(spacing: 8) {
                     Image(systemName: percent == 0 ? "bell.slash.fill" : "bell.fill")
                         .font(.system(size: 10.5, weight: .semibold))
@@ -1586,66 +1585,78 @@ private struct SystemAlertVolumeControl: View {
                         .frame(width: 16)
 
                     MixerVolumeSlider(value: Binding(
-                        get: { Double(requestedLevel ?? level) / 100 },
-                        set: requestVolume),
+                        get: { Double(volume.requestedLevel ?? level) / 100 },
+                        set: volume.requestVolume),
                                       normalTint: normalTint,
                                       boostTint: normalTint,
                                       isBoosting: false,
                                       accentRevision: accentRevision,
                                       glassEnabled: glassEnabled,
                                       maximum: 1,
-                                      accessibilityLabel: "Alert volume")
+                                      accessibilityLabel: l10n.s.mixerAlertVolume)
 
                     EditableVolumePercent(currentPercent: percent,
                                           maximumPercent: 100,
                                           width: 36,
                                           editorID: "system-alerts",
                                           editingID: $editingVolumeID,
-                                          accessibilityLabel: "Alert volume") {
+                                          accessibilityLabel: l10n.s.mixerAlertVolume) {
                         Text("\(percent)%")
                             .font(.system(size: 10.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     } onCommit: {
-                        requestVolume($0)
+                        volume.requestVolume($0)
                     }
                 }
             } else {
-                Text("Alert volume unavailable")
+                Text(l10n.s.mixerAlertVolumeUnavailable)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
         .task {
             while !Task.isCancelled {
-                if requestedLevel == nil {
-                    let generation = requestGeneration
-                    let current = await SystemAlertVolume.readBack()
-                    if !Task.isCancelled, requestGeneration == generation { level = current }
-                }
+                await volume.refresh()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        .task(id: requestGeneration) {
-            guard let requestedLevel else { return }
-            let generation = requestGeneration
+    }
+}
+
+// A committed change must outlive the mixer section, including during debounce.
+@MainActor
+private final class SystemAlertVolumeModel: ObservableObject {
+    static let shared = SystemAlertVolumeModel()
+    @Published private(set) var level: Int?
+    @Published private(set) var requestedLevel: Int?
+    private var write: Task<Void, Never>?
+    private var generation = 0
+
+    func refresh() async {
+        guard requestedLevel == nil else { return }
+        let revision = generation
+        let current = await SystemAlertVolume.readBack()
+        if !Task.isCancelled, revision == generation { level = current }
+    }
+
+    func requestVolume(_ fraction: Double) {
+        guard (0...1).contains(fraction) else { return }
+        let percent = Int((fraction * 100).rounded())
+        guard percent != (requestedLevel ?? level) else { return }
+        generation += 1
+        requestedLevel = percent
+        write?.cancel()
+        write = Task {
             do {
                 try await Task.sleep(for: .milliseconds(150))
             } catch {
                 return
             }
-            let current = await SystemAlertVolume.readBack(afterSetting: requestedLevel)
-            guard !Task.isCancelled, generation == requestGeneration else { return }
+            let current = await SystemAlertVolume.readBack(afterSetting: percent)
+            guard !Task.isCancelled else { return }
             level = current
-            self.requestedLevel = nil
+            requestedLevel = nil
         }
     }
-
-    private func requestVolume(_ fraction: Double) {
-        let percent = Int((fraction * 100).rounded())
-        guard percent != (requestedLevel ?? level) else { return }
-        requestedLevel = percent
-        requestGeneration += 1
-    }
-
 }

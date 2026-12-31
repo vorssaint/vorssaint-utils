@@ -1074,6 +1074,8 @@ extension Strings {
         shelfFileMissing: "Le fichier n’existe plus",
         previewSizeSmall: "Petite",
         mixerSoundEffectsOutputTitle: "Sons du système",
+        mixerAlertVolume: "Volume des alertes",
+        mixerAlertVolumeUnavailable: "Volume des alertes indisponible",
         mixerSoundEffectsOutputTooltip: "Choisir où sont diffusés les alertes et effets sonores",
         monitorOpenActivityMonitor: "Ouvrir le Moniteur d’activité",
         dockClickHide: "Masquer l’app d’un clic sur le Dock",

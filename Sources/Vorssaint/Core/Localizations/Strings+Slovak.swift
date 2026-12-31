@@ -1074,6 +1074,8 @@ extension Strings {
         shelfFileMissing: "Súbor už neexistuje",
         previewSizeSmall: "Malá",
         mixerSoundEffectsOutputTitle: "Systémové zvuky",
+        mixerAlertVolume: "Hlasitosť upozornení",
+        mixerAlertVolumeUnavailable: "Hlasitosť upozornení nie je dostupná",
         mixerSoundEffectsOutputTooltip: "Vyberte, kde sa prehrávajú výstrahy a zvukové efekty",
         monitorOpenActivityMonitor: "Otvoriť Monitor aktivity",
         dockClickHide: "Kliknutím na ikonu v Docku skryť aplikáciu",

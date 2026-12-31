@@ -1075,6 +1075,8 @@ extension Strings {
         shelfFileMissing: "Файл больше не существует",
         previewSizeSmall: "Маленький",
         mixerSoundEffectsOutputTitle: "Системные звуки",
+        mixerAlertVolume: "Громкость оповещений",
+        mixerAlertVolumeUnavailable: "Громкость оповещений недоступна",
         mixerSoundEffectsOutputTooltip: "Выбрать устройство для оповещений и звуковых эффектов",
         monitorOpenActivityMonitor: "Открыть Мониторинг системы",
         dockClickHide: "Скрывать приложение кликом по Dock",

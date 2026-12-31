@@ -1044,6 +1044,8 @@ extension Strings {
         shelfFileMissing: "Файл більше не існує",
         previewSizeSmall: "Малий",
         mixerSoundEffectsOutputTitle: "Системні звуки",
+        mixerAlertVolume: "Гучність сповіщень",
+        mixerAlertVolumeUnavailable: "Гучність сповіщень недоступна",
         mixerSoundEffectsOutputTooltip: "Вибрати пристрій для сповіщень та звукових ефектів",
         monitorOpenActivityMonitor: "Відкрити Монітор активності",
         dockClickHide: "Ховати програму клацом по Dock",

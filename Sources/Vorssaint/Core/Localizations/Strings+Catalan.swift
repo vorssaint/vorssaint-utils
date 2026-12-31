@@ -1108,6 +1108,8 @@ extension Strings {
         shelfFileMissing: "L’arxiu ja no existeix",
         previewSizeSmall: "Petita",
         mixerSoundEffectsOutputTitle: "Sons del sistema",
+        mixerAlertVolume: "Volum dels avisos",
+        mixerAlertVolumeUnavailable: "El volum dels avisos no està disponible",
         mixerSoundEffectsOutputTooltip: "Tria on es reprodueixen els avisos i els efectes de so",
         monitorOpenActivityMonitor: "Obre el Monitor d’Activitat",
         dockClickHide: "Fes clic a la icona del Dock per ocultar l’app",

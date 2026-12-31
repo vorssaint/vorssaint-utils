@@ -1290,6 +1290,8 @@ struct Strings {
     let shelfFileMissing: String
     let previewSizeSmall: String
     let mixerSoundEffectsOutputTitle: String
+    let mixerAlertVolume: String
+    let mixerAlertVolumeUnavailable: String
     let mixerSoundEffectsOutputTooltip: String
     let monitorOpenActivityMonitor: String
     let dockClickHide: String
@@ -2441,6 +2443,8 @@ extension Strings {
         shelfFileMissing: "O arquivo não existe mais",
         previewSizeSmall: "Pequeno",
         mixerSoundEffectsOutputTitle: "Sons do sistema",
+        mixerAlertVolume: "Volume dos alertas",
+        mixerAlertVolumeUnavailable: "Volume dos alertas indisponível",
         mixerSoundEffectsOutputTooltip: "Escolher onde alertas e efeitos sonoros tocam",
         monitorOpenActivityMonitor: "Abrir o Monitor de Atividade",
         dockClickHide: "Clicar no Dock oculta o app",
@@ -3593,6 +3597,8 @@ extension Strings {
         shelfFileMissing: "The file no longer exists",
         previewSizeSmall: "Small",
         mixerSoundEffectsOutputTitle: "System sounds",
+        mixerAlertVolume: "Alert volume",
+        mixerAlertVolumeUnavailable: "Alert volume unavailable",
         mixerSoundEffectsOutputTooltip: "Choose where alerts and sound effects play",
         monitorOpenActivityMonitor: "Open Activity Monitor",
         dockClickHide: "Click the Dock icon to hide the app",
