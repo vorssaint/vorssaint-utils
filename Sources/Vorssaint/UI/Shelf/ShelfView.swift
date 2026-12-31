@@ -48,11 +48,8 @@ struct ShelfView: View {
             }
         )
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(isDropTargeted ? Color.accentColor : Color.white.opacity(0.12),
-                              lineWidth: isDropTargeted ? 2 : 1)
-        )
+        .hudEdge(isDropTargeted ? Color.accentColor : Color.white.opacity(0.12),
+                 lineWidth: isDropTargeted ? 2 : 1, cornerRadius: 18, alwaysShown: isDropTargeted)
         .overlay(alignment: .topLeading) {
             topMoveHandle
         }

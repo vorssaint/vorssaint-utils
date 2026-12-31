@@ -59,11 +59,8 @@ private struct ShelfPill: View {
         .padding(.vertical, 8)
         .background(HUDBackdrop(cornerRadius: 13))
         .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(targeted ? Color.accentColor : Color.white.opacity(0.12),
-                              lineWidth: targeted ? 2 : 1)
-        )
+        .hudEdge(targeted ? Color.accentColor : Color.white.opacity(0.12),
+                 lineWidth: targeted ? 2 : 1, cornerRadius: 13, alwaysShown: targeted)
         .scaleEffect(targeted ? 1.06 : 1)
         .shadow(color: targeted ? Color.accentColor.opacity(0.32) : Color.black.opacity(0.16),
                 radius: targeted ? 12 : 7, x: 0, y: 3)

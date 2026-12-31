@@ -41,6 +41,7 @@ enum ClipboardFeatureTests {
         }
         var quickLayout = ClipboardHistoryLayout.cards
         var quickPreviewPresented = false
+        var drawsGlass = false
         var adjustingPanelFrame = false
         var panelResizeObserver: NSObjectProtocol?
         var panelMoveObserver: NSObjectProtocol?
@@ -295,6 +296,15 @@ enum ClipboardFeatureTests {
             panel.shown = true
             notify(NSWindow.didEndLiveResizeNotification)
         }
+
+        host.drawsGlass = true
+        reopen()
+        suite.expect(!panel.isOpaque && panel.backgroundColor == .clear,
+                     "on glass the list window is clear, so the glass shows what is behind it")
+        host.drawsGlass = false
+        reopen()
+        suite.expect(panel.isOpaque && panel.backgroundColor == .windowBackgroundColor,
+                     "without glass the list window keeps its solid backing")
 
         finishResize(to: NSRect(x: 300, y: 300, width: 700, height: 500))
         panel.setFrameOrigin(NSPoint(x: 350, y: 300))

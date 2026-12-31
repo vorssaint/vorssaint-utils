@@ -194,12 +194,8 @@ struct BrightnessOSDView: View {
             .frame(width: 152, height: 7)
         }
         .frame(width: 196, height: 154)
-        .background(.regularMaterial,
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 0.5)
-        )
+        .hudSurface(cornerRadius: 24)
+        .hudEdge(.white.opacity(0.08), lineWidth: 0.5, cornerRadius: 24)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind == .brightness ? labels.brightness : labels.volume)

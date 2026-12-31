@@ -4,6 +4,12 @@
 import AppKit
 import SwiftUI
 
+/// The extracted panel bodies call it; an outline does not change geometry.
+extension View {
+    func hudEdge(_ color: Color, lineWidth: CGFloat, cornerRadius: CGFloat,
+                 alwaysShown: Bool = false) -> some View { self }
+}
+
 /// Production panel and search bodies, with inert content of the same size.
 /// Geometry is measured without presenting a window or sending desktop input;
 /// the actual materials and foreground contrast still need visual validation.

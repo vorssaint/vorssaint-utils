@@ -107,6 +107,17 @@ struct MenuPanelView: View {
         return max(360, ((anchored ?? NSScreen.withMenuBar)?.visibleFrame.height ?? 760) - 28)
     }
 
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    /// The panel's own chrome sits outside `panelGlassSurface()`, so it works
+    /// the flag out from the same inputs rather than reading the environment.
+    private var nativeGlass: Bool {
+        PanelSurface.drawsNativeGlass(notchPresentation: notchSize != nil,
+                                      liquidGlassEnabled: liquidGlassEnabled,
+                                      reduceTransparency: reduceTransparency)
+    }
+
     var body: some View {
         Group {
             if let notchSize {
@@ -385,7 +396,8 @@ struct MenuPanelView: View {
                 }
                 .buttonStyle(.plain)
                 .focused($focusedSection, equals: id)
-                .foregroundStyle(isActive ? (notchSize != nil ? Color.white : Color.accentColor) : Color.secondary.opacity(0.86))
+                .foregroundStyle(isActive ? (notchSize != nil ? Color.white : Color.accentColor)
+                                 : (nativeGlass ? Color.primary : Color.secondary.opacity(0.86)))
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(isActive ? navigationActiveFill : Color.clear)
@@ -400,12 +412,24 @@ struct MenuPanelView: View {
         .padding(4)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(notchSize != nil ? .black : PanelSurface.cardFill(for: colorScheme))
+                .fill(notchSize != nil ? .black : chromeFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.7)
+                .strokeBorder(chromeBorder, lineWidth: 0.7)
         )
+    }
+
+    /// On native glass the rows sit straight on the glass, as a menu's items
+    /// do, but the tabs, back button and footer are controls: without a shape
+    /// of their own they get lost in whatever shows through. The fill is thin
+    /// enough to leave the glass visible, and the outline carries the shape.
+    private var chromeFill: Color {
+        nativeGlass ? Color.primary.opacity(0.07) : PanelSurface.cardFill(for: colorScheme)
+    }
+
+    private var chromeBorder: Color {
+        nativeGlass ? Color.primary.opacity(0.22) : PanelSurface.border(for: colorScheme)
     }
 
     private var navigationActiveFill: Color {
@@ -426,14 +450,14 @@ struct MenuPanelView: View {
                     .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(nativeGlass ? Color.primary : Color.secondary)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(PanelSurface.cardFill(for: colorScheme))
+                    .fill(chromeFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.7)
+                    .strokeBorder(chromeBorder, lineWidth: 0.7)
             )
 
             Label(kind.title(l10n.s), systemImage: kind.symbolName)
@@ -481,27 +505,12 @@ struct MenuPanelView: View {
     private func footerButton(_ title: String, systemImage: String,
                               horizontalPadding: CGFloat = 8,
                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .minimumScaleFactor(0.78)
-                .labelStyle(.titleAndIcon)
-                .padding(.horizontal, horizontalPadding)
-                .frame(maxWidth: .infinity, minHeight: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(notchSize != nil ? .black : PanelSurface.cardFill(for: colorScheme))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.8)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        PanelFooterButton(title: title, systemImage: systemImage,
+                          horizontalPadding: horizontalPadding,
+                          fill: notchSize != nil ? .black : chromeFill,
+                          border: chromeBorder,
+                          onGlass: nativeGlass,
+                          action: action)
     }
 }
 
@@ -3285,5 +3294,43 @@ struct KeepAwakeMouseJiggleIntervalPicker: View {
 
     static func label(for minutes: Int) -> String {
         "\(minutes) min"
+    }
+}
+
+/// A footer button. On native glass its text is at full strength and its fill
+/// grows while the pointer is over it.
+private struct PanelFooterButton: View {
+    let title: String
+    let systemImage: String
+    let horizontalPadding: CGFloat
+    let fill: Color
+    let border: Color
+    let onGlass: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .minimumScaleFactor(0.78)
+                .labelStyle(.titleAndIcon)
+                .padding(.horizontal, horizontalPadding)
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(onGlass && hovering ? Color.primary.opacity(0.16) : fill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(border, lineWidth: 0.8)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(onGlass ? Color.primary : Color.secondary)
+        .onHover { hovering = $0 }
     }
 }

@@ -12,7 +12,7 @@ struct RadialMenuView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
 
     /// Where the highlight sits right now. Kept unwrapped past a full turn, so
     /// the step from the last slice to the first is one step onward and not a
@@ -114,12 +114,19 @@ struct RadialMenuView: View {
     private var backplate: some View {
         discMaterial
             // Glass is glass because of its edge: lit at the top, gone by the
-            // bottom. A flat stroke all the way round reads as cut paper.
-            .overlay(Circle().strokeBorder(PanelSurface.rimHighlight(for: colorScheme), lineWidth: 1.2))
-            .overlay(Circle().strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.8))
+            // bottom. Liquid Glass draws that edge itself; the material needs
+            // it painted, or a flat stroke all the way round reads as cut paper.
+            .overlay(Circle().strokeBorder(PanelSurface.rimHighlight(for: colorScheme), lineWidth: 1.2)
+                .opacity(drawsGlass ? 0 : 1))
+            .overlay(Circle().strokeBorder(PanelSurface.border(for: colorScheme), lineWidth: 0.8)
+                .opacity(drawsGlass ? 0 : 1))
             .overlay(sliceGuides)
             .frame(width: RadialMenuLayout.wheelDiameter, height: RadialMenuLayout.wheelDiameter)
             .shadow(color: .black.opacity(colorScheme == .light ? 0.22 : 0.55), radius: 24, y: 8)
+    }
+
+    private var drawsGlass: Bool {
+        HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency)
     }
 
     @ViewBuilder
@@ -129,7 +136,6 @@ struct RadialMenuView: View {
             Circle()
                 .fill(Color.clear)
                 .glassEffect(.regular, in: Circle())
-                .overlay(Circle().fill(PanelSurface.baseFill(for: colorScheme).opacity(colorScheme == .light ? 0.35 : 0.45)))
         } else {
             Circle()
                 .fill(.regularMaterial)

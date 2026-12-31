@@ -30,7 +30,7 @@ private struct SwitcherIconRowSurface: View {
     var contrast: HUDBackdrop.Contrast = .standard
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
 
     var body: some View {
         if HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
@@ -112,10 +112,7 @@ struct SwitcherView: View {
         .overlay(alignment: .topTrailing) {
             searchChip
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(minimalPreviews ? Color.clear : SwitcherIconStyle.stroke, lineWidth: 1)
-        )
+        .hudEdge(minimalPreviews ? Color.clear : SwitcherIconStyle.stroke, lineWidth: 1, cornerRadius: 24)
     }
 
     @ViewBuilder

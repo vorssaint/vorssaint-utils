@@ -186,7 +186,7 @@ struct HUDBackdrop: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
 
     private var materialOpacity: Double {
         reduceTransparency ? 1 : min(max(opacity, 0), 1)
@@ -220,15 +220,14 @@ struct HUDBackdrop: View {
            Self.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Color.clear)
+                // The glass draws its own lit edge and refraction, so nothing
+                // goes on top of it: a plate there turns it into frosted
+                // plastic. Increase Contrast still gets one.
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(colorScheme == .dark ? Color.black : Color.white)
-                        .opacity(plateOpacity)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 0.8)
+                        .opacity(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? plateOpacity : 0)
                 )
         } else {
             classicBackdrop
@@ -246,6 +245,60 @@ struct HUDBackdrop: View {
                     .fill(colorScheme == .dark ? Color.black : Color.white)
                     .opacity(plateOpacity)
             )
+    }
+}
+
+extension View {
+    /// The outline of a floating panel. Liquid Glass lights its own edge, so
+    /// on glass it is drawn only when it carries state (`alwaysShown`) or
+    /// Increase Contrast asks for firm outlines.
+    func hudEdge(_ color: Color, lineWidth: CGFloat, cornerRadius: CGFloat,
+                 alwaysShown: Bool = false) -> some View {
+        modifier(HUDEdgeModifier(color: color, lineWidth: lineWidth,
+                                 cornerRadius: cornerRadius, alwaysShown: alwaysShown))
+    }
+
+    /// The surface of a small message panel: Liquid Glass when the app's
+    /// setting asks for it, the system material otherwise.
+    func hudSurface(cornerRadius: CGFloat) -> some View {
+        modifier(HUDSurfaceModifier(cornerRadius: cornerRadius))
+    }
+}
+
+private struct HUDEdgeModifier: ViewModifier {
+    let color: Color
+    let lineWidth: CGFloat
+    let cornerRadius: CGFloat
+    let alwaysShown: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
+
+    private var isShown: Bool {
+        alwaysShown || contrast == .increased
+            || !HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency)
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(isShown ? color : .clear, lineWidth: lineWidth)
+        )
+    }
+}
+
+private struct HUDSurfaceModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = true
+
+    func body(content: Content) -> some View {
+        if HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
+            content.background(HUDBackdrop(cornerRadius: cornerRadius, contrast: .high))
+        } else {
+            content.background(.regularMaterial,
+                               in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
     }
 }
 

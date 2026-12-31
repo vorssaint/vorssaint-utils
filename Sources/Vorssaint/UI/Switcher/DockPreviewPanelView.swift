@@ -182,10 +182,7 @@ private struct DockPreviewPanelContent: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         // The hairline keeps its full strength as the material fades: it is what
         // still draws the panel's shape once the frost stops doing it.
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(minimalPreviews ? Color.clear : Color.white.opacity(0.12), lineWidth: 1)
-        )
+        .hudEdge(minimalPreviews ? Color.clear : Color.white.opacity(0.12), lineWidth: 1, cornerRadius: 18)
     }
 
     private var stacksVertically: Bool {

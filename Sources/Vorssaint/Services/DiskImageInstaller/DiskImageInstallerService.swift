@@ -510,10 +510,7 @@ private struct DiskImageInstallProgressView: View {
         .padding(14)
         .background(HUDBackdrop(cornerRadius: 16))
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-        )
+        .hudEdge(Color.white.opacity(0.12), lineWidth: 1, cornerRadius: 16)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(message)
     }
