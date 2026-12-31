@@ -237,6 +237,8 @@ final class ShelfService: ObservableObject {
     /// as a content drag (issue #240).
     private var dragGesture = ShelfDragGesture.idle
     private var dragBeganInDock = false
+    /// Whether the current gesture was seen dragging something out of the Dock.
+    private var dockDragSessionSeen = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
     private var internalDragHoldsPackageContent = false
@@ -596,7 +598,22 @@ final class ShelfService: ObservableObject {
             restingChangeCount: dragRestingChangeCount,
             changeCount: pasteboard.changeCount,
             beganInDock: dragBeganInDock,
-            hasDroppableContent: { pasteboardHasDroppableContent(pasteboard) })
+            hasDroppableContent: { pasteboardHasDroppableContent(pasteboard) },
+            hasDockDragSession: { hasDockDragSession() })
+    }
+
+    /// Only macOS 27 was seen keeping a stack drag off the drag pasteboard, so
+    /// earlier systems stay on the pasteboard check. A session lasts until the
+    /// button is released, so finding it once answers for the whole gesture.
+    private func hasDockDragSession() -> Bool {
+        guard #available(macOS 27, *) else { return false }
+        if dockDragSessionSeen { return true }
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+              let windows = NotchAppFullscreen.onScreenWindows(ownerPID: dock.processIdentifier)
+        else { return false }
+        dockDragSessionSeen = ShelfInteractionSupport.showsDragSession(
+            dockWindows: windows, displays: Array(NotchAppFullscreen.activeDisplays().values))
+        return dockDragSessionSeen
     }
 
     /// Opens a gesture at its first observed event: the mouse-down when it
@@ -606,6 +623,7 @@ final class ShelfService: ObservableObject {
         dragGesture = .tracking
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragBeganInDock = eventBelongsToDock(event)
+        dockDragSessionSeen = false
         dragSourceBundleIdentifier = sourceBundleIdentifier(for: event)
     }
 

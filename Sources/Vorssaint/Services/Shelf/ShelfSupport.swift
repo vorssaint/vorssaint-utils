@@ -245,15 +245,31 @@ enum ShelfInteractionSupport {
     /// content an earlier drag left behind is not a content drag (#2212).
     /// Either way the pasteboard must hold something the Shelf can keep; the
     /// check stays lazy because most dragged events resolve on the cheap
-    /// change count alone.
+    /// change count alone. On macOS 27 a stack drag leaves the pasteboard
+    /// untouched, so there a live drag session of the Dock counts instead. The
+    /// pasteboard still holds an earlier drag then, so its content is no guide
+    /// (#5419).
     static func isContentDrag(gestureChangeCount: Int,
                               restingChangeCount: Int,
                               changeCount: Int,
                               beganInDock: Bool,
-                              hasDroppableContent: () -> Bool) -> Bool {
+                              hasDroppableContent: () -> Bool,
+                              hasDockDragSession: () -> Bool) -> Bool {
         let baseline = beganInDock ? restingChangeCount : gestureChangeCount
-        guard changeCount != baseline else { return false }
-        return hasDroppableContent()
+        if changeCount != baseline, hasDroppableContent() { return true }
+        return beganInDock && hasDockDragSession()
+    }
+
+    /// Whether the Dock is dragging something out, as opposed to moving one of
+    /// its own icons. Both raise a Dock window at the dragging level, but only
+    /// a drag session's window spans the displays; a moved icon's window is
+    /// the size of the icon.
+    static func showsDragSession(dockWindows: [NotchAppFullscreen.WindowInfo],
+                                 displays: [CGRect]) -> Bool {
+        dockWindows.contains { window in
+            window.layer == NotchAppFullscreen.draggingLayer
+                && displays.contains { NotchAppFullscreen.covers(window.bounds, $0) }
+        }
     }
 
     /// A successful drag that really left the Shelf can dismiss it. Cancelled
