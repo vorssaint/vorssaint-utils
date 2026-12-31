@@ -387,8 +387,9 @@ private struct ExtraBrightnessPanelLevel: View {
 }
 
 /// The level slider's scale in nits, shown under the slider on the menu panel
-/// and the Energy page: the white at the lowest level, at `level`, and at
-/// full boost. Without a backlight reading it shows the level's percent.
+/// and the Energy page: the white at the lowest level, at `level` with its
+/// multiplier, and at full boost. Without a backlight reading it shows the
+/// level's percent.
 struct ExtraBrightnessNitsScale: View {
     let level: Int
     var font: Font = .system(size: 10, weight: .medium).monospacedDigit()
@@ -403,7 +404,7 @@ struct ExtraBrightnessNitsScale: View {
             if let scale {
                 Text(nits(scale.low))
                 Spacer(minLength: 4)
-                Text(nits(scale.current)).fontWeight(.semibold)
+                Text("\(nits(scale.current)) (\(multiplier(scale.gain)))").fontWeight(.semibold)
                 Spacer(minLength: 4)
                 Text(nits(scale.high))
             } else {
@@ -420,6 +421,10 @@ struct ExtraBrightnessNitsScale: View {
 
     private func nits(_ value: Int) -> String {
         String(format: l10n.s.extraBrightnessNitsFormat, value)
+    }
+
+    private func multiplier(_ gain: Double) -> String {
+        gain.formatted(.number.precision(.fractionLength(1))) + "×"
     }
 
     private func refresh() {

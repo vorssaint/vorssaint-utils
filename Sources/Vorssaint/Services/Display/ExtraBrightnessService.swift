@@ -19,11 +19,17 @@ import QuartzCore
 /// panel's headroom, so the overlay bootstraps itself: it starts with a
 /// small boost and ramps up as the reported headroom rises.
 ///
+/// On macOS 27 and later the gamma method replaces the overlay windows (see
+/// `ExtraBrightnessSupport.usesGammaMethod`). The display's gamma curve is
+/// scaled by a gain, and curve values above 1.0 reach into the headroom. Only
+/// the corner trigger stays on screen, transparent, to hold the headroom.
+///
 /// Rendering uses public APIs; window placement uses the island's runtime-
 /// resolved private Space helper, with the previous placement as a fallback.
 /// macOS controls the panel: thermal or power pressure can shrink the
 /// headroom at any time and the poll adapts.
-/// The overlay dies with the app, so no display state can outlive a crash.
+/// The overlay dies with the app, and macOS restores the gamma curve when the
+/// app exits, so no display state can outlive a crash.
 /// No windows, timers or observers exist while the feature is off.
 final class ExtraBrightnessService: ObservableObject {
     static let shared = ExtraBrightnessService()
@@ -78,6 +84,8 @@ final class ExtraBrightnessService: ObservableObject {
     /// same panel re-announce itself (refresh rate and EDR mode changes);
     /// those must reuse the live windows, not rebuild them.
     private var overlayDisplayID: UInt32?
+    /// The gamma method's session on `overlayDisplayID`.
+    private var gamma: ExtraBrightnessGamma?
 
     private init() {}
 
@@ -113,14 +121,20 @@ final class ExtraBrightnessService: ObservableObject {
         let potential = Double(screen.maximumPotentialExtendedDynamicRangeColorComponentValue)
         guard let white = ExtraBrightnessSupport.sdrWhiteNits(backlightNits: backlight, headroom: headroom)
         else { return nil }
+        // The gamma gain is not capped at the headroom, but the light is:
+        // past it the brightest tones clip to the same white.
+        func gain(atPercent percent: Double) -> Double {
+            guard !ExtraBrightnessSupport.usesGammaMethod else { return ExtraBrightnessSupport.gammaGain(level: percent) }
+            return ExtraBrightnessSupport.renderFactor(level: percent / 100, currentEDR: headroom,
+                                                       potentialEDR: potential, reference: Self.panelReference)
+        }
         func nits(atPercent percent: Double) -> Int {
-            let factor = ExtraBrightnessSupport.renderFactor(level: percent / 100, currentEDR: headroom,
-                                                             potentialEDR: potential, reference: Self.panelReference)
-            return ExtraBrightnessSupport.displayNits(white * factor)
+            ExtraBrightnessSupport.displayNits(white * min(gain(atPercent: percent), max(headroom, 1)))
         }
         return .init(low: nits(atPercent: ExtraBrightnessSupport.levelRange.lowerBound),
                      current: nits(atPercent: Double(level)),
-                     high: nits(atPercent: ExtraBrightnessSupport.levelRange.upperBound))
+                     high: nits(atPercent: ExtraBrightnessSupport.levelRange.upperBound),
+                     gain: gain(atPercent: Double(level)))
     }
 
     /// The built-in backlight level in nits, from an undocumented framebuffer
@@ -230,6 +244,8 @@ final class ExtraBrightnessService: ObservableObject {
         nativeCaptureCheckPending = false
         nativeCaptureActive = false
         if !preservingObservers { removeObserver() }
+        gamma?.restore()
+        gamma = nil
         overlayWindows.forEach { $0.orderOut(nil) }
         overlayWindows = []
         overlayLayers = []
@@ -293,7 +309,7 @@ final class ExtraBrightnessService: ObservableObject {
             handleScreenChange()
             return
         }
-        if !overlayWindows.isEmpty, let triggerWindow,
+        if windowsAreUp, let triggerWindow,
            ExtraBrightnessSupport.canReuseSpaceWindows(
                sameDisplay: overlayDisplayID == Self.displayID(of: screen),
                inOwnSpace: overlaySpace != nil,
@@ -330,19 +346,27 @@ final class ExtraBrightnessService: ObservableObject {
         // headroom every time. Rebuilding the overlay for each one blinked
         // the boost off and on; with the panel and frame unchanged nothing
         // happens here at all and the poll keeps its own pace.
-        if !overlayWindows.isEmpty, overlayDisplayID == Self.displayID(of: screen) {
-            let frames = ExtraBrightnessSupport.overlayFrames(for: screen.frame)
-            if overlayWindows.map(\.frame) != frames {
+        if windowsAreUp, overlayDisplayID == Self.displayID(of: screen) {
+            let frames = ExtraBrightnessSupport.usesGammaMethod
+                ? [] : ExtraBrightnessSupport.overlayFrames(for: screen.frame)
+            let triggerFrame = Self.triggerFrame(on: screen)
+            if overlayWindows.map(\.frame) != frames || triggerWindow?.frame != triggerFrame {
                 for (window, frame) in zip(overlayWindows, frames) {
                     window.setFrame(frame, display: false)
                 }
-                triggerWindow?.setFrame(Self.triggerFrame(on: screen), display: false)
+                triggerWindow?.setFrame(triggerFrame, display: false)
                 renderIfNeeded()
             }
         } else {
             showOverlay(on: screen)
             renderIfNeeded()
         }
+    }
+
+    /// The windows the boost method needs are up: the trigger alone for the
+    /// gamma method, or the multiply halves for the overlay.
+    private var windowsAreUp: Bool {
+        ExtraBrightnessSupport.usesGammaMethod ? triggerWindow != nil : !overlayWindows.isEmpty
     }
 
     private static func displayID(of screen: NSScreen) -> UInt32? {
@@ -419,9 +443,17 @@ final class ExtraBrightnessService: ObservableObject {
         overlaySpace?.close()
         overlaySpace = NotchOverlaySpace()
 
+        // A rebuild on the same display keeps the boosted curve on screen.
+        if let gamma, gamma.display != Self.displayID(of: screen) {
+            gamma.restore()
+            self.gamma = nil
+        }
+
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue() else { return }
-        for frame in ExtraBrightnessSupport.overlayFrames(for: screen.frame) {
+        // The gamma method needs no screen-sized windows, only the trigger.
+        let frames = ExtraBrightnessSupport.usesGammaMethod ? [] : ExtraBrightnessSupport.overlayFrames(for: screen.frame)
+        for frame in frames {
             let window = NSWindow(contentRect: frame, styleMask: [.borderless],
                                   backing: .buffered, defer: false)
             // Above regular windows and the menu bar so the whole picture is
@@ -495,6 +527,7 @@ final class ExtraBrightnessService: ObservableObject {
         layer.pixelFormat = .rgba16Float
         layer.wantsExtendedDynamicRangeContent = true
         layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+        layer.isOpaque = !ExtraBrightnessSupport.usesGammaMethod
         layer.drawableSize = CGSize(width: 1, height: 1)
         layer.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
 
@@ -522,8 +555,12 @@ final class ExtraBrightnessService: ObservableObject {
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
         // Comfortably in extended range so the headroom engages, but dim
-        // enough that the single pixel stays unobtrusive.
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1.8, green: 1.8, blue: 1.8, alpha: 1.0)
+        // enough that the single pixel stays unobtrusive. With the gamma
+        // method a transparent extended range layer holds the headroom too,
+        // and a lit pixel would be boosted into a bright dot.
+        pass.colorAttachments[0].clearColor = ExtraBrightnessSupport.usesGammaMethod
+            ? MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            : MTLClearColor(red: 1.8, green: 1.8, blue: 1.8, alpha: 1.0)
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.endEncoding()
         commands.present(drawable)
@@ -543,7 +580,8 @@ final class ExtraBrightnessService: ObservableObject {
     /// snaps straight to the target.
     private func renderIfNeeded(immediate: Bool = false) {
         guard !screensAsleep else { return }
-        guard let screen = overlayScreen, !overlayLayers.isEmpty else { return }
+        let usesGamma = ExtraBrightnessSupport.usesGammaMethod
+        guard let screen = overlayScreen, usesGamma ? triggerLayer != nil : !overlayLayers.isEmpty else { return }
         // SecurityAgent's Touch ID / password panel and the Mac App Store's
         // PassKit purchase-authorization sheet (used even for free "Get"
         // installs) both stayed permanently hidden behind this overlay while
@@ -558,16 +596,28 @@ final class ExtraBrightnessService: ObservableObject {
         guard !Self.systemAuthorizationUIIsActive(), !nativeCaptureActive else {
             overlayWindows.forEach { $0.orderOut(nil) }
             triggerWindow?.orderOut(nil)
+            // Without the trigger the headroom lapses, and a boosted curve
+            // would then clip every bright tone to white.
+            if usesGamma { setGammaBoost(nil) }
             return
         }
         for window in overlayWindows where !window.isVisible { window.orderFrontRegardless() }
         if let triggerWindow, !triggerWindow.isVisible { triggerWindow.orderFrontRegardless() }
         presentTrigger()
-        let level = Double(UserDefaults.standard.integer(forKey: DefaultsKey.extraBrightnessLevel)) / 100.0
+        let percent = Double(UserDefaults.standard.integer(forKey: DefaultsKey.extraBrightnessLevel))
+        let level = percent / 100.0
         let headroom = Double(screen.maximumExtendedDynamicRangeColorComponentValue)
         let potential = Double(screen.maximumPotentialExtendedDynamicRangeColorComponentValue)
         let engaged = headroom > ExtraBrightnessSupport.headroomThreshold
         disengagedTicks = engaged ? 0 : disengagedTicks + 1
+        if usesGamma {
+            // The curve waits for the headroom, since a gain without it only
+            // clips. A boost already on screen rides out a short dropout.
+            let holding = gamma?.appliedGain != nil
+                && disengagedTicks <= ExtraBrightnessSupport.dropoutGraceTicks
+            setGammaBoost(engaged || holding ? ExtraBrightnessSupport.gammaGain(level: percent) : nil)
+            return
+        }
         let instantaneous = ExtraBrightnessSupport.renderFactor(level: level, currentEDR: headroom,
                                                                 potentialEDR: potential,
                                                                 reference: Self.panelReference)
@@ -608,5 +658,89 @@ final class ExtraBrightnessService: ObservableObject {
         if waitUntilScheduled { commands.waitUntilScheduled() }
         let visible = factor > 1.001
         if boosting != visible { boosting = visible }
+    }
+
+    /// Puts `gain` on the built-in display's curve, or the display's own
+    /// curve back for nil. While another app's boost holds the curve, this
+    /// app's boost stays off.
+    private func setGammaBoost(_ gain: Double?) {
+        var applied = false
+        if let gain, let id = overlayDisplayID {
+            if gamma == nil { gamma = ExtraBrightnessGamma(display: id) }
+            applied = gamma?.apply(gain: gain) ?? false
+        } else {
+            gamma?.restore()
+        }
+        if boosting != applied { boosting = applied }
+    }
+}
+
+/// The gamma method's hold on the built-in display's curve. Each apply reads
+/// the live curve back, because macOS puts the display's own curve back on
+/// wake and another app can boost the same curve. macOS also restores the
+/// curve when the process exits, even after a crash, so only turning the
+/// boost off needs `restore()`.
+private final class ExtraBrightnessGamma {
+    private static let sampleCount = 256
+    let display: CGDirectDisplayID
+    /// The display's own curve at full precision, which `restore()` puts back.
+    private var original: [[CGGammaValue]] = []
+    /// The same curve at `sampleCount` entries, which the gain scales.
+    private var baseline: [[CGGammaValue]] = []
+    /// The gain on screen now, or nil while the curve is not this app's.
+    private(set) var appliedGain: Float?
+
+    init(display: CGDirectDisplayID) {
+        self.display = display
+    }
+
+    /// Puts the baseline times `gain` on the display. A live curve that is
+    /// not this app's is either the display's own, which becomes the new
+    /// baseline, or another app's boost. That one is left alone, since
+    /// writing over it would start a tug of war, and the next tick retries.
+    func apply(gain: Double) -> Bool {
+        guard let live = Self.read(display, capacity: Self.sampleCount) else { return false }
+        let target = Float(gain)
+        if let appliedGain, carries(live, gain: appliedGain) {
+            if appliedGain == target { return true }
+        } else if ExtraBrightnessSupport.isUnboostedGammaTable(live),
+                  let full = Self.read(display, capacity: max(Int(CGDisplayGammaTableCapacity(display)),
+                                                              Self.sampleCount)),
+                  ExtraBrightnessSupport.isUnboostedGammaTable(full) {
+            baseline = live
+            original = full
+        } else {
+            appliedGain = nil
+            return false
+        }
+        let scaled = baseline.map { channel in channel.map { $0 * target } }
+        guard CGSetDisplayTransferByTable(display, UInt32(scaled[0].count), scaled[0], scaled[1],
+                                          scaled[2]) == .success else { return false }
+        appliedGain = target
+        return true
+    }
+
+    /// Puts the display's own curve back if the live one is still this app's.
+    func restore() {
+        defer { appliedGain = nil }
+        guard let gain = appliedGain, original.count == 3,
+              let live = Self.read(display, capacity: Self.sampleCount), carries(live, gain: gain) else { return }
+        _ = CGSetDisplayTransferByTable(display, UInt32(original[0].count), original[0], original[1], original[2])
+    }
+
+    private func carries(_ live: [[CGGammaValue]], gain: Float) -> Bool {
+        guard let liveRed = live.first, let baseRed = baseline.first else { return false }
+        return ExtraBrightnessSupport.gammaTableCarriesGain(live: liveRed, baseline: baseRed, gain: gain)
+    }
+
+    private static func read(_ display: CGDirectDisplayID, capacity: Int) -> [[CGGammaValue]]? {
+        var red = [CGGammaValue](repeating: 0, count: capacity)
+        var green = red
+        var blue = red
+        var count: UInt32 = 0
+        guard CGGetDisplayTransferByTable(display, UInt32(capacity), &red, &green, &blue, &count) == .success,
+              count > 1 else { return nil }
+        let length = Int(min(count, UInt32(capacity)))
+        return [red, green, blue].map { Array($0.prefix(length)) }
     }
 }
