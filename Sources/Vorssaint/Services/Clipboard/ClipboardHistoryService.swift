@@ -336,11 +336,25 @@ final class ClipboardHistoryService: ObservableObject {
     /// A reused recent entry moves to the top of the recent ones, the way a
     /// fresh copy of the same content does, and a selection keeps the order
     /// it was pasted in. A pinned entry keeps its place: pinned entries hold
-    /// an order set by hand and the first ⌘1 to ⌘9 shortcuts.
+    /// an order set by hand and the first ⌘1 to ⌘9 shortcuts. With "Move
+    /// reused items to the top" off, every reused entry keeps its place.
     private func touch(_ entryIDs: [UUID]) {
         var pasteOrder: [UUID: Int] = [:]
         for id in entryIDs where pasteOrder[id] == nil { pasteOrder[id] = pasteOrder.count }
         let now = Date()
+        guard reusedEntriesMoveToTop else {
+            // One assignment, as below: each element write fires the observer.
+            var updated = entries
+            var didUpdate = false
+            for index in updated.indices where pasteOrder[updated[index].id] != nil {
+                updated[index].copiedAt = now
+                didUpdate = true
+            }
+            guard didUpdate else { return }
+            entries = updated
+            save()
+            return
+        }
         var didUpdate = false
         var pinned: [ClipboardHistoryEntry] = []
         var reused: [ClipboardHistoryEntry] = []
@@ -1044,6 +1058,7 @@ final class ClipboardHistoryService: ObservableObject {
                               keepsSource: Bool) {
         let hash = Self.sha256Hex(image.data)
         if let existing = entries.first(where: { $0.kind == .image && $0.imageHash == hash }) {
+            let keptIndex = keptReusePosition(of: existing)
             entries.removeAll { $0.id == existing.id }
             insertPromoted(ClipboardHistoryEntry(id: existing.id,
                                                  text: "",
@@ -1055,7 +1070,7 @@ final class ClipboardHistoryService: ObservableObject {
                                                  imageWidth: existing.imageWidth,
                                                  imageHeight: existing.imageHeight,
                                                  note: existing.note),
-                           source: keepsSource ? existing.sourceBundleID : source)
+                           source: keepsSource ? existing.sourceBundleID : source, at: keptIndex)
         } else {
             guard let name = ClipboardImageStore.store(image.data) else { return }
             insertPromoted(ClipboardHistoryEntry(text: "",
@@ -1072,6 +1087,7 @@ final class ClipboardHistoryService: ObservableObject {
 
     private func promoteFiles(_ paths: [String], source: String?, keepsSource: Bool) {
         let existing = entries.first(where: { $0.kind == .files && $0.filePaths == paths })
+        let keptIndex = existing.flatMap(keptReusePosition)
         entries.removeAll { $0.kind == .files && $0.filePaths == paths }
         if let existing {
             insertPromoted(ClipboardHistoryEntry(id: existing.id,
@@ -1081,7 +1097,7 @@ final class ClipboardHistoryService: ObservableObject {
                                                  kind: .files,
                                                  filePaths: paths,
                                                  note: existing.note),
-                           source: keepsSource ? existing.sourceBundleID : source)
+                           source: keepsSource ? existing.sourceBundleID : source, at: keptIndex)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: "", kind: .files, filePaths: paths), source: source)
         }
@@ -1125,6 +1141,7 @@ final class ClipboardHistoryService: ObservableObject {
         }
 
         let existing = entries.first(where: { $0.kind == .text && $0.text == text })
+        let keptIndex = existing.flatMap(keptReusePosition)
         entries.removeAll { $0.kind == .text && $0.text == text }
         if let existing {
             insertPromoted(ClipboardHistoryEntry(id: existing.id,
@@ -1132,7 +1149,7 @@ final class ClipboardHistoryService: ObservableObject {
                                                  copiedAt: Date(),
                                                  pinnedAt: existing.pinnedAt,
                                                  note: existing.note),
-                           source: keepsSource ? existing.sourceBundleID : source)
+                           source: keepsSource ? existing.sourceBundleID : source, at: keptIndex)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: text), source: source)
         }
@@ -1166,11 +1183,27 @@ final class ClipboardHistoryService: ObservableObject {
         entries.firstIndex { !$0.isPinned } ?? entries.endIndex
     }
 
+    /// Whether reused content, pasted from the history or copied again, moves
+    /// to the top. Off, it keeps its place and only its date changes.
+    private var reusedEntriesMoveToTop: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryMoveReusedToTop)
+    }
+
+    /// Where content copied again goes back, when reused entries keep their
+    /// place. Every other match of the same content sits after the first, so
+    /// the index still holds once they are removed.
+    private func keptReusePosition(of existing: ClipboardHistoryEntry) -> Int? {
+        guard !reusedEntriesMoveToTop else { return nil }
+        return entries.firstIndex { $0.id == existing.id }
+    }
+
     /// A copy taken again takes the app it came from this time.
-    private func insertPromoted(_ entry: ClipboardHistoryEntry, source: String?) {
+    private func insertPromoted(_ entry: ClipboardHistoryEntry, source: String?, at keptIndex: Int? = nil) {
         var entry = entry
         entry.sourceBundleID = source
-        if entry.isPinned {
+        if let keptIndex {
+            entries.insert(entry, at: min(keptIndex, entries.endIndex))
+        } else if entry.isPinned {
             entries.insert(entry, at: 0)
         } else {
             entries.insert(entry, at: firstRecentIndex)

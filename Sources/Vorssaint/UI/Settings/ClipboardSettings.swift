@@ -18,6 +18,7 @@ struct ClipboardSettings: View {
     @AppStorage(DefaultsKey.clipboardHistoryIncludeImagesFiles) private var includeImagesFiles = true
     @AppStorage(DefaultsKey.clipboardHistoryShortcutEnabled) private var shortcutEnabled = true
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
+    @AppStorage(DefaultsKey.clipboardHistoryMoveReusedToTop) private var moveReusedToTop = true
     @AppStorage(DefaultsKey.clipboardHistoryLayout) private var historyLayout = ClipboardHistoryLayout.list
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreview) private var menuBarPreview = false
     @AppStorage(DefaultsKey.clipboardHistoryMenuBarPreviewLength)
@@ -211,6 +212,12 @@ struct ClipboardSettings: View {
             }
             .pickerStyle(.segmented)
             Toggle(text.showSourceAppIconsInList, isOn: $showSourceAppIcons)
+            // Not disabled with capture off either: pasting from the saved
+            // items reorders them too.
+            Toggle(text.moveReusedToTop, isOn: $moveReusedToTop)
+            Text(text.moveReusedToTopCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Button {
                 ClipboardHistoryService.shared.showHistoryWindow()
             } label: {
