@@ -105,6 +105,7 @@ enum QuickLauncherContract {
             (.windowLayout, .windowLayout, nil, nil),
             (.homebrew, .homebrew, nil, nil),
             (.media, .mediaTools, nil, nil),
+            (.pdfCompressor, .mediaTools, nil, nil),
             (.urlCleaner, .urlCleaner, nil, nil),
             (.uninstaller, .uninstaller, nil, nil),
             (.cleaner, .cleaner, nil, nil),

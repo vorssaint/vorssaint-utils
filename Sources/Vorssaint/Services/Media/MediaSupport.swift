@@ -8,7 +8,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum MediaTool: String, CaseIterable, Identifiable {
-    case videoCompressor, gifMaker, imageCompressor, textExtractor
+    case videoCompressor, gifMaker, imageCompressor, pdfCompressor, textExtractor
 
     var id: String { rawValue }
 
@@ -18,11 +18,15 @@ enum MediaTool: String, CaseIterable, Identifiable {
             return [.movie, .video, .mpeg4Movie, .quickTimeMovie]
         case .imageCompressor, .textExtractor:
             return [.image]
+        case .pdfCompressor:
+            return [.pdf]
         }
     }
 
+    var supportsBatch: Bool { self == .imageCompressor || self == .pdfCompressor }
+
     func acceptsInputs(_ urls: [URL]) -> Bool {
-        guard !urls.isEmpty, self == .imageCompressor || urls.count == 1 else { return false }
+        guard !urls.isEmpty, supportsBatch || urls.count == 1 else { return false }
         return urls.allSatisfy { url in
             guard url.isFileURL else { return false }
             // Follow the selected link for its current type, keeping the user's
