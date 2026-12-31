@@ -590,6 +590,7 @@ extension Strings {
         extraBrightnessName: "Brillo extra",
         extraBrightnessCaption: "Usa la reserva HDR de la pantalla para superar el brillo máximo. Consume más batería y el Mac puede calentarse.",
         extraBrightnessLevelLabel: "Intensidad",
+        extraBrightnessNitsFormat: "%d nits",
         extraBrightnessUnsupported: "Disponible solo en pantallas XDR, como las del MacBook Pro de 14 y 16 pulgadas.",
         shelfHotkeyLabel: "Atajo",
         shelfOpenNow: "Abrir ahora",

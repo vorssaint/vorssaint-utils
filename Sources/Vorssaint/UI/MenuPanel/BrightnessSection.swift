@@ -53,6 +53,7 @@ struct BrightnessSection: View {
                 if AppFeature.extraBrightness.isAvailable {
                     Divider()
                     ExtraBrightnessPanelToggle()
+                    ExtraBrightnessPanelLevel()
                 }
                 Divider()
                 optionsDisclosure
@@ -352,6 +353,82 @@ private struct ExtraBrightnessPanelToggle: View {
             .help(service.supported ? l10n.s.extraBrightnessCaption : l10n.s.extraBrightnessUnsupported)
             .onChange(of: enabled) { _, _ in service.syncWithPreferences() }
             .onAppear { service.syncWithPreferences() }
+    }
+}
+
+/// The Energy page's level slider, repeated under the panel switch so the
+/// boost can be tuned without opening Settings. Like that slider, it shows
+/// only on a supported panel while the switch is on.
+private struct ExtraBrightnessPanelLevel: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var service = ExtraBrightnessService.shared
+    @AppStorage(DefaultsKey.extraBrightnessEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.extraBrightnessLevel) private var level = 100
+
+    var body: some View {
+        if enabled, service.supported {
+            VStack(spacing: 2) {
+                Slider(value: levelBinding, in: ExtraBrightnessSupport.levelRange,
+                       step: ExtraBrightnessSupport.levelStep)
+                    .controlSize(.small)
+                    .accessibilityLabel(l10n.s.extraBrightnessLevelLabel)
+                ExtraBrightnessNitsScale(level: level)
+            }
+        }
+    }
+
+    private var levelBinding: Binding<Double> {
+        Binding(get: { Double(level) },
+                set: { newValue in
+                    level = Int(newValue)
+                    ExtraBrightnessService.shared.levelDidChange()
+                })
+    }
+}
+
+/// The level slider's scale in nits, shown under the slider on the menu panel
+/// and the Energy page: the white at the lowest level, at `level` with its
+/// multiplier, and at full boost. Without a backlight reading it shows the
+/// level's percent.
+struct ExtraBrightnessNitsScale: View {
+    let level: Int
+    var font: Font = .system(size: 10, weight: .medium).monospacedDigit()
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var service = ExtraBrightnessService.shared
+    /// Read when the scale appears and on each change, since the brightness
+    /// keys and the granted headroom move it.
+    @State private var scale: ExtraBrightnessSupport.NitsScale?
+
+    var body: some View {
+        HStack {
+            if let scale {
+                Text(nits(scale.low))
+                Spacer(minLength: 4)
+                Text("\(nits(scale.current)) (\(multiplier(scale.gain)))").fontWeight(.semibold)
+                Spacer(minLength: 4)
+                Text(nits(scale.high))
+            } else {
+                Spacer(minLength: 4)
+                Text("\(level)%").fontWeight(.semibold)
+            }
+        }
+        .font(font)
+        .foregroundStyle(.secondary)
+        .onAppear(perform: refresh)
+        .onChange(of: level) { _, _ in refresh() }
+        .onChange(of: service.boosting) { _, _ in refresh() }
+    }
+
+    private func nits(_ value: Int) -> String {
+        String(format: l10n.s.extraBrightnessNitsFormat, value)
+    }
+
+    private func multiplier(_ gain: Double) -> String {
+        gain.formatted(.number.precision(.fractionLength(1))) + "×"
+    }
+
+    private func refresh() {
+        scale = service.nitsScale(level: level)
     }
 }
 

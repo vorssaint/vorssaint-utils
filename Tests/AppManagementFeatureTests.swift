@@ -320,6 +320,38 @@ enum AppManagementFeatureTests {
                                                             potentialEDR: 2.0),
                    "\(model) has no XDR panel and its fake 2x headroom does not qualify")
         }
+        suite.expect(abs((ExtraBrightnessSupport.sdrWhiteNits(backlightNits: 1229, headroom: 5.35) ?? 0) - 229.7) < 0.1,
+               "standard white is the backlight level divided by the granted headroom")
+        suite.expect(ExtraBrightnessSupport.sdrWhiteNits(backlightNits: 500, headroom: 0.5) == 500,
+               "a headroom below 1 leaves the backlight level as standard white")
+        suite.expect(ExtraBrightnessSupport.sdrWhiteNits(backlightNits: 0, headroom: 5) == nil,
+               "a zero backlight reading gives no estimate")
+        suite.expect(ExtraBrightnessSupport.displayNits(26.4) == 26 && ExtraBrightnessSupport.displayNits(99.4) == 99,
+               "a dim screen shows whole nits")
+        suite.expect(ExtraBrightnessSupport.displayNits(363) == 360 && ExtraBrightnessSupport.displayNits(725) == 730,
+               "a brighter screen shows nits in tens")
+        suite.expect(abs(ExtraBrightnessSupport.gammaGain(level: 100) - 1.58) < 1e-9,
+               "100% keeps the overlay's full boost on 500 nit panels")
+        suite.expect(abs(ExtraBrightnessSupport.gammaGain(level: 10) - 1.058) < 1e-9,
+               "the lowest level is a tenth of the 100% boost")
+        suite.expect(abs(ExtraBrightnessSupport.gammaGain(level: 200) - 2.29) < 1e-9,
+               "levels past 100% climb linearly toward 3x")
+        suite.expect(ExtraBrightnessSupport.gammaGain(level: 300) == 3.0
+                     && ExtraBrightnessSupport.gammaGain(level: 400) == 3.0,
+               "300% reaches 3x and higher stored levels stop there")
+        let curve: [Float] = [0, 0.5, 1.0]
+        suite.expect(ExtraBrightnessSupport.isUnboostedGammaTable([curve, curve, curve]),
+               "a display's own curve is a usable baseline")
+        suite.expect(!ExtraBrightnessSupport.isUnboostedGammaTable([curve, [0, 0.5, 1.2], curve]),
+               "a curve another app boosted is refused as a baseline")
+        suite.expect(!ExtraBrightnessSupport.isUnboostedGammaTable([curve, [0, .nan, 1.0], curve])
+                     && !ExtraBrightnessSupport.isUnboostedGammaTable([]),
+               "a broken or empty curve is refused as a baseline")
+        suite.expect(ExtraBrightnessSupport.gammaTableCarriesGain(live: [0, 1.0, 2.0], baseline: curve, gain: 2),
+               "the live curve still carries the boost")
+        suite.expect(!ExtraBrightnessSupport.gammaTableCarriesGain(live: curve, baseline: curve, gain: 2)
+                     && !ExtraBrightnessSupport.gammaTableCarriesGain(live: [0, 2.0], baseline: curve, gain: 2),
+               "a curve macOS put back, or one of another length, does not carry the boost")
         suite.expect(ExtraBrightnessSupport.isSupportedPanel(model: "Mac99,1",
                                                        localizedName: "Built-in Display",
                                                        potentialEDR: 16.0),

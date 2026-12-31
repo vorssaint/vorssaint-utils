@@ -636,6 +636,7 @@ extension Strings {
         extraBrightnessName: "Brillantor addicional",
         extraBrightnessCaption: "Fa servir el marge HDR de la pantalla per superar la brillantor màxima. Consumeix més bateria i el Mac es pot escalfar.",
         extraBrightnessLevelLabel: "Intensitat",
+        extraBrightnessNitsFormat: "%d nits",
         extraBrightnessUnsupported: "Només disponible en pantalles XDR, com les dels MacBook Pro de 14 i 16 polzades.",
         shelfHotkeyLabel: "Drecera",
         shelfOpenNow: "Obre ara",

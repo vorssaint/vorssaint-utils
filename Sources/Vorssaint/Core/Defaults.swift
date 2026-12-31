@@ -234,7 +234,7 @@ enum DefaultsKey {
     static let shelfShortcutAddsFinderSelection = "shelfShortcutAddsFinderSelection"
     static let shelfAutomaticExclusions = "shelfAutomaticExclusions" // [bundle id] blocks automatic opening only
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
-    static let extraBrightnessLevel = "extraBrightnessLevel"   // Int percent 0-100
+    static let extraBrightnessLevel = "extraBrightnessLevel"   // Int percent 10-100, 10-300 on macOS 27+
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
     static let brightnessOSDEnabled = "brightnessOSDEnabled" // brightness adjustment overlay

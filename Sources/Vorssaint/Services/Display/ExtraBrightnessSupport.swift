@@ -59,6 +59,71 @@ enum ExtraBrightnessSupport {
     /// The panel has real headroom past this (values near 1 are noise).
     static let headroomThreshold: Double = 1.05
 
+    /// Whether the boost scales the built-in display's gamma table instead of
+    /// drawing the multiply overlay. It was verified on macOS 27 only, so
+    /// older versions keep the overlay.
+    static let usesGammaMethod = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+
+    /// The level slider's range and step, in percent. The Energy page and the
+    /// menu panel share them so both write the same stored values. Levels past
+    /// 100% exist only with the gamma method.
+    static let levelRange: ClosedRange<Double> = 10...(usesGammaMethod ? gammaMaxLevel : 100)
+    static let levelStep: Double = 5
+
+    /// 100% keeps the overlay's full boost on 500 nit panels, so a stored
+    /// level gives about the same light with either method. 300% reaches 3×,
+    /// the most that looked right in a visual test at 5.35× headroom.
+    static let gammaFullLevelGain = 1.58
+    static let gammaMaxGain = 3.0
+    static let gammaMaxLevel: Double = 300
+
+    /// The gamma gain at `level` percent: linear up to 100%, then linear
+    /// again from 100% to 300%.
+    static func gammaGain(level: Double) -> Double {
+        let clamped = min(max(level, 0), gammaMaxLevel)
+        guard clamped > 100 else { return 1 + clamped / 100 * (gammaFullLevelGain - 1) }
+        return gammaFullLevelGain
+            + (clamped - 100) / (gammaMaxLevel - 100) * (gammaMaxGain - gammaFullLevelGain)
+    }
+
+    /// A curve with an entry above 1.01 already carries another app's boost.
+    /// Using it as the baseline would stack the two boosts.
+    static func isUnboostedGammaTable(_ channels: [[Float]]) -> Bool {
+        !channels.isEmpty && channels.allSatisfy { channel in
+            !channel.isEmpty && channel.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1.01 }
+        }
+    }
+
+    /// Whether the live curve is still `baseline` times `gain`. macOS puts
+    /// the display's own curve back on wake and on some display changes.
+    static func gammaTableCarriesGain(live: [Float], baseline: [Float], gain: Float) -> Bool {
+        guard live.count == baseline.count, let last = live.last, let expected = baseline.last else { return false }
+        return abs(last - expected * gain) < 0.005
+    }
+
+    /// White in nits at the level slider's two ends and at its current level,
+    /// plus the multiplier at the current level.
+    struct NitsScale: Equatable {
+        let low: Int
+        let current: Int
+        let high: Int
+        let gain: Double
+    }
+
+    /// Standard white in nits from the backlight level macOS reports. The
+    /// backlight runs at standard white times the granted headroom, and macOS
+    /// scales pixels down to match. Nil for a missing or zero reading.
+    static func sdrWhiteNits(backlightNits: Double, headroom: Double) -> Double? {
+        guard backlightNits > 0, backlightNits.isFinite, headroom.isFinite else { return nil }
+        return backlightNits / max(headroom, 1)
+    }
+
+    /// The reading is an estimate, so it shows in tens, or in whole nits on a
+    /// dim screen where tens would hide the change.
+    static func displayNits(_ nits: Double) -> Int {
+        nits < 100 ? Int(nits.rounded()) : Int((nits / 10).rounded()) * 10
+    }
+
     /// Panels that only fake EDR by dimming the rest of the screen (every
     /// MacBook Air, the Intel MacBook Pro, the iMac) report a potential
     /// headroom of exactly 2.0; true XDR panels report far above it (16.0

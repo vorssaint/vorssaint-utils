@@ -589,6 +589,7 @@ extension Strings {
         extraBrightnessName: "Extra jas",
         extraBrightnessCaption: "Využívá HDR rezervu displeje, aby překročil maximální jas. Spotřebuje více baterie a Mac se může zahřívat.",
         extraBrightnessLevelLabel: "Intenzita",
+        extraBrightnessNitsFormat: "%d nitů",
         extraBrightnessUnsupported: "Dostupné jen na XDR displejích, například na 14 a 16palcovém MacBooku Pro.",
         shelfHotkeyLabel: "Zkratka",
         shelfOpenNow: "Otevřít nyní",

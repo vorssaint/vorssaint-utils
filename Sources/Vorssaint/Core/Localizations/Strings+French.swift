@@ -590,6 +590,7 @@ extension Strings {
         extraBrightnessName: "Luminosité extra",
         extraBrightnessCaption: "Utilise la réserve HDR de l’écran pour dépasser la luminosité maximale. Consomme plus de batterie et le Mac peut chauffer.",
         extraBrightnessLevelLabel: "Intensité",
+        extraBrightnessNitsFormat: "%d nits",
         extraBrightnessUnsupported: "Disponible uniquement sur les écrans XDR, comme ceux des MacBook Pro 14 et 16 pouces.",
         shelfHotkeyLabel: "Raccourci",
         shelfOpenNow: "Ouvrir maintenant",
