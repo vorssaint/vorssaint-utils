@@ -1044,6 +1044,8 @@ extension Strings {
         cleanerTrashNote: "Buidar la paperera és definitiu.",
         cleanerCatDeviceBackups: "Còpies de seguretat de l’iPhone",
         cleanerDeviceBackupsCaption: "Les còpies de seguretat antigues de l’iPhone i l’iPad ocupen una bona part de l’emmagatzematge que el macOS anomena “Altres”. Elimina només les que ja no necessitis; se’n fa una de nova quan tornes a connectar el dispositiu.",
+        cleanerCatLaunchCopies: "Còpies d’inici dels navegadors",
+        cleanerLaunchCopiesCaption: "Còpies que el Chrome i altres navegadors Chromium fan de si mateixos quan s’obren i que deixen després d’una fallada o un tancament forçat. La còpia d’un navegador obert no apareix mai. L’espai que una còpia comparteix amb altres arxius no es compta, de manera que la neteja pot alliberar més del que s’indica.",
         cleanerCatScreenshots: "Captures de pantalla oblidades",
         cleanerScreenshotsCaptionFormat: "Captures de pantalla que fa %d dies que no obres i que encara tenen el nom i la carpeta que els va donar el macOS. Les que has canviat de nom o de lloc no apareixen mai aquí.",
         cleanerScreenshotsSettingCaption: "L’anàlisi mostra les captures de pantalla que fa aquest temps que no obres, sense marcar i amb la mida total.",

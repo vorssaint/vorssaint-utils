@@ -1008,6 +1008,8 @@ extension Strings {
         cleanerTrashNote: "Het legen van de prullenmand is definitief.",
         cleanerCatDeviceBackups: "iPhone-reservekopieën",
         cleanerDeviceBackupsCaption: "Oude iPhone- en iPad-reservekopieën nemen veel ruimte in van de opslag die macOS ‘Overige’ noemt. Verwijder alleen wat je niet meer nodig hebt. Er wordt een nieuwe reservekopie gemaakt zodra je het apparaat weer aansluit.",
+        cleanerCatLaunchCopies: "Startkopieën van browsers",
+        cleanerLaunchCopiesCaption: "Kopieën die Chrome en andere Chromium-browsers bij het openen van zichzelf maken en achterlaten na een crash of geforceerde stop. De kopie van een geopende browser verschijnt hier nooit. Ruimte die een kopie met andere bestanden deelt, telt niet mee, dus opruimen kan meer vrijmaken dan wordt getoond.",
         cleanerCatScreenshots: "Vergeten schermafbeeldingen",
         cleanerScreenshotsCaptionFormat: "Schermafbeeldingen die je %d dagen niet hebt geopend en die nog de naam en map van macOS hebben. Afbeeldingen die je hebt hernoemd of verplaatst, verschijnen hier nooit.",
         cleanerScreenshotsSettingCaption: "De scan toont schermafbeeldingen die je zo lang niet hebt geopend, niet aangevinkt en met hun totale grootte.",

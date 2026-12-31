@@ -1009,6 +1009,8 @@ extension Strings {
         cleanerTrashNote: "Vysypání Koše je nevratné.",
         cleanerCatDeviceBackups: "Zálohy iPhonu",
         cleanerDeviceBackupsCaption: "Staré zálohy iPhonu a iPadu zabírají velkou část úložiště, které macOS označuje jako Ostatní. Odstraňte jen ty, které už nepotřebujete; nová záloha vznikne, až zařízení znovu připojíte.",
+        cleanerCatLaunchCopies: "Kopie prohlížečů při spuštění",
+        cleanerLaunchCopiesCaption: "Kopie, které si Chrome a další prohlížeče Chromium vytvářejí při spuštění a které zůstanou po pádu nebo vynuceném ukončení. Kopie spuštěného prohlížeče se nikdy nezobrazí. Místo, které kopie sdílí s jinými soubory, se nepočítá, takže vyčištění může uvolnit více, než je uvedeno.",
         cleanerCatScreenshots: "Zapomenuté snímky obrazovky",
         cleanerScreenshotsCaptionFormat: "Snímky obrazovky, které jste neotevřeli %d dní a které mají stále název a složku od macOS. Přejmenované nebo přesunuté se zde nikdy nezobrazí.",
         cleanerScreenshotsSettingCaption: "Kontrola zobrazí neoznačené snímky obrazovky, které jste tak dlouho neotevřeli, i s jejich celkovou velikostí.",
