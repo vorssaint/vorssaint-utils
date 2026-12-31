@@ -30,9 +30,24 @@ final class PreciseVolumeRollerService: ObservableObject {
     private var feedback: (key: Int32, step: Int, monitorTarget: BrightnessSupport.SpeakerTarget?,
                            applied: Bool, released: Bool)?
     private var feedbackStep = 0
+    /// Where the presses not yet confirmed by the monitor will leave it.
+    private var predicted: (level: Double, muted: Bool)?
+    /// A queued press leaves silence, so the HUD waits for the monitor's reading.
+    private var awaitingReadback = false
+    /// The monitor's last reading, which a failed write rolls the HUD back to
+    /// even after the failure takes the output off the monitor path.
+    private var confirmed: (target: BrightnessSupport.SpeakerTarget, level: Double, muted: Bool)?
     private static let volumeFeedback = NSSound(
         contentsOfFile: "/System/Library/LoginPlugins/BezelServices.loginPlugin/Contents/Resources/volume.aiff",
         byReference: true)
+    /// Starting playback can block about 0.2 s while an idle output wakes,
+    /// which froze the HUD's first frames on the main thread.
+    private static let feedbackQueue = DispatchQueue(label: "com.vorssaint.volume-feedback",
+                                                     qos: .userInteractive)
+    /// Clicks still sounding, on the feedback queue. Each press plays its own
+    /// copy: stopping and restarting one sound reopened the output, and a
+    /// monitor's speakers answered quick presses with a second of silence.
+    private static var soundingClicks: [NSSound] = []
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
@@ -318,14 +333,59 @@ final class PreciseVolumeRollerService: ObservableObject {
     private func applyMonitorVolumeKey(_ action: BrightnessSupport.VolumeKeyAction,
                                        target: BrightnessSupport.SpeakerTarget, fine: Bool, step: Int) {
         let mixer = AppVolumeMixer.shared
-        guard mixer.monitorOutput?.target == target else {
+        guard let output = mixer.monitorOutput, output.target == target else {
             if feedback?.step == step { feedback = nil }
             return
         }
+        let settings = BrightnessService.shared.monitorVolumeKeySettings
+        // A DDC write takes a tenth of a second or more, so the HUD shows the
+        // press now, like macOS, and the reading once the last write lands.
+        if predicted == nil { confirmed = (target, output.volume, output.muted == true) }
+        let base = predicted ?? (output.volume, output.muted == true)
+        let next: (level: Double, muted: Bool)
+        switch action {
+        case let .step(direction):
+            let level = settings.expectedLevel(from: base.level, direction: direction, fine: fine)
+            next = (level, level == 0 || base.muted && direction < 0)
+        case .toggleMute:
+            // Unmuting first brings a louder level down to the ceiling.
+            next = (min(base.level, Double(settings.maximumPercent) / 100), !base.muted)
+        }
+        // Leaving silence (mute, or zero on monitors without one) waits for the
+        // readback, since some monitors unmute at an old, loud level. Presses
+        // queued behind it wait too, rather than step from a stale level.
+        if base.muted || base.level == 0, !next.muted { awaitingReadback = true }
+        predicted = next
+        if !awaitingReadback { Self.showMonitorFeedback(level: next.level, muted: next.muted) }
+        // Like macOS, each step clicks on release.
+        if feedback?.step == step, case .step = action, !awaitingReadback {
+            feedback?.applied = true
+            playFeedbackIfReady()
+        }
         func landed(_ result: AppVolumeMixer.OutputKeyResult) {
             let applied = result == .applied && mixer.monitorOutput?.target == target
-            if applied { Self.showMonitorFeedback() }
-            guard feedback?.step == step else { return }
+            if let output = mixer.monitorOutput, output.target == target {
+                confirmed = (target, output.volume, output.muted == true)
+            }
+            if step == feedbackStep {
+                let shown = awaitingReadback ? nil : predicted
+                predicted = nil
+                awaitingReadback = false
+                if let confirmed, confirmed.target == target {
+                    // Muted shows no level, and half a 1% step is the level
+                    // already shown; showing it again restarts the dismiss.
+                    let confirmsShown = shown.map {
+                        $0.muted == confirmed.muted
+                            && (confirmed.muted || abs($0.level - confirmed.level) < 0.005)
+                    }
+                    // With nothing shown yet, only a landed press announces a level.
+                    if confirmsShown == false || confirmsShown == nil && applied {
+                        Self.showMonitorFeedback(level: confirmed.level, muted: confirmed.muted,
+                                                 correcting: confirmsShown != nil)
+                    }
+                }
+            }
+            guard feedback?.step == step, feedback?.applied == false else { return }
             // Like macOS, the mute key clicks only when it unmutes.
             if applied, action != .toggleMute || mixer.monitorOutput?.muted == false {
                 feedback?.applied = true
@@ -336,7 +396,6 @@ final class PreciseVolumeRollerService: ObservableObject {
         }
         switch action {
         case let .step(direction):
-            let settings = BrightnessService.shared.monitorVolumeKeySettings
             mixer.requestOutputStep(level: {
                 settings.requestedLevel(from: $0, direction: direction, fine: fine)
             }, raises: direction > 0, completion: landed)
@@ -347,11 +406,12 @@ final class PreciseVolumeRollerService: ObservableObject {
 
     /// Shows the monitor's level after a key moved it. The island takes the
     /// notice when it can; the brightness overlay is the fallback.
-    private static func showMonitorFeedback() {
-        if NotchService.shared.showCurrentVolume() { return }
+    private static func showMonitorFeedback(level: Double, muted: Bool, correcting: Bool = false) {
+        if NotchService.shared.showVolume(level, muted: muted) { return }
+        let kind: BrightnessOSDView.Kind = muted ? .mutedVolume : .volume
+        if correcting { return BrightnessOSD.correct(level: level, kind: kind) }
         guard let output = AppVolumeMixer.shared.monitorOutput else { return }
-        BrightnessOSD.show(displayID: output.target.displayID, level: output.volume,
-                           kind: output.muted == true ? .mutedVolume : .volume)
+        BrightnessOSD.show(displayID: output.target.displayID, level: level, kind: kind)
     }
 
     private func routeNotchVolume(_ nsEvent: NSEvent, event: CGEvent) -> Bool {
@@ -451,11 +511,14 @@ final class PreciseVolumeRollerService: ObservableObject {
     }
 
     private static func playVolumeClick(on deviceUID: String? = nil) {
-        guard let sound = volumeFeedback else { return }
-        sound.stop()
-        sound.playbackDeviceIdentifier = deviceUID
-        guard sound.playbackDeviceIdentifier == deviceUID else { return }
-        sound.play()
+        feedbackQueue.async {
+            guard let click = volumeFeedback?.copy() as? NSSound else { return }
+            click.playbackDeviceIdentifier = deviceUID
+            guard click.playbackDeviceIdentifier == deviceUID else { return }
+            soundingClicks.removeAll { !$0.isPlaying }
+            soundingClicks.append(click)
+            click.play()
+        }
     }
 
     private func playFeedbackIfReady() {

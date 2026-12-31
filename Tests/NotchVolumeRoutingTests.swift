@@ -65,7 +65,12 @@ enum NotchVolumeRoutingTests {
     }
     class State {
         var monitorVolumeKeysHeld: [BrightnessSupport.VolumeKeyAction: BrightnessSupport.SpeakerTarget] = [:]
-        static func showMonitorFeedback() { NotchService.shared.showCurrentVolume() }
+        static func showMonitorFeedback(level: Double, muted: Bool, correcting: Bool = false) {
+            NotchService.shared.shownLevels.append(muted ? 0 : level)
+        }
+        var predicted: (level: Double, muted: Bool)?
+        var awaitingReadback = false
+        var confirmed: (target: BrightnessSupport.SpeakerTarget, level: Double, muted: Bool)?
         var notchKeyGate = NotchVolumeKeyGate()
         var gate = PreciseVolumeRollerGate()
         var keyOwnership = PreciseVolumeKeyOwnership()
@@ -77,7 +82,10 @@ enum NotchVolumeRoutingTests {
         var feedbackStep = 0
         var feedback: (key: Int32, step: Int, monitorTarget: BrightnessSupport.SpeakerTarget?,
                        applied: Bool, released: Bool)?
+        typealias NSSound = DisplaySpeakerVolumeTests.PreciseVolumeRollerService.Sound
         static let volumeFeedback = DisplaySpeakerVolumeTests.PreciseVolumeRollerService.volumeFeedback
+        static var soundingClicks: [NSSound] = []
+        typealias feedbackQueue = DisplaySpeakerVolumeTests.PreciseVolumeRollerService.feedbackQueue
         static var forwardedReleases: [Int32] = []
         static var forwardedReleaseFlags: [CGEventFlags] = []
         static func postForwardedRelease(_ code: Int32, flags: CGEventFlags) {
@@ -782,13 +790,40 @@ enum NotchVolumeRoutingTests {
         speakers.actualDevice = 31
         AppVolumeMixer.shared.monitorOutput = speakers.monitorSpeakerOutput()
         speakers.rejectVolume = true
+        let shownBefore = NotchService.shared.shownLevels
+        let reading = speakers.monitorSpeakerOutput()?.volume ?? -1
         suite.expect(monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00), "the current target can claim a new press")
         speakers.finish()
-        suite.expect(NotchService.shared.shownLevels.count == 4 && Hardware.writes.isEmpty && speakers.clicks == 2,
-                     "a rejected DDC transaction never announces a level, writes HAL or plays a click")
+        suite.expect(NotchService.shared.shownLevels.dropFirst(shownBefore.count).last == reading
+                     && Hardware.writes.isEmpty && speakers.clicks == 2,
+                     "a rejected DDC transaction rolls the bar back to the reading, without writing HAL or clicking")
         DisplaySpeakerVolumeTests.PreciseVolumeRollerService.playVolumeFeedback()
         suite.expect(speakers.clickDeviceUIDs == ["monitor-b", "monitor-b", nil],
                      "ordinary volume feedback uses the default output again")
+
+        service = reset()
+        let burst = DisplaySpeakerVolumeTests.connect(AppVolumeMixer.shared, raw: 4)
+        burst.afterSend = { burst.rejectVolume = true }
+        suite.expect(monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00)
+                     && monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00), "the monitor claims a quick burst")
+        DispatchQueue.main.runOne()
+        DispatchQueue.main.runOne()
+        burst.finish()
+        suite.expect(burst.raw == 5 && NotchService.shared.shownLevels == [0.05, 0.06, 0.05],
+                     "a failed second write rolls the bar back to the first write's confirmed level")
+
+        service = reset()
+        let muting = DisplaySpeakerVolumeTests.connect(AppVolumeMixer.shared, raw: 40)
+        suite.expect(monitorPress(0x70a00) && monitorPress(0x70b00)
+                     && monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00)
+                     && monitorPress(0x0a00, flags: fine) && monitorPress(0x0b00), "the monitor claims mute and two raises")
+        for _ in 0..<3 { DispatchQueue.main.runOne() }
+        suite.expect(NotchService.shared.shownLevels == [0],
+                     "raises queued behind a pending mute wait instead of stepping from the old level")
+        muting.finish()
+        let settled = muting.monitorSpeakerOutput()
+        suite.expect(settled?.muted == false && NotchService.shared.shownLevels == [0, settled?.volume ?? -1],
+                     "the bar shows the level the monitor settles on once the queue lands")
 
         enum ReleaseChange: CaseIterable {
             case defaultBeforeRelease, reusedDeviceID, missingUID, newKeyAfterRead, routeAfterRead, defaultAfterRead
