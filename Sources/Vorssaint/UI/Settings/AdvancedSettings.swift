@@ -16,8 +16,6 @@ struct AdvancedSettings: View {
     @State private var cleared: Bool?
     @State private var exported: Bool?
     @State private var importFailed = false
-    @State private var pendingImport: [String: Any]?
-    @State private var showImportConfirm = false
     @State private var showConfigFileConfirm = false
 
     private var backup: BackupFeatureStrings {
@@ -38,18 +36,8 @@ struct AdvancedSettings: View {
                     } label: {
                         Label(backup.exportButton, systemImage: "square.and.arrow.up")
                     }
-                    Button {
+                    SettingsImportButton(importFailed: $importFailed) {
                         exported = nil
-                        importFailed = false
-                        guard let url = SettingsBackup.runImportPanel() else { return }
-                        if let settings = SettingsBackup.readSettings(at: url) {
-                            pendingImport = settings
-                            showImportConfirm = true
-                        } else {
-                            importFailed = true
-                        }
-                    } label: {
-                        Label(backup.importButton, systemImage: "square.and.arrow.down")
                     }
                     Button {
                         exported = nil
@@ -146,22 +134,6 @@ struct AdvancedSettings: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(uninstallFailedBody)
-        }
-        .alert(backup.importConfirmTitle, isPresented: $showImportConfirm) {
-            Button(l10n.s.uninstallerCancel, role: .cancel) { pendingImport = nil }
-            Button(backup.importAction) {
-                if let pendingImport {
-                    SettingsBackup.applyAndRelaunch(settings: pendingImport)
-                }
-            }
-        } message: {
-            let body = SettingsBackupSupport.omitsDynamicIslandSettings(pendingImport ?? [:])
-                ? backup.importMissingIslandBody : backup.importConfirmBody
-            if FileManager.default.fileExists(atPath: SettingsBackup.configFileURL.path) {
-                Text(body + "\n\n" + backup.importConfigFileNotice)
-            } else {
-                Text(body)
-            }
         }
         .alert(backup.configFileConfirmTitle, isPresented: $showConfigFileConfirm) {
             Button(l10n.s.uninstallerCancel, role: .cancel) {}
