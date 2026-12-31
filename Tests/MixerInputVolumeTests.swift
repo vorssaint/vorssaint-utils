@@ -1318,6 +1318,39 @@ enum MixerInputVolumeContract {
                 && HAL.levels[HAL.key(10, 2)] == 0.6 && HAL.mute[10] == 0,
               "the exact zero channel and other levels survive a relaunch while muted")
 
+        // Zoom's own unmute clears the switch and leaves the gain at zero.
+        // AirPods deliver audio in that state.
+        let callSwitch = HAL.key(10, 0, kAudioDevicePropertyMute)
+        HAL.reset()
+        HAL.mute[10] = 0
+        HAL.levels[HAL.key(10)] = 0.5
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        HAL.mute[10] = 0
+        signal(callSwitch)
+        DispatchQueue.drain()
+        check(HAL.mute[10] == 1 && HAL.levels[HAL.key(10)] == 0 && MicMuteService.shared.isMuted
+                && !MicMuteService.shared.hasUnconfirmedInputs,
+              "a call app clearing only the mute switch cannot reopen a muted microphone")
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        check(HAL.mute[10] == 0 && HAL.levels[HAL.key(10)] == 0.5 && !MicMuteService.shared.hasOutstandingClaims,
+              "unmuting after a call app cleared the switch restores the original state")
+
+        HAL.reset()
+        HAL.mute[10] = 0
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.ignoredWrites = [callSwitch]
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        HAL.writes = []
+        for _ in 0..<20 {
+            signal(callSwitch)
+            DispatchQueue.drain()
+        }
+        check(HAL.writes.filter { $0 == callSwitch }.count <= 3 && MicMuteService.shared.isMuted,
+              "a switch that never engages is not rewritten on every notification")
+
         HAL.reset()
         HAL.streamChannels[10] = [4]
         for channel in 1...4 { HAL.levels[HAL.key(10, UInt32(channel))] = Float(channel) / 10 }

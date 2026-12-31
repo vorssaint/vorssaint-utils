@@ -1622,7 +1622,11 @@ final class MicMuteService: ObservableObject {
                 outcome.applied = true
                 continue
             }
-            if silenced {
+            // A call app's own unmute can clear the switch and leave the gain
+            // at zero. AirPods deliver audio in that state, so close it again.
+            let switchReopened = silenced && readMuteSwitch(
+                of: device.id, channelCount: readInputChannelCount(of: device.id), read: read).value == 0
+            if silenced && !switchReopened {
                 // A correcting Set may read zero twice before its delayed
                 // rebound. Keep the burst history across those quiet reads.
                 let recent = previousRetries.compactMapValues { $0.observingZero(now: now) }
@@ -1740,7 +1744,8 @@ final class MicMuteService: ObservableObject {
             for (key, attempt) in submitted {
                 if verifiedControls[key] == nil { _ = verify(device.id, attempt.address) }
                 let reason: MicMuteSupport.Retry.Reason
-                if verifiedControls[key] != true && !quiet {
+                // A switch that never engages must not be rewritten on every notice.
+                if verifiedControls[key] != true && (!quiet || switchReopened) {
                     reason = .unconfirmed
                 } else if attempt.correctedSmallGain {
                     reason = .smallRebound
