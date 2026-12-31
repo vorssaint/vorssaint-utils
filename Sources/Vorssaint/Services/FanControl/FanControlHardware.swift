@@ -92,11 +92,7 @@ final class FanControlHardware {
         }
 
         let targets = try fans.map { fan -> Double in
-            guard let target = FanControlPolicy.coolingTargetRPM(
-                    minimum: fan.minimumRPM,
-                    maximum: fan.maximumRPM,
-                    level: level
-                  ) else {
+            guard let target = coolingTargetRPM(for: fan, level: level) else {
                 throw FanControlHardwareError.operationFailed
             }
             return target
@@ -168,8 +164,7 @@ final class FanControlHardware {
             throw FanControlHardwareError.unsafeControlState
         }
         let targets = fans.compactMap { fan in
-            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
-                                              maximum: fan.maximumRPM, level: level)
+            coolingTargetRPM(for: fan, level: level)
         }
         guard targets.count == fans.count,
               zip(fans, targets).allSatisfy({ fan, target in
@@ -188,7 +183,7 @@ final class FanControlHardware {
     /// failure here returns the fans to the system at once.
     func updateCooling(level: Int) throws -> [FanControlFanReading] {
         let fans = try discoverControlledFans()
-        guard FanControlPolicy.validCoolingLevel(level) else {
+        guard FanControlPolicy.validTargetCoolingLevel(level) else {
             throw FanControlHardwareError.operationFailed
         }
         do {
@@ -383,6 +378,25 @@ final class FanControlHardware {
                                         isManuallyControlled: try !FanControlPolicy.isAutomaticMode(
                                             modeValue(fan.mode)
                                         ))
+        }
+    }
+
+    /// Integer SMC keys reject fractional values. Quantize once before writing
+    /// or saving the expected target, without falling below the fan's minimum.
+    private func coolingTargetRPM(for fan: Fan, level: Int) -> Double? {
+        guard let target = FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
+                                                            maximum: fan.maximumRPM, level: level) else {
+            return nil
+        }
+        switch fan.target.dataType {
+        case "ui8 ", "ui16", "ui32":
+            let quantized = max(fan.minimumRPM.rounded(.up), target.rounded())
+            guard quantized <= fan.maximumRPM,
+                  SMCValueCodec.encode(quantized, type: fan.target.dataType,
+                                       size: Int(fan.target.dataSize)) != nil else { return nil }
+            return quantized
+        default:
+            return target
         }
     }
 

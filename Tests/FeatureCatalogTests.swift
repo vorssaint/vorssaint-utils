@@ -1078,6 +1078,66 @@ enum FeatureCatalogTests {
                 && !FanControlPolicy.forceTestSatisfied(keyExists: true, writeSucceeded: false),
                "the manual-mode fallback needs the force-test override only where the Mac exposes it")
 
+        let gradualCurve = FanControlCurve(sensor: .hottestCPU, points: [
+            .init(temperature: 70, coolingLevel: 35),
+            .init(temperature: 100, coolingLevel: 100),
+        ])
+        let sweep = [70, 75, 80, 85, 90, 95, 100]
+        let expectedSweep = [35, 46, 57, 68, 79, 90, 100]
+        suite.expect(sweep.map {
+            FanControlPolicy.interpolatedCoolingLevel(points: gradualCurve.points, temperature: Double($0))
+        } == expectedSweep, "curve targets advance by single percent, not editor-sized steps")
+        let tuning = FanControlCurveTuning(hysteresisCelsius: 5, downshiftDelaySeconds: 30,
+                                           coolingOffset: 0)
+        func gradualDemand(_ temperature: Double, previous: Int? = nil,
+                           tuning: FanControlCurveTuning = .standard) -> Int? {
+            FanControlPolicy.curveCoolingLevel(
+                curves: [gradualCurve], temperatures: [.init(source: .hottestCPU, celsius: temperature)],
+                previousLevel: previous, tuning: tuning
+            )
+        }
+        suite.expect(gradualDemand(100, previous: 90, tuning: tuning) == 100
+                && gradualDemand(98, previous: 100, tuning: tuning) == 100
+                && gradualDemand(96, previous: 100, tuning: tuning) == 100
+                && gradualDemand(90, previous: 100, tuning: tuning) == 90,
+               "configured hysteresis is asymmetric and holds higher cooling on brief temperature dips")
+        suite.expect(gradualDemand(80, tuning: .init(hysteresisCelsius: 0, downshiftDelaySeconds: 0,
+                                                    coolingOffset: 10)) == 67
+                && gradualDemand(100, tuning: .init(hysteresisCelsius: 0, downshiftDelaySeconds: 0,
+                                                     coolingOffset: 50)) == 100
+                && gradualDemand(70, tuning: .init(hysteresisCelsius: 0, downshiftDelaySeconds: 0,
+                                                    coolingOffset: -20)) == 15,
+                "an explicit global cooling offset changes curve demand within hardware bounds")
+        var stabilizer = FanControlCurveStabilizer()
+        suite.expect(stabilizer.target(requested: 90, previous: 100, uptime: 10, tuning: tuning) == 100
+                && stabilizer.target(requested: 90, previous: 100, uptime: 39, tuning: tuning) == 100
+                && stabilizer.target(requested: 90, previous: 100, uptime: 40, tuning: tuning) == 98
+                && stabilizer.target(requested: 90, previous: 98, uptime: 41, tuning: tuning) == 96
+                && stabilizer.target(requested: 100, previous: 96, uptime: 42, tuning: tuning) == 100
+                && stabilizer.target(requested: 90, previous: 100, uptime: 43, tuning: tuning) == 100,
+               "downshift waits for sustained cooling then ramps in small steps while heating reacts immediately")
+        suite.expect(stabilizer.target(requested: nil, previous: 100, uptime: 45, tuning: tuning) == nil
+                && stabilizer.target(requested: 90, previous: 100, uptime: 90, tuning: tuning) == 100,
+               "missing sensor input resets the release timer")
+        let tunedConfiguration = FanControlConfiguration.curve([gradualCurve], tuning: tuning)
+        suite.expect(FanControlPolicy.coolingTargetRPM(minimum: 1_000, maximum: 6_000, level: 46) == 3_300
+                && !FanControlPolicy.validCoolingLevel(46),
+               "intermediate curve demand maps to RPM while editor and manual settings remain five-percent steps")
+        let legacyJSON = #"{"mode":"curve","manualLevel":100,"curves":[{"sensor":"hottestCPU","points":[{"temperature":70,"coolingLevel":35},{"temperature":100,"coolingLevel":100}]}]}"#
+        let legacy = try? JSONDecoder().decode(FanControlConfiguration.self, from: Data(legacyJSON.utf8))
+        suite.expect(legacy?.effectiveCurveTuning == .standard && legacy?.curveTuning == nil,
+               "legacy stored curve decodes and uses default stabilization without changing its points")
+        suite.expect(FanControlPolicy.validConfiguration(tunedConfiguration)
+                && !FanControlPolicy.validConfiguration(.curve([gradualCurve], tuning:
+                    .init(hysteresisCelsius: 11, downshiftDelaySeconds: 30, coolingOffset: 0)))
+                && !FanControlPolicy.validConfiguration(.curve([gradualCurve], tuning:
+                    .init(hysteresisCelsius: 5, downshiftDelaySeconds: -1, coolingOffset: 0)))
+                && !FanControlPolicy.validConfiguration(.curve([gradualCurve], tuning:
+                    .init(hysteresisCelsius: 5, downshiftDelaySeconds: 30, coolingOffset: 51)))
+                && (try? JSONDecoder().decode(FanControlConfiguration.self,
+                    from: JSONEncoder().encode(tunedConfiguration))) == tunedConfiguration,
+               "curve tuning persists, validates and rejects out-of-range configuration")
+
         let defaultCurve = FanControlConfiguration.defaultCurve
         suite.expect(FanControlPolicy.validConfiguration(.manual(level: 0))
                 && FanControlPolicy.validConfiguration(.manual(level: 100))
@@ -1096,11 +1156,14 @@ enum FeatureCatalogTests {
         ]
         suite.expect(FanControlPolicy.curveCoolingLevel(curves: [defaultCurve],
                                                   temperatures: coolingTemperature,
-                                                  previousLevel: 50) == 50
+                                                  previousLevel: 50,
+                                                  tuning: .init(hysteresisCelsius: 2, downshiftDelaySeconds: 0,
+                                                                coolingOffset: 0)) == 50
                 && FanControlPolicy.curveCoolingLevel(
                     curves: [defaultCurve],
                     temperatures: [.init(source: .hottestSoC, celsius: 57)],
-                    previousLevel: 50
+                    previousLevel: 50,
+                    tuning: .init(hysteresisCelsius: 2, downshiftDelaySeconds: 0, coolingOffset: 0)
                 ) == 45,
                "a cooling curve uses two-degree hysteresis before lowering fan speed")
         let cpuCurve = FanControlCurve(

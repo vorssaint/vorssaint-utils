@@ -11,6 +11,12 @@ struct FanControlSection: View {
         FanControlPolicy.defaultCoolingLevel
     @AppStorage(DefaultsKey.fanControlCurves) private var curvesStorage =
         FanControlConfiguration.defaultCurvesStorage
+    @AppStorage(DefaultsKey.fanControlCurveHysteresis) private var curveHysteresis =
+        FanControlCurveTuning.standard.hysteresisCelsius
+    @AppStorage(DefaultsKey.fanControlCurveDownshiftDelay) private var curveDownshiftDelay =
+        FanControlCurveTuning.standard.downshiftDelaySeconds
+    @AppStorage(DefaultsKey.fanControlCurveOffset) private var curveOffset =
+        FanControlCurveTuning.standard.coolingOffset
     @AppStorage(DefaultsKey.fanControlResume) private var resume = false
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit =
         TemperatureUnit.celsius.rawValue
@@ -35,6 +41,9 @@ struct FanControlSection: View {
                                   mode: modeBinding,
                                   coolingLevel: $coolingLevel,
                                   curves: curvesBinding,
+                                  curveHysteresis: $curveHysteresis,
+                                  curveDownshiftDelay: $curveDownshiftDelay,
+                                  curveOffset: $curveOffset,
                                   resume: $resume,
                                   temperatureUnit: displayTemperatureUnit,
                                   authorize: service.authorize,
@@ -89,6 +98,9 @@ struct FanControlCardContent: View {
     @Binding var mode: FanControlMode
     @Binding var coolingLevel: Int
     @Binding var curves: [FanControlCurve]
+    @Binding var curveHysteresis: Int
+    @Binding var curveDownshiftDelay: Int
+    @Binding var curveOffset: Int
     @Binding var resume: Bool
     let temperatureUnit: TemperatureUnit
     let authorize: () -> Void
@@ -130,6 +142,7 @@ struct FanControlCardContent: View {
                                           snapshot: snapshot,
                                           temperatureUnit: temperatureUnit,
                                           disabled: isWorking)
+                    curveTuningControls
                     if !curveCanRun {
                         Text(strings.curveUnavailable)
                             .font(.system(size: 9.5))
@@ -216,6 +229,33 @@ struct FanControlCardContent: View {
                 .controlSize(.small)
                 .disabled(isWorking)
         }
+    }
+
+    private var curveTuning: FanControlCurveTuning {
+        .init(hysteresisCelsius: curveHysteresis,
+              downshiftDelaySeconds: curveDownshiftDelay,
+              coolingOffset: curveOffset)
+    }
+
+    private var curveTuningControls: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            // The offset is in percentage points; curve nodes retain their
+            // original values. Temperature differences use Celsius internally.
+            Stepper(value: $curveHysteresis, in: FanControlCurveTuning.hysteresisRange) {
+                let delta = temperatureUnit == .celsius
+                    ? "\(curveHysteresis) °C" : String(format: "%.1f °F", Double(curveHysteresis) * 1.8)
+                Text("\(strings.curveHysteresis): \(delta)")
+            }
+            Stepper(value: $curveDownshiftDelay, in: FanControlCurveTuning.delayRange, step: 5) {
+                Text("\(strings.curveDownshiftDelay): \(curveDownshiftDelay) s")
+            }
+            Stepper(value: $curveOffset, in: FanControlCurveTuning.offsetRange, step: 5) {
+                Text("\(strings.curveOffset): \(curveOffset > 0 ? "+" : "")\(curveOffset)%")
+            }
+        }
+        .font(.system(size: 10.5))
+        .controlSize(.mini)
+        .disabled(isWorking)
     }
 
     private var statusHeader: some View {
@@ -326,7 +366,7 @@ struct FanControlCardContent: View {
                 .frame(maxWidth: .infinity)
             case .curve:
                 Button(strings.applyCurve) {
-                    applyConfiguration(.curve(curves))
+                    applyConfiguration(.curve(curves, tuning: curveTuning))
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
@@ -420,7 +460,7 @@ struct FanControlCardContent: View {
     }
 
     private var curveCanRun: Bool {
-        guard FanControlPolicy.validCurves(curves) else { return false }
+        guard FanControlPolicy.validConfiguration(.curve(curves, tuning: curveTuning)) else { return false }
         let available = snapshot.availableTemperatureSources
         return curves.allSatisfy { available.contains($0.sensor) }
     }

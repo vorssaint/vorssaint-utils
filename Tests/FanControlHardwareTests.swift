@@ -38,6 +38,7 @@ enum FanControlHardwareContract {
         var modelIdentifier: String?
         var values: [String: Double] = ["FNum": 2]
         var bytes: [String: [UInt8]] = [:]
+        var nativeTargetTypes: [String: (type: String, size: UInt32)] = [:]
         var writes: [Write] = []
         var reads: [String: Int] = [:]
         var rejectWrite: ((Write) -> Bool)?
@@ -69,7 +70,10 @@ enum FanControlHardwareContract {
 
         func key(named name: String) -> Key? {
             if state.bytes[name] != nil { return Key(name: name, dataSize: 1, dataType: "ui8 ") }
-            if state.values[name] != nil { return Key(name: name, dataSize: 4, dataType: "flt ") }
+            if state.values[name] != nil {
+                let native = state.nativeTargetTypes[name] ?? (type: "flt ", size: 4)
+                return Key(name: name, dataSize: native.size, dataType: native.type)
+            }
             return nil
         }
         func keys(where filter: (String) -> Bool) -> [Key] {
@@ -84,8 +88,10 @@ enum FanControlHardwareContract {
         }
         func readBytes(_ key: Key) -> [UInt8]? { state.bytes[key.name] }
         func writeValue(_ value: Double, to key: Key) throws {
+            guard let bytes = SMCValueCodec.encode(value, type: key.dataType, size: Int(key.dataSize)),
+                  let encoded = SMCValueCodec.decode(bytes, type: key.dataType) else { throw Failure.write }
             try record(Write(key: key.name, value: value))
-            state.values[key.name] = value
+            state.values[key.name] = encoded
         }
         func writeBytes(_ bytes: [UInt8], to key: Key) throws {
             try record(Write(key: key.name, value: Double(bytes[0])))
@@ -164,8 +170,45 @@ enum FanControlHardwareContract {
                      "a missing GPU reading and a reclaimed fan restore both fans on the first tick without any manual write")
     }
 
+    static func integerTargetQuantization(_ suite: TestSuite) {
+        let (hardware, state) = fresh()
+        state.nativeTargetTypes["F0Tg"] = ("ui16", 2)
+        state.nativeTargetTypes["F1Tg"] = ("fpe2", 2)
+        state.values["F0Mx"] = 5_820
+        state.values["F1Mx"] = 5_820
+        let started = try? hardware.startCooling(level: 46)
+        suite.expect(started?.map(\.targetRPM) == [3_325, 3_325.25]
+                        && hardware.coolingIsIntact(),
+                     "fractional curve targets start on a mixed integer and fixed-point fan set")
+        let updated = try? hardware.updateCooling(level: 47)
+        suite.expect(updated?.map(\.targetRPM) == [3_371, 3_371.5]
+                        && hardware.coolingIsIntact(),
+                     "a fine-grained update verifies each fan at its native resolution")
+        suite.expect((try? hardware.holdCooling(level: 48)) != nil
+                        && state.values["F0Tg"] == 3_418
+                        && state.values["F1Tg"] == 3_417.5 && hardware.coolingIsIntact(),
+                     "watchdog hold uses representable targets and keeps verified ownership")
+        suite.expect(hardware.restoreAutomatic() && state.automatic,
+                     "mixed key types do not change automatic restoration")
+
+        let (bounds, boundState) = fresh()
+        boundState.nativeTargetTypes["F0Tg"] = ("ui32", 4)
+        boundState.nativeTargetTypes["F1Tg"] = ("ui8 ", 1)
+        boundState.values["F0Mn"] = 1_200.25
+        boundState.values["F0Mx"] = 5_820
+        boundState.values["F1Mn"] = 100.25
+        boundState.values["F1Mx"] = 250
+        let minimum = try? bounds.startCooling(level: 0)
+        suite.expect(minimum?.map(\.targetRPM) == [1_201, 101] && bounds.coolingIsIntact(),
+                     "integer targets never round below the reported minimum RPM")
+        let maximum = try? bounds.updateCooling(level: 100)
+        suite.expect(maximum?.map(\.targetRPM) == [5_820, 250] && bounds.coolingIsIntact(),
+                     "maximum integer targets stay within reported bounds")
+    }
+
     static func run(_ suite: TestSuite) {
         sensorLossDuringReclaim(suite)
+        integerTargetQuantization(suite)
         let (healthy, healthyState) = fresh()
         let started = try? healthy.startCooling(level: 50)
         suite.expect(started?.count == 2 && started?.allSatisfy(\.isManuallyControlled) == true
@@ -176,6 +219,11 @@ enum FanControlHardwareContract {
         suite.expect(updated?.count == 2 && healthyState.values["F0Tg"] == 4_880
                         && healthyState.values["F1Tg"] == 4_880 && healthy.coolingIsIntact(),
                      "an active cooling update preserves manual mode at the new targets")
+        let fineUpdate = try? healthy.updateCooling(level: 46)
+        suite.expect(fineUpdate?.count == 2
+                        && healthyState.values["F0Tg"] == 3_316
+                        && healthyState.values["F1Tg"] == 3_316 && healthy.coolingIsIntact(),
+                     "a fine-grained curve target is written and verified on both fans")
         suite.expect(healthy.restoreAutomatic() && healthyState.automatic
                         && !healthy.coolingIsIntact(),
                      "successful restoration returns every fan to firmware and forgets active targets")
