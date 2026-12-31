@@ -51,7 +51,37 @@ struct CopilotReader: AgentHarnessReader {
             guard state.copilotFinalResponse else { return [.turnActive(date)] }
             state.turnOpen = false
             state.copilotFinalResponse = false
-            return [.turnEnded(date, completed: true, duration: nil)]
+            let hadAttention = !state.pendingAttention.isEmpty
+            state.pendingAttention.removeAll()
+            var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+            entries.append(.turnEnded(date, completed: true, duration: nil))
+            return entries
+        case "permission.requested":
+            let id = data.string("requestId").flatMap { $0.isEmpty ? nil : $0 } ?? "copilot-permission"
+            state.pendingAttention[id] = .approval
+            return [.attentionNeeded(id: id, kind: .approval, date: date)]
+        case "permission.completed":
+            let id = data.string("requestId").flatMap { $0.isEmpty ? nil : $0 } ?? "copilot-permission"
+            if state.pendingAttention.removeValue(forKey: id) != nil {
+                return [.attentionResolved(id: id)]
+            }
+            if state.pendingAttention.removeValue(forKey: "copilot-permission") != nil {
+                return [.attentionResolved(id: "copilot-permission")]
+            }
+            return []
+        case "user_input.requested":
+            let id = data.string("requestId").flatMap { $0.isEmpty ? nil : $0 } ?? "copilot-input"
+            state.pendingAttention[id] = .question
+            return [.attentionNeeded(id: id, kind: .question, date: date)]
+        case "user_input.completed":
+            let id = data.string("requestId").flatMap { $0.isEmpty ? nil : $0 } ?? "copilot-input"
+            if state.pendingAttention.removeValue(forKey: id) != nil {
+                return [.attentionResolved(id: id)]
+            }
+            if state.pendingAttention.removeValue(forKey: "copilot-input") != nil {
+                return [.attentionResolved(id: "copilot-input")]
+            }
+            return []
         case "session.start":
             if let session = data.string("sessionId"), !session.isEmpty {
                 state.session = AgentLogParser.native(session)
@@ -73,13 +103,21 @@ struct CopilotReader: AgentHarnessReader {
             if let model = data.string("newModel"), !model.isEmpty { state.model = AgentLogParser.native(model) }
             return state.turnOpen ? [.turnContext(model: state.model, project: state.project)] : []
         case "abort":
-            guard state.turnOpen else { return [] }
+            let hadAttention = !state.pendingAttention.isEmpty
+            state.pendingAttention.removeAll()
+            guard state.turnOpen else { return hadAttention ? [.attentionResolved(id: "")] : [] }
             state.turnOpen = false
             state.copilotFinalResponse = false
-            return [.turnEnded(date, completed: false, duration: nil)]
+            var entries: [AgentLogEntry] = hadAttention ? [.attentionResolved(id: "")] : []
+            entries.append(.turnEnded(date, completed: false, duration: nil))
+            return entries
         case "session.shutdown":
             var entries = copilotUsage(data.value("modelMetrics") as? [String: Any], event: envelope.string("id"),
                                        date: date, state: &state)
+            if !state.pendingAttention.isEmpty {
+                state.pendingAttention.removeAll()
+                entries.append(.attentionResolved(id: ""))
+            }
             if state.turnOpen {
                 state.turnOpen = false
                 entries.append(.turnEnded(date, completed: false, duration: nil))

@@ -142,6 +142,12 @@ struct AgentPlan: Equatable {
     let monthlyPrice: Double?
 }
 
+/// Why an active agent is waiting on the person.
+enum AgentAttentionKind: String, Equatable, Codable {
+    case approval
+    case question
+}
+
 /// A turn an agent is working on right now, from its session log.
 struct AgentLiveSession: Equatable, Identifiable {
     let id: String
@@ -152,11 +158,16 @@ struct AgentLiveSession: Equatable, Identifiable {
     var project: String
     var tokens: AgentTokens
     var cost: Double
+    /// Why the agent is waiting on the person, or nil while working normally.
+    var attention: AgentAttentionKind? = nil
+    /// When the current pending request was first seen.
+    var attentionSince: Date? = nil
 }
 
 /// Something worth a moment in the closed island.
 enum AgentUsageEvent: Equatable {
     case finished(provider: AgentProvider, duration: TimeInterval, cost: Double, tokens: Int, project: String)
+    case needsAttention(provider: AgentProvider, kind: AgentAttentionKind, project: String)
     case limitWarning(provider: AgentProvider, window: AgentLimitWindow)
     case limitReset(provider: AgentProvider, window: AgentLimitWindow)
     case budgetReached(spent: Double, budget: Double, partial: Bool)

@@ -15,15 +15,19 @@ struct NotchNoticeView: View {
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
     private var tint: Color {
         switch notice.event {
-        // A warning reads as one in any agent's color; other AI notices wear it.
-        case .agents: return notice.symbol.hasPrefix("exclamationmark") ? .orange : notice.agent?.tint ?? .white
+        // A warning or attention request reads as orange regardless of agent color.
+        case .agents:
+            return notice.agentAttention != nil || notice.symbol.hasPrefix("exclamationmark")
+                ? .orange : notice.agent?.tint ?? .white
         // The timer's notice keeps the orange its strip and page wear.
         case .timer: return .orange
         default: return .white
         }
     }
-    /// The words of a timer's notice share its orange too.
-    private var textTint: Color { notice.event == .timer ? .orange : .white }
+    /// The words of a timer's or attention notice share its orange too.
+    private var textTint: Color {
+        notice.event == .timer || notice.agentAttention != nil ? .orange : .white
+    }
     /// With the companion on, it stands in for the symbol, and reacts unless
     /// its reactions are off.
     private var companionReaction: NotchMascotReaction? {

@@ -31,6 +31,8 @@ final class AgentUsageStore {
     private var registered: Set<String> = []
     /// Turns whose last step ended expecting more, by log file, with when.
     private var settled: [String: Date] = [:]
+    /// Pending approval or question requests per log file, held in memory only.
+    private var attention: [String: [String: (kind: AgentAttentionKind, date: Date)]] = [:]
     /// When a model last replied, by the log of the turn it counts toward.
     private var replies: [String: Date] = [:]
     /// Off while the logs are first read, so history never replays as news.
@@ -139,6 +141,7 @@ final class AgentUsageStore {
                 // turn it already holds keeps what its responses added, which
                 // the second reading skips as repeats.
                 if let turn = turns[file] ?? waiting[file], abs(turn.started.timeIntervalSince(date)) < 1 { continue }
+                attention[file] = nil
                 waiting[file] = nil
                 turns[file] = AgentLiveSession(id: file, provider: provider, started: date,
                                                lastActivity: max(date, turns[file]?.lastActivity ?? date),
@@ -173,6 +176,7 @@ final class AgentUsageStore {
             case .turnEnded(let date, let completed, let duration):
                 guard tracksTurns else { continue }
                 settled[file] = nil
+                attention[file] = nil
                 // A turn that went quiet on the way ends as the whole turn.
                 let quiet = waiting.removeValue(forKey: file)
                 guard let turn = turns.removeValue(forKey: file) ?? quiet, completed, reportsTransitions else { continue }
@@ -181,6 +185,41 @@ final class AgentUsageStore {
                 events.append(.finished(provider: provider,
                                         duration: max(0, duration ?? end.timeIntervalSince(turn.started)),
                                         cost: turn.cost, tokens: turn.tokens.total, project: turn.project))
+            case .attentionNeeded(let id, let kind, let date):
+                guard tracksTurns, !id.isEmpty else { continue }
+                var pending = attention[file] ?? [:]
+                let isNew = pending[id] == nil
+                pending[id] = (kind, date)
+                attention[file] = pending
+                var turn = turns[file] ?? waiting.removeValue(forKey: file)
+                if turn == nil {
+                    guard reportsTransitions else { continue }
+                    turn = AgentLiveSession(id: file, provider: provider, started: date, lastActivity: date,
+                                            model: "", project: "", tokens: AgentTokens(), cost: 0)
+                }
+                if var active = turn {
+                    active.lastActivity = max(active.lastActivity, date)
+                    applyAttention(pending, to: &active)
+                    turns[file] = active
+                    if reportsTransitions, isNew, now.timeIntervalSince(date) <= Self.lateEnd {
+                        events.append(.needsAttention(provider: provider, kind: kind, project: active.project))
+                    }
+                }
+            case .attentionResolved(let id):
+                guard tracksTurns else { continue }
+                if id.isEmpty {
+                    attention[file] = nil
+                } else if var pending = attention[file] {
+                    pending[id] = nil
+                    attention[file] = pending.isEmpty ? nil : pending
+                }
+                if var turn = turns[file] {
+                    applyAttention(attention[file], to: &turn)
+                    turns[file] = turn
+                } else if var turn = waiting[file] {
+                    applyAttention(attention[file], to: &turn)
+                    waiting[file] = turn
+                }
             case .reset:
                 let baseFile = file.components(separatedBy: "#").first ?? file
                 forget(file: baseFile)
@@ -189,12 +228,27 @@ final class AgentUsageStore {
         return events
     }
 
+    /// Updates a session's visible attention state from its pending requests.
+    /// Approval takes precedence over a question when both are waiting.
+    private func applyAttention(_ pending: [String: (kind: AgentAttentionKind, date: Date)]?,
+                                to turn: inout AgentLiveSession) {
+        guard let pending, !pending.isEmpty else {
+            turn.attention = nil
+            turn.attentionSince = nil
+            return
+        }
+        let hasApproval = pending.values.contains { $0.kind == .approval }
+        turn.attention = hasApproval ? .approval : .question
+        turn.attentionSince = pending.values.map(\.date).min()
+    }
+
     /// A log removed while its turn ran, like a deleted chat, ends that turn
     /// without a notice: nothing finished. True when one was showing.
     @discardableResult
     func forget(file: String) -> Bool {
         waiting[file] = nil
         settled = settled.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
+        attention = attention.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
         var removed = turns.removeValue(forKey: file) != nil
         for key in turns.keys where key.hasPrefix(file + "#") {
             turns.removeValue(forKey: key)
@@ -430,11 +484,24 @@ final class AgentUsageStore {
     /// or a long command.
     func closeIdleTurns(now: Date, after idle: TimeInterval) {
         for (file, turn) in turns where now.timeIntervalSince(turn.lastActivity) >= idle {
+            // A turn explicitly waiting on the person stays visible until the
+            // resume window expires so the alert is not silently hidden.
+            if let pending = attention[file], !pending.isEmpty {
+                let oldest = pending.values.map(\.date).min() ?? turn.lastActivity
+                if now.timeIntervalSince(oldest) < Self.resumeWindow(for: turn.provider) { continue }
+                attention[file] = nil
+                var cleared = turn
+                applyAttention(nil, to: &cleared)
+                turns[file] = nil
+                waiting[file] = cleared
+                continue
+            }
             turns[file] = nil
             waiting[file] = turn
         }
         waiting = waiting.filter { now.timeIntervalSince($0.value.lastActivity) < Self.resumeWindow(for: $0.value.provider) }
         replies = replies.filter { turns[$0.key] != nil || waiting[$0.key] != nil }
+        attention = attention.filter { turns[$0.key] != nil || waiting[$0.key] != nil }
     }
 
     /// A turn whose last step ended expecting more, with nothing after it
@@ -447,6 +514,7 @@ final class AgentUsageStore {
         for (file, date) in settled where now.timeIntervalSince(date) >= AgentLogParser.openCodeSettle {
             settled[file] = nil
             waiting[file] = nil
+            attention[file] = nil
             if turns.removeValue(forKey: file) != nil { removed = true }
         }
         return removed
@@ -499,6 +567,7 @@ final class AgentUsageStore {
         turns = turns.filter { !ends($0) }
         waiting = waiting.filter { !ends($0) }
         settled = settled.filter { turns[$0.key] != nil || waiting[$0.key] != nil }
+        attention = attention.filter { turns[$0.key] != nil || waiting[$0.key] != nil }
         return closed
     }
 

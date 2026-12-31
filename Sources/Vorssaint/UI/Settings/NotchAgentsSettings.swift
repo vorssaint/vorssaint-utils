@@ -22,6 +22,8 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
+    @AppStorage(DefaultsKey.notchAgentsAttentionAlert) private var attentionAlert = true
+    @AppStorage(DefaultsKey.notchAgentsAttentionSound) private var attentionSound = false
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
     @AppStorage(DefaultsKey.notchAgentsDailyBudget) private var dailyBudget = 0.0
@@ -111,6 +113,11 @@ struct NotchAgentsSettingsControls: View {
 
             Divider()
             Text(text.alerts).font(.subheadline.weight(.medium))
+            switchRow("bell.badge", text.attentionAlert, isOn: $attentionAlert)
+            if attentionAlert {
+                switchRow("speaker.wave.2", text.attentionSound, isOn: $attentionSound)
+                    .padding(.leading, settingsRowTextInset)
+            }
             switchRow("checkmark.circle", text.finishAlert, isOn: $finishAlert)
             if finishAlert {
                 SettingsMenuRow(symbol: "timer", title: text.finishAfter, selection: $finishMinimum) {

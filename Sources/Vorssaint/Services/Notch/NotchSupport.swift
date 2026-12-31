@@ -2130,8 +2130,15 @@ enum NotchSupport {
     /// message or something the user just did may take its place.
     static func shouldReplace(_ current: NotchEvent?, with incoming: NotchEvent, held: Bool = false) -> Bool {
         guard let current else { return true }
-        if held { return incoming == current || incoming.priority > current.priority }
-        return incoming.priority >= current.priority
+        return shouldReplace(current, currentPriority: current.priority, with: incoming,
+                             incomingPriority: incoming.priority, held: held)
+    }
+
+    static func shouldReplace(_ current: NotchEvent?, currentPriority: Int,
+                              with incoming: NotchEvent, incomingPriority: Int, held: Bool = false) -> Bool {
+        guard let current else { return true }
+        if held { return incoming == current || incomingPriority > currentPriority }
+        return incomingPriority >= currentPriority
     }
 
     static func volumeLevel(current: Double, direction: Int, fine: Bool) -> Double {

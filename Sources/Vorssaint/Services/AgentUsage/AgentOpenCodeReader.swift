@@ -11,6 +11,8 @@ struct AgentOpenCodeProgress {
     var open: [String: (updated: Int64, length: Int64, changed: Date)] = [:]
     /// The rows read last, oldest first.
     var tail: [(rowid: Int64, id: String)] = []
+    /// Open `question` tool calls currently waiting on the person: call/part id -> session id.
+    var pendingQuestions: [String: String] = [:]
 }
 
 /// Reads OpenCode sessions and messages from its SQLite database (~/.local/share/opencode/opencode.db).
@@ -204,6 +206,69 @@ enum AgentOpenCodeReader {
             }
             handOver(stmt, cursor: cursor, now: now, version2: version2, line: line)
         }
+        checkPendingQuestions(db, cursor: cursor, version2: version2, hasParts: hasParts, now: now, line: line)
+    }
+
+    /// Checks whether any OpenCode `question` tool call is currently pending or
+    /// running. Only the opaque part/call id, session id and timestamp leave
+    /// the database; question text and choices are never selected.
+    private static func checkPendingQuestions(_ db: OpaquePointer?, cursor: AgentLogCursor, version2: Bool,
+                                              hasParts: Bool, now: Date, line: (Data) -> Void) {
+        let query: String
+        if version2 && exists(db, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_part'") {
+            query = """
+            SELECT coalesce(nullif(p.call_id, ''), p.message_id || ':' || p.ordinal), p.session_id, p.time_created
+            FROM session_part p
+            WHERE p.type = 'tool' AND json_valid(p.data)
+                AND json_extract(p.data, '$.name') = 'question'
+                AND json_extract(p.data, '$.state.status') IN ('pending', 'running')
+            """
+        } else if !version2 && hasParts {
+            query = """
+            SELECT p.id, p.session_id, p.time_created
+            FROM part p
+            WHERE json_valid(p.data)
+                AND json_extract(p.data, '$.type') = 'tool'
+                AND json_extract(p.data, '$.tool') = 'question'
+                AND json_extract(p.data, '$.state.status') IN ('pending', 'running')
+            """
+        } else {
+            return
+        }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(stmt) }
+        var current: [String: String] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let id = text(stmt, 0), !id.isEmpty,
+                  let sessionID = text(stmt, 1), !sessionID.isEmpty else { continue }
+            current[id] = sessionID
+            if cursor.openCode.pendingQuestions[id] == nil {
+                let created = sqlite3_column_type(stmt, 2) == SQLITE_NULL
+                    ? Int64(now.timeIntervalSince1970 * 1000) : sqlite3_column_int64(stmt, 2)
+                let payload: [String: Any] = [
+                    "role": "attention",
+                    "id": id,
+                    "session_id": sessionID,
+                    "kind": "question",
+                    "status": "pending",
+                    "time_created": created,
+                ]
+                if let data = try? JSONSerialization.data(withJSONObject: payload) { line(data) }
+            }
+        }
+        for (id, sessionID) in cursor.openCode.pendingQuestions where current[id] == nil {
+            let payload: [String: Any] = [
+                "role": "attention",
+                "id": id,
+                "session_id": sessionID,
+                "kind": "question",
+                "status": "resolved",
+                "time_created": Int64(now.timeIntervalSince1970 * 1000),
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: payload) { line(data) }
+        }
+        cursor.openCode.pendingQuestions = current
     }
 
     /// Hands over the row `stmt` stands on, and keeps a reply still being

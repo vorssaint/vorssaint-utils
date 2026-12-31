@@ -6,9 +6,9 @@ import Foundation
 
 /// What one log line says, reduced to the few facts the island keeps. Only
 /// usage counters, model names, times and folder names leave a line, besides
-/// the identifiers of Claude's shell commands still running, held in memory
-/// only; prompts, replies and tool output are never decoded into anything
-/// that is stored.
+/// the identifiers of Claude's shell commands still running and pending
+/// approval or question requests, held in memory only; prompts, replies,
+/// questions and tool output are never decoded into anything that is stored.
 enum AgentLogEntry: Equatable {
     /// `key` identifies the response across duplicate lines and files.
     case usage(key: String, record: AgentUsageRecord, billable: AgentBillable)
@@ -25,6 +25,11 @@ enum AgentLogEntry: Equatable {
     /// the agent stopped there and its turn is over.
     case turnSettled(Date)
     case turnEnded(Date?, completed: Bool, duration: TimeInterval?)
+    /// The agent needs approval or an answer before continuing. Only the
+    /// opaque request/tool identifier leaves the line, held in memory only.
+    case attentionNeeded(id: String, kind: AgentAttentionKind, date: Date)
+    /// A pending approval or question resolved. Empty `id` clears all for the turn.
+    case attentionResolved(id: String)
     case reset(Date)
 }
 
@@ -93,6 +98,9 @@ struct AgentLogState: Equatable {
     /// Claude's shell commands still waiting for their result, by tool call.
     /// They run on the Mac, so the turn goes on without the network.
     var runningCommands: Set<String> = []
+    /// Tool call or request identifiers waiting for approval or user input,
+    /// held in memory only.
+    var pendingAttention: [String: AgentAttentionKind] = [:]
 
     mutating func setUnmeteredResponse(_ response: CursorUnmeteredResponse?, id: String) {
         let previous = cursorUnmeteredResponses[id]
@@ -187,6 +195,8 @@ enum AgentLogParser {
 
     static let codexEvents: Set<String> = [
         "token_count", "task_started", "task_complete", "turn_aborted", "thread_settings_applied",
+        "exec_approval_request", "apply_patch_approval_request", "request_user_input",
+        "exec_command_begin", "patch_apply_begin",
     ]
 
     static func object(_ line: Data) -> [String: Any]? {
@@ -299,7 +309,8 @@ enum AgentLogParser {
 
     static func copilotEvent(_ type: String) -> Bool {
         ["user.message", "assistant.turn_start", "assistant.message", "assistant.turn_end",
-         "session.start", "session.context_changed", "session.model_change", "session.shutdown", "abort"].contains(type)
+         "session.start", "session.context_changed", "session.model_change", "session.shutdown", "abort",
+         "permission.requested", "permission.completed", "user_input.requested", "user_input.completed"].contains(type)
     }
 
     /// Codex logs a reading for each allowance: the main one under "codex",

@@ -614,13 +614,18 @@ private struct NotchAgentLiveCard: View {
 
     var body: some View {
         let live = snapshot.live.filter { providers.contains($0.provider) }
+        let attention = NotchAgentSupport.highestAttention(live)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 7) {
                 NotchAgentCardHeader(title: text.liveCard, symbol: NotchAgentCard.live.symbol,
-                                     tint: live.first?.provider.tint ?? .secondary) {
+                                     tint: attention != nil ? .orange : (live.first?.provider.tint ?? .secondary)) {
                     HStack(spacing: 4) {
                         if live.count > 2 { NotchAgentChip(text: "+\(live.count - 2)") }
-                        if let first = live.first { NotchAgentPulse(tint: first.provider.tint, size: 5) }
+                        if attention != nil {
+                            NotchAgentPulse(tint: .orange, size: 5)
+                        } else if let first = live.first {
+                            NotchAgentPulse(tint: first.provider.tint, size: 5)
+                        }
                     }
                 }
                 if live.isEmpty {
@@ -647,10 +652,14 @@ private struct NotchAgentLiveCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
-                Text(AgentFormat.clock(now.timeIntervalSince(session.started)))
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(session.provider.tint)
+                if let attention = session.attention {
+                    NotchAgentChip(text: NotchAgentSupport.attentionStripText(attention, text: text), tint: .orange)
+                } else {
+                    Text(AgentFormat.clock(now.timeIntervalSince(session.started)))
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(session.provider.tint)
+                }
             }
             // Tokens the agent wrote, as its own window counts them; every
             // call also reads the whole context again, which the tooltip and
