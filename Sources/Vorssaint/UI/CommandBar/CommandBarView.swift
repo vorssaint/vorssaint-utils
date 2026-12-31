@@ -28,13 +28,10 @@ struct CommandBarView: View {
     }
     /// As tall as the list is ever allowed to be, so the panel never grows
     /// past what a laptop screen can show above the fold.
-    static let listCeiling: CGFloat = 452
+    static let listCeiling: CGFloat = CommandBarLayout.defaultListHeight
     /// The field alone, as the compact bar shows it.
     static let fieldHeight: CGFloat = 50
-    static let width: CGFloat = 560
-    /// The bar's width before its own chrome is added — the room the grid
-    /// lays its tiles out in.
-    private static let panelBaseWidth = width
+    static let width: CGFloat = CommandBarLayout.defaultWidth
     private static let homeChipID = "category.all"
 
     /// Where this copy is drawn: the island's own, or the bar's window, which
@@ -46,27 +43,25 @@ struct CommandBarView: View {
     /// Watched, not read once: a tile size picked in Settings while the grid
     /// stands open re-lays it at once instead of waiting for the next opening.
     @AppStorage(DefaultsKey.commandBarEmojiTileSize) private var emojiTileSizeRaw = CommandBarEmojiTileSize.medium.rawValue
+    @AppStorage(DefaultsKey.commandBarLook) private var lookRaw = CommandBarLook.automatic.rawValue
+    @AppStorage(DefaultsKey.liquidGlassEnabled) private var appUsesGlass = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ObservedObject private var uninstaller = AppUninstaller.shared
     @ObservedObject private var homebrew = HomebrewManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var searchFocused: Bool
 
-    /// The mark, made a handle. Dragging rides on AppKit's own window
-    /// dragging — the same machinery a title bar uses — rather than a
-    /// SwiftUI gesture, whose translation is read in a coordinate space
-    /// that moves with the window and jitters under its own feet.
+    /// The mark, made a handle. The pointer is read in screen coordinates,
+    /// which do not move with the window, so the bar never jitters under it
+    /// and can settle on a line it comes close to.
     private struct DragHandle: NSViewRepresentable {
         func makeNSView(context: Context) -> HandleView { HandleView() }
         func updateNSView(_ view: HandleView, context: Context) {}
 
         final class HandleView: NSView {
-            private var moveObserver: NSObjectProtocol?
-            private var saveTask: DispatchWorkItem?
-
-            deinit {
-                saveTask?.cancel()
-                if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
-            }
+            /// From the pointer to the window's top left corner.
+            private var grip: CGSize?
+            private var hasMoved = false
 
             override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -83,37 +78,119 @@ struct CommandBarView: View {
                     return
                 }
                 guard let window else { return }
+                let pointer = NSEvent.mouseLocation
+                grip = CGSize(width: window.frame.minX - pointer.x, height: window.frame.maxY - pointer.y)
+                hasMoved = false
                 NSCursor.closedHand.set()
-                observeMovement(of: window)
-                window.performDrag(with: event)
-                scheduleSave()
+            }
+
+            override func mouseDragged(with event: NSEvent) {
+                guard let grip else { return }
+                hasMoved = true
+                let pointer = NSEvent.mouseLocation
+                CommandBarService.shared.dragPanel(
+                    toTopLeft: CGPoint(x: pointer.x + grip.width, y: pointer.y + grip.height))
+            }
+
+            override func mouseUp(with event: NSEvent) {
+                guard grip != nil else { return }
+                grip = nil
                 NSCursor.openHand.set()
+                // A plain click on the mark is no choice of a place.
+                if hasMoved { CommandBarService.shared.finishPanelDrag() }
+            }
+        }
+    }
+
+    /// One edge or lower corner of the bar, dragged to resize it. A
+    /// double-click brings the size it ships with back.
+    private struct ResizeEdge: NSViewRepresentable {
+        /// -1 for the left edge, 1 for the right one, 0 for neither.
+        let side: CGFloat
+        let vertical: Bool
+
+        func makeNSView(context: Context) -> EdgeView { EdgeView() }
+        func updateNSView(_ view: EdgeView, context: Context) {
+            view.side = side
+            view.vertical = vertical
+            view.window?.invalidateCursorRects(for: view)
+        }
+
+        final class EdgeView: NSView {
+            var side: CGFloat = 0
+            var vertical = false
+            private var start: CGPoint?
+            private var hasMoved = false
+
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+            private var cursor: NSCursor {
+                if #available(macOS 15.0, *) {
+                    let position: NSCursor.FrameResizePosition = vertical
+                        ? (side < 0 ? .bottomLeft : side > 0 ? .bottomRight : .bottom)
+                        : (side < 0 ? .left : .right)
+                    return .frameResize(position: position, directions: .all)
+                }
+                return side == 0 ? .resizeUpDown : .resizeLeftRight
             }
 
-            private func observeMovement(of window: NSWindow) {
-                saveTask?.cancel()
-                if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
-                moveObserver = NotificationCenter.default.addObserver(
-                    forName: NSWindow.didMoveNotification,
-                    object: window,
-                    queue: .main
-                ) { [weak self] _ in
-                    self?.scheduleSave()
+            override func resetCursorRects() { addCursorRect(bounds, cursor: cursor) }
+
+            override func mouseDown(with event: NSEvent) {
+                if event.clickCount == 2 {
+                    start = nil
+                    CommandBarService.shared.resetPanelSize()
+                    return
                 }
+                start = NSEvent.mouseLocation
+                hasMoved = false
+                CommandBarService.shared.beginPanelResize()
             }
 
-            private func scheduleSave() {
-                saveTask?.cancel()
-                let task = DispatchWorkItem { [weak self] in
-                    guard let self else { return }
-                    if let moveObserver { NotificationCenter.default.removeObserver(moveObserver) }
-                    moveObserver = nil
-                    saveTask = nil
-                    CommandBarService.shared.finishPanelDrag()
-                }
-                saveTask = task
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: task)
+            override func mouseDragged(with event: NSEvent) {
+                guard let start else { return }
+                hasMoved = true
+                let pointer = NSEvent.mouseLocation
+                CommandBarService.shared.resizePanel(
+                    side: side, vertical: vertical,
+                    translation: CGSize(width: pointer.x - start.x, height: pointer.y - start.y))
             }
+
+            override func mouseUp(with event: NSEvent) {
+                guard start != nil else { return }
+                start = nil
+                CommandBarService.shared.finishPanelResize(side: hasMoved ? side : 0,
+                                                           vertical: hasMoved && vertical)
+            }
+        }
+    }
+
+    /// Thin strips along the sides and the lower edge, thinner than the
+    /// content's own insets so they never take a click from a row.
+    @ViewBuilder private var resizeEdges: some View {
+        if shownAs == .window {
+            let thickness: CGFloat = 6
+            let corner: CGFloat = 16
+            let tall = service.canResizeHeight
+            ZStack {
+                HStack(spacing: 0) {
+                    ResizeEdge(side: -1, vertical: false).frame(width: thickness)
+                    Spacer(minLength: 0)
+                    ResizeEdge(side: 1, vertical: false).frame(width: thickness)
+                }
+                .padding(.bottom, tall ? corner : 0)
+                if tall {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        HStack(alignment: .bottom, spacing: 0) {
+                            ResizeEdge(side: -1, vertical: true).frame(width: corner, height: corner)
+                            ResizeEdge(side: 0, vertical: true).frame(height: thickness)
+                            ResizeEdge(side: 1, vertical: true).frame(width: corner, height: corner)
+                        }
+                    }
+                }
+            }
+            .accessibilityHidden(true)
         }
     }
 
@@ -125,79 +202,136 @@ struct CommandBarView: View {
 
     private var shownAs: CommandBarPresentation { presentation ?? service.presentation }
 
+    /// The bar's own window can be resized; in the island and below it the
+    /// bar keeps the size the island was measured for.
+    private var panelWidth: CGFloat { shownAs == .window ? service.panelWidth : Self.width }
+    private var customListHeight: CGFloat? { shownAs == .window ? service.panelListHeight : nil }
+    private var listCeiling: CGFloat { customListHeight ?? Self.listCeiling }
+
+    /// Liquid Glass is the window's alone: the island draws its own surface.
+    private var isGlass: Bool {
+        shownAs == .window && HUDBackdrop.drawsLiquidGlass(
+            enabled: CommandBarLook.resolved(raw: lookRaw).wantsGlass(appUsesGlass: appUsesGlass),
+            reduceTransparency: reduceTransparency)
+    }
+
+    /// Rows sit eight points inside the glass, so their corners run parallel
+    /// to its own.
+    private var rowRadius: CGFloat { isGlass ? CommandBarGlass.cardRadius - 8 : 10 }
+
+    /// The small labels need more ink over glass than over a solid plate.
+    private var hintStyle: AnyShapeStyle { isGlass ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary) }
+
     /// Out of the island the bar is the island's: black, or the open island's
     /// own surface, and dark like it.
     @ViewBuilder private var backdrop: some View {
         switch shownAs {
-        case .window: HUDBackdrop(cornerRadius: 22, contrast: .high)
+        case .window: HUDBackdrop(cornerRadius: 22, contrast: .high, glass: false)
         case .droplet: RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.black)
         case .island: Color.clear
         }
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            searchBar
-            if let warning = service.uninstallWarning {
-                Label(warning, systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 17)
-                    .padding(.bottom, 12)
-            }
-            switch service.mode {
-            case .search:
-                if showsCategoryChips {
-                    Divider()
-                    categoryChipsRow
-                }
-                if service.rows.isEmpty {
-                    // A category with nothing in it needs the same way out a
-                    // fruitless search gets, or the panel is a room with no
-                    // door in it.
-                    if !trimmedQuery.isEmpty || service.activeCategory != nil {
-                        Divider()
-                        emptyState
-                    }
-                } else {
-                    if !showsCategoryChips { Divider() }
-                    resultsList
-                }
-            case .argument(let entryID):
-                Divider()
-                argumentCard(entryID: entryID)
-            case .confirm(let entryID):
-                Divider()
-                confirmCard(entryID: entryID)
-            case .uninstallReview:
-                Divider()
-                uninstallReviewCard
-                UninstallerHomebrewLastLog(compact: true)
-            case .uninstallHomebrewConfirm:
-                Divider()
-                uninstallHomebrewConfirmCard
-            case .actions:
-                Divider()
-                actionsList
-            case .naming(let entryID):
-                Divider()
-                namingCard(entryID: entryID)
-            case .capturingShortcut(let entryID):
-                Divider()
-                shortcutCard(entryID: entryID)
-            }
-            // A footer under a bare field reads as a second row of chrome on
-            // something meant to be one strip.
-            if !service.isCompactHome {
-                Divider()
-                footer
-            }
+    /// The line between the field and what is under it. On glass the two are
+    /// separate pieces and the gap between them says the same.
+    @ViewBuilder private var fieldDivider: some View {
+        if !isGlass { Divider() }
+    }
+
+    @ViewBuilder private var fieldPart: some View {
+        searchBar
+        if let warning = service.uninstallWarning {
+            Label(warning, systemImage: "exclamationmark.triangle")
+                .font(.callout)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 17)
+                .padding(.bottom, 12)
         }
-        .frame(width: Self.panelBaseWidth)
-        .environment(\.colorScheme, shownAs == .window ? colorScheme : .dark)
-        .background(backdrop)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    @ViewBuilder private var contentPart: some View {
+        switch service.mode {
+        case .search:
+            if showsCategoryChips {
+                fieldDivider
+                categoryChipsRow
+            }
+            if service.rows.isEmpty {
+                // A category with nothing in it needs the same way out a
+                // fruitless search gets, or the panel is a room with no
+                // door in it.
+                if !trimmedQuery.isEmpty || service.activeCategory != nil {
+                    fieldDivider
+                    emptyState
+                }
+            } else {
+                if !showsCategoryChips { fieldDivider }
+                resultsList
+            }
+        case .argument(let entryID):
+            fieldDivider
+            argumentCard(entryID: entryID)
+        case .confirm(let entryID):
+            fieldDivider
+            confirmCard(entryID: entryID)
+        case .uninstallReview:
+            fieldDivider
+            uninstallReviewCard
+            UninstallerHomebrewLastLog(compact: true)
+        case .uninstallHomebrewConfirm:
+            fieldDivider
+            uninstallHomebrewConfirmCard
+        case .actions:
+            fieldDivider
+            actionsList
+        case .naming(let entryID):
+            fieldDivider
+            namingCard(entryID: entryID)
+        case .capturingShortcut(let entryID):
+            fieldDivider
+            shortcutCard(entryID: entryID)
+        }
+        // A footer under a bare field reads as a second row of chrome on
+        // something meant to be one strip.
+        if !service.isCompactHome {
+            if isGlass {
+                Divider().opacity(0.6).padding(.horizontal, 16)
+            } else {
+                Divider()
+            }
+            footer
+        }
+    }
+
+    @ViewBuilder private var surface: some View {
+        if isGlass {
+            VStack(spacing: CommandBarGlass.gap) {
+                VStack(spacing: 0) { fieldPart }
+                    .modifier(CommandBarGlass(cornerRadius: CommandBarGlass.fieldRadius))
+                // The compact bar at rest is the field alone, with no second
+                // piece hanging empty below it.
+                if !service.isCompactHome || service.mode != .search {
+                    VStack(spacing: 0) { contentPart }
+                        .modifier(CommandBarGlass(cornerRadius: CommandBarGlass.cardRadius))
+                }
+            }
+            .frame(width: panelWidth)
+        } else {
+            VStack(spacing: 0) {
+                fieldPart
+                contentPart
+            }
+            .frame(width: panelWidth)
+            .environment(\.colorScheme, shownAs == .window ? colorScheme : .dark)
+            .background(backdrop)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    var body: some View {
+        surface
+        .overlay { resizeEdges }
         .onAppear {
             focusSearch()
             service.barDidAppear()
@@ -267,7 +401,7 @@ struct CommandBarView: View {
             }
             TextField(fieldPlaceholder, text: $service.query)
                 .textFieldStyle(.plain)
-                .font(.system(size: 16))
+                .font(.system(size: isGlass ? 18 : 16))
                 .focused($searchFocused)
                 .disableAutocorrection(true)
                 .accessibilityLabel(text.pageTitle)
@@ -283,8 +417,8 @@ struct CommandBarView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, isGlass ? 18 : 16)
+        .padding(.vertical, isGlass ? 15 : 14)
     }
 
     /// The collapsed bar has no footer, so the keys that still work (↓ to
@@ -337,26 +471,10 @@ struct CommandBarView: View {
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 7)
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(index == service.actionIndex
-                                      ? (action.isDestructive
-                                         ? Color.red.opacity(0.12)
-                                         : Color.accentColor.opacity(0.14))
-                                      : .clear)
-                        )
-                        // The results list's selected-row outline, in the
-                        // row's own colour.
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(index == service.actionIndex
-                                              ? (action.isDestructive
-                                                 ? Color.red
-                                                 : Color.accentColor).opacity(0.45)
-                                              : .clear,
-                                              lineWidth: 1)
-                        )
+                        .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
+                        .modifier(CommandBarSelection(isSelected: index == service.actionIndex,
+                                                      tint: action.isDestructive ? .red : .accentColor,
+                                                      cornerRadius: rowRadius, isGlass: isGlass))
                     }
                     .buttonStyle(.plain)
                 }
@@ -476,17 +594,17 @@ struct CommandBarView: View {
         // Glyph box + caption + stack spacing + the tile's vertical inset.
         let tileHeight = tile.glyphSize + 8 + 26 + 3 + 12
         let fullWidthColumns = CommandBarEmojiTileSize.columns(
-            availableWidth: Self.panelBaseWidth, tileSize: tile)
+            availableWidth: panelWidth, tileSize: tile)
         let fullWidthGridHeight = CommandBarEmojiTileSize.contentHeight(
             itemCount: service.rows.count, columns: fullWidthColumns, tileHeight: tileHeight,
             headerHeight: gridHeaderHeight)
         // A legacy scroller reserves space in the viewport. Count columns from
         // the width it leaves, but only when the grid actually needs scrolling.
         let hasLegacyScroller = NSScroller.preferredScrollerStyle == .legacy
-            && fullWidthGridHeight > Self.listCeiling
+            && fullWidthGridHeight > listCeiling
         let scrollerWidth = hasLegacyScroller
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
-        let gridAvailableWidth = Self.panelBaseWidth - scrollerWidth
+        let gridAvailableWidth = panelWidth - scrollerWidth
         let gridColumns = CommandBarEmojiTileSize.columns(
             availableWidth: gridAvailableWidth, tileSize: tile)
         let gridHeight = CommandBarEmojiTileSize.contentHeight(
@@ -502,7 +620,7 @@ struct CommandBarView: View {
                     Text(text.tryTheseLabel)
                         .font(.system(size: 9, weight: .bold))
                         .tracking(0.5)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(hintStyle)
                     ForEach(CommandBarView.examples(text), id: \.self) { example in
                         Button {
                             service.query = example
@@ -523,7 +641,7 @@ struct CommandBarView: View {
             }
             ScrollViewReader { proxy in
                 let scroll = ScrollView(showsIndicators: isEmojiGrid
-                                        ? gridHeight > Self.listCeiling
+                                        ? gridHeight > listCeiling
                                         : service.rows.count > 14) {
                     if isEmojiGrid {
                         VStack(spacing: 0) {
@@ -546,15 +664,22 @@ struct CommandBarView: View {
                 }
                 Group {
                     if isEmojiGrid {
-                        scroll.frame(height: min(gridHeight, Self.listCeiling))
+                        scroll.frame(height: customListHeight ?? min(gridHeight, listCeiling))
+                    } else if let customListHeight {
+                        // A height the person chose holds whatever is found,
+                        // so the lower edge stays where it was put.
+                        scroll.frame(height: customListHeight)
                     } else {
                         // Preserve the row list's existing ideal-height and
                         // lazy-loading behavior.
                         scroll
-                            .frame(maxHeight: Self.listCeiling)
+                            .frame(maxHeight: listCeiling)
                             .fixedSize(horizontal: false, vertical: service.rows.count <= 14)
-                            .frame(minHeight: service.rows.count > 14 ? Self.listCeiling : nil)
+                            .frame(minHeight: service.rows.count > 14 ? listCeiling : nil)
                     }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if shownAs == .window { service.visibleListHeight = height }
                 }
                 .onChange(of: service.selectedIndex) { _, index in
                     guard service.rows.indices.contains(index) else { return }
@@ -724,7 +849,7 @@ struct CommandBarView: View {
         Text(title.uppercased())
             .font(.system(size: 9, weight: .bold))
             .tracking(0.5)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(hintStyle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.top, 6)
@@ -783,18 +908,9 @@ struct CommandBarView: View {
             }
             .padding(.horizontal, 9)
             .padding(.vertical, entry.isAnswer ? 9 : 7)
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.14) : .clear)
-            )
-            // The fill alone drowns on the island's solid black, so the
-            // selected row also carries the outline the active category
-            // chip wears.
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.accentColor.opacity(isSelected ? 0.45 : 0), lineWidth: 1)
-            )
+            .contentShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
+            .modifier(CommandBarSelection(isSelected: isSelected, tint: .accentColor,
+                                          cornerRadius: rowRadius, isGlass: isGlass))
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -962,7 +1078,33 @@ struct CommandBarView: View {
 
     // MARK: - Empty, argument and confirm states
 
-    private var emptyState: some View {
+    /// A kind asked for by its alias, before there is anything to look for.
+    private func sourcePrompt(_ source: CommandBarSource) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: source.symbolName)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(.tertiary)
+                .frame(height: 26)
+            Text(service.categoryTitle(source))
+                .font(.system(size: 12, weight: .medium))
+            Text(text.linkSearchHint)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if let source = service.sourceAwaitingText {
+            sourcePrompt(source)
+        } else {
+            noResults
+        }
+    }
+
+    private var noResults: some View {
         VStack(spacing: 9) {
             BrandMark(width: 26, tint: markTint)
                 .opacity(0.3)
@@ -1108,7 +1250,7 @@ struct CommandBarView: View {
                 }
                 .padding(.horizontal, 17)
             }
-            .frame(maxHeight: Self.listCeiling - 90)
+            .frame(maxHeight: listCeiling - 90)
             Divider().padding(.horizontal, 17)
             uninstallHomebrewStatus
             uninstallReviewFooter
@@ -1366,41 +1508,75 @@ struct CommandBarView: View {
         HStack(spacing: 5) {
             Image(systemName: "keyboard")
                 .font(.system(size: 8.5))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(hintStyle)
             Text(GlobalShortcut.saved(for: DefaultsKey.commandBarShortcut,
                                       fallback: .commandBarDefault).displayString)
                 .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(hintStyle)
             Spacer()
             if service.canOpenActions {
                 Text("⌘K")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(hintStyle)
                 Text(text.actionsHint)
                     .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(hintStyle)
                     .padding(.trailing, 4)
             }
             Text(service.isShowingSuggestions && !service.categoryChips.isEmpty ? "⌃P ⌃N ↑↓ ←→" : "⌃P ⌃N ↑↓")
                 .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(hintStyle)
             if service.selectedEntry?.reusableExpression != nil {
                 Text("⇥")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(hintStyle)
                 Text(text.reuseHint)
                     .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(hintStyle)
             }
             Image(systemName: "return")
                 .font(.system(size: 8))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(hintStyle)
             Text("Esc")
                 .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(hintStyle)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, isGlass ? 18 : 16)
+        .padding(.vertical, isGlass ? 9 : 8)
+    }
+}
+
+/// The row the keyboard stands on.
+private struct CommandBarSelection: ViewModifier {
+    let isSelected: Bool
+    let tint: Color
+    let cornerRadius: CGFloat
+    let isGlass: Bool
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+
+    func body(content: Content) -> some View {
+        if isGlass {
+            // Lit from above like the glass it lies in, with no hard outline.
+            content.background {
+                if isSelected {
+                    shape
+                        .fill(LinearGradient(colors: [tint.opacity(0.34), tint.opacity(0.22)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .overlay(shape.strokeBorder(
+                            LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.04)],
+                                           startPoint: .top, endPoint: .bottom),
+                            lineWidth: 0.8))
+                }
+            }
+        } else {
+            content
+                .background(shape.fill(isSelected ? tint.opacity(tint == .red ? 0.12 : 0.14) : .clear))
+                // The fill alone drowns on the island's solid black, so the
+                // selected row also carries the outline the active category
+                // chip wears.
+                .overlay(shape.strokeBorder(tint.opacity(isSelected ? 0.45 : 0), lineWidth: 1))
+        }
     }
 }
 

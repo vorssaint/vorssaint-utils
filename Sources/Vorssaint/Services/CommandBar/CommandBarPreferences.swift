@@ -104,6 +104,10 @@ enum CommandBarPreferences {
         emojiBrowserRowID, killProcessBrowserRowID, "uninstall.browse", "uninstall.finder",
     ]
 
+    static let emptyTrashRowID = "action.emptyTrash"
+
+    static func isLayoutRow(_ id: String) -> Bool { id.hasPrefix("action.layout.") }
+
     // MARK: - Sources
 
     static func disabledSources(from raw: String) -> Set<CommandBarSource> {
@@ -286,6 +290,43 @@ enum CommandBarPreferences {
         return nil
     }
 
+    // MARK: - Names for whole kinds
+
+    /// A search asked of one kind alone by the name the person gave it: "em
+    /// cat" looks for a cat among the emoji.
+    struct SourceScope: Equatable {
+        let source: CommandBarSource
+        /// The name as it was typed, with the space after it.
+        let prefix: String
+        /// What to look for there; empty lists everything of that kind.
+        let text: String
+    }
+
+    /// The kind that answers to this word, unless it is switched off. Stored
+    /// like the names of rows, by the kind's raw value.
+    static func source(named word: String, in aliases: [String: String],
+                       disabled: Set<CommandBarSource>) -> CommandBarSource? {
+        guard !aliases.isEmpty else { return nil }
+        let wanted = CommandBarSearch.normalized(word)
+        guard !wanted.isEmpty, !wanted.contains(" ") else { return nil }
+        return CommandBarSource.allCases.first { source in
+            guard isEnabled(source, disabled: disabled), let alias = aliases[source.rawValue] else { return false }
+            return aliasHit(alias, normalizedQuery: wanted) == .exact
+        }
+    }
+
+    /// The name counts once a space follows it, so the first letters of an
+    /// ordinary search never fall into one kind.
+    static func sourceScope(of query: String, in aliases: [String: String],
+                            disabled: Set<CommandBarSource>) -> SourceScope? {
+        guard !aliases.isEmpty else { return nil }
+        let typed = query.drop(while: \.isWhitespace)
+        guard let gap = typed.firstIndex(where: \.isWhitespace),
+              let source = source(named: String(typed[..<gap]), in: aliases, disabled: disabled) else { return nil }
+        return SourceScope(source: source, prefix: String(typed[..<gap]) + " ",
+                           text: typed[gap...].trimmingCharacters(in: .whitespaces))
+    }
+
     // MARK: - Pins
 
     /// A pin only means anything on a row that can lead the empty bar. A menu
@@ -419,5 +460,168 @@ enum CommandBarPreferences {
         let maxY = max(minY, visibleFrame.maxY - size.height - margin)
         return CGPoint(x: min(max(wanted.x, minX), maxX),
                        y: min(max(wanted.y, minY), maxY))
+    }
+}
+
+/// How the bar's own window is drawn. The island keeps its own surface.
+enum CommandBarLook: String, CaseIterable, Identifiable {
+    /// Whatever the app's windows use.
+    case automatic
+    case standard
+    case glass
+
+    var id: String { rawValue }
+
+    static func resolved(raw: String) -> CommandBarLook { CommandBarLook(rawValue: raw) ?? .automatic }
+
+    func wantsGlass(appUsesGlass: Bool) -> Bool {
+        switch self {
+        case .automatic: return appUsesGlass
+        case .standard: return false
+        case .glass: return true
+        }
+    }
+}
+
+/// One of nine places on the screen the bar can line up with.
+struct CommandBarAlignment: Hashable {
+    enum Horizontal: String, CaseIterable { case left, center, right }
+    enum Vertical: String, CaseIterable { case top, middle, bottom }
+
+    var horizontal: Horizontal
+    var vertical: Vertical
+
+    /// The spot the bar opens on by default.
+    static let standard = CommandBarAlignment(horizontal: .center, vertical: .middle)
+
+    init(horizontal: Horizontal, vertical: Vertical) {
+        self.horizontal = horizontal
+        self.vertical = vertical
+    }
+
+    init(raw: String) {
+        let parts = raw.split(separator: "-").map(String.init)
+        guard parts.count == 2,
+              let horizontal = Horizontal(rawValue: parts[0]),
+              let vertical = Vertical(rawValue: parts[1])
+        else { self = .standard; return }
+        self.init(horizontal: horizontal, vertical: vertical)
+    }
+
+    /// Empty for the default spot, so an untouched preference stays untouched.
+    var raw: String { self == .standard ? "" : "\(horizontal.rawValue)-\(vertical.rawValue)" }
+}
+
+/// The size of the bar's window and where it lines up. The field is always
+/// placed by its top edge, so the list below can grow without moving it.
+enum CommandBarLayout {
+    static let margin: CGFloat = 16
+    static let defaultWidth: CGFloat = 560
+    static let widthRange: ClosedRange<CGFloat> = 460...960
+    static let defaultListHeight: CGFloat = 452
+    static let listHeightRange: ClosedRange<CGFloat> = 200...900
+    /// The field, the categories, the examples and the footer around the list.
+    static let chromeHeight: CGFloat = 148
+    /// How close an edge or the centre has to come before the bar takes it.
+    static let snapDistance: CGFloat = 14
+
+    /// The stored width, or the default one, never wider than the screen.
+    static func width(stored: CGFloat, in screen: CGRect) -> CGFloat {
+        let wanted = stored.isFinite && stored > 0 ? stored : defaultWidth
+        return min(clamp(wanted, to: widthRange), max(widthRange.lowerBound, screen.width - margin * 2))
+    }
+
+    /// The stored list height, or nil while the list still fits its rows.
+    static func listHeight(stored: CGFloat, below top: CGFloat, in screen: CGRect) -> CGFloat? {
+        guard stored.isFinite, stored > 0 else { return nil }
+        let room = top - screen.minY - margin - chromeHeight
+        return min(clamp(stored, to: listHeightRange), max(listHeightRange.lowerBound, room))
+    }
+
+    /// How tall the bar gets with a full list, which is what the bottom
+    /// places have to leave room for.
+    static func fullHeight(storedListHeight: CGFloat) -> CGFloat {
+        let list = storedListHeight.isFinite && storedListHeight > 0
+            ? clamp(storedListHeight, to: listHeightRange) : defaultListHeight
+        return list + chromeHeight
+    }
+
+    static func top(_ vertical: CommandBarAlignment.Vertical, fullHeight: CGFloat, in screen: CGRect) -> CGFloat {
+        switch vertical {
+        case .top: return screen.maxY - margin
+        case .middle: return screen.minY + screen.height * 0.72
+        case .bottom: return min(screen.minY + margin + fullHeight, screen.maxY - margin)
+        }
+    }
+
+    static func left(_ horizontal: CommandBarAlignment.Horizontal, width: CGFloat, in screen: CGRect) -> CGFloat {
+        switch horizontal {
+        case .left: return screen.minX + margin
+        case .center: return screen.midX - width / 2
+        case .right: return screen.maxX - margin - width
+        }
+    }
+
+    /// Where the bar's top left corner goes for one of the nine places.
+    static func topLeft(_ alignment: CommandBarAlignment, width: CGFloat, fullHeight: CGFloat,
+                        in screen: CGRect) -> CGPoint {
+        CGPoint(x: left(alignment.horizontal, width: width, in: screen),
+                y: top(alignment.vertical, fullHeight: fullHeight, in: screen))
+    }
+
+    struct Snap: Equatable {
+        var topLeft: CGPoint
+        var horizontal: CommandBarAlignment.Horizontal?
+        var vertical: CommandBarAlignment.Vertical?
+
+        /// Both axes caught: the bar stands on one of the nine places.
+        var alignment: CommandBarAlignment? {
+            guard let horizontal, let vertical else { return nil }
+            return CommandBarAlignment(horizontal: horizontal, vertical: vertical)
+        }
+    }
+
+    /// The nearest line on each axis takes the bar once it is close enough.
+    static func snap(topLeft: CGPoint, width: CGFloat, fullHeight: CGFloat, in screen: CGRect,
+                     distance: CGFloat = snapDistance) -> Snap {
+        var result = Snap(topLeft: topLeft)
+        let columns = CommandBarAlignment.Horizontal.allCases
+            .map { ($0, left($0, width: width, in: screen)) }
+        if let near = columns.min(by: { abs($0.1 - topLeft.x) < abs($1.1 - topLeft.x) }),
+           abs(near.1 - topLeft.x) <= distance {
+            result.horizontal = near.0
+            result.topLeft.x = near.1
+        }
+        let lines = CommandBarAlignment.Vertical.allCases
+            .map { ($0, top($0, fullHeight: fullHeight, in: screen)) }
+        if let near = lines.min(by: { abs($0.1 - topLeft.y) < abs($1.1 - topLeft.y) }),
+           abs(near.1 - topLeft.y) <= distance {
+            result.vertical = near.0
+            result.topLeft.y = near.1
+        }
+        return result
+    }
+
+    /// The width and left edge while a side is dragged by `translation`
+    /// points. `side` is -1 for the left edge and 1 for the right one. A
+    /// centred bar grows both ways and a lined up one keeps its line, so
+    /// resizing never moves the bar off the place it was given.
+    static func resized(from start: CGRect, side: CGFloat, translation: CGFloat,
+                        anchor: CommandBarAlignment.Horizontal?, in screen: CGRect) -> (x: CGFloat, width: CGFloat) {
+        let growth = translation * side * (anchor == .center ? 2 : 1)
+        let room = max(widthRange.lowerBound, screen.width - margin * 2)
+        let width = min(clamp(start.width + growth, to: widthRange), room)
+        let x: CGFloat
+        switch anchor {
+        case .left: x = start.minX
+        case .center: x = start.midX - width / 2
+        case .right: x = start.maxX - width
+        case nil: x = side > 0 ? start.minX : start.maxX - width
+        }
+        return (min(max(x, screen.minX + margin), max(screen.minX + margin, screen.maxX - margin - width)), width)
+    }
+
+    private static func clamp(_ value: CGFloat, to range: ClosedRange<CGFloat>) -> CGFloat {
+        min(max(value, range.lowerBound), range.upperBound)
     }
 }

@@ -143,6 +143,20 @@ final class CommandBarService: ObservableObject {
     /// so Settings can offer the way back.
     @Published private(set) var hasCustomPosition = false
 
+    /// The place on the screen the bar lines up with, and whether it was
+    /// dragged somewhere of its own instead.
+    @Published private(set) var alignment = CommandBarAlignment.standard
+    @Published private(set) var isFreelyPlaced = false
+
+    /// The size of the bar's own window. No list height means the list is as
+    /// tall as its rows, up to the default ceiling.
+    @Published private(set) var panelWidth = CommandBarLayout.defaultWidth
+    @Published private(set) var panelListHeight: CGFloat?
+    /// The list as it is drawn now, where a drag of the lower edge starts.
+    var visibleListHeight: CGFloat = 0
+    private var resizeStart: (frame: CGRect, listHeight: CGFloat)?
+    private var dragSnap: CommandBarLayout.Snap?
+
     /// True while the bar is the field alone: compact mode, nothing typed,
     /// no category open. The panel drops its divider and footer while this
     /// is set.
@@ -809,7 +823,7 @@ final class CommandBarService: ObservableObject {
     /// the moment it is used. Never stored: a value cached during a search
     /// pass outlives the text it came from.
     private var typedNumber: Int? {
-        CommandBarSearch.splitTrailingNumber(query.trimmingCharacters(in: .whitespaces)).number
+        CommandBarSearch.splitTrailingNumber(searchText(of: query).trimmingCharacters(in: .whitespaces)).number
     }
 
     // MARK: - What the person decided
@@ -823,6 +837,11 @@ final class CommandBarService: ObservableObject {
     private var storedAliases: [String: String] {
         CommandBarPreferences.decodeAliases(
             UserDefaults.standard.string(forKey: DefaultsKey.commandBarAliases))
+    }
+
+    private var storedSourceAliases: [String: String] {
+        CommandBarPreferences.decodeAliases(
+            UserDefaults.standard.string(forKey: DefaultsKey.commandBarSourceAliases))
     }
 
     private var storedPins: [String] {
@@ -1192,8 +1211,13 @@ final class CommandBarService: ObservableObject {
         case .clipboard:
             rows = CommandBarCatalog.clipboardBrowseEntries(limit: limit, bar: bar, paste: pasteClipboardEntry)
         case .killProcess: rows = killProcessEntries
-        case .quitApps, .answers, .calculator, .selection, .files:
-            rows = []
+        // Without a chip of their own, these are browsed by their alias.
+        case .quitApps: rows = quitEntries
+        case .selection: rows = selectionEntries
+        case .answers:
+            rows = catalog.filter { CommandBarPreferences.source(ofRowID: $0.id) == source }
+        // Both only answer to something typed.
+        case .calculator, .files: rows = []
         }
         return rows.filter { !hidden.contains($0.stableKey) }
     }
@@ -1248,6 +1272,7 @@ final class CommandBarService: ObservableObject {
     private var aliasCache: [String: String] = [:] {
         didSet { if aliasCache != oldValue { foldedSections = [:] } }
     }
+    private var sourceAliasCache: [String: String] = [:]
     private var hiddenCache: Set<String> = []
     private var disabledCache: Set<CommandBarSource> = []
     private var usageCache: [String: CommandBarUse] = [:]
@@ -1268,6 +1293,7 @@ final class CommandBarService: ObservableObject {
         pinOrderCache = storedPins
         pinCache = Set(pinOrderCache)
         aliasCache = storedAliases
+        sourceAliasCache = storedSourceAliases
         hiddenCache = storedHiddenKeys
         // Before `reloadFileSearchCaches()`, which asks whether the Files
         // source is on.
@@ -1277,7 +1303,7 @@ final class CommandBarService: ObservableObject {
             UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
         shortcutCache = rowShortcuts
         compactMode = UserDefaults.standard.bool(forKey: DefaultsKey.commandBarCompactMode)
-        hasCustomPosition = positionOffset != .zero
+        reloadPlacement()
         reloadFileSearchCaches()
     }
 
@@ -1370,7 +1396,11 @@ final class CommandBarService: ObservableObject {
     }
 
     func setAlias(_ alias: String, for entry: CommandBarEntry) {
-        let next = CommandBarPreferences.settingAlias(alias, for: entry.stableKey, in: storedAliases)
+        setAlias(alias, forKey: entry.stableKey)
+    }
+
+    func setAlias(_ alias: String, forKey key: String) {
+        let next = CommandBarPreferences.settingAlias(alias, for: key, in: storedAliases)
         UserDefaults.standard.set(CommandBarPreferences.encodeAliases(next),
                                   forKey: DefaultsKey.commandBarAliases)
         refreshAfterPreferenceChange()
@@ -1379,14 +1409,41 @@ final class CommandBarService: ObservableObject {
     /// The row that already answers to this name, so the bar can say so
     /// instead of quietly taking the name away from it.
     func rowAlreadyNamed(_ alias: String, excluding entry: CommandBarEntry) -> String? {
-        guard let key = CommandBarPreferences.rowUsingAlias(alias, in: storedAliases,
-                                                            excluding: entry.stableKey)
-        else { return nil }
-        return entryTitle(forStableKey: key) ?? FeatureStrings.commandBar(L10n.shared.language).namedTitle
+        ownerOfAlias(alias, excludingRow: entry.stableKey)
+    }
+
+    /// Whoever already answers to this name, a row or a whole kind: a name
+    /// shared by the two would leave one of them unreachable.
+    func ownerOfAlias(_ alias: String, excludingRow row: String = "",
+                      excludingSource source: CommandBarSource? = nil) -> String? {
+        if let key = CommandBarPreferences.rowUsingAlias(alias, in: storedAliases, excluding: row) {
+            return entryTitle(forStableKey: key) ?? FeatureStrings.commandBar(L10n.shared.language).namedTitle
+        }
+        return CommandBarPreferences.rowUsingAlias(alias, in: storedSourceAliases,
+                                                   excluding: source?.rawValue ?? "")
+            .flatMap(CommandBarSource.init(rawValue:)).map(categoryTitle)
+    }
+
+    func setAlias(_ alias: String, for source: CommandBarSource) {
+        let next = CommandBarPreferences.settingAlias(alias, for: source.rawValue, in: storedSourceAliases)
+        UserDefaults.standard.set(CommandBarPreferences.encodeAliases(next),
+                                  forKey: DefaultsKey.commandBarSourceAliases)
+        refreshAfterPreferenceChange()
+    }
+
+    /// Everything Vorssaint itself can do from the bar, for the list in
+    /// Settings that switches, names and binds each one.
+    var commandEntries: [CommandBarEntry] {
+        ensureCatalogIndexed()
+        return catalog.filter { CommandBarPreferences.isActionRow($0.id) }
     }
 
     func toggleHidden(_ entry: CommandBarEntry) {
-        let next = CommandBarPreferences.togglingHidden(entry.stableKey, in: storedHiddenKeys)
+        toggleHidden(key: entry.stableKey)
+    }
+
+    func toggleHidden(key: String) {
+        let next = CommandBarPreferences.togglingHidden(key, in: storedHiddenKeys)
         UserDefaults.standard.set(CommandBarPreferences.encodeHidden(next),
                                   forKey: DefaultsKey.commandBarHidden)
         refreshAfterPreferenceChange()
@@ -1634,16 +1691,7 @@ final class CommandBarService: ObservableObject {
                     categoryChips = []
                 }
                 if let category = activeCategory {
-                    let bar = FeatureStrings.commandBar(L10n.shared.language)
-                    let content = CommandBarService.uniqued(categoryContent(category, bar: bar))
-                    let byID = Dictionary(content.map { ($0.id, $0) },
-                                          uniquingKeysWith: { first, _ in first })
-                    let usage = CommandBarUsage.decode(
-                        UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
-                    let durableUsage = usage.filter { byID[$0.key]?.countsUsage == true }
-                    rows = CommandBarUsage.categoryIDs(usage: durableUsage,
-                                                       available: content.map(\.id))
-                        .compactMap { byID[$0] }
+                    rows = browseRows(of: category)
                     sectionTitles = rows.isEmpty
                         ? [:]
                         : [0: categoryHeading(category, count: rows.count)]
@@ -1664,12 +1712,19 @@ final class CommandBarService: ObservableObject {
                 // here. Only on the typed list: the headings of the browse list
                 // are keyed by position, and dropping a row under them would
                 // shift every heading below it.
-                rows = CommandBarService.uniqued(searchRows(for: trimmed))
+                let scope = sourceScope
+                if let scope {
+                    rows = scope.text.isEmpty
+                        ? browseRows(of: scope.source)
+                        : CommandBarService.uniqued(categoryRows(of: scope.source, matching: scope.text))
+                } else {
+                    rows = CommandBarService.uniqued(searchRows(for: trimmed))
+                }
                 // A typed query is one ranked list, so it carries no headings
                 // of its own. Inside a category it carries exactly one, because
                 // a filtered search that looks unfiltered turns "nothing here"
                 // into a lie about the whole bar.
-                sectionTitles = activeCategory.map { [0: categoryHeading($0, count: rows.count)] }
+                sectionTitles = (scope?.source ?? activeCategory).map { [0: categoryHeading($0, count: rows.count)] }
                     ?? [:]
                 isShowingSuggestions = false
             }
@@ -1680,8 +1735,10 @@ final class CommandBarService: ObservableObject {
             // keeping the selection by id across a KEYSTROKE meant the row
             // picked at "f" stayed picked all the way through "fire", so the
             // list showed the flame on top and Return opened the browser.
-            let queryChanged = trimmed != lastRankedQuery
-            lastRankedQuery = trimmed
+            // The space that ends an alias changes the list, not the words.
+            let ranked = sourceScope.map { $0.prefix + $0.text } ?? trimmed
+            let queryChanged = ranked != lastRankedQuery
+            lastRankedQuery = ranked
             if queryChanged {
                 selectedIndex = 0
             } else if let keepID = selectedID,
@@ -1703,6 +1760,53 @@ final class CommandBarService: ObservableObject {
         if awaitsAnswers != awaiting { awaitsAnswers = awaiting }
         refreshPanelLayout()
     }
+
+    /// The kind the typed text asks alone, by the alias it starts with.
+    private var sourceScope: CommandBarPreferences.SourceScope? { sourceScope(of: query) }
+
+    private func sourceScope(of text: String) -> CommandBarPreferences.SourceScope? {
+        guard activeCategory == nil else { return nil }
+        return CommandBarPreferences.sourceScope(of: text, in: sourceAliasCache, disabled: disabledCache)
+    }
+
+    /// What is being looked for, without the alias of the kind it is asked of.
+    private func searchText(of text: String) -> String {
+        sourceScope(of: text)?.text ?? text
+    }
+
+    /// A kind named by its alias with nothing typed after it yet.
+    var sourceAwaitingText: CommandBarSource? {
+        sourceScope.flatMap { $0.text.isEmpty ? $0.source : nil }
+    }
+
+    /// Every row of one kind, the ones used most first.
+    private func browseRows(of source: CommandBarSource) -> [CommandBarEntry] {
+        let bar = FeatureStrings.commandBar(L10n.shared.language)
+        let content = CommandBarService.uniqued(categoryContent(source, bar: bar))
+        let byID = Dictionary(content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let usage = CommandBarUsage.decode(
+            UserDefaults.standard.string(forKey: DefaultsKey.commandBarUsage))
+        let durableUsage = usage.filter { byID[$0.key]?.countsUsage == true }
+        return CommandBarUsage.categoryIDs(usage: durableUsage, available: content.map(\.id))
+            .compactMap { byID[$0] }
+    }
+
+    /// Offered on top when what was typed is exactly the alias of a kind:
+    /// Return or Tab goes on to search that kind alone.
+    private func sourceRow(for trimmed: String) -> CommandBarEntry? {
+        guard let source = CommandBarPreferences.source(named: trimmed, in: sourceAliasCache,
+                                                        disabled: disabledCache) else { return nil }
+        return CommandBarEntry(
+            id: Self.sourceRowPrefix + source.rawValue,
+            title: categoryTitle(source),
+            subtitle: FeatureStrings.commandBarAliases(L10n.shared.language).searchOnlyHere,
+            icon: .symbol(source.symbolName),
+            countsUsage: false,
+            keepsBarOpen: true,
+            run: { _ in CommandBarService.shared.query = trimmed + " " })
+    }
+
+    private static let sourceRowPrefix = "source."
 
     /// Only publishes on a real change: this is asked on every keystroke, and
     /// an unchanged value would re-render the whole panel for nothing.
@@ -1897,45 +2001,70 @@ final class CommandBarService: ObservableObject {
             paste: pasteClipboardEntry)
     }
 
+    /// The rows of one kind that match: no answer row, no caps per kind, just
+    /// the ranking over one list.
+    private func categoryRows(of category: CommandBarSource, matching text: String) -> [CommandBarEntry] {
+        let bar = FeatureStrings.commandBar(L10n.shared.language)
+        scriptRunner.cancelPending()
+        if category == .files { return fileRows(matching: text, bar: bar) }
+        // A search inside one category is not a search for files, so any
+        // pending one goes: it would land on a list that has no room for
+        // it and refresh the bar for nothing.
+        fileSearch.cancelPending()
+        if category == .calculator {
+            return [CommandBarCatalog.answerEntry(for: text, bar: bar, enabled: true)].compactMap { $0 }
+        }
+        let hidden = hiddenCache
+        let pool = category == .clipboard
+            ? clipboardRows(matching: text, bar: bar, limit: 40)
+            // A row the person hid stays hidden here too; the browse path
+            // filters it and searching inside the category must agree.
+            .filter { !hidden.contains($0.stableKey) }
+            : categoryContent(category, bar: bar)
+        let now = Date().timeIntervalSince1970
+        let habitQuery = pool.contains(where: \.countsUsage)
+            ? CommandBarQueryHabits.prepare(text, key: habitKey, cache: &preparedHabitQuery)
+            : nil
+        let candidates = pool.enumerated().map { index, entry in
+            let folded = normalizedByID[entry.id]
+            let habitBoost = entry.countsUsage ? habitQuery.map {
+                CommandBarQueryHabits.boost(for: entry.id,
+                                            preparedQuery: $0,
+                                            store: queryHabitStore.store,
+                                            now: now)
+            } ?? 0 : 0
+            return CommandBarCandidate(index: index,
+                                       normalizedTitle: rankingTitle(for: entry, folded: folded,
+                                                                     query: text),
+                                       normalizedKeywords: folded?.keywords
+                                           ?? CommandBarSearch.normalized(entry.keywords),
+                                       priority: habitBoost)
+        }
+        let ranked = CommandBarSearch.rankedIndexes(candidates: candidates, matching: text)
+        return ranked.prefix(40).map { pool[$0] }
+    }
+
+    /// Files, once the person has named a folder to look in. Asked for rather
+    /// than waited on: the answer lands a moment later and refreshes the list,
+    /// the way a saved script's answer does.
+    private func fileRows(matching text: String, bar: CommandBarFeatureStrings) -> [CommandBarEntry] {
+        guard isEnabled(.files), !fileScopeCache.isEmpty else {
+            fileSearch.cancelPending()
+            return []
+        }
+        if let paths = fileSearch.cachedPaths(for: text) {
+            fileSearch.cancelPending()
+            return CommandBarCatalog.fileEntries(paths, bar: bar)
+        }
+        fileSearch.schedule(query: text, scopes: fileScopeCache, patterns: fileIgnoreCache)
+        return []
+    }
+
     private func searchRows(for trimmed: String) -> [CommandBarEntry] {
         let bar = FeatureStrings.commandBar(L10n.shared.language)
         // Inside a category, typing filters that category and nothing else:
         // no answer row, no caps per kind, just the ranking over one list.
-        if let category = activeCategory {
-            scriptRunner.cancelPending()
-            // A search inside one category is not a search for files, so any
-            // pending one goes: it would land on a list that has no room for
-            // it and refresh the bar for nothing.
-            fileSearch.cancelPending()
-            let hidden = hiddenCache
-            let pool = category == .clipboard
-                ? clipboardRows(matching: trimmed, bar: bar, limit: 40)
-                // A row the person hid stays hidden here too; the browse path
-                // filters it and searching inside the category must agree.
-                .filter { !hidden.contains($0.stableKey) }
-                : categoryContent(category, bar: bar)
-            let now = Date().timeIntervalSince1970
-            let habitQuery = pool.contains(where: \.countsUsage)
-                ? CommandBarQueryHabits.prepare(trimmed, key: habitKey, cache: &preparedHabitQuery)
-                : nil
-            let candidates = pool.enumerated().map { index, entry in
-                let folded = normalizedByID[entry.id]
-                let habitBoost = entry.countsUsage ? habitQuery.map {
-                    CommandBarQueryHabits.boost(for: entry.id,
-                                                preparedQuery: $0,
-                                                store: queryHabitStore.store,
-                                                now: now)
-                } ?? 0 : 0
-                return CommandBarCandidate(index: index,
-                                           normalizedTitle: rankingTitle(for: entry, folded: folded,
-                                                                         query: trimmed),
-                                           normalizedKeywords: folded?.keywords
-                                               ?? CommandBarSearch.normalized(entry.keywords),
-                                           priority: habitBoost)
-            }
-            let ranked = CommandBarSearch.rankedIndexes(candidates: candidates, matching: trimmed)
-            return ranked.prefix(40).map { pool[$0] }
-        }
+        if let category = activeCategory { return categoryRows(of: category, matching: trimmed) }
 
         // Emoji are a catalog of more than a thousand rows, so they only join
         // a search when the leading colon explicitly asks for them. Selecting
@@ -2000,22 +2129,7 @@ final class CommandBarService: ObservableObject {
             scriptRunner.cancelPending()
         }
 
-        // Files, once the person has named a folder to look in. Asked for
-        // rather than waited on: the answer lands a moment later and refreshes
-        // the list, the way a saved script's answer does.
-        var fileRows: [CommandBarEntry] = []
-        if isEnabled(.files), !fileScopeCache.isEmpty {
-            if let paths = fileSearch.cachedPaths(for: trimmed) {
-                fileSearch.cancelPending()
-                fileRows = CommandBarCatalog.fileEntries(paths, bar: bar)
-            } else {
-                fileSearch.schedule(query: trimmed,
-                                    scopes: fileScopeCache,
-                                    patterns: fileIgnoreCache)
-            }
-        } else {
-            fileSearch.cancelPending()
-        }
+        let fileRows = self.fileRows(matching: trimmed, bar: bar)
 
         // "brilho 40" is a command with a value; "code 1234" is a search for
         // something copied. The number is only taken off when a command that
@@ -2143,6 +2257,7 @@ final class CommandBarService: ObservableObject {
         let colorPreview = answer?.id == "color.preview" ? answer : nil
         var counts: [String: Int] = [:]
         var result: [CommandBarEntry] = []
+        if let sourceRow = sourceRow(for: trimmed) { result.append(sourceRow) }
         if let answer, colorPreview == nil { result.append(answer) }
         if let openURL { result.append(openURL) }
         if let scriptAnswer { result.append(scriptAnswer) }
@@ -2219,9 +2334,15 @@ final class CommandBarService: ObservableObject {
             return
         }
         guard !entry.isAnswer else { return }
+        if entry.id.hasPrefix(Self.sourceRowPrefix) {
+            entry.run(nil)
+            return
+        }
         if queryBeforeCompletion == nil { queryBeforeCompletion = query }
-        let completion = CommandBarCompletion.completedQuery(
-            current: query, title: entry.title, matchTitle: entry.matchTitle)
+        // The alias stays, or the completed name would be looked for everywhere.
+        let scope = sourceScope
+        let completion = (scope?.prefix ?? "") + CommandBarCompletion.completedQuery(
+            current: scope?.text ?? query, title: entry.title, matchTitle: entry.matchTitle)
         completedQuery = completion
         query = completion
     }
@@ -2288,7 +2409,7 @@ final class CommandBarService: ObservableObject {
     /// Which letters of a row's title the query literally matched. Empty while
     /// showing suggestions: nothing was typed, so nothing should look matched.
     func highlightOffsets(for entry: CommandBarEntry) -> Set<Int> {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let trimmed = searchText(of: query).trimmingCharacters(in: .whitespaces)
         guard case .search = mode, !trimmed.isEmpty, !entry.isAnswer else { return [] }
         if let emojiQuery = CommandBarSearch.emojiQuery(from: trimmed) {
             return CommandBarSearch.highlightOffsets(title: entry.title, query: emojiQuery)
@@ -3049,7 +3170,7 @@ final class CommandBarService: ObservableObject {
             typedQuery = CommandBarCompletion.queryForLearning(
                 current: query, beforeCompletion: queryBeforeCompletion)
         }
-        let trimmedQuery = typedQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedQuery = searchText(of: typedQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         let learningQuery = CommandBarSearch.emojiQuery(from: trimmedQuery) ?? trimmedQuery
         if entry.countsUsage, isVisible {
             // Only what is on screen teaches anything: a row run from its own
@@ -3081,7 +3202,7 @@ final class CommandBarService: ObservableObject {
     private func finish(_ entry: CommandBarEntry, value: Int?) {
         recordUsage(of: entry)
         // Handed over before hiding, which wipes the field and the selection.
-        queryWhenRun = query
+        queryWhenRun = searchText(of: query)
         selectionWhenRun = selectedText
         guard !entry.keepsBarOpen else {
             entry.run(value)
@@ -3608,7 +3729,6 @@ final class CommandBarService: ObservableObject {
     /// The blocking Apple Event check runs away from the main thread; the
     /// Trash row reads the cached answer.
     private func refreshAutomationStatus(for id: UUID) {
-        guard AppFeature.quickToggles.isAvailable else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let denied = Permissions.automationStatus(for: .finder) == .denied
             DispatchQueue.main.async {
@@ -3652,41 +3772,95 @@ final class CommandBarService: ObservableObject {
         return panel
     }
 
-    /// Centered, a bit above the middle of the screen the pointer is on:
-    /// where the eye already is, and where the system's own search field
-    /// puts itself. Anchored by the top edge so the list can grow and shrink
-    /// below a field that never moves. Wherever the person dragged the bar
-    /// away from that spot is added on, so the choice survives the close.
+    /// On the place the person chose, by default centered a bit above the
+    /// middle of the screen the pointer is on: where the eye already is, and
+    /// where the system's own search field puts itself. Anchored by the top
+    /// edge so the list can grow and shrink below a field that never moves.
+    /// Wherever the person dragged the bar away from that spot is added on,
+    /// so the choice survives the close.
     private func position(_ panel: NSPanel, animated: Bool = false) {
-        panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: 560, height: 380)
         // Decided once, here: moving the pointer to another display while
         // typing must not clamp the panel against a screen it is not on.
         let screen = NSScreen.pointerVisibleFrame
         panelScreen = screen
+        reloadPanelSize(in: screen)
+        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: panelWidth, height: 380)
         let offset = positionOffset
-        let origin = CommandBarPreferences.clampedPanelOrigin(
-            size: size, in: screen, offset: offset)
+        let origin: CGPoint
+        if offset == .zero {
+            let corner = CommandBarLayout.topLeft(alignment, width: size.width,
+                                                  fullHeight: fullPanelHeight, in: screen)
+            origin = CGPoint(x: corner.x,
+                             y: max(screen.minY + CommandBarLayout.margin, corner.y - size.height))
+        } else {
+            origin = CommandBarPreferences.clampedPanelOrigin(size: size, in: screen, offset: offset)
+        }
         panel.setFrame(NSRect(origin: origin, size: size),
                        display: true,
                        animate: animated)
     }
 
     /// How far the person dragged the bar from the spot it would otherwise
-    /// open on.
+    /// open on. Empty while the bar stands on one of the nine places.
     private var positionOffset: CGSize {
         CommandBarPreferences.decodePositionOffset(
             UserDefaults.standard.string(forKey: DefaultsKey.commandBarPositionOffset) ?? "")
     }
 
+    private var storedListHeight: CGFloat {
+        CGFloat(UserDefaults.standard.double(forKey: DefaultsKey.commandBarListHeight))
+    }
+
+    private var fullPanelHeight: CGFloat {
+        CommandBarLayout.fullHeight(storedListHeight: storedListHeight)
+    }
+
+    private func reloadPanelSize(in screen: CGRect) {
+        let offset = positionOffset
+        let top = offset == .zero
+            ? CommandBarLayout.top(alignment.vertical, fullHeight: fullPanelHeight, in: screen)
+            : min(screen.minY + screen.height * 0.72 + offset.height, screen.maxY - CommandBarLayout.margin)
+        let width = CommandBarLayout.width(
+            stored: CGFloat(UserDefaults.standard.double(forKey: DefaultsKey.commandBarWidth)), in: screen)
+        let height = CommandBarLayout.listHeight(stored: storedListHeight, below: top, in: screen)
+        if panelWidth != width { panelWidth = width }
+        if panelListHeight != height { panelListHeight = height }
+    }
+
     // MARK: - Moving the bar
+
+    /// The bar follows the pointer and settles on a line it comes close to,
+    /// with the trackpad's own tick when it does.
+    func dragPanel(toTopLeft topLeft: CGPoint) {
+        guard let panel, presentation == .window else { return }
+        let screen = NSScreen.pointerVisibleFrame
+        panelScreen = screen
+        let snap = CommandBarLayout.snap(topLeft: topLeft, width: panel.frame.width,
+                                         fullHeight: fullPanelHeight, in: screen)
+        if (snap.horizontal != nil && snap.horizontal != dragSnap?.horizontal)
+            || (snap.vertical != nil && snap.vertical != dragSnap?.vertical) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+        dragSnap = snap
+        panel.setFrameTopLeftPoint(snap.topLeft)
+    }
 
     /// Clamps and saves only after the person's drag has ended. Programmatic
     /// positioning and content-driven resizing never rewrite this preference.
     func finishPanelDrag() {
         guard let panel else { return }
-        let screen = panel.screen?.visibleFrame ?? panelScreen ?? NSScreen.pointerVisibleFrame
-        panelScreen = screen
+        let snap = dragSnap
+        dragSnap = nil
+        if let place = snap?.alignment {
+            setAlignment(place)
+            return
+        }
+        savePanelOffset(panel)
+    }
+
+    private func savePanelOffset(_ panel: NSPanel) {
+        let screen = panelScreen ?? panel.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame
         let draggedOffset = CGSize(
             width: panel.frame.midX - screen.midX,
             height: panel.frame.maxY - (screen.minY + screen.height * 0.72))
@@ -3701,15 +3875,94 @@ final class CommandBarService: ObservableObject {
         } else {
             UserDefaults.standard.set(encoded, forKey: DefaultsKey.commandBarPositionOffset)
         }
-        hasCustomPosition = !encoded.isEmpty
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarAlignment)
+        reloadPlacement()
+    }
+
+    /// Lines the bar up with one of the nine places on the screen.
+    func setAlignment(_ place: CommandBarAlignment) {
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarPositionOffset)
+        if place.raw.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarAlignment)
+        } else {
+            UserDefaults.standard.set(place.raw, forKey: DefaultsKey.commandBarAlignment)
+        }
+        reloadPlacement()
+        guard let panel, panel.isVisible, presentation == .window else { return }
+        position(panel, animated: true)
+    }
+
+    private func reloadPlacement() {
+        let place = CommandBarAlignment(
+            raw: UserDefaults.standard.string(forKey: DefaultsKey.commandBarAlignment) ?? "")
+        if alignment != place { alignment = place }
+        let moved = positionOffset != .zero
+        if isFreelyPlaced != moved { isFreelyPlaced = moved }
+        let custom = moved || place != .standard
+        if hasCustomPosition != custom { hasCustomPosition = custom }
     }
 
     /// The way back: a double-click on the mark, or the button in Settings,
     /// returns the bar to the spot it opens on by default, with the same
     /// short slide it took on the way there.
     func resetPanelPosition() {
-        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarPositionOffset)
-        hasCustomPosition = false
+        setAlignment(.standard)
+    }
+
+    // MARK: - Resizing the bar
+
+    /// The list has a height to drag only while it is on screen.
+    var canResizeHeight: Bool { mode == .search && !rows.isEmpty }
+
+    func beginPanelResize() {
+        guard let panel, presentation == .window else { return }
+        resizeStart = (panel.frame, visibleListHeight)
+    }
+
+    /// `side` is the dragged edge, -1 left, 1 right, 0 neither. `translation`
+    /// is measured from where the drag began, y growing upward.
+    func resizePanel(side: CGFloat, vertical: Bool, translation: CGSize) {
+        guard let panel, presentation == .window, let start = resizeStart else { return }
+        let screen = panelScreen ?? NSScreen.pointerVisibleFrame
+        var x = start.frame.minX
+        if side != 0 {
+            let anchor: CommandBarAlignment.Horizontal? = positionOffset == .zero ? alignment.horizontal
+                : (abs(positionOffset.width) < 1 ? .center : nil)
+            let sized = CommandBarLayout.resized(from: start.frame, side: side,
+                                                 translation: translation.width, anchor: anchor, in: screen)
+            x = sized.x.rounded()
+            let width = sized.width.rounded()
+            if panelWidth != width { panelWidth = width }
+        }
+        if vertical, start.listHeight > 0 {
+            let room = start.listHeight + start.frame.minY - screen.minY - CommandBarLayout.margin
+            let range = CommandBarLayout.listHeightRange
+            let height = min(max(start.listHeight - translation.height, range.lowerBound),
+                             max(range.lowerBound, min(range.upperBound, room))).rounded()
+            if panelListHeight != height { panelListHeight = height }
+        }
+        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        let size = panel.contentViewController?.view.fittingSize ?? panel.frame.size
+        panel.setFrame(NSRect(x: x, y: start.frame.maxY - size.height, width: size.width, height: size.height),
+                       display: true)
+    }
+
+    func finishPanelResize(side: CGFloat, vertical: Bool) {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        if side != 0 { UserDefaults.standard.set(Double(panelWidth), forKey: DefaultsKey.commandBarWidth) }
+        if vertical, let panelListHeight {
+            UserDefaults.standard.set(Double(panelListHeight), forKey: DefaultsKey.commandBarListHeight)
+        }
+        guard let panel, side != 0, positionOffset != .zero else { return }
+        savePanelOffset(panel)
+    }
+
+    /// Back to the size the bar ships with.
+    func resetPanelSize() {
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarWidth)
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.commandBarListHeight)
+        resizeStart = nil
         guard let panel, panel.isVisible, presentation == .window else { return }
         position(panel, animated: true)
     }

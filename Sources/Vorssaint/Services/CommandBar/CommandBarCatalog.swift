@@ -681,14 +681,6 @@ enum CommandBarCatalog {
                 subtitle: togglesArea,
                 icon: .symbol("desktopcomputer"),
                 run: { _ in QuickTogglesService.shared.toggleDesktopIcons() }))
-            entries.append(CommandBarEntry(
-                id: "action.emptyTrash",
-                title: togglesText.emptyTrashTitle,
-                subtitle: togglesArea,
-                icon: .symbol("trash"),
-                trouble: automationDenied ? .needsPermission : nil,
-                confirmationPrompt: togglesText.emptyTrashConfirmTitle,
-                run: { _ in QuickTogglesService.shared.emptyTrashConfirmed() }))
         }
 
         if AppFeature.quitApps.isAvailable {
@@ -871,6 +863,18 @@ enum CommandBarCatalog {
                 confirmationPrompt: confirmation,
                 run: { _ in CommandBarExtras.run(action) }))
         }
+
+        // Kept here rather than with the quick toggles: emptying the Trash is
+        // the Mac's own command, whichever features are installed.
+        let trash = FeatureStrings.quickToggles(language)
+        entries.append(CommandBarEntry(
+            id: CommandBarPreferences.emptyTrashRowID,
+            title: trash.emptyTrashTitle,
+            subtitle: s.tabGeneral,
+            icon: .symbol("trash"),
+            trouble: automationDenied ? .needsPermission : nil,
+            confirmationPrompt: trash.emptyTrashConfirmTitle,
+            run: { _ in QuickTogglesService.shared.emptyTrashConfirmed() }))
 
         if let wifiOn = CommandBarExtras.cachedWiFiPower {
             entries.append(CommandBarEntry(

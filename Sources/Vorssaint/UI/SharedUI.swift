@@ -183,6 +183,9 @@ struct HUDBackdrop: View {
     var cornerRadius: CGFloat = 0
     var contrast: Contrast = .standard
     var opacity: Double = 1
+    /// Set by a panel with a look of its own, false for the classic material
+    /// whatever the app's windows use.
+    var glass: Bool?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -217,7 +220,7 @@ struct HUDBackdrop: View {
     var body: some View {
 #if compiler(>=6.2)
         if #available(macOS 26.0, *),
-           Self.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
+           Self.drawsLiquidGlass(enabled: glass ?? liquidGlassEnabled, reduceTransparency: reduceTransparency) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Color.clear)
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

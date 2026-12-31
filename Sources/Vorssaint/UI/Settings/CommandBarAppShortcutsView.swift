@@ -3,7 +3,15 @@
 
 import SwiftUI
 
+/// Every command, or every app, the bar can run: each one switched on or off,
+/// named, bound to a shortcut and pinned in its own row.
 struct CommandBarAppShortcutsView: View {
+    enum Kind: String, Identifiable {
+        case commands, apps
+        var id: String { rawValue }
+    }
+
+    @State var kind: Kind
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = CommandBarService.shared
@@ -11,26 +19,35 @@ struct CommandBarAppShortcutsView: View {
     @AppStorage(DefaultsKey.commandBarRowShortcuts) private var shortcutsRaw = ""
     @AppStorage(DefaultsKey.commandBarAliases) private var aliasesRaw = ""
     @AppStorage(DefaultsKey.commandBarPins) private var pinsRaw = ""
+    @AppStorage(DefaultsKey.commandBarHidden) private var hiddenRaw = ""
     @State private var query = ""
     @State private var filter = AppFilter.all
     @State private var message: String?
     @State private var pendingTakeOver: (entry: CommandBarEntry, shortcut: GlobalShortcut)?
     @State private var sortOrder = [AppColumnOrder(column: .name)]
 
-    private enum AppFilter { case all, pinned, shortcuts }
+    private enum AppFilter { case all, pinned, shortcuts, off }
+    private var aliasText: CommandBarAliasStrings { FeatureStrings.commandBarAliases(l10n.language) }
+    private var kindTitle: String { kind == .apps ? text.sourceApps : text.sourceActions }
     private var text: CommandBarFeatureStrings { FeatureStrings.commandBar(l10n.language) }
 
     var body: some View {
         let shortcuts = CommandBarRowShortcuts.decode(shortcutsRaw)
         let aliases = CommandBarPreferences.decodeAliases(aliasesRaw)
         let pins = Set(CommandBarPreferences.decodePins(pinsRaw))
-        let apps = visibleApps(shortcuts: shortcuts, aliases: aliases, pins: pins)
+        let hidden = CommandBarPreferences.decodeHidden(hiddenRaw)
+        let apps = visibleApps(shortcuts: shortcuts, aliases: aliases, pins: pins, hidden: hidden)
 
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(text.appCenterTitle)
-                    .font(.title2.weight(.semibold))
-                Text(text.appCenterCaption)
+                Picker(aliasText.manageTitle, selection: $kind) {
+                    Text(text.sourceActions).tag(Kind.commands)
+                    Text(text.sourceApps).tag(Kind.apps)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+                Text(aliasText.manageCaption)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -40,9 +57,10 @@ struct CommandBarAppShortcutsView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
-                    TextField(l10n.s.uninstallerPickerSearch, text: $query)
+                    let prompt = kind == .apps ? l10n.s.uninstallerPickerSearch : text.searchPlaceholder
+                    TextField(prompt, text: $query)
                         .textFieldStyle(.plain)
-                        .accessibilityLabel(l10n.s.uninstallerPickerSearch)
+                        .accessibilityLabel(prompt)
                     if !query.isEmpty {
                         Button { query = "" } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -57,6 +75,7 @@ struct CommandBarAppShortcutsView: View {
                     Text(text.categoryAll).tag(AppFilter.all)
                     Text(text.pinnedTitle).tag(AppFilter.pinned)
                     Text(text.appShortcutsFilter).tag(AppFilter.shortcuts)
+                    Text(aliasText.offFilter).tag(AppFilter.off)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
@@ -64,25 +83,49 @@ struct CommandBarAppShortcutsView: View {
             }
 
             Table(apps, sortOrder: $sortOrder) {
-                TableColumn(text.sourceApps, sortUsing: AppColumnOrder(column: .name)) { entry in
+                TableColumn("", sortUsing: AppColumnOrder(column: .shown)) { entry in
+                    Toggle(aliasText.showInBar, isOn: Binding(
+                        get: { !hidden.contains(entry.stableKey) },
+                        set: { shown in
+                            guard shown == hidden.contains(entry.stableKey) else { return }
+                            service.toggleHidden(entry)
+                        }))
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                        .help(aliasText.showInBar)
+                        .accessibilityLabel("\(entry.title): \(aliasText.showInBar)")
+                }
+                .width(24)
+
+                TableColumn(kindTitle, sortUsing: AppColumnOrder(column: .name)) { entry in
                     HStack(spacing: 8) {
-                        if let path = entry.revealPath {
-                            Image(nsImage: CommandBarIconCache.icon(forPath: path))
-                                .resizable()
-                                .frame(width: 24, height: 24)
-                                .accessibilityHidden(true)
+                        icon(entry)
+                            .frame(width: 24, height: 24)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(entry.title)
+                                .lineLimit(1)
+                            // "Bottom left" says little without the area it belongs to.
+                            if kind == .commands {
+                                Text(entry.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
-                        Text(entry.title)
-                            .lineLimit(1)
-                            .help(entry.title)
+                        .help(entry.title)
                     }
+                    .opacity(hidden.contains(entry.stableKey) ? 0.45 : 1)
                     .padding(.vertical, 4)
                 }
                 .width(min: 150, ideal: 210)
 
                 TableColumn(text.appAliasLabel, sortUsing: AppColumnOrder(column: .alias)) { entry in
-                    CommandBarAppAliasField(entry: entry, savedAlias: aliases[entry.stableKey] ?? "",
-                                            text: text) { report($0, for: entry) }
+                    CommandBarAliasField(name: entry.title, savedAlias: aliases[entry.stableKey] ?? "",
+                                         placeholder: text.aliasPlaceholder,
+                                         owner: { service.rowAlreadyNamed($0, excluding: entry) },
+                                         save: { service.setAlias($0, for: entry) },
+                                         report: { report($0, for: entry) })
                 }
                 .width(min: 110, ideal: 150)
 
@@ -110,7 +153,7 @@ struct CommandBarAppShortcutsView: View {
             .overlay {
                 if apps.isEmpty {
                     VStack(spacing: 10) {
-                        if service.appsLoading {
+                        if kind == .apps, service.appsLoading {
                             ProgressView().controlSize(.small)
                             Text(text.stillLooking)
                         } else {
@@ -150,31 +193,52 @@ struct CommandBarAppShortcutsView: View {
         .padding(24)
         .frame(width: 780, height: 560)
         .onAppear { service.refreshApplications() }
+        .onChange(of: kind) { _, _ in
+            message = nil
+            pendingTakeOver = nil
+        }
         .onChange(of: features.revision) { _, _ in
             if !AppFeature.commandBar.isAvailable { dismiss() }
         }
         .onChange(of: l10n.language) { _, _ in message = nil }
     }
 
+    @ViewBuilder private func icon(_ entry: CommandBarEntry) -> some View {
+        switch entry.icon {
+        case .symbol(let name):
+            Image(systemName: name)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+        default:
+            if let path = entry.revealPath {
+                Image(nsImage: CommandBarIconCache.icon(forPath: path)).resizable()
+            }
+        }
+    }
+
     private func visibleApps(shortcuts: [String: GlobalShortcut], aliases: [String: String],
-                             pins: Set<String>) -> [CommandBarEntry] {
+                             pins: Set<String>, hidden: Set<String>) -> [CommandBarEntry] {
         let query = CommandBarSearch.normalized(query)
         // Several installed copies share one durable binding. Show that
         // binding once, using the same last entry the service launches.
-        let entries = service.appEntries.reversed()
+        let entries = kind == .apps ? service.appEntries.reversed() : service.commandEntries
         let unique = CommandBarSearch.firstOccurrences(of: entries.map(\.stableKey))
-        let candidates = Array(entries)
-        let visible = unique.map { candidates[$0] }.filter { entry in
+        let visible = unique.map { entries[$0] }.filter { entry in
             let included = filter == .all
                 || (filter == .pinned && pins.contains(entry.stableKey))
                 || (filter == .shortcuts && shortcuts[entry.stableKey] != nil)
+                || (filter == .off && hidden.contains(entry.stableKey))
             return included && (query.isEmpty || CommandBarSearch.normalized(
                 "\(entry.title) \(entry.keywords) \(aliases[entry.stableKey] ?? "")").contains(query))
         }
         let order = sortOrder.first ?? AppColumnOrder(column: .name)
-        return CommandBarAppSort.sorted(visible, by: order.column, ascending: order.order == .forward,
-                                        title: \.title, key: \.stableKey,
-                                        aliases: aliases, shortcuts: shortcuts, pins: pins)
+        let sorted = CommandBarAppSort.sorted(visible, by: order.column, ascending: order.order == .forward,
+                                              title: \.title, key: \.stableKey,
+                                              aliases: aliases, shortcuts: shortcuts, pins: pins, hidden: hidden)
+        guard kind == .commands, order.column == .name else { return sorted }
+        // Dozens of window layouts would bury every other command by name.
+        return sorted.filter { !CommandBarPreferences.isLayoutRow($0.id) }
+            + sorted.filter { CommandBarPreferences.isLayoutRow($0.id) }
     }
 
     private func shortcutField(for entry: CommandBarEntry, shortcut: GlobalShortcut?) -> some View {
@@ -240,36 +304,43 @@ private struct AppColumnOrder: SortComparator {
     }
 }
 
-private struct CommandBarAppAliasField: View {
-    let entry: CommandBarEntry
+/// The name a row, or a whole kind of result, answers to in the bar. Saved on
+/// Return or when the field is left; a name in use elsewhere is given back.
+struct CommandBarAliasField: View {
+    let name: String
     let savedAlias: String
-    let text: CommandBarFeatureStrings
+    let placeholder: String
+    /// Whoever already answers to the name.
+    let owner: (String) -> String?
+    let save: (String) -> Void
     let report: (String?) -> Void
+    @ObservedObject private var l10n = L10n.shared
     @State private var draft = ""
     @FocusState private var focused: Bool
+    private var text: CommandBarFeatureStrings { FeatureStrings.commandBar(l10n.language) }
 
     var body: some View {
-        TextField(text.aliasPlaceholder, text: $draft)
+        TextField(name, text: $draft, prompt: Text(placeholder))
+            .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .focused($focused)
-            .accessibilityLabel("\(entry.title): \(text.appAliasLabel)")
+            .accessibilityLabel("\(name): \(text.appAliasLabel)")
             .onAppear { draft = savedAlias }
             .onChange(of: savedAlias) { _, value in if !focused { draft = value } }
-            .onChange(of: focused) { _, value in if !value { save() } }
-            .onSubmit(save)
-            .onDisappear(perform: save)
+            .onChange(of: focused) { _, value in if !value { commit() } }
+            .onSubmit(commit)
+            .onDisappear(perform: commit)
     }
 
-    private func save() {
+    private func commit() {
         guard draft != savedAlias, AppFeature.commandBar.isAvailable else { return }
-        let service = CommandBarService.shared
         let alias = String(draft.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        if let owner = service.rowAlreadyNamed(alias, excluding: entry) {
+        if let owner = owner(alias) {
             report(String(format: text.aliasTakenFormat, owner))
             draft = savedAlias
             return
         }
-        service.setAlias(alias, for: entry)
+        save(alias)
         draft = alias
         report(nil)
     }

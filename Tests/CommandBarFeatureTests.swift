@@ -48,6 +48,11 @@ enum CommandBarFeatureTests {
             var query = ""
             var queryBeforeCompletion: String?
             var completedQuery: String?
+            var aliases: [String: String] = [:]
+            var sourceScope: CommandBarPreferences.SourceScope? {
+                CommandBarPreferences.sourceScope(of: query, in: aliases, disabled: [])
+            }
+            static let sourceRowPrefix = "source."
         }
 
         final class Pasteboard {
@@ -1361,6 +1366,33 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarPreferences.rowUsingAlias("codex", in: ["app.a": "codex"], excluding: "app.a")
                 == nil,
                "renaming a row never conflicts with itself")
+        let kinds = ["emoji": "em smile", "clipboard": "cb", "files": "f"]
+        func scope(_ query: String, disabled: Set<CommandBarSource> = []) -> CommandBarPreferences.SourceScope? {
+            CommandBarPreferences.sourceScope(of: query, in: kinds, disabled: disabled)
+        }
+        suite.expect(scope("em cat") == .init(source: .emoji, prefix: "em ", text: "cat")
+                && scope("Smile  big cat ")?.text == "big cat" && scope(" CB ")?.source == .clipboard
+                && scope("cb ")?.text == "",
+               "an alias and a space search one kind alone, with or without words after it")
+        suite.expect(scope("em") == nil && scope("email me") == nil && scope("cat em") == nil && scope("") == nil,
+               "an ordinary search never falls into one kind by its first letters")
+        suite.expect(scope("em cat", disabled: [.emoji]) == nil
+                && CommandBarPreferences.source(named: "em", in: kinds, disabled: [.emoji]) == nil,
+               "the alias of a kind that is switched off does nothing")
+        suite.expect(CommandBarPreferences.source(named: "F", in: kinds, disabled: []) == .files
+                && CommandBarPreferences.source(named: "c", in: kinds, disabled: []) == nil
+                && CommandBarPreferences.source(named: "f", in: [:], disabled: []) == nil,
+               "only the whole alias names a kind")
+        suite.expect(CommandBarPreferences.rowUsingAlias("CB", in: kinds, excluding: "emoji") == "clipboard"
+                && CommandBarPreferences.rowUsingAlias("cb", in: kinds, excluding: "clipboard") == nil,
+               "two kinds cannot answer to one alias")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.commandBarSourceAliases] as? String == ""
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.commandBarSourceAliases),
+               "the aliases of kinds start empty and travel with an exported setup")
+        for language in AppLanguage.allCases {
+            suite.expect(String(format: FeatureStrings.commandBarAliases(language).offCountFormat, 3).contains("3"),
+                         "the count of what is turned off is written out in \(language.rawValue)")
+        }
         var barHidden = CommandBarPreferences.togglingHidden("app.x", in: [])
         suite.expect(barHidden == ["app.x"], "a row can be told never to show")
         barHidden = CommandBarPreferences.togglingHidden("app.x", in: barHidden)
@@ -1395,6 +1427,72 @@ enum CommandBarFeatureTests {
         suite.expect(upperRight == CGPoint(x: -576, y: 504)
                 && lowerLeft == CGPoint(x: -1424, y: 16),
                "the command bar stays fully inside a screen on both axes")
+
+        // MARK: Command bar size and place
+
+        let barDesk = CGRect(x: 0, y: 0, width: 1920, height: 1050)
+        for vertical in CommandBarAlignment.Vertical.allCases {
+            for horizontal in CommandBarAlignment.Horizontal.allCases {
+                let place = CommandBarAlignment(horizontal: horizontal, vertical: vertical)
+                suite.expect(CommandBarAlignment(raw: place.raw) == place,
+                       "a command bar place survives storage (\(place.raw))")
+                let corner = CommandBarLayout.topLeft(place, width: 560, fullHeight: 600, in: barDesk)
+                suite.expect(barDesk.insetBy(dx: 16, dy: 16).contains(
+                        CGRect(x: corner.x, y: corner.y - 600, width: 560, height: 600)),
+                       "a full command bar fits the screen at every place (\(place.raw))")
+                let near = CommandBarLayout.snap(topLeft: CGPoint(x: corner.x + 9, y: corner.y - 9),
+                                                 width: 560, fullHeight: 600, in: barDesk)
+                suite.expect(near.alignment == place && near.topLeft == corner,
+                       "a drag that ends near a place takes it (\(place.raw))")
+            }
+        }
+        suite.expect(CommandBarAlignment(raw: "").raw.isEmpty && CommandBarAlignment(raw: "left") == .standard
+                && CommandBarAlignment(raw: "up-left") == .standard,
+               "an unreadable command bar place falls back to the default one")
+        suite.expect(CommandBarLayout.topLeft(.standard, width: 560, fullHeight: 600, in: barDesk)
+                == CGPoint(x: 680, y: 756),
+               "the default place is the spot the bar has always opened on")
+        let loose = CommandBarLayout.snap(topLeft: CGPoint(x: 300, y: 900), width: 560, fullHeight: 600, in: barDesk)
+        suite.expect(loose.alignment == nil && loose.topLeft == CGPoint(x: 300, y: 900),
+               "a drag that ends far from every line stays where it was let go")
+
+        let barFrame = CGRect(x: 680, y: 200, width: 560, height: 500)
+        let grownRight = CommandBarLayout.resized(from: barFrame, side: 1, translation: 100, anchor: nil, in: barDesk)
+        let grownLeft = CommandBarLayout.resized(from: barFrame, side: -1, translation: -100, anchor: nil, in: barDesk)
+        let grownBoth = CommandBarLayout.resized(from: barFrame, side: 1, translation: 100, anchor: .center, in: barDesk)
+        suite.expect(grownRight.x == 680 && grownRight.width == 660
+                && grownLeft.x == 580 && grownLeft.width == 660,
+               "a freely placed command bar grows only on the dragged side")
+        suite.expect(grownBoth.x == 580 && grownBoth.width == 760,
+               "a centered command bar stays centered while it is resized")
+        suite.expect(CommandBarLayout.resized(from: barFrame, side: 1, translation: -900, anchor: nil, in: barDesk).width
+                == CommandBarLayout.widthRange.lowerBound
+                && CommandBarLayout.resized(from: barFrame, side: 1, translation: 9000, anchor: nil, in: barDesk).width
+                == CommandBarLayout.widthRange.upperBound,
+               "the command bar width stays inside its limits")
+        suite.expect(CommandBarLayout.width(stored: 0, in: barDesk) == 560
+                && CommandBarLayout.width(stored: .nan, in: barDesk) == 560
+                && CommandBarLayout.width(stored: 900, in: CGRect(x: 0, y: 0, width: 800, height: 600)) == 768,
+               "a stored command bar width is ignored when unset and never wider than the screen")
+        suite.expect(CommandBarLayout.listHeight(stored: 0, below: 756, in: barDesk) == nil
+                && CommandBarLayout.listHeight(stored: 300, below: 756, in: barDesk) == 300
+                && CommandBarLayout.listHeight(stored: 900, below: 756, in: barDesk) == 592,
+               "a stored list height is optional and never runs off the lower edge")
+        suite.expect(CommandBarLook.resolved(raw: "nonsense") == .automatic
+                && CommandBarLook.automatic.wantsGlass(appUsesGlass: true)
+                && !CommandBarLook.automatic.wantsGlass(appUsesGlass: false)
+                && CommandBarLook.glass.wantsGlass(appUsesGlass: false)
+                && !CommandBarLook.standard.wantsGlass(appUsesGlass: true),
+               "the command bar look follows the app unless one was chosen")
+        for key in [DefaultsKey.commandBarAlignment, DefaultsKey.commandBarWidth,
+                    DefaultsKey.commandBarListHeight, DefaultsKey.commandBarLook] {
+            suite.expect(SettingsBackupSupport.exportKeys().contains(key), "\(key) travels in backups")
+        }
+        for language in AppLanguage.allCases {
+            let words = FeatureStrings.commandBarLayout(language)
+            suite.expect(!Mirror(reflecting: words).children.contains { ($0.value as? String ?? "").isEmpty },
+                   "every command bar layout label is written (\(language.rawValue))")
+        }
 
         // MARK: Command bar color conversion
 
@@ -1937,6 +2035,12 @@ enum CommandBarFeatureTests {
             completion.completeSelection()
             suite.expect(completion.query == "Safari" && completion.queryBeforeCompletion == "saf",
                          "Tab still completes a selected search result and remembers what was typed")
+            completion.aliases = ["apps": "a"]
+            completion.query = "a saf"
+            completion.completeSelection()
+            suite.expect(completion.query == "a Safari",
+                         "Tab keeps the alias, so the completed name is still looked for among that kind")
+            completion.aliases = [:]
             completion.mode = .actions
             completion.selectedEntry = row
             completion.query = input
@@ -3780,6 +3884,10 @@ enum CommandBarAppSortContract {
                      "pinned rows come first, each group ordered by name")
         suite.expect(order(.pinned, ascending: false) == ["app10", "mail", "notes", "app2", "safari"],
                      "reversing the pinned column puts unpinned rows first")
+        let shown = CommandBarAppSort.sorted(rows, by: .shown, ascending: true, title: \.title, key: \.key,
+                                             aliases: [:], shortcuts: [:], pins: [], hidden: ["mail", "notes"])
+        suite.expect(shown.prefix(2).map(\.key) == ["mail", "notes"],
+                     "what is turned off can be brought together")
         let same = GlobalShortcut(keyCode: 11, modifiers: [.command])
         let tied = CommandBarAppSort.sorted(rows, by: .shortcut, ascending: false,
                                             title: \.title, key: \.key, aliases: [:],

@@ -1114,26 +1114,27 @@ enum CommandBarCompletion {
 }
 
 enum CommandBarAppSort {
-    enum Column { case name, alias, shortcut, pinned }
+    enum Column { case name, alias, shortcut, pinned, shown }
 
     static func sorted<Item>(_ items: [Item], by column: Column, ascending: Bool,
                              title: (Item) -> String, key: (Item) -> String,
                              aliases: [String: String], shortcuts: [String: GlobalShortcut],
-                             pins: Set<String>) -> [Item] {
+                             pins: Set<String>, hidden: Set<String> = []) -> [Item] {
         func text(_ item: Item) -> String? {
             switch column {
             case .name: return title(item)
             case .alias: return aliases[key(item)].flatMap { $0.isEmpty ? nil : $0 }
             case .shortcut: return shortcuts[key(item)]?.displayString
-            case .pinned: return nil
+            case .pinned, .shown: return nil
             }
         }
         func byTitle(_ lhs: Item, _ rhs: Item) -> Bool {
             title(lhs).localizedStandardCompare(title(rhs)) == .orderedAscending
         }
         return items.sorted { lhs, rhs in
-            if column == .pinned {
-                let left = pins.contains(key(lhs)), right = pins.contains(key(rhs))
+            if column == .pinned || column == .shown {
+                let marked = column == .pinned ? pins : hidden
+                let left = marked.contains(key(lhs)), right = marked.contains(key(rhs))
                 if left != right { return ascending ? left : right }
                 return byTitle(lhs, rhs)
             }
