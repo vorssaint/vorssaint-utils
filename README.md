@@ -87,6 +87,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 ### Windows and the Dock
 
 - **App switcher.** Switch between apps and windows with live previews, search and display filters. A simpler mode works without screen capture.
+- **Browser window icons.** Turn on **Browser favicons** under **Window thumbnails** in App Switcher or Dock settings. Both use Accessibility to identify the active page and look up its icon in Safari or Firefox's local cache. Safari also checks local Touch Icons and may require Full Disk Access. No icons are downloaded. Hover over a card to see the icon source or why the lookup failed. A previous icon for the same page can stay visible during a retry. Otherwise the browser icon stays in place.
 - **Window layout.** Snap windows into layouts, move them between displays and restore earlier positions using shortcuts, screen edges or modifier-drag gestures.
 - **Dock Preview.** Hover over Dock icons to preview windows across desktops. Switch, close, move or snap them from the preview.
 - **Dock clicks.** Click an active app's Dock icon to minimize, hide or cycle through its windows.

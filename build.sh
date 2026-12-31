@@ -435,6 +435,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Recorder/RecorderGIFWriter.swift
         Sources/Vorssaint/Services/Recorder/RecorderFastGIFWriter.swift
         Sources/Vorssaint/Services/Recorder/RecorderGIFWorkspace.swift
+        Sources/Vorssaint/Services/PrivateTemporaryWorkspace.swift
         Sources/Vorssaint/Services/Recorder/RecorderComposition.swift
         Sources/Vorssaint/Services/Recorder/RecordingSharingSupport.swift
         Sources/Vorssaint/Services/PrivateFileStore.swift
@@ -587,6 +588,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseSupport.swift
         Sources/Vorssaint/Services/AssistiveKeyboard.swift
         Sources/Vorssaint/Services/Switcher/SwitcherModels.swift
+        Sources/Vorssaint/Services/Switcher/BrowserFaviconCache.swift
         Sources/Vorssaint/Services/Switcher/WindowServerCaptureQueue.swift
         Sources/Vorssaint/Services/Switcher/SwitcherSupport.swift
         Sources/Vorssaint/Services/Switcher/SwitcherExclusiveFullscreenWatch.swift

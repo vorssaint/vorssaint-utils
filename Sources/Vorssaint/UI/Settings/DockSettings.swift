@@ -11,6 +11,7 @@ struct DockSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var dockPreview = DockPreviewService.shared
     @AppStorage(DefaultsKey.dockPreviewEnabled) private var dockPreviewEnabled = false
+    @AppStorage(DefaultsKey.browserFavicons) private var browserFavicons = false
     @AppStorage(DefaultsKey.dockPreviewAppScope) private var dockPreviewAppScope = DockPreviewAppFilter.Scope.all
     @AppStorage(DefaultsKey.dockPreviewCurrentSpaceOnly) private var dockPreviewCurrentSpaceOnly = false
     @AppStorage(DefaultsKey.dockPreviewBackgroundOpacity) private var dockPreviewBackgroundOpacity = 1.0
@@ -57,7 +58,7 @@ struct DockSettings: View {
                     WindowPreviewsCard(sizeKey: DefaultsKey.previewSize,
                                        excludedAppsKey: DefaultsKey.windowPreviewExcludedApps)
                 }
-                if needsAccessibility, !permissions.accessibility {
+                if needsAccessibility, !permissions.accessibility, !previewCardShowsAccessibility {
                     SettingsCard(title: l10n.s.permissionRequired) {
                         PermissionRow(kind: .accessibility)
                     }
@@ -240,6 +241,11 @@ struct DockSettings: View {
     private var needsAccessibility: Bool {
         FeatureVisibilitySupport.isPermissionNeeded(
             on: .dock, activeFeatures: AppFeature.activeFeatures(using: .accessibility))
+    }
+
+    /// The Dock preview card lists Accessibility itself while favicons are on, so this card would repeat it.
+    private var previewCardShowsAccessibility: Bool {
+        browserFavicons && AppFeature.dockPreview.isAvailable
     }
 
     private var dockPreviewCaption: String {

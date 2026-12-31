@@ -109,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
+            BrowserFaviconCache.sweepSnapshots()
         }
 
         // Shape a clean install before any feature can create a listener,

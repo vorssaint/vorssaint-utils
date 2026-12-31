@@ -96,13 +96,13 @@ enum AXWindowResolver {
     /// window. Share one deadline across the list, references and candidates,
     /// and stop at the first unanswered message. Never probe remote tokens.
     static func publishedElement(for windowID: CGWindowID, in axApp: AXUIElement,
-                                 deadline: TimeInterval) -> AXUIElement? {
+                                 deadline: TimeInterval, isCancelled: () -> Bool = { false }) -> AXUIElement? {
         var pid: pid_t = 0
         guard windowID != 0, deadline.isFinite,
               AXUIElementGetPid(axApp, &pid) == .success,
               pid > 0, pid != ProcessInfo.processInfo.processIdentifier else { return nil }
         for attribute in [kAXWindowsAttribute, kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
-            guard prepareForRequest(axApp, deadline: deadline) else { return nil }
+            guard !isCancelled(), prepareForRequest(axApp, deadline: deadline) else { return nil }
             var value: CFTypeRef?
             let result = AXUIElementCopyAttributeValue(axApp, attribute as CFString, &value)
             if result == .cannotComplete { return nil }
@@ -116,12 +116,12 @@ enum AXWindowResolver {
                 continue
             }
             for candidate in candidates {
-                guard ProcessInfo.processInfo.systemUptime < deadline else { return nil }
+                guard !isCancelled(), ProcessInfo.processInfo.systemUptime < deadline else { return nil }
                 guard prepareForRequest(candidate, deadline: deadline) else { continue }
                 var id: CGWindowID = 0
                 let idResult = _AXUIElementGetWindow(candidate, &id)
                 if idResult == .cannotComplete { return nil }
-                guard idResult == .success, id == windowID,
+                guard idResult == .success, id == windowID, !isCancelled(),
                       prepareForRequest(candidate, deadline: deadline) else { continue }
                 var role: CFTypeRef?
                 let roleResult = AXUIElementCopyAttributeValue(candidate, kAXRoleAttribute as CFString, &role)

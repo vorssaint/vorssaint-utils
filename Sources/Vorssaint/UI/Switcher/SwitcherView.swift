@@ -777,7 +777,14 @@ private struct SwitcherWindowTitleChip: View {
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
+        BrowserWindowIcon(window: window, content: chip)
+    }
+
+    private func chip(favicon: NSImage?) -> some View {
         HStack(spacing: 4) {
+            if let favicon {
+                Image(nsImage: favicon).resizable().scaledToFit().frame(width: 12, height: 12)
+            }
             if window.isMinimized {
                 Image(systemName: "minus.rectangle")
                     .font(.system(size: 9, weight: .semibold))
@@ -847,9 +854,13 @@ private struct SwitcherIconTile: View {
     }
 
     var body: some View {
+        BrowserWindowIcon(window: showsWindowTitle ? window : nil, content: tile)
+    }
+
+    private func tile(favicon: NSImage?) -> some View {
         VStack(spacing: SwitcherIconRowLayout.iconTileSpacing) {
             ZStack(alignment: .topTrailing) {
-                if let icon = window.appIcon {
+                if let icon = favicon ?? window.appIcon {
                     Image(nsImage: icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -932,6 +943,10 @@ private struct SwitcherWindowPreviewTile: View {
     }
 
     var body: some View {
+        BrowserWindowIcon(window: window, content: tile)
+    }
+
+    private func tile(favicon: NSImage?) -> some View {
         VStack(spacing: 6) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -950,7 +965,7 @@ private struct SwitcherWindowPreviewTile: View {
                         .frame(width: SwitcherIconRowLayout.appEntryIconSize,
                                height: SwitcherIconRowLayout.appEntryIconSize)
                         .switcherHiddenAppBadge(window.isAppHidden, size: 18)
-                } else if let icon = window.appIcon {
+                } else if let icon = favicon ?? window.appIcon {
                     Image(nsImage: icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -980,6 +995,12 @@ private struct SwitcherWindowPreviewTile: View {
             }
             .frame(width: SwitcherIconRowLayout.previewCardWidth - 16,
                    height: SwitcherIconRowLayout.previewCardHeight - (minimalPreviews ? 16 : 38))
+            .overlay(alignment: .bottomTrailing) {
+                if preview != nil, !minimalPreviews, let favicon {
+                    Image(nsImage: favicon).resizable().scaledToFit()
+                        .frame(width: 22, height: 22).shadow(radius: 3).padding(7)
+                }
+            }
 
             // The header above already names the app. A window with no name of
             // its own would only say it again under its own thumbnail, and two
@@ -1104,6 +1125,10 @@ private struct WindowCard: View {
     private static let appBadgeArtworkInset: CGFloat = (appBadgeSize * 0.094).rounded()
 
     var body: some View {
+        BrowserWindowIcon(window: window, content: card)
+    }
+
+    private func card(favicon: NSImage?) -> some View {
         VStack(spacing: SwitcherGridCard.titleSpacing) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1117,7 +1142,7 @@ private struct WindowCard: View {
                         .padding(5)
                 } else if window.isAppEntry {
                     appEntryMark
-                } else if let icon = window.appIcon {
+                } else if let icon = favicon ?? window.appIcon {
                     Image(nsImage: icon)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -1132,7 +1157,7 @@ private struct WindowCard: View {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         HStack(alignment: .bottom, spacing: 8) {
-                            if showsAppBadge, let icon = window.appIcon {
+                            if showsAppBadge, let icon = favicon ?? window.appIcon {
                                 Image(nsImage: icon)
                                     .resizable()
                                     .frame(width: Self.appBadgeSize, height: Self.appBadgeSize)
