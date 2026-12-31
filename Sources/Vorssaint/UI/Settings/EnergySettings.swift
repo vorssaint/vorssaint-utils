@@ -473,7 +473,8 @@ struct EnergySettings: View {
                 if extraBrightnessEnabled {
                     HStack(spacing: 12) {
                         Text(l10n.s.extraBrightnessLevelLabel)
-                        Slider(value: extraBrightnessLevelBinding, in: 10...100, step: 5)
+                        Slider(value: extraBrightnessLevelBinding, in: ExtraBrightnessSupport.levelRange,
+                               step: ExtraBrightnessSupport.levelStep)
                         Text("\(extraBrightnessLevel)%")
                             .font(.system(.body, design: .monospaced))
                             .foregroundStyle(.secondary)

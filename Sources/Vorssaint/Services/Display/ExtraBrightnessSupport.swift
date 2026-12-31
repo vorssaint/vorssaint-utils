@@ -59,6 +59,11 @@ enum ExtraBrightnessSupport {
     /// The panel has real headroom past this (values near 1 are noise).
     static let headroomThreshold: Double = 1.05
 
+    /// The level slider's range and step, in percent. The Energy page and the
+    /// menu panel share them so both write the same stored values.
+    static let levelRange: ClosedRange<Double> = 10...100
+    static let levelStep: Double = 5
+
     /// Panels that only fake EDR by dimming the rest of the screen (every
     /// MacBook Air, the Intel MacBook Pro, the iMac) report a potential
     /// headroom of exactly 2.0; true XDR panels report far above it (16.0

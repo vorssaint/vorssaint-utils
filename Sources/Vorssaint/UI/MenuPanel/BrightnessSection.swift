@@ -53,6 +53,7 @@ struct BrightnessSection: View {
                 if AppFeature.extraBrightness.isAvailable {
                     Divider()
                     ExtraBrightnessPanelToggle()
+                    ExtraBrightnessPanelLevel()
                 }
                 Divider()
                 optionsDisclosure
@@ -352,6 +353,38 @@ private struct ExtraBrightnessPanelToggle: View {
             .help(service.supported ? l10n.s.extraBrightnessCaption : l10n.s.extraBrightnessUnsupported)
             .onChange(of: enabled) { _, _ in service.syncWithPreferences() }
             .onAppear { service.syncWithPreferences() }
+    }
+}
+
+/// The Energy page's level slider, repeated under the panel switch so the
+/// boost can be tuned without opening Settings. Like that slider, it shows
+/// only on a supported panel while the switch is on.
+private struct ExtraBrightnessPanelLevel: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var service = ExtraBrightnessService.shared
+    @AppStorage(DefaultsKey.extraBrightnessEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.extraBrightnessLevel) private var level = 100
+
+    var body: some View {
+        if enabled, service.supported {
+            HStack(spacing: 6) {
+                Slider(value: levelBinding, in: ExtraBrightnessSupport.levelRange,
+                       step: ExtraBrightnessSupport.levelStep)
+                    .controlSize(.small)
+                    .accessibilityLabel(l10n.s.extraBrightnessLevelLabel)
+                Text("\(level)%")
+                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var levelBinding: Binding<Double> {
+        Binding(get: { Double(level) },
+                set: { newValue in
+                    level = Int(newValue)
+                    ExtraBrightnessService.shared.levelDidChange()
+                })
     }
 }
 
