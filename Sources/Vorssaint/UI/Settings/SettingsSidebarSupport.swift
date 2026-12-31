@@ -37,7 +37,8 @@ enum SettingsSidebarSupport {
         var rows = includePage ? [pageItem] : []
         var seenFeatures: Set<AppFeature> = []
         for feature in preferredFeatures + AppFeature.allCases {
-            guard seenFeatures.insert(feature).inserted else { continue }
+            // The tray shares the existing Menu Bar row.
+            guard feature != .menuBarTray, seenFeatures.insert(feature).inserted else { continue }
             let destination = feature.settingsDestination
             guard destination.page == page, destination.sectionAnchor != nil,
                   isAvailable(feature) else { continue }

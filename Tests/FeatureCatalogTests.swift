@@ -418,7 +418,52 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        let tray = AppFeature.menuBarTray
+        suite.expect(!tray.installedByDefault && tray.group == .tools && tray.energyProfile == .idle
+                && !tray.monitorsPermissionChanges && tray.permissions.isEmpty
+                && tray.onboardingPermissions.isEmpty && tray.enabledKeys == [DefaultsKey.menuBarTrayEnabled]
+                && tray.settingsDestination == FeatureSettingsDestination(.general, sectionAnchor: .panelConfiguration),
+               "the menu bar tray installs on demand without background permission polling")
+        suite.expect(AppLanguage.allCases.allSatisfy {
+            let copy = MenuBarTrayStrings($0)
+            return !copy.title.isEmpty && copy.drag.contains("⌘") && !copy.summary.isEmpty
+                && !copy.chooseSide.isEmpty
+                && !copy.expand.isEmpty && !copy.collapse.isEmpty && copy.expand != copy.collapse
+        }, "tray instructions describe both sides of the divider")
+        for (folded, pointer, suppressed, expected): (Bool, MenuBarTrayLayout.Pointer, Bool, Double?) in [
+            (true, .icon, false, 0.3), (true, .icon, true, nil), (true, .bar, false, nil),
+            (false, .bar, false, nil), (false, .icon, false, nil), (false, .away, false, 2),
+            (true, .away, false, nil)
+        ] {
+            suite.expect(MenuBarTrayLayout.delay(collapsed: folded, pointer: pointer, suppressed: suppressed) == expected,
+                         "hover waits on the icon, stays open in the bar and respects manual dismissal")
+        }
+        let cycles = [true, false, true, false, true].map {
+            MenuBarTrayLayout.slotWidth(520, collapsed: $0, divider: !$0)
+        }
+        suite.expect(cycles == [520, 10, 520, 10, 520], "the outer spacer becomes a visible divider on each reveal")
+        suite.expect(MenuBarTrayLayout.slotWidth(520, collapsed: false, divider: false) == 1,
+                     "retain inner spacer positions without drawing extra dividers")
+        typealias Display = MenuBarTrayLayout.Display
+        let laptop = Display(width: 1512, statusWidth: 660)
+        suite.expect(MenuBarTrayLayout.lengths(displays: [], modern: true).isEmpty, "no layout during screen changes")
+        suite.expect(MenuBarTrayLayout.lengths(displays: [laptop], modern: false) == [10_000], "older AppKit separator")
+        let narrowGap = MenuBarTrayLayout.lengths(displays: [laptop], modern: true, inset: 580)
+        suite.expect(narrowGap.count >= 2 && narrowGap[0] < 44, "reserve space next to the tray when the bar is full")
+        for invalid: CGFloat in [.infinity, .nan, -1, 0, 1600] {
+            suite.expect(MenuBarTrayLayout.lengths(displays: [.init(width: 1512, statusWidth: invalid)], modern: true).isEmpty,
+                         "invalid geometry fails open")
+        }
+        for displays: [Display] in [[laptop], [.init(width: 1920, statusWidth: 1920)],
+            [laptop, .init(width: 2560, statusWidth: 2560)], [.init(width: 1280, statusWidth: 1280), laptop]] {
+            let widths = MenuBarTrayLayout.lengths(displays: displays, modern: true)
+            suite.expect(widths.count <= 6 && widths.allSatisfy { width in
+                width >= 1 && displays.allSatisfy { width + 32 < $0.width / 2 }
+            }, "each separator stays under the macOS 27 width limit on every display")
+            suite.expect(displays.allSatisfy { $0.statusWidth <= widths.reduce(0, +) + 64 },
+                         "the separators cover the widest status area along with the tray and clock")
+        }
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -431,7 +476,7 @@ enum FeatureCatalogTests {
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview",
-            "radialMenu", "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
+            "radialMenu", "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "menuBarTray", "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
             "connectedDevices", "fanControl",
         ], "feature ids are stable (they persist inside availability keys)")
@@ -2418,7 +2463,7 @@ enum FeatureCatalogTests {
                "every feature anchor belongs to its destination page")
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
-                    .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
                     .screenQR,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
