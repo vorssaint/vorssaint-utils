@@ -170,6 +170,7 @@ enum SelfUninstall {
         DockPreviewService.shared.stop()
         BrightnessService.shared.suspendInputTaps()
         AutoQuitService.shared.suspend()
+        FocusGuardService.shared.suspend()
         FinderCutPaste.shared.suspend()
         FinderRenameService.shared.suspend()
         FinderNewFileService.beginSystemTeardown()
