@@ -7,8 +7,12 @@ struct ClipboardQuickPanelView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var history = ClipboardHistoryService.shared
     @AppStorage(DefaultsKey.clipboardHistoryShowSourceAppIcons) private var showSourceAppIcons = false
+    @AppStorage(DefaultsKey.clipboardHistoryPasteOnSelect) private var pastesOnPick = true
     @FocusState private var searchFocused: Bool
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
+    @AppStorage(DefaultsKey.clipboardHistoryLiquidGlass) private var clipboardGlass = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var previewSelection = QuickPreviewSelection()
     @State private var previewIsEditing = false
@@ -37,31 +41,60 @@ struct ClipboardQuickPanelView: View {
         history.quickLayout
     }
 
+    /// The history's own switch; the shelf also follows the app's.
+    private var drawsGlass: Bool {
+        HUDBackdrop.drawsLiquidGlass(enabled: clipboardGlass || (layout == .cards && liquidGlassEnabled),
+                                     reduceTransparency: reduceTransparency)
+    }
+
+    private var glassList: Bool { layout == .list && drawsGlass }
+
+    private var cornerRadius: CGFloat {
+        layout == .cards ? Self.shelfCornerRadius : drawsGlass ? Self.glassCornerRadius : 0
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            if layout == .list { Divider() }
+            if layout == .list { rule }
             HStack(spacing: 0) {
                 content
                 if history.quickPreviewPresented, layout == .list {
-                    Divider()
+                    if !drawsGlass { Divider() }
                     QuickPreviewPane(text: text,
                                      selection: previewSelection,
                                      isEditing: $previewIsEditing,
                                      onClose: { history.setQuickPreviewPresented(false) })
+                        .modifier(ClipboardGlassCard(glass: drawsGlass))
                         .frame(width: 280)
                         .transition(.opacity)
                 }
             }
             if layout == .list {
-                Divider()
-                footer
+                if drawsGlass {
+                    glassFooter
+                } else {
+                    Divider()
+                    footer
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { panelBackground }
-        .clipShape(RoundedRectangle(cornerRadius: layout == .cards ? Self.shelfCornerRadius : 0,
-                                    style: .continuous))
+        .environment(\.clipboardGlass, drawsGlass)
+        .overlay(alignment: .bottomTrailing) {
+            if history.quickActionsPresented {
+                ClipboardActionsPanel(title: history.selectedQuickEntry?.text ?? "",
+                                      glass: drawsGlass)
+            }
+        }
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86),
+                   value: history.quickActionsPresented)
+        .onChange(of: history.quickActionsPresented) { _, presented in
+            // Escape in the panel hands the keyboard back to the history.
+            if !presented, layout == .list { DispatchQueue.main.async { searchFocused = true } }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .ignoresSafeArea(.container, edges: .top)
         .onAppear {
             previewSelection.select(history.selectedQuickEntryID)
@@ -84,20 +117,105 @@ struct ClipboardQuickPanelView: View {
     }
 
     private static let shelfCornerRadius: CGFloat = 24
+    private static let glassCornerRadius: CGFloat = 20
+
+    /// Glass parts its areas with a faint line rather than the system's.
+    @ViewBuilder private var rule: some View {
+        if drawsGlass {
+            Divider().opacity(0.45)
+        } else {
+            Divider()
+        }
+    }
 
     /// The shelf follows the app's Liquid Glass choice, like its other
     /// panels; without it, and for the list, the system material.
     @ViewBuilder
     private var panelBackground: some View {
-        if layout == .cards {
-            if HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
-                HUDBackdrop(cornerRadius: Self.shelfCornerRadius)
-            } else {
-                RoundedRectangle(cornerRadius: Self.shelfCornerRadius, style: .continuous)
-                    .fill(.regularMaterial)
-            }
+        if drawsGlass {
+            glassBackground
+        } else if layout == .cards {
+            RoundedRectangle(cornerRadius: Self.shelfCornerRadius, style: .continuous)
+                .fill(.regularMaterial)
         } else {
             Rectangle().fill(.regularMaterial)
+        }
+    }
+
+    @ViewBuilder private var glassBackground: some View {
+#if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            // Tinted towards the theme, so text stays readable over any window.
+            shape.fill(Color.clear)
+                .glassEffect(.regular, in: shape)
+                .overlay(shape.fill(colorScheme == .dark ? Color.black : Color.white).opacity(0.3))
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8))
+        }
+#endif
+    }
+
+    /// The actions as two glass capsules: what the history holds on the left,
+    /// what Return does on the right.
+    @ViewBuilder private var glassFooter: some View {
+        if history.quickBatchCount > 0 {
+            footer
+        } else {
+            HStack(spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: "doc.on.clipboard")
+                    Text(text.title).lineLimit(1)
+                    Text("\(history.entries.count)").foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .modifier(ClipboardGlassCapsule())
+                Spacer()
+                Button {
+                    clearingIDs = history.recentEntriesSnapshot
+                } label: {
+                    Image(systemName: "trash").frame(width: 30, height: 30).contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .modifier(ClipboardGlassCapsule())
+                .disabled(history.recentEntries.isEmpty)
+                .help(text.clearRecent)
+                .accessibilityLabel(text.clearRecent)
+                .modifier(ClipboardClearRecentConfirmation(entryIDs: $clearingIDs))
+                Button {
+                    history.showQuickActions()
+                } label: {
+                    Text(ClipboardHistoryService.actionsShortcut.displayString)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .modifier(ClipboardGlassCapsule())
+                .help(detailText.actionsShortcut)
+                .accessibilityLabel(detailText.actionsShortcut)
+                Button {
+                    history.copySelectedQuickEntry()
+                } label: {
+                    HStack(spacing: 7) {
+                        Text(pastesOnPick ? detailText.paste : text.copy)
+                        Image(systemName: "return")
+                            .font(.system(size: 9, weight: .bold))
+                            .frame(width: 20, height: 18)
+                            .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                    }
+                    .padding(.leading, 13)
+                    .padding(.trailing, 7)
+                    .frame(height: 30)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .modifier(ClipboardGlassCapsule())
+                .disabled(history.selectedQuickEntry == nil)
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
         }
     }
 
@@ -132,6 +250,7 @@ struct ClipboardQuickPanelView: View {
         Menu {
             Toggle(text.previewLabel, isOn: Binding(get: { history.quickPreviewPresented },
                                                     set: { history.setQuickPreviewPresented($0) }))
+            typePicker
             Divider()
             Button(text.clearRecent, role: .destructive) {
                 clearingIDs = history.recentEntriesSnapshot
@@ -198,11 +317,24 @@ struct ClipboardQuickPanelView: View {
         .animation(.easeOut(duration: 0.15), value: searchIsOpen)
     }
 
-    private var listToolbar: some View {
-        HStack(spacing: 8) {
+    @ViewBuilder private var listSearch: some View {
+        if drawsGlass {
+            TextField(text.search, text: $history.quickQuery)
+                .textFieldStyle(.plain)
+                .font(.system(size: 17))
+                .focused($searchFocused)
+                .padding(.leading, 4)
+        } else {
             TextField(text.search, text: $history.quickQuery)
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
+        }
+    }
+
+    private var listToolbar: some View {
+        HStack(spacing: 8) {
+            listSearch
+            typeMenu
             previewButton
             closeButton
         }
@@ -210,16 +342,73 @@ struct ClipboardQuickPanelView: View {
         .padding(.vertical, 9)
     }
 
-    private var previewButton: some View {
-        Button {
+    private var detailText: ClipboardDetailStrings {
+        FeatureStrings.clipboardDetail(l10n.language)
+    }
+
+    private var typePicker: some View {
+        Picker(detailText.type, selection: $history.quickTypeFilter) {
+            ForEach(ClipboardTypeFilter.allCases, id: \.self) { filter in
+                Label(detailText.title(filter), systemImage: Self.symbol(filter)).tag(filter)
+            }
+        }
+    }
+
+    @ViewBuilder private var typeMenu: some View {
+        let menu = Menu {
+            typePicker.pickerStyle(.inline).labelsHidden()
+        } label: {
+            Label(detailText.title(history.quickTypeFilter), systemImage: Self.symbol(history.quickTypeFilter))
+                .labelStyle(.titleAndIcon)
+        }
+        if drawsGlass {
+            menu.menuStyle(.button)
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5, weight: .medium))
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .modifier(ClipboardGlassCapsule())
+                .accessibilityLabel(detailText.type)
+        } else {
+            menu.controlSize(.small)
+                .fixedSize()
+                .accessibilityLabel(detailText.type)
+        }
+    }
+
+    private static func symbol(_ filter: ClipboardTypeFilter) -> String {
+        switch filter {
+        case .all: return "list.bullet"
+        case .text: return "textformat"
+        case .images: return "photo"
+        case .files: return "doc"
+        case .links: return "link"
+        case .emails: return "at"
+        }
+    }
+
+    @ViewBuilder private var previewButton: some View {
+        let button = Button {
             history.toggleQuickPreview()
         } label: {
             Label(text.previewLabel,
                   systemImage: history.quickPreviewPresented ? "sidebar.right" : "eye")
                 .foregroundStyle(history.quickPreviewPresented ? Color.accentColor : Color.secondary)
+                .padding(.horizontal, drawsGlass ? 12 : 0)
+                .frame(height: drawsGlass ? 30 : nil)
+                .contentShape(Capsule())
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        Group {
+            if drawsGlass {
+                button.buttonStyle(.plain)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .modifier(ClipboardGlassCapsule())
+            } else {
+                button.buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
         .disabled(history.selectedQuickEntry == nil && !history.quickPreviewPresented)
         .help(text.previewLabel)
         .accessibilityLabel(text.previewLabel)
@@ -306,7 +495,10 @@ struct ClipboardQuickPanelView: View {
                 // ⌘1 to ⌘9 already start from the first entries.
                 .onChange(of: history.quickWindowPresentationID) { _, _ in
                     proxy.scrollTo(Self.topAnchorID, anchor: layout == .list ? .top : .leading)
+                    // The choice it opens on may be below many pinned entries.
+                    DispatchQueue.main.async { scrollSelectedEntry(with: proxy) }
                 }
+                .onAppear { DispatchQueue.main.async { scrollSelectedEntry(with: proxy) } }
             }
         }
     }
@@ -340,8 +532,8 @@ struct ClipboardQuickPanelView: View {
     private var sections: some View {
         let context = renderContext
         if history.quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let pinned = history.pinnedEntries
-            let recent = history.recentEntries
+            let pinned = context.filtered.filter(\.isPinned)
+            let recent = context.filtered.filter { !$0.isPinned }
             if layout == .list {
                 rows(title: text.pinned, entries: pinned, context: context)
                 rows(title: text.recent, entries: recent, followsSection: !pinned.isEmpty, context: context)
@@ -421,6 +613,7 @@ struct ClipboardQuickPanelView: View {
 
     private func entryView(_ entry: ClipboardHistoryEntry, context: RenderContext) -> some View {
         QuickEntryView(layout: layout,
+                       glass: glassList,
                        showSourceAppIcons: showSourceAppIcons,
                        entry: entry,
                        tokens: context.tokens,
@@ -456,7 +649,7 @@ struct ClipboardQuickPanelView: View {
         HStack(spacing: 8) {
             if history.quickBatchCount > 0 {
                 Button(String(format: text.pasteSelectedFormat, history.quickBatchCount)) {
-                    history.copySelectedQuickEntry()
+                    history.pasteSelectedQuickEntries()
                 }
                 .buttonStyle(.borderedProminent)
                 Button(String(format: text.copySelectedFormat, history.quickBatchCount)) {
@@ -484,6 +677,13 @@ struct ClipboardQuickPanelView: View {
             }
             .font(.system(size: 10.5, weight: .medium))
             .foregroundStyle(.secondary)
+            Button {
+                history.showQuickActions()
+            } label: {
+                Text(ClipboardHistoryService.actionsShortcut.displayString)
+            }
+            .help(detailText.actionsShortcut)
+            .accessibilityLabel(detailText.actionsShortcut)
         }
         .controlSize(.small)
         .padding(.horizontal, 12)
@@ -536,6 +736,8 @@ private struct QuickEntryView: View, Equatable {
     private static let cardCornerRadius: CGFloat = 13
     private static let cardHeaderHeight: CGFloat = 48
     let layout: ClipboardHistoryLayout
+    /// The list on glass marks its choice with a soft fill, not the accent.
+    var glass = false
     let showSourceAppIcons: Bool
     let entry: ClipboardHistoryEntry
     let tokens: [String]
@@ -650,7 +852,7 @@ private struct QuickEntryView: View, Equatable {
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(isBatchSelected ? Color.accentColor.opacity(0.38)
-                              : isSelected ? Color.accentColor.opacity(0.24) : Color.clear,
+                              : isSelected && !glass ? Color.accentColor.opacity(0.24) : Color.clear,
                               lineWidth: 1)
         )
     }
@@ -1102,7 +1304,7 @@ private struct QuickEntryView: View, Equatable {
     @ViewBuilder
     private func entryActions(_ entry: ClipboardHistoryEntry) -> some View {
         Button(l10n.s.menuPaste) {
-            history.copyQuickEntry(entry)
+            history.pasteQuickEntries([entry])
         }
         Button(l10n.s.pastePlainName) {
             history.pasteQuickEntryAsPlainText(entry, presentation: presentationID)
@@ -1217,6 +1419,7 @@ private struct QuickEntryView: View, Equatable {
                                isBatchSelected: Bool,
                                isHovered: Bool) -> Color {
         if isBatchSelected { return Color.accentColor.opacity(isHovered ? 0.17 : 0.13) }
+        if isSelected, glass { return Color.primary.opacity(0.13) }
         if isSelected { return Color.accentColor.opacity(isHovered ? 0.13 : 0.09) }
         if isHovered { return Color.primary.opacity(0.055) }
         return .clear

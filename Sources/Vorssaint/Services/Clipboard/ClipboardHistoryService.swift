@@ -69,6 +69,16 @@ final class ClipboardHistoryService: ObservableObject {
     /// a different entry than the one Return is about to paste.
     @Published private(set) var quickSelectionID: UUID?
     @Published private(set) var quickSelectionIsVisible = false
+    /// The person moved or clicked the highlight, rather than it opening there.
+    private(set) var quickSelectionIsChosen = false
+    @Published var quickTypeFilter = ClipboardTypeFilter.all {
+        didSet {
+            if quickTypeFilter != oldValue {
+                clearQuickBatchSelection()
+                resetQuickSelection()
+            }
+        }
+    }
     @Published private(set) var quickWindowPresentationID = UUID()
     @Published private(set) var quickPreviewPresented = UserDefaults.standard.bool(
         forKey: DefaultsKey.clipboardHistoryQuickPreview
@@ -116,6 +126,15 @@ final class ClipboardHistoryService: ObservableObject {
     private var hotKeyHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
     private var pasteTargetApp: NSRunningApplication?
+    /// The app a paste from the window would go to.
+    var quickPasteTarget: (name: String?, icon: NSImage?)? {
+        pasteTargetApp.map { ($0.localizedName, $0.icon) }
+    }
+    @Published private(set) var quickActionsPresented = false
+    @Published private(set) var quickActionIndex = 0
+    /// The entry the preview should open its editor for.
+    @Published var quickEditRequest: UUID?
+    @Published var quickActionQuery = "" { didSet { quickActionIndex = firstQuickAction } }
     private var plainPasteTargetPID: pid_t?
     private weak var pendingPlainPaste: ClipboardHistoryPasteRequest?
     private weak var pendingCommandBarPaste: ClipboardHistoryPasteRequest?
@@ -481,6 +500,13 @@ final class ClipboardHistoryService: ObservableObject {
         save()
     }
 
+    /// Deletes everything the confirmation counted, pinned entries included.
+    func clearAll(_ confirmed: [UUID: Date]) {
+        entries.removeAll { confirmed[$0.id] == $0.copiedAt }
+        pruneQuickBatchSelection()
+        save()
+    }
+
     func canMove(_ entry: ClipboardHistoryEntry, _ direction: ClipboardHistoryMoveDirection) -> Bool {
         moveDestination(for: entry, direction) != nil
     }
@@ -508,7 +534,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     var filteredQuickEntries: [ClipboardHistoryEntry] {
-        filteredEntries(matching: quickQuery)
+        quickTypeFilter.applied(to: filteredEntries(matching: quickQuery))
     }
 
     var selectedQuickEntryID: UUID? {
@@ -551,6 +577,7 @@ final class ClipboardHistoryService: ObservableObject {
         quickBatchEntryIDs = quickBatchEntryIDs.union(ids)
         quickSelectionID = entry.id
         quickSelectionIsVisible = true
+        quickSelectionIsChosen = true
     }
 
     /// Selects every visible result, so "search, select all, copy" works.
@@ -709,18 +736,37 @@ final class ClipboardHistoryService: ObservableObject {
         let index = quickSelectionIsVisible ? min(max(current + delta, 0), matches.count - 1) : current
         quickSelectionID = matches[index].id
         quickSelectionIsVisible = true
+        quickSelectionIsChosen = true
+    }
+
+    /// Picking an entry: a click, Return or ⌘1–⌘9. It pastes unless the
+    /// person chose to have a pick only copy.
+    func copyQuickEntry(_ entry: ClipboardHistoryEntry) {
+        copyQuickEntries([entry])
+    }
+
+    func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
+        reuseQuickEntries(selectedEntries,
+                          pasting: UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryPasteOnSelect))
+    }
+
+    /// The commands labelled Paste paste, whatever a pick does.
+    func pasteSelectedQuickEntries() {
+        let selectedEntries = quickEntriesForPrimaryAction()
+        guard !selectedEntries.isEmpty else { return }
+        pasteQuickEntries(selectedEntries)
+    }
+
+    func pasteQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
+        reuseQuickEntries(selectedEntries, pasting: true)
     }
 
     /// The window leaves the screen at once; the paste waits for the write,
     /// because pasting before it lands would paste whatever the user had
     /// copied before. A stale entry leaves the clipboard untouched and pastes
     /// nothing at all.
-    func copyQuickEntry(_ entry: ClipboardHistoryEntry) {
-        copyQuickEntries([entry])
-    }
-
-    func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
-        let target = pasteTargetApp
+    private func reuseQuickEntries(_ selectedEntries: [ClipboardHistoryEntry], pasting: Bool) {
+        let target = pasting ? pasteTargetApp : nil
         let presentation = quickWindowPresentationID
         hideHistoryWindow()
         pasteTargetApp = nil
@@ -1054,7 +1100,8 @@ final class ClipboardHistoryService: ObservableObject {
                                                  imageHash: hash,
                                                  imageWidth: existing.imageWidth,
                                                  imageHeight: existing.imageHeight,
-                                                 note: existing.note),
+                                                 note: existing.note,
+                                                 copyCount: existing.timesCopied + (keepsSource ? 0 : 1)),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             guard let name = ClipboardImageStore.store(image.data) else { return }
@@ -1080,7 +1127,8 @@ final class ClipboardHistoryService: ObservableObject {
                                                  pinnedAt: existing.pinnedAt,
                                                  kind: .files,
                                                  filePaths: paths,
-                                                 note: existing.note),
+                                                 note: existing.note,
+                                                 copyCount: existing.timesCopied + (keepsSource ? 0 : 1)),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: "", kind: .files, filePaths: paths), source: source)
@@ -1131,7 +1179,8 @@ final class ClipboardHistoryService: ObservableObject {
                                                  text: text,
                                                  copiedAt: Date(),
                                                  pinnedAt: existing.pinnedAt,
-                                                 note: existing.note),
+                                                 note: existing.note,
+                                                 copyCount: existing.timesCopied + (keepsSource ? 0 : 1)),
                            source: keepsSource ? existing.sourceBundleID : source)
         } else {
             insertPromoted(ClipboardHistoryEntry(text: text), source: source)
@@ -1448,6 +1497,8 @@ final class ClipboardHistoryService: ObservableObject {
         rememberPasteTarget()
         refreshQuickLayout()
         quickQuery = ""
+        quickTypeFilter = .all
+        closeQuickActions()
         clearQuickBatchSelection()
         resetQuickSelection()
         position(panel)
@@ -1520,7 +1571,45 @@ final class ClipboardHistoryService: ObservableObject {
         })
     }
 
+    func showQuickActions() {
+        quickActionQuery = ""
+        quickActionsPresented = true
+    }
+
+    /// The line the menu starts on. Never one that removes something while
+    /// there is another, wherever the person has put it.
+    private var firstQuickAction: Int {
+        visibleQuickActions.firstIndex { $0.isEnabled && !$0.destructive } ?? 0
+    }
+
+    func closeQuickActions() {
+        if quickActionsPresented { quickActionsPresented = false }
+    }
+
+    func moveQuickAction(_ step: Int) {
+        let actions = visibleQuickActions
+        var index = quickActionIndex
+        // Greyed lines are stepped over.
+        for _ in actions.indices {
+            index = (index + step + actions.count) % actions.count
+            if actions[index].isEnabled { break }
+        }
+        quickActionIndex = index
+    }
+
+    func selectQuickAction(_ index: Int) {
+        if quickActionIndex != index { quickActionIndex = index }
+    }
+
+    func runQuickAction(at index: Int) {
+        let actions = visibleQuickActions
+        guard actions.indices.contains(index), actions[index].isEnabled else { return }
+        closeQuickActions()
+        actions[index].run()
+    }
+
     func hideHistoryWindow(forPlainPaste: Bool = false) {
+        closeQuickActions()
         if !forPlainPaste { invalidatePlainPaste() }
         cancelSearch(on: .quick)
         // What was copied in the panel is read now, as the panel's, so a copy
@@ -1835,8 +1924,16 @@ final class ClipboardHistoryService: ObservableObject {
                            display: true,
                            animate: false)
         case .list:
-            panel.isOpaque = true
-            panel.backgroundColor = .windowBackgroundColor
+            // Glass needs the window behind it clear, or it has nothing to show.
+            let glass = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryLiquidGlass)
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            if #available(macOS 26.0, *), glass {
+                panel.isOpaque = false
+                panel.backgroundColor = .clear
+            } else {
+                panel.isOpaque = true
+                panel.backgroundColor = .windowBackgroundColor
+            }
             panel.styleMask.insert(.resizable)
             let defaults = UserDefaults.standard
             if defaults.object(forKey: DefaultsKey.clipboardHistoryWindowX) != nil,
@@ -1902,6 +1999,15 @@ final class ClipboardHistoryService: ObservableObject {
                 return event
             }
             let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+            // The open panel of actions has the keyboard to itself.
+            if self.quickActionsPresented {
+                return self.handleQuickActionKey(event, modifiers: modifiers) ? nil : event
+            }
+            // Before the rest, so a recorded combination wins over a built-in one.
+            if self.opensQuickActions(event) {
+                self.showQuickActions()
+                return nil
+            }
             if event.keyCode == UInt16(kVK_Escape) {
                 switch ClipboardHistoryEscape.action(batchCount: self.quickBatchCount) {
                 case .clearBatchSelection: self.clearQuickBatchSelection()
@@ -1909,10 +2015,12 @@ final class ClipboardHistoryService: ObservableObject {
                 }
                 return nil
             }
+            // The actions' own combinations work without opening their panel.
+            if self.runQuickActionShortcut(event, modifiers: modifiers) { return nil }
             // Finder-style Quick Look without stealing ordinary spaces typed
             // into search: the list claims Space only after arrow navigation.
             if event.keyCode == UInt16(kVK_Space),
-               ClipboardHistoryPreview.handlesSpace(selectionIsVisible: self.quickSelectionIsVisible,
+               ClipboardHistoryPreview.handlesSpace(selectionWasChosen: self.quickSelectionIsChosen,
                                                      hasModifiers: !modifiers.isEmpty) {
                 self.toggleQuickPreview()
                 return nil
@@ -2051,11 +2159,14 @@ final class ClipboardHistoryService: ObservableObject {
         quickCommandHeld = false
     }
 
+    /// One entry is always highlighted, so Return acts on what can be seen.
     private func resetQuickSelection() {
-        quickSelectionID = nil
-        // The shelf shows its first card chosen until a search starts: Space
-        // then types instead of previewing.
-        quickSelectionIsVisible = quickLayout == .cards && quickQuery.isEmpty
+        let skipsPinned = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryOpenAtRecent)
+            && quickQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        quickSelectionID = skipsPinned ? ClipboardHistorySelection.openingID(in: filteredQuickEntries) : nil
+        quickSelectionIsVisible = true
+        // The shelf's Space previews its first card until a search starts.
+        quickSelectionIsChosen = quickLayout == .cards && quickQuery.isEmpty
     }
 
     func activateQuickCard(_ entry: ClipboardHistoryEntry, selectingOnly: Bool) {
@@ -2072,6 +2183,7 @@ final class ClipboardHistoryService: ObservableObject {
         // Each publish redraws the window; a click on the chosen card changes nothing.
         if quickSelectionID != entry.id { quickSelectionID = entry.id }
         if !quickSelectionIsVisible { quickSelectionIsVisible = true }
+        quickSelectionIsChosen = true
     }
 
     func previewQuickEntry(_ entry: ClipboardHistoryEntry) {

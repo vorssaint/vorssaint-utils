@@ -55,6 +55,7 @@ enum ClipboardFeatureTests {
         final class NSWorkspace {
             static let shared = NSWorkspace()
             var accessibilityDisplayShouldReduceMotion = false
+            var accessibilityDisplayShouldReduceTransparency = false
         }
         lazy var openingPanel = Panel(contentRect: .zero,
             styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
@@ -66,6 +67,8 @@ enum ClipboardFeatureTests {
         func ensurePanel() -> NSPanel { openingPanel }
         func rememberPasteTarget() {}
         func clearQuickBatchSelection() {}
+        func closeQuickActions() {}
+        var quickTypeFilter = ClipboardTypeFilter.all
         func resetQuickSelection() {}
         func installKeyMonitor(for panel: NSPanel) {}
         func installDismissMonitors(for panel: NSPanel) {}
@@ -133,6 +136,7 @@ enum ClipboardFeatureTests {
         var quickWindowPresentationID = UUID()
         var quickSelectionID: UUID?
         var quickSelectionIsVisible = false
+        var quickSelectionIsChosen = false
         var pasteTargetApp: App?
         var copiedCardIDs: [UUID] = []
         var isRunning = true
@@ -149,6 +153,7 @@ enum ClipboardFeatureTests {
             static let standard = UserDefaults()
             func bool(forKey key: String) -> Bool {
                 if key == DefaultsKey.clipboardHistoryEnabled { return host?.captureEnabled == true }
+                if key == DefaultsKey.clipboardHistoryPasteOnSelect { return host?.pasteOnSelect == true }
                 return host?.filterSecrets == true
             }
         }
@@ -159,6 +164,7 @@ enum ClipboardFeatureTests {
         var filterSecrets = false
         var secureInput = false
         var captureEnabled = true
+        var pasteOnSelect = true
         var historyAvailable = true
         func IsSecureEventInputEnabled() -> Bool { secureInput }
         enum AppFeature {
@@ -465,9 +471,96 @@ enum ClipboardFeatureTests {
                      "a new presentation accepts a fresh single-click paste")
     }
 
+    private static func copyOnlyPicks(_ suite: TestSuite) {
+        func opened() -> (QuickPasteHost, QuickPasteHost.App) {
+            let host = QuickPasteHost()
+            host.pasteOnSelect = false
+            let target = QuickPasteHost.App(isTerminated: false)
+            host.frontmost = target
+            host.pasteTargetApp = target
+            return (host, target)
+        }
+        let entry = ClipboardHistoryEntry(text: "Picked")
+
+        let (picked, _) = opened()
+        picked.copyQuickEntry(entry)
+        picked.shelfDidLeave()
+        suite.expect(picked.copiedCardIDs == [entry.id] && picked.pasteTargetPIDs.isEmpty
+                     && picked.events.isEmpty && picked.pasteTargetApp == nil,
+                     "with paste on selection off, a pick only copies, found \(picked.events)")
+
+        let (explicit, target) = opened()
+        explicit.pasteQuickEntries([entry])
+        explicit.shelfDidLeave()
+        suite.expect(explicit.pasteTargetPIDs == [target.processIdentifier],
+                     "an explicit Paste still pastes with paste on selection off, found \(explicit.events)")
+
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryPasteOnSelect] as? Bool == true,
+                     "picking a history entry keeps pasting unless the person turns it off")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.clipboardHistoryPasteOnSelect),
+                     "the paste on selection choice travels with the settings backup")
+        let english = FeatureStrings.clipboardPasteOnSelect(.enUS)
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.clipboardPasteOnSelect(language)
+            let values = [strings.title, strings.caption, strings.copyingShortcutCaption]
+            suite.expect(values.allSatisfy { !$0.isEmpty }
+                         && (language == .enUS || (strings.title != english.title
+                             && strings.caption != english.caption
+                             && strings.copyingShortcutCaption != english.copyingShortcutCaption)),
+                         "\(language.rawValue) paste on selection labels are localized")
+        }
+    }
+
+    private static func actionsMenu(_ suite: TestSuite) {
+        typealias Menu = ClipboardActionMenu
+        let all = ClipboardMenuAction.allCases
+        let pasting = Menu(pastes: true), copying = Menu(pastes: false)
+        suite.expect(pasting.order == all && Array(copying.order.prefix(3)) == [.copy, .paste, .plain]
+                     && copying.order.count == all.count && copying.hidden.isEmpty,
+                     "the actions menu starts with what a pick does")
+        var menu = copying
+        menu.move(.deleteAll, by: 1)
+        menu.move(.copy, by: -1)
+        suite.expect(menu == copying && !menu.canMove(.copy, by: -1) && !menu.canMove(.deleteAll, by: 1),
+                     "neither end of the actions menu moves past it")
+        menu.move(.paste, by: -1)
+        menu.toggle(.share)
+        let read = Menu(order: menu.orderText, hidden: menu.hiddenText, pastes: true)
+        suite.expect(read == menu && read.order.first == .paste && !read.shows(.share)
+                     && read.order.firstIndex(of: .share) == copying.order.firstIndex(of: .share),
+                     "a chosen order and what it hides are read back, and a hidden action keeps its place")
+        let partial = Menu(order: "delete,nonsense,delete,pin", hidden: "nonsense", pastes: true)
+        suite.expect(Array(partial.order.prefix(3)) == [.delete, .pin, .paste] && Set(partial.order) == Set(all)
+                     && partial.order.count == all.count && partial.hidden.isEmpty,
+                     "an unknown or repeated action is skipped, and one missing from the order follows it")
+        var last = copying
+        for action in all { last.toggle(action) }
+        suite.expect(all.filter(last.shows).count == 1 && !last.canHide(all.first(where: last.shows)!)
+                     && Menu(hidden: all.map(\.rawValue).joined(separator: ","), pastes: true).hidden.isEmpty,
+                     "the actions menu always keeps one action")
+        let batch: [ClipboardMenuAction] = [.copy, .delete, .clear, .deleteAll]
+        let tidy = Menu(order: "delete,copy", hidden: "clear,deleteAll", pastes: true)
+        suite.expect(tidy.arranged(batch, by: { $0 }) == [.delete, .copy]
+                     && Menu(hidden: "copy,delete,clear,deleteAll", pastes: true).arranged(batch, by: { $0 }) == batch,
+                     "only what fits the entry is shown, in the chosen order, and never an empty menu")
+        suite.expect(Menu.rules(all) == [4, 10] && Menu.rules([.delete, .share, .copy]) == [1, 2]
+                     && Menu.rules([.copy, .share, .paste, .delete]) == [3] && Menu.rules([]).isEmpty,
+                     "rules part whole blocks, and only what removes once they are mixed")
+        suite.expect([DefaultsKey.clipboardHistoryActionsOrder, DefaultsKey.clipboardHistoryActionsHidden]
+                        .allSatisfy(SettingsBackupSupport.exportKeys().contains),
+                     "the actions menu travels with the settings backup")
+        for language in AppLanguage.allCases {
+            let caption = FeatureStrings.clipboardDetail(language).actionsListCaption
+            suite.expect(!caption.isEmpty && (language == .enUS || caption != FeatureStrings.clipboardDetail(.enUS).actionsListCaption),
+                         "the actions menu's explanation is localized (\(language.rawValue))")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
         cardClicks(suite)
+        copyOnlyPicks(suite)
+        actionsMenu(suite)
         ClipboardPlainPasteTests.run(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)
@@ -1629,11 +1722,27 @@ enum ClipboardFeatureTests {
                                                          resultIDs: ["b", "a"]) == 0,
                "Settings search selection follows the same result after reranking")
 
-        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionIsVisible: false, hasModifiers: false),
+        let history = [ClipboardHistoryEntry(text: "kept", pinnedAt: Date()), ClipboardHistoryEntry(text: "https://example.com/a"),
+                       ClipboardHistoryEntry(text: " person@example.com "), ClipboardHistoryEntry(text: "two words here")]
+        suite.expect(ClipboardHistorySelection.openingID(in: history) == history[1].id
+                     && ClipboardHistorySelection.openingID(in: [history[0]]) == nil,
+                     "the window can open on the newest entry below the pinned ones")
+        suite.expect(history.map(\.filterType) == [.text, .links, .emails, .text]
+                     && ClipboardTypeFilter.links.applied(to: history) == [history[1]]
+                     && ClipboardTypeFilter.all.applied(to: history) == history
+                     && ClipboardHistoryEntry(text: "a@b").emailAddress == nil && history[3].wordCount == 3,
+                     "each entry answers to one type filter")
+        var counted = ClipboardHistoryEntry(text: "again")
+        counted.copyCount = 4
+        let reread = try? JSONDecoder().decode(ClipboardHistoryEntry.self, from: JSONEncoder().encode(counted))
+        let old = try? JSONDecoder().decode(ClipboardHistoryEntry.self, from: Data(#"{"text":"old"}"#.utf8))
+        suite.expect(reread?.timesCopied == 4 && old?.timesCopied == 1,
+                     "how often an entry was copied survives storage, and older histories count once")
+        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionWasChosen: false, hasModifiers: false),
                "clipboard preview leaves spaces typed into search alone")
-        suite.expect(ClipboardHistoryPreview.handlesSpace(selectionIsVisible: true, hasModifiers: false),
+        suite.expect(ClipboardHistoryPreview.handlesSpace(selectionWasChosen: true, hasModifiers: false),
                "clipboard preview uses Space after keyboard navigation")
-        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionIsVisible: true, hasModifiers: true),
+        suite.expect(!ClipboardHistoryPreview.handlesSpace(selectionWasChosen: true, hasModifiers: true),
                "clipboard preview never steals modified Space shortcuts")
         suite.expect(ClipboardHistoryEscape.action(batchCount: 0) == .hideWindow,
                "Esc closes the panel when nothing is selected")
@@ -2413,8 +2522,10 @@ enum ClipboardPreviewContract {
         func trimToLimit() {}
         func save() {}
         var quickQuery = ""
+        var quickTypeFilter = ClipboardTypeFilter.all
         var quickSelectionID: UUID?
         var quickSelectionIsVisible = false
+        var quickSelectionIsChosen = false
         var quickBatchEntryIDs: Set<UUID> = []
         var keyboardSelectionPointer: NSPoint?
         enum NSCursor { static func setHiddenUntilMouseMoves(_ hidden: Bool) {} }

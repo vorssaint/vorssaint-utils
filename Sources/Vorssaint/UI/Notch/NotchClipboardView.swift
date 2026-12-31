@@ -13,6 +13,7 @@ struct NotchClipboardView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.clipboardHistoryPasteOnSelect) private var pasteOnSelect = true
     @State private var query = ""
     @State private var searchSurface = ClipboardHistorySearchSurface.view(UUID())
     @State private var copiedID: UUID?
@@ -393,7 +394,7 @@ struct NotchClipboardView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(NotchButtonStyle(lifts: false))
-            .help(permissions.accessibility ? text.clickRowShortcut : text.copy)
+            .help(picksPaste ? text.clickRowShortcut : text.copy)
             if active {
                 HStack(spacing: 2) {
                     if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
@@ -445,7 +446,7 @@ struct NotchClipboardView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(NotchButtonStyle(lifts: false))
-            .help(permissions.accessibility ? text.clickRowShortcut : text.copy)
+            .help(picksPaste ? text.clickRowShortcut : text.copy)
             HStack(spacing: 5) {
                 sourceBadge(entry)
                 Text(entry.copiedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
@@ -566,25 +567,31 @@ struct NotchClipboardView: View {
         }
     }
 
+    private var picksPaste: Bool { pasteOnSelect && permissions.accessibility }
+
     private func activate(_ entry: ClipboardHistoryEntry) {
-        if permissions.accessibility { paste(entry) } else { copy(entry) }
+        if picksPaste { paste(entry) } else { copy(entry, closing: !pasteOnSelect) }
     }
 
     private func paste(_ entry: ClipboardHistoryEntry) {
         service.collapse()
-        history.copyQuickEntry(entry)
+        history.pasteQuickEntries([entry])
     }
 
-    private func copy(_ entry: ClipboardHistoryEntry) {
+    /// A pick that only copies closes the island once the copy is ready, so
+    /// ⌘V reaches the previous app. The copy button keeps the page open.
+    private func copy(_ entry: ClipboardHistoryEntry, closing: Bool = false) {
         // A copied recent entry moves to the top, so the second click of a
         // double click would copy whichever entry took its place.
         if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
            event.clickCount > 1 { return }
         history.copy(entry) { copied in
-            if copied {
-                copiedID = entry.id
-            } else {
+            if !copied {
                 NSSound.beep()
+            } else if closing {
+                service.collapse()
+            } else {
+                copiedID = entry.id
             }
         }
     }
