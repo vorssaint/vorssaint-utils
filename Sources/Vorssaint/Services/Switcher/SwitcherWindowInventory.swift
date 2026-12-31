@@ -620,8 +620,9 @@ final class SwitcherWindowInventory {
         }
         queue.async { [weak self] in
             guard !isCancelled() else { return }
+            // The first scan can start before Permissions publishes its Accessibility check.
             let snapshot = WindowEnumerator.Snapshot(
-                accessibilityGranted: appKitSnapshot.accessibilityGranted,
+                accessibilityGranted: appKitSnapshot.accessibilityGranted || AXIsProcessTrusted(),
                 runningApps: WindowEnumerator.runningApplications(),
                 ownWindowTitles: appKitSnapshot.ownWindowTitles,
                 screenFrames: appKitSnapshot.screenFrames,
