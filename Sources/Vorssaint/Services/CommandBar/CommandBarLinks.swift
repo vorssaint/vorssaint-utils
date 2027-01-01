@@ -176,6 +176,59 @@ enum CommandBarLinks {
         return words.dropFirst(nameWords).joined(separator: " ")
     }
 
+    /// The names a row reads an argument after: its own name and, when the
+    /// person gave one, its alias. The alias is passed in because it can change
+    /// while the catalog stays built, so a helper never freezes it into a row.
+    static func argumentNames(name: String, alias: String?) -> [String] {
+        let clean = alias?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !clean.isEmpty, clean != name else { return [name] }
+        return [name, clean]
+    }
+
+    /// The name the query consists of entirely, if one of `names` is it.
+    /// Nothing after it means there is no argument, only a name.
+    static func bareName(query: String, names: [String]) -> String? {
+        let folded = CommandBarSearch.normalized(query)
+        guard !folded.isEmpty else { return nil }
+        return names.first { CommandBarSearch.normalized($0) == folded }
+    }
+
+    /// What was typed after the longest of `names` the query starts with. The
+    /// longest wins, so a word that begins like a shorter command stays in the
+    /// argument instead of being read as the command itself.
+    static func argument(query: String, after names: [String]) -> (name: String, argument: String)? {
+        let candidates = names
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        for name in candidates.sorted(by: {
+            $0.split(whereSeparator: \.isWhitespace).count
+                > $1.split(whereSeparator: \.isWhitespace).count
+        }) {
+            if let argument = trailingArgument(query: query, name: name) {
+                return (name, argument)
+            }
+        }
+        return nil
+    }
+
+    /// What a row that reads an argument puts back in the field when Return
+    /// finds nothing to read: the alias the person typed, or the row's own
+    /// title. Nil once an argument is there — replacing what was typed, even a
+    /// refused one, would lose it.
+    static func argumentPrompt(query: String, names: [String], alias: String?,
+                               title: String) -> String? {
+        if let bare = bareName(query: query, names: names) {
+            if let clean = alias?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !clean.isEmpty,
+               CommandBarSearch.normalized(bare) == CommandBarSearch.normalized(clean) {
+                return clean + " "
+            }
+            return title + " "
+        }
+        guard argument(query: query, after: names) == nil else { return nil }
+        return title + " "
+    }
+
     /// What a link's row is scored against. Its own name works until the
     /// person types something after it — from there the row has to be scored
     /// against everything typed, or the extra words sink it out of the list.
@@ -187,21 +240,33 @@ enum CommandBarLinks {
         trailingArgument(query: query, name: name) != nil ? query : name
     }
 
-    /// What a script would run with for this query, or nil when the query does
-    /// not name it. Ordinarily that is whatever follows the name; a script that
-    /// was marked as needing nothing also answers to its bare name, and runs
-    /// with an empty argument.
-    ///
-    /// The bare name has to match the whole query. A script cannot run off a
-    /// prefix of its name, or it would fire while the name is still being
-    /// typed towards a longer one.
-    static func scriptArgument(for link: CommandBarLink, query: String) -> String? {
-        if let trailing = trailingArgument(query: query, name: link.name) { return trailing }
-        guard link.runsWithoutArgument else { return nil }
-        let normalizedName = CommandBarSearch.normalized(link.name)
-        guard !normalizedName.isEmpty,
-              CommandBarSearch.normalized(query) == normalizedName else { return nil }
-        return ""
+    /// The name a row's argument follows, whichever name the person typed it
+    /// after: the localized one, its English name, or the alias. Scored
+    /// against a name the query does not start with, the row would vanish on
+    /// the first letter of the argument.
+    static func argumentName(name: String, englishTitle: String?, alias: String?,
+                             query: String) -> String {
+        let english = englishTitle.flatMap {
+            $0.split(whereSeparator: \.isWhitespace).first.map(String.init)
+        }
+        let cleanAlias = alias?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let names = [name, english, cleanAlias.isEmpty ? nil : cleanAlias].compactMap { $0 }
+        return names.first { trailingArgument(query: query, name: $0) != nil } ?? name
+    }
+
+    /// What a script would run with, and how long the name that matched is:
+    /// the longer name wins between two scripts that both answer the query.
+    /// Nil when the query does not name the script at all.
+    private static func scriptMatch(for link: CommandBarLink, query: String,
+                                    alias: String?) -> (argument: String, nameLength: Int)? {
+        let names = argumentNames(name: link.name, alias: alias)
+        if let match = argument(query: query, after: names) {
+            return (match.argument, CommandBarSearch.normalized(match.name).count)
+        }
+        guard link.runsWithoutArgument, let bare = bareName(query: query, names: names) else {
+            return nil
+        }
+        return ("", CommandBarSearch.normalized(bare).count)
     }
 
     /// The script a global shortcut should run with nothing on screen, if the
@@ -226,22 +291,25 @@ enum CommandBarLinks {
     /// decided by exactly the rule that decided the script would run, or a
     /// query that runs a script leaves that script's own row in the list
     /// beside the answer.
-    static func matchingScriptLinks(in links: [CommandBarLink],
-                                    query: String) -> [CommandBarLink] {
-        links.filter { $0.kind == .script && scriptArgument(for: $0, query: query) != nil }
+    static func matchingScriptLinks(in links: [CommandBarLink], query: String,
+                                    alias: (CommandBarLink) -> String? = { _ in nil }) -> [CommandBarLink] {
+        links.filter {
+            $0.kind == .script
+                && scriptMatch(for: $0, query: query, alias: alias($0)) != nil
+        }
     }
 
     /// The most specific script-kind link the query names, with what it would
     /// run with, or nil when nothing matches. A longer name wins over one that
     /// is only its prefix.
-    static func matchingScriptLink(in links: [CommandBarLink],
-                                   query: String) -> (link: CommandBarLink, argument: String)? {
+    static func matchingScriptLink(in links: [CommandBarLink], query: String,
+                                   alias: (CommandBarLink) -> String? = { _ in nil })
+        -> (link: CommandBarLink, argument: String)? {
         var best: (link: CommandBarLink, argument: String, nameLength: Int)?
-        for link in matchingScriptLinks(in: links, query: query) {
-            guard let argument = scriptArgument(for: link, query: query) else { continue }
-            let nameLength = CommandBarSearch.normalized(link.name).count
-            if let best, nameLength <= best.nameLength { continue }
-            best = (link, argument, nameLength)
+        for link in matchingScriptLinks(in: links, query: query, alias: alias) {
+            guard let match = scriptMatch(for: link, query: query, alias: alias(link)) else { continue }
+            if let best, match.nameLength <= best.nameLength { continue }
+            best = (link, match.argument, match.nameLength)
         }
         return best.map { ($0.link, $0.argument) }
     }
@@ -250,8 +318,9 @@ enum CommandBarLinks {
     /// this script. A row reached by part of its name never does: the answer
     /// row needs the query to name the script itself (issue #3094).
     static func queryShowsAnswer(for link: CommandBarLink, argument: String,
-                                 query: String, in links: [CommandBarLink]) -> Bool {
-        guard let match = matchingScriptLink(in: links, query: query) else { return false }
+                                 query: String, in links: [CommandBarLink],
+                                 alias: (CommandBarLink) -> String? = { _ in nil }) -> Bool {
+        guard let match = matchingScriptLink(in: links, query: query, alias: alias) else { return false }
         return match.link.id == link.id && match.argument == argument
     }
 
