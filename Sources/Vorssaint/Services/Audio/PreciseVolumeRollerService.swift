@@ -213,8 +213,10 @@ final class PreciseVolumeRollerService: ObservableObject {
             guard AppFeature.mixer.isAvailable, pendingNotchKeys == 0 else { return nil }
             let precise = key.rollerDirection != nil
                 && UserDefaults.standard.bool(forKey: DefaultsKey.preciseVolumeRollerEnabled)
-            guard precise || (NotchSupport.routes(.volume) && NotchService.shared.showsSystemFeedback),
-                  AppVolumeMixer.shared.prefersNativeOutputKey(key) else { return nil }
+            let islandHandlesKey = NotchSupport.routes(.volume) && NotchService.shared.showsSystemFeedback
+            guard precise || islandHandlesKey,
+                  AppVolumeMixer.shared.prefersNativeOutputKey(key, islandHandlesKey: islandHandlesKey)
+            else { return nil }
             let addsFine = precise && event.flags.isDisjoint(with: [.maskAlternate, .maskCommand, .maskControl])
             nativeOutputKeysHeld[code] = addsFine ? .fine : .unchanged
         }
