@@ -66,6 +66,10 @@ enum SelfUninstallContract {
         static var restores = true
         static func restoreForRemoval() -> Bool { events.append("spaces"); return restores }
     }
+    enum MenuBarAppController {
+        static var restores = true
+        static func restoreForRemoval() -> Bool { events.append("menu bar"); return restores }
+    }
     enum AppFeature: CaseIterable { case any }
     struct FeatureRuntime {
         static let shared = FeatureRuntime()
@@ -246,7 +250,7 @@ enum SelfUninstallContract {
         Host.clearPermissions { cleared = $0 }
         DispatchQueue.main.flush()
         suite.expect(cleared == true
-                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"],
+                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "menu bar", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"],
                      "a mouse journal kept for a disconnected device does not block clearing permissions, found \(events)")
 
         reset(allowRule: true)
@@ -269,7 +273,7 @@ enum SelfUninstallContract {
         Host.clearPermissions { cleared = $0 }
         DispatchQueue.main.flush()
         suite.expect(cleared == false
-                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "menu bar", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume features", "resume brightness"],
                      "a refused password request reports partial clear and restores closed-lid mode, found \(events)")
 
         reset(allowRule: true)
@@ -277,7 +281,7 @@ enum SelfUninstallContract {
         Host.clearPermissions { cleared = $0 }
         DispatchQueue.main.flush()
         suite.expect(cleared == false
-                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "menu bar", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume features", "resume brightness"],
                      "a failed TCC reset still attempts the Finder reset and reports partial clear, found \(events)")
 
         reset(allowRule: true)
@@ -285,14 +289,14 @@ enum SelfUninstallContract {
         Host.clearPermissions { cleared = $0 }
         DispatchQueue.main.flush()
         suite.expect(cleared == false
-                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "menu bar", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume features", "resume brightness"],
                      "failure to disable the Finder extension is a partial permission reset")
 
         reset(allowRule: true)
         Host.clearPermissions { cleared = $0 }
         DispatchQueue.main.flush()
         suite.expect(cleared == true
-                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"],
+                        && events == ["suspend", "finder drain", "finder reset", "sleep", "fan", "login", "rule", "menu bar", "tccutil", "refresh permissions", "restore keep awake", "finder resume", "resume brightness"],
                      "clear permissions succeeds when the rule and permissions are removed, found \(events)")
 
         reset(allowRule: false)
@@ -318,7 +322,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "menu bar", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "a failed permission reset restores the prior fan helper and keeps login, found \(events)")
 
         reset(allowRule: true)
@@ -328,7 +332,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept\nfan unavailable"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "menu bar", "finder reset", "tccutil", "restore fan registration", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "failed fan registration tells the user the helper is unavailable, found \(events)")
 
         reset(allowRule: true)
@@ -338,7 +342,7 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == "rule kept"
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "menu bar", "finder reset", "tccutil", "restore keep awake", "refresh permissions", "finder resume", "resume features", "resume brightness"],
                      "a failed reset does not register a helper the user never had, found \(events)")
 
         reset(allowRule: true)
@@ -355,8 +359,17 @@ enum SelfUninstallContract {
         Host.uninstallCompletely { failure = $0 }
         DispatchQueue.main.flush()
         suite.expect(failure == nil
-                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "finder reset", "tccutil", "login", "preferences", "trash"],
+                        && events == ["suspend", "finder drain", "spaces", "sleep", "rule", "fan registration", "fan", "menu bar", "finder reset", "tccutil", "login", "preferences", "trash"],
                      "a full uninstall detaches the fan helper before permission reset and login afterward, found \(events)")
+
+        reset(allowRule: true)
+        MenuBarAppController.restores = false
+        failure = nil
+        Host.uninstallCompletely { failure = $0 }
+        DispatchQueue.main.flush()
+        suite.expect(failure == nil && events.last == "trash",
+                     "menu bar icons that cannot be restored never trap the user in the app")
+        MenuBarAppController.restores = true
 
         reset(allowRule: true)
         finderResetAllowed = false

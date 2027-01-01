@@ -171,11 +171,7 @@ final class MenuBarAppController: ObservableObject {
         generation += 1
         let token = generation
         queue.async {
-            let result = Result {
-                guard try Self.apply([]).changed else { return }
-                Thread.sleep(forTimeInterval: 2)
-                _ = try Self.apply([])
-            }
+            let result = Result { try Self.restoreAndConfirm() }
             DispatchQueue.main.async {
                 guard self.generation == token else { return }
                 if case .failure(let error) = result {
@@ -204,12 +200,29 @@ final class MenuBarAppController: ObservableObject {
         if !hiderRuns { refresh(force: true) }
     }
 
+    /// Bounded, so a folder the system is slow to open cannot hold up a quit or
+    /// a shutdown. The journal covers whatever is left undone.
     func stop() {
         stopped = true
-        queue.sync {
-            guard !Self.owned.isEmpty else { return }
-            _ = try? Self.apply([])
+        let done = DispatchSemaphore(value: 0)
+        queue.async {
+            if !Self.owned.isEmpty { _ = try? Self.apply([]) }
+            done.signal()
         }
+        _ = done.wait(timeout: .now() + 3)
+    }
+
+    /// Puts every icon back before the journal or the folder access goes, and
+    /// waits for the change. False when some switches may still be off.
+    static func restoreForRemoval() -> Bool {
+        shared.queue.sync { (try? restoreAndConfirm()) != nil }
+    }
+
+    /// For paths with no later launch to undo a stale value.
+    private static func restoreAndConfirm() throws {
+        guard !owned.isEmpty, try apply([]).changed else { return }
+        Thread.sleep(forTimeInterval: 2)
+        _ = try apply([])
     }
 
     // MARK: - Storage, on the serial queue
