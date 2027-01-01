@@ -30,6 +30,7 @@ enum MixerRenderContinuityTests {
         let cycles = Counter()
         let signal = FloatBox(0)
         let configuration = Configuration()
+        let io = MixerTapIO()
         let tapChannels: Int
         let limiterBox: LimiterBox
 
@@ -86,7 +87,23 @@ enum MixerRenderContinuityTests {
         }
     }
 
+    /// Muting a silent app whose capture is at rest reaches its next sound
+    /// whole. Sliding down from the old volume would let the start be heard.
+    private static func mutedWhileAtRest(_ suite: TestSuite) {
+        let renderer = Renderer()
+        let sound = [Float](repeating: 0.5, count: 512 * 2)
+        let silence = [Float](repeating: 0, count: 512 * 2)
+        _ = renderer.render(sound, frames: 512, layout: [2])
+        for _ in 0..<4 { _ = renderer.render(silence, frames: 512, layout: [2]) }
+        renderer.box.value = 0
+        renderer.io.rearm(stop: {}, start: { true }, onFailure: {})
+        renderer.io.finish()
+        let resumed = (0..<4).flatMap { _ in renderer.render(sound, frames: 512, layout: [2]) }
+        suite.expect(resumed.allSatisfy { $0 == 0 }, "an app muted while its capture was at rest starts silent")
+    }
+
     static func run(_ suite: TestSuite) {
+        mutedWhileAtRest(suite)
         boostedOutput(suite)
         browserPlayback(suite)
         muteDuringSilentCallbacks(suite)
