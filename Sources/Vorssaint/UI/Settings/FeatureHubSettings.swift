@@ -984,9 +984,11 @@ struct PermissionsPortalSections: View {
                 permissions.setActivePermissionSurface(pollingDemandID, visible: true)
             }
             DispatchQueue.global(qos: .userInitiated).async {
-                let finder = Permissions.automationStatus(for: .finder)
+                let statuses = Dictionary(uniqueKeysWithValues: Permissions.AutomationTarget.allCases.map {
+                    ($0, Permissions.automationStatus(for: $0))
+                })
                 DispatchQueue.main.async {
-                    automation = [.finder: finder]
+                    automation = statuses
                 }
             }
         }
@@ -1023,6 +1025,7 @@ struct PermissionsPortalSections: View {
             case .unknown: return .unknown
             }
         case .automationFinder: return automationStatus(.finder)
+        case .automationCalendar: return automationStatus(.calendar)
         case .automationPlayback: return .unknown
         case .audioCapture:
             // No public check exists for system audio capture; the mixer
@@ -1191,7 +1194,7 @@ private struct PermissionPortalRow: View {
             || Permissions.shared.calendarAccess == .writeOnly
         case .camera: return Permissions.shared.camera == .undetermined
         case .microphone: return Permissions.shared.microphone == .undetermined
-        case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
+        case .filesAndFolders, .automationFinder, .automationPlayback, .automationCalendar, .audioCapture,
              .appManagement: return false
         }
     }
@@ -1209,7 +1212,7 @@ private struct PermissionPortalRow: View {
         case .calendar: Permissions.shared.requestCalendar()
         case .camera: Permissions.shared.requestCamera()
         case .microphone: Permissions.shared.requestMicrophone()
-        case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
+        case .filesAndFolders, .automationFinder, .automationPlayback, .automationCalendar, .audioCapture,
              .appManagement:
             break
         }
@@ -1222,7 +1225,7 @@ private struct PermissionPortalRow: View {
         case .fullDiskAccess: Permissions.shared.openFullDiskAccessSettings()
         case .filesAndFolders: Permissions.shared.openFilesAndFoldersSettings()
         case .notifications: Permissions.shared.openNotificationSettings()
-        case .automationFinder, .automationPlayback: Permissions.shared.openAutomationSettings()
+        case .automationFinder, .automationPlayback, .automationCalendar: Permissions.shared.openAutomationSettings()
         case .audioCapture: Permissions.shared.openAudioCaptureSettings()
         case .microphone: Permissions.shared.openMicrophoneSettings()
         case .calendar: Permissions.shared.openCalendarSettings()
@@ -1323,6 +1326,7 @@ extension AppFeature {
         case .uninstaller: return s.uninstallerName
         case .killProcess: return FeatureStrings.killProcess(language).pageTitle
         case .portManager: return FeatureStrings.portManager(language).title
+        case .meetingReminder: return FeatureStrings.meetingReminder(language).title
         case .homebrew: return s.homebrewName
         case .appUpdates: return FeatureStrings.appUpdates(language).pageTitle
         case .monitorCPU: return s.monitorShowCPU
@@ -1417,6 +1421,7 @@ extension AppFeature {
         case .uninstaller: return hub.descUninstaller
         case .killProcess: return FeatureStrings.killProcess(L10n.shared.language).hubDescription
         case .portManager: return FeatureStrings.portManager(L10n.shared.language).hubDescription
+        case .meetingReminder: return FeatureStrings.meetingReminder(L10n.shared.language).hubDescription
         case .homebrew: return hub.descHomebrew
         case .appUpdates: return FeatureStrings.appUpdates(L10n.shared.language).hubDescription
         case .monitorCPU: return hub.descMonitorCPU
@@ -1443,6 +1448,7 @@ extension AppPermission {
         case .notifications: return hub.permNotifications
         case .automationFinder: return hub.permAutomationFinder
         case .automationPlayback: return FeatureStrings.notchMusicExtras(L10n.shared.language).automationPermission
+        case .automationCalendar: return FeatureStrings.meetingReminder(L10n.shared.language).automationPermission
         case .audioCapture: return hub.permAudioCapture
         case .microphone: return FeatureStrings.recorder(L10n.shared.language).microphonePermissionName
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).title
@@ -1460,6 +1466,7 @@ extension AppPermission {
         case .notifications: return hub.explainNotifications
         case .automationFinder: return hub.explainAutomationFinder
         case .automationPlayback: return FeatureStrings.notchMusicExtras(L10n.shared.language).automationExplanation
+        case .automationCalendar: return FeatureStrings.meetingReminder(L10n.shared.language).automationExplanation
         case .audioCapture: return hub.explainAudioCapture
         case .microphone:
             return FeatureStrings.recorder(L10n.shared.language).microphonePermissionExplain
