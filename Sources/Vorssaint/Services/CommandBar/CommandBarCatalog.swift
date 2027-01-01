@@ -1791,6 +1791,29 @@ enum CommandBarCatalog {
         return nil
     }
 
+    /// The pinned first row when what was typed is a currency conversion and a
+    /// rate table is already on hand. Pure, like the calculator's answer: the
+    /// service owns fetching and redraws the list when a table lands, so a slow
+    /// network can never stall a keystroke.
+    static func currencyAnswerEntry(request: CommandBarCurrency.Request,
+                                    rates: CommandBarCurrency.Rates,
+                                    bar: CommandBarFeatureStrings,
+                                    locale: Locale = .current) -> CommandBarEntry? {
+        guard let conversion = CommandBarCurrency.convert(request, rates: rates) else { return nil }
+        let formatted = CommandBarCurrency.formatted(conversion, locale: locale)
+        let detail = CommandBarCurrency.rateText(conversion, format: bar.currencyRateFormat,
+                                                 locale: locale)
+        return CommandBarEntry(
+            id: "currency.result",
+            title: formatted,
+            subtitle: "\(detail) · \(bar.copyHint)",
+            icon: .symbol("arrow.left.arrow.right"),
+            isAnswer: true,
+            reusableExpression: request.reusableExpression,
+            countsUsage: false,
+            run: { _ in copyAnswer(formatted) })
+    }
+
     /// A row that opens what was typed as a web address, offered only when the
     /// text reads like one. It leads the list the way the calculator answer
     /// does, so Return opens it at once.
