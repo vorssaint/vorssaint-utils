@@ -8,7 +8,7 @@
 "NSBluetoothAlwaysUsageDescription" = "O Vorssaint usa o Bluetooth apenas para ler a bateria dos periféricos conectados. Nada sai do seu Mac.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "O Vorssaint usa o microfone apenas quando você o ativa para uma gravação só de áudio ou de tela. Você decide se compartilha a gravação. Ao criar um link temporário, você envia o vídeo com o áudio que escolheu manter.";
+"NSMicrophoneUsageDescription" = "O Vorssaint usa o microfone apenas quando você o ativa para uma gravação só de áudio ou de tela, ou enquanto a digitação por voz está ouvindo. O áudio da digitação por voz fica no seu Mac. Você decide se compartilha a gravação. Ao criar um link temporário, você envia o vídeo com o áudio que escolheu manter.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "O Vorssaint mostra sua câmera apenas na janela de prévia que você abre, para conferir como você está antes de uma chamada. Nada é gravado nem sai do seu Mac.";

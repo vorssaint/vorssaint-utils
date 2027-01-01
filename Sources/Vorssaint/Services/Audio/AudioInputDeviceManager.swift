@@ -667,7 +667,8 @@ final class AudioInputDeviceManager: ObservableObject {
         }
     }
 
-    private static func inputDevices(defaultUID: String?) -> [MixerInputDevice] {
+    /// Also lists the choices for Voice Typing's own microphone.
+    static func inputDevices(defaultUID: String?) -> [MixerInputDevice] {
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
