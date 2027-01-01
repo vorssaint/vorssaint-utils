@@ -21,13 +21,13 @@ enum WindowStageManagerTests {
             suite.expect(unchanged == visible && reads == 0,
                          "Stage Manager off, hidden or unknown preserves the frame without reading windows")
         }
-        func adjusted(_ rects: [CGRect], dock: String? = nil, rtl: Bool = false,
+        func adjusted(_ rects: [CGRect], dock: String? = nil, rtl: Bool = false, offset: CGFloat = 0,
                       screenFrame: CGRect = CGRect(x: 0, y: 0, width: 1440, height: 900),
                       visibleFrame: CGRect = CGRect(x: 0, y: 48, width: 1440, height: 827)) -> CGRect {
             WindowStageManagerSupport.adjustedFrame(
                 visibleFrame: visibleFrame, screenFrame: screenFrame, enabled: true,
                 stageManagerEnabled: true, autoHide: false, dockPosition: dock,
-                rightToLeft: rtl, stripFrames: rects)
+                rightToLeft: rtl, offset: offset, stripFrames: rects)
         }
         let reserved = adjusted([strip])
         suite.expect(reserved == CGRect(x: 136, y: 48, width: 1304, height: 827),
@@ -39,6 +39,20 @@ enum WindowStageManagerTests {
         suite.expect(adjusted([rightStrip], dock: "left", visibleFrame: leftDock)
             == CGRect(x: 60, y: 0, width: 1244, height: 875),
             "a left Dock keeps its exclusion and reserves the strip on the right")
+        suite.expect(adjusted([strip], offset: -20) == CGRect(x: 116, y: 48, width: 1324, height: 827)
+                && adjusted([strip], offset: 12).minX == 148,
+                     "the offset moves the reserved boundary into the strip or away from it")
+        suite.expect(adjusted([rightStrip], dock: "left", offset: -20, visibleFrame: leftDock).maxX == 1324,
+                     "a negative offset widens the window toward a strip on the right")
+        suite.expect(adjusted([strip], offset: -500) == visible && adjusted([strip], offset: 5000).width == 80,
+                     "no offset moves a window past the visible frame or under the minimum layout width")
+        suite.expect(adjusted([CGRect(x: -246, y: 200, width: 175, height: 161)], offset: -20).minX == 75,
+                     "the offset leaves the fallback for a strip parked off screen alone")
+        suite.expect(WindowStageManagerOffset.sanitized(-37.4) == -37
+                && WindowStageManagerOffset.sanitized(.nan) == 0
+                && WindowStageManagerOffset.sanitized(9000) == WindowStageManagerOffset.range.upperBound
+                && Defaults.registeredDefaults[DefaultsKey.windowStageManagerOffset] as? Double == 0,
+                     "a stored offset is whole points inside the slider range and defaults to none")
         suite.expect(adjusted([rightStrip], rtl: true).maxX == 1304
                 && adjusted([strip], dock: "right", rtl: true).minX == 136,
                      "right-to-left desktops use the right strip unless the Dock occupies that side")
