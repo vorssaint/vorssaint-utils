@@ -139,24 +139,41 @@ enum AgentClaudeServer {
     static func limits(_ result: [String: Any], observed: Date) -> AgentLimits? {
         guard result["rate_limits_available"] as? Bool == true,
               let limits = result["rate_limits"] as? [String: Any] else { return nil }
-        let windows: [AgentLimitWindow] = [
-            ("five_hour", AgentLimitWindow.Kind.session, 300, nil as String?),
-            ("seven_day", .weekly, 10_080, nil),
-            ("seven_day_opus", .weekly, 10_080, "Opus"),
-            ("seven_day_sonnet", .weekly, 10_080, "Sonnet")].compactMap { key, kind, minutes, scope in
-                guard let window = limits[key] as? [String: Any],
-                      let percent = window["utilization"] as? NSNumber,
-                      CFGetTypeID(percent) != CFBooleanGetTypeID(), percent.doubleValue.isFinite else { return nil }
-                // An idle window has no renewal yet and keeps its percentage,
-                // as in the Claude app's history; one that renewed before the
-                // reading says nothing about the window now.
-                let resets = window["resets_at"].flatMap { $0 is NSNull ? nil : $0 }
-                let end = (resets as? String).flatMap(AgentTimestamp.parse)
-                guard resets == nil || end.map({ $0 > observed }) == true else { return nil }
-                let id = ["five_hour": "fh", "seven_day": "sd", "seven_day_opus": "so", "seven_day_sonnet": "sn"][key]!
-                return AgentLimitWindow(id: "claude.\(id)", kind: kind, minutes: minutes, scope: scope,
-                                        usedPercent: min(100, max(0, percent.doubleValue)), resetsAt: end)
+        func window(_ value: Any?, id: String, kind: AgentLimitWindow.Kind, scope: String?,
+                    percent key: String = "utilization") -> AgentLimitWindow? {
+            guard let window = value as? [String: Any],
+                  let percent = window[key] as? NSNumber,
+                  CFGetTypeID(percent) != CFBooleanGetTypeID(), percent.doubleValue.isFinite else { return nil }
+            // An idle window has no renewal yet and keeps its percentage,
+            // as in the Claude app's history; one that renewed before the
+            // reading says nothing about the window now.
+            let resets = window["resets_at"].flatMap { $0 is NSNull ? nil : $0 }
+            let end = (resets as? String).flatMap(AgentTimestamp.parse)
+            guard resets == nil || end.map({ $0 > observed }) == true else { return nil }
+            return AgentLimitWindow(id: "claude.\(id)", kind: kind, minutes: kind == .session ? 300 : 10_080, scope: scope,
+                                    usedPercent: min(100, max(0, percent.doubleValue)), resetsAt: end)
+        }
+        var windows: [AgentLimitWindow] = [
+            ("five_hour", "fh", AgentLimitWindow.Kind.session, nil as String?),
+            ("seven_day", "sd", .weekly, nil),
+            ("seven_day_opus", "so", .weekly, "Opus"),
+            ("seven_day_sonnet", "sn", .weekly, "Sonnet")].compactMap { key, id, kind, scope in
+                window(limits[key], id: id, kind: kind, scope: scope)
             }
+        // A week kept for a model that has no key of its own, as Fable's,
+        // comes in a list that says what each entry is and names the model.
+        // One kept for a surface is another allowance, and a model already
+        // read by its key stays as read.
+        for entry in limits["limits"] as? [[String: Any]] ?? [] {
+            guard entry["kind"] as? String == "weekly_scoped", let scope = entry["scope"] as? [String: Any],
+                  scope["surface"].map({ $0 is NSNull }) ?? true,
+                  let name = ((scope["model"] as? [String: Any])?["display_name"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name.count <= 40,
+                  !windows.contains(where: { $0.scope?.caseInsensitiveCompare(name) == .orderedSame }),
+                  let scoped = window(entry, id: "model.\(name.lowercased())", kind: .weekly, scope: name,
+                                      percent: "percent") else { continue }
+            windows.append(scoped)
+        }
         guard !windows.isEmpty else { return nil }
         return AgentLimits(provider: .claude, windows: windows, observedAt: observed, source: .account)
     }
