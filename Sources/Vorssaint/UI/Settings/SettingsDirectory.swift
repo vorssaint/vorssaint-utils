@@ -36,7 +36,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
-            DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
+            DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature, DefaultsKey.lowBatteryScreen,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
             DefaultsKey.menuBarSeparateMetrics,
         ].filter { defaults.bool(forKey: $0) })
@@ -214,6 +214,7 @@ enum SettingsDirectory {
         items.append(SettingsSearchSupport.scrollingScreenshotItem(language: language))
         items.append(SettingsSearchSupport.qrScanItem(s))
         let alerts = FeatureStrings.monitorAlerts(language)
+        let lowBatteryScreen = LowBatteryScreenStrings.localized(language)
         items.append(SettingsSearchItem(
             id: .setting(.monitorAlerts), destination: FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts),
             title: alerts.section, icon: "bell", keywords: [alerts.cooldown], terms: [
@@ -228,6 +229,9 @@ enum SettingsDirectory {
                       when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBattery)),
                 .init([alerts.batteryTemperatureThreshold], feature: .monitorPower,
                       when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBatteryTemperature)),
+                .init([lowBatteryScreen.title], feature: .monitorPower, when: state.hardware.battery),
+                .init([lowBatteryScreen.warnLevel, lowBatteryScreen.blockLevel], feature: .monitorPower,
+                      when: state.hardware.battery && state.on(DefaultsKey.lowBatteryScreen)),
             ]))
         if state.hardware.keyboardLight {
             items.append(SettingsSearchSupport.keyboardBrightnessShortcutItem(language: language))

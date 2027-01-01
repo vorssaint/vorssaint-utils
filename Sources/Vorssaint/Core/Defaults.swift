@@ -533,6 +533,11 @@ enum DefaultsKey {
     static let monitorAlertDiskFreePercent = "monitorAlertDiskFreePercent"
     static let monitorAlertBatteryPercent = "monitorAlertBatteryPercent"
     static let monitorAlertCooldownMinutes = "monitorAlertCooldownMinutes"
+    // Low battery screen: dims every display at the warning level and blocks
+    // it at the lower level until the charger is connected.
+    static let lowBatteryScreen = "lowBatteryScreen"
+    static let lowBatteryScreenWarnPercent = "lowBatteryScreenWarnPercent"
+    static let lowBatteryScreenBlockPercent = "lowBatteryScreenBlockPercent"
     // Menu panel layout — the order the major sections appear in and which are
     // collapsed, both comma-joined section ids (see PanelSectionID). Absent keys
     // mean the canonical order and nothing collapsed, so no defaults registration.
@@ -1848,6 +1853,9 @@ enum Defaults {
         DefaultsKey.monitorAlertDiskFreePercent: 10,
         DefaultsKey.monitorAlertBatteryPercent: 15,
         DefaultsKey.monitorAlertCooldownMinutes: 15,
+        DefaultsKey.lowBatteryScreen: false,
+        DefaultsKey.lowBatteryScreenWarnPercent: LowBatteryScreenPolicy.defaultWarnPercent,
+        DefaultsKey.lowBatteryScreenBlockPercent: LowBatteryScreenPolicy.defaultBlockPercent,
         DefaultsKey.mediaLastTool: MediaTool.videoCompressor.rawValue,
         DefaultsKey.mediaVideoStart: 0.0,
         DefaultsKey.mediaVideoEnd: 0.0,
