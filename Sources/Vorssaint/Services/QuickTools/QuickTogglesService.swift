@@ -10,7 +10,7 @@ enum QuickToggleAction: String, PanelOrderItem, Identifiable {
     // because it is the tab's headline action (issue request). Quit all sits
     // next to Empty the Trash (issue #855).
     case darkMode, keyboardLight, micMute, emptyTrash, quitAllApps, ejectDisks, hiddenFiles,
-         desktopIcons, lockScreen, displayOff, screenSaver
+         desktopIcons, showDesktop, lockScreen, displayOff, screenSaver
 
     var id: String { rawValue }
 
@@ -40,10 +40,12 @@ final class QuickTogglesService: ObservableObject {
     @Published private(set) var shortcutRegistrationFailed = false
     @Published private(set) var othersShortcutRegistrationFailed = false
     @Published private(set) var quitAllExceptions: [String] = []
+    @Published private(set) var desktopIsShown = false
 
     private let workQueue = DispatchQueue(label: "com.vorssaint.utils.quick-toggles", qos: .userInitiated)
     private let hotkey = QuickToolHotkey(id: 63)
     private let othersHotkey = QuickToolHotkey(id: 62)
+    private var desktopHiddenApps: [HiddenDesktopApp] = []
 
     private init() {
         hotkey.onPress = { [weak self] in self?.showQuitApps(scope: .all) }
@@ -72,6 +74,10 @@ final class QuickTogglesService: ObservableObject {
             hotkey.unregister()
             othersHotkey.unregister()
             QuitAppsPanelController.shared.close()
+        }
+        if !self.available {
+            desktopHiddenApps = []
+            desktopIsShown = false
         }
         reloadQuitAllExceptions()
     }
@@ -244,6 +250,79 @@ final class QuickTogglesService: ObservableObject {
         toggleFinderFlag(.desktopIcons,
                          key: QuickTogglesSupport.createDesktopKey,
                          to: !desktopIconsShown)
+    }
+
+    // MARK: - Show desktop
+
+    /// Hides every regular app window, remembering only the apps this action
+    /// actually hid. Pressing again brings exactly those apps back without
+    /// activating any of them. Finder and Vorssaint stay visible.
+    func toggleShowDesktop() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.toggleShowDesktop() }
+            return
+        }
+        guard available, beginRun(.showDesktop) else { return }
+        if desktopIsShown {
+            restoreDesktop()
+        } else {
+            hideDesktop()
+        }
+    }
+
+    private func hideDesktop() {
+        let running = NSWorkspace.shared.runningApplications
+        let targets = QuickTogglesSupport.desktopHideTargets(
+            running.map(Self.desktopCandidate),
+            ownPID: ProcessInfo.processInfo.processIdentifier,
+            finderBundleID: Defaults.finderBundleIdentifier)
+        let runningByPID = Dictionary(uniqueKeysWithValues: running.map { ($0.processIdentifier, $0) })
+        var hidden: [HiddenDesktopApp] = []
+        for pid in targets {
+            guard let app = runningByPID[pid], app.hide() else { continue }
+            hidden.append(HiddenDesktopApp(pid: app.processIdentifier,
+                                           bundleIdentifier: app.bundleIdentifier))
+        }
+        guard !hidden.isEmpty else {
+            finishRun(.showDesktop, state: .failed)
+            return
+        }
+        desktopHiddenApps = hidden
+        desktopIsShown = true
+        finishRun(.showDesktop, state: nil)
+    }
+
+    private func restoreDesktop() {
+        let saved = desktopHiddenApps
+        desktopHiddenApps = []
+        desktopIsShown = false
+        let running = NSWorkspace.shared.runningApplications
+        let candidates = running.map(Self.desktopCandidate)
+        // A saved pid may belong to a different app now; only the original
+        // bundle identity may be unhidden.
+        let identityMatched = candidates.filter { candidate in
+            saved.contains { $0.pid == candidate.pid && $0.bundleIdentifier == candidate.bundleIdentifier }
+        }
+        let targets = QuickTogglesSupport.desktopRestoreTargets(
+            hiddenPIDs: saved.map(\.pid), stillRunning: identityMatched)
+        let runningByPID = Dictionary(uniqueKeysWithValues: running.map { ($0.processIdentifier, $0) })
+        for pid in targets {
+            _ = runningByPID[pid]?.unhide()
+        }
+        finishRun(.showDesktop, state: nil)
+    }
+
+    private static func desktopCandidate(_ app: NSRunningApplication) -> DesktopHideCandidate {
+        DesktopHideCandidate(pid: app.processIdentifier,
+                             bundleIdentifier: app.bundleIdentifier,
+                             activationPolicyRawValue: app.activationPolicy.rawValue,
+                             isTerminated: app.isTerminated,
+                             isHidden: app.isHidden)
+    }
+
+    private struct HiddenDesktopApp {
+        let pid: Int32
+        let bundleIdentifier: String?
     }
 
     // MARK: - Disks

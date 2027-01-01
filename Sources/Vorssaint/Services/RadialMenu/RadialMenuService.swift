@@ -804,6 +804,7 @@ final class RadialMenuService: ObservableObject {
             case .ejectDisks: toggles.ejectAllDisks()
             case .hiddenFiles: toggles.toggleHiddenFiles()
             case .desktopIcons: toggles.toggleDesktopIcons()
+            case .showDesktop: toggles.toggleShowDesktop()
             case .lockScreen: toggles.lockScreen()
             case .displayOff: toggles.turnDisplayOff()
             case .screenSaver: toggles.startScreenSaver()

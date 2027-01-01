@@ -605,6 +605,10 @@ enum SettingsDirectory {
                                                             .darkModeToDark,
                                                          FeatureStrings.quickToggles(language)
                                                             .emptyTrashTitle,
+                                                         FeatureStrings.quickToggles(language)
+                                                            .showDesktopTitle,
+                                                         FeatureStrings.quickToggles(language)
+                                                            .restoreWindowsTitle,
                                                          FeatureStrings.brightness(language)
                                                             .keyboardLight]),
                                         (.quitApps, [s.quitAppsName,

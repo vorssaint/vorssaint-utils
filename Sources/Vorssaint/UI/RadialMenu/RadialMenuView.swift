@@ -499,6 +499,8 @@ extension RadialMenuQuickToggle {
         case .ejectDisks: return strings.ejectTitle
         case .hiddenFiles: return toggles.hiddenFilesShown ? strings.hiddenFilesHide : strings.hiddenFilesShow
         case .desktopIcons: return toggles.desktopIconsShown ? strings.desktopIconsHide : strings.desktopIconsShow
+        case .showDesktop:
+            return toggles.desktopIsShown ? strings.restoreWindowsTitle : strings.showDesktopTitle
         case .lockScreen: return strings.lockScreenTitle
         case .displayOff: return strings.displayOffTitle
         case .screenSaver: return strings.screenSaverTitle

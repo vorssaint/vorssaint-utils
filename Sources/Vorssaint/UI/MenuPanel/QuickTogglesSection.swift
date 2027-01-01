@@ -78,6 +78,7 @@ struct QuickTogglesList: View {
     @AppStorage(DefaultsKey.panelToggleEjectDisks) private var showEjectDisks = true
     @AppStorage(DefaultsKey.panelToggleHiddenFiles) private var showHiddenFiles = true
     @AppStorage(DefaultsKey.panelToggleDesktopIcons) private var showDesktopIcons = true
+    @AppStorage(DefaultsKey.panelToggleShowDesktop) private var showDesktop = true
     @AppStorage(DefaultsKey.panelToggleLockScreen) private var showLockScreen = true
     @AppStorage(DefaultsKey.panelToggleDisplayOff) private var showDisplayOff = true
     @AppStorage(DefaultsKey.panelToggleScreenSaver) private var showScreenSaver = true
@@ -113,7 +114,8 @@ struct QuickTogglesList: View {
                     DefaultsKey.panelToggleMicMute,
                     DefaultsKey.panelToggleEmptyTrash, DefaultsKey.panelToggleQuitAllApps,
                     DefaultsKey.panelToggleEjectDisks, DefaultsKey.panelToggleHiddenFiles,
-                    DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleLockScreen,
+                    DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleShowDesktop,
+                    DefaultsKey.panelToggleLockScreen,
                     DefaultsKey.panelToggleDisplayOff, DefaultsKey.panelToggleScreenSaver] {
             defaults.set(true, forKey: key)
         }
@@ -156,6 +158,7 @@ struct QuickTogglesList: View {
         case .ejectDisks: return $showEjectDisks
         case .hiddenFiles: return $showHiddenFiles
         case .desktopIcons: return $showDesktopIcons
+        case .showDesktop: return $showDesktop
         case .lockScreen: return $showLockScreen
         case .displayOff: return $showDisplayOff
         case .screenSaver: return $showScreenSaver
@@ -265,6 +268,17 @@ struct QuickTogglesList: View {
                                 captionStaysVisible: true,
                                 action: {
                                     QuickTogglesService.shared.toggleDesktopIcons()
+                                })
+        case .showDesktop:
+            UtilityActionButton(title: toggles.desktopIsShown ? strings.restoreWindowsTitle : strings.showDesktopTitle,
+                                caption: caption(for: item, idle: strings.showDesktopCaption),
+                                systemImage: toggles.desktopIsShown ? "rectangle.on.rectangle" : "rectangle.on.rectangle.slash",
+                                isEditing: editing,
+                                showsDragHandle: true,
+                                visibility: visibilityBinding(item),
+                                captionStaysVisible: reportsState(item),
+                                action: {
+                                    QuickTogglesService.shared.toggleShowDesktop()
                                 })
         case .lockScreen:
             UtilityActionButton(title: strings.lockScreenTitle,

@@ -174,6 +174,7 @@ struct MetricsTests {
                 QuitAppsRuntimeTests.run(suite)
                 PortManagerRefreshTests.run(suite)
             }),
+            ("quick-toggles-desktop", { QuickTogglesDesktopTests.run(suite) }),
             ("settings", {
                 SettingsFeatureTests.run(suite)
                 SettingsSearchCoverageTests.run(suite)
@@ -287,17 +288,26 @@ struct MetricsTests {
         ]
         var selected = Set<String>()
         var listOnly = false
+        let aliases = [
+            "QuickTogglesDesktopTests": "quick-toggles-desktop",
+            "LocalizationTests": "localization",
+        ]
         for argument in CommandLine.arguments.dropFirst() {
             if argument == "--list" {
                 listOnly = true
                 continue
             }
-            guard argument.hasPrefix("--suite="),
-                  groups.contains(where: { $0.0 == String(argument.dropFirst(8)) }) else {
+            guard argument.hasPrefix("--suite=") else {
                 fputs("Unknown test selection: \(argument)\n", stderr)
                 exit(2)
             }
-            selected.insert(String(argument.dropFirst(8)))
+            let requested = String(argument.dropFirst(8))
+            let name = aliases[requested] ?? requested
+            guard groups.contains(where: { $0.0 == name }) else {
+                fputs("Unknown test selection: \(argument)\n", stderr)
+                exit(2)
+            }
+            selected.insert(name)
         }
         if listOnly {
             groups.forEach { print($0.0) }
