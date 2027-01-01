@@ -12,6 +12,17 @@ enum WindowMaximizerSupport {
         return Defaults.sanitizedBundleIdentifierList(excludedBundleIdentifiers).contains(bundleIdentifier)
     }
 
+    /// A button drawn by the app itself is recognized by its subrole. Only the
+    /// zoom button may fall back to the app's own action: pressing a full
+    /// screen button would enter the full screen the user opted out of.
+    static func greenButtonAllowsNativeFallback(subrole: String?) -> Bool? {
+        switch subrole {
+        case "AXZoomButton": return true
+        case "AXFullScreenButton": return false
+        default: return nil
+        }
+    }
+
     /// Some apps keep a window edge out from under a Dock at the side of the
     /// screen and refuse a size that would put it there: a window dragged in
     /// from another display stays wider than the target, by a few points or by

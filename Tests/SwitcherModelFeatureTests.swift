@@ -2708,6 +2708,13 @@ enum SwitcherModelFeatureTests {
                 && !WindowMaximizerSupport.excludes(bundleIdentifier: nil,
                                                     excludedBundleIdentifiers: ["com.example.game"]),
                "only apps on the exception list keep the native green button")
+        suite.expect(WindowMaximizerSupport.greenButtonAllowsNativeFallback(subrole: "AXZoomButton") == true
+                && WindowMaximizerSupport.greenButtonAllowsNativeFallback(subrole: "AXFullScreenButton") == false,
+               "a green button the app draws itself is recognized, and only a zoom button falls back to the app")
+        suite.expect(WindowMaximizerSupport.greenButtonAllowsNativeFallback(subrole: "AXCloseButton") == nil
+                && WindowMaximizerSupport.greenButtonAllowsNativeFallback(subrole: "AXMinimizeButton") == nil
+                && WindowMaximizerSupport.greenButtonAllowsNativeFallback(subrole: nil) == nil,
+               "the close and minimize buttons, or a button without a subrole, are not taken for the green button")
         let dockRightTarget = CGSize(width: 1871, height: 1049)
         suite.expect(WindowMaximizerSupport.overshoots(CGSize(width: 1920, height: 1049), target: dockRightTarget)
                 && WindowMaximizerSupport.overshoots(CGSize(width: 1873, height: 1049), target: dockRightTarget)
