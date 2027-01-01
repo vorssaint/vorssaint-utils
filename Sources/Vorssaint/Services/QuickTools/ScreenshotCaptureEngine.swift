@@ -342,9 +342,9 @@ enum ScreenshotCaptureEngine {
 
     /// Draws the clicked window together with what the app stacked on it.
     /// ScreenCaptureKit is the only route that takes more than one window. It
-    /// captures their composited display, then crops it to the area they cover.
+    /// draws their composited display over the area they cover.
     /// `nil` leaves the single-window routes to answer. The scale is that
-    /// display's, which the crop keeps.
+    /// display's.
     private static func captureAttached(
         _ plan: ScreenshotCapturePolicy.AttachedCapturePlan) async -> (image: CGImage, scale: CGFloat)? {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(
@@ -357,59 +357,25 @@ enum ScreenshotCaptureEngine {
         // the complete window buffers. A clipped still cannot stand in.
         guard windows.count == plan.windowIDs.count,
               let display = ScreenshotCapturePolicy.displayCoveringWindow(
-                plan.bounds, in: content.displays, frame: \.frame),
-              let screen = NSScreen.screens.first(where: { $0.displayID == display.displayID }),
-              let mainScreen = NSScreen.screens.first
+                plan.bounds, in: content.displays, frame: \.frame)
         else { return nil }
         let filter = SCContentFilter(display: display, including: windows)
         let configuration = SCStreamConfiguration()
         let pixelScale = CGFloat(filter.pointPixelScale)
-        configuration.width = max(1, Int((CGFloat(display.width) * pixelScale).rounded()))
-        configuration.height = max(1, Int((CGFloat(display.height) * pixelScale).rounded()))
+        // Ask for the area itself rather than cropping the whole display.
+        // macOS 27 packs a whole-display capture of some windows into the
+        // image's top-left corner and also draws the window a clicked sheet
+        // hangs from, so the area's place in that image is not known.
+        configuration.sourceRect = plan.bounds.offsetBy(dx: -display.frame.minX,
+                                                        dy: -display.frame.minY)
+        configuration.width = max(1, Int((plan.bounds.width * pixelScale).rounded()))
+        configuration.height = max(1, Int((plan.bounds.height * pixelScale).rounded()))
         configuration.showsCursor = false
         configuration.colorSpaceName = CGColorSpace.sRGB
         guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter,
                                                                       configuration: configuration)
         else { return nil }
-        let cocoaBounds = ScreenshotSupport.cocoaRect(fromWindowServer: plan.bounds,
-                                                      mainScreenHeight: mainScreen.frame.height)
-        let viewBounds = ScreenshotSupport.flippedViewRect(fromCocoa: cocoaBounds,
-                                                           screenFrame: screen.frame)
-        let imageBounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-        let pixelBounds = ScreenshotSupport.imagePixelRect(
-            fromView: viewBounds,
-            viewSize: screen.frame.size,
-            imageSize: imageBounds.size)
-        var cropBounds = ScreenshotSupport.clamp(pixelBounds, to: imageBounds)
-        guard !cropBounds.isEmpty else { return nil }
-        if cropBounds == imageBounds { return (image, pixelScale) }
-        let packedBounds = ScreenshotSupport.clamp(
-            CGRect(origin: .zero, size: cropBounds.size), to: imageBounds)
-        if packedBounds != cropBounds, let alpha = alphaCoverage(of: image) {
-            cropBounds = ScreenshotSupport.attachedCaptureCrop(
-                placed: cropBounds, packed: packedBounds, coverage: alpha)
-        }
-        guard let crop = image.cropping(to: cropBounds) else { return nil }
-        // Release the display buffer when possible, keeping the captured layers if the copy fails.
-        return (ScreenshotSupport.independentImage(crop) ?? crop, pixelScale)
-    }
-
-    /// The image's alpha, one byte per pixel with the top row first, which is
-    /// all it takes to tell where the included windows were drawn.
-    private static func alphaCoverage(of image: CGImage) -> ScreenshotSupport.AlphaCoverage? {
-        let width = image.width, height = image.height
-        guard width > 0, height > 0 else { return nil }
-        var alpha = [UInt8](repeating: 0, count: width * height)
-        let drawn = alpha.withUnsafeMutableBytes { buffer -> Bool in
-            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
-                                          bitsPerComponent: 8, bytesPerRow: width,
-                                          space: CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
-            else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        return drawn ? ScreenshotSupport.AlphaCoverage(alpha: alpha, width: width, height: height) : nil
+        return (image, pixelScale)
     }
 
     /// The clicked window and what the app stacked on it, each from its own
