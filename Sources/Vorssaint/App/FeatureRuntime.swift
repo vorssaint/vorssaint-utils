@@ -261,7 +261,10 @@ final class FeatureRuntime: ObservableObject {
             AppSwitcher.shared.syncWithPreferences()
         },
         .dockPreview: { DockPreviewService.shared.syncWithPreferences() },
-        .dockClick: { DockClickService.shared.syncWithPreferences() },
+        .dockClick: {
+            DockClickService.shared.syncWithPreferences()
+            MinimizeHandoffService.shared.syncWithPreferences()
+        },
         .windowMaximizer: { WindowMaximizer.shared.syncWithPreferences() },
         .windowLayout: {
             WindowUseTracker.shared.syncWithFeatures()

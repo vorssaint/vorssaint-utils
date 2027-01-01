@@ -4945,6 +4945,39 @@ enum SwitcherModelFeatureTests {
                "windows whose ids cannot be resolved are never guessed at")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .cycleWindows, elapsed: 0.5) == .deriveFromState,
                "a repeated click after a cycle keeps cycling from live state")
+        let handoffDisplays = [CGRect(x: 0, y: 0, width: 1512, height: 982),
+                               CGRect(x: -1609, y: -1152, width: 2752, height: 1152)]
+        func handoffWindow(_ id: CGWindowID, _ pid: pid_t, external: Bool) -> MinimizeHandoffSupport.Window {
+            .init(id: id, pid: pid, frame: external
+                ? CGRect(x: -1609, y: -1127, width: 2752, height: 1127)
+                : CGRect(x: 0, y: 38, width: 1512, height: 944))
+        }
+        // The recorded case: a browser window on each display, the external
+        // one in front, another app covering the built-in one.
+        let recordedWindows = [handoffWindow(97, 815, external: true),
+                               handoffWindow(3006, 18169, external: false),
+                               handoffWindow(3015, 18169, external: true),
+                               handoffWindow(98, 815, external: false)]
+        suite.expect(MinimizeHandoffSupport.successor(minimizing: 97, pid: 815, windows: recordedWindows,
+                                                      displays: handoffDisplays)?.id == 3015,
+               "minimizing hands focus to the window behind it on the same display")
+        suite.expect(MinimizeHandoffSupport.successor(minimizing: 97, pid: 815,
+                                                      windows: recordedWindows.filter { $0.id != 3015 },
+                                                      displays: handoffDisplays)?.id == 3006,
+               "an emptied display hands focus to the frontmost window elsewhere, not to a covered sibling")
+        suite.expect(MinimizeHandoffSupport.successor(minimizing: 97, pid: 815,
+                                                      windows: recordedWindows.filter { $0.id != 98 },
+                                                      displays: handoffDisplays) == nil,
+               "an app with no other window on screen minimizes natively")
+        suite.expect(MinimizeHandoffSupport.isMinimizeItem(commandCharacter: "M", modifiers: 0,
+                                                           identifier: "menuItemHit:", title: "Minimize")
+                && MinimizeHandoffSupport.isMinimizeItem(commandCharacter: "m", modifiers: 0,
+                                                         identifier: "performMiniaturize:", title: "Sumažinti")
+                && !MinimizeHandoffSupport.isMinimizeItem(commandCharacter: "M", modifiers: 0,
+                                                          identifier: nil, title: "Media…")
+                && !MinimizeHandoffSupport.isMinimizeItem(commandCharacter: "M", modifiers: 2,
+                                                          identifier: nil, title: "Minimize All"),
+               "only a real Minimize item gives up its Command-M")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .hide, elapsed: 0.5) == .deriveFromState,
                "a click after hiding lets the Dock bring the app back")
         suite.expect(DockClickSupport.repeatDecision(lastAction: .hide, elapsed: 0.1) == .swallow,
