@@ -12,6 +12,12 @@ struct ClaudeReader: AgentHarnessReader {
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         if AgentLogParser.contains(line, #""type":"assistant""#) { return claudeAssistant(line, state: &state, now: now) }
         guard AgentLogParser.contains(line, #""type":"user""#) else { return [] }
+        // Compaction writes a context summary as a user entry without asking
+        // the model anything. It is not a prompt and must not open or keep a
+        // turn working.
+        if AgentLogParser.contains(line, #""isCompactSummary""#),
+           let json = AgentLogParser.object(line), json["type"] as? String == "user",
+           json["isCompactSummary"] as? Bool == true { return [] }
         // A local command prints its output without asking the model anything.
         // An output that arrives while a turn is open closes it again. Only
         // the person's own text counts: a tool result can quote the same words.
