@@ -24,6 +24,8 @@ final class AgentUsageStore {
     private var codexPlanObserved = Date.distantPast
     /// Open turns by log file.
     private(set) var turns: [String: AgentLiveSession] = [:]
+    /// Last post-completion throughput (tok/s) observed per local provider.
+    private(set) var lastTokensPerSecond: [AgentProvider: Double] = [:]
     /// Turns gone quiet, by log file: not shown as working, but work that
     /// resumes after an approval or a long command goes on with them.
     private(set) var waiting: [String: AgentLiveSession] = [:]
@@ -91,6 +93,7 @@ final class AgentUsageStore {
                 result.lastActivity[.cursor] = max(result.lastActivity[.cursor] ?? .distantPast, cursorLastActivity)
             }
         }
+        result.lastTokensPerSecond = lastTokensPerSecond.filter { providers.contains($0.key) }
         return result
     }
 
@@ -165,6 +168,23 @@ final class AgentUsageStore {
                     turns[file] = AgentLiveSession(id: file, provider: provider, started: moment, lastActivity: moment,
                                                    model: "", project: "", tokens: AgentTokens(), cost: 0)
                 }
+            case .turnProgress(let activeRequests, let promptProgress, let phase):
+                guard tracksTurns else { continue }
+                if var turn = turns[file] {
+                    turn.activeRequests = max(1, activeRequests)
+                    turn.promptProgress = promptProgress
+                    turn.phase = phase
+                    turns[file] = turn
+                } else if var turn = waiting[file] {
+                    turn.activeRequests = max(1, activeRequests)
+                    turn.promptProgress = promptProgress
+                    turn.phase = phase
+                    waiting[file] = turn
+                }
+            case .throughput(let entryProvider, let tps):
+                if tps.isFinite, tps > 0 {
+                    lastTokensPerSecond[entryProvider] = tps
+                }
             case .turnSettled(let date):
                 guard tracksTurns, var turn = turns[file] ?? waiting.removeValue(forKey: file) else { continue }
                 turn.lastActivity = max(turn.lastActivity, date)
@@ -237,7 +257,7 @@ final class AgentUsageStore {
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
             if merged == old.tokens && !pricingChanged {
-                if record.provider == .opencode {
+                if record.provider == .opencode || record.provider.isLocal {
                     let newCost: Double?
                     let isReported: Bool
                     if record.reportedCost {
@@ -245,6 +265,9 @@ final class AgentUsageStore {
                         isReported = true
                     } else if old.reportedCost {
                         newCost = old.cost
+                        isReported = true
+                    } else if record.provider.isLocal {
+                        newCost = 0.0
                         isReported = true
                     } else {
                         newCost = record.cost ?? old.cost
@@ -278,7 +301,9 @@ final class AgentUsageStore {
             let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
-            if record.provider == .opencode {
+            let newSavings: Double
+            switch record.provider {
+            case .opencode:
                 if record.reportedCost {
                     newCost = record.cost
                     isReported = true
@@ -289,9 +314,23 @@ final class AgentUsageStore {
                     newCost = priced.cost ?? record.cost ?? old.cost
                     isReported = false
                 }
-            } else {
+                newSavings = priced.savings
+            case .lmstudio, .ollama:
+                if record.reportedCost {
+                    newCost = record.cost
+                    isReported = true
+                } else if old.reportedCost {
+                    newCost = old.cost
+                    isReported = true
+                } else {
+                    newCost = 0.0
+                    isReported = true
+                }
+                newSavings = 0.0
+            default:
                 newCost = priced.cost
                 isReported = false
+                newSavings = priced.savings
             }
             delta = AgentTokens(input: merged.input - old.tokens.input,
                                 cacheWrite: merged.cacheWrite - old.tokens.cacheWrite,
@@ -303,7 +342,7 @@ final class AgentUsageStore {
             records[position].date = date
             records[position].tokens = merged
             records[position].cost = newCost
-            records[position].savings = priced.savings
+            records[position].savings = newSavings
             records[position].reportedCost = isReported
         } else {
             summary.recordChanged(at: records.count, previous: nil)
@@ -641,7 +680,9 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"),
+         (.lmstudio, ".lmstudio/server-logs"), (.lmstudio, ".lmstudio/conversations"),
+         (.ollama, ".ollama")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -666,6 +707,12 @@ struct AgentLogRoot: Equatable {
         let prefix = url.path + "/"
         guard path.hasPrefix(prefix) else { return false }
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
+        if provider == .lmstudio {
+            return path.hasSuffix(".log") || path.hasSuffix(".conversation.json")
+        }
+        if provider == .ollama {
+            return path == url.appending(path: "usage.jsonl").path
+        }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
         if provider == .copilot {
@@ -985,7 +1032,7 @@ enum AgentLogReader {
     static func isLog(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent
         if name == AgentOpenCodeReader.database || name == AgentOpenCodeReader.database + "-wal" { return true }
-        return path.hasSuffix(".jsonl")
+        return path.hasSuffix(".jsonl") || path.hasSuffix(".log") || path.hasSuffix(".conversation.json")
     }
 
     /// Cursor can replace a transcript at the end of a turn. During a replay,
@@ -1167,9 +1214,13 @@ enum AgentLogReader {
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
                 continue
             }
+            if root.provider == .ollama {
+                include(root.url.appending(path: "usage.jsonl"), from: root)
+                continue
+            }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,
                                                                   options: [.skipsPackageDescendants]) else { continue }
-            for case let url as URL in enumerator where url.path.hasSuffix(".jsonl") {
+            for case let url as URL in enumerator where root.accepts(url.path) {
                 include(url, from: root)
             }
         }
@@ -1187,6 +1238,10 @@ enum AgentLogReader {
         guard shouldContinue() else { return }
         if cursor.provider == .opencode {
             AgentOpenCodeReader.readAppended(cursor, since: horizon, shouldContinue: shouldContinue, line: line)
+            return
+        }
+        if cursor.provider == .lmstudio, cursor.path.hasSuffix(".conversation.json") {
+            LMStudioReader.readConversation(cursor, since: horizon, shouldContinue: shouldContinue, line: line)
             return
         }
         if cursor.provider == .cursor {

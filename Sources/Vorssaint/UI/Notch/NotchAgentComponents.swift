@@ -13,6 +13,8 @@ extension AgentProvider {
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
         case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
+        case .lmstudio: return Color(red: 0.58, green: 0.45, blue: 0.98)
+        case .ollama: return Color(red: 0.96, green: 0.73, blue: 0.28)
         }
     }
 }
@@ -377,6 +379,8 @@ private extension AgentProvider {
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
         case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+        case .lmstudio: return ["ai.elementlabs.lmstudio"]
+        case .ollama: return ["com.electron.ollama", "ai.ollama.ollama"]
         }
     }
 
@@ -393,6 +397,8 @@ private extension AgentProvider {
         case .opencode: return []
         case .copilot: return []
         case .cursor: return []
+        case .lmstudio: return []
+        case .ollama: return []
         }
     }
 }

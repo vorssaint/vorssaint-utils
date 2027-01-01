@@ -6,7 +6,7 @@ import Foundation
 /// The coding agents whose session logs the island reads. Their names are
 /// product names and stay untranslated.
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, opencode, copilot, cursor
+    case claude, codex, opencode, copilot, cursor, lmstudio, ollama
 
     var id: String { rawValue }
 
@@ -17,6 +17,8 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
         case .cursor: return "Cursor"
+        case .lmstudio: return "LM Studio"
+        case .ollama: return "Ollama"
         }
     }
 
@@ -27,11 +29,15 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "terminal"
         case .copilot: return "infinity"
         case .cursor: return "cursorarrow"
+        case .lmstudio: return "desktopcomputer"
+        case .ollama: return "cpu.fill"
         }
     }
 
     /// Whether the provider records a plan allowance in its local logs.
     var reportsLimits: Bool { self != .copilot && self != .cursor }
+
+    var isLocal: Bool { self == .lmstudio || self == .ollama }
 }
 
 /// Token counts in the shape both logs can be reduced to. `input` excludes
@@ -142,6 +148,13 @@ struct AgentPlan: Equatable {
     let monthlyPrice: Double?
 }
 
+/// Phase of an active local LLM inference turn.
+enum LocalInferencePhase: Equatable {
+    case promptProcessing
+    case reasoning
+    case generating
+}
+
 /// A turn an agent is working on right now, from its session log.
 struct AgentLiveSession: Equatable, Identifiable {
     let id: String
@@ -152,6 +165,10 @@ struct AgentLiveSession: Equatable, Identifiable {
     var project: String
     var tokens: AgentTokens
     var cost: Double
+    /// Ephemeral local-LLM live telemetry (not persisted to the usage archive).
+    var activeRequests: Int = 1
+    var promptProgress: Double? = nil
+    var phase: LocalInferencePhase? = nil
 }
 
 /// Something worth a moment in the closed island.

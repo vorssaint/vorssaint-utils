@@ -19,6 +19,8 @@ struct NotchAgentsView: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsLMStudio) private var lmstudio = true
+    @AppStorage(DefaultsKey.notchAgentsOllama) private var ollama = true
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var chosenPeriod: AgentPeriod { AgentPeriod(rawValue: period) ?? .today }
@@ -33,7 +35,7 @@ struct NotchAgentsView: View {
     /// Only agents that left something on this Mac, or whose accounts were
     /// added, get cards.
     private var providers: [AgentProvider] {
-        _ = (claude, codex, opencode, copilot, cursor)
+        _ = (claude, codex, opencode, copilot, cursor, lmstudio, ollama)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
                                                hasClaudeAccount: !usage.claudeProfile.isDefault)
     }
@@ -129,10 +131,10 @@ struct NotchAgentsView: View {
             NotchAgentTrendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
         case .models:
             NotchAgentShareCard(title: text.modelsCard, symbol: NotchAgentCard.models.symbol,
-                                shares: snapshot.usage(shown).models, byCost: snapshot.usage(shown).fullyPriced, text: text)
+                                shares: snapshot.usage(shown).models, byCost: snapshot.usage(shown).scalesByCost, text: text)
         case .projects:
             NotchAgentShareCard(title: text.projectsCard, symbol: NotchAgentCard.projects.symbol,
-                                shares: snapshot.usage(shown).projects, byCost: snapshot.usage(shown).fullyPriced, text: text)
+                                shares: snapshot.usage(shown).projects, byCost: snapshot.usage(shown).scalesByCost, text: text)
         case .activity:
             NotchAgentActivityCard(snapshot: snapshot, text: text)
         case .resets:
@@ -467,6 +469,60 @@ private struct NotchAgentLimitsCard: View {
                 Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 lastUsed
             }
+        } else if provider.isLocal {
+            let todayUsage = snapshot.usage(.today).byProvider[provider]
+            let monthUsage = snapshot.usage(.month).byProvider[provider]
+            let activePeriod: AgentPeriod = (todayUsage?.tokens.total ?? 0) > 0 ? .today : .month
+            let localUsage = activePeriod == .today ? todayUsage : monthUsage
+            let loaded = snapshot.loadedModels[provider] ?? []
+            let tps = snapshot.lastTokensPerSecond[provider]
+            if let localUsage, localUsage.tokens.total > 0 || localUsage.requests > 0 {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text(text.period(activePeriod))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                        if let tps, tps.isFinite, tps > 0 {
+                            Text("· \(Int(tps.rounded())) tok/s")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .monospacedDigit()
+                                .contentTransition(.numericText())
+                                .foregroundStyle(provider.tint)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 2)
+                        Text(text.tokens(AgentFormat.tokens(localUsage.tokens.total)))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    HStack(spacing: 4) {
+                        if let first = loaded.first {
+                            Circle().fill(.green.opacity(0.85)).frame(width: 5, height: 5)
+                            let mem = (first.vramBytes ?? first.sizeBytes).flatMap { $0 > 0 ? String(format: " · %.1f GB", Double($0) / 1_073_741_824) : nil } ?? ""
+                            Text(AgentPricing.displayName(first.name) + mem + (loaded.count > 1 ? " +\(loaded.count - 1)" : ""))
+                                .font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        } else {
+                            Text("↑\(AgentFormat.tokens(localUsage.tokens.prompt)) ↓\(AgentFormat.tokens(localUsage.tokens.output))")
+                                .font(.system(size: 9.5)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 2)
+                        lastUsed
+                    }
+                }
+                .help("↑\(AgentFormat.tokens(localUsage.tokens.prompt)) ↓\(AgentFormat.tokens(localUsage.tokens.output))"
+                      + (localUsage.tokens.cacheHitRate.map { $0 > 0 ? " · " + text.cached(AgentFormat.percent($0)) : "" } ?? ""))
+            } else if let first = loaded.first {
+                let mem = (first.vramBytes ?? first.sizeBytes).flatMap { $0 > 0 ? String(format: "%.1f GB", Double($0) / 1_073_741_824) : nil }
+                Text(AgentPricing.displayName(first.name) + (loaded.count > 1 ? " +\(loaded.count - 1)" : ""))
+                    .font(.system(size: 10.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                if let mem { Text(mem).font(.system(size: 9.5)).monospacedDigit().foregroundStyle(.secondary) }
+            } else {
+                Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                lastUsed
+            }
         } else {
             Text(text.waitingForLimits).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
             lastUsed
@@ -572,7 +628,7 @@ private struct NotchAgentSpendCard: View {
     }
 
     @ViewBuilder private func split(_ usage: AgentPeriodUsage) -> some View {
-        let byCost = usage.fullyPriced
+        let byCost = usage.scalesByCost
         let parts = providers.map { usage.byProvider[$0]?.weight(byCost: byCost) ?? 0 }
         let total = parts.reduce(0, +)
         let shown = parts.filter { $0 > 0 }.count
@@ -646,6 +702,9 @@ private struct NotchAgentLiveCard: View {
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if session.provider.isLocal, session.activeRequests > 1 {
+                    NotchAgentChip(text: "×\(session.activeRequests)", tint: session.provider.tint)
+                }
                 Spacer(minLength: 4)
                 Text(AgentFormat.clock(now.timeIntervalSince(session.started)))
                     .font(.system(size: 11, weight: .medium))
@@ -656,13 +715,30 @@ private struct NotchAgentLiveCard: View {
             // call also reads the whole context again, which the tooltip and
             // the cost include.
             if session.provider != .cursor {
+                let phaseText: String = {
+                    guard session.provider.isLocal else { return "" }
+                    if let progress = session.promptProgress {
+                        return "Prompt \(AgentFormat.percent(progress))"
+                    }
+                    switch session.phase {
+                    case .promptProcessing: return "Prompt"
+                    case .reasoning: return "Reasoning"
+                    case .generating: return "Generating"
+                    case nil: return ""
+                    }
+                }()
                 Text([AgentPricing.displayName(session.model),
+                      phaseText,
                       session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
                       session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.system(size: 9.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if session.provider.isLocal, let progress = session.promptProgress {
+                    NotchAgentMeter(value: progress, tint: session.provider.tint, height: 3)
+                        .animation(.easeInOut(duration: 0.25), value: progress)
+                }
             }
         }
         .help(session.provider == .cursor ? session.provider.displayName : text.tokens(AgentFormat.tokens(session.tokens.total)) + " · "
@@ -699,7 +775,7 @@ private struct NotchAgentTrendCard: View {
     }
 
     var body: some View {
-        let byCost = snapshot.usage(period).fullyPriced
+        let byCost = snapshot.usage(period).scalesByCost
         let caption = self.caption(byCost: byCost)
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
@@ -806,7 +882,7 @@ private struct NotchAgentShareCard: View {
                 .fill(tint.opacity(0.85))
                 .frame(width: max(3, 44 * weight / peak), height: 4)
                 .frame(width: 44, alignment: .leading)
-            Text(byCost ? amount : tokens)
+            Text(byCost && share.provider?.isLocal != true ? amount : tokens)
                 .font(.system(size: 10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -842,7 +918,7 @@ private struct NotchAgentActivityCard: View {
 
     var body: some View {
         let total = snapshot.historyTotal
-        let byCost = total.unpriced == 0
+        let byCost = snapshot.activityScalesByCost
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.activityCard, symbol: NotchAgentCard.activity.symbol) {
