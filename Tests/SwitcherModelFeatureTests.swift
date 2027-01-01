@@ -3089,17 +3089,23 @@ enum SwitcherModelFeatureTests {
         let transitionSource = (try? String(contentsOfFile: "Sources/Vorssaint/App/MenuPanelTransition.swift", encoding: .utf8)) ?? ""
         let panelViewSource = (try? String(contentsOfFile: "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift", encoding: .utf8)) ?? ""
         suite.expect(transitionSource.contains("NSHostingView(rootView: PanelGlassSurface(")
-                   && !transitionSource.contains("transitionCard.backgroundColor")
+                   && transitionSource.contains("cardHost?.add(backdropPath")
                    && !panelViewSource.contains(".panelGlassSurface()"),
-               "the transition caches foreground controls without flattening the backdrop into the bitmap")
+               "the live glass follows the same animation as the controls")
+        suite.expect(transitionSource.contains("CAKeyframeAnimation(keyPath: \"opacity\")")
+                   && transitionSource.contains("surfaceLayer.add(fade, forKey: \"cardFade\")")
+                   && transitionSource.contains("cardHost?.add(fade, forKey: \"cardFade\")")
+                   && transitionSource.contains("fade.beginTime = activeBegan")
+                   && transitionSource.contains("fade.duration = activeDuration"),
+               "controls and glass share the transform timeline even when the main thread stalls")
         let completeOpeningCode = stripCommentLines((transitionSource
             .components(separatedBy: "private func completeOpening() {").last ?? "")
             .components(separatedBy: "\n    }").first ?? "")
-        let displayIdx = completeOpeningCode.range(of: "window.displayIfNeeded()")?.lowerBound
-        let releaseIdx = completeOpeningCode.range(of: "releaseTransitionCard()")?.lowerBound
         suite.expect(transitionSource.contains("layer.opacity = animated ? 0 : 1")
-                   && displayIdx != nil && releaseIdx != nil && displayIdx! < releaseIdx!,
-               "the opening transition hides the foreground layer instead of the window and flushes live display before releasing the snapshot")
+                   && transitionSource.contains("layer.opacity = foregroundOpacity")
+                   && !transitionSource.contains(".cacheDisplay(")
+                   && completeOpeningCode.contains("window.displayIfNeeded()"),
+               "nested mixer hosting views stay live throughout opening and closing")
         suite.expect(transitionSource.contains("window.contentView?.appearance = targetAppearance")
                    && transitionSource.contains("NSAppearance(named: dark ? .darkAqua : .aqua)"),
                "the foreground content view uses a non-vibrant appearance when the glass backdrop is hosted in shadowPanel")

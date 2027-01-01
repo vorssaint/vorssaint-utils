@@ -132,8 +132,6 @@ final class MenuPanelTransition {
     private weak var backdrop: NSView?
     private let shadowHost = CALayer()
     private let shadowCard = CALayer()
-    private let transitionCard = CALayer()
-    private var cardNeedsRefresh = false
     private var baseShadowOpacity: Float = 0
     private let shadowCutout = CAShapeLayer()
     private var source = CGRect.zero
@@ -229,11 +227,9 @@ final class MenuPanelTransition {
                 let cardScreenRect = window.convertToScreen(surface.convert(card, to: nil))
                 makeShadowPanel(for: window, cardScreenRect: cardScreenRect)
                 syncPanelChrome(window: window, surface: surface, surfaceLayer: layer)
-                if animated {
-                    // Let SwiftUI commit its live hosting layer while window.alphaValue == 1
-                    // and surface.layer.opacity == 0 so the final handoff has no blank frame.
-                    window.displayIfNeeded()
-                }
+                // Keep nested SwiftUI scroll hosts live on the transformed surface.
+                // A bitmap of the outer host can omit their controls entirely.
+                if animated { window.displayIfNeeded() }
 
                 resizeObserver = NotificationCenter.default.addObserver(
                     forName: NSWindow.didResizeNotification, object: window, queue: nil
@@ -243,7 +239,7 @@ final class MenuPanelTransition {
                     if self.activeStartPose != nil {
                         let frame = window.frame
                         if frame.size != self.animatedFrame.size || abs(frame.minX - self.animatedFrame.minX) > 0.5 {
-                            self.attachCardTransformAnimation(window: window, surface: surface, surfaceLayer: layer)
+                            self.attachCardAnimations(window: window, surface: surface, surfaceLayer: layer)
                         }
                     }
                 }
@@ -268,7 +264,6 @@ final class MenuPanelTransition {
     func switchAnchor(main: Bool) {
         stop()
         finishFlight()
-        releaseTransitionCard()
         if let content = window?.contentView, let layer = (content.superview ?? content).layer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -314,7 +309,6 @@ final class MenuPanelTransition {
             CATransaction.flush()
         }
         finishFlight()
-        releaseTransitionCard()
         borderView?.removeFromSuperview()
         borderView = nil
         if let shadowPanel {
@@ -448,13 +442,6 @@ final class MenuPanelTransition {
                 backdrop?.frame = cardFrame
                 backdrop?.layoutSubtreeIfNeeded()
             }
-            if transitionCard.superlayer != nil, transitionCard.frame != cardFrame {
-                // SwiftUI reports its measured height asynchronously. Don't
-                // redraw inside AppKit's resize notification or stretch the
-                // old controls while waiting for layout to settle.
-                cardNeedsRefresh = true
-                transitionCard.frame = cardFrame
-            }
             baseShadowOpacity = dark ? 0.45 : 0.20
             shadowCard.shadowOpacity = baseShadowOpacity
             let cardPath = CGPath(roundedRect: cardFrame,
@@ -474,47 +461,6 @@ final class MenuPanelTransition {
         CATransaction.commit()
     }
 
-    /// Cache only the controls. The live material underneath stays in the same
-    /// window through opening, interaction, reversals and closing.
-    private func captureTransitionCard(window: NSWindow, content: NSView, surface: NSView) {
-        guard let cardHost, transitionCard.superlayer == nil || cardNeedsRefresh else { return }
-        cardNeedsRefresh = false
-        content.layoutSubtreeIfNeeded()
-        let card = cardRect(in: window, surface: surface)
-        let rect = content.convert(card, from: surface).intersection(content.bounds)
-        guard rect.width > 1, rect.height > 1,
-              let bitmap = content.bitmapImageRepForCachingDisplay(in: rect) else { return }
-        content.cacheDisplay(in: rect, to: bitmap)
-        guard let pixels = bitmap.cgImage else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        transitionCard.contents = pixels
-        transitionCard.contentsScale = window.backingScaleFactor
-        // AppKit can reorder the hosting view's layer on its first layout.
-        // Keep the controls above the glass even on flights without an icon.
-        transitionCard.zPosition = 1
-        transitionCard.contentsGravity = .top
-        transitionCard.cornerRadius = Self.cardCornerRadius
-        transitionCard.cornerCurve = .continuous
-        transitionCard.masksToBounds = true
-        transitionCard.borderColor = borderView?.layer?.borderColor
-        transitionCard.borderWidth = borderView?.layer?.borderWidth ?? 0
-        transitionCard.frame = shadowCard.frame
-        if transitionCard.superlayer == nil { cardHost.addSublayer(transitionCard) }
-        CATransaction.commit()
-    }
-
-    private func releaseTransitionCard() {
-        cardNeedsRefresh = false
-        guard transitionCard.superlayer != nil else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        transitionCard.removeFromSuperlayer()
-        transitionCard.contents = nil
-        shadowCard.shadowOpacity = baseShadowOpacity
-        CATransaction.commit()
-    }
-
     private func backdropTransform(scale: CGFloat, window: NSWindow) -> CATransform3D {
         guard let shadowPanel, let cardHost else { return CATransform3DIdentity }
         let pivotScreenX = min(window.frame.maxX, max(window.frame.minX, tipX))
@@ -529,17 +475,30 @@ final class MenuPanelTransition {
         return transform
     }
 
-    private func attachCardTransformAnimation(window: NSWindow, surface: NSView, surfaceLayer: CALayer) {
+    private func attachCardAnimations(window: NSWindow, surface: NSView, surfaceLayer: CALayer) {
         guard let start = activeStartPose, activeDuration > 0 else { return }
         let frame = window.frame
         animatedFrame = frame
         syncPanelChrome(window: window, surface: surface, surfaceLayer: surfaceLayer)
         let samples = Int(ceil(activeDuration * Double(max(60, activeFrameRateRange.preferred ?? 60))))
+        let poses = (0...samples).map { i in
+            start.sample(opening: activeOpening, time: CGFloat(i) / CGFloat(samples))
+        }
+        // A busy main thread can miss a display-link callback. Keep the glass
+        // and controls fading with their transforms through resizes and reversals.
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = poses.map { NSNumber(value: Float($0.opacity)) }
+        fade.duration = activeDuration
+        fade.beginTime = activeBegan
+        fade.fillMode = .both
+        fade.isRemovedOnCompletion = false
+        surfaceLayer.add(fade, forKey: "cardFade")
+        cardHost?.add(fade, forKey: "cardFade")
+
         let cardPath = CAKeyframeAnimation(keyPath: "transform")
         let anchor = surfaceLayer.anchorPoint
         let flipped = surfaceLayer.isGeometryFlipped
-        cardPath.values = (0...samples).map { i -> NSValue in
-            let sample = start.sample(opening: activeOpening, time: CGFloat(i) / CGFloat(samples))
+        cardPath.values = poses.map { sample -> NSValue in
             return NSValue(caTransform3D: MenuPanelGeometry.transform(scale: sample.scale,
                                                                        tipX: tipX,
                                                                        frame: frame,
@@ -555,8 +514,7 @@ final class MenuPanelTransition {
 
         if shadowPanel != nil {
             let backdropPath = CAKeyframeAnimation(keyPath: "transform")
-            backdropPath.values = (0...samples).map { i -> NSValue in
-                let sample = start.sample(opening: activeOpening, time: CGFloat(i) / CGFloat(samples))
+            backdropPath.values = poses.map { sample -> NSValue in
                 return NSValue(caTransform3D: backdropTransform(scale: sample.scale, window: window))
             }
             backdropPath.duration = activeDuration
@@ -595,7 +553,6 @@ final class MenuPanelTransition {
             window.alphaValue = 1
             window.displayIfNeeded()
         }
-        releaseTransitionCard()
         mark.removeAllAnimations()
         mark.removeFromSuperlayer()
         artwork.removeAllAnimations()
@@ -621,13 +578,17 @@ final class MenuPanelTransition {
         }
         let surface = content.superview ?? content
         if restoreCard == nil {
-            content.layoutSubtreeIfNeeded()
+            // Presentation already laid out the header. Closing can start after a resize.
+            if !opening { content.layoutSubtreeIfNeeded() }
             let backed = surface.wantsLayer
             surface.wantsLayer = true
             let original = surface.layer?.transform ?? CATransform3DIdentity
             restoreCard = { [weak self, weak surface] in
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
+                surface?.layer?.removeAnimation(forKey: "cardFade")
+                self?.cardHost?.removeAnimation(forKey: "cardFade")
+                self?.cardHost?.opacity = 1
                 surface?.layer?.removeAnimation(forKey: "cardTransform")
                 surface?.layer?.transform = original
                 self?.cardHost?.removeAnimation(forKey: "backdropTransform")
@@ -637,7 +598,6 @@ final class MenuPanelTransition {
             }
             if linked { prepareFlight(window, content: content) }
         }
-        captureTransitionCard(window: window, content: content, surface: surface)
         let start = pose
         let distance = opening
             ? max(1 - start.flight, 1 - start.opacity)
@@ -645,6 +605,8 @@ final class MenuPanelTransition {
         let duration = (opening ? 0.57 : 0.41) * max(0.24, sqrt(distance))
         mark.removeAnimation(forKey: "flight")
         surface.layer?.removeAnimation(forKey: "cardTransform")
+        surface.layer?.removeAnimation(forKey: "cardFade")
+        cardHost?.removeAnimation(forKey: "cardFade")
         cardHost?.removeAnimation(forKey: "backdropTransform")
         render(start, syncTransforms: true)
         // AppKit composites the status cell separately. Hold the flight at
@@ -661,7 +623,7 @@ final class MenuPanelTransition {
         activeFrameRateRange = frameRateRange
         let samples = Int(ceil(duration * Double(maxFPS)))
         if let surfaceLayer = surface.layer {
-            attachCardTransformAnimation(window: window, surface: surface, surfaceLayer: surfaceLayer)
+            attachCardAnimations(window: window, surface: surface, surfaceLayer: surfaceLayer)
         }
         if let bridge {
             // Hand the whole path to the compositor. AppKit can suspend the
@@ -692,10 +654,7 @@ final class MenuPanelTransition {
             if let window, let surface, let surfaceLayer = surface.layer {
                 let frame = window.frame
                 if frame.size != self.animatedFrame.size || abs(frame.minX - self.animatedFrame.minX) > 0.5 {
-                    self.attachCardTransformAnimation(window: window, surface: surface, surfaceLayer: surfaceLayer)
-                }
-                if self.cardNeedsRefresh, let content = window.contentView {
-                    self.captureTransitionCard(window: window, content: content, surface: surface)
+                    self.attachCardAnimations(window: window, surface: surface, surfaceLayer: surfaceLayer)
                 }
             }
             let time = max(0, timestamp - began) / duration
@@ -842,14 +801,22 @@ final class MenuPanelTransition {
                 cardHost?.transform = backdropTransform(scale: pose.scale, window: window)
             }
         }
-        let foregroundOpacity: Float = transitionCard.superlayer == nil ? Float(pose.opacity) : 0
+        // Set the model values at handoff and completion. In between the
+        // keyframes own opacity, except on windows without backing layers.
+        let foregroundOpacity = Float(pose.opacity)
+        let syncOpacity = syncTransforms || pose.opacity == 1 || pose.opacity == 0
         if let content = window?.contentView, let layer = (content.superview ?? content).layer {
-            if layer.opacity != foregroundOpacity { layer.opacity = foregroundOpacity }
+            if syncOpacity, layer.opacity != foregroundOpacity { layer.opacity = foregroundOpacity }
             if window?.alphaValue != 1 { window?.alphaValue = 1 }
-        } else if let window, window.alphaValue != CGFloat(foregroundOpacity) {
-            window.alphaValue = CGFloat(foregroundOpacity)
+        } else if let window, window.alphaValue != pose.opacity {
+            window.alphaValue = pose.opacity
         }
-        shadowPanel?.alphaValue = pose.opacity
+        if let cardHost {
+            if syncOpacity, cardHost.opacity != foregroundOpacity { cardHost.opacity = foregroundOpacity }
+            if shadowPanel?.alphaValue != 1 { shadowPanel?.alphaValue = 1 }
+        } else {
+            shadowPanel?.alphaValue = pose.opacity
+        }
         shadowCard.shadowOpacity = Float(shadowStrength(for: pose)) * baseShadowOpacity
         if let bridge {
             if syncTransforms {
