@@ -288,7 +288,9 @@ if (( TEST )); then
         Sources/Vorssaint/Core/Defaults.swift
         Sources/Vorssaint/Core/DefaultsChangeObserver.swift
         Sources/Vorssaint/Core/MenuBarHiderStrings.swift
+        Sources/Vorssaint/Core/MenuBarByAppStrings.swift
         Sources/Vorssaint/Services/MenuBarHider/MenuBarHiderSupport.swift
+        Sources/Vorssaint/Services/MenuBarHider/MenuBarAppVisibility.swift
         Sources/Vorssaint/Core/NotchStrings.swift
         Sources/Vorssaint/Core/NotchTourStrings.swift
         Sources/Vorssaint/Core/NotchEditorStrings.swift

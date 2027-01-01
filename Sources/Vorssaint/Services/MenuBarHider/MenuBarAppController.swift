@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import AppKit
+import Combine
+
+/// Hides whole apps with the system's own "Allow in the Menu Bar" switches,
+/// which works the same on every display and leaves no gap. macOS 27 drops the
+/// wide separators the classic layout depends on.
+///
+/// The switches outlive this process, so every app switched off is journaled
+/// first and switched back on when the bar opens, on quit, or at next launch.
+final class MenuBarAppController: ObservableObject {
+    static let shared = MenuBarAppController()
+    static var supported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
+    /// Granting the folder is what turns this on. Until then, and after the
+    /// access is removed, the separators stay.
+    static var active: Bool {
+        supported && MenuBarAppAccess.isGranted && UserDefaults.standard.bool(forKey: DefaultsKey.menuBarHiderByApp)
+    }
+
+    enum Problem {
+        case access, format, write
+
+        init(_ error: Error) {
+            switch error {
+            case MenuBarAppList.Failure.unsupported: self = .format
+            case is MenuBarAppList.Failure: self = .write
+            default:
+                let error = error as NSError
+                self = error.domain == NSCocoaErrorDomain && (3840...3852).contains(error.code) ? .format : .access
+            }
+        }
+    }
+
+    struct Entry: Identifiable, Equatable {
+        let id: String
+        let members: [String]
+        /// Off without us: the user's own choice, never undone on its own.
+        let isOffInSystem: Bool
+    }
+
+    /// An entry as Settings and the toggle's menu present it.
+    struct Row: Identifiable {
+        let entry: Entry
+        let name: String
+        let icon: NSImage
+        let isRunning: Bool
+        var id: String { entry.id }
+    }
+
+    @Published private(set) var entries: [Entry] = []
+    @Published private(set) var selection: [String: String]
+    @Published private(set) var hasAccess = MenuBarAppAccess.isGranted
+    @Published private(set) var problem: Problem?
+
+    private let queue = DispatchQueue(label: "com.vorssaint.menu-bar.apps", qos: .userInitiated)
+    private var generation = 0
+    private var lastTarget: Set<String>?
+    private var lastState = MenuBarHiderSupport.DisplayState.showAll
+    private var stopped = false
+
+    private init() {
+        selection = UserDefaults.standard.dictionary(forKey: DefaultsKey.menuBarHiderApps) as? [String: String] ?? [:]
+    }
+
+    /// Open apps first. macOS also remembers apps that are long gone; those
+    /// are left out.
+    var rows: [Row] {
+        entries.compactMap { entry -> Row? in
+            let running = entry.members.compactMap {
+                NSRunningApplication.runningApplications(withBundleIdentifier: $0).first
+            }
+            let urls = entry.members.compactMap { id in
+                NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                    ?? running.first { $0.bundleIdentifier == id }?.bundleURL
+            }
+            guard let first = urls.first else { return nil }
+            let names = urls.map { url in
+                let name = FileManager.default.displayName(atPath: url.path)
+                return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+            }
+            return Row(entry: entry, name: names.joined(separator: " + "),
+                       icon: NSWorkspace.shared.icon(forFile: first.path), isRunning: !running.isEmpty)
+        }.sorted {
+            $0.isRunning != $1.isRunning ? $0.isRunning
+                : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    // MARK: - State
+
+    /// Called on every layout pass; only a different set of apps does any work.
+    func show(_ state: MenuBarHiderSupport.DisplayState) {
+        lastState = state
+        // The toggle's menu needs the list even when nothing is hidden yet.
+        refresh(force: Self.active && lastTarget == nil)
+    }
+
+    /// Reads the switches again, for the list in Settings.
+    func reload() { refresh(force: true) }
+
+    func choose(_ mode: String?, for id: String) {
+        selection[id] = mode
+        UserDefaults.standard.set(selection, forKey: DefaultsKey.menuBarHiderApps)
+        refresh(force: false)
+    }
+
+    /// Takes over a switch that was already off, at the user's request.
+    func showAgain(_ id: String) {
+        queue.async { try? Self.save(Self.owned.union([id])) }
+        refresh(force: true)
+    }
+
+    private func refresh(force: Bool) {
+        guard !stopped else { return }
+        let target = Self.active ? MenuBarAppSelection.hidden(
+            selection, state: lastState,
+            alwaysEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.menuBarHiderAlwaysHiddenEnabled)) : []
+        guard force || target != lastTarget else { return }
+        lastTarget = target
+        generation += 1
+        run(target, generation: generation, checks: 3, force: force)
+    }
+
+    private func run(_ target: Set<String>, generation: Int, checks: Int, force: Bool) {
+        queue.async { [weak self] in
+            // Leave the folder alone unless there is something to do in it.
+            guard !Self.owned.isEmpty || (MenuBarAppAccess.isGranted && (force || !target.isEmpty)) else { return }
+            let result = Result { try Self.apply(target) }
+            DispatchQueue.main.async {
+                guard let self, self.generation == generation, !self.stopped else { return }
+                switch result {
+                case .success(let outcome):
+                    self.publish(outcome)
+                    guard outcome.changed, checks > 0 else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                        guard let self, self.generation == generation, !self.stopped else { return }
+                        self.run(target, generation: generation, checks: checks - 1, force: false)
+                    }
+                case .failure(let error):
+                    self.problem = Problem(error)
+                    // Let the next toggle try again.
+                    self.lastTarget = nil
+                }
+            }
+        }
+    }
+
+    private func publish(_ outcome: MenuBarAppTransaction.Outcome) {
+        problem = nil
+        let next = outcome.list.switches.map { id, isOn in
+            Entry(id: id, members: outcome.list.members(of: id), isOffInSystem: !isOn && !outcome.owned.contains(id))
+        }.sorted { $0.id < $1.id }
+        if next != entries { entries = next }
+    }
+
+    // MARK: - Access
+
+    @MainActor
+    func requestAccess(message: String, prompt: String) {
+        guard MenuBarAppAccess.request(message: message, prompt: prompt) else { return }
+        hasAccess = true
+        UserDefaults.standard.set(true, forKey: DefaultsKey.menuBarHiderByApp)
+        MenuBarHiderService.shared.syncWithPreferences()
+        reload()
+    }
+
+    /// Puts every icon back before giving up the folder that allows it.
+    func removeAccess() {
+        generation += 1
+        let token = generation
+        queue.async {
+            let result = Result {
+                guard try Self.apply([]).changed else { return }
+                Thread.sleep(forTimeInterval: 2)
+                _ = try Self.apply([])
+            }
+            DispatchQueue.main.async {
+                guard self.generation == token else { return }
+                if case .failure(let error) = result {
+                    self.problem = Problem(error)
+                    self.lastTarget = nil
+                    return
+                }
+                MenuBarAppAccess.forget()
+                self.hasAccess = false
+                self.problem = nil
+                self.entries = []
+                self.lastTarget = nil
+                MenuBarHiderService.shared.syncWithPreferences()
+            }
+        }
+    }
+
+    // MARK: - Recovery
+
+    /// Undoes a previous session that did not get to quit. While the hider runs
+    /// its own first layout pass does this without flashing the icons.
+    func recoverAtLaunch() {
+        guard !Self.owned.isEmpty else { return }
+        let hiderRuns = Self.active && AppFeature.menuBarHider.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.menuBarHiderEnabled)
+        if !hiderRuns { refresh(force: true) }
+    }
+
+    func stop() {
+        stopped = true
+        queue.sync {
+            guard !Self.owned.isEmpty else { return }
+            _ = try? Self.apply([])
+        }
+    }
+
+    // MARK: - Storage, on the serial queue
+
+    private static var owned: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: DefaultsKey.menuBarHiderOwned) ?? [])
+    }
+
+    private static func save(_ ids: Set<String>) throws {
+        let defaults = UserDefaults.standard
+        if ids.isEmpty { defaults.removeObject(forKey: DefaultsKey.menuBarHiderOwned) }
+        else { defaults.set(ids.sorted(), forKey: DefaultsKey.menuBarHiderOwned) }
+        guard defaults.synchronize() else { throw MenuBarAppList.Failure.unavailable }
+    }
+
+    private static func apply(_ target: Set<String>) throws -> MenuBarAppTransaction.Outcome {
+        let transaction = MenuBarAppTransaction(read: MenuBarAppAccess.read, write: MenuBarAppAccess.write, journal: save)
+        do {
+            return try transaction.apply(hidden: target, owned: owned)
+        } catch MenuBarAppList.Failure.changed {
+            // The system registers apps as they launch. Start from its new list.
+            return try transaction.apply(hidden: target, owned: owned)
+        }
+    }
+}

@@ -650,6 +650,7 @@ enum SettingsDirectory {
                                       title: FeatureStrings.menuBarHider(language).pageTitle,
                                       icon: "chevron.left.circle",
                                       keywords: [FeatureStrings.menuBarHider(language).enable,
+                                                 FeatureStrings.menuBarByApp(language).enable,
                                                  FeatureStrings.menuBarHider(language).autoCollapseSection,
                                                  FeatureStrings.menuBarHider(language).alwaysHiddenSection]),
             ]),

@@ -153,8 +153,12 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
             didCreateToggle = true
         }
 
+        // Hiding by app needs no boundaries to drag icons across.
+        let byApp = MenuBarAppController.active
+        if byApp { removeSeparators() }
+
         // 2. Main Separator Item
-        if physicalSeparatorItem == nil {
+        if !byApp, physicalSeparatorItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: CGFloat(MenuBarHiderSupport.normalSeparatorWidth))
             item.autosaveName = MenuBarHiderSupport.separatorAutosaveName
             item.behavior = []
@@ -163,7 +167,9 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         }
 
         // 3. Always Hidden Separator Item
-        if alwaysHiddenEnabled {
+        if byApp {
+            if !alwaysHiddenEnabled { isShowingAll = false }
+        } else if alwaysHiddenEnabled {
             if physicalAlwaysHiddenItem == nil {
                 let item = NSStatusBar.system.statusItem(withLength: CGFloat(MenuBarHiderSupport.normalAlwaysHiddenWidth))
                 item.autosaveName = MenuBarHiderSupport.alwaysHiddenAutosaveName
@@ -191,6 +197,22 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         repairSeparatorOrder()
         configureItemButtons()
         updateItemAppearances()
+    }
+
+    private func removeSeparators() {
+        separatorMeasurementGeneration &+= 1
+        separatorMeasurementRequested = false
+        separatorMeasurementPending = false
+        for item in [physicalSeparatorItem, physicalAlwaysHiddenItem].compactMap({ $0 }) {
+            // Removing an item forgets where the user placed it. Keep that for
+            // a return to the separators.
+            let key = "NSStatusItem Preferred Position \(item.autosaveName ?? "")"
+            let position = UserDefaults.standard.object(forKey: key)
+            NSStatusBar.system.removeStatusItem(item)
+            if let position { UserDefaults.standard.set(position, forKey: key) }
+        }
+        physicalSeparatorItem = nil
+        physicalAlwaysHiddenItem = nil
     }
 
     private func setupSeparatorDragMonitor() {
@@ -449,6 +471,12 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         isCollapsed = false
         isShowingAll = false
         isConfiguring = false
+        showApps(for: .showAll)
+    }
+
+    /// Restores every app when hiding by app is off.
+    private func showApps(for state: MenuBarHiderSupport.DisplayState) {
+        MenuBarAppController.shared.show(state)
     }
 
     // MARK: - Haptic Feedback
@@ -621,6 +649,8 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         let alwaysHiddenEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarHiderAlwaysHiddenEnabled)
 
         toggleItem?.length = NSStatusItem.variableLength
+        // Holding Command compacts the separators but must not reveal any app.
+        showApps(for: currentDisplayState)
 
         // Update main separator length
         if let separatorItem {
@@ -951,6 +981,8 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
             }
         }
 
+        addAppChoices(to: menu, alwaysHiddenTitle: strings.diagramAlwaysHidden)
+
         menu.addItem(NSMenuItem.separator())
 
         let settingsItem = NSMenuItem(title: strings.contextMenuSettings, action: #selector(contextMenuOpenSettings), keyEquivalent: ",")
@@ -958,6 +990,44 @@ final class MenuBarHiderService: NSResponder, ObservableObject {
         menu.addItem(settingsItem)
 
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    /// One submenu per group, listing the open apps and ticking its members.
+    private func addAppChoices(to menu: NSMenu, alwaysHiddenTitle: String) {
+        guard MenuBarAppController.active else { return }
+        let apps = MenuBarAppController.shared
+        let rows = apps.rows.filter {
+            !$0.entry.isOffInSystem && ($0.isRunning || apps.selection[$0.id] != nil)
+        }
+        // Apps that registered since the last read appear next time.
+        apps.reload()
+        guard !rows.isEmpty else { return }
+        menu.addItem(NSMenuItem.separator())
+        var groups = [("hidden", FeatureStrings.menuBarByApp(L10n.shared.language).hideWhenCollapsed)]
+        if UserDefaults.standard.bool(forKey: DefaultsKey.menuBarHiderAlwaysHiddenEnabled) {
+            groups.append(("always", alwaysHiddenTitle))
+        }
+        for (mode, title) in groups {
+            let submenu = NSMenu()
+            for row in rows {
+                let item = NSMenuItem(title: row.name, action: #selector(contextMenuChooseApp), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [row.id, mode]
+                item.state = apps.selection[row.id] == mode ? .on : .off
+                let icon = row.icon.copy() as? NSImage
+                icon?.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                submenu.addItem(item)
+            }
+            let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            parent.submenu = submenu
+            menu.addItem(parent)
+        }
+    }
+
+    @objc private func contextMenuChooseApp(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? [String], choice.count == 2 else { return }
+        MenuBarAppController.shared.choose(sender.state == .on ? nil : choice[1], for: choice[0])
     }
 
     @objc private func contextMenuExpand() { expand() }

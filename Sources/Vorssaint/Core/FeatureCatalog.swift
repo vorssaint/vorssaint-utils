@@ -83,7 +83,7 @@ extension AppFeature {
         // Watch asks when an area is chosen and checks on every reading. The
         // companion uses no permission at all.
         case .screenOCR, .cleaningMode, .screenshot, .commandBar, .screenRecorder, .wallpaper, .notchWatch,
-             .notchMascot, .finderNewFile:
+             .notchMascot, .finderNewFile, .menuBarHider:
             return false
         default:
             return true
@@ -370,7 +370,7 @@ extension AppFeature {
         case .finderRename: return [.accessibility]
         // Finder extension approval is handled in its settings section; file
         // access is contextual and macOS enforces it for the selected folder.
-        case .finderNewFile: return [.filesAndFolders]
+        case .finderNewFile, .menuBarHider: return [.filesAndFolders]
         // Only emptying the Trash asks the Finder; every other quick toggle
         // (dark mode included) works without a permission.
         case .quickToggles: return [.automationFinder]
@@ -397,7 +397,7 @@ extension AppFeature {
              .soundOutputSwitcher, .audioPriority,
              .extraBrightness, .bluetoothSleep, .quickLauncher, .colorPicker, .micMute, .mediaTools,
              .scratchpad, .wallpaper, .monitorGPU, .monitorNetwork, .connectedDevices, .fanControl, .killProcess,
-             .portManager, .menuBarHider,
+             .portManager,
              // Each app gets the ordinary quit request it would from its own menu.
              .quitApps:
             return []
@@ -532,6 +532,9 @@ extension AppFeature {
             case (.notchNotifications, .accessibility):
                 return isAvailable(.notch) && boolFor(DefaultsKey.notchEnabled)
                     && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("notifications")
+            case (.menuBarHider, .filesAndFolders):
+                return boolFor(DefaultsKey.menuBarHiderByApp)
+                    && dataFor(DefaultsKey.menuBarHiderVisibilityBookmark) != nil
             case (.notchDownloads, .filesAndFolders):
                 return isAvailable(.notch) && boolFor(DefaultsKey.notchEnabled)
                     && dataFor(DefaultsKey.notchDownloadsFolderBookmark) != nil

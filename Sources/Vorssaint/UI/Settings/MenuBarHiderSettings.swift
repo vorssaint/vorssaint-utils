@@ -18,6 +18,11 @@ struct MenuBarHiderSettings: View {
     @AppStorage(DefaultsKey.menuBarHiderIconStyle) private var iconStyleRaw = MenuBarHiderIconStyle.chevron.rawValue
     @AppStorage(DefaultsKey.menuBarHiderShortcutEnabled) private var shortcutEnabled = false
 
+    @ObservedObject private var apps = MenuBarAppController.shared
+    @AppStorage(DefaultsKey.menuBarHiderByApp) private var byAppEnabled = true
+    private var byApp: Bool { MenuBarAppController.supported && apps.hasAccess && byAppEnabled }
+    private var byAppText: MenuBarByAppStrings { FeatureStrings.menuBarByApp(l10n.language) }
+
     @State private var didResetPositions = false
     @State private var pageIsVisible = false
 
@@ -43,38 +48,44 @@ struct MenuBarHiderSettings: View {
                             MenuBarHiderService.shared.beginConfigurationMode()
                         }
                     }
-                Text(text.enableCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if !byApp {
+                    Text(text.enableCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
-                guideDiagram
+                    guideDiagram
+                }
             }
 
-            Section(text.howToUseTitle) {
-                VStack(alignment: .leading, spacing: 8) {
-                    guideStep(number: "1", text: text.howToUseStep1)
-                    guideStep(number: "2", text: text.howToUseStep2)
-                    guideStep(number: "3", text: text.howToUseStep3)
-                }
-                .padding(.vertical, 4)
+            if MenuBarAppController.supported { byAppSection }
 
-                Button(text.contextMenuShowAll) {
-                    MenuBarHiderService.shared.revealForStatusItemRecovery()
-                }
-                .disabled(!enabled)
-
-                Button(action: triggerResetPositions) {
-                    HStack(spacing: 6) {
-                        Image(systemName: didResetPositions ? "checkmark.circle.fill" : "arrow.counterclockwise")
-                            .foregroundStyle(didResetPositions ? .green : .accentColor)
-                        Text(didResetPositions ? text.resetPositionsSuccess : text.resetPositionsButton)
+            if !byApp {
+                Section(text.howToUseTitle) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        guideStep(number: "1", text: text.howToUseStep1)
+                        guideStep(number: "2", text: text.howToUseStep2)
+                        guideStep(number: "3", text: text.howToUseStep3)
                     }
-                }
-                .disabled(!enabled)
+                    .padding(.vertical, 4)
 
-                Text(text.resetPositionsCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Button(text.contextMenuShowAll) {
+                        MenuBarHiderService.shared.revealForStatusItemRecovery()
+                    }
+                    .disabled(!enabled)
+
+                    Button(action: triggerResetPositions) {
+                        HStack(spacing: 6) {
+                            Image(systemName: didResetPositions ? "checkmark.circle.fill" : "arrow.counterclockwise")
+                                .foregroundStyle(didResetPositions ? .green : .accentColor)
+                            Text(didResetPositions ? text.resetPositionsSuccess : text.resetPositionsButton)
+                        }
+                    }
+                    .disabled(!enabled)
+
+                    Text(text.resetPositionsCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section(text.iconStyleTitle) {
@@ -96,9 +107,11 @@ struct MenuBarHiderSettings: View {
                             MenuBarHiderService.shared.showAll(startTimer: false)
                         }
                     }
-                Text(text.alwaysHiddenCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if !byApp {
+                    Text(text.alwaysHiddenCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             .disabled(!enabled)
 
@@ -172,6 +185,7 @@ struct MenuBarHiderSettings: View {
         .formStyle(.grouped)
         .onAppear {
             pageIsVisible = true
+            if byApp { apps.reload() }
             if enabled {
                 MenuBarHiderService.shared.beginConfigurationMode()
             }
@@ -184,12 +198,93 @@ struct MenuBarHiderSettings: View {
         // own window visibility is already tracked centrally by the app.
         .onReceive(SettingsWindowVisibility.shared.$isVisible) { visible in
             guard pageIsVisible else { return }
+            if visible && byApp { apps.reload() }
             if visible && enabled {
                 MenuBarHiderService.shared.beginConfigurationMode()
             } else {
                 MenuBarHiderService.shared.endConfigurationMode()
             }
         }
+    }
+
+    // MARK: - Hide by app
+
+    private var byAppSection: some View {
+        Section(byAppText.sectionTitle) {
+            if apps.hasAccess {
+                Toggle(byAppText.enable, isOn: $byAppEnabled)
+                    .onChange(of: byAppEnabled) { _, isOn in
+                        service.syncWithPreferences()
+                        if isOn { apps.reload() }
+                    }
+            }
+            Text(byAppText.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if let problem = apps.problem {
+                Text(message(for: problem))
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            if !apps.hasAccess || apps.problem == .access {
+                Text(byAppText.accessCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button(byAppText.allowAccess) {
+                    apps.requestAccess(message: byAppText.accessCaption, prompt: byAppText.allowAccess)
+                }
+            }
+            if byApp {
+                ForEach(apps.rows) { appRow($0) }
+                Text(byAppText.listCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if apps.hasAccess {
+                Button(byAppText.removeAccess) { apps.removeAccess() }
+            }
+        }
+        .disabled(!enabled && !apps.hasAccess && apps.problem == nil)
+    }
+
+    private func message(for problem: MenuBarAppController.Problem) -> String {
+        switch problem {
+        case .access: return byAppText.accessProblem
+        case .format: return byAppText.formatProblem
+        case .write: return byAppText.writeProblem
+        }
+    }
+
+    private func appRow(_ row: MenuBarAppController.Row) -> some View {
+        LabeledContent {
+            if row.entry.isOffInSystem {
+                Text(byAppText.offInSystem)
+                    .foregroundStyle(.secondary)
+                Button(byAppText.showAgain) { apps.showAgain(row.id) }
+            } else {
+                Picker(row.name, selection: Binding(
+                    get: { apps.selection[row.id] ?? "" },
+                    set: { apps.choose($0.isEmpty ? nil : $0, for: row.id) }
+                )) {
+                    Text(text.diagramVisible).tag("")
+                    Text(byAppText.hideWhenCollapsed).tag("hidden")
+                    if alwaysHiddenEnabled || apps.selection[row.id] == "always" {
+                        Text(text.diagramAlwaysHidden).tag("always")
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(nsImage: row.icon)
+                    .resizable()
+                    .frame(width: 18, height: 18)
+                Text(row.name)
+            }
+        }
+        .disabled(!enabled)
     }
 
     private func triggerResetPositions() {

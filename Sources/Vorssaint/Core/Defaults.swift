@@ -1055,6 +1055,10 @@ enum DefaultsKey {
 
     // Menu Bar Hider
     static let menuBarHiderEnabled = "menuBarHiderEnabled"
+    static let menuBarHiderByApp = "menuBarHiderByApp"
+    static let menuBarHiderApps = "menuBarHiderApps"
+    static let menuBarHiderOwned = "menuBarHiderOwned"
+    static let menuBarHiderVisibilityBookmark = "menuBarHider.directory.group.com.apple.controlcenter"
     static let menuBarHiderCollapsed = "menuBarHiderCollapsed"
     static let menuBarHiderAlwaysHiddenEnabled = "menuBarHiderAlwaysHiddenEnabled"
     static let menuBarHiderAutoCollapse = "menuBarHiderAutoCollapse"
@@ -1726,6 +1730,7 @@ enum Defaults {
         DefaultsKey.panelControlAutoQuit: true,
         DefaultsKey.panelControlShelf: true,
         DefaultsKey.menuBarHiderEnabled: false,
+        DefaultsKey.menuBarHiderByApp: true,
         DefaultsKey.menuBarHiderCollapsed: false,
         DefaultsKey.menuBarHiderAlwaysHiddenEnabled: true,
         DefaultsKey.menuBarHiderAutoCollapse: false,

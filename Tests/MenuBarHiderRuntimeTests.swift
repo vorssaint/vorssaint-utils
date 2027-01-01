@@ -87,6 +87,8 @@ enum MenuBarHiderRuntimeTests {
         func removeTrackingArea() { trackingActive = false }
         func removeScrollMonitor() { scrollMonitor = nil }
         func updateItemAppearances() { appearances += 1 }
+        var appStates: [MenuBarHiderSupport.DisplayState] = []
+        func showApps(for state: MenuBarHiderSupport.DisplayState) { appStates.append(state) }
         func triggerHapticFeedback() { haptics += 1 }
     }
 
@@ -126,6 +128,7 @@ enum MenuBarHiderRuntimeTests {
                      && host.alwaysHiddenItem == nil && !host.scrollActive && !host.trackingActive
                      && !host.hoverWatchdogActive && host.autoCollapseTimer == nil,
                      "disabling tears down the shortcut, items, timers and event monitors")
+        suite.expect(host.appStates.last == .showAll, "turning the hider off brings every app back")
         let appearances = host.appearances
         let haptics = host.haptics
         host.toggle()

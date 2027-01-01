@@ -5,6 +5,7 @@ import AppKit
 
 enum MenuBarHiderTests {
     static func run(_ suite: TestSuite) {
+        MenuBarAppTests.run(suite)
         let domain = "com.vorssaint.tests.menu-bar-hider.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
