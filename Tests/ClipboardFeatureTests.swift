@@ -65,6 +65,8 @@ enum ClipboardFeatureTests {
         var shelfDepartureWork: [() -> Void] = []
         func ensurePanel() -> NSPanel { openingPanel }
         func rememberPasteTarget() {}
+        func rememberKeyHolder() {}
+        func orderOutReturningKeys(_ panel: NSPanel) { panel.orderOut(nil) }
         func clearQuickBatchSelection() {}
         func resetQuickSelection() {}
         func installKeyMonitor(for panel: NSPanel) {}
@@ -105,9 +107,32 @@ enum ClipboardFeatureTests {
             var attachedSheet: Panel?
             var isVisible = false
             var isKeyWindow = false
+            /// AppKit hands the keyboard to the next window that takes it.
+            func orderOut(_ sender: Any?) {
+                isVisible = false
+                guard isKeyWindow else { return }
+                isKeyWindow = false
+                host?.keyWindow = host?.pinnedPad
+                host?.pinnedPad?.isKeyWindow = true
+            }
         }
+        typealias NSPanel = Panel
         var NSApp: QuickPasteHost { self }
         var keyWindow: Panel?
+        /// Another Vorssaint window left on screen over the app in use.
+        var pinnedPad: Panel?
+        var ownWindowKeepsKeys = false
+        func deactivate() {
+            keyWindow?.isKeyWindow = false
+            keyWindow = nil
+        }
+        func openHistoryWithKeys() {
+            rememberKeyHolder()
+            keyWindow?.isKeyWindow = false
+            panel?.isVisible = true
+            panel?.isKeyWindow = true
+            keyWindow = panel
+        }
         enum Sound {
             static func beep() { host?.events.append("beep") }
         }
@@ -2313,6 +2338,35 @@ enum ClipboardFeatureTests {
         keyPanel.isKeyWindow = false
         overlay.paste(QuickPasteHost.App(isTerminated: false, processIdentifier: 811))
         suite.expect(overlay.pasteTargetPIDs == [811], "a resigned panel lets paste reach the captured process")
+        // A pinned Scratchpad stays on screen while another app is typed in.
+        func pickOverPad(padHadKeys: Bool = false, _ change: (QuickPasteHost) -> Void = { _ in }) -> QuickPasteHost {
+            let host = QuickPasteHost()
+            let pad = QuickPasteHost.Panel()
+            pad.isVisible = true
+            pad.isKeyWindow = padHadKeys
+            host.pinnedPad = pad
+            if padHadKeys { host.keyWindow = pad }
+            host.openHistoryWithKeys()
+            change(host)
+            if let panel = host.panel { host.orderOutReturningKeys(panel) }
+            host.paste(QuickPasteHost.App(isTerminated: false))
+            return host
+        }
+        let overPad = pickOverPad()
+        suite.expect(overPad.events == ["activate", "paste"] && overPad.pinnedPad?.isKeyWindow == false,
+                     "a pick reaches the app in use while a Scratchpad is pinned, found \(overPad.events)")
+        let fromPad = pickOverPad(padHadKeys: true)
+        suite.expect(fromPad.events.isEmpty && fromPad.pinnedPad?.isKeyWindow == true,
+                     "a Scratchpad being typed in gets its keyboard back and no paste, found \(fromPad.events)")
+        let clickedPad = pickOverPad { $0.ownWindowKeepsKeys = true }
+        suite.expect(clickedPad.pinnedPad?.isKeyWindow == true,
+                     "clicking the Scratchpad to leave the history leaves the keyboard with it")
+        let reopenedSliding = pickOverPad { $0.rememberKeyHolder() }
+        suite.expect(reopenedSliding.events == ["activate", "paste"],
+                     "reopening a history that still has the keys does not mistake it for another window")
+        let reopenedFromPad = pickOverPad(padHadKeys: true) { $0.rememberKeyHolder() }
+        suite.expect(reopenedFromPad.pinnedPad?.isKeyWindow == true,
+                     "reopening while it slides away remembers the window typed in before the first opening")
         let noPID = QuickPasteHost()
         noPID.paste(QuickPasteHost.App(isTerminated: false, processIdentifier: -1))
         suite.expect(noPID.events.isEmpty, "an unavailable process id cannot receive a paste")

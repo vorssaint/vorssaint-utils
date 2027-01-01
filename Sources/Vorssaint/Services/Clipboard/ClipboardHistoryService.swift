@@ -1446,6 +1446,7 @@ final class ClipboardHistoryService: ObservableObject {
             shelf.allowsFrameBelowScreen = false
         }
         rememberPasteTarget()
+        rememberKeyHolder()
         refreshQuickLayout()
         quickQuery = ""
         clearQuickBatchSelection()
@@ -1513,7 +1514,7 @@ final class ClipboardHistoryService: ObservableObject {
         }, completionHandler: { [weak self, weak panel] in
             guard let self, let panel, self.shelfSlideGeneration == generation else { return }
             if !comingIn {
-                panel.orderOut(nil)
+                self.orderOutReturningKeys(panel)
                 self.shelfDidLeave()
             }
             (panel as? ClipboardShelfPanel)?.allowsFrameBelowScreen = false
@@ -1536,7 +1537,7 @@ final class ClipboardHistoryService: ObservableObject {
             if !shelfIsSlidingOut { slideShelf(panel, in: false) }
         } else {
             shelfSlideGeneration += 1
-            panel?.orderOut(nil)
+            if let panel { orderOutReturningKeys(panel) }
             shelfDidLeave()
         }
         clearQuickBatchSelection()
@@ -1683,6 +1684,28 @@ final class ClipboardHistoryService: ObservableObject {
         guard quickWindowPresentationID == presentation, panel?.isVisible != true, !anotherWindowHasKeys, !app.isTerminated
         else { return false }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    }
+
+    /// Whether another Vorssaint window may keep the keyboard once the history
+    /// leaves: it had it when the history opened, or was just clicked.
+    private var ownWindowKeepsKeys = false
+
+    /// Read before the history takes the keyboard. A history reopened while it
+    /// slides away still has it, and keeps the answer from its first opening.
+    private func rememberKeyHolder() {
+        guard panel?.isKeyWindow != true else { return }
+        ownWindowKeepsKeys = anotherWindowHasKeys
+    }
+
+    /// As the history leaves, AppKit passes the keyboard to any Vorssaint
+    /// window still on screen that takes it, such as a pinned Scratchpad,
+    /// rather than to the app being used. Unless that window is meant to have
+    /// it, give it back, or the paste finds the wrong window holding the keys.
+    private func orderOutReturningKeys(_ panel: NSPanel) {
+        let hadKeys = panel.isKeyWindow
+        panel.orderOut(nil)
+        guard hadKeys, !ownWindowKeepsKeys, anotherWindowHasKeys else { return }
+        NSApp.deactivate()
     }
 
     // A nonactivating panel can take the keyboard while the target remains
@@ -1982,6 +2005,7 @@ final class ClipboardHistoryService: ObservableObject {
             // The note dialog is app-modal: clicks in it are no click outside.
             if !Self.window(event.window, belongsTo: panel), !Self.mouseIsInside(panel),
                NSApp.modalWindow == nil {
+                self.ownWindowKeepsKeys = true
                 self.hideHistoryWindow()
             }
             return event
