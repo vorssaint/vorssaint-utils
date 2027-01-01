@@ -40,6 +40,9 @@ enum NotchLyricsContract {
         static func parse(_ source: String, duration: Double) -> [NotchLyricLine] {
             ProductionLyricsParser.parse(source, duration: duration)
         }
+        static func decodeImport(_ data: Data, duration: Double) -> [NotchLyricLine] {
+            ProductionLyricsParser.decodeImport(data, duration: duration)
+        }
     }
     typealias NotchLyricsSupport = Preferences
     enum NotchLyricsDownload {

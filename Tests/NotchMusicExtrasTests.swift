@@ -642,6 +642,18 @@ enum NotchMusicExtrasTests {
                "untrusted lyric files have strict byte and entry limits")
         suite.expect(NotchLyricsSupport.parse("unmarked words", duration: 20).isEmpty,
                "a plain text import never invents synchronized positions")
+        // Fixed GB18030 fixture: timestamp + the synthetic test text 测试.
+        let legacyImport = Data([0x5B, 0x30, 0x30, 0x3A, 0x30, 0x31, 0x5D, 0xB2, 0xE2, 0xCA, 0xD4])
+        let utf8Import = Data("[00:01]测试".utf8)
+        let expectedImport = [NotchLyricLine(time: 1, text: "测试")]
+        suite.expect(NotchLyricsSupport.decodeImport(legacyImport, duration: 5) == expectedImport
+               && NotchLyricsSupport.decodeImport(utf8Import, duration: 5) == expectedImport,
+               "UTF-8 and GB18030 lyric imports decode to the same timed line")
+        suite.expect(NotchLyricsSupport.decodeImport(Data([0xFF]), duration: 5).isEmpty
+               && NotchLyricsSupport.decodeImport(Data(repeating: 0x20, count: NotchLyricsSupport.maximumBytes + 1),
+                                                  duration: 5).isEmpty,
+               "legacy lyric imports reject malformed or oversized files")
+
 
         let query = URLComponents(url: NotchLyricsSupport.lookupURL(for: identity)!, resolvingAgainstBaseURL: false)!
         suite.expect(query.host == "lrclib.net" && query.path == "/api/get"

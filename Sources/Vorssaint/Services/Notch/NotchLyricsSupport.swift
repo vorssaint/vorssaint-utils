@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreFoundation
 import Foundation
 
 struct NotchMusicIdentity: Equatable {
@@ -115,6 +116,18 @@ enum NotchLyricsDownloadResult {
 enum NotchLyricsSupport {
     static let maximumBytes = 128 * 1024
     static let maximumLines = 2000
+
+    /// LRC files exported by older Chinese lyric editors can use GBK/GB18030.
+    /// Prefer UTF-8; keep the same strict input and parsed-text bounds for
+    /// either encoding.
+    static func decodeImport(_ data: Data, duration: Double) -> [NotchLyricLine] {
+        guard data.count <= maximumBytes else { return [] }
+        let legacy = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)))
+        guard let text = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: legacy) else { return [] }
+        return parse(text, duration: duration)
+    }
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchLyrics.isAvailable(in: defaults)
