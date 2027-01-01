@@ -79,6 +79,14 @@ enum NotchClickElsewhereTests {
         let outsideCopy = clicked { $0.showsCapturePreview = true; $0.mirrors[1] = mirror }
         suite.expect(outsideCopy.dismissals == 1, "a click outside every visible island dismisses the preview")
 
+        let preference = DefaultsKey.notchCaptureCloseOnClickOutside
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: preference)
+        defer {
+            if let previous { defaults.set(previous, forKey: preference) }
+            else { defaults.removeObject(forKey: preference) }
+        }
+        defaults.removeObject(forKey: preference)
         let controller = Preview()
         controller.model.sharing = true
         controller.dismissForClickElsewhere()
@@ -86,5 +94,14 @@ enum NotchClickElsewhereTests {
         controller.model.sharing = false
         controller.dismissForClickElsewhere()
         suite.expect(controller.closes == 1, "a click elsewhere closes an idle screenshot preview")
+
+        defaults.set(false, forKey: preference)
+        let keptPreview = Preview()
+        keptPreview.dismissForClickElsewhere()
+        suite.expect(keptPreview.closes == 0, "opting out keeps the embedded preview on a click elsewhere")
+        keptPreview.close()
+        suite.expect(keptPreview.closes == 1, "opting out still allows explicit close")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(preference),
+                     "settings backup carries click-away preview preference")
     }
 }
