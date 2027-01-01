@@ -502,6 +502,7 @@ extension RadialMenuQuickToggle {
         case .lockScreen: return strings.lockScreenTitle
         case .displayOff: return strings.displayOffTitle
         case .screenSaver: return strings.screenSaverTitle
+        case .dockAutoHide: return toggles.dockAutoHides ? strings.dockAutoHideOff : strings.dockAutoHideOn
         }
     }
 }

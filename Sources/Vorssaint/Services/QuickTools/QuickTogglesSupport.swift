@@ -10,6 +10,8 @@ enum QuickTogglesSupport {
     static let finderDomain = "com.apple.finder"
     static let showAllFilesKey = "AppleShowAllFiles"
     static let createDesktopKey = "CreateDesktop"
+    static let dockDomain = "com.apple.dock"
+    static let dockAutoHideKey = "autohide"
 
     static let emptyTrashSource = "tell application \"Finder\" to empty trash"
     static let quitFinderSource = "tell application \"Finder\" to quit"
@@ -39,6 +41,13 @@ enum QuickTogglesSupport {
         default:
             return defaultValue
         }
+    }
+
+    /// The Dock's auto-hide preference, read the way the Dock reads it: an
+    /// absent or unreadable value means the Dock stays visible, the system
+    /// default.
+    static func dockAutoHides(_ value: Any?) -> Bool {
+        finderFlag(value, default: false)
     }
 
     /// Which mounted volumes "Eject all disks" offers. The system flags
