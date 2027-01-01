@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import SwiftUI
 
 /// Floating HUD that shows which files are held for a move (after ⌘X) and then
@@ -29,7 +30,15 @@ struct CutFeedbackView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                // Decoration only: a hit-testable shape here swallows the
+                // drag handle's first click.
+                .allowsHitTesting(false)
         )
+        .overlayPreferenceValue(CutCancelButtonBoundsKey.self) { anchor in
+            GeometryReader { proxy in
+                CutPanelDragHandle(interactiveRects: anchor.map { [proxy[$0]] } ?? [])
+            }
+        }
         .animation(.easeOut(duration: 0.18), value: service.marked)
         .animation(.easeOut(duration: 0.18), value: service.lastResult)
     }
@@ -63,6 +72,7 @@ struct CutFeedbackView: View {
                 .buttonStyle(.plain)
                 .help(l10n.s.cutCancel)
                 .accessibilityLabel(l10n.s.cutCancel)
+                .anchorPreference(key: CutCancelButtonBoundsKey.self, value: .bounds) { $0 }
             }
 
             VStack(alignment: .leading, spacing: 5) {
@@ -152,5 +162,53 @@ struct CutFeedbackView: View {
 
     private func movedText(_ count: Int) -> String {
         count == 1 ? l10n.s.cutMovedSingular : String(format: l10n.s.cutMovedPluralFormat, count)
+    }
+}
+
+/// Where the cancel button sits inside the card, so the drag handle can leave
+/// that spot to SwiftUI. Resolved against the card's own geometry by the
+/// overlay, which is also the handle's coordinate space.
+private struct CutCancelButtonBoundsKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Transparent AppKit handle over the card that starts AppKit's own window
+/// drag. The card is shown while Finder has focus, so a SwiftUI drag gesture
+/// or the material view would either fight the moving window or swallow the
+/// first click; this view accepts that first click and lets the window
+/// background-drag from there, without activating Vorssaint or taking focus
+/// from Finder. Clicks inside `interactiveRects` (the cancel button) pass
+/// through to the SwiftUI controls underneath.
+private struct CutPanelDragHandle: NSViewRepresentable {
+    var interactiveRects: [CGRect]
+
+    func makeNSView(context: Context) -> HandleView {
+        let view = HandleView()
+        view.interactiveRects = interactiveRects
+        return view
+    }
+
+    func updateNSView(_ view: HandleView, context: Context) {
+        view.interactiveRects = interactiveRects
+    }
+
+    final class HandleView: NSView {
+        var interactiveRects: [CGRect] = []
+
+        override var isFlipped: Bool { true }
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let local = superview.map { convert(point, from: $0) } ?? point
+            guard !interactiveRects.contains(where: { $0.insetBy(dx: -2, dy: -2).contains(local) }) else {
+                return nil
+            }
+            return super.hitTest(point)
+        }
     }
 }
