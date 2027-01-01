@@ -97,3 +97,9 @@ enum TestHarnessTests {
                      "valid editorial changes and safe argument reordering remain allowed")
     }
 }
+
+/// Set by a task and read by the main thread that waits for it. A captured
+/// variable does the same, but Swift 5.9 refuses to compile one.
+final class TestFlag: @unchecked Sendable {
+    var isSet = false
+}

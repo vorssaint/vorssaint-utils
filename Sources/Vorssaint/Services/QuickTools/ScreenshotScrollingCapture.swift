@@ -33,10 +33,7 @@ enum ScreenshotScrollingCapture {
         case failed
     }
 
-    protocol AutomaticScroller {
-        @MainActor func isCurrent() -> Bool
-        @MainActor func scroll() -> Bool
-    }
+    typealias AutomaticScroller = ScreenshotCaptureScroller
 
     enum AutoScrollAction: Equatable { case wait, scroll, finish, partial }
 
@@ -474,4 +471,10 @@ enum ScreenshotScrollingCapture {
         guard !Task.isCancelled, destinationY == 0 else { return nil }
         return context.makeImage()
     }
+}
+
+/// Outside `ScreenshotScrollingCapture` because Swift 5.9 cannot nest a protocol.
+protocol ScreenshotCaptureScroller {
+    @MainActor func isCurrent() -> Bool
+    @MainActor func scroll() -> Bool
 }

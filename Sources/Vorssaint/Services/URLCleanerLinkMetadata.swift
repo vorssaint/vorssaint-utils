@@ -33,7 +33,7 @@ enum URLCleanerLinkMetadata {
 
         func clean(_ url: URL?) -> URL? {
             guard let url, let result = URLCleaning.clean(url.absoluteString, rules: rules) else { return nil }
-            return URL(string: result.url)
+            return URL(written: result.url)
         }
         let originalURL = clean(metadata.originalURL)
         let url = clean(metadata.url)
@@ -52,7 +52,7 @@ enum URLCleanerLinkMetadata {
     /// Compare link destinations without ignoring case in paths or queries.
     /// Browsers encode Unicode and add a slash for an empty path.
     static func address(_ string: String) -> String {
-        guard let url = URL(string: string),
+        guard let url = URL(written: string),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return string }
         components.scheme = components.scheme?.lowercased()
         components.host = components.host?.lowercased()

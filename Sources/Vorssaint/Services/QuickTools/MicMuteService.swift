@@ -1048,7 +1048,10 @@ final class MicMuteService: ObservableObject {
             liveCheckpoints[uid] = unverified.isEmpty ? nil : checkpoint
             recordRelease(checkpoint.storedValue, for: uid, releasing: released)
         }
-        var outcome: MuteOutcome
+        // Always replaced before the loop below ends; Swift 5.9 cannot tell.
+        var outcome = MuteOutcome(applied: false, savedVolumes: initialVolumes,
+                                  savedChannelVolumes: initialChannelVolumes,
+                                  savedControls: initialControls, mutedDevices: initialClaims)
         var persistedControls = savedControls
         var persistedClaims = mutedDevices
         var claimsBeforeCapture = mutedDevices

@@ -77,7 +77,7 @@ struct PortManagerView: View {
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "network.slash").font(.system(size: 25)).foregroundStyle(.tertiary)
+            Image(systemName: "network.slash".availableSymbol).font(.system(size: 25)).foregroundStyle(.tertiary)
             Text(strings.empty).font(.callout).foregroundStyle(.secondary)
             Text(strings.emptyHint).font(.caption).foregroundStyle(.tertiary)
         }

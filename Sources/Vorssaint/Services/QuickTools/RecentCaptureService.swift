@@ -495,7 +495,7 @@ final class RecentCaptureService: ObservableObject {
                              count: Int, message: String) {
         let file = request.output?.file
         let stagedVersion = request.output?.version
-        GeneralPasteboardAccess.shared.async({ [weak request] in
+        GeneralPasteboardAccess.shared.async({ [weak request] () -> Bool in
             func isCurrent() -> Bool {
                 request != nil && AppFeature.screenshot.isAvailable
                     && RecentCaptureFileVersion.at(source) == version

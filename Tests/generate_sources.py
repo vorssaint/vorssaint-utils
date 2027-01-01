@@ -54,6 +54,11 @@ def availability_declaration(path, prefix):
     return declaration(path, prefix).replace(".feature.isAvailable", ".feature.isAvailable(in: ReviewDefaults.current)")
 
 
+def fake_app(tests, text):
+    """Name the fixture's stand-ins in full: Swift 5.9 does not find them from inside a guard."""
+    return re.sub(r"(?<![\w.])(NSApp|CGSessionCopyCurrentDictionary)\b", rf"{tests}.\1", text)
+
+
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     write("NotchCalendarRestart.swift", "import AppKit\nimport Combine\nimport EventKit\n"
@@ -396,6 +401,8 @@ def main():
     if scrolling.count("ProcessInfo.processInfo.systemUptime") != 4 or scrolling.count("Task.sleep(nanoseconds:") != 1:
         raise ValueError("Expected the scrolling capture clock reads and sample delay")
     write("ScrollingCaptureLoop.swift", "import AppKit\nimport CoreGraphics\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotScrollingCapture.swift",
+                        "protocol ScreenshotCaptureScroller {")
           + "extension ScreenshotScrollingCaptureTests {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotAutomaticScroller.swift",
                         "final class ScreenshotAutomaticScroller:").replace("event.post(tap:", "Desktop.record(event, tap:")
@@ -505,14 +512,14 @@ def main():
           + "}\n}\n")
     write("PostUpdateStatusItemRecovery.swift", "import AppKit\nimport Foundation\n"
           + "extension PostUpdateStatusItemRecoveryTests {\nfinal class Host: Fixture {\n"
-          + "".join(declaration(panel, prefix).replace("private ", "") for prefix in [
+          + fake_app("PostUpdateStatusItemRecoveryTests", "".join(declaration(panel, prefix).replace("private ", "") for prefix in [
               "    private func recoverStatusItemAfterUpdate(",
               "    private func verifyPostUpdateStatusItem(",
-              "    private func iconIsOnScreen("])
+              "    private func iconIsOnScreen("]))
           + "}\n}\n")
     write("MenuPanelRecovery.swift", "import AppKit\nimport Foundation\n"
           + "extension MenuPanelRecoveryTests {\nfinal class Host: Fixture {\n"
-          + "".join(declaration(panel, prefix).replace("private ", "") for prefix in [
+          + fake_app("MenuPanelRecoveryTests", "".join(declaration(panel, prefix).replace("private ", "") for prefix in [
               "    private struct PanelAnchor", "    private func statusButtonMidX(",
               "    private func statusScreen(", "    private func positionSettingsWindow(",
               "    private var freshStatusClick:", "    private func captureStatusClick(",
@@ -534,7 +541,7 @@ def main():
               "    private func logPanelPresentation(", "    private func endPanelPresentationWatch(",
               "    private static func milliseconds(",
               "    private func closePopoverNow(", "    private func fadeOutPopover(",
-              "    private func finishPopoverFadeOut(", "    private func closePopoverWithoutAnimation("])
+              "    private func finishPopoverFadeOut(", "    private func closePopoverWithoutAnimation("]))
           .replace(", privacy: .public", "")
           .replace("func endPanelActivationTracking()", "@discardableResult func endPanelActivationTracking()")
           + "func closePopover(animated: Bool = true, reason: PanelCloseReason) { closePopoverNow(animated: animated, reason: reason, completion: nil) }\n"

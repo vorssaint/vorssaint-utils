@@ -1102,7 +1102,7 @@ final class ClipboardHistoryService: ObservableObject {
         for type in [NSPasteboard.PasteboardType("public.url"),
                      NSPasteboard.PasteboardType("NSURLPboardType")] {
             if let value = pasteboard.string(forType: type),
-               let url = URL(string: value),
+               let url = URL(written: value),
                isWebURL(url) {
                 return url.absoluteString
             }

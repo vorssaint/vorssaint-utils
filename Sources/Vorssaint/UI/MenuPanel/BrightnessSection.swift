@@ -282,8 +282,12 @@ struct MonitorSpeakerVolumeRow: View {
         override func viewDidUnhide() { super.viewDidUnhide(); visibilityChanged() }
         override func mouseEntered(with event: NSEvent) { sample() }
 
+        /// A row scrolled away has an empty rect. Before macOS 14 that rect
+        /// sits at the row's own origin, where it still counts as touching.
+        private var isInView: Bool { !visibleRect.isEmpty && bounds.intersects(visibleRect) }
+
         private func sample() {
-            guard let control, visible == true, exposed, bounds.intersects(visibleRect) else { return }
+            guard let control, visible == true, exposed, isInView else { return }
             requested = true
             BrightnessService.shared.refreshSpeakerVolume(control.audio, row: control.row)
         }
@@ -297,7 +301,7 @@ struct MonitorSpeakerVolumeRow: View {
 
         @objc private func clipChanged(_ notification: Notification) {
             // Scrolling can clip a slider while it still owns the drag.
-            guard requested, !bounds.intersects(visibleRect), let control else { return }
+            guard requested, !isInView, let control else { return }
             requested = false
             BrightnessService.shared.hideSpeakerRow(control.row, endingEdit: false)
         }

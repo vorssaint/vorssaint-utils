@@ -252,7 +252,7 @@ struct NotchSettings: View {
                 // Liquid Glass takes the open island's background when it is
                 // on and is already see-through, so the switch reads on and
                 // changes nothing then.
-                switchRow("drop.halffull", text.translucentBackground,
+                switchRow("drop.halffull".availableSymbol, text.translucentBackground,
                           caption: liquidGlassIsOn ? text.translucentBackgroundGlassHint : text.translucentBackgroundHint,
                           isOn: liquidGlassIsOn ? .constant(true) : $translucentBackground)
                     .disabled(liquidGlassIsOn)
@@ -580,7 +580,7 @@ struct NotchSettings: View {
                     idleChoice(.none, title: restsWithMascot ? FeatureStrings.notchMascot(l10n.language).title : text.idleNone,
                                symbol: "minus")
                     if PowerSampler.hasInternalBattery {
-                        idleChoice(.battery, title: text.battery, symbol: "battery.75percent",
+                        idleChoice(.battery, title: text.battery, symbol: "battery.75percent".availableSymbol,
                                    reason: AppFeature.monitorPower.enableReason(l10n)) { AppFeature.monitorPower.showInFeatures() }
                     }
                     idleChoice(.music, title: text.music, symbol: "music.note",
@@ -635,7 +635,7 @@ struct NotchSettings: View {
                                reason: AppFeature.micMute.enableReason(l10n), reservesReason: reserves,
                                unavailableAction: { AppFeature.micMute.showInFeatures() })
                     if hasBattery {
-                        toggleCard(text.battery, symbol: "battery.75percent", value: $battery, available: batteryAvailable,
+                        toggleCard(text.battery, symbol: "battery.75percent".availableSymbol, value: $battery, available: batteryAvailable,
                                    reason: AppFeature.monitorPower.enableReason(l10n), reservesReason: reserves,
                                    unavailableAction: { AppFeature.monitorPower.showInFeatures() })
                     }
@@ -777,7 +777,7 @@ struct NotchSettings: View {
     /// earlier, at levels the person picks.
     @ViewBuilder private var lowBatteryControls: some View {
         let strings = NotchLowBatteryStrings.localized(l10n.language)
-        switchRow("battery.25percent", strings.title, caption: strings.caption, isOn: $lowBatteryTint)
+        switchRow("battery.25percent".availableSymbol, strings.title, caption: strings.caption, isOn: $lowBatteryTint)
         if lowBatteryTint {
             let red = NotchSupport.sanitizedLowBatteryThreshold(lowBatteryThreshold)
             levelSlider(strings.threshold, range: NotchSupport.batteryLevelScale,
@@ -788,7 +788,7 @@ struct NotchSettings: View {
                                            earlyBatteryThreshold = NotchSupport.earlyBatteryThreshold(earlyBatteryThreshold,
                                                                                                      above: lowBatteryThreshold)
                                        }))
-            switchRow("battery.50percent", strings.early, caption: strings.earlyCaption, isOn: $earlyBatteryWarning)
+            switchRow("battery.50percent".availableSymbol, strings.early, caption: strings.earlyCaption, isOn: $earlyBatteryWarning)
             if earlyBatteryWarning {
                 // Both sliders share one fixed scale; amber stops just above red.
                 levelSlider(strings.earlyThreshold, range: NotchSupport.batteryLevelScale,

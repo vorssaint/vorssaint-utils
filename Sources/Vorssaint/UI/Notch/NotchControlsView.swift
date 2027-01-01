@@ -174,7 +174,7 @@ struct NotchAudioControls: View {
             Image(systemName: mixer.systemOutputMuted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(mixer.systemOutputMuted == true ? Color.red : Color.white)
-                .contentTransition(.symbolEffect(.replace))
+                .symbolReplaceTransition()
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: mixer.systemOutputMuted)
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
@@ -358,7 +358,7 @@ private struct NotchKeyboardLightControls: View {
         } label: {
             Image(systemName: service.keyboardLightEnabled == false ? "light.min" : "light.max")
                 .font(.system(size: 12, weight: .medium))
-                .contentTransition(.symbolEffect(.replace))
+                .symbolReplaceTransition()
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: service.keyboardLightEnabled)
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
@@ -431,7 +431,7 @@ struct NotchActionTile: View {
             VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 17, weight: .medium))
                     .foregroundStyle(active ? accent.glyph : .white.opacity(0.85))
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplaceTransition()
                     .frame(width: 40, height: 40)
                     .background(active ? accent.fill : Color.white.opacity(0.075), in: Circle())
                     .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: symbol)

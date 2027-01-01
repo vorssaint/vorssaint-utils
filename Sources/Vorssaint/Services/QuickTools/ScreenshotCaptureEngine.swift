@@ -242,8 +242,8 @@ enum ScreenshotCaptureEngine {
         // its automatic setting may render below the window's own scale and
         // stretch the result to the size asked for. The recorder already asks
         // for the best one; this is the only window stream here.
-        configuration.captureResolution = .best
-        if requireFullFrame { configuration.ignoreGlobalClipSingleWindow = true }
+        configuration.useBestCaptureResolution()
+        if requireFullFrame { configuration.includeWindowBeyondDisplay() }
         configuration.showsCursor = false
         configuration.colorSpaceName = CGColorSpace.sRGB
         let filter = SCContentFilter(desktopIndependentWindow: window)
@@ -435,12 +435,12 @@ enum ScreenshotCaptureEngine {
             let configuration = SCStreamConfiguration()
             configuration.width = max(1, Int((frame.width * scale).rounded()))
             configuration.height = max(1, Int((frame.height * scale).rounded()))
-            configuration.captureResolution = .best
+            configuration.useBestCaptureResolution()
             configuration.showsCursor = false
             configuration.colorSpaceName = CGColorSpace.sRGB
             // A desktop-independent window may extend beyond its source display.
             // Requested dimensions alone do not restore pixels clipped there.
-            configuration.ignoreGlobalClipSingleWindow = true
+            configuration.includeWindowBeyondDisplay()
             return try? await SCScreenshotManager.captureImage(
                 contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: configuration)
         }

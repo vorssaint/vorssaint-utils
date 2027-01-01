@@ -133,17 +133,17 @@ enum ScreenshotScrollingCaptureTests {
     }
 
     static func run(_ suite: TestSuite) {
-        var completed = false
+        let completed = TestFlag()
         let task = Task { @MainActor in
             await checks(suite)
-            completed = true
+            completed.isSet = true
         }
         let deadline = Date().addingTimeInterval(30)
-        while !completed && Date() < deadline {
+        while !completed.isSet && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        if !completed { task.cancel() }
-        suite.expect(completed, "scrolling capture completes without wheel events or desktop access")
+        if !completed.isSet { task.cancel() }
+        suite.expect(completed.isSet, "scrolling capture completes without wheel events or desktop access")
     }
 
     static func frame(offset: Int, width: Int = 32, height: Int = 120, seed: Int = 0,

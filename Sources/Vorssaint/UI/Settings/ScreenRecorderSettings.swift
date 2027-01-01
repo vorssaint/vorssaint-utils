@@ -355,8 +355,8 @@ private struct RecorderSharedLinksView: View {
             Divider()
 
             if sharing.records.isEmpty {
-                ContentUnavailableView(strings.sharedLinksEmpty,
-                                       systemImage: "link.badge.plus")
+                EmptyListNotice(title: strings.sharedLinksEmpty,
+                                systemImage: "link.badge.plus")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(sharing.records) { record in

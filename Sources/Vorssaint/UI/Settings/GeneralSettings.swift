@@ -147,7 +147,7 @@ struct GeneralSettings: View {
 
     private var feedbackCard: some View {
         SettingsCard {
-            SettingsRow(symbol: "bubble.left.and.text.bubble.right", title: feedbackStrings.sectionTitle,
+            SettingsRow(symbol: "bubble.left.and.text.bubble.right".availableSymbol, title: feedbackStrings.sectionTitle,
                         caption: feedbackStrings.sectionCaption) {
                 Button(feedbackStrings.openButton) {
                     appDelegate()?.openFeedbackWindow()

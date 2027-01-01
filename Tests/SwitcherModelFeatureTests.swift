@@ -147,7 +147,7 @@ enum SwitcherModelFeatureTests {
                 .joined(separator: "\n")
         }
         let switcher = code("Sources/Vorssaint/Services/Switcher/AppSwitcher.swift")
-        suite.expect(switcher.contains("CGEventType.scrollWheel.rawValue") && switcher.contains("case .scrollWheel:"),
+        suite.expect(switcher.contains(".otherMouseUp, .scrollWheel]") && switcher.contains("case .scrollWheel:"),
                      "the switcher subscribes to and handles scroll-wheel events")
         for path in ["Sources/Vorssaint/Services/SmoothScrollService.swift",
                      "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift"] {

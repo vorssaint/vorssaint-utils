@@ -4,6 +4,13 @@
 import CoreGraphics
 import Foundation
 
+/// Confined to the relay thread. Never wait for the UI in either method.
+/// Outside `MainHandledTap` because Swift 5.9 cannot nest a protocol.
+protocol MainHandledTapStallPolicy: AnyObject {
+    func suppress(_ type: CGEventType, event: CGEvent) -> Bool
+    func reset()
+}
+
 /// Event taps whose handler belongs on the main thread, answered by a thread
 /// that never waits for it without a limit.
 ///
@@ -27,11 +34,7 @@ import Foundation
 /// `create` for `CGEvent.tapCreate`, `serve` for adding the source to the main
 /// run loop, `retire` for removing the source and invalidating the port.
 enum MainHandledTap {
-    /// Confined to the relay thread. Never wait for the UI in either method.
-    protocol StallPolicy: AnyObject {
-        func suppress(_ type: CGEventType, event: CGEvent) -> Bool
-        func reset()
-    }
+    typealias StallPolicy = MainHandledTapStallPolicy
 
     /// A tap callback as the handlers see it. The proxy is nil for notices
     /// and must only be used through `post(_:through:)`.

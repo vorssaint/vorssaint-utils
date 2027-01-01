@@ -292,7 +292,7 @@ struct NetworkSection: View {
     private func speedTestRow(editing: Bool) -> some View {
         if !netTest {
             PanelHiddenItemRow(title: l10n.s.monitorItemNetTest,
-                               systemImage: "gauge.with.dots.needle.67percent",
+                               systemImage: "gauge.with.dots.needle.67percent".availableSymbol,
                                isVisible: $netTest)
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -307,7 +307,7 @@ struct NetworkSection: View {
                             speed.start()
                         } label: {
                             Label(speed.downloadMbps == nil ? l10n.s.speedTestRun : l10n.s.speedTestAgain,
-                                  systemImage: "gauge.with.dots.needle.67percent")
+                                  systemImage: "gauge.with.dots.needle.67percent".availableSymbol)
                                 .font(.system(size: 11))
                         }
                         .buttonStyle(.bordered)

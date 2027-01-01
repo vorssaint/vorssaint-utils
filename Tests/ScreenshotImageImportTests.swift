@@ -165,6 +165,12 @@ enum ScreenshotImageImportTests {
         }
     }
 
+    /// Before macOS 14 the HEIC decoder drops up to two rows of a thin image.
+    private static func matchesHeight(_ height: Int, _ expected: Int) -> Bool {
+        if #available(macOS 14, *) { return height == expected }
+        return (expected - 2...expected).contains(height) && height > 0
+    }
+
     private static func nativeClipboardImages(_ suite: TestSuite, heic: Data?) {
         let board = NSPasteboard(name: .init(UUID().uuidString))
         defer { board.releaseGlobally() }
@@ -209,7 +215,7 @@ enum ScreenshotImageImportTests {
                          "native JPEG and HEIC metadata are read without materializing the TIFF fallback")
             let decoded = input?.decode()
             suite.expect(decoded?.image.width == min(6000, sample.width)
-                && decoded?.image.height == min(6000, sample.height)
+                && decoded.map { matchesHeight($0.image.height, min(6000, sample.height)) } == true
                 && provider.reads == 0,
                          "confirmed native clipboard imports resize without requesting TIFF data")
         }

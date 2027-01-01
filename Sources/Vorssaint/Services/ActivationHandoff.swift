@@ -24,6 +24,9 @@ enum ActivationHandoff {
     }
 
     static func yield(to app: NSRunningApplication) {
+        // Before macOS 14 any app could bring another forward, so there is no
+        // turn to take and hand over first.
+        guard #available(macOS 14, *) else { return }
         lastSelfActivation = CFAbsoluteTimeGetCurrent()
         NSApp.activate(ignoringOtherApps: true)
         NSApp.yieldActivation(to: app)

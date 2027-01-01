@@ -444,10 +444,14 @@ final class RecorderExporter {
                              next: @escaping () -> CMSampleBuffer?,
                              onAppended: @escaping () -> Void) async {
         let queue = DispatchQueue(label: "com.vorssaint." + label, qos: .userInitiated)
-        await withCheckedContinuation { continuation in
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let finished = OnceFlag()
             // AVFoundation invokes this callback only on the serial queue above.
+#if compiler(>=5.10)
             nonisolated(unsafe) let serializedInput = input
+#else
+            let serializedInput = input
+#endif
             input.requestMediaDataWhenReady(on: queue) {
                 while serializedInput.isReadyForMoreMediaData {
                     if cancelled.isCancelled {

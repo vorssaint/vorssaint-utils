@@ -16,7 +16,7 @@ struct PanelHomebrewFilterPicker: View {
     let formulaCount: Int
 
     var body: some View {
-        let labels = PanelHomebrewFilter.allCases.map { filter in
+        let labels = PanelHomebrewFilter.allCases.map { filter -> String in
             switch filter {
             case .all: return "\(strings.homebrewAll) \(totalCount)"
             case .cask: return "\(strings.homebrewCasks) \(caskCount)"

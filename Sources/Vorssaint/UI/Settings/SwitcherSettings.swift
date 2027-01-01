@@ -239,7 +239,7 @@ struct SwitcherSettings: View {
                         caption: l10n.s.switcherInstantSelectionCaption) {
                 Toggle(l10n.s.switcherInstantSelection, isOn: $switcherInstantSelection).labelsHidden()
             }
-            SettingsRow(symbol: "cursorarrow.slash", title: l10n.s.switcherIgnoreHoverSelection,
+            SettingsRow(symbol: "cursorarrow.slash".availableSymbol, title: l10n.s.switcherIgnoreHoverSelection,
                         caption: l10n.s.switcherIgnoreHoverSelectionCaption) {
                 Toggle(l10n.s.switcherIgnoreHoverSelection, isOn: $switcherIgnoreHoverSelection).labelsHidden()
             }

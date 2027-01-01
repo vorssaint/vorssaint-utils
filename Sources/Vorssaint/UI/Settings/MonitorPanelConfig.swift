@@ -151,7 +151,7 @@ struct MonitorPanelConfig: View {
             itemTile(l10n.s.networkApps, symbol: "app.badge", value: $netApps, available: available)
             itemTile(l10n.s.monitorItemNetTotals, symbol: "sum", value: $netTotals, available: available)
             itemTile(l10n.s.networkIPAddresses, symbol: "network", value: $netAddresses, available: available)
-            itemTile(l10n.s.monitorItemNetTest, symbol: "gauge.with.needle", value: $netTest, available: available)
+            itemTile(l10n.s.monitorItemNetTest, symbol: "gauge.with.needle".availableSymbol, value: $netTest, available: available)
         case .disk:
             itemTile(l10n.s.monitorItemDiskUsage, symbol: "internaldrive", value: $diskUsage, available: available)
             itemTile(l10n.s.monitorItemDiskActivity, symbol: "arrow.up.arrow.down", value: $diskActivity, available: available,
@@ -164,9 +164,9 @@ struct MonitorPanelConfig: View {
                      options: AnyView(chartOption($graphPower)), summary: chartSummary(graphPower))
             itemTile(l10n.s.powerAdapter, symbol: "powerplug", value: $pwrAdapter, available: available)
             if PowerSampler.hasInternalBattery {
-                itemTile(l10n.s.batteryCharge, symbol: "battery.75percent", value: $sysBattery, available: available,
+                itemTile(l10n.s.batteryCharge, symbol: "battery.75percent".availableSymbol, value: $sysBattery, available: available,
                          options: AnyView(chartOption($graphBattery)), summary: chartSummary(graphBattery))
-                itemTile(l10n.s.powerBattery, symbol: "battery.100percent.bolt", value: $pwrBattery, available: available)
+                itemTile(l10n.s.powerBattery, symbol: "battery.100percent.bolt".availableSymbol, value: $pwrBattery, available: available)
                 itemTile(FeatureStrings.batteryTime(l10n.language).title, symbol: "clock", value: $pwrTimeRemaining,
                          available: available)
                 itemTile(l10n.s.monitorShowBatteryTemperature, symbol: "thermometer.medium", value: $pwrTemperature,

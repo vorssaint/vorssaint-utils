@@ -136,6 +136,24 @@ enum UpdateServiceSupport {
 
     // MARK: - Release Candidate Selection
 
+    /// Whether a release file runs on this Mac. The project's own releases are
+    /// for Apple Silicon and their names do not say so; installing one over an
+    /// Intel build would leave an app that cannot open.
+    static func isInstallable(assetNamed name: String, onIntel: Bool = runsOnIntel) -> Bool {
+        guard name.hasSuffix(".dmg") else { return false }
+        guard onIntel else { return true }
+        let lowercased = name.lowercased()
+        return ["x86_64", "intel", "universal"].contains { lowercased.contains($0) }
+    }
+
+    static var runsOnIntel: Bool {
+#if arch(x86_64)
+        return true
+#else
+        return false
+#endif
+    }
+
     struct ReleaseCandidate {
         let tagName: String
         let isPrerelease: Bool

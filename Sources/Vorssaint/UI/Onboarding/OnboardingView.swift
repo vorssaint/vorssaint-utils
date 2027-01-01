@@ -176,7 +176,7 @@ private struct WelcomeStep: View {
                 featureRow(icon: "bolt.fill",
                            title: l10n.s.obWelcomeBullet1Title,
                            text: l10n.s.obWelcomeBullet1Body)
-                featureRow(icon: "gauge.with.dots.needle.50percent",
+                featureRow(icon: "gauge.with.dots.needle.50percent".availableSymbol,
                            title: l10n.s.obWelcomeBullet2Title,
                            text: l10n.s.obWelcomeBullet2Body)
                 featureRow(icon: "rectangle.on.rectangle",

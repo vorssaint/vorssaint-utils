@@ -249,16 +249,16 @@ enum ScreenshotShareCompletionTests {
     }
 
     static func run(_ suite: TestSuite) {
-        var finished = false
+        let finished = TestFlag()
         Task { @MainActor in
             await checks(suite)
-            finished = true
+            finished.isSet = true
         }
         let deadline = Date().addingTimeInterval(10)
-        while !finished && Date() < deadline {
+        while !finished.isSet && Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        suite.expect(finished, "screenshot upload completion tests finish")
+        suite.expect(finished.isSet, "screenshot upload completion tests finish")
     }
 
     @MainActor static func checks(_ suite: TestSuite) async {

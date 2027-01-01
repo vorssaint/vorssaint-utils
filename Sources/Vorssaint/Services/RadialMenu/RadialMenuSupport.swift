@@ -756,14 +756,14 @@ enum RadialMenuSupport {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
         if hasExplicitScheme(trimmed) {
-            guard let url = URL(string: trimmed) else { return nil }
+            guard let url = URL(written: trimmed) else { return nil }
             if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
                 return url.host != nil ? trimmed : nil
             }
             return trimmed
         }
         let candidate = "https://" + trimmed
-        guard let url = URL(string: candidate), url.host != nil else { return nil }
+        guard let url = URL(written: candidate), url.host != nil else { return nil }
         return candidate
     }
 
@@ -1066,7 +1066,7 @@ enum RadialMenuFaviconFetcher {
 
     static func faviconURL(for rawURL: String) -> URL? {
         guard let normalized = RadialMenuSupport.normalizedURL(rawURL),
-              let url = URL(string: normalized),
+              let url = URL(written: normalized),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               url.host?.isEmpty == false,

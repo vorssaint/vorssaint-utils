@@ -62,9 +62,19 @@ FAN_HELPER_ID="$APP_BUNDLE_ID.fan-control"
 # Sources/NowPlayingAdapter. Staged under Contents/Frameworks, signed on its own.
 NOW_PLAYING_ADAPTER_ID="$APP_BUNDLE_ID.now-playing"
 NOW_PLAYING_ADAPTER="libVorssaintNowPlaying.dylib"
-TARGET="arm64-apple-macosx14.0"
+# Builds for the Mac it runs on; VORSSAINT_ARCH=arm64 or x86_64 picks the other.
+ARCH="${VORSSAINT_ARCH:-$(uname -m)}"
+MINIMUM_MACOS="13.3"
+TARGET="$ARCH-apple-macosx$MINIMUM_MACOS"
 ENTITLEMENTS="Resources/Vorssaint.entitlements"
 LEGACY_IDENTITY="Vorssaint Utils Signing"
+
+# Clears attributes codesign refuses. The codesign of macOS 13 lacks the option;
+# the bundle is also cleaned with xattr before it is signed.
+STRIP_XATTRS=""
+if [[ "$(/usr/bin/codesign --strip-disallowed-xattrs 2>&1 || true)" != *"unrecognized option"* ]]; then
+    STRIP_XATTRS="--strip-disallowed-xattrs"
+fi
 
 developer_id_identity() {
     security find-identity -v -p codesigning 2>/dev/null \
@@ -84,7 +94,7 @@ legacy_identity_installed() {
         "$HOME/Library/Keychains/vorssaint-signing.keychain-db" 2>/dev/null || true
     probe="$(mktemp)"
     cp /bin/echo "$probe"
-    /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$probe" \
+    /usr/bin/codesign --force $STRIP_XATTRS --sign "$LEGACY_IDENTITY" "$probe" \
         >/dev/null 2>&1 && signed=0
     rm -f "$probe"
     return $signed
@@ -153,7 +163,7 @@ sign_finder_new_file_extension() {
     local extension="$1/Contents/PlugIns/VorssaintFinderNewFile.appex"
     local identity="$2"
     [[ -d "$extension" ]] || return 0
-    local options=(--force --strip-disallowed-xattrs
+    local options=(--force $STRIP_XATTRS
         --entitlements "$extension/Contents/Resources/Signing.entitlements" --sign "$identity")
     if [[ "${3:-0}" == "1" ]]; then
         codesign_with_timestamp_retry "${options[@]}" --options runtime --timestamp "$extension"
@@ -174,26 +184,26 @@ finalize_installed_bundle_after_child() {
     sleep 3
     if [[ -n "$devid" ]]; then
         sign_finder_new_file_extension "$bundle" "$devid" 1
-        [[ -f "$helper" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
+        [[ -f "$helper" ]] && codesign_with_timestamp_retry --force $STRIP_XATTRS \
             --options runtime --timestamp --identifier "$FAN_HELPER_ID" --sign "$devid" "$helper"
-        [[ -f "$adapter" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
+        [[ -f "$adapter" ]] && codesign_with_timestamp_retry --force $STRIP_XATTRS \
             --options runtime --timestamp --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$devid" "$adapter"
-        codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+        codesign_with_timestamp_retry --force $STRIP_XATTRS --options runtime --timestamp \
             --entitlements "$bundle/Contents/Resources/Signing.entitlements" --sign "$devid" "$bundle"
     elif legacy_identity_installed; then
         sign_finder_new_file_extension "$bundle" "$LEGACY_IDENTITY"
-        [[ -f "$helper" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+        [[ -f "$helper" ]] && /usr/bin/codesign --force $STRIP_XATTRS \
             --identifier "$FAN_HELPER_ID" --sign "$LEGACY_IDENTITY" "$helper"
-        [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+        [[ -f "$adapter" ]] && /usr/bin/codesign --force $STRIP_XATTRS \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$LEGACY_IDENTITY" "$adapter"
-        /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$bundle"
+        /usr/bin/codesign --force $STRIP_XATTRS --sign "$LEGACY_IDENTITY" "$bundle"
     else
         sign_finder_new_file_extension "$bundle" -
-        [[ -f "$helper" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+        [[ -f "$helper" ]] && /usr/bin/codesign --force $STRIP_XATTRS \
             --identifier "$FAN_HELPER_ID" --sign - "$helper"
-        [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+        [[ -f "$adapter" ]] && /usr/bin/codesign --force $STRIP_XATTRS \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$adapter"
-        /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$bundle"
+        /usr/bin/codesign --force $STRIP_XATTRS --sign - "$bundle"
     fi
     [[ -f "$helper" ]] && /usr/bin/codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && /usr/bin/codesign --verify --strict "$adapter"
@@ -277,6 +287,7 @@ if (( TEST )); then
     TEST_OBJECT_DIR="build/objects/tests"
     mkdir -p "$TEST_OBJECT_DIR"
     TEST_SOURCES=(
+        Sources/Vorssaint/Compatibility/*.swift
         Sources/Vorssaint/Services/Media/MediaSupport.swift
         Sources/Vorssaint/Services/EventTapSupport.swift
         Sources/Vorssaint/Services/MainThreadGate.swift
@@ -738,7 +749,7 @@ else
             --app-icon AppIcon \
             --platform macosx \
             --target-device mac \
-            --minimum-deployment-target 14.0 \
+            --minimum-deployment-target "$MINIMUM_MACOS" \
             --enable-on-demand-resources NO \
             --output-partial-info-plist "$ICON_TMP/partial-info.plist" \
             >"$ICON_TMP/actool.log" 2>&1 && [[ -s "$ICON_TMP/catalog/Assets.car" ]]; then
@@ -853,40 +864,40 @@ codesign_app() {
     local target="$1"
     if [[ -n "$DEVID" ]]; then
         sign_finder_new_file_extension "$target" "$DEVID" 1
-        codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+        codesign_with_timestamp_retry --force $STRIP_XATTRS --options runtime --timestamp \
             --entitlements "$target/Contents/Resources/Signing.entitlements" --sign "$DEVID" "$target"
     elif legacy_identity_installed; then
         sign_finder_new_file_extension "$target" "$LEGACY_IDENTITY"
-        codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$target"
+        codesign --force $STRIP_XATTRS --sign "$LEGACY_IDENTITY" "$target"
     else
         sign_finder_new_file_extension "$target" -
-        codesign --force --strip-disallowed-xattrs --sign - "$target"
+        codesign --force $STRIP_XATTRS --sign - "$target"
     fi
 }
 
 codesign_fan_helper() {
     local target="$1"
     if [[ -n "$DEVID" ]]; then
-        codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+        codesign_with_timestamp_retry --force $STRIP_XATTRS --options runtime --timestamp \
             --identifier "$FAN_HELPER_ID" --sign "$DEVID" "$target"
     elif legacy_identity_installed; then
-        codesign --force --strip-disallowed-xattrs --identifier "$FAN_HELPER_ID" \
+        codesign --force $STRIP_XATTRS --identifier "$FAN_HELPER_ID" \
             --sign "$LEGACY_IDENTITY" "$target"
     else
-        codesign --force --strip-disallowed-xattrs --identifier "$FAN_HELPER_ID" --sign - "$target"
+        codesign --force $STRIP_XATTRS --identifier "$FAN_HELPER_ID" --sign - "$target"
     fi
 }
 
 codesign_now_playing_adapter() {
     local target="$1"
     if [[ -n "$DEVID" ]]; then
-        codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+        codesign_with_timestamp_retry --force $STRIP_XATTRS --options runtime --timestamp \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$DEVID" "$target"
     elif legacy_identity_installed; then
-        codesign --force --strip-disallowed-xattrs --identifier "$NOW_PLAYING_ADAPTER_ID" \
+        codesign --force $STRIP_XATTRS --identifier "$NOW_PLAYING_ADAPTER_ID" \
             --sign "$LEGACY_IDENTITY" "$target"
     else
-        codesign --force --strip-disallowed-xattrs --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$target"
+        codesign --force $STRIP_XATTRS --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$target"
     fi
 }
 

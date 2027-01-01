@@ -423,9 +423,9 @@ enum NotchCalendarSupport {
         // Foundation can encode the remainder of an invitation into a URL.
         // Let the detector find the link's end when the field contains prose.
         if !trimmed.contains(where: \.isWhitespace) {
-            if let direct = URL(string: trimmed), isMeetingURL(direct) { return direct }
+            if let direct = URL(written: trimmed), isMeetingURL(direct) { return direct }
             if !trimmed.contains("://"),
-               let https = URL(string: "https://" + trimmed), isMeetingURL(https) { return https }
+               let https = URL(written: "https://" + trimmed), isMeetingURL(https) { return https }
         }
         for candidate in urls(in: trimmed) where isMeetingURL(candidate) { return candidate }
         return nil
@@ -451,7 +451,7 @@ enum NotchCalendarSupport {
             hrefDetector.enumerateMatches(in: text, options: [], range: range) { match, _, _ in
                 guard let match, match.numberOfRanges > 1,
                       let hrefRange = Range(match.range(at: 1), in: text),
-                      let url = URL(string: String(text[hrefRange])) else { return }
+                      let url = URL(written: String(text[hrefRange])) else { return }
                 append(url)
             }
         }

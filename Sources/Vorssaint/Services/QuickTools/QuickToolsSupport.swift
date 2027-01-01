@@ -190,7 +190,7 @@ enum QuickToolsSupport {
         guard !trimmed.contains(where: { $0.isWhitespace }) else { return false }
         let lowercased = trimmed.lowercased()
         if lowercased.hasPrefix("data:") || lowercased.hasPrefix("blob:")
-            || (trimmed.contains("://") && URL(string: trimmed)?.scheme != nil) { return true }
+            || (trimmed.contains("://") && URL(written: trimmed)?.scheme != nil) { return true }
         let name = trimmed as NSString
         guard !name.deletingPathExtension.isEmpty, !name.pathExtension.isEmpty,
               let type = UTType(filenameExtension: name.pathExtension.lowercased()) else { return false }
@@ -204,7 +204,7 @@ enum QuickToolsSupport {
         let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               !trimmed.contains(where: { $0.isWhitespace }),
-              let url = URL(string: trimmed),
+              let url = URL(written: trimmed),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty

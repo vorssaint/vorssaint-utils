@@ -114,7 +114,7 @@ enum NotchMusicExtrasTests {
 
     private static func preferredPlayerLoading(_ suite: TestSuite) {
         typealias Player = NotchPreferredPlayer
-        var finished = false
+        let finished = TestFlag()
         Task { @MainActor in
             let loaded = await Player.loadInstalled {
                 [("org.example.Music", Thread.isMainThread ? "main" : "background")]
@@ -150,13 +150,13 @@ enum NotchMusicExtrasTests {
             let result = await cancelled.value
             suite.expect(result == nil && !scanned.isSignalled,
                          "a task cancelled before loading does not start an app scan")
-            finished = true
+            finished.isSet = true
         }
         let deadline = Date().addingTimeInterval(10)
-        while !finished, Date() < deadline {
+        while !finished.isSet, Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
-        suite.expect(finished, "preferred player loading contracts finish")
+        suite.expect(finished.isSet, "preferred player loading contracts finish")
     }
 
     private static func lyricScheduleContracts(_ suite: TestSuite) {

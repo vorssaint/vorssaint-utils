@@ -25,6 +25,13 @@ IDENTITY="Vorssaint Utils Signing"
 KC="$HOME/Library/Keychains/vorssaint-signing.keychain-db"
 KCPASS="vorssaint-signing"
 
+# Clears attributes codesign refuses. The codesign of macOS 13 lacks the option;
+# the bundle is also cleaned with xattr before it is signed.
+STRIP_XATTRS=""
+if [[ "$(/usr/bin/codesign --strip-disallowed-xattrs 2>&1 || true)" != *"unrecognized option"* ]]; then
+    STRIP_XATTRS="--strip-disallowed-xattrs"
+fi
+
 # A find-identity listing also names certificates codesign then rejects, and -v
 # excludes every self-signed one; ask codesign itself with a throwaway copy.
 identity_can_sign() {
@@ -34,7 +41,7 @@ identity_can_sign() {
     security unlock-keychain -p "$KCPASS" "$KC" 2>/dev/null || true
     probe="$(mktemp)"
     cp /bin/echo "$probe"
-    codesign --force --strip-disallowed-xattrs --sign "$IDENTITY" "$probe" >/dev/null 2>&1 && signed=0
+    codesign --force $STRIP_XATTRS --sign "$IDENTITY" "$probe" >/dev/null 2>&1 && signed=0
     rm -f "$probe"
     return $signed
 }

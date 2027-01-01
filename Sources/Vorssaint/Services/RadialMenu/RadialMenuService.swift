@@ -735,7 +735,7 @@ final class RadialMenuService: ObservableObject {
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .url:
             if let normalized = RadialMenuSupport.normalizedURL(item.payload),
-               let url = URL(string: normalized) {
+               let url = URL(written: normalized) {
                 NSWorkspace.shared.open(url)
             }
         case .shortcut:

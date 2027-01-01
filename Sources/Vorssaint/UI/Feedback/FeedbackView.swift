@@ -43,7 +43,7 @@ struct FeedbackView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "bubble.left.and.text.bubble.right.fill")
+            Image(systemName: "bubble.left.and.text.bubble.right.fill".availableSymbol)
                 .font(.title2)
                 .foregroundStyle(.tint)
             Text(strings.windowTitle)
@@ -83,7 +83,7 @@ struct FeedbackView: View {
                             }
                         }
                         .frame(minHeight: 145)
-                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 9))
+                        .background(.secondaryBackground, in: RoundedRectangle(cornerRadius: 9))
                         .overlay {
                             RoundedRectangle(cornerRadius: 9)
                                 .strokeBorder(.separator, lineWidth: 1)

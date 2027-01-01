@@ -5241,7 +5241,7 @@ final class NotchService: ObservableObject {
         let reaction = NotchMascotSupport.powerReaction(pluggedIn: pluggedIn, charged: charged, low: low)
         show(NotchNotice(event: .battery, title: title,
                          detail: next.chargePercent.map { "\($0)%" } ?? "",
-                         symbol: next.externalConnected ? "battery.100percent.bolt" : "battery.25percent",
+                         symbol: next.externalConnected ? "battery.100percent.bolt".availableSymbol : "battery.25percent".availableSymbol,
                          mascot: reaction))
         if let reaction { reactMascot(reaction) }
     }

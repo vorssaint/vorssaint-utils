@@ -317,7 +317,7 @@ struct MetricDetailView: View {
                         speed.start()
                     } label: {
                         Label(speed.downloadMbps == nil ? l10n.s.speedTestRun : l10n.s.speedTestAgain,
-                              systemImage: "gauge.with.dots.needle.67percent")
+                              systemImage: "gauge.with.dots.needle.67percent".availableSymbol)
                             .font(.system(size: 11))
                     }
                     .buttonStyle(.bordered)
