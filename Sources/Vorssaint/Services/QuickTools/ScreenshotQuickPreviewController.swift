@@ -202,7 +202,8 @@ final class ScreenshotQuickPreviewController {
 
     /// Closing while a share link is being made would delete that link.
     private func dismissForClickElsewhere() {
-        guard !model.sharing else { return }
+        let closesOutside = UserDefaults.standard.object(forKey: DefaultsKey.notchCaptureCloseOnClickOutside) as? Bool ?? true
+        guard closesOutside, !model.sharing else { return }
         close()
     }
 

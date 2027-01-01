@@ -1022,6 +1022,7 @@ enum DefaultsKey {
     static let notchClipboardWindow = "notchClipboardWindow"
     static let notchClipboardCardSize = "notchClipboardCardSize"
     static let notchCapture = "notchCapture"
+    static let notchCaptureCloseOnClickOutside = "notchCaptureCloseOnClickOutside"
     static let notchTrackChange = "notchTrackChange"
     // Legacy backup key. Resting content is now selected explicitly by notchIdleContent.
     static let notchMusicActivity = "notchMusicActivity"
@@ -1648,6 +1649,7 @@ enum Defaults {
         DefaultsKey.notchClipboardWindow: true,
         DefaultsKey.notchClipboardCardSize: NotchClipboardCardSize.comfortable.rawValue,
         DefaultsKey.notchCapture: true,
+        DefaultsKey.notchCaptureCloseOnClickOutside: true,
         DefaultsKey.notchTrackChange: true,
         DefaultsKey.notchMusicActivity: false,
         DefaultsKey.notchShowInCaptures: true,

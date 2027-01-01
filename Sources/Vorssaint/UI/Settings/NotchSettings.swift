@@ -67,6 +67,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchClipboardCardSize) private var clipboardCardSize = NotchClipboardCardSize.comfortable.rawValue
     @AppStorage(DefaultsKey.screenshotDefaultAction) private var captureAction = ""
     @AppStorage(DefaultsKey.notchCapture) private var capture = true
+    @AppStorage(DefaultsKey.notchCaptureCloseOnClickOutside) private var captureClosesOnOutsideClick = true
     @AppStorage(DefaultsKey.notchTrackChange) private var trackChange = true
     @AppStorage(DefaultsKey.notchShowPlayingMusic) private var showPlayingMusic = true
     @AppStorage(DefaultsKey.notchIncludeOtherPlayers) private var includeOtherPlayers = true
@@ -556,6 +557,8 @@ struct NotchSettings: View {
             SettingsFeatureSwitchRow(symbol: "camera.viewfinder", title: text.captureActivity, isOn: $capture, feature: .screenshot)
             if capture, AppFeature.screenshot.isAvailable {
                 ScreenshotDefaultActionPicker(strings: FeatureStrings.screenshot(l10n.language), selection: $captureAction)
+                    .padding(.leading, settingsRowTextInset)
+                Toggle(FeatureStrings.scratchpad(l10n.language).closeOnClickOutside, isOn: $captureClosesOnOutsideClick)
                     .padding(.leading, settingsRowTextInset)
             }
         case .scratchpad:
