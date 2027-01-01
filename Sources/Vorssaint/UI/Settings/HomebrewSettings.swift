@@ -102,6 +102,7 @@ struct HomebrewSettings: View {
                     searchButton
                     refreshButton
                     updateHomebrewButton
+                    cleanupCacheButton
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
@@ -112,6 +113,7 @@ struct HomebrewSettings: View {
                         searchButton
                         refreshButton
                         updateHomebrewButton
+                        cleanupCacheButton
                         Spacer(minLength: 0)
                     }
                 }
@@ -180,6 +182,17 @@ struct HomebrewSettings: View {
             Label(l10n.s.homebrewUpdateHomebrew, systemImage: "arrow.triangle.2.circlepath")
         }
         .fixedSize()
+        .disabled(homebrew.isBusy)
+    }
+
+    private var cleanupCacheButton: some View {
+        Button {
+            pendingAction = HomebrewPendingAction(action: .cleanupCache)
+        } label: {
+            Label(l10n.s.homebrewCleanupCache, systemImage: "trash")
+        }
+        .fixedSize()
+        .help(l10n.s.homebrewCleanupCache)
         .disabled(homebrew.isBusy)
     }
 
@@ -743,12 +756,16 @@ struct HomebrewSettings: View {
         case .upgrade: return l10n.s.homebrewConfirmUpgradeTitle
         case .upgradeAll: return l10n.s.homebrewConfirmUpgradeAllTitle
         case .updateHomebrew: return l10n.s.homebrewConfirmUpdateHomebrewTitle
+        case .cleanupCache: return l10n.s.homebrewConfirmCleanupCacheTitle
         }
     }
 
     private func confirmationBody(for action: HomebrewPendingAction) -> String {
         if action.action == .updateHomebrew {
             return l10n.s.homebrewConfirmUpdateHomebrewBody
+        }
+        if action.action == .cleanupCache {
+            return l10n.s.homebrewConfirmCleanupCacheBody
         }
         if action.action == .upgradeAll {
             return l10n.s.homebrewConfirmUpgradeAllBody
@@ -766,6 +783,8 @@ struct HomebrewSettings: View {
             return l10n.s.homebrewConfirmUpgradeAllBody
         case .updateHomebrew:
             return l10n.s.homebrewConfirmUpdateHomebrewBody
+        case .cleanupCache:
+            return l10n.s.homebrewConfirmCleanupCacheBody
         }
         return String(format: format, package.displayName)
     }
@@ -777,6 +796,7 @@ struct HomebrewSettings: View {
         case .upgrade: return l10n.s.homebrewUpgrade
         case .upgradeAll: return l10n.s.homebrewUpgradeAll
         case .updateHomebrew: return l10n.s.homebrewUpdateHomebrew
+        case .cleanupCache: return l10n.s.homebrewCleanupCache
         }
     }
 
@@ -793,6 +813,8 @@ struct HomebrewSettings: View {
             homebrew.upgradeAll()
         case .updateHomebrew:
             homebrew.updateHomebrew()
+        case .cleanupCache:
+            homebrew.cleanupCache()
         }
     }
 
@@ -829,6 +851,7 @@ struct HomebrewSettings: View {
         case .upgrade: return l10n.s.homebrewOperationUpgrading
         case .upgradeAll: return l10n.s.homebrewOperationUpgrading
         case .updateHomebrew: return l10n.s.homebrewOperationRefreshing
+        case .cleanupCache: return l10n.s.homebrewOperationFinalizing
         }
     }
 

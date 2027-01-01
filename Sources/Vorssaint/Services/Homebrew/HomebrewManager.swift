@@ -298,6 +298,10 @@ final class HomebrewManager: ObservableObject {
         perform(.updateHomebrew, package: nil)
     }
 
+    func cleanupCache() {
+        perform(.cleanupCache, package: nil)
+    }
+
     func cancelOperation() {
         guard operation != nil else { return }
         cancelRequested = true
@@ -422,22 +426,26 @@ final class HomebrewManager: ObservableObject {
                 if self.cancelRequested { self.appendLog("\nCancelled.\n") }
                 if status == 0 {
                     self.markOperationComplete(result: .succeeded,
-                                               phase: .refreshing,
+                                               phase: action == .cleanupCache ? .finalizing : .refreshing,
                                                activity: nil)
                     if action.clearsSelectionOnSuccess {
                         if self.selectedPackage?.id == package?.id {
                             self.clearSelection()
                         }
                     }
-                    self.refreshInstalled()
-                    if !action.clearsSelectionOnSuccess, let package {
-                        self.select(package)
+                    if action != .cleanupCache {
+                        self.refreshInstalled()
+                        if !action.clearsSelectionOnSuccess, let package {
+                            self.select(package)
+                        }
                     }
                 } else if self.cancelRequested {
                     self.markOperationComplete(result: .cancelled,
                                                phase: self.operationStatus?.phase ?? .finalizing,
                                                activity: nil)
-                    self.refreshInstalled(clearingError: false)
+                    if action != .cleanupCache {
+                        self.refreshInstalled(clearingError: false)
+                    }
                 } else if HomebrewCommandBuilder.needsTerminalFallback(output: output) {
                     self.terminalFallbackCommand = HomebrewCommandBuilder.shellCommand(command)
                     self.markOperationComplete(result: .needsTerminal,
@@ -445,7 +453,9 @@ final class HomebrewManager: ObservableObject {
                                                activity: HomebrewProgressParser.visibleError(from: output))
                     // Same partly-done case: `upgrade` moves the formulae, then a
                     // cask asks for a password and brew stops there.
-                    self.refreshInstalled(clearingError: false)
+                    if action != .cleanupCache {
+                        self.refreshInstalled(clearingError: false)
+                    }
                 } else if let tap = HomebrewCommandBuilder.untrustedTapName(fromOutput: output) {
                     self.presentUntrustedTap(tap) { [weak self] in
                         self?.perform(action, package: package, command: commandOverride, fromUninstaller: fromUninstaller)
@@ -467,7 +477,9 @@ final class HomebrewManager: ObservableObject {
                     // `upgrade` skip that one, upgrade the rest and still exit
                     // non-zero. Re-read regardless, or the panel keeps showing the
                     // versions from before a run that moved most of them.
-                    self.refreshInstalled(clearingError: false)
+                    if action != .cleanupCache {
+                        self.refreshInstalled(clearingError: false)
+                    }
                 }
                 self.cancelRequested = false
             }
@@ -495,6 +507,8 @@ final class HomebrewManager: ObservableObject {
             return HomebrewCommandBuilder.upgradeAll(brewPath: brewPath)
         case .updateHomebrew:
             return HomebrewCommandBuilder.update(brewPath: brewPath)
+        case .cleanupCache:
+            return HomebrewCommandBuilder.cleanupCache(brewPath: brewPath)
         }
     }
 
@@ -516,6 +530,8 @@ final class HomebrewManager: ObservableObject {
         switch action {
         case .install, .upgrade, .upgradeAll, .updateHomebrew:
             return .preparing
+        case .cleanupCache:
+            return .finalizing
         case .uninstall:
             return .uninstalling
         }

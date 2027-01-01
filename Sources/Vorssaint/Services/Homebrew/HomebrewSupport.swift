@@ -228,12 +228,13 @@ struct HomebrewOperation {
         case upgrade
         case upgradeAll
         case updateHomebrew
+        case cleanupCache
 
         var clearsSelectionOnSuccess: Bool {
             switch self {
             case .uninstall:
                 return true
-            case .install, .upgrade, .upgradeAll, .updateHomebrew:
+            case .install, .upgrade, .upgradeAll, .updateHomebrew, .cleanupCache:
                 return false
             }
         }
@@ -248,6 +249,8 @@ struct HomebrewOperation {
                 return "arrow.up.circle.fill"
             case .updateHomebrew:
                 return "arrow.triangle.2.circlepath"
+            case .cleanupCache:
+                return "trash"
             }
         }
     }
@@ -411,6 +414,10 @@ enum HomebrewCommandBuilder {
 
     static func update(brewPath: String) -> HomebrewCommand {
         HomebrewCommand(executable: brewPath, arguments: ["update"])
+    }
+
+    static func cleanupCache(brewPath: String) -> HomebrewCommand {
+        HomebrewCommand(executable: brewPath, arguments: ["cleanup", "--prune=all"])
     }
 
     static func search(brewPath: String, kind: HomebrewPackageKind, query: String) -> HomebrewCommand {
@@ -698,6 +705,9 @@ enum HomebrewProgressParser {
             || lower.contains("upgraded") {
             return .upgrading
         }
+        if action == .cleanupCache {
+            return .finalizing
+        }
         if action == .updateHomebrew,
            (lower.contains("updating")
             || lower.contains("updated")
@@ -716,6 +726,8 @@ enum HomebrewProgressParser {
                 return .upgrading
             case .updateHomebrew:
                 return .refreshing
+            case .cleanupCache:
+                return .finalizing
             case .install:
                 return .installing
             }
