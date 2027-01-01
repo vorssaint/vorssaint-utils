@@ -87,6 +87,15 @@ struct DiskReading: Equatable {
 
     var isEmpty: Bool { devices.isEmpty }
 
+    /// The volume the menu bar summarizes. The volume mounted at "/" is the
+    /// one macOS booted from, even when that is an external drive, so prefer
+    /// it over the first internal volume.
+    var primaryDevice: DiskDeviceReading? {
+        devices.first(where: { $0.mountPath == "/" })
+            ?? devices.first(where: { $0.isInternal })
+            ?? devices.first
+    }
+
     var uniqueIODevices: [DiskDeviceReading] {
         var seen = Set<String>()
         return devices.filter { device in

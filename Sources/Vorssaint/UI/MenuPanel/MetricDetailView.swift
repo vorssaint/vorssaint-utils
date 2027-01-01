@@ -729,8 +729,7 @@ struct MetricDetailView: View {
     }
 
     private func primaryDisk(from reading: DiskReading?) -> DiskDeviceReading? {
-        guard let devices = reading?.devices, !devices.isEmpty else { return nil }
-        return devices.first(where: { $0.isInternal }) ?? devices.first
+        reading?.primaryDevice
     }
 
     private func diskActivity(from reading: DiskReading?) -> (read: Double, write: Double)? {
