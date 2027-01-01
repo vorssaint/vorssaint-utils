@@ -208,6 +208,10 @@ enum UninstallerTrashTests {
             }
             for url in [prefs, extPrefs] { try Data("fixture".utf8).write(to: url) }
             func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+            func isDone(_ phase: AppUninstaller.Phase) -> Bool {
+                if case .done = phase { return true }
+                return false
+            }
             func openReview() {
                 model.reset()
                 Watcher.offer(move)
@@ -306,6 +310,17 @@ enum UninstallerTrashTests {
                          && exists(trash.appendingPathComponent(prefs.lastPathComponent))
                          && exists(trash.appendingPathComponent(named.lastPathComponent)),
                          "confirmation rereads nested owners and groups, and moves only exclusive data to the fixture Trash")
+            // Put Back, then move the same bundle to the Trash again while the
+            // finished result is still on screen: it is a new move, not an echo.
+            let finishedPhase = model.phase
+            try fm.moveItem(at: discarded, to: original)
+            try fm.moveItem(at: original, to: discarded)
+            let openingsBeforeRepeat = delegate.openings
+            Watcher.offer(move)
+            suite.expect(isDone(finishedPhase) && delegate.openings == openingsBeforeRepeat + 1 && model.phase == .scanning,
+                         "a finished result does not hold back a later move of the same app to the Trash")
+            DispatchQueue.drain()
+            brew.callback?(.success(nil))
 
             model.reset()
             try fm.moveItem(at: discarded, to: original)
@@ -358,6 +373,25 @@ enum UninstallerTrashTests {
                     try fm.moveItem(at: discarded, to: trash.appendingPathComponent("Previous Editor.app"))
                 }
             }
+            // The last pass moved the app to the Trash itself. Finder reports
+            // that rename after the removal has finished; it is not a new offer.
+            // The reinstalled bundle is a new file, so the first move is stale.
+            guard let movedInode = UninstallerSupport.fileIdentity(at: discarded)?.inode,
+                  let echo = UninstallerSupport.TrashMove(from: original, to: discarded, inode: movedInode, home: home),
+                  echo.isLastCopy(registered: workspace.registered[id] ?? [], running: false, home: home) else {
+                suite.expect(false, "the uninstaller's own move must otherwise qualify for an offer")
+                return
+            }
+            let openingsBeforeEcho = delegate.openings
+            let echoedPhase = model.phase
+            Watcher.offer(echo)
+            suite.expect(isDone(echoedPhase) && exists(discarded) && delegate.openings == openingsBeforeEcho
+                         && model.phase == echoedPhase,
+                         "the uninstaller's own move of an app to the Trash does not reopen it")
+            model.reset()
+            Watcher.offer(echo)
+            suite.expect(delegate.openings == openingsBeforeEcho && model.phase == .empty,
+                         "a late report of that move stays ignored after the finished result is closed")
 
             model.reset()
             _ = model.select(appURL: other)
