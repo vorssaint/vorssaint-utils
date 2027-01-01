@@ -5,6 +5,7 @@ import Foundation
 
 enum MonitorSamplingKind: String {
     case cpu
+    case loadAverage
     case memory
     case network
     case disk
@@ -94,14 +95,14 @@ enum MonitorSamplingPolicy {
                 return 15
             case .connectedDevices:
                 return 2
-            case .cpu, .memory, .network, .disk, .power, .powerDraw, .gpuUsage, .gpuUsageMenuBar,
+            case .cpu, .loadAverage, .memory, .network, .disk, .power, .powerDraw, .gpuUsage, .gpuUsageMenuBar,
                  .temperature, .temperatureMenuBar, .fanSpeed, .fanSpeedMenuBar:
                 return 1
             }
         }
 
         switch kind {
-        case .cpu, .memory, .network, .powerDraw, .gpuUsageMenuBar, .temperatureMenuBar, .fanSpeedMenuBar:
+        case .cpu, .loadAverage, .memory, .network, .powerDraw, .gpuUsageMenuBar, .temperatureMenuBar, .fanSpeedMenuBar:
             return 1
         case .gpuUsage:
             return 10

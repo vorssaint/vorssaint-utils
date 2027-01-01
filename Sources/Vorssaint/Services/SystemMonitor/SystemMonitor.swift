@@ -42,6 +42,7 @@ struct SystemSnapshot {
     /// those repeats apart from fresh readings.
     var cpuUsageReadAt: TimeInterval?
     var cpuCoreUsage: [Double?] = [] // 0...1 per logical core, only while the menu panel shows the CPU row
+    var loadAverages: [Double]?     // 1, 5, and 15 minutes, in that order
     var gpuUsage: Double?          // 0...1
     var memoryUsed: UInt64?
     var memoryAppUsed: UInt64?
@@ -490,6 +491,7 @@ final class SystemMonitor: ObservableObject {
 
     private struct SamplingPlan: Equatable {
         var needCPU = false
+        var needLoadAverage = false
         var needCPUCores = false
         var needMemory = false
         var needNetwork = false
@@ -527,7 +529,7 @@ final class SystemMonitor: ObservableObject {
         }
 
         var any: Bool {
-            needCPU || needMemory || needNetwork || needDisk || needPower ||
+            needCPU || needLoadAverage || needMemory || needNetwork || needDisk || needPower ||
                 needPeripheralBattery || needGPUUsage || needTemperature || needFanSpeed || needConnectedDevices
         }
     }
@@ -616,6 +618,7 @@ final class SystemMonitor: ObservableObject {
         func available(_ feature: AppFeature) -> Bool {
             defaults.bool(forKey: feature.availabilityKey)
         }
+        plan.needLoadAverage = available(.monitorCPU) && defaults.bool(forKey: DefaultsKey.menuBarLoadAverage)
         if !available(.monitorCPU) {
             plan.needCPU = false
             plan.needCPUCores = false
@@ -691,6 +694,7 @@ final class SystemMonitor: ObservableObject {
     private static func neededKinds(of plan: SamplingPlan) -> [MonitorSamplingKind] {
         var kinds: [MonitorSamplingKind] = []
         if plan.needCPU { kinds.append(.cpu) }
+        if plan.needLoadAverage { kinds.append(.loadAverage) }
         if plan.needMemory { kinds.append(.memory) }
         if plan.needNetwork { kinds.append(.network) }
         if plan.needDisk { kinds.append(.disk) }
@@ -773,6 +777,13 @@ final class SystemMonitor: ObservableObject {
                                                                 forced: forcing)
                 if sample { sampledAnything = true }
                 return sample
+            }
+
+            if plan.needLoadAverage, take(.loadAverage) {
+                var averages = [0.0, 0.0, 0.0]
+                if getloadavg(&averages, 3) == 3 {
+                    next.loadAverages = averages
+                }
             }
 
             // Per-core reads that pause restart from a fresh baseline.

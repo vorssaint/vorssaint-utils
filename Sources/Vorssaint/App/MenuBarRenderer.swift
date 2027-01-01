@@ -5,13 +5,14 @@ import AppKit
 
 /// A live reading the user can pin next to the menu bar icon.
 enum MenuBarMetric: String, CaseIterable, Identifiable {
-    case cpu, gpu, memory, cpuTemperature, gpuTemperature, batteryTemperature, network, diskUsage, diskActivity, battery, batteryTime, peripheralBattery, power, fanSpeed, connectedDevices
+    case cpu, loadAverage, gpu, memory, cpuTemperature, gpuTemperature, batteryTemperature, network, diskUsage, diskActivity, battery, batteryTime, peripheralBattery, power, fanSpeed, connectedDevices
 
     var id: String { rawValue }
 
     var defaultsKey: String {
         switch self {
         case .cpu: return DefaultsKey.menuBarCPU
+        case .loadAverage: return DefaultsKey.menuBarLoadAverage
         case .gpu: return DefaultsKey.menuBarGPU
         case .memory: return DefaultsKey.menuBarMemory
         case .cpuTemperature: return DefaultsKey.menuBarCPUTemperature
@@ -32,6 +33,7 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .cpu: return "cpu"
+        case .loadAverage: return "waveform.path.ecg"
         case .gpu: return "rectangle.connected.to.line.below"
         case .memory: return "memorychip"
         case .cpuTemperature: return "cpu"
@@ -52,6 +54,7 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
     func title(_ strings: Strings) -> String {
         switch self {
         case .cpu: return strings.monitorShowCPU
+        case .loadAverage: return FeatureStrings.loadAverage(L10n.shared.language).title
         case .gpu: return strings.monitorShowGPU
         case .memory: return strings.monitorShowMemory
         case .cpuTemperature: return strings.monitorShowCPUTemperature
@@ -70,7 +73,7 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
     }
 
     static let defaultOrder: [MenuBarMetric] = [
-        .cpu, .cpuTemperature,
+        .cpu, .cpuTemperature, .loadAverage,
         .gpu, .gpuTemperature,
         .memory,
         .battery, .batteryTime, .batteryTemperature, .peripheralBattery,
@@ -92,7 +95,7 @@ enum MenuBarMetric: String, CaseIterable, Identifiable {
     /// pinned in defaults but stops rendering (and sampling) until it returns.
     var feature: AppFeature {
         switch self {
-        case .cpu, .cpuTemperature: return .monitorCPU
+        case .cpu, .cpuTemperature, .loadAverage: return .monitorCPU
         case .gpu, .gpuTemperature: return .monitorGPU
         case .memory: return .monitorMemory
         case .network: return .monitorNetwork
@@ -353,6 +356,11 @@ enum MenuBarRenderer {
 
         for metric in metrics {
             switch metric {
+            case .loadAverage:
+                if let averages = snapshot.loadAverages {
+                    let label = FeatureStrings.loadAverage(L10n.shared.language).menuBarLabel
+                    groups.append([.text("\(label) \(MetricFormat.loadAverages(averages))")])
+                }
             case .cpu, .cpuTemperature:
                 if combineTemperatures {
                     guard !renderedCPU else { break }
@@ -659,6 +667,8 @@ enum MenuBarRenderer {
         switch (preset, metric) {
         case (_, .cpu), (_, .gpu):
             return 11      // symbol + " CPU 100%"
+        case (_, .loadAverage):
+            return FeatureStrings.loadAverage(L10n.shared.language).menuBarLabel.count + 18 // " 99.99 99.99 99.99"
         case (_, .memory):
             return MemoryMenuBarStyle.current.showsDot ? 13 : 11
         case (_, .cpuTemperature), (_, .gpuTemperature), (_, .batteryTemperature):
@@ -1163,6 +1173,7 @@ enum MenuBarRenderer {
     private static func estimatedSnapshot(fanCount: Int) -> SystemSnapshot {
         var snapshot = SystemSnapshot()
         snapshot.cpuUsage = 1
+        snapshot.loadAverages = [99.99, 99.99, 99.99]
         snapshot.gpuUsage = 1
         snapshot.memoryUsed = 100
         snapshot.memoryAppUsed = 100
