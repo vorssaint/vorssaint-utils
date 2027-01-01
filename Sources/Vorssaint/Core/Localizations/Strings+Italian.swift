@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "Formato non supportato da macOS.",
 
         shelfName: "Ripiano",
+        showDesktopName: "Mostra desktop / Ripristina",
+        showDesktopScopeCurrentDisplay: "Solo display attuale",
+        showDesktopScopeAllDisplays: "Tutti i display",
         shelfEnable: "Area temporanea per trascinare i file",
         shelfEnableCaption: "Uno spazio fluttuante per raccogliere file, immagini e testo, da trascinare poi ovunque.",
         shelfHowTitle: "Come si usa",

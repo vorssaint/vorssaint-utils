@@ -741,6 +741,9 @@ struct Strings {
 
     // MARK: Feature — temporary shelf
     let shelfName: String
+    let showDesktopName: String
+    let showDesktopScopeCurrentDisplay: String
+    let showDesktopScopeAllDisplays: String
     let shelfEnable: String
     let shelfEnableCaption: String
     let shelfHowTitle: String
@@ -1925,6 +1928,9 @@ extension Strings {
         mediaErrorUnsupported: "Formato não suportado pelo macOS.",
 
         shelfName: "Área temporária",
+        showDesktopName: "Minimizar ou restaurar janelas com uma tecla",
+        showDesktopScopeCurrentDisplay: "Somente tela atual",
+        showDesktopScopeAllDisplays: "Todas as telas",
         shelfEnable: "Área temporária para arrastar arquivos",
         shelfEnableCaption: "Um espaço flutuante para juntar arquivos, imagens e textos e arrastá-los depois para qualquer app.",
         shelfHowTitle: "Como usar",
@@ -3077,6 +3083,9 @@ extension Strings {
         mediaErrorUnsupported: "Format not supported by macOS.",
 
         shelfName: "Shelf",
+        showDesktopName: "Show Desktop / Restore",
+        showDesktopScopeCurrentDisplay: "Current display only",
+        showDesktopScopeAllDisplays: "All displays",
         shelfEnable: "Temporary area for dragging files",
         shelfEnableCaption: "A floating spot to gather files, images and text, then drag them anywhere later.",
         shelfHowTitle: "How to use",

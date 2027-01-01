@@ -556,6 +556,9 @@ extension Strings {
         mediaErrorUnsupported: "Formaat niet ondersteund door macOS.",
 
         shelfName: "Bestandsplank",
+        showDesktopName: "Bureaublad tonen / Herstellen",
+        showDesktopScopeCurrentDisplay: "Alleen huidig scherm",
+        showDesktopScopeAllDisplays: "Alle schermen",
         shelfEnable: "Tijdelijke plek voor gesleepte bestanden",
         shelfEnableCaption: "Een zwevende plek om bestanden, afbeeldingen en tekst te verzamelen en later ergens naartoe te slepen.",
         shelfHowTitle: "Gebruik",

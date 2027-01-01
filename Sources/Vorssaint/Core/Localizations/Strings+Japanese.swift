@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "macOS が対応していない形式です。",
 
         shelfName: "シェルフ",
+        showDesktopName: "デスクトップの表示 / 復元",
+        showDesktopScopeCurrentDisplay: "現在のディスプレイのみ",
+        showDesktopScopeAllDisplays: "すべてのディスプレイ",
         shelfEnable: "ファイルをドラッグする一時置き場",
         shelfEnableCaption: "ファイル、画像、テキストを集めておき、あとからどこへでもドラッグできるフローティングの置き場です。",
         shelfHowTitle: "使いかた",

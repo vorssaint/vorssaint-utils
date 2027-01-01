@@ -559,6 +559,9 @@ extension Strings {
         mediaErrorUnsupported: "macOS에서 지원하지 않는 형식입니다.",
 
         shelfName: "선반",
+        showDesktopName: "바탕화면 표시 / 복원",
+        showDesktopScopeCurrentDisplay: "현재 디스플레이만",
+        showDesktopScopeAllDisplays: "모든 디스플레이",
         shelfEnable: "파일을 드래그해 두는 임시 공간",
         shelfEnableCaption: "파일, 이미지, 텍스트를 모아 두었다가 나중에 어디든 드래그할 수 있는 떠 있는 공간입니다.",
         shelfHowTitle: "사용 방법",

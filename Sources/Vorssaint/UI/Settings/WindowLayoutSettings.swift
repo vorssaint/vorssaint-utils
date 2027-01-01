@@ -12,6 +12,8 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowMaximizeEnabled) private var maximizeEnabled = false
     @ObservedObject private var pointerDisplay = PointerDisplayService.shared
     @AppStorage(DefaultsKey.pointerDisplayEnabled) private var pointerDisplayEnabled = false
+    @AppStorage(DefaultsKey.showDesktopEnabled) private var showDesktopEnabled = false
+    @AppStorage(DefaultsKey.showDesktopScopeAllDisplays) private var showDesktopScopeAllDisplays = false
     @AppStorage(DefaultsKey.panelUtilityWindowLayout) private var showInPanel = true
     @AppStorage(DefaultsKey.windowLayoutShortcutsEnabled) private var shortcutsEnabled = true
     @AppStorage(DefaultsKey.windowDirectionalEnabled) private var directionalEnabled = false
@@ -64,6 +66,10 @@ struct WindowLayoutSettings: View {
             // when it is the only one of the two still switched on in the hub.
             if AppFeature.windowMaximizer.isAvailable {
                 windowMaximizerSection
+            }
+
+            if AppFeature.showDesktop.isAvailable {
+                showDesktopSection
             }
 
             if AppFeature.windowLayout.isAvailable || AppFeature.windowMaximizer.isAvailable {
@@ -273,6 +279,32 @@ struct WindowLayoutSettings: View {
             WindowMaximizerExclusionsList()
         }
         .settingsFormSectionAnchor(.windowMaximizer)
+    }
+
+    private var showDesktopSection: some View {
+        Section {
+            Toggle(l10n.s.showDesktopName, isOn: $showDesktopEnabled)
+                .onChange(of: showDesktopEnabled) { _, _ in
+                    DesktopToggleService.shared.sync()
+                }
+            Text(l10n.s.showDesktopScopeCurrentDisplay)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if showDesktopEnabled {
+                Picker(l10n.s.showDesktopScopeCurrentDisplay, selection: $showDesktopScopeAllDisplays) {
+                    Text(l10n.s.showDesktopScopeCurrentDisplay).tag(false)
+                    Text(l10n.s.showDesktopScopeAllDisplays).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: showDesktopScopeAllDisplays) { _, _ in
+                    DesktopToggleService.shared.sync()
+                }
+                ShortcutPreferenceRow(role: .showDesktop,
+                                      isEnabled: showDesktopEnabled) {
+                    DesktopToggleService.shared.sync()
+                }
+            }
+        }
     }
 
     private var directionalTrigger: WindowDirectionalTrigger {

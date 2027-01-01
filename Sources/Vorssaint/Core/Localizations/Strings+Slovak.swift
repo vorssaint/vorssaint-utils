@@ -558,6 +558,9 @@ extension Strings {
         mediaErrorUnsupported: "Formát, ktorý macOS nepodporuje.",
 
         shelfName: "Polica",
+        showDesktopName: "Zobraziť plochu / Obnoviť",
+        showDesktopScopeCurrentDisplay: "Iba aktuálna obrazovka",
+        showDesktopScopeAllDisplays: "Všetky obrazovky",
         shelfEnable: "Dočasné miesto na ťahanie súborov",
         shelfEnableCaption: "Plávajúce miesto, kam zhromaždíte súbory, obrázky a text a neskôr ich potiahnete kamkoľvek.",
         shelfHowTitle: "Ako sa to používa",
