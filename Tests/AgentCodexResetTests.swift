@@ -61,6 +61,32 @@ enum AgentCodexResetTests {
                         && business?.windows.first?.resetsAt == Date(timeIntervalSince1970: 1793491201),
                      "a Business account's individual allowance is used when its legacy windows are empty")
 
+        func credits(_ value: String) -> AgentCreditBalance? {
+            AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":100,"windowDurationMins":300},"credits":\#(value)}}}"#),
+                                    observed: now)?.creditBalance
+        }
+        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":"1234.6"}"#) == AgentCreditBalance(unlimited: false, balance: 1234.6)
+                        && credits(#"{"hasCredits":false,"unlimited":true,"balance":null}"#) == AgentCreditBalance(unlimited: true, balance: nil),
+                     "the main allowance carries the account's credit balance, or that its credits are unlimited")
+        suite.expect(credits(#"{"hasCredits":true,"unlimited":false,"balance":null}"#) == AgentCreditBalance(unlimited: false, balance: nil)
+                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"lots"}"#) == AgentCreditBalance(unlimited: false, balance: nil)
+                        && credits(#"{"hasCredits":true,"unlimited":false,"balance":"-5"}"#) == AgentCreditBalance(unlimited: false, balance: nil),
+                     "credits whose amount is missing or unreadable stay available, never zero")
+        suite.expect(credits(#"{"hasCredits":false,"unlimited":false,"balance":"0"}"#) == nil && credits("null") == nil
+                        && AgentCodexServer.limits(json(#"{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":5,"windowDurationMins":300}}}}"#),
+                                                   observed: now)?.creditBalance == nil,
+                     "an account without credits, or a Codex that does not report them, shows none")
+        let half = FeatureStrings.notchAgents(.enUS).creditBalance(
+            AgentCreditBalance(unlimited: false, balance: 812.5), locale: Locale(identifier: "en_US"))
+        suite.expect(half.contains("813") && !half.contains("812"),
+                     "a half credit rounds up, as Codex shows the balance")
+        func amount(_ balance: Double, compact: Bool = false) -> String {
+            NotchAgentStrings.creditAmount(balance, compact: compact, locale: Locale(identifier: "en_US"))
+        }
+        suite.expect(amount(0.3) == "< 1" && amount(0.49) == "< 1" && amount(0.49, compact: true) == "< 1"
+                        && amount(0.5) == "1" && amount(1234.6) == "1,235" && amount(1234.6, compact: true) == "1.2K",
+                     "a balance under half a credit reads as under one credit, never 0")
+
         let countOnly = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":{"availableCount":2,"credits":null}}"#), now: now)
         let none = AgentCodexServer.summary(json(#"{"rateLimitResetCredits":null}"#), now: now)
         suite.expect(countOnly?.available == 2 && countOnly?.resets.isEmpty == true && countOnly?.nextExpiry == nil
