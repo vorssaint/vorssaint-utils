@@ -32,6 +32,8 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotLoupeDefaultZoom) private var loupeDefaultZoom = 1.0
     @AppStorage(DefaultsKey.screenshotLoupeSteppedZoomByDefault)
     private var steppedLoupeZoomByDefault = false
+    @AppStorage(DefaultsKey.screenshotEditorWheelZoom)
+    private var editorWheelZoom = false
     @AppStorage(DefaultsKey.screenshotDownscale) private var downscale = false
     @AppStorage(DefaultsKey.screenshotDelay) private var delay = 0
     @AppStorage(DefaultsKey.screenshotDefaultAction) private var defaultActionRaw = ""
@@ -181,6 +183,10 @@ struct ScreenshotCaptureSettings: View {
                         }
                         .pickerStyle(.segmented)
                         Text(strings.loupeZoomOptionCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Toggle(strings.editorWheelZoomToggle, isOn: $editorWheelZoom)
+                        Text(strings.editorWheelZoomCaption)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         previewPositionRow
