@@ -21,10 +21,17 @@ struct SustainedAlertGate {
     /// would let one burst age into an alert on its own. It comes from the
     /// system uptime clock, which stops while the Mac sleeps, so a sleep in
     /// the middle cannot pass for a long sustained stretch either.
+    /// `strict` makes the boundary itself quiet: a reading exactly at the
+    /// threshold ends the window. The fan imbalance alert compares with `>`
+    /// rather than `>=`, so two spikes separated by a normal sample must not
+    /// be stitched into one sustained stretch.
     mutating func shouldAlert(reading: Double?,
                               threshold: Double,
-                              readAt: TimeInterval?) -> Bool {
-        guard let reading, let readAt, reading >= threshold else {
+                              readAt: TimeInterval?,
+                              strict: Bool = false) -> Bool {
+        let overLimit = strict ? reading.map { $0 > threshold } ?? false
+                               : reading.map { $0 >= threshold } ?? false
+        guard let reading, let readAt, overLimit else {
             reset()
             return false
         }
