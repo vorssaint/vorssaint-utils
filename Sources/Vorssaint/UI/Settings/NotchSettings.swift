@@ -325,7 +325,7 @@ struct NotchSettings: View {
     /// Reduce Transparency keeps it black, so the switch then shows the saved
     /// choice as it does with the glass off.
     private var liquidGlassIsOn: Bool {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26, *) { return liquidGlass && !reduceTransparency }
 #endif
         return false

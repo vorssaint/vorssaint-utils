@@ -62,7 +62,40 @@ FAN_HELPER_ID="$APP_BUNDLE_ID.fan-control"
 # Sources/NowPlayingAdapter. Staged under Contents/Frameworks, signed on its own.
 NOW_PLAYING_ADAPTER_ID="$APP_BUNDLE_ID.now-playing"
 NOW_PLAYING_ADAPTER="libVorssaintNowPlaying.dylib"
-TARGET="arm64-apple-macosx14.0"
+# Build for the host architecture by default. The app has no Apple-Silicon-only
+# source or ABI; choosing the host here makes a checkout usable on Intel Sequoia
+# without requiring every contributor to remember an override. CI and release
+# jobs can still pin a complete Swift target with VORSSAINT_TARGET.
+HOST_ARCH="$(uname -m)"
+[[ "$HOST_ARCH" == "i386" ]] && HOST_ARCH="x86_64"
+case "$HOST_ARCH" in
+    arm64|x86_64) ;;
+    *) echo "✗ Unsupported host architecture: $HOST_ARCH" >&2; exit 1 ;;
+esac
+TARGET="${VORSSAINT_TARGET:-$HOST_ARCH-apple-macosx14.0}"
+TARGET_ARCH="${TARGET%%-*}"
+# Release artifacts should carry both slices so an update cannot turn an Intel
+# installation into an unlaunchable ARM-only app. Local builds stay native unless
+# VORSSAINT_UNIVERSAL=1 is requested; the release workflow sets that explicitly.
+if [[ "${VORSSAINT_UNIVERSAL:-0}" == "1" && -z "${VORSSAINT_TARGET:-}" ]]; then
+    TARGET_ARCHES=(arm64 x86_64)
+else
+    TARGET_ARCHES=("$TARGET_ARCH")
+fi
+# Whole-module optimized Swift builds are memory intensive on Intel Macs. Keep
+# the default conservative and allow faster machines to opt into more workers.
+BUILD_JOBS="${VORSSAINT_BUILD_JOBS:-2}"
+case "$TARGET_ARCH" in
+    arm64|x86_64) ;;
+    *) echo "✗ VORSSAINT_TARGET must target arm64 or x86_64: $TARGET" >&2; exit 1 ;;
+esac
+for arch in "${TARGET_ARCHES[@]}"; do
+    case "$arch" in
+        arm64|x86_64) ;;
+        *) echo "✗ unsupported universal architecture: $arch" >&2; exit 1 ;;
+    esac
+done
+TARGET_LABEL="$(printf '%s,' "${TARGET_ARCHES[@]}" | sed 's/,$//')"
 ENTITLEMENTS="Resources/Vorssaint.entitlements"
 LEGACY_IDENTITY="Vorssaint Utils Signing"
 
@@ -211,26 +244,40 @@ if (( INSTALL && ! TEST )) && [[ "${VORSSAINT_INSTALL_CHILD:-0}" != "1" ]]; then
     exit 0
 fi
 
-# Prefer the macOS 26 SDK when present: the 27 SDK turns SwiftUI property wrappers
-# into macros (SwiftUIMacros plugin) that the Command Line Tools cannot load yet.
+# Select an SDK that is available on the host OS. A Sequoia machine may also
+# have a newer Command Line Tools SDK installed, but compiling against that SDK
+# would expose SwiftUI APIs that do not exist on macOS 15. An explicit
+# DEVELOPER_DIR remains authoritative for CI and toolchain testing.
 PINNED_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk"
+SEQUOIA_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX15.sdk"
+HOST_MAJOR="$(sw_vers -productVersion 2>/dev/null | awk -F. '{print $1}')"
 if [[ -n "${DEVELOPER_DIR:-}" ]]; then
     SDK="$(xcrun --show-sdk-path)"
-elif [[ -d "$PINNED_SDK" ]]; then
+elif [[ "$HOST_MAJOR" == <-> ]] && (( HOST_MAJOR >= 26 )) && [[ -d "$PINNED_SDK" ]]; then
     SDK="$PINNED_SDK"
+elif [[ "$HOST_MAJOR" == <-> ]] && (( HOST_MAJOR >= 15 )) && [[ -d "$SEQUOIA_SDK" ]]; then
+    SDK="$SEQUOIA_SDK"
 else
     SDK="$(xcrun --show-sdk-path)"
 fi
+SDK_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :Version' "$SDK/SDKSettings.plist" 2>/dev/null || true)"
+SDK_MAJOR="${SDK_VERSION%%.*}"
 SDK_COMPAT_FLAGS=()
 VM_STATISTICS_COMPAT_FLAGS=(-I Sources/VMStatisticsCompat)
 HID_EVENT_SYSTEM_FLAGS=(-I Sources/HIDEventSystem)
 CORE_AUDIO_TAP_FLAGS=(-I Sources/CoreAudioTapCompat)
 GIF_CODEC_FLAGS=(-I Sources/RecorderGIFCodec)
-GIF_CODEC_OBJECTS=(build/objects/recorder-gif-codec/RecorderGIFCodec.o
-                   build/objects/recorder-gif-codec/cgif_raw.o)
-if [[ "$SDK" == "$PINNED_SDK" ]]; then
+GIF_CODEC_DIR="build/objects/recorder-gif-codec/$TARGET_ARCH"
+GIF_CODEC_OBJECTS=("$GIF_CODEC_DIR/RecorderGIFCodec.o"
+                   "$GIF_CODEC_DIR/cgif_raw.o")
+# The Liquid Glass interfaces and their SwiftUI macros exist only in the macOS 26
+# SDK. Compiling the Sequoia SDK with the same Swift 6.2 compiler still makes
+# `compiler(>=6.2)` true, so the sources guard those sites with a define this
+# script sets from the SDK it actually builds against.
+if [[ "$SDK_MAJOR" == <-> ]] && (( SDK_MAJOR >= 26 )); then
+    SDK_COMPAT_FLAGS=(-D VORSSAINT_HAS_MACOS26_SDK)
     # Swift 6.4 can read the SDK 26 interfaces when given their compiler version.
-    SDK_COMPAT_FLAGS=(-Xfrontend -interface-compiler-version -Xfrontend 6.3.2)
+    SDK_COMPAT_FLAGS+=(-Xfrontend -interface-compiler-version -Xfrontend 6.3.2)
 fi
 
 # The defaults migrations under test need a real UserDefaults suite, and every
@@ -266,7 +313,7 @@ discard_test_preferences() {
 
 # Standalone automated tests: pure contracts plus isolated disk, subprocess,
 # keyboard-data and media fixtures. No application windows or device capture.
-mkdir -p build/objects/recorder-gif-codec
+mkdir -p "$GIF_CODEC_DIR"
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/RecorderGIFCodec.c -o "$GIF_CODEC_OBJECTS[1]"
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
@@ -644,7 +691,7 @@ if (( TEST )); then
     TEST_OUTPUT_FILE_MAP="$TEST_OBJECT_DIR/output-file-map.json"
     write_swift_output_file_map "$TEST_OUTPUT_FILE_MAP" "$TEST_OBJECT_DIR" "${TEST_SOURCES[@]}"
     echo "▸ Building & running tests against $(basename "$SDK")…"
-    swiftc -Onone -incremental -enable-batch-mode -j "$(sysctl -n hw.logicalcpu)" \
+    swiftc -Onone -incremental -enable-batch-mode -j "$BUILD_JOBS" \
         -module-name VorssaintTests -output-file-map "$TEST_OUTPUT_FILE_MAP" \
         -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" \
         "${VM_STATISTICS_COMPAT_FLAGS[@]}" "${HID_EVENT_SYSTEM_FLAGS[@]}" \
@@ -662,7 +709,7 @@ if (( TEST )); then
     exit $test_status
 fi
 
-echo "▸ Compiling ($BUILD_CONFIGURATION) against $(basename "$SDK")…"
+echo "▸ Compiling ($BUILD_CONFIGURATION, $TARGET_LABEL) against $(basename "$SDK")…"
 APP_SOURCES=(Sources/Vorssaint/**/*.swift)
 if (( ! DEV )); then
     # A release starts from an empty build directory, so nothing an earlier
@@ -671,51 +718,87 @@ if (( ! DEV )); then
     # changed since, and a fresh checkout has none.
     find build -mindepth 1 -maxdepth 1 ! -name objects -exec rm -rf {} + 2>/dev/null || true
 fi
-APP_OBJECT_DIR="build/objects/$EXECUTABLE"
-mkdir -p build "$APP_OBJECT_DIR"
-APP_OUTPUT_FILE_MAP="$APP_OBJECT_DIR/output-file-map.json"
-write_swift_output_file_map "$APP_OUTPUT_FILE_MAP" "$APP_OBJECT_DIR" "${APP_SOURCES[@]}"
-# Without -j the driver compiles one file at a time, and without batch mode
-# each file's compiler parses the whole module again: a clean release took a
-# quarter of an hour. Batches share that work and run on every core, and the
-# optimization stays per file, as before.
-swiftc "${APP_OPTIMIZATION_FLAGS[@]}" -incremental -enable-batch-mode -j "$(sysctl -n hw.logicalcpu)" \
-    -output-file-map "$APP_OUTPUT_FILE_MAP" \
-    -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${VM_STATISTICS_COMPAT_FLAGS[@]}" "${HID_EVENT_SYSTEM_FLAGS[@]}" \
-    "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" \
-    "${BUILD_VARIANT_FLAGS[@]}" \
-    "${APP_SOURCES[@]}" "${GIF_CODEC_OBJECTS[@]}" -o "build/$EXECUTABLE"
-xcrun dyld_info -imports "build/$EXECUTABLE" | awk -f Tests/AudioTapImports.awk
+mkdir -p build
+for arch in "${TARGET_ARCHES[@]}"; do
+    ARCH_TARGET="$arch-${TARGET#*-}"
+    ARCH_BUILD_DIR="build/$arch"
+    rm -rf "$ARCH_BUILD_DIR"
+    mkdir -p "$ARCH_BUILD_DIR"
+    # The recorder GIF codec is C, so every slice links its own objects.
+    ARCH_GIF_CODEC_DIR="build/objects/recorder-gif-codec/$arch"
+    mkdir -p "$ARCH_GIF_CODEC_DIR"
+    xcrun clang -O3 -std=c99 -target "$ARCH_TARGET" -isysroot "$SDK" \
+        -c Sources/RecorderGIFCodec/RecorderGIFCodec.c -o "$ARCH_GIF_CODEC_DIR/RecorderGIFCodec.o"
+    xcrun clang -O3 -std=c99 -target "$ARCH_TARGET" -isysroot "$SDK" \
+        -c Sources/RecorderGIFCodec/vendor/cgif/cgif_raw.c -o "$ARCH_GIF_CODEC_DIR/cgif_raw.o"
+    ARCH_GIF_CODEC_OBJECTS=("$ARCH_GIF_CODEC_DIR/RecorderGIFCodec.o" "$ARCH_GIF_CODEC_DIR/cgif_raw.o")
+    # Compile the slice into build/objects and link from there. The driver's own
+    # temporary directory can be purged during the long link an Intel release
+    # takes, which loses every object at once; the map also keeps the next build
+    # incremental. Batches run on $BUILD_JOBS workers so an optimized build stays
+    # inside an Intel machine's memory budget.
+    APP_OBJECT_DIR="build/objects/$EXECUTABLE/$arch/$BUILD_CONFIGURATION"
+    mkdir -p "$APP_OBJECT_DIR"
+    APP_OUTPUT_FILE_MAP="$APP_OBJECT_DIR/output-file-map.json"
+    write_swift_output_file_map "$APP_OUTPUT_FILE_MAP" "$APP_OBJECT_DIR" "${APP_SOURCES[@]}"
+    swiftc "${APP_OPTIMIZATION_FLAGS[@]}" -incremental -enable-batch-mode -j "$BUILD_JOBS" \
+        -output-file-map "$APP_OUTPUT_FILE_MAP" \
+        -target "$ARCH_TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${VM_STATISTICS_COMPAT_FLAGS[@]}" "${HID_EVENT_SYSTEM_FLAGS[@]}" \
+        "${CORE_AUDIO_TAP_FLAGS[@]}" "${GIF_CODEC_FLAGS[@]}" \
+        "${BUILD_VARIANT_FLAGS[@]}" \
+        "${APP_SOURCES[@]}" "${ARCH_GIF_CODEC_OBJECTS[@]}" -o "$ARCH_BUILD_DIR/$EXECUTABLE"
+    # Core Audio process taps must stay weak imports, or the app cannot launch
+    # on macOS 14.0 and 14.1 at all.
+    xcrun dyld_info -imports "$ARCH_BUILD_DIR/$EXECUTABLE" | awk -f Tests/AudioTapImports.awk
 
-echo "▸ Compiling Finder New File extension…"
-swiftc -O -parse-as-library -application-extension -emit-executable \
-    -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
-    Sources/FinderNewFileExtension/FinderNewFileExtension.swift \
-    Sources/Vorssaint/Core/FinderNewFileSupport.swift \
-    Sources/Vorssaint/Core/FinderNewFileStrings.swift \
-    -framework AppKit -framework FinderSync -Xlinker -e -Xlinker _NSExtensionMain \
-    -o build/VorssaintFinderNewFile
+    echo "▸ Compiling Finder New File extension ($arch)…"
+    swiftc -O -parse-as-library -application-extension -emit-executable \
+        -target "$ARCH_TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
+        Sources/FinderNewFileExtension/FinderNewFileExtension.swift \
+        Sources/Vorssaint/Core/FinderNewFileSupport.swift \
+        Sources/Vorssaint/Core/FinderNewFileStrings.swift \
+        -framework AppKit -framework FinderSync -Xlinker -e -Xlinker _NSExtensionMain \
+        -o "$ARCH_BUILD_DIR/VorssaintFinderNewFile"
 
-echo "▸ Compiling protected fan helper…"
-swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
-    Sources/Vorssaint/Services/FanControl/FanControlSupport.swift \
-    Sources/Vorssaint/Services/FanControl/FanControlXPC.swift \
-    Sources/Vorssaint/Services/SystemMonitor/SMCClient.swift \
-    Sources/Vorssaint/Services/Metrics/TemperatureSensorSelector.swift \
-    Sources/Vorssaint/Services/FanControl/FanControlHardware.swift \
-    Sources/FanControlHelper/main.swift \
-    -o "build/$FAN_HELPER_ID"
-"build/$FAN_HELPER_ID" --selftest
+    echo "▸ Compiling protected fan helper ($arch)…"
+    swiftc -O -target "$ARCH_TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
+        Sources/Vorssaint/Services/FanControl/FanControlSupport.swift \
+        Sources/Vorssaint/Services/FanControl/FanControlXPC.swift \
+        Sources/Vorssaint/Services/SystemMonitor/SMCClient.swift \
+        Sources/Vorssaint/Services/Metrics/TemperatureSensorSelector.swift \
+        Sources/Vorssaint/Services/FanControl/FanControlHardware.swift \
+        Sources/FanControlHelper/main.swift \
+        -o "$ARCH_BUILD_DIR/$FAN_HELPER_ID"
+    if [[ "$arch" == "$HOST_ARCH" ]]; then
+        "$ARCH_BUILD_DIR/$FAN_HELPER_ID" --selftest
+    fi
 
-echo "▸ Compiling Now Playing adapter…"
-swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" -emit-library \
-    -module-name VorssaintNowPlaying \
-    Sources/NowPlayingAdapter/NowPlayingAdapter.swift \
-    Sources/NowPlayingAdapter/NowPlayingQueue.swift \
-    Sources/NowPlayingAdapter/NowPlayingSelection.swift \
-    Sources/Vorssaint/Services/Notch/NotchPlaybackSource.swift \
-    Sources/Vorssaint/Services/Notch/NotchPlaybackCommand.swift \
-    -o "build/$NOW_PLAYING_ADAPTER"
+    echo "▸ Compiling Now Playing adapter ($arch)…"
+    swiftc -O -target "$ARCH_TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" -emit-library \
+        -module-name VorssaintNowPlaying \
+        Sources/NowPlayingAdapter/NowPlayingAdapter.swift \
+        Sources/NowPlayingAdapter/NowPlayingQueue.swift \
+        Sources/NowPlayingAdapter/NowPlayingSelection.swift \
+        Sources/Vorssaint/Services/Notch/NotchPlaybackSource.swift \
+        Sources/Vorssaint/Services/Notch/NotchPlaybackCommand.swift \
+        -o "$ARCH_BUILD_DIR/$NOW_PLAYING_ADAPTER"
+done
+
+if (( ${#TARGET_ARCHES[@]} > 1 )); then
+    for product in "$EXECUTABLE" "$FAN_HELPER_ID" "$NOW_PLAYING_ADAPTER" "VorssaintFinderNewFile"; do
+        inputs=()
+        for arch in "${TARGET_ARCHES[@]}"; do
+            inputs+=("build/$arch/$product")
+        done
+        lipo -create "${inputs[@]}" -output "build/$product"
+    done
+else
+    cp "build/${TARGET_ARCHES[1]}/$EXECUTABLE" "build/$EXECUTABLE"
+    cp "build/${TARGET_ARCHES[1]}/$FAN_HELPER_ID" "build/$FAN_HELPER_ID"
+    cp "build/${TARGET_ARCHES[1]}/$NOW_PLAYING_ADAPTER" "build/$NOW_PLAYING_ADAPTER"
+    cp "build/${TARGET_ARCHES[1]}/VorssaintFinderNewFile" "build/VorssaintFinderNewFile"
+fi
+
 
 echo "▸ Generating app icon…"
 # Use the same pinned SDK as the app build: the default MacOSX.sdk may be 27,

@@ -208,14 +208,14 @@ struct HUDBackdrop: View {
     /// Whether the backdrop is drawn as Liquid Glass instead of the classic
     /// material. Settings asks too, to know when `opacity` has nothing to fade.
     static func drawsLiquidGlass(enabled: Bool, reduceTransparency: Bool) -> Bool {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26.0, *) { return enabled && !reduceTransparency }
 #endif
         return false
     }
 
     var body: some View {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26.0, *),
            Self.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency) {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)

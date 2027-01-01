@@ -91,7 +91,7 @@ struct NotchIslandPreview: View {
     }
 
     private var glassSurface: Bool {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26, *) { return glass && !reduceTransparency }
 #endif
         return false

@@ -1132,6 +1132,14 @@ enum UpdateFeatureTests {
                "a fail marker surfaces its step code")
         suite.expect(UpdateInstallerSupport.installFailureCode(fromMarker: "") == nil,
                "an empty marker is not a failure")
+        suite.expect(UpdateInstallerSupport.architectureIsCompatible("x86_64 arm64", hostArchitecture: "x86_64")
+                && UpdateInstallerSupport.architectureIsCompatible("x86_64 arm64", hostArchitecture: "arm64")
+                && UpdateInstallerSupport.architectureIsCompatible("x86_64", hostArchitecture: "i386")
+                && !UpdateInstallerSupport.architectureIsCompatible("arm64", hostArchitecture: "x86_64"),
+               "universal update bundles include Intel while ARM-only bundles are rejected on Intel")
+        suite.expect(UpdateInstallerSupport.installerScript().contains("lipo -archs")
+                && UpdateInstallerSupport.installerScript().contains("fail-architecture"),
+               "the updater checks the staged executable architecture before swapping")
         suite.expect(UpdateInstallerSupport.runsFromImmutableLocation(
                    appPath: "/private/var/folders/ab/xyz/T/AppTranslocation/1F2/d/Vorssaint.app",
                    volumeIsReadOnly: { _ in false }),
@@ -1144,7 +1152,7 @@ enum UpdateFeatureTests {
                "apps on a writable external volume stay updatable in place")
         let installerScript = UpdateInstallerSupport.installerScript()
         for step in ["fail-dmg-verify", "fail-tempdir", "fail-mount", "fail-no-app-in-dmg",
-                     "fail-copy", "fail-version", "fail-verify", "fail-swap", "note ok"] {
+                     "fail-copy", "fail-version", "fail-architecture", "fail-verify", "fail-swap", "note ok"] {
             suite.expect(installerScript.contains(step),
                    "installer script reports the \(step) step")
         }

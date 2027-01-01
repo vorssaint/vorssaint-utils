@@ -31,7 +31,7 @@ enum NotchPanelTests {
     /// island never takes key focus when hover opens it, yet its glass must
     /// render as in a window that holds focus. Neither panel is ordered in.
     private static func activeGlass(expect: (Bool, String) -> Void) {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         guard #available(macOS 26, *) else { return }
         _ = NSApplication.shared
         func rendered(in panel: NSPanel) -> [String] {

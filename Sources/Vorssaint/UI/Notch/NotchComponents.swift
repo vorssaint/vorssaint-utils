@@ -602,7 +602,7 @@ struct NotchSurfaceBackground: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var offersGlass: Bool {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
         if #available(macOS 26, *) { return glass && !reduceTransparency }
 #endif
         return false
@@ -637,7 +637,7 @@ struct NotchSurfaceBackground: View {
                     .opacity(openBlack)
                     .mask(NotchBackdropShape(contour: presentation.contour))
             }
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
             if #available(macOS 26, *), showsGlass, presentation.restingBlack < 1 {
                 let shape = NotchBackdropShape(contour: presentation.contour)
                 Color.clear
@@ -803,7 +803,7 @@ struct NotchControlSurface: ViewModifier {
                             .allowsHitTesting(false)
                     }
             } else {
-#if compiler(>=6.2)
+#if VORSSAINT_HAS_MACOS26_SDK
                 if #available(macOS 26, *), glass, !reduceTransparency {
                     content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
                         .glassEffect(.regular.interactive(interactive), in: shape)
