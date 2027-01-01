@@ -35,6 +35,7 @@ struct NotchAgentsSettingsControls: View {
     @State private var claudeAppReadID = UUID()
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
+    private var copilotText: CopilotLimitStrings { FeatureStrings.copilotLimit(l10n.language) }
     private var locale: Locale { l10n.language.formattingLocale() }
 
     private var orderedCards: [NotchAgentCard] {
@@ -153,6 +154,16 @@ struct NotchAgentsSettingsControls: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+
+            if copilot {
+                Divider()
+                Text(copilotText.title).font(.subheadline.weight(.medium))
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    copilotLimitStatus(now: context.date)
+                }
+                Text(copilotText.explanation).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .toggleStyle(.switch)
         .onAppear { findRoots() }
@@ -226,7 +237,33 @@ struct NotchAgentsSettingsControls: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// A status's words, and why Claude Code could not check when it failed.
+    /// Where Copilot's monthly limit stands: when it was read, and why it is
+    /// missing or old. Nothing until a first check has ended.
+    @ViewBuilder private func copilotLimitStatus(now: Date) -> some View {
+        let checked = usage.snapshot.limits[.copilot]?.observedAt
+        let fresh = checked.map { now.timeIntervalSince($0) < AgentClaudeAppUsage.freshness } ?? false
+        let failure = fresh ? nil : usage.copilotCheck.failure.map { copilotText.reason($0) }
+        if let checked {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: fresh ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(fresh ? .green : .orange)
+                explained(failure) { Text("GitHub Copilot CLI · " + text.updated(relative(checked, now: now))) }
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+        } else if let reason = failure ?? (usage.copilotCheck.unmetered ? copilotText.unmetered : nil) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "info.circle.fill").foregroundStyle(.secondary)
+                Text(reason)
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A status's words, and why the agent's tool could not check when it failed.
     private func explained<Content: View>(_ failure: String?, @ViewBuilder _ status: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             status()

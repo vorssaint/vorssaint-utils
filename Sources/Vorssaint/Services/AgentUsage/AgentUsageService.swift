@@ -12,7 +12,8 @@ import Network
 /// memory and in the app's private folder so the next launch reads only what
 /// the agents wrote meanwhile. OpenCode's stay in memory only, and its
 /// database is read again at each launch. Claude Code checks account-wide
-/// limits through its own CLI, including use on other machines. The public
+/// limits through its own CLI, including use on other machines, and GitHub
+/// Copilot the account's monthly allowance through its own. The public
 /// price list is fetched only when the person keeps prices up to date.
 ///
 /// Reading happens on a private queue; the main thread and that queue hand
@@ -28,6 +29,8 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
+    /// How the checks of GitHub Copilot's monthly limit have gone.
+    @Published private(set) var copilotCheck = AgentCopilotServer.Check()
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
@@ -76,6 +79,9 @@ final class AgentUsageService: ObservableObject {
     /// Checks in a row that Claude Code did not answer, counted again from
     /// zero once the Mac is back online.
     private var claudeAccountUnreachable = 0
+    private let copilotQueue = DispatchQueue(label: "com.vorssaint.copilot-limits", qos: .utility)
+    /// The check under way.
+    private var copilotRequest: BoundedProcessCancellation?
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
@@ -107,6 +113,8 @@ final class AgentUsageService: ObservableObject {
     private var claudeAppHistory: AgentClaudeAppUsage.History?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] { claudeAppHistory?.samples ?? [] }
     private var claudeAccountLimits: AgentLimits?
+    private var copilotPlan: AgentPlan?
+    private var copilotLogin: String?
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -147,6 +155,7 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        refreshCopilotLimits()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -160,6 +169,7 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
+        cancelCopilotLimits()
         timer?.invalidate()
         timer = nil
         queue.async { [self] in
@@ -196,6 +206,8 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         running = false
         cancelClaudeLimits()
+        cancelCopilotLimits()
+        copilotCheck = AgentCopilotServer.Check()
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
@@ -230,6 +242,8 @@ final class AgentUsageService: ObservableObject {
             claudeProfileReading = ClaudeAccountProfile.Reading()
             claudeAppHistory = nil
             claudeAccountLimits = nil
+            copilotPlan = nil
+            copilotLogin = nil
             savedMark = nil
             lastSave = .distantPast
         }
@@ -253,6 +267,7 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshCopilotLimits(pageShows: true)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
@@ -645,6 +660,7 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        refreshCopilotLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -707,6 +723,7 @@ final class AgentUsageService: ObservableObject {
         var plans: [AgentProvider: AgentPlan] = [:]
         if let claudePlan { plans[.claude] = claudePlan }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
+        if let copilotPlan { plans[.copilot] = copilotPlan }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
         let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
@@ -932,6 +949,64 @@ final class AgentUsageService: ObservableObject {
         guard online != self.online else { return }
         self.online = online
         if online { claudeAccountUnreachable = 0 }
+        if online { copilotCheck.backOnline() }
+    }
+
+    /// Asks Copilot's own tool what is left of the account's month, whether
+    /// or not an agent has worked on this Mac. Main thread.
+    func refreshCopilotLimits(now: Date = Date(), pageShows: Bool = false) {
+        guard copilotLimitsDue(at: now, pageShows: pageShows) else { return }
+        copilotCheck.begin(at: now)
+        let request = BoundedProcessCancellation()
+        copilotRequest = request
+        let session = self.session
+        let home = self.home
+        copilotQueue.async { [weak self] in
+            let base = ProcessInfo.processInfo.environment
+            let result = AgentCopilotServer.check(home: home, searchPath: base["PATH"], base: base, cancellation: request)
+            DispatchQueue.main.async {
+                guard let self, self.running, !self.paused, self.session == session,
+                      self.copilotRequest === request else { return }
+                self.copilotRequest = nil
+                self.copilotCheck.end(result)
+                self.queue.async {
+                    guard self.readerSession == session, self.enabled.contains(.copilot) else { return }
+                    self.applyCopilot(result)
+                    self.checkLimits()
+                    self.schedulePublish()
+                }
+            }
+        }
+    }
+
+    /// Never while the feature is off, asleep, offline or already checking,
+    /// nor while nothing shows or alerts on the limits. Main thread.
+    private func copilotLimitsDue(at now: Date, pageShows: Bool) -> Bool {
+        running && !paused && online && providers.contains(.copilot) && copilotRequest == nil
+            && NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) && copilotCheck.isDue(at: now)
+    }
+
+    private func cancelCopilotLimits() {
+        guard let request = copilotRequest else { return }
+        request.cancel()
+        copilotRequest = nil
+        copilotCheck.cancel()
+    }
+
+    /// A check that got no answer leaves the last reading, which shows its
+    /// age. Any other answer replaces it, even with nothing: a reading from
+    /// before signing out is no longer this account's. Runs on `queue`.
+    private func applyCopilot(_ result: Result<AgentCopilotServer.Summary, AgentCopilotServer.Failure>) {
+        if result == .failure(.unreachable) { return }
+        let summary = try? result.get()
+        // Comparing two accounts would invent alerts or renewals.
+        if summary?.limits == nil || (copilotLogin != nil && summary?.login != copilotLogin) {
+            previousLimits[.copilot] = nil
+            warned = warned.filter { $0.value.provider != .copilot }
+        }
+        copilotLogin = summary?.login
+        copilotPlan = summary?.plan
+        if let limits = summary?.limits { store.setLimits(limits) } else { store.clearLimits(.copilot) }
     }
 
     // MARK: Prices

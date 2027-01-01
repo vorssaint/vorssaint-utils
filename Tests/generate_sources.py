@@ -3606,6 +3606,14 @@ def main():
                                    "    private func noteClaudeCheck(", "    private func networkChanged("])
           + "}\n}\n")
 
+    write("CopilotLimitService.swift", "import Foundation\n"
+          + "extension CopilotLimitTests {\nfinal class Host: Fixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift", prefix)
+                    .replace("private func", "func", 1)
+                    for prefix in ["    private func checkLimits(", "    private func networkChanged(",
+                                   "    private func copilotLimitsDue(", "    private func applyCopilot("])
+          + "}\n}\n")
+
     write("AgentUsagePolling.swift", "import Foundation\n"
           + "extension AgentUsagePollingTests {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/Services/AgentUsage/AgentUsageService.swift",

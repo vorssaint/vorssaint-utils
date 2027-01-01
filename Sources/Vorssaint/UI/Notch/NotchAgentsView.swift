@@ -284,7 +284,7 @@ private struct NotchAgentLimitsCard: View {
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: (account?.name ?? accountName).map { provider.displayName + " · " + $0 }
-                                        ?? provider.displayName,
+                                        ?? provider.shortName,
                                      symbol: provider.symbol, tint: provider.tint, provider: provider) {
                     HStack(spacing: 4) {
                         if let account {
@@ -378,6 +378,7 @@ private struct NotchAgentLimitsCard: View {
         switch window.kind {
         case .session: return text.session
         case .weekly: return window.scope.map { "\(text.weekly) · \($0)" } ?? text.weekly
+        case .monthly: return text.monthly
         case .other:
             guard let minutes = window.minutes else { return window.scope ?? text.readoutLimit }
             return AgentFormat.duration(TimeInterval(minutes) * 60, locale: locale, units: 1)
