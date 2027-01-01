@@ -533,8 +533,8 @@ enum SettingsDirectory {
                                         (.finderRename,
                                          [FeatureStrings.finderRename(language).enableLabel]),
                                          (.finderNewFile,
-                                          [finderNewFile.title, finderNewFile.enable, finderNewFile.extensionWarning,
-                                            finderNewFile.restoreToolbar, finderNewFile.customTitle, finderNewFile.addItem,
+                                          [finderNewFile.title, finderNewFile.enable, finderNewFile.showIcons,
+                                            finderNewFile.extensionWarning, finderNewFile.restoreToolbar, finderNewFile.customTitle, finderNewFile.addItem,
                                             finderNewFile.menuName, finderNewFile.fileName, finderNewFile.suffixLabel,
                                             finderNewFile.templateLabel]
                                             + FinderNewFileKind.allCases.map { $0.title(finderNewFile) }),
