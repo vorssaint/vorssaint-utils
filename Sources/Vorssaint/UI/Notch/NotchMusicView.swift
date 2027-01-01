@@ -528,6 +528,10 @@ private struct NotchMusicTransport: View {
     private var text: RadialMenuFeatureStrings { FeatureStrings.radialMenu(l10n.language) }
     private var height: CGFloat { compact ? 36 : 44 }
     private var showsPlaying: Bool { requestedPlaying ?? playback.isPlaying }
+    @AppStorage(DefaultsKey.notchMusicSeekButtons) private var seekButtons = false
+    /// Seek buttons stand in for previous and next only where the player can
+    /// seek; a live stream or a player without seeking keeps its skips.
+    private var seeks: Bool { seekButtons && service.canSeek }
 
     var body: some View {
         if !playback.canSendCommandsDirectly, service.automationAvailability?.access != .granted {
@@ -555,13 +559,17 @@ private struct NotchMusicTransport: View {
     /// them, as on the lock screen. Play and pause stand out by size.
     private var transportButtons: some View {
         HStack(spacing: slot == nil ? (compact ? 12 : 18) : 0) {
-            if !service.lacksTrackSkipping(.previous) {
+            if seeks {
+                seekButton(by: -NotchPlayback.seekBackInterval).frame(width: slot)
+            } else if !service.lacksTrackSkipping(.previous) {
                 playbackButton("backward.fill", title: text.mediaPrevious, command: .previous).frame(width: slot)
             } else if let slot {
                 Color.clear.frame(width: slot)
             }
             toggleButton.frame(width: slot)
-            if !service.lacksTrackSkipping(.next) {
+            if seeks {
+                seekButton(by: NotchPlayback.seekForwardInterval).frame(width: slot)
+            } else if !service.lacksTrackSkipping(.next) {
                 playbackButton("forward.fill", title: text.mediaNext, command: .next).frame(width: slot)
             } else if let slot {
                 Color.clear.frame(width: slot)
@@ -605,6 +613,22 @@ private struct NotchMusicTransport: View {
         .accessibilityLabel(text.mediaPlayPause)
         .help(service.automationAvailability?.access == .consent
               ? FeatureStrings.notchMusicExtras(l10n.language).allowPlayback : text.mediaPlayPause)
+    }
+
+    private func seekButton(by offset: TimeInterval) -> some View {
+        let extras = FeatureStrings.notchMusicExtras(l10n.language)
+        let title = offset < 0 ? extras.seekBack : extras.seekForward
+        return Button { service.seekRelative(by: offset, context: playback.commandContext) } label: {
+            Image(systemName: offset < 0 ? "gobackward.10" : "goforward.30")
+                .font(.system(size: compact ? 16 : 19, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: height, height: height)
+                .contentShape(Circle())
+        }
+        .buttonStyle(NotchButtonStyle(cornerRadius: height / 2))
+        .disabled(!service.canPerform(.seek(0)))
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private func playbackButton(_ symbol: String, title: String, command: NotchMusicService.Command) -> some View {
