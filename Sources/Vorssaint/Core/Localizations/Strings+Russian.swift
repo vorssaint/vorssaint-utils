@@ -257,6 +257,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "Пока параметр «%@» включён, все запущенные приложения остаются доступны. Чтобы выбрать, выключите параметр.",
         switcherNoOpenWindow: "Без открытых окон",
         switcherOtherDesktop: "Другой рабочий стол",
+        switcherSpaceOrdinalFormat: "Рабочий стол %d",
+        switcherDisplayOrdinalFormat: "Дисплей %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "Показывать окна из Dock",
         dockPreviewEnableCaption: "Наведите указатель на открытое приложение в Dock, чтобы увидеть его окна, затем нажмите нужное.",

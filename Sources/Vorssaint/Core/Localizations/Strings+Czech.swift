@@ -255,6 +255,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "Dokud je volba „%@“ zapnutá, všechny spuštěné aplikace zůstanou dostupné. Pokud chcete vybírat, vypněte ji.",
         switcherNoOpenWindow: "Žádné otevřené okno",
         switcherOtherDesktop: "Jiná plocha",
+        switcherSpaceOrdinalFormat: "Plocha %d",
+        switcherDisplayOrdinalFormat: "Displej %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "Náhledy oken z Docku",
         dockPreviewEnableCaption: "Podržte kurzor nad otevřenou aplikací v Docku, uvidíte její okna a kliknutím vyberete to, které chcete.",
