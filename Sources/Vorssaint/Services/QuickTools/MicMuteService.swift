@@ -10,10 +10,11 @@ import Foundation
 /// volume to zero. The mute switch on its own does not zero capture on many
 /// Macs, so the volume has to go with it — the same control System Settings
 /// uses. Apps can select their own input, so this covers devices beyond the
-/// system default. These controls are not a privacy lock: Siri and some
-/// voice-processing paths may ignore them, even when the properties read muted.
-/// It reports the feature state and whether the input controls confirmed mute.
-/// No captured audio is inspected.
+/// system default. While mute mode is on, capture starts, process-list changes
+/// and a short watchdog keep reasserting silence on every mic. These controls
+/// are not a privacy lock: Siri and some voice-processing paths may ignore
+/// them, even when the properties read muted. It reports the feature state and
+/// whether the input controls confirmed mute. No captured audio is inspected.
 /// Device, default-input and per-device level changes reapply the request, and
 /// the state survives relaunches. A device this app changed stays its to
 /// restore even while unplugged: it gets its saved level back when it returns.
@@ -56,9 +57,19 @@ final class MicMuteService: ObservableObject {
     /// Core Audio registers by object ID and property address. Keep the UID as
     /// well so an input that reuses a departed device's ID gets a fresh listener.
     private var deviceListeners: [DeviceListener: (uid: String, lifetime: ListenerLifetime)] = [:]
+    /// Process objects watched for `IsRunningInput` while mute mode is on, so
+    /// an already-listed app that starts capturing remutes immediately.
+    private var processCaptureListeners: [AudioObjectID: ListenerLifetime] = [:]
     private var listenersToRenew: Set<DeviceListener> = []
     private var topologyGaps: Set<AudioDeviceID> = []
     private var observedDeviceListChange: UInt64?
+    private var enforcementWatch: DispatchWorkItem?
+    /// Owned only on `enforcementQueue`: whether the poll loop should keep arming.
+    private var enforcementWanted = false
+    /// Separate from `halQueue` and main so inventory/listener recovery timers
+    /// stay alone on those queues while mute mode keeps polling for leaks.
+    private let enforcementQueue = DispatchQueue(label: "com.vorssaint.utils.micmute.enforce",
+                                                 qos: .userInitiated)
     /// Nil before the initial mute subscribes. After a topology change, an
     /// input becomes eligible for a quiet baseline only after registration.
     private var observedInputs: Set<InputDevice>?
@@ -171,6 +182,9 @@ final class MicMuteService: ObservableObject {
     private struct InputNotices {
         var topology: Set<AudioObjectID> = []
         var controls: ControlNotices = [:]
+        /// A new capture process appeared. Remute firmly; do not treat the
+        /// accompanying gain bump as a call-app unmute.
+        var processListChanged = false
     }
     private var pendingNotices = InputNotices()
     private var listObservationGeneration: UInt64?
@@ -200,6 +214,9 @@ final class MicMuteService: ObservableObject {
     private var inputVolumeBlocked = MicMuteService.storedMuteRequest
     // An unmuted drag can span several release sweeps.
     private var inputVolumeLifetime = UUID()
+    /// After a capture process appears, ignore call-app following briefly so
+    /// its startup gain bump remutes instead of releasing mute mode.
+    private var suppressCallFollowUntil: TimeInterval = 0
     private var sweepRequest = UUID()
 
     private init(uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
@@ -239,6 +256,14 @@ final class MicMuteService: ObservableObject {
                 : MicMuteService.inputTopologySelectors.contains($0.mSelector) }) {
                 service.topologyRevision &+= 1
                 service.pendingNotices.topology.insert(object)
+            } else if system, changed.contains(where: { $0.mSelector == kAudioHardwarePropertyProcessObjectList }) {
+                // Dictation and call apps often raise gain the moment they
+                // appear. Keep mute mode; do not hand that bump to follow.
+                service.pendingNotices.processListChanged = true
+            } else if changed.contains(where: { $0.mSelector == kAudioProcessPropertyIsRunningInput }) {
+                // An already-listed process started (or stopped) capture.
+                // Treat start like a process-list change: remute, don't follow.
+                service.pendingNotices.processListChanged = true
             } else if service.confirmedControlClients.contains(client), changed.contains(where: binding.matches) {
                 service.pendingNotices.controls[binding] = client
             }
@@ -314,10 +339,13 @@ final class MicMuteService: ObservableObject {
     private func syncListeners() {
         syncSystemListeners(wanted: wantsMute || isMuted || hasOutstandingClaims)
         let mode: DeviceObservation
-        if wantsMute && !Self.releasePending { mode = isMuted ? .muted : .stopped }
+        let watchCapture = wantsMute && !Self.releasePending
+        if watchCapture { mode = isMuted ? .muted : .stopped }
         else { mode = .restoring }
+        updateEnforcementWatch(wanted: watchCapture)
         halQueue.async { [weak self] in
             if self?.syncDeviceListeners(mode) == true { self?.scheduleReapply() }
+            self?.syncProcessCaptureListeners(wanted: watchCapture)
         }
     }
 
@@ -560,10 +588,12 @@ final class MicMuteService: ObservableObject {
         // is a device this app owes its level back whatever the flag says.
         let mustRestore = wantsMute || defaults.bool(forKey: DefaultsKey.micMuteActive) || hasOutstandingClaims
         guard mustRestore || applyInFlight else {
+            updateEnforcementWatch(wanted: false)
             halQueue.sync {
                 self.updateRetries([:])
                 self.cancelInventoryRecovery()
                 self.syncDeviceListeners(.stopped)
+                self.syncProcessCaptureListeners(wanted: false)
             }
             syncSystemListeners(wanted: false)
             return
@@ -575,6 +605,7 @@ final class MicMuteService: ObservableObject {
         applyInFlight = false
         reapplyPending = false
         wantsMute = false
+        updateEnforcementWatch(wanted: false)
         let request = UUID()
         inputVolumeLock.withLock {
             inputVolumeBlocked = false
@@ -591,6 +622,7 @@ final class MicMuteService: ObservableObject {
             self.updateRetries([:])
             self.cancelInventoryRecovery()
             self.syncDeviceListeners(.stopped)
+            self.syncProcessCaptureListeners(wanted: false)
         }
         guard publishActive(false, generation: generation) else { return }
         let stillOwed = hasOutstandingClaims
@@ -610,6 +642,45 @@ final class MicMuteService: ObservableObject {
         callbackLock.withLock { callbackQueued = false }
     }
 
+    /// While mute mode is on, poll only inputs that ignore device mute so an
+    /// app that raises gain without a usable notification cannot keep hearing.
+    /// The enforcement queue owns the timer and wanted flag; HAL reads hop off
+    /// it, and a cancelled tick cannot rearm itself.
+    private func updateEnforcementWatch(wanted: Bool) {
+        // Always hop synchronously so a mute arm cannot land after unmute and
+        // revive the poll. Rearm stays on this queue via `armEnforcementWatch`.
+        enforcementQueue.sync {
+            self.enforcementWanted = wanted
+            self.enforcementWatch?.cancel()
+            self.enforcementWatch = nil
+            if wanted { self.armEnforcementWatch() }
+        }
+    }
+
+    private func armEnforcementWatch() {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            guard self.enforcementWanted else { return }
+            self.enforcementWatch = nil
+            self.halQueue.async {
+                let leaking = Self.inputDevices().contains {
+                    MicMuteSupport.needsMuteEnforcementPoll(transport: Self.transportType(of: $0.id))
+                        && !Self.inputControls($0.id).isSilenced
+                }
+                self.enforcementQueue.async {
+                    guard self.enforcementWanted else { return }
+                    if leaking {
+                        DispatchQueue.main.async { self.scheduleReapply() }
+                    }
+                    guard self.enforcementWanted else { return }
+                    self.armEnforcementWatch()
+                }
+            }
+        }
+        enforcementWatch = work
+        enforcementQueue.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
     /// Silently re-asserts the wanted state; used when the set of input
     /// devices, or the default one, changes underneath us. Unmuted, the same
     /// change is the moment a device this app still has to release may have
@@ -620,7 +691,19 @@ final class MicMuteService: ObservableObject {
             return
         }
         if wantsMute {
-            apply(muted: true, announce: false, followingCallApps: true)
+            // A fresh capture process must remute, not "follow" the gain it
+            // sets on open. Call-app following still runs for later control
+            // clicks while mute mode stays on.
+            let holdFollow = callbackLock.withLock {
+                let hold = pendingNotices.processListChanged
+                pendingNotices.processListChanged = false
+                if hold {
+                    pendingNotices.controls.removeAll()
+                    suppressCallFollowUntil = uptime() + 2
+                }
+                return hold || uptime() < suppressCallFollowUntil
+            }
+            apply(muted: true, announce: false, followingCallApps: !holdFollow)
         } else if hasOutstandingClaims || Self.releasePending {
             apply(muted: false, announce: false)
         }
@@ -715,6 +798,7 @@ final class MicMuteService: ObservableObject {
         let generation = applyGeneration
         if newMuteRequest { UserDefaults.standard.set(request.uuidString, forKey: DefaultsKey.micMuteReleasePending) }
         if !requestedMute { Self.setReleasePending(true) }
+        if !muted { updateEnforcementWatch(wanted: false) }
         guard applyGeneration == generation else { return }
         let previouslyMuted = isMuted && AppFeature.micMute.isAvailable
         // A reset between the first mute sweep and publication invalidates
@@ -743,7 +827,10 @@ final class MicMuteService: ObservableObject {
                                    unconfirmed: Set(self.unverifiedWrites.values.map(\.uid))) : discovery
             // Subscribe before checking an existing restore record. That
             // check covers installation without another Set on a refusing driver.
-            if !enforceMute { self.syncDeviceListeners(.restoring) }
+            if !enforceMute {
+                self.syncDeviceListeners(.restoring)
+                self.syncProcessCaptureListeners(wanted: false)
+            }
             let keepRetriesIfUnmuteFails = enforceMute && previouslyMuted
             let checkAfterRegistration = enforceMute && self.observedInputs == nil
             var outcome = self.sweep(muted: enforceMute, audioGeneration: connection, request: request,
@@ -754,6 +841,7 @@ final class MicMuteService: ObservableObject {
             // listeners still need to leave so a returning input is observed.
             let monitorMute = outcome.applied ? effectiveMute : keepRetriesIfUnmuteFails
             if self.syncDeviceListeners(monitorMute ? .muted : .restoring) { outcome.checkNewInputs = true }
+            self.syncProcessCaptureListeners(wanted: monitorMute)
             // Before announcing the first mute, establish call-following baselines
             // with listeners in place, or repair any reading invalidated before registration.
             if checkAfterRegistration && effectiveMute && !Self.releasePending,
@@ -1117,6 +1205,7 @@ final class MicMuteService: ObservableObject {
                     continue
                 }
                 follow = !opened.isEmpty && defaults.bool(forKey: DefaultsKey.micMuteFollowCallApps)
+                    && uptime() >= suppressCallFollowUntil
                     && inputVolumeLock.withLock { sweepRequest == request }
                     && canFollowCallApps(in: audioGeneration, revision: revision)
                 if follow { callOpenings = Set(opened.keys) }
@@ -1222,6 +1311,12 @@ final class MicMuteService: ObservableObject {
             // or renewal. Recheck once after subscribing to cover that interval.
             outcome.checkNewInputs = renewingListeners
             quietInputs = outcome.quietInputs.filter { observedInputs?.contains($0.key) == true }
+            // USB camera mics often ignore HAL mute/volume. Point the system
+            // default at a built-in mic that actually goes silent so Voice
+            // Memos, Chrome and similar default-input clients get silence.
+            if outcome.applied {
+                Self.routeDefaultInputToTrustedSilent(among: devices)
+            }
         } else {
             if outcome.applied || !keepRetriesIfUnmuteFails {
                 quietInputs.removeAll()
@@ -1243,6 +1338,9 @@ final class MicMuteService: ObservableObject {
                    Self.coversInventory(inventory, confirmed: confirmedInputs) {
                     outcome.confirmedInputRevision = revision
                 }
+            }
+            if outcome.applied || !keepRetriesIfUnmuteFails {
+                Self.restoreDefaultInput()
             }
         }
         // A sweep that reached nothing leaves the record alone: it is what a
@@ -1892,6 +1990,101 @@ final class MicMuteService: ObservableObject {
     private static func isIdleInput(_ device: AudioDeviceID) -> Bool {
         var running: UInt32 = 0
         return read(device, kAudioDevicePropertyDeviceIsRunningSomewhere, &running) && running == 0
+    }
+
+    private static func transportType(of device: AudioDeviceID) -> UInt32? {
+        var transport: UInt32 = 0
+        return read(device, kAudioDevicePropertyTransportType, &transport) ? transport : nil
+    }
+
+    private static func honorsDeviceMute(_ device: AudioDeviceID) -> Bool {
+        MicMuteSupport.honorsDeviceMute(transport: transportType(of: device))
+    }
+
+    private static func defaultInputDeviceID() -> AudioDeviceID? {
+        var device: AudioDeviceID = 0
+        guard read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice, &device),
+              device != 0 else { return nil }
+        return device
+    }
+
+    @discardableResult
+    private static func setDefaultInputDevice(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var value = device
+        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                          UInt32(MemoryLayout<AudioDeviceID>.size), &value) == noErr
+    }
+
+    /// Many USB mics keep delivering samples after mute/volume read as zero.
+    /// While mute mode is on, make the system default a built-in mic that
+    /// actually silences so default-input apps stop hearing the user. The
+    /// recovery record is written only after that swap is verified.
+    private static func routeDefaultInputToTrustedSilent(among devices: [InputDevice]) {
+        let defaults = UserDefaults.standard
+        let key = DefaultsKey.micMuteSavedDefaultInput
+        if let recovery = MicMuteSupport.defaultInputRecovery(from: defaults.object(forKey: key)) {
+            guard let current = defaultInputDeviceID(),
+                  inputUID(of: current) != recovery.replacement else { return }
+            if let replacement = inputDevices().first(where: { $0.uid == recovery.replacement })
+                ?? devices.first(where: { $0.uid == recovery.replacement }),
+               setDefaultInputDevice(replacement.id) {
+                return
+            }
+            // Keep the original claim, but refresh the replacement if the
+            // previous trusted mic disappeared so unmute still recognizes ours.
+            let trusted = devices.first { honorsDeviceMute($0.id) }
+                ?? inputDevices().first { honorsDeviceMute($0.id) }
+            guard let trusted, let replacementUID = inputUID(of: trusted.id),
+                  setDefaultInputDevice(trusted.id),
+                  defaultInputDeviceID() == trusted.id else { return }
+            defaults.set(MicMuteSupport.DefaultInputRecovery(original: recovery.original,
+                                                             replacement: replacementUID).storage,
+                         forKey: key)
+            return
+        }
+        guard let current = defaultInputDeviceID(), !honorsDeviceMute(current),
+              let originalUID = inputUID(of: current) else { return }
+        let trusted = devices.first { honorsDeviceMute($0.id) }
+            ?? inputDevices().first { honorsDeviceMute($0.id) }
+        guard let trusted, trusted.id != current,
+              let replacementUID = inputUID(of: trusted.id),
+              setDefaultInputDevice(trusted.id),
+              defaultInputDeviceID() == trusted.id else { return }
+        defaults.set(MicMuteSupport.DefaultInputRecovery(original: originalUID,
+                                                         replacement: replacementUID).storage,
+                     forKey: key)
+    }
+
+    private static func restoreDefaultInput() {
+        let defaults = UserDefaults.standard
+        let key = DefaultsKey.micMuteSavedDefaultInput
+        guard let recovery = MicMuteSupport.defaultInputRecovery(from: defaults.object(forKey: key)) else {
+            // An incomplete legacy UID must not drive a blind restore.
+            if defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }
+            return
+        }
+        let currentUID = defaultInputDeviceID().flatMap(inputUID(of:))
+        switch MicMuteSupport.defaultInputRecoveryDisposition(recovery: recovery, currentUID: currentUID) {
+        case .clear:
+            defaults.removeObject(forKey: key)
+        case .retain:
+            break
+        case .restore(let original):
+            guard let device = inputDevices().first(where: { $0.uid == original }),
+                  setDefaultInputDevice(device.id),
+                  let restored = defaultInputDeviceID(),
+                  inputUID(of: restored) == original else { return }
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// Every device that can capture audio, skipping the app's own mixing
+    /// device and the ones the system is not really offering.
+    private static func inputDevices() -> [InputDevice] {
+        inputInventory()?.devices ?? []
     }
 
     /// Recheck the same inputs and any aggregate that depended on them.
@@ -2643,13 +2836,15 @@ final class MicMuteService: ObservableObject {
 
     // MARK: - Listeners
 
-    /// Two changes can defeat an active mute: a device arriving (a headset
-    /// connecting mid call) and the default input moving. Both re-assert it,
-    /// and both are how a device still owed its level back announces itself.
+    /// Changes that can defeat an active mute: a device arriving, the default
+    /// input moving, or another process opening the mic (dictation and call
+    /// apps often raise gain the moment they start). All re-assert mute, and
+    /// the device list is also how a claimed input announces it is back.
     private static let watchedSelectors: [AudioObjectPropertySelector] = [
         kAudioHardwarePropertyServiceRestarted,
         kAudioHardwarePropertyDevices,
         kAudioHardwarePropertyDefaultInputDevice,
+        kAudioHardwarePropertyProcessObjectList,
     ]
 
     private func canFollowCallApps(in generation: UInt64, revision: UInt64? = nil) -> Bool {
@@ -2783,6 +2978,35 @@ final class MicMuteService: ObservableObject {
         }
         if wanted, let lifetime = addListener(system, &address, generation: generation) {
             installedListeners[selector] = lifetime
+        }
+    }
+
+    /// An app already in the process list can flip `IsRunningInput` without
+    /// changing that list. Watch each process so mute mode learns immediately.
+    private func syncProcessCaptureListeners(wanted: Bool) {
+        let generation = currentAudioGeneration
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        let processes = wanted
+            ? Set(Self.objectIDs(of: system, selector: kAudioHardwarePropertyProcessObjectList,
+                                 scope: kAudioObjectPropertyScopeGlobal))
+            : []
+        for (process, lifetime) in processCaptureListeners where !processes.contains(process)
+            || !lifetime.isCurrent(generation) {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            if retireListener(lifetime, on: process, at: &address) {
+                processCaptureListeners.removeValue(forKey: process)
+            }
+        }
+        guard wanted else { return }
+        for process in processes where processCaptureListeners[process]?.isCurrent(generation) != true {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningInput,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectHasProperty(process, &address),
+                  let lifetime = addListener(process, &address, generation: generation) else { continue }
+            processCaptureListeners[process] = lifetime
         }
     }
 
@@ -2953,11 +3177,9 @@ final class MicMuteService: ObservableObject {
                     watch(selector, scope: kAudioDevicePropertyScopeInput, element: element)
                 }
             }
-            if retries[device]?.values.contains(where: \.wasIdleVirtual) == true {
-                // A previously idle virtual input may now feed a call. Its
-                // start must bypass the cooldown even if gain hasn't moved.
-                watch(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
-            }
+            // Any mic starting IO must remute immediately — not only virtual
+            // drivers that were in idle-only backoff.
+            watch(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal)
         }
         // Keep a listed but unreadable device's current listener until its
         // identity is known and its replacement can be registered.

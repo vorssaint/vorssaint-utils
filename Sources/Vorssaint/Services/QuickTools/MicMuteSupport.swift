@@ -18,6 +18,12 @@ enum MicMuteSupport {
     /// A restore bound to the old default input and its scalar elements can
     /// lack an original gain. Its historical fallback was 75 percent.
     static let fallbackVolume: Float = 0.75
+    /// Below this, a level is treated as silence. Matching the older volume
+    /// save check keeps unmute from restoring a zero it never meant to keep.
+    static let silenceThreshold: Float = 0.01
+    /// Drivers often nudge a restored master a hair off the saved scalar.
+    /// Mute switches stay exact; only gain uses this slack.
+    static let volumeMatchTolerance: Double = 0.05
     /// Drivers may rebound to a small positive gain after a zero write. It
     /// still needs to be zeroed and cannot establish a call's unmute.
     static let residualGainLimit: Float = 0.01
@@ -27,9 +33,78 @@ enum MicMuteSupport {
     /// CoreAudio's master element. Kept as a number so this file stays
     /// free of the HAL import the tests do not need.
     static let masterElement: UInt32 = 0
+    /// `kAudioDeviceTransportTypeBuiltIn` ('bltn'). Built-in mics honor mute
+    /// and input volume; many USB camera mics report those controls at zero
+    /// while still delivering live samples to every app.
+    static let builtInTransport: UInt32 = 0x626C746E
 
     static func isOwnDevice(name: String) -> Bool {
         ownDeviceNames.contains(name)
+    }
+
+    /// Whether device-level mute/volume can be trusted to silence capture.
+    static func honorsDeviceMute(transport: UInt32?) -> Bool {
+        transport == builtInTransport
+    }
+
+    /// USB camera mics often ignore mute/volume writes and omit usable
+    /// notifications. Those need a timed poll; built-in inputs with working
+    /// listeners do not.
+    static func needsMuteEnforcementPoll(transport: UInt32?) -> Bool {
+        !honorsDeviceMute(transport: transport)
+    }
+
+    /// Verified system-default swap while mute is on: only recorded after the
+    /// replacement write succeeds, and only restored while that replacement is
+    /// still selected.
+    struct DefaultInputRecovery: Equatable {
+        let original: String
+        let replacement: String
+
+        var storage: [String: String] {
+            ["original": original, "replacement": replacement]
+        }
+    }
+
+    /// What unmute should do with a saved default-input recovery.
+    enum DefaultInputRecoveryDisposition: Equatable {
+        /// Still on the mic this app chose; put the original back.
+        case restore(original: String)
+        /// Already original, or the user picked something else — drop the record.
+        case clear
+        /// No current default to judge; keep the record for a later attempt.
+        case retain
+    }
+
+    /// Accept only a complete original/replacement pair. A bare UID from an
+    /// older build is incomplete and must not drive a restore.
+    static func defaultInputRecovery(from stored: Any?) -> DefaultInputRecovery? {
+        let values: [String: String]?
+        if let typed = stored as? [String: String] {
+            values = typed
+        } else if let any = stored as? [String: Any] {
+            var parsed: [String: String] = [:]
+            for (key, value) in any {
+                guard let string = value as? String else { continue }
+                parsed[key] = string
+            }
+            values = parsed
+        } else {
+            values = nil
+        }
+        guard let values,
+              let original = values["original"], !original.isEmpty,
+              let replacement = values["replacement"], !replacement.isEmpty,
+              original != replacement else { return nil }
+        return DefaultInputRecovery(original: original, replacement: replacement)
+    }
+
+    static func defaultInputRecoveryDisposition(recovery: DefaultInputRecovery,
+                                                currentUID: String?) -> DefaultInputRecoveryDisposition {
+        guard let currentUID else { return .retain }
+        if currentUID == recovery.original { return .clear }
+        if currentUID == recovery.replacement { return .restore(original: recovery.original) }
+        return .clear
     }
 
     /// A level worth remembering. Saving a zero would make the unmute restore
@@ -81,6 +156,47 @@ enum MicMuteSupport {
             previous.isSilenced && ((previous.gain == .silent && gain == .audible)
                 || ((previous.muteSwitch == 1 || !previous.mutedElements.isEmpty) && muteSwitch == 0))
         }
+    }
+
+    /// What an unmute has to do to a device this app muted. The mute switch
+    /// and the volume are separate controls: clearing one must not skip the
+    /// other, or a mute that zeroed the level would leave the microphone dead.
+    enum RestoreNeed: Equatable {
+        case alreadyAudible
+        case unreadable
+        case restore(clearMute: Bool, restoreVolume: Bool)
+    }
+
+    static func restoreNeed(muteSwitch: UInt32?, volume: Float?, hasSavedVolume: Bool = false) -> RestoreNeed {
+        let muteOn = muteSwitch == 1
+        guard let volume else {
+            if hasSavedVolume { return .unreadable }
+            return muteOn ? .restore(clearMute: true, restoreVolume: false) : .unreadable
+        }
+        let quiet = volume <= silenceThreshold
+        if !muteOn && !quiet { return .alreadyAudible }
+        return .restore(clearMute: muteOn, restoreVolume: quiet)
+    }
+
+    static func volumeToRestore(uid: String,
+                                saved: [String: Double],
+                                legacy: Double) -> Float {
+        if let value = saved[uid], value > Double(silenceThreshold) { return Float(value) }
+        if legacy > Double(silenceThreshold) { return Float(legacy) }
+        return fallbackVolume
+    }
+
+    /// Mute is on or off; gain may settle a little away from the saved value
+    /// after a master/channel write. Slack only applies between audible
+    /// levels — a near-zero residual must still be written down to mute.
+    static func controlValuesMatch(_ left: Double, _ right: Double, isMute: Bool) -> Bool {
+        guard left.isFinite && right.isFinite else { return false }
+        if isMute { return abs(left - right) <= 0.0001 }
+        let delta = abs(left - right)
+        if delta <= 0.0001 { return true }
+        let audible = Double(silenceThreshold)
+        guard left > audible, right > audible else { return false }
+        return delta <= volumeMatchTolerance
     }
 
     /// Master first, then every channel the stream layout named, never fewer
