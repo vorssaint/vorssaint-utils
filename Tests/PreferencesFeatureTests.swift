@@ -387,6 +387,23 @@ enum PreferencesFeatureTests {
         suite.expect(cal.component(.hour, from: resolved2) == 7
                 && cal.component(.day, from: resolved2) == 16,
                "resolvedUntilDate rolls a time already past today to tomorrow")
+        suite.expect(KeepAwakeAutomationSupport.clampedCustomDuration(0) == 1
+                && KeepAwakeAutomationSupport.clampedCustomDuration(5) == 5
+                && KeepAwakeAutomationSupport.clampedCustomDuration(24 * 60) == 24 * 60 - 1,
+               "a typed Keep Awake duration stays between one minute and what the wheels show")
+        let end10 = now10.addingTimeInterval(10 * 60)
+        suite.expect(KeepAwakeAutomationSupport.adjustedEnd(current: end10, now: now10, minutes: 1)
+                == end10.addingTimeInterval(60)
+                && KeepAwakeAutomationSupport.adjustedEnd(current: end10, now: now10, minutes: -1)
+                == end10.addingTimeInterval(-60),
+               "one minute more or less moves a running Keep Awake timer by exactly a minute")
+        suite.expect(KeepAwakeAutomationSupport.adjustedEnd(current: now10.addingTimeInterval(30),
+                                                            now: now10, minutes: -1) == nil,
+               "taking a minute from the last minute leaves the timer alone instead of ending it")
+        suite.expect(KeepAwakeAutomationSupport.adjustedEnd(current: now10.addingTimeInterval(-30),
+                                                            now: now10, minutes: 15)
+                == now10.addingTimeInterval(15 * 60),
+               "extending a timer that has just run out still counts from now")
         let sleepDisabledReport = """
         System-wide power settings:
          SleepDisabled\t\t1

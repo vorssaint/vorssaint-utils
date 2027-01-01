@@ -2762,6 +2762,13 @@ struct KeepAwakeCard: View {
                         }
                         Spacer(minLength: 4)
                         HStack(spacing: 4) {
+                            Stepper(oneMinuteAdjustLabel,
+                                    onIncrement: { awake.extend(minutes: 1) },
+                                    onDecrement: { awake.extend(minutes: -1) })
+                                .labelsHidden()
+                                .controlSize(.small)
+                                .help(oneMinuteAdjustLabel)
+                                .fixedSize()
                             ForEach([15, 30, 60], id: \.self) { minutes in
                                 Button("+" + DurationPicker.shortTitle(for: minutes, l10n.s, l10n.language)) {
                                     awake.extend(minutes: minutes)
@@ -3073,7 +3080,12 @@ struct KeepAwakeCard: View {
     private var untilChip: some View {
         KeepAwakeEndTimePicker(selection: untilTime,
                                activeEnd: showsSessionPick && awake.sessionMinutes == nil ? awake.endDate : nil,
-                               onStop: { awake.toggle() }) {
+                               onStop: { awake.toggle() },
+                               onStartDuration: { minutes in
+                                   // A length the presets lack runs as an end time, so the
+                                   // "Until…" chip shows it and the switch can restart it.
+                                   awake.activate(until: Date().addingTimeInterval(TimeInterval(minutes) * 60))
+                               }) {
             awake.activate(until: KeepAwakeAutomationSupport.resolvedUntilDate(picked: untilTime.wrappedValue, now: Date()))
             untilDraft = nil
         }
@@ -3112,6 +3124,29 @@ struct KeepAwakeCard: View {
         case .uk: return "Заряд \(percent)%. Підключіть живлення або знизьте поріг заряду, щоб почати"
         case .zhHans: return "电量 \(percent)%。接通电源或调低电量下限即可开始"
         case .zhTW, .zhHK: return "電量 \(percent)%。接上電源或調低電量下限即可開始"
+        }
+    }
+
+    /// The stepper beside the extend chips: one minute more or less.
+    private var oneMinuteAdjustLabel: String {
+        switch l10n.language {
+        case .enUS: return "One minute more or less"
+        case .nl: return "Eén minuut meer of minder"
+        case .ptBR: return "Um minuto a mais ou a menos"
+        case .tr: return "Bir dakika fazla veya az"
+        case .ru: return "На минуту больше или меньше"
+        case .es: return "Un minuto más o menos"
+        case .ca: return "Un minut més o menys"
+        case .sk: return "O minútu viac alebo menej"
+        case .cs: return "O minutu více nebo méně"
+        case .de: return "Eine Minute mehr oder weniger"
+        case .fr: return "Une minute de plus ou de moins"
+        case .it: return "Un minuto in più o in meno"
+        case .ja: return "1分延長・短縮"
+        case .ko: return "1분 늘리거나 줄이기"
+        case .uk: return "На хвилину більше або менше"
+        case .zhHans: return "增加或减少一分钟"
+        case .zhTW, .zhHK: return "增加或減少一分鐘"
         }
     }
 

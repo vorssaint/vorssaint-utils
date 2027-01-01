@@ -359,9 +359,11 @@ final class KeepAwakeManager: ObservableObject {
         return true
     }
 
+    /// A negative `minutes` shortens the timer; one that would end it is ignored.
     func extend(minutes: Int) {
-        guard isActive, let current = endDate else { return }
-        let newEnd = max(current, Date()).addingTimeInterval(TimeInterval(minutes) * 60)
+        guard isActive, let current = endDate,
+              let newEnd = KeepAwakeAutomationSupport.adjustedEnd(current: current, now: Date(), minutes: minutes)
+        else { return }
         endDate = newEnd
         scheduleEnd(at: newEnd)
         if sessionTrigger == .manual {

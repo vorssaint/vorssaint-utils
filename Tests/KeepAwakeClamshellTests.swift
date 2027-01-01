@@ -189,6 +189,18 @@ enum KeepAwakeClamshellTests {
         afterExtension.toggle()
         expect(!afterExtension.isActive && !relaunch().isActive, "stopping the original preset clears the extended session")
 
+        let adjusted = C.reset()
+        adjusted.activate(minutes: 15)
+        let adjustedEnd = adjusted.endDate
+        adjusted.extend(minutes: -1)
+        expect(adjusted.endDate == adjustedEnd?.addingTimeInterval(-60) && adjusted.sessionMinutes == 15,
+               "one minute less moves a running preset back by a minute and keeps its chip")
+        adjusted.deactivate(reason: .quit); C.drain()
+        let resumedAdjusted = relaunch()
+        expect(resumedAdjusted.endDate == adjustedEnd?.addingTimeInterval(-60),
+               "a shortened timer resumes with its new deadline")
+        resumedAdjusted.toggle()
+
         let until = C.reset()
         let untilEnd = Date().addingTimeInterval(3600)
         until.activate(until: untilEnd)
