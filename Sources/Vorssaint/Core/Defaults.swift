@@ -964,6 +964,8 @@ enum DefaultsKey {
     /// The Codex homes, `CODEX_HOME` folders, that get limits cards of their own.
     static let notchAgentsCodexProfiles = "notchAgentsCodexProfiles"
     static let notchAgentsOpenCode = "notchAgentsOpenCode"
+    /// Reads OpenCode Go's plan limits from opencode.ai with OpenCode's saved sign-in.
+    static let notchAgentsOpenCodeOnlineLimits = "notchAgentsOpenCodeOnlineLimits"
     static let notchAgentsCopilot = "notchAgentsCopilot"
     static let notchAgentsCursor = "notchAgentsCursor"
     static let notchAgentsCardOrder = "notchAgentsCardOrder"
@@ -1586,6 +1588,7 @@ enum Defaults {
         DefaultsKey.notchAgentsCodex: true,
         DefaultsKey.notchAgentsCodexProfiles: "",
         DefaultsKey.notchAgentsOpenCode: true,
+        DefaultsKey.notchAgentsOpenCodeOnlineLimits: false,
         DefaultsKey.notchAgentsCopilot: true,
         DefaultsKey.notchAgentsCursor: true,
         DefaultsKey.notchAgentsCardOrder: "",

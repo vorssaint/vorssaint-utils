@@ -212,6 +212,12 @@ enum NotchAgentSupport {
         defaults.object(forKey: DefaultsKey.notchAgentsPriceUpdates) as? Bool ?? true
     }
 
+    /// Whether OpenCode Go's limits may be read from opencode.ai with the
+    /// sign-in OpenCode saved. Off unless chosen.
+    static func openCodeOnlineLimits(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchAgentsOpenCodeOnlineLimits)
+    }
+
     /// Whether anything shows or alerts on the plan limits: their alerts, the
     /// live reading when it shows a limit, the resting island's allowance or,
     /// while the AI page shows, its Limits card. Nothing asks for them otherwise.
