@@ -9,17 +9,32 @@ import SwiftUI
 final class NotchQuickAccessMotion: ObservableObject {
     @Published private(set) var progress: CGFloat = 0
     @Published private(set) var interactive = false
+    @Published private(set) var isMounted = false
     @Published private(set) var configuration = NotchQuickAccessConfiguration(side: .left, actions: [.explore])
     @Published private(set) var placements: [NotchQuickAccessPlacement] = []
+    var onMountedChange: ((Bool) -> Void)?
     private var bodyFrame = CGRect.zero
     private var visible = false
     private var generation = 0
+    private var revealWork: DispatchWorkItem?
+    private var hideWork: DispatchWorkItem?
+
+    private func setMounted(_ mounted: Bool) {
+        guard isMounted != mounted else { return }
+        isMounted = mounted
+        onMountedChange?(mounted)
+    }
 
     func configure(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat, animated: Bool) {
         let values = NotchQuickAccessLayout.placements(configuration, body: body, headerTop: headerTop)
         guard self.configuration != configuration || placements != values else { return }
         let spring = NotchMotion.sideSpring(from: bodyFrame.size, to: body.size)
-        let animation: Animation? = animated && visible ? .spring(duration: spring.duration, bounce: spring.bounce) : nil
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animation: Animation? = animated && visible
+            ? (reduceMotion
+                ? .easeOut(duration: NotchMotionTokens.scaled(NotchMotionTokens.reduceMotionCrossfadeDuration))
+                : .spring(duration: NotchMotionTokens.scaled(spring.duration), bounce: spring.bounce))
+            : nil
         bodyFrame = body
         withAnimation(animation) {
             self.configuration = configuration
@@ -40,15 +55,65 @@ final class NotchQuickAccessMotion: ObservableObject {
         self.visible = visible
         generation += 1
         let token = generation
+        revealWork?.cancel()
+        revealWork = nil
+        hideWork?.cancel()
+        hideWork = nil
         interactive = false
-        let animation: Animation? = animated
-            ? (visible ? .spring(duration: 0.38, bounce: 0.12).delay(delay) : .easeIn(duration: NotchQuickAccessLayout.withdrawalDuration))
-            : nil
-        withAnimation(animation, completionCriteria: .logicallyComplete) {
-            progress = visible ? 1 : 0
-        } completion: { [weak self] in
-            guard let self, self.generation == token else { return }
-            self.interactive = visible
+
+        if visible {
+            if !animated {
+                setMounted(true)
+                withAnimation(nil) { progress = 1 }
+                interactive = true
+                return
+            }
+            setMounted(false)
+            withAnimation(nil) { progress = 0 }
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.generation == token, self.visible else { return }
+                self.setMounted(true)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.generation == token, self.visible else { return }
+                    withAnimation(NotchMotionTokens.bubbleEmerge(reduceMotion: reduceMotion),
+                                  completionCriteria: .logicallyComplete) {
+                        self.progress = 1
+                    } completion: { [weak self] in
+                        guard let self, self.generation == token else { return }
+                        self.interactive = true
+                    }
+                }
+            }
+            revealWork = work
+            if delay > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            } else {
+                work.perform()
+            }
+        } else {
+            if !animated || !isMounted {
+                withAnimation(nil) { progress = 0 }
+                setMounted(false)
+                return
+            }
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            withAnimation(NotchMotionTokens.bubbleWithdraw(reduceMotion: reduceMotion),
+                          completionCriteria: .logicallyComplete) {
+                progress = 0
+            } completion: { [weak self] in
+                guard let self, self.generation == token, !self.visible else { return }
+                self.setMounted(false)
+            }
+            let failsafe = DispatchWorkItem { [weak self] in
+                guard let self, self.generation == token, !self.visible else { return }
+                self.setMounted(false)
+            }
+            hideWork = failsafe
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + NotchMotionTokens.scaled(NotchMotionTokens.bubbleWithdrawDuration + 0.20),
+                execute: failsafe
+            )
         }
     }
 
@@ -63,7 +128,8 @@ final class NotchQuickAccessMotion: ObservableObject {
 struct NotchQuickAccessView: View {
     @ObservedObject var service: NotchService
     @ObservedObject var motion: NotchQuickAccessMotion
-    /// Only the glass surface below follows it; it changes every frame of a resize.
+    /// Only `NotchUnifiedIslandGlass` observes this so 120 Hz contour ticks
+    /// never rebuild the emerging bubbles.
     let backdrop: NotchBackdropPresentation
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var awake = KeepAwakeManager.shared
@@ -71,43 +137,92 @@ struct NotchQuickAccessView: View {
     @ObservedObject private var recorder = ScreenRecorderService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     /// Increase Contrast keeps the buttons solid beside a lip that barely opens.
     private var followsGlass: Bool {
 #if compiler(>=6.2)
-        if #available(macOS 26, *) { return glass && !reduceTransparency && contrast != .increased }
+        if #available(macOS 26.0, *) { return glass && !reduceTransparency && contrast != .increased }
 #endif
         return false
     }
 
     var body: some View {
-        let drops = NotchQuickAccessDrops(placements: motion.placements, progress: motion.progress)
-        let buttons = ZStack(alignment: .topLeading) {
-            ForEach(motion.placements) { placement in
-                bubble(placement.button)
-                    .scaleEffect(0.4 + 0.6 * motion.progress)
-                    .opacity(Double(motion.progress))
-                    .position(placement.center(progress: motion.progress))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         Group {
             if followsGlass {
-                buttons.modifier(NotchQuickAccessGlassSurface(presentation: backdrop, drops: drops))
+#if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    unifiedGlassBody
+                } else {
+                    fallbackBody
+                }
+#else
+                fallbackBody
+#endif
             } else {
-                buttons.background { drops }
+                fallbackBody
             }
         }
         .environment(\.colorScheme, .dark)
         .environment(\.notchPresentation, true)
         .foregroundStyle(.white)
         .tint(.white)
-        .allowsHitTesting(motion.interactive)
-        .accessibilityHidden(!motion.interactive)
     }
 
-    private func bubble(_ button: NotchQuickButton) -> some View {
+#if compiler(>=6.2)
+    @available(macOS 26.0, *)
+    private var unifiedGlassBody: some View {
+        GlassEffectContainer(spacing: 10) {
+            ZStack(alignment: .topLeading) {
+                NotchUnifiedIslandGlass(backdrop: backdrop, contrast: contrast)
+                if motion.isMounted {
+                    ForEach(motion.placements) { placement in
+                        NotchLiveQuickAccessBubble(
+                            backdrop: backdrop,
+                            placement: placement,
+                            progress: motion.progress,
+                            reduceMotion: reduceMotion
+                        ) {
+                            bubble(placement.button, glyphProgress: motion.progress)
+                        }
+                    }
+                    .allowsHitTesting(motion.interactive)
+                    .accessibilityHidden(!motion.interactive)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+#endif
+
+    private var fallbackBody: some View {
+        ZStack(alignment: .topLeading) {
+            if motion.isMounted {
+                NotchLiveQuickAccessDrops(
+                    backdrop: backdrop,
+                    placements: motion.placements,
+                    progress: motion.progress,
+                    reduceMotion: reduceMotion
+                )
+                ForEach(motion.placements) { placement in
+                    NotchLiveQuickAccessBubble(
+                        backdrop: backdrop,
+                        placement: placement,
+                        progress: motion.progress,
+                        reduceMotion: reduceMotion
+                    ) {
+                        bubble(placement.button, glyphProgress: motion.progress)
+                    }
+                }
+                .allowsHitTesting(motion.interactive)
+                .accessibilityHidden(!motion.interactive)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func bubble(_ button: NotchQuickButton, glyphProgress: CGFloat = 1) -> some View {
         let action = button.action ?? .explore
         let isBack = action == .explore && service.showingSections
         let selected: Bool = {
@@ -137,22 +252,65 @@ struct NotchQuickAccessView: View {
         }
         let title = isBack ? l10n.s.obBack : button.label.isEmpty ? actionTitle : button.label
         let warning = action == .control(.microphone) ? microphone.warning?.message : nil
-        return Button {
+        return NotchQuickAccessBubbleButton(
+            button: button,
+            action: action,
+            symbol: symbol,
+            title: title,
+            warning: warning,
+            selected: selected,
+            followsGlass: followsGlass,
+            contrast: contrast,
+            reduceMotion: reduceMotion,
+            glyphProgress: glyphProgress,
+            service: service
+        )
+    }
+}
+
+private struct NotchQuickAccessBubbleButton: View {
+    let button: NotchQuickButton
+    let action: NotchQuickAction
+    let symbol: String
+    let title: String
+    let warning: String?
+    let selected: Bool
+    let followsGlass: Bool
+    let contrast: ColorSchemeContrast
+    let reduceMotion: Bool
+    let glyphProgress: CGFloat
+    @ObservedObject var service: NotchService
+    @ObservedObject private var adaptiveContrast = NotchAdaptiveContrast.shared
+
+    var body: some View {
+        let isLight = followsGlass && adaptiveContrast.lightButtonIDs.contains(button.id)
+        let bubbleFill: Color = followsGlass
+            ? (isLight ? Color.white.opacity(selected ? 0.30 : 0.16) : Color.black.opacity(selected ? 0.06 : 0.10))
+            : .black
+        Button {
             service.activateQuickAction(action)
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(isLight ? Color.black.opacity(0.86) : .white)
+                .modifier(NotchQuickAccessGlyphFade(progress: glyphProgress))
                 .frame(width: NotchQuickAccessLayout.diameter, height: NotchQuickAccessLayout.diameter)
                 // In glass the drop beneath carries the island's shade, which
                 // the window server does not count as the window's own pixels:
                 // a faint fill keeps the whole circle from passing clicks to
                 // the app behind, not just the glyph.
-                .background(followsGlass ? Color.black.opacity(0.02) : Color.black, in: Circle())
+                .background(bubbleFill, in: Circle())
+                .modifier(NotchQuickAccessBubbleGlass(enabled: followsGlass))
                 .overlay {
-                    Circle().strokeBorder(.white.opacity(selected || contrast == .increased ? 0.6 : 0.16), lineWidth: 0.75)
-                        .allowsHitTesting(false)
+                    if !followsGlass || selected || contrast == .increased {
+                        Circle().strokeBorder((isLight ? Color.black : Color.white)
+                            .opacity(selected || contrast == .increased ? 0.65 : 0.16),
+                                              lineWidth: 0.75)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .contentShape(Circle())
+                .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: isLight)
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: NotchQuickAccessLayout.diameter / 2))
         .help(warning ?? title)
@@ -163,63 +321,82 @@ struct NotchQuickAccessView: View {
     }
 }
 
-/// Every button's drop, in the coordinates of the whole floating layer.
-private struct NotchQuickAccessDrops: View {
+/// Every button's drop, anchored to the live notch contour in the floating layer.
+private struct NotchLiveQuickAccessDrops: View {
+    let backdrop: NotchBackdropPresentation
     let placements: [NotchQuickAccessPlacement]
     let progress: CGFloat
+    let reduceMotion: Bool
 
     var body: some View {
         ZStack {
             ForEach(placements) { placement in
-                NotchQuickAccessDrop(progress: progress, index: placement.index, edge: placement.edge,
-                                     top: placement.top, side: placement.side)
-                    .fill(.black)
+                NotchLiveQuickAccessDrop(
+                    backdrop: backdrop,
+                    placement: placement,
+                    progress: progress,
+                    reduceMotion: reduceMotion
+                )
             }
         }
         .allowsHitTesting(false)
     }
 }
 
-/// On glass each drop takes the island's shade at its own height, so it
-/// leaves the island without a seam and buttons below the island are as
-/// translucent as its lip. The island no longer hides what lies beneath its
-/// edge, so a drop still inside it is cut away.
-private struct NotchQuickAccessGlassSurface: ViewModifier {
-    @ObservedObject var presentation: NotchBackdropPresentation
-    let drops: NotchQuickAccessDrops
-    @Environment(\.colorSchemeContrast) private var contrast
+private struct NotchLiveQuickAccessDrop: View {
+    @ObservedObject var backdrop: NotchBackdropPresentation
+    let placement: NotchQuickAccessPlacement
+    let progress: CGFloat
+    let reduceMotion: Bool
 
-    func body(content: Content) -> some View {
-        let island = presentation.usesGlass ? presentation.contour : Path()
-        content
-            .background {
-                if presentation.usesGlass {
-                    GeometryReader { proxy in
-                        // Past the island the shade keeps the lip's tone,
-                        // measured from the top edge as the island's own.
-                        LinearGradient(stops: NotchSurfaceBackground.shade(openness: presentation.openness, contrast: contrast),
-                                       startPoint: .top,
-                                       endPoint: UnitPoint(x: 0.5, y: (island.isEmpty ? 0 : island.boundingRect.maxY)
-                                                            / max(1, proxy.size.height)))
-                            .mask { drops }
-                    }
-                } else {
-                    drops
-                }
-            }
-            .clipShape(NotchQuickAccessOutside(island: island), style: FillStyle(eoFill: true))
+    var body: some View {
+        let anchor = NotchQuickAccessLiveAnchor.edgeAndMaxY(
+            backdrop: backdrop,
+            placement: placement,
+            reduceMotion: reduceMotion
+        )
+        NotchQuickAccessLiveDropShape(
+            progress: progress,
+            placement: placement,
+            liveEdge: anchor.liveEdge,
+            liveMaxY: anchor.liveMaxY,
+            reduceMotion: reduceMotion
+        )
+        .fill(.black)
     }
 }
 
-/// The floating layer except the island, centered between equal gutters.
-private struct NotchQuickAccessOutside: Shape {
-    let island: Path
+private struct NotchQuickAccessLiveDropShape: Shape {
+    var progress: CGFloat
+    let placement: NotchQuickAccessPlacement
+    let liveEdge: CGFloat
+    let liveMaxY: CGFloat?
+    let reduceMotion: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
 
     func path(in rect: CGRect) -> Path {
-        var path = Path(rect)
-        guard !island.isEmpty else { return path }
-        path.addPath(island, transform: CGAffineTransform(translationX: rect.midX - island.boundingRect.midX, y: 0))
-        return path
+        let (_, clamped) = NotchQuickAccessLiveAnchor.staggeredProgress(
+            progress,
+            index: placement.index,
+            reduceMotion: reduceMotion
+        )
+        let effectiveTop = NotchQuickAccessLiveAnchor.adjustedTop(
+            placement: placement,
+            clamped: clamped,
+            liveMaxY: liveMaxY,
+            reduceMotion: reduceMotion
+        )
+        return NotchQuickAccessDrop(
+            progress: clamped,
+            index: placement.index,
+            edge: liveEdge,
+            top: effectiveTop,
+            side: placement.side
+        ).path(in: rect)
     }
 }
 
@@ -280,5 +457,176 @@ extension NotchQuickAction {
         case .module(let module): return module.title(l10n.language)
         case .control(let item): return item.title(l10n)
         }
+    }
+}
+
+private func quickAccessSmoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> Double {
+    let t = min(1, max(0, Double((x - edge0) / (edge1 - edge0))))
+    return t * t * (3 - 2 * t)
+}
+
+#if compiler(>=6.2)
+@available(macOS 26.0, *)
+private struct NotchUnifiedIslandGlass: View {
+    @ObservedObject var backdrop: NotchBackdropPresentation
+    let contrast: ColorSchemeContrast
+
+    var body: some View {
+        if backdrop.usesUnifiedGlass, backdrop.usesGlass, backdrop.visualBlackVeil < 0.999 {
+            let contour = backdrop.quickViewContour
+            let box = contour.boundingRect
+            if !box.isNull, box.width > 0, box.height > 0 {
+                let localContour = contour.offsetBy(dx: -box.minX, dy: -box.minY)
+                let shadow = NotchMotionTokens.shadowMetrics(forHeight: box.height, stripHeight: backdrop.stripHeight)
+                Color.clear
+                    .frame(width: box.width, height: box.height)
+                    .glassEffect(.clear.tint(.black.opacity(contrast == .increased ? 0.42 : 0.10)),
+                                 in: NotchBackdropShape(contour: localContour))
+                    .shadow(color: Color.black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.yOffset)
+                    .environment(\.appearsActive, true)
+                    .materialActiveAppearance(.active)
+                    .position(x: box.midX, y: box.midY)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+#endif
+
+private enum NotchQuickAccessLiveAnchor {
+    static func edgeAndMaxY(
+        backdrop: NotchBackdropPresentation,
+        placement: NotchQuickAccessPlacement,
+        reduceMotion: Bool
+    ) -> (liveEdge: CGFloat, liveMaxY: CGFloat?) {
+        let liveBox = backdrop.quickViewContour.boundingRect
+        let hasLiveBox = !liveBox.isNull && liveBox.width > 0 && liveBox.height > 0
+        let shoulder = hasLiveBox ? NotchLayout.shoulder(height: liveBox.height) : 0
+        let liveEdge: CGFloat = {
+            guard hasLiveBox, !reduceMotion else { return placement.edge }
+            switch placement.side {
+            case .left: return liveBox.minX + shoulder
+            case .right: return liveBox.maxX - shoulder
+            case .bottom: return liveBox.maxY
+            }
+        }()
+        let liveMaxY: CGFloat? = hasLiveBox && !reduceMotion ? liveBox.maxY : nil
+        return (liveEdge, liveMaxY)
+    }
+
+    static func staggeredProgress(_ progress: CGFloat, index: Int, reduceMotion: Bool) -> (raw: CGFloat, clamped: CGFloat) {
+        let step: CGFloat = reduceMotion ? 0 : min(0.14, CGFloat(index) * 0.055)
+        let raw = progress <= 0 ? 0 : progress >= 1 ? progress : max(0, (progress - step) / max(0.01, 1 - step))
+        return (raw, min(1.14, max(0, raw)))
+    }
+
+    static func adjustedTop(
+        placement: NotchQuickAccessPlacement,
+        clamped: CGFloat,
+        liveMaxY: CGFloat?,
+        reduceMotion: Bool
+    ) -> CGFloat {
+        guard placement.side != .bottom, let liveMaxY, !reduceMotion, clamped < 0.99 else {
+            return placement.top
+        }
+        let baseY = placement.top + CGFloat(placement.index) * NotchQuickAccessLayout.rowSpacing
+        let radius = NotchQuickAccessLayout.diameter / 2
+        let clampedY = min(baseY, max(radius + 4, liveMaxY - radius))
+        let blendedY = clampedY + (baseY - clampedY) * quickAccessSmoothstep(0.75, 1.0, clamped)
+        return placement.top + (blendedY - baseY)
+    }
+}
+
+private struct NotchLiveQuickAccessBubble<Content: View>: View {
+    @ObservedObject var backdrop: NotchBackdropPresentation
+    let placement: NotchQuickAccessPlacement
+    let progress: CGFloat
+    let reduceMotion: Bool
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let anchor = NotchQuickAccessLiveAnchor.edgeAndMaxY(
+            backdrop: backdrop,
+            placement: placement,
+            reduceMotion: reduceMotion
+        )
+        content()
+            .modifier(NotchQuickAccessBubbleMotion(
+                placement: placement,
+                progress: progress,
+                liveEdge: anchor.liveEdge,
+                liveMaxY: anchor.liveMaxY,
+                reduceMotion: reduceMotion
+            ))
+    }
+}
+
+private struct NotchQuickAccessBubbleMotion: ViewModifier, Animatable {
+    let placement: NotchQuickAccessPlacement
+    var progress: CGFloat
+    let liveEdge: CGFloat
+    let liveMaxY: CGFloat?
+    let reduceMotion: Bool
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let (raw, clamped) = NotchQuickAccessLiveAnchor.staggeredProgress(
+            progress,
+            index: placement.index,
+            reduceMotion: reduceMotion
+        )
+        let bubbleOpacity = quickAccessSmoothstep(0.16, 0.42, raw)
+        let scale = reduceMotion ? 1.0 : (0.20 + 0.80 * min(1.08, clamped))
+        let effectiveTop = NotchQuickAccessLiveAnchor.adjustedTop(
+            placement: placement,
+            clamped: clamped,
+            liveMaxY: liveMaxY,
+            reduceMotion: reduceMotion
+        )
+        let position = reduceMotion
+            ? placement.center(progress: 1)
+            : NotchQuickAccessLayout.center(index: placement.index, progress: clamped,
+                                            edge: liveEdge, top: effectiveTop, side: placement.side)
+        return content
+            .scaleEffect(scale)
+            .opacity(bubbleOpacity)
+            .shadow(color: Color.black.opacity(0.20 * bubbleOpacity), radius: 8 * scale, y: 3 * scale)
+            .position(position)
+    }
+}
+
+private struct NotchQuickAccessGlyphFade: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(quickAccessSmoothstep(0.45, 0.85, progress))
+    }
+}
+
+private struct NotchQuickAccessBubbleGlass: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+#if compiler(>=6.2)
+        if #available(macOS 26.0, *), enabled {
+            content
+                .glassEffect(.clear.interactive(), in: Circle())
+                .environment(\.appearsActive, true)
+                .materialActiveAppearance(.active)
+        } else {
+            content
+        }
+#else
+        content
+#endif
     }
 }

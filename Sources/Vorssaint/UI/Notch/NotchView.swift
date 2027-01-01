@@ -6,66 +6,108 @@ import SwiftUI
 
 struct NotchView: View {
     @ObservedObject var service: NotchService
+    @ObservedObject var dismissPresentation: NotchContentDismissPresentation = NotchContentDismissPresentation()
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
+    @ObservedObject private var adaptiveContrast = NotchAdaptiveContrast.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.notchLiquidGlassStyle) private var glassStyleRaw = ""
     @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Namespace private var glassNamespace
     private var text: NotchStrings { FeatureStrings.notch(l10n.language) }
 
     var body: some View {
-        surface
-            // An activity arriving over the resting companion fades in as the
-            // companion fades out, and one ending fades back into it, instead
-            // of cutting from one to the other in a frame. A song leaving has its
-            // own departure. A companion that stays to react is drawn over the
-            // new strip where it stood, so the swap under it is left
-            // unanimated: two of it crossfading in one place would dim it.
-            .transaction(value: service.compactActivity) { transaction in
-                guard !reduceMotion, !service.mascotLingers else { return }
-                let arrives = service.compactActivity != nil && service.mascotJustRested
-                let leaves = service.compactActivity == nil && service.mascotAtRest
-                    && service.departingMusic == nil && service.lingeringMusic == nil
-                guard arrives || leaves else { return }
-                transaction.animation = .easeInOut(duration: NotchMascotMotion.restCrossfade)
+        let holdingExpanded = showsExpandedSurface || dismissPresentation.isDismissing
+        if showsExpandedSurface {
+            dismissPresentation.noteExpandedActive(
+                kind: service.showingCommandBar ? .commandBar : .page,
+                bodyIsLight: bodyIsLight,
+                usesGlassSurface: usesGlassSurface,
+                upperBodyIsLight: upperBodyIsLight,
+                lowerBodyIsLight: lowerBodyIsLight
+            )
+        } else if !dismissPresentation.isDismissing,
+                  service.noticeExpanded || service.captureControls != nil || service.peeking || service.dragPlaceholder {
+            dismissPresentation.noteExpandedInactive()
+        }
+        let effectiveGlassSurface = (!showsExpandedSurface && dismissPresentation.isDismissing)
+            ? dismissPresentation.dismissingUsesGlassSurface
+            : usesGlassSurface
+        let frameSize = holdingExpanded
+            ? (showsExpandedSurface ? service.surfaceSize : dismissPresentation.capturedSize)
+            : service.surfaceSize
+        return Group {
+            if holdingExpanded {
+                let kind: NotchContentDismissPresentation.ExpandedKind = showsExpandedSurface
+                    ? (service.showingCommandBar ? .commandBar : .page)
+                    : dismissPresentation.dismissingKind
+                let isLight = showsExpandedSurface ? bodyIsLight : dismissPresentation.dismissingBodyIsLight
+                expandedSurface(kind: kind, isLight: isLight)
+                    .environment(\.notchUpperLightOverride, showsExpandedSurface ? nil : dismissPresentation.dismissingUpperBodyIsLight)
+                    .environment(\.notchLowerLightOverride, showsExpandedSurface ? nil : dismissPresentation.dismissingLowerBodyIsLight)
+                    .allowsHitTesting(showsExpandedSurface)
+                    .accessibilityHidden(!showsExpandedSurface)
+            } else {
+                nonExpandedSurface
+                    // An activity arriving over the resting companion fades in as the
+                    // companion fades out, and one ending fades back into it, instead
+                    // of cutting from one to the other in a frame. A song leaving has its
+                    // own departure. A companion that stays to react is drawn over the
+                    // new strip where it stood, so the swap under it is left
+                    // unanimated: two of it crossfading in one place would dim it.
+                    .transaction(value: service.compactActivity) { transaction in
+                        guard !reduceMotion, !service.mascotLingers else { return }
+                        let arrives = service.compactActivity != nil && service.mascotJustRested
+                        let leaves = service.compactActivity == nil && service.mascotAtRest
+                            && service.departingMusic == nil && service.lingeringMusic == nil
+                        guard arrives || leaves else { return }
+                        transaction.animation = .easeInOut(duration: NotchMascotMotion.restCrossfade)
+                    }
             }
-            .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
-            .foregroundStyle(.white)
-            // The window server leaves SwiftUI content that ignores hit tests
-            // out of its own hit test unless it is fully opaque. The backdrop
-            // ignores them (allowsHitTesting(false) in NotchSurfaceBackground),
-            // and open glass has no opaque black beneath it, so a click or a
-            // wheel over empty glass would reach the window behind: the page
-            // stops scrolling between cards and the island loses focus. A fill
-            // too faint to see takes hit tests and keeps the surface in this
-            // window, as the opaque black of a black island does.
-            .background(shape.offset(x: service.surfaceShift).fill(Color.black.opacity(0.01)))
-            .contentShape(shape.offset(x: service.surfaceShift))
-            // The backdrop is a separate, non-interactive hosting view. Claim
-            // empty space here so SwiftUI keeps the taps that land on it. This
-            // draws nothing, so it does not hold a click in this window at the
-            // window server; the fill above does.
-            .onTapGesture { }
-            .onChange(of: reduceTransparency) {
-                DispatchQueue.main.async { service.refreshPresentation(animated: false) }
-            }
-            .onChange(of: contrast) {
-                DispatchQueue.main.async { service.refreshPresentation(animated: false) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .environment(\.colorScheme, .dark)
-            .environment(\.notchPresentation, true)
-            .environment(\.notchGlassSurface, usesGlassSurface)
-            .tint(.white)
-            .accessibilityIdentifier("notch.surface")
+        }
+        .modifier(NotchGlassIdentity(active: effectiveGlassSurface, id: "notch.surface", namespace: glassNamespace))
+        .modifier(NotchGlassContainer(spacing: 12))
+        .frame(width: frameSize.width, height: frameSize.height, alignment: .top)
+        .foregroundStyle(.white)
+        // The window server leaves SwiftUI content that ignores hit tests
+        // out of its own hit test unless it is fully opaque. The backdrop
+        // ignores them (allowsHitTesting(false) in NotchSurfaceBackground),
+        // and open glass has no opaque black beneath it, so a click or a
+        // wheel over empty glass would reach the window behind: the page
+        // stops scrolling between cards and the island loses focus. A fill
+        // too faint to see takes hit tests and keeps the surface in this
+        // window, as the opaque black of a black island does.
+        .background(alignment: .top) {
+            shape.offset(x: service.surfaceShift).fill(Color.black.opacity(0.01))
+                .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
+                .contentShape(shape.offset(x: service.surfaceShift))
+                .onTapGesture { }
+        }
+        .onChange(of: reduceTransparency) {
+            DispatchQueue.main.async { service.refreshPresentation(animated: false) }
+        }
+        .onChange(of: contrast) {
+            DispatchQueue.main.async { service.refreshPresentation(animated: false) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+        .environment(\.notchPresentation, true)
+        .environment(\.notchGlassSurface, effectiveGlassSurface)
+        .tint(.white)
+        .accessibilityIdentifier("notch.surface")
+    }
+
+    private var resolvedGlassStyle: NotchLiquidGlassStyle {
+        NotchLiquidGlassStyle.resolved(enabled: glass, stored: glassStyleRaw)
     }
 
     private var usesGlassSurface: Bool {
 #if compiler(>=6.2)
-        if #available(macOS 26, *), glass, !reduceTransparency {
+        if #available(macOS 26.0, *), resolvedGlassStyle != .normal, !reduceTransparency {
             // Resting wings, compact activities and small status notices keep
             // blending into the physical camera cutout.
             return service.usesGlassSurface
@@ -74,11 +116,40 @@ struct NotchView: View {
         return false
     }
 
+    private var glassStyle: NotchLiquidGlassStyle {
+        usesGlassSurface ? resolvedGlassStyle : .normal
+    }
+
+    private var bodyIsLight: Bool {
+        glassStyle == .full && service.expanded && adaptiveContrast.bodyIsLight
+    }
+
+    private var upperBodyIsLight: Bool {
+        glassStyle == .full && service.expanded && adaptiveContrast.upperBodyIsLight
+    }
+
+    private var lowerBodyIsLight: Bool {
+        (glassStyle == .full || glassStyle == .semi) && service.expanded && adaptiveContrast.lowerBodyIsLight
+    }
+
     private var shape: NotchShape {
         NotchShape.island(height: service.surfaceSize.height, geometry: service.geometry)
     }
 
-    @ViewBuilder private var surface: some View {
+    private var showsExpandedSurface: Bool {
+        service.expanded && !service.fullscreenCompact && service.captureControls == nil
+    }
+
+    @ViewBuilder private func expandedSurface(kind: NotchContentDismissPresentation.ExpandedKind, isLight: Bool) -> some View {
+        switch kind {
+        case .commandBar:
+            commandBarPage(size: service.expanded ? service.surfaceSize : dismissPresentation.capturedSize)
+        case .page:
+            expandedView(isLight: isLight)
+        }
+    }
+
+    @ViewBuilder private var nonExpandedSurface: some View {
         if service.fullscreenCompact {
             Color.clear.accessibilityHidden(true)
         } else if let options = service.captureControls {
@@ -96,12 +167,6 @@ struct NotchView: View {
                 .accessibilityHidden(true)
             } else {
                 NotchCaptureControlsView(options: options, service: service, layout: service.captureControlsLayout)
-            }
-        } else if service.expanded {
-            if service.showingCommandBar {
-                commandBarPage
-            } else {
-                expanded
             }
         } else if service.dragPlaceholder {
             Group {
@@ -262,12 +327,12 @@ struct NotchView: View {
 
     /// The Command Bar in the open island: its field below the camera, its
     /// list below the field, and the island as tall as the two.
-    private var commandBarPage: some View {
+    private func commandBarPage(size: CGSize) -> some View {
         CommandBarView(presentation: .island)
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { service.updateCommandBarHeight($0) }
             .padding(.top, service.geometry.safeContentTop)
-            .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
+            .frame(width: size.width, height: size.height, alignment: .top)
     }
 
     private var showsDetail: Bool { service.showingAppPanel || service.selectedMetric != nil }
@@ -277,7 +342,7 @@ struct NotchView: View {
     /// its camera, and the page takes the rest; the player wraps the camera
     /// itself. Pin, Settings and Close live in the island's menu, a secondary
     /// click away anywhere on it, and Settings on Command-Comma too.
-    private var expanded: some View {
+    private func expandedView(isLight: Bool) -> some View {
         let geometry = service.expandedGeometry
         let pageSize = service.pageExpandedSize
         let contentSize = geometry.contentSize(for: pageSize)
@@ -292,6 +357,11 @@ struct NotchView: View {
         return page
             .frame(width: contentSize.width, height: contentSize.height, alignment: .top)
             .clipShape(NotchPageClip(top: geometry.pageTopInset))
+            .environment(\.colorScheme, isLight ? .light : .dark)
+            .environment(\.notchLightBackground, isLight)
+            .foregroundStyle(isLight ? Color.black.opacity(0.88) : .white)
+            .tint(isLight ? Color.black.opacity(0.88) : .white)
+            .animation(NotchMotionTokens.adaptiveInk(reduceMotion: reduceMotion), value: isLight)
             // With no title on screen, VoiceOver still names the page.
             .accessibilityElement(children: .contain)
             .accessibilityLabel(pageName)
@@ -304,6 +374,10 @@ struct NotchView: View {
             .overlayPreferenceValue(NotchBandKey.self, alignment: .top) { items in
                 if geometry.headerRowHeight > 0 {
                     bandRow(items, band: band, wraps: wraps, feedback: topFeedback)
+                        .environment(\.colorScheme, .dark)
+                        .environment(\.notchLightBackground, false)
+                        .foregroundStyle(.white)
+                        .tint(.white)
                 } else if let feedback = topFeedback {
                     // With no row, the reading covers the page's top corner on
                     // the side a row would give it, for the moment it shows.
@@ -401,7 +475,7 @@ struct NotchView: View {
             }
         }
         // The levels ease aside for the reading and back.
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: makesRoom)
+        .animation(NotchMotionTokens.controlSpring(reduceMotion: reduceMotion, bounce: 0.12), value: makesRoom)
         .overlay(alignment: side == .leading ? .leading : .trailing) {
             if let feedback {
                 NotchExpandedLevelView(notice: feedback, showsDetail: readingWidth >= NotchLayout.levelReadingDetailWidth)
@@ -528,7 +602,7 @@ struct NotchView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: NotchLayout.navigationHeight)
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 12, lifts: false))
         .accessibilityLabel(text.switchSection)
@@ -684,7 +758,7 @@ struct NotchRestingStrip: View {
                             if let artwork = music.artwork {
                                 Image(nsImage: artwork).resizable().scaledToFill()
                                     .frame(width: min(22, geometry.stripHeight - 6), height: min(22, geometry.stripHeight - 6))
-                                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                             }
                         case .battery:
                             Image(systemName: batterySymbol).font(.system(size: 12))
@@ -698,7 +772,7 @@ struct NotchRestingStrip: View {
                     }
                     .frame(width: geometry.restingWingWidth)
                     .opacity(wingStepsAside(.left) ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wingStepsAside(.left))
+                    .animation(NotchMotionTokens.wingSpring(reduceMotion: reduceMotion), value: wingStepsAside(.left))
                     Color.clear.frame(width: geometry.cameraWidth)
                     ZStack(alignment: .leading) {
                         Color.clear
@@ -723,7 +797,7 @@ struct NotchRestingStrip: View {
                     }
                     .frame(width: geometry.restingWingWidth)
                     .opacity(wingStepsAside(.right) ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wingStepsAside(.right))
+                    .animation(NotchMotionTokens.wingSpring(reduceMotion: reduceMotion), value: wingStepsAside(.right))
                 } else { Color.clear }
             }
             if service.mascotShows(on: geometry) {
@@ -772,7 +846,7 @@ struct NotchShape: Shape {
     }
 
     func path(in rect: CGRect) -> Path {
-        guard attached else { return Path(roundedRect: rect, cornerRadius: radius) }
+        guard attached else { return Path(roundedRect: rect, cornerRadius: radius, style: .continuous) }
         if let floatingGap { return Path(NotchLayout.capsulePath(in: rect, gap: floatingGap)) }
         let shoulder = NotchLayout.shoulder(height: rect.height)
         let bottom = min(radius, rect.height / 2, (rect.width - shoulder * 2) / 2)
@@ -897,9 +971,9 @@ struct NotchActivityPicker: View {
                     .foregroundStyle(chosen ? Color.black : Color.white)
                     .background {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.12))
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.12))
                             if chosen {
-                                RoundedRectangle(cornerRadius: 8).fill(Color.white)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white)
                                     .matchedGeometryEffect(id: "choice", in: choice)
                             }
                         }
@@ -912,5 +986,23 @@ struct NotchActivityPicker: View {
                 .accessibilityIdentifier("notch.activity.\(activity.rawValue)")
             }
         }
+    }
+}
+
+private struct NotchGlassIdentity: ViewModifier {
+    let active: Bool
+    let id: String
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+#if compiler(>=6.2)
+        if #available(macOS 26.0, *), active {
+            content.glassEffectID(id, in: namespace)
+        } else {
+            content
+        }
+#else
+        content
+#endif
     }
 }

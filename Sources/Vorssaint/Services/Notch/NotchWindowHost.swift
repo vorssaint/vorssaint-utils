@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 import QuartzCore
 
@@ -59,6 +60,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var relocationGeneration = 0
     private var restoresKeyAfterRelocation = false
     private var settledActions: [() -> Void] = []
+    private var appearanceCancellables = Set<AnyCancellable>()
+    private var displayOptionsObserver: NSObjectProtocol?
+    private var didClose = false
     private(set) var targetSize: CGSize
     private(set) var resizeCount = 0
     private(set) var concealedFrameChanges = 0
@@ -66,13 +70,14 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     init(content: AnyView, geometry: NotchGeometry, size: CGSize,
          background: (NotchBackdropPresentation) -> AnyView = { _ in AnyView(Color.black) },
-         quickAccess: ((NotchQuickAccessMotion, NotchBackdropPresentation) -> AnyView)? = nil) {
+         quickAccess: ((NotchQuickAccessMotion, NotchBackdropPresentation) -> AnyView)? = nil,
+         dismissPresentation: NotchContentDismissPresentation = NotchContentDismissPresentation()) {
         targetSize = size
         currentGeometry = geometry
         panel = NotchPanel(contentRect: geometry.frame(for: size),
                            styleMask: [.borderless, .nonactivatingPanel],
                            backing: .buffered, defer: false)
-        let mainCanvas = NotchCanvas(content: content, background: background, size: size)
+        let mainCanvas = NotchCanvas(content: content, background: background, size: size, dismissPresentation: dismissPresentation)
         canvas = mainCanvas
         quickAccessContainer = quickAccess.map { NotchQuickAccessContainer(canvas: mainCanvas, content: $0) }
         super.init()
@@ -97,12 +102,47 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             guard let self else { return nil }
             return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
+        canvas.backdropPresentation.usesUnifiedGlass = (quickAccessContainer != nil)
+        canvas.quickViewOffset = { [weak self] in
+            guard let self, let container = self.quickAccessContainer else { return .zero }
+            return self.canvas.convert(.zero, to: container.quickView)
+        }
+        canvas.backdropPresentation.stripHeight = geometry.stripHeight
         canvas.fileDropEnded = { [weak self] in self?.fileDropDidEnd() }
         canvas.setFloatingGap(geometry.floatingGap)
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
-        panel.visibilityDidChange = { [weak self] in self?.syncMissionControlMonitoring() }
+        panel.visibilityDidChange = { [weak self] in
+            self?.syncMissionControlMonitoring()
+            self?.updateAdaptiveContrast()
+        }
+        AppAppearanceController.shared.$notchLiquidGlassStyle
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateAdaptiveContrast() }
+            .store(in: &appearanceCancellables)
+        displayOptionsObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateAdaptiveContrast()
+        }
+    }
+
+    deinit {
+        if let displayOptionsObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(displayOptionsObserver)
+        }
+        appearanceCancellables.removeAll()
+        if !didClose {
+            missionControlTimer?.invalidate()
+            Task { @MainActor in
+                NotchAdaptiveContrast.shared.update(active: false, screen: .zero, islandFrame: .zero,
+                                                    stripHeight: 0, buttons: [])
+            }
+        }
     }
 
     /// Whether leaving content is fading out with the shape rather than hidden at once.
@@ -230,6 +270,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if restoreKey, panel.isVisible, !hidesWhenSettled { panel.makeKey() }
         panel.contentView?.releaseEqualizerPose()
         panel.holdsWave = false
+        updateAdaptiveContrast()
     }
 
     /// Cancelling an arrival releases its temporary pose without showing it.
@@ -239,6 +280,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         restoresKeyAfterRelocation = false
         panel.contentView?.releaseEqualizerPose()
         panel.holdsWave = false
+        updateAdaptiveContrast()
     }
 
     /// The music wave on a copy that is about to be uncovered. Covered, its
@@ -289,6 +331,12 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
                  reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
+        canvas.backdropPresentation.usesUnifiedGlass = (quickAccessContainer != nil)
+        canvas.quickViewOffset = { [weak self] in
+            guard let self, let container = self.quickAccessContainer else { return .zero }
+            return self.canvas.convert(.zero, to: container.quickView)
+        }
+        canvas.backdropPresentation.stripHeight = geometry.stripHeight
         canvas.setFloatingGap(geometry.floatingGap)
         hidesWhenSettled = hideWhenSettled
         if relocationHidden { panel.holdsWave = !hideWhenSettled }
@@ -344,14 +392,26 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // unanimated refresh lands meanwhile: a click in Settings closes the
         // island and the option it changes syncs preferences mid-close.
         canvas.setUsesGlass(usesGlass || (((canAnimate && changesFrame) || isAnimating) && canvas.usesGlass))
+        quickAccessContainer?.updateQuickViewVisibility()
         guard changesFrame || transitionContent != .none else {
             currentGeometry = geometry
             configureQuickAccess()
             if !isAnimating { quickAccessContainer?.motion.setVisible(quickAccessConfiguration != nil, animated: canAnimate) }
+            updateAdaptiveContrast()
             return
         }
+        let deferDismissTransition = canAnimate && changesFrame && !revealing && transitionContent == .dismiss
         if canAnimate {
-            canvas.transitionContent(revealing ? .reveal : transitionContent)
+            if !deferDismissTransition {
+                let previewStart = revealing ? CGSize(width: geometry.collapsed.width, height: 0) : (canvas.visibleSize ?? targetSize)
+                let previewSteady = steady && previewStart.height == size.height
+                let revealKind = revealing ? .reveal : transitionContent
+                let revealDelay: TimeInterval? = changesFrame && revealKind == .reveal
+                    ? NotchMotion.progressTime(fraction: NotchMotionTokens.contentRevealThreshold,
+                                               from: previewStart, to: size, steady: previewSteady)
+                    : nil
+                canvas.transitionContent(revealKind, revealDelay: revealDelay, fromSize: previewStart, toSize: size)
+            }
         } else if canTransition, !revealing, transitionContent == .slideNext || transitionContent == .slidePrevious {
             canvas.transitionContent(.replace)
         } else if animated && changesFrame && (revealing || transitionContent == .reveal) {
@@ -361,7 +421,11 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             // ahead of the surface drawn beneath it. A fade is not motion.
             canvas.transitionContent(.reveal, shapeSnaps: true)
         } else { canvas.restoreContent() }
-        guard changesFrame else { configureQuickAccess(); return }
+        guard changesFrame else {
+            configureQuickAccess()
+            updateAdaptiveContrast()
+            return
+        }
         // An ordered-out panel still has its last expanded shape. Start the
         // reveal at the screen edge, even when reopening at that same size.
         let previousWidth = revealing ? geometry.collapsed.width : canvas.bounds.width
@@ -402,11 +466,18 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         let offsets = motion.keyTimes.map {
             $0 == 1 ? 0 : NotchMotion.offset(at: motion.duration * $0, from: start, to: size, start: startOffset, steady: steady)
         }
+        let minWidth: CGFloat = geometry.isNotched && min(start.width, size.width) >= geometry.cameraWidth
+            ? geometry.cameraWidth : 0
+        let minHeight: CGFloat = geometry.isNotched && min(start.height, size.height) >= geometry.stripHeight
+            ? geometry.stripHeight : 0
+        let clampedSizes = zip(motion.sizes, offsets).map {
+            NotchMotion.clampedSize($0, offset: $1, in: geometry, minimumWidth: minWidth, minimumHeight: minHeight)
+        }
         // Room for the swing past a larger target, and for everything already reserved.
         var envelope = NotchMotion.envelope(from: start, to: size)
-        let reach = zip(motion.sizes, offsets).map { $0.width + 2 * abs($1) }.max() ?? 0
+        let reach = zip(clampedSizes, offsets).map { $0.width + 2 * abs($1) }.max() ?? 0
         envelope.width = max(envelope.width, reach.rounded(.up))
-        let tallest = motion.sizes.map(\.height).max() ?? 0
+        let tallest = clampedSizes.map(\.height).max() ?? 0
         envelope.height = max(envelope.height, tallest.rounded(.up))
         if !revealing {
             envelope = CGSize(width: max(envelope.width, canvas.bounds.width), height: max(envelope.height, canvas.bounds.height))
@@ -440,37 +511,40 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         guard generation == animationGeneration else { CATransaction.commit(); return }
         // Each frame is the island's own silhouette at that size, so its
         // corners and shoulders stay true while the sides swing apart.
-        let paths = zip(motion.sizes, offsets).map { canvas.silhouettePath(for: $0, offset: $1) }
+        let paths = zip(clampedSizes, offsets).map { canvas.silhouettePath(for: $0, offset: $1) }
         // The floating controls emerge once the island reaches its size, while it still swings.
         if quickAccessConfiguration != nil {
-            quickAccessContainer?.motion.setVisible(true, animated: canAnimate,
-                                                    delay: NotchMotion.arrivalTime(from: start, to: size))
+            let bubbleDelay = NotchMotionTokens.scaled(
+                NotchMotion.arrivalTime(from: start, to: size) * NotchMotionTokens.bubbleArrivalFactor
+            )
+            quickAccessContainer?.motion.setVisible(true, animated: canAnimate, delay: bubbleDelay)
         }
         let animation = CAKeyframeAnimation(keyPath: "path")
         animation.values = paths
         animation.keyTimes = motion.keyTimes.map { NSNumber(value: $0) }
         animation.calculationMode = .linear
-        animation.duration = motion.duration
+        animation.duration = NotchMotionTokens.scaled(motion.duration)
         if let carried {
             // Timed from the moment it was taken, however long content drawn
             // in the same pass keeps it off the screen.
             animation.beginTime = carried.begin
             animation.fillMode = .backwards
-        } else if withdrawing {
-            animation.beginTime = CACurrentMediaTime() + NotchQuickAccessLayout.withdrawalDuration
-            animation.fillMode = .backwards
         }
         animation.delegate = self
         animation.setValue(generation, forKey: "notchGeneration")
         isAnimating = true
+        if deferDismissTransition {
+            canvas.transitionContent(.dismiss, fromSize: start, toSize: size)
+        }
         canvas.animate(animation, from: paths.first, motion: carried ?? NotchMotionTimeline(
             from: start, to: size, begin: animation.beginTime > 0 ? animation.beginTime : CACurrentMediaTime(),
-            steady: steady, offset: startOffset))
+            steady: steady, offset: startOffset, speed: NotchMotionTokens.speedMultiplier))
         CATransaction.commit()
         // The window already has its new frame; its layers go out at once,
         // not at the end of this turn of the run loop, so the screen never
         // shows the new frame with the layers laid out for the old one.
         CATransaction.flush()
+        updateAdaptiveContrast()
     }
 
     func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
@@ -499,8 +573,15 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         defer { if concealed { reinstateAfterFrameChange() } }
         guard generation == animationGeneration else { return }
         isAnimating = false
+        let restoringDismiss = canvas.isDismissingContent && !canvas.departsContent
         canvas.stopMotion()
+        if restoringDismiss && !hidesWhenSettled {
+            canvas.restoreContent()
+        } else {
+            canvas.endContentDismiss()
+        }
         canvas.setUsesGlass(targetUsesGlass)
+        quickAccessContainer?.updateQuickViewVisibility()
         // Settled glass is fully open, whatever a cut-short transition planned.
         if targetUsesGlass { canvas.backdropPresentation.openFully() }
         canvas.updateCanvasBlack()
@@ -517,9 +598,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         quickAccessContainer?.motion.setVisible(quickAccessConfiguration != nil, animated: quickAccessAnimate)
         if hidesWhenSettled {
             panel.orderOut(nil)
+            if restoringDismiss {
+                canvas.restoreContent()
+            }
             concealedForFrameChange = false
             restoresKeyAfterFrameChange = false
         }
+        updateAdaptiveContrast()
         runSettledActions()
     }
 
@@ -606,6 +691,42 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         CATransaction.flush()
         if restoresKeyAfterFrameChange { panel.makeKey() }
         restoresKeyAfterFrameChange = false
+        updateAdaptiveContrast()
+    }
+
+    private func updateAdaptiveContrast() {
+        var glassAvailable = false
+#if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            glassAvailable = !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        }
+#endif
+        let glassEnabled = NotchLiquidGlassStyle.resolved(
+            enabled: UserDefaults.standard.bool(forKey: DefaultsKey.notchLiquidGlassEnabled),
+            stored: UserDefaults.standard.string(forKey: DefaultsKey.notchLiquidGlassStyle)
+        ) != .normal
+        let active = glassAvailable && isPresented && !relocationHidden && !hidesWhenSettled && !concealedForMissionControl
+            && targetUsesGlass && glassEnabled && targetSize.height > 64
+        let resetWhenInactive = !glassAvailable || !glassEnabled || !isPresented || concealedForMissionControl
+        let screen = currentGeometry.screen
+        let islandFrame = currentGeometry.frame(for: targetSize)
+        let stripHeight = currentGeometry.stripHeight
+        let panelWindowID = panel.windowNumber > 0 ? CGWindowID(panel.windowNumber) : kCGNullWindowID
+        let buttons: [(id: UUID, center: CGPoint)] = quickAccessContainer.map { container in
+            container.motion.placements.map { placement in
+                let pt = panel.convertPoint(toScreen: container.quickView.convert(placement.center(progress: 1), to: nil))
+                return (placement.button.id, pt)
+            }
+        } ?? []
+        Task { @MainActor in
+            NotchAdaptiveContrast.shared.update(active: active,
+                                                resetWhenInactive: resetWhenInactive,
+                                                screen: screen,
+                                                islandFrame: islandFrame,
+                                                stripHeight: stripHeight,
+                                                panelWindowID: panelWindowID,
+                                                buttons: buttons)
+        }
     }
 
     private func setFrame(mainSize: CGSize, gutter: CGFloat, bottom: CGFloat) {
@@ -625,7 +746,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     private func configureQuickAccess() {
         guard let container = quickAccessContainer else { return }
-        container.quickView.isHidden = quickAccessConfiguration == nil && container.gutter == 0 && container.bottomInset == 0
+        container.updateQuickViewVisibility()
         guard let configuration = quickAccessConfiguration else {
             container.setHoverRects([])
             return
@@ -852,6 +973,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     var contentProbeBlurred: Bool { canvas.contentProbeBlurred }
     var contentProbeGrowing: Bool { canvas.contentProbeGrowing }
     var contentProbeGrowthDrift: CGFloat { canvas.contentProbeGrowthDrift }
+    var contentProbeVerticalEmergence: CGFloat { canvas.contentProbeVerticalEmergence }
     var backdropProbeFrame: CGRect { canvas.backdropProbeFrame }
     var backdropProbeIndependent: Bool { canvas.backdropProbeIndependent }
     var backdropProbeFollowsSilhouette: Bool { canvas.backdropProbeFollowsSilhouette }
@@ -912,18 +1034,28 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     func close() {
+        didClose = true
         missionControlTimer?.invalidate()
         missionControlTimer = nil
+        if let displayOptionsObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(displayOptionsObserver)
+            self.displayOptionsObserver = nil
+        }
+        appearanceCancellables.removeAll()
         panel.visibilityDidChange = nil
         cancelRelocation()
         animationGeneration += 1
         isAnimating = false
         concealedForFrameChange = false
         canvas.stopMotion()
+        canvas.endContentDismiss()
         quickAccessContainer?.motion.setVisible(false, animated: false)
         quickAccessContainer?.setHoverRects([])
         panel.orderOut(nil)
         panel.contentView = nil
+        Task { @MainActor in
+            NotchAdaptiveContrast.shared.update(active: false, screen: .zero, islandFrame: .zero, stripHeight: 0, buttons: [])
+        }
         overlaySpace?.close()
         frameProbe?.close()
         frameProbe = nil
@@ -1057,6 +1189,14 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
     private(set) var shelfPresentationID = UUID()
+
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask,
+                  backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+    }
     var acceptsKeyFocus = false {
         didSet { if !acceptsKeyFocus { shelfPresentationID = UUID() } }
     }
@@ -1163,6 +1303,18 @@ private final class NotchQuickAccessContainer: NSView {
         autoresizesSubviews = false
         addSubview(quickView)
         addSubview(canvas)
+        motion.onMountedChange = { [weak self] _ in
+            self?.updateQuickViewVisibility()
+        }
+    }
+
+    func updateQuickViewVisibility() {
+        let wasHidden = quickView.isHidden
+        let shouldHide = !(motion.isMounted || canvas.backdropPresentation.usesGlass)
+        quickView.isHidden = shouldHide
+        if wasHidden && !shouldHide {
+            quickView.layoutSubtreeIfNeeded()
+        }
     }
 
     @available(*, unavailable)
@@ -1245,6 +1397,7 @@ private final class NotchCanvas: NSView {
     private var activationRect = CGRect.zero
     private var hoverTrackingArea: NSTrackingArea?
     var hoverChanged: ((Bool) -> Void)?
+    var quickViewOffset: (() -> CGPoint)?
     private let silhouette = CAShapeLayer()
     private let edge = CAShapeLayer()
     private let edgeMask = CALayer()
@@ -1256,6 +1409,7 @@ private final class NotchCanvas: NSView {
     private var outlineEnabled = false
     private var outlineColor = NSColor.white
     private let contentVisibility = CALayer()
+    private let dismissPresentation: NotchContentDismissPresentation
     /// The companion beside the camera while it steps into a notice or back
     /// out, kept out of the content, which fades, blurs and grows as it
     /// arrives, so it stays sharp in its place throughout.
@@ -1278,7 +1432,9 @@ private final class NotchCanvas: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 
-    init(content: AnyView, background: (NotchBackdropPresentation) -> AnyView, size: CGSize) {
+    init(content: AnyView, background: (NotchBackdropPresentation) -> AnyView, size: CGSize,
+         dismissPresentation: NotchContentDismissPresentation = NotchContentDismissPresentation()) {
+        self.dismissPresentation = dismissPresentation
         contentSize = size
         backdrop = NotchHostingView(rootView: background(backdropPresentation))
         backdrop.sizingOptions = []
@@ -1464,14 +1620,21 @@ private final class NotchCanvas: NSView {
     var contentProbeTransition: CATransition? { host.layer?.animation(forKey: kCATransition) as? CATransition }
     var contentProbeBlurred: Bool { host.layer?.filters?.isEmpty == false }
     var contentProbeGrowing: Bool { host.layer?.animation(forKey: Self.arrivalScaleKey) != nil }
-    /// How far growing content's top centre has left the island's.
+    /// How far growing content's top centre has drifted horizontally from the island's.
     var contentProbeGrowthDrift: CGFloat {
         guard let layer = host.layer, let transform = layer.presentation()?.transform else { return 0 }
         let anchor = CGPoint(x: layer.anchorPoint.x * layer.bounds.width, y: layer.anchorPoint.y * layer.bounds.height)
         let top = CGPoint(x: layer.bounds.midX, y: layer.contentsAreFlipped() ? layer.bounds.minY : layer.bounds.maxY)
         let x = (top.x - anchor.x) * transform.m11 + (top.y - anchor.y) * transform.m21 + transform.m41 + anchor.x
+        return abs(x - top.x)
+    }
+    /// Upward offset of growing content as it emerges from behind the camera housing.
+    var contentProbeVerticalEmergence: CGFloat {
+        guard let layer = host.layer, let transform = layer.presentation()?.transform else { return 0 }
+        let anchor = CGPoint(x: layer.anchorPoint.x * layer.bounds.width, y: layer.anchorPoint.y * layer.bounds.height)
+        let top = CGPoint(x: layer.bounds.midX, y: layer.contentsAreFlipped() ? layer.bounds.minY : layer.bounds.maxY)
         let y = (top.x - anchor.x) * transform.m12 + (top.y - anchor.y) * transform.m22 + transform.m42 + anchor.y
-        return hypot(x - top.x, y - top.y)
+        return layer.contentsAreFlipped() ? (top.y - y) : (y - top.y)
     }
     var backdropProbeFrame: CGRect { backdropPresentation.contour.boundingRect }
     var backdropProbeFollowsSilhouette: Bool {
@@ -1488,6 +1651,7 @@ private final class NotchCanvas: NSView {
 
     private static let motionKey = "notch.resize"
     private static let departureKey = "notchDeparture"
+    var isDismissingContent: Bool { dismissPresentation.isDismissing }
     var departsContent: Bool {
         contentVisibility.animation(forKey: "notch.opacity")?.value(forKey: Self.departureKey) as? Bool == true
     }
@@ -1600,9 +1764,12 @@ private final class NotchCanvas: NSView {
         edge.path = silhouette.path
         silhouette.add(animation, forKey: Self.motionKey)
         if let from { setBackdropContour(inCanvas(from)) }
+        backdropDisplayLink?.invalidate()
+        backdropDisplayLink = nil
         // Only the material follows the display link; content layout and the
         // native window remain fixed for the duration of the animation.
         let link = displayLink(target: backdropTick, selector: #selector(NotchBackdropTick.fire(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         backdropDisplayLink = link
         link.add(to: .main, forMode: .common)
         if let borderAnimation = animation.copy() as? CAAnimation {
@@ -1642,7 +1809,8 @@ private final class NotchCanvas: NSView {
     /// through it as black; the backdrop alone draws the surface then.
     func updateCanvasBlack() {
         let resting: CGFloat = restingGlass ? 0 : 1
-        let alpha = usesGlass ? CGFloat(backdropPresentation.restingBlack) * resting : resting
+        let veil = CGFloat(backdropPresentation.visualBlackVeil)
+        let alpha = usesGlass ? (veil >= 0.99 ? resting : 0) : resting
         let color = NSColor.black.withAlphaComponent(alpha).cgColor
         guard layer?.backgroundColor != color else { return }
         CATransaction.begin()
@@ -1691,22 +1859,119 @@ private final class NotchCanvas: NSView {
 
     private func setBackdropContour(_ path: CGPath) {
         let contour = backdropContour(path)
-        guard backdropPresentation.contour != contour else { return }
+        let qvOffset = quickViewOffset?() ?? .zero
+        var transform = CGAffineTransform(translationX: qvOffset.x, y: qvOffset.y)
+        let qvContour = Path(path.copy(using: &transform) ?? path)
+        guard backdropPresentation.contour != contour || backdropPresentation.quickViewContour != qvContour else { return }
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { backdropPresentation.contour = contour }
+        withTransaction(transaction) {
+            backdropPresentation.quickViewContour = qvContour
+            backdropPresentation.contour = contour
+        }
         updateCanvasBlack()
     }
 
     deinit { backdropDisplayLink?.invalidate() }
 
-    func transitionContent(_ kind: NotchContentTransition, shapeSnaps: Bool = false) {
+    func transitionContent(_ kind: NotchContentTransition, shapeSnaps: Bool = false, revealDelay: TimeInterval? = nil,
+                           fromSize: CGSize? = nil, toSize: CGSize? = nil) {
         guard kind != .none else { return }
         let currentOpacity = contentVisibility.presentation()?.opacity ?? contentVisibility.opacity
         let presentedArrival = self.presentedArrival
         contentVisibility.removeAnimation(forKey: "notch.opacity")
         host.layer?.removeAnimation(forKey: kCATransition)
         endArrival()
+        if kind == .dismiss,
+           dismissPresentation.canBeginDismiss,
+           contentSize.height > 64,
+           currentOpacity > 0.01 {
+            let reduceMotion = shapeSnaps || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let exitBase = reduceMotion
+                ? NotchMotionTokens.reduceMotionCrossfadeDuration * 0.75
+                : NotchMotionTokens.contentDismissExitDuration
+            let exitDuration = NotchMotionTokens.scaled(exitBase)
+            let holdDuration = exitDuration + NotchMotionTokens.scaled(0.35)
+            let heightDelta = max(0, (fromSize?.height ?? contentSize.height) - (toSize?.height ?? 32))
+            let closeShift = min(68, max(24, heightDelta * 0.32))
+            if dismissPresentation.beginHold(size: contentSize, duration: holdDuration) {
+                let steps = 24
+                var keyTimes: [NSNumber] = []
+                var opacityValues: [Float] = []
+                keyTimes.reserveCapacity(steps + 1)
+                opacityValues.reserveCapacity(steps + 1)
+                for i in 0...steps {
+                    let u = Double(i) / Double(steps)
+                    let eased = u * u * (3 - 2 * u)
+                    keyTimes.append(NSNumber(value: u))
+                    opacityValues.append(currentOpacity * Float(max(0.0, 1.0 - eased)))
+                }
+
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                let animation = CAKeyframeAnimation(keyPath: "opacity")
+                animation.values = opacityValues
+                animation.keyTimes = keyTimes
+                animation.duration = exitDuration
+                animation.calculationMode = .linear
+                animation.fillMode = .forwards
+                animation.isRemovedOnCompletion = false
+                contentVisibility.opacity = 0
+                contentVisibility.add(animation, forKey: "notch.opacity")
+                if !reduceMotion {
+                    beginDismissExit(duration: exitDuration, closeShift: closeShift)
+                }
+                CATransaction.commit()
+                return
+            }
+        }
+        if kind == .reveal && !shapeSnaps {
+            dismissPresentation.end()
+            let fromH = fromSize?.height ?? 32
+            let toH = toSize?.height ?? contentSize.height
+            let openHeightDelta = max(0, toH - fromH)
+            let openShift: CGFloat = openHeightDelta > 40 ? min(68, max(24, openHeightDelta * 0.32)) : 0
+            let openSpring = NotchMotion.spring(from: fromH, to: toH, width: false)
+            let openBase = max(NotchMotionTokens.contentRevealDuration, openSpring.duration * 1.6)
+            let duration = NotchMotionTokens.scaled(openBase)
+            let startOpacity: Float = currentOpacity == 1 ? 0 : currentOpacity
+            let resuming = startOpacity > 0 ? (presentedArrival ?? (blur: 0, scale: 1)) : nil
+
+            let steps = 28
+            var keyTimes: [NSNumber] = []
+            var opacityValues: [Float] = []
+            keyTimes.reserveCapacity(steps + 1)
+            opacityValues.reserveCapacity(steps + 1)
+            for i in 0...steps {
+                let u = Double(i) / Double(steps)
+                let p = i == steps ? 1.0 : openSpring.progress(at: u * openBase)
+                let pClamped = min(1.0, max(0.0, p))
+                keyTimes.append(NSNumber(value: u))
+                if i == steps {
+                    opacityValues.append(1)
+                } else if startOpacity > 0 {
+                    opacityValues.append(startOpacity + (1 - startOpacity) * Float(pClamped))
+                } else {
+                    let visible = pClamped <= 0.12 ? Float(0) : Float(pow(min(1.0, max(0.0, (pClamped - 0.12) / 0.80)), 1.05))
+                    opacityValues.append(visible)
+                }
+            }
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let animation = CAKeyframeAnimation(keyPath: "opacity")
+            animation.values = opacityValues
+            animation.keyTimes = keyTimes
+            animation.duration = duration
+            animation.calculationMode = .linear
+            contentVisibility.opacity = 1
+            contentVisibility.add(animation, forKey: "notch.opacity")
+            beginOpenArrival(spring: openSpring, openBase: openBase, duration: duration,
+                             upwardShift: openShift, resuming: resuming)
+            CATransaction.commit()
+            return
+        }
+        dismissPresentation.end()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if kind == .replace || kind == .slideNext || kind == .slidePrevious {
@@ -1715,11 +1980,11 @@ private final class NotchCanvas: NSView {
             if kind != .replace {
                 transition.type = .push
                 transition.subtype = kind == .slideNext ? .fromRight : .fromLeft
-                transition.duration = 0.34
+                transition.duration = NotchMotionTokens.scaled(NotchMotionTokens.contentPushDuration)
                 transition.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
             } else {
                 transition.type = .fade
-                transition.duration = 0.18
+                transition.duration = NotchMotionTokens.scaled(NotchMotionTokens.contentReplaceDuration)
                 transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             }
             host.layer?.add(transition, forKey: kCATransition)
@@ -1728,24 +1993,36 @@ private final class NotchCanvas: NSView {
             // glass; alphaValue would remove the hosting view's AX/hit frame.
             let animation = CAKeyframeAnimation(keyPath: "opacity")
             let start: Float = kind == .dismiss || currentOpacity == 1 ? 0 : currentOpacity
-            // Give the silhouette a head start before revealing full-width
-            // content; content arriving small and out of focus can show
-            // sooner than sharp content could. Reversals continue from the
-            // opacity already on screen. A shape that snaps into place only
-            // needs its first frames drawn.
-            let keyTimes: [NSNumber] = kind == .dismiss ? [0, 0.65, 1] : shapeSnaps ? [0, 0.25, 1] : [0, 0.35, 1]
-            let duration: CFTimeInterval = kind == .dismiss ? 0.40 : shapeSnaps ? 0.2 : 0.45
+            // Give the silhouette a head start (~55% container progress) before
+            // revealing full-width content; content arriving small and out of
+            // focus can show sooner than sharp content could.
+            let baseDuration: CFTimeInterval = kind == .dismiss
+                ? NotchMotionTokens.contentDismissDuration
+                : shapeSnaps ? NotchMotionTokens.reduceMotionCrossfadeDuration : NotchMotionTokens.contentRevealDuration
+            let holdFraction: Double = {
+                if kind == .dismiss { return 0.55 }
+                if shapeSnaps { return 0.20 }
+                if let revealDelay { return min(0.42, max(0.16, revealDelay * 0.62 / baseDuration)) }
+                return 0.24
+            }()
+            let keyTimes: [NSNumber] = [0, NSNumber(value: holdFraction), 1]
+            let duration: CFTimeInterval = NotchMotionTokens.scaled(baseDuration)
             animation.values = [start, start, 1]
             animation.keyTimes = keyTimes
             animation.duration = duration
             animation.calculationMode = .linear
-            animation.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
+            animation.timingFunctions = [
+                CAMediaTimingFunction(name: .linear),
+                kind == .dismiss
+                    ? CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                    : CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
+            ]
             if kind == .depart {
                 // Departing content shrinks with the shape and stays hidden
                 // until the view has swapped it out, however late that is.
                 animation.values = [currentOpacity, 0]
                 animation.keyTimes = [0, 1]
-                animation.duration = 0.16
+                animation.duration = NotchMotionTokens.scaled(NotchMotionTokens.contentDepartDuration)
                 animation.timingFunctions = [CAMediaTimingFunction(name: .easeIn)]
                 animation.fillMode = .forwards
                 animation.isRemovedOnCompletion = false
@@ -1756,7 +2033,11 @@ private final class NotchCanvas: NSView {
             // A fade is not motion; a shape that snaps into place brings no
             // blur or growth, and departing content only leaves.
             if !shapeSnaps, kind != .depart {
+                let openHeightDelta = max(0, (toSize?.height ?? contentSize.height) - (fromSize?.height ?? 0))
+                let openShift: CGFloat = kind == .reveal && openHeightDelta > 40
+                    ? min(36, max(16, openHeightDelta * 0.16)) : 0
                 beginArrival(opening: kind == .reveal, keyTimes: keyTimes, duration: duration,
+                             upwardShift: openShift,
                              resuming: start > 0 ? presentedArrival ?? (blur: 0, scale: 1) : nil)
             }
         }
@@ -1769,11 +2050,13 @@ private final class NotchCanvas: NSView {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = host.layer,
               layer.animation(forKey: kCATransition) == nil else { return }
         let push: CGFloat = forward ? -14 : 14
-        let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
-        animation.values = [0, push, 0]
-        animation.keyTimes = [0, 0.35, 1]
-        animation.duration = 0.32
-        animation.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        let animation = CASpringAnimation(perceptualDuration: NotchMotionTokens.contentBumpSpringDuration,
+                                          bounce: NotchMotionTokens.contentBumpSpringBounce)
+        animation.keyPath = "transform.translation.x"
+        animation.fromValue = push
+        animation.toValue = 0
+        animation.duration = animation.settlingDuration
+        animation.speed = Float(1.0 / NotchMotionTokens.speedMultiplier)
         // Added on top of the arrival's growth rather than replacing it.
         animation.isAdditive = true
         layer.add(animation, forKey: Self.bumpKey)
@@ -1789,9 +2072,9 @@ private final class NotchCanvas: NSView {
         animation.fromValue = 0
         animation.toValue = 1
         // The swapped view reaches the screen with a later update.
-        animation.beginTime = CACurrentMediaTime() + 0.06
+        animation.beginTime = CACurrentMediaTime() + NotchMotionTokens.scaled(NotchMotionTokens.contentFinishDepartureDelay)
         animation.fillMode = .backwards
-        animation.duration = 0.14
+        animation.duration = NotchMotionTokens.scaled(NotchMotionTokens.contentFinishDepartureDuration)
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
         contentVisibility.removeAnimation(forKey: "notch.opacity")
         contentVisibility.add(animation, forKey: "notch.opacity")
@@ -1806,6 +2089,11 @@ private final class NotchCanvas: NSView {
         host.layer?.removeAnimation(forKey: kCATransition)
         CATransaction.commit()
         endArrival()
+        endContentDismiss()
+    }
+
+    func endContentDismiss() {
+        dismissPresentation.end()
     }
 
     /// Content arrives out of focus, and an opening page a little small, and
@@ -1814,6 +2102,9 @@ private final class NotchCanvas: NSView {
         let begin: CFTimeInterval
         let duration: CFTimeInterval
         let scale: CGFloat
+        let upwardShift: CGFloat
+        let spring: NotchMotion.Spring?
+        let openBase: TimeInterval
         /// The hosting layer's width the growth was centred for.
         var width: CGFloat = 0
     }
@@ -1846,32 +2137,132 @@ private final class NotchCanvas: NSView {
     }
 
     private func beginArrival(opening: Bool, keyTimes: [NSNumber], duration: CFTimeInterval,
+                              upwardShift: CGFloat = 0,
                               resuming: (blur: CGFloat, scale: CGFloat)?) {
         guard let layer = host.layer else { return }
         arrivalGeneration += 1
         let generation = arrivalGeneration
         let begin = layer.convertTime(CACurrentMediaTime(), from: nil)
-        let radius = resuming?.blur ?? (opening ? 12 : 6)
+        let holdFraction = keyTimes.count >= 2 ? keyTimes[1].doubleValue : 0
+        let holdTime = duration * holdFraction
+        let radius = resuming?.blur ?? (opening ? NotchMotionTokens.contentArrivalBlur : NotchMotionTokens.contentReappearBlur)
         if radius > 0, let filter = Self.makeArrivalBlur() {
             layer.filters = [filter]
             let blur = CAKeyframeAnimation(keyPath: "filters.\(Self.arrivalBlurName).inputRadius")
-            blur.values = [radius, opening ? radius / 2 : radius, 0]
+            blur.values = [radius, opening ? radius : radius * 0.6, 0]
             blur.keyTimes = keyTimes
-            blur.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeOut)]
+            blur.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)]
             blur.beginTime = begin
             blur.duration = duration
             layer.add(blur, forKey: Self.arrivalBlurKey)
         }
-        let scale = resuming?.scale ?? (opening ? 0.86 : 1)
-        if scale != 1 {
-            arrival = Arrival(begin: begin, duration: duration, scale: scale)
+        let scale = resuming?.scale ?? (opening ? NotchMotionTokens.contentArrivalScale : 1)
+        var settleDelay = duration
+        if scale != 1 || upwardShift != 0 {
+            let springDuration = CASpringAnimation(perceptualDuration: NotchMotionTokens.contentArrivalSpringDuration,
+                                                   bounce: NotchMotionTokens.contentArrivalSpringBounce).settlingDuration
+            let scaledSpringDuration = NotchMotionTokens.scaled(springDuration)
+            let scaleBegin = begin + (opening && resuming == nil ? holdTime * 0.70 : 0)
+            settleDelay = max(duration, (scaleBegin - begin) + scaledSpringDuration)
+            arrival = Arrival(begin: scaleBegin, duration: scaledSpringDuration, scale: scale,
+                              upwardShift: upwardShift, spring: nil, openBase: 0)
             installArrivalScale()
         }
         // A filter left in place, even at no radius, keeps an extra render pass.
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) { [weak self] in
+            guard let self, self.arrivalGeneration == generation else { return }
+            self.endArrival()
+        }
+    }
+
+    private func beginOpenArrival(spring: NotchMotion.Spring, openBase: TimeInterval, duration: CFTimeInterval,
+                                  upwardShift: CGFloat, resuming: (blur: CGFloat, scale: CGFloat)?) {
+        guard let layer = host.layer else { return }
+        arrivalGeneration += 1
+        let generation = arrivalGeneration
+        let begin = layer.convertTime(CACurrentMediaTime(), from: nil)
+        let startBlur = resuming?.blur ?? NotchMotionTokens.contentArrivalBlur
+        let startScale = resuming?.scale ?? NotchMotionTokens.contentArrivalScale
+
+        let steps = 28
+        if startBlur > 0, let filter = Self.makeArrivalBlur() {
+            var keyTimes: [NSNumber] = []
+            var blurValues: [CGFloat] = []
+            keyTimes.reserveCapacity(steps + 1)
+            blurValues.reserveCapacity(steps + 1)
+            for i in 0...steps {
+                let u = Double(i) / Double(steps)
+                let p = i == steps ? 1.0 : spring.progress(at: u * openBase)
+                let pClamped = min(1.0, max(0.0, p))
+                keyTimes.append(NSNumber(value: u))
+                let remaining = i == steps ? 0.0 : max(0.0, 1.0 - min(1.0, max(0.0, (pClamped - 0.08) / 0.84)))
+                blurValues.append(startBlur * CGFloat(remaining))
+            }
+            layer.filters = [filter]
+            let blur = CAKeyframeAnimation(keyPath: "filters.\(Self.arrivalBlurName).inputRadius")
+            blur.values = blurValues
+            blur.keyTimes = keyTimes
+            blur.calculationMode = .linear
+            blur.beginTime = begin
+            blur.duration = duration
+            layer.add(blur, forKey: Self.arrivalBlurKey)
+        }
+
+        if startScale != 1 || upwardShift != 0 {
+            arrival = Arrival(begin: begin, duration: duration, scale: startScale,
+                              upwardShift: upwardShift, spring: spring, openBase: openBase)
+            installArrivalScale()
+        }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
             guard let self, self.arrivalGeneration == generation else { return }
             self.endArrival()
         }
+    }
+
+    private func beginDismissExit(duration: CFTimeInterval, closeShift: CGFloat) {
+        guard let layer = host.layer else { return }
+        arrivalGeneration += 1
+        let begin = layer.convertTime(CACurrentMediaTime(), from: nil)
+        let steps = 24
+        var keyTimes: [NSNumber] = []
+        var blurValues: [CGFloat] = []
+        var scaleValues: [NSValue] = []
+        keyTimes.reserveCapacity(steps + 1)
+        blurValues.reserveCapacity(steps + 1)
+        scaleValues.reserveCapacity(steps + 1)
+
+        for i in 0...steps {
+            let u = Double(i) / Double(steps)
+            let eased = u * u * (3 - 2 * u)
+            keyTimes.append(NSNumber(value: u))
+            blurValues.append(NotchMotionTokens.contentDismissExitBlur * CGFloat(eased))
+            let scale = 1 - (1 - NotchMotionTokens.contentDismissExitScale) * CGFloat(eased)
+            scaleValues.append(NSValue(caTransform3D: arrivalTransform(scale: scale, upwardShift: closeShift * CGFloat(eased), in: layer)))
+        }
+
+        if let filter = Self.makeArrivalBlur() {
+            layer.filters = [filter]
+            let blur = CAKeyframeAnimation(keyPath: "filters.\(Self.arrivalBlurName).inputRadius")
+            blur.values = blurValues
+            blur.keyTimes = keyTimes
+            blur.calculationMode = .linear
+            blur.beginTime = begin
+            blur.duration = duration
+            blur.fillMode = .forwards
+            blur.isRemovedOnCompletion = false
+            layer.add(blur, forKey: Self.arrivalBlurKey)
+        }
+
+        let scale = CAKeyframeAnimation(keyPath: "transform")
+        scale.values = scaleValues
+        scale.keyTimes = keyTimes
+        scale.calculationMode = .linear
+        scale.beginTime = begin
+        scale.duration = duration
+        scale.fillMode = .forwards
+        scale.isRemovedOnCompletion = false
+        layer.add(scale, forKey: Self.arrivalScaleKey)
     }
 
     /// Content grows from the island's top centre, which moves within the
@@ -1882,20 +2273,54 @@ private final class NotchCanvas: NSView {
               layer.convertTime(CACurrentMediaTime(), from: nil) < arrival.begin + arrival.duration else { return }
         arrival.width = layer.bounds.width
         self.arrival = arrival
-        let growth = CABasicAnimation(keyPath: "transform")
-        growth.fromValue = NSValue(caTransform3D: arrivalTransform(scale: arrival.scale, in: layer))
+        if let spring = arrival.spring {
+            let steps = 28
+            var keyTimes: [NSNumber] = []
+            var scaleValues: [NSValue] = []
+            keyTimes.reserveCapacity(steps + 1)
+            scaleValues.reserveCapacity(steps + 1)
+            for i in 0...steps {
+                let u = Double(i) / Double(steps)
+                let p = i == steps ? 1.0 : spring.progress(at: u * arrival.openBase)
+                let pMotion = i == steps ? 1.0 : min(1.12, max(0.0, p))
+                keyTimes.append(NSNumber(value: u))
+                if i == steps {
+                    scaleValues.append(NSValue(caTransform3D: CATransform3DIdentity))
+                } else {
+                    let scale = arrival.scale + (1 - arrival.scale) * CGFloat(pMotion)
+                    let shift = arrival.upwardShift * CGFloat(max(0.0, 1.0 - pMotion))
+                    scaleValues.append(NSValue(caTransform3D: arrivalTransform(scale: scale, upwardShift: shift, in: layer)))
+                }
+            }
+            let growth = CAKeyframeAnimation(keyPath: "transform")
+            growth.values = scaleValues
+            growth.keyTimes = keyTimes
+            growth.calculationMode = .linear
+            growth.beginTime = arrival.begin
+            growth.duration = arrival.duration
+            layer.add(growth, forKey: Self.arrivalScaleKey)
+            return
+        }
+        let growth = CASpringAnimation(perceptualDuration: NotchMotionTokens.contentArrivalSpringDuration,
+                                       bounce: NotchMotionTokens.contentArrivalSpringBounce)
+        growth.keyPath = "transform"
+        growth.fromValue = NSValue(caTransform3D: arrivalTransform(scale: arrival.scale, upwardShift: arrival.upwardShift, in: layer))
         growth.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-        growth.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
         growth.beginTime = arrival.begin
-        growth.duration = arrival.duration
+        growth.fillMode = .backwards
+        growth.duration = growth.settlingDuration
+        growth.speed = Float(1.0 / NotchMotionTokens.speedMultiplier)
         layer.add(growth, forKey: Self.arrivalScaleKey)
     }
 
-    private func arrivalTransform(scale: CGFloat, in layer: CALayer) -> CATransform3D {
+    private func arrivalTransform(scale: CGFloat, upwardShift: CGFloat = 0, in layer: CALayer) -> CATransform3D {
         let anchor = CGPoint(x: layer.anchorPoint.x * layer.bounds.width, y: layer.anchorPoint.y * layer.bounds.height)
         let top = layer.contentsAreFlipped() ? layer.bounds.minY : layer.bounds.maxY
+        let upSign: CGFloat = layer.contentsAreFlipped() ? -1 : 1
         let offset = CGPoint(x: layer.bounds.midX - anchor.x, y: top - anchor.y)
-        let transform = CATransform3DScale(CATransform3DMakeTranslation(offset.x, offset.y, 0), scale, scale, 1)
+        var transform = CATransform3DMakeTranslation(0, upSign * upwardShift, 0)
+        transform = CATransform3DTranslate(transform, offset.x, offset.y, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
         return CATransform3DTranslate(transform, -offset.x, -offset.y, 0)
     }
 
@@ -2066,6 +2491,80 @@ final class NotchActivationButton: NSButton {
         super.mouseDown(with: event)
     }
     @objc func invoke() { activate?() }
+}
+
+final class NotchContentDismissPresentation: ObservableObject {
+    enum ExpandedKind { case page, commandBar }
+
+    private(set) var activeExpandedKind: ExpandedKind?
+    private(set) var activeBodyIsLight = false
+    private(set) var activeUsesGlassSurface = false
+    private(set) var activeUpperBodyIsLight = false
+    private(set) var activeLowerBodyIsLight = false
+
+    @Published private(set) var isDismissing = false
+    @Published private(set) var capturedSize: CGSize = .zero
+    @Published private(set) var dismissingKind: ExpandedKind = .page
+    @Published private(set) var dismissingBodyIsLight = false
+    @Published private(set) var dismissingUsesGlassSurface = false
+    @Published private(set) var dismissingUpperBodyIsLight = false
+    @Published private(set) var dismissingLowerBodyIsLight = false
+
+    private var generation = 0
+
+    var canBeginDismiss: Bool { activeExpandedKind != nil }
+
+    func noteExpandedActive(kind: ExpandedKind,
+                            bodyIsLight: Bool,
+                            usesGlassSurface: Bool,
+                            upperBodyIsLight: Bool,
+                            lowerBodyIsLight: Bool) {
+        activeExpandedKind = kind
+        activeBodyIsLight = bodyIsLight
+        activeUsesGlassSurface = usesGlassSurface
+        activeUpperBodyIsLight = upperBodyIsLight
+        activeLowerBodyIsLight = lowerBodyIsLight
+    }
+
+    func noteExpandedInactive() {
+        activeExpandedKind = nil
+        activeBodyIsLight = false
+        activeUsesGlassSurface = false
+        activeUpperBodyIsLight = false
+        activeLowerBodyIsLight = false
+    }
+
+    @discardableResult
+    func beginHold(size: CGSize, duration: TimeInterval) -> Bool {
+        guard let kind = activeExpandedKind else { return false }
+        generation += 1
+        let current = generation
+        dismissingKind = kind
+        dismissingBodyIsLight = activeBodyIsLight
+        dismissingUsesGlassSurface = activeUsesGlassSurface
+        dismissingUpperBodyIsLight = activeUpperBodyIsLight
+        dismissingLowerBodyIsLight = activeLowerBodyIsLight
+        activeExpandedKind = nil
+        capturedSize = size
+        isDismissing = true
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.end()
+        }
+        return true
+    }
+
+    func end() {
+        generation += 1
+        guard isDismissing else { return }
+        isDismissing = false
+        capturedSize = .zero
+        dismissingBodyIsLight = false
+        dismissingUsesGlassSurface = false
+        dismissingUpperBodyIsLight = false
+        dismissingLowerBodyIsLight = false
+    }
 }
 
 private final class NotchHostingView: NSHostingView<AnyView> {

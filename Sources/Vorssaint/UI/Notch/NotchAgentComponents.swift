@@ -60,7 +60,7 @@ struct NotchAgentCardHeader<Accessory: View>: View {
             }
             Text(title)
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.primary.opacity(0.9))
                 .lineLimit(1)
             Spacer(minLength: 4)
             accessory

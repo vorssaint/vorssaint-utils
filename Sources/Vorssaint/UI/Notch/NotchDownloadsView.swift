@@ -62,7 +62,7 @@ private struct NotchDownloadsSetupView: View {
     private var glyph: some View {
         Image(systemName: downloads.folderUnavailable ? "exclamationmark.triangle" : "arrow.down.circle")
             .font(.system(size: 26, weight: .light))
-            .foregroundStyle(.white.opacity(0.65))
+            .foregroundStyle(.primary.opacity(0.65))
             .frame(width: 56, height: 56)
             .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .accessibilityHidden(true)
@@ -109,7 +109,7 @@ private struct NotchDownloadsSetupView: View {
                 Button(action: downloads.forgetFolder) {
                     Text(text.clearFolder)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.primary.opacity(0.7))
                         .padding(.horizontal, 10)
                         .frame(height: 28)
                         .contentShape(Capsule())

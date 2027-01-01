@@ -80,7 +80,7 @@ struct NotchWatchView: View {
             .lineLimit(1).truncationMode(.middle)
         }
         .font(.system(size: 12))
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(.primary.opacity(0.85))
         .help(watchedTitle)
     }
 
@@ -302,7 +302,7 @@ private struct NotchWatchSetupView: View {
     private var glyph: some View {
         Image(systemName: NotchModule.watch.symbol)
             .font(.system(size: 26, weight: .light))
-            .foregroundStyle(.white.opacity(0.65))
+            .foregroundStyle(.primary.opacity(0.65))
             .frame(width: 56, height: 56)
             .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .accessibilityHidden(true)
@@ -311,7 +311,7 @@ private struct NotchWatchSetupView: View {
     private var copy: some View {
         Text(!enabled ? text.description : permissions.screenRecording ? text.setupHint : text.permissionHint)
             .font(.system(size: 12))
-            .foregroundStyle(.white.opacity(0.65))
+            .foregroundStyle(.primary.opacity(0.65))
             .fixedSize(horizontal: false, vertical: true)
     }
 

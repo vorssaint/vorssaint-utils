@@ -714,6 +714,10 @@ enum NotchPresentationProbe {
                 sample()
             }
         }
+        func settleWait(from: CGSize, to: CGSize, steady: Bool = false,
+                        offset: CGFloat = 0, extra: TimeInterval = 0.25) -> TimeInterval {
+            NotchMotionTokens.scaled(NotchMotion.settlingTime(from: from, to: to, steady: steady, offset: offset)) + extra
+        }
         let restingContour = host.backdropProbeContour
         host.present(size: geometry.expanded, geometry: geometry, animated: true, transitionContent: .reveal, usesGlass: true)
         // SwiftUI draws the new contour a frame later; a window grown to
@@ -742,6 +746,9 @@ enum NotchPresentationProbe {
         if !reduceMotion, host.contentProbeGrowthDrift > 0.5 {
             failures.append("growing content left the island's top centre: \(host.contentProbeGrowthDrift)")
         }
+        if !reduceMotion, host.contentProbeVerticalEmergence < -0.5 || host.contentProbeVerticalEmergence > 68.5 {
+            failures.append("growing content emergence moved outside expected bounds: \(host.contentProbeVerticalEmergence)")
+        }
         if !reduceMotion {
             let reserved = NotchMotion.reservation(NotchMotion.envelope(from: geometry.collapsed, to: geometry.expanded),
                                                    centring: geometry.expanded)
@@ -762,7 +769,7 @@ enum NotchPresentationProbe {
         let beforeMeasurement = host.resizeCount
         host.present(size: geometry.expanded, geometry: updatedGeometry, animated: true, usesGlass: true)
         if host.resizeCount != beforeMeasurement { failures.append("menu measurement restarted an unchanged presentation") }
-        advance(0.52)
+        advance(settleWait(from: geometry.collapsed, to: geometry.expanded))
         if nativeResizes > 2 { failures.append("opening resized its native window every frame: \(nativeResizes)") }
         let openingResizes = nativeResizes
         if !reduceMotion, host.backdropProbeOpenness < 0.99 {
@@ -787,7 +794,7 @@ enum NotchPresentationProbe {
         if host.contentProbeAlpha != 1 {
             failures.append("closing disabled the hosting view's interaction frame")
         }
-        advance(0.52)
+        advance(settleWait(from: geometry.expanded, to: geometry.notice))
         tracksClosingGlass = false
         if !reduceMotion, (closingGlassOpenness ?? 1) > 0.15 {
             failures.append("glass reached the black strip still open: \(closingGlassOpenness ?? 1)")
@@ -848,12 +855,12 @@ enum NotchPresentationProbe {
         if !reduceMotion && !downloadHost.backdropProbeUsesGlass {
             failures.append("an unanimated refresh dropped the closing glass before settling")
         }
-        advance(0.6)
+        advance(settleWait(from: crowded.expanded, to: crowded.compactActivitySize))
         if downloadHost.backdropProbeUsesGlass || downloadHost.backdropProbeScheduled {
             failures.append("tall compact download retained the expanded material or scheduler")
         }
         downloadHost.present(size: crowded.expanded, geometry: crowded, animated: true, usesGlass: true)
-        advance(0.6)
+        advance(settleWait(from: crowded.compactActivitySize, to: crowded.expanded))
         if downloadHost.backdropProbeScheduled || !downloadHost.backdropProbeFollowsSilhouette {
             failures.append("settled expanded backdrop kept an intermediate contour or scheduler")
         }
@@ -892,7 +899,7 @@ enum NotchPresentationProbe {
             }
             advance(0.04)
         }
-        advance(0.60)
+        advance(settleWait(from: geometry.expanded, to: geometry.collapsed))
         if !matchesNativeFrame(host.panel.frame, geometry.frame(for: geometry.collapsed)) { failures.append("interrupted motion did not settle") }
         // The Command Bar's rows, measured while the island opens around its
         // field, move the target further down. Asked for as SwiftUI draws
@@ -921,12 +928,12 @@ enum NotchPresentationProbe {
             if zip(widths, widths.dropFirst()).contains(where: { $1 < $0 - 0.5 }) {
                 failures.append("a carried opening narrowed before reaching its width")
             }
-            advance(0.6)
+            advance(settleWait(from: field, to: geometry.expanded))
             if !matchesNativeFrame(host.panel.frame, geometry.frame(for: geometry.expanded)) {
                 failures.append("a carried opening did not settle at its new size")
             }
             host.present(size: geometry.collapsed, geometry: geometry, animated: true, transitionContent: .dismiss)
-            advance(0.6)
+            advance(settleWait(from: geometry.expanded, to: geometry.collapsed))
         }
         noticeHeightLimit = geometry.notice.height
         for wing in [CGFloat(112), 190, 240] {
@@ -939,10 +946,10 @@ enum NotchPresentationProbe {
             let beforeUpdates = host.resizeCount
             for _ in 0..<1000 { host.present(size: size, geometry: geometry, animated: true) }
             if host.resizeCount != beforeUpdates { failures.append("horizontal value updates restarted the resize") }
-            advance(0.55)
+            advance(settleWait(from: geometry.collapsed, to: size))
             if !matchesNativeFrame(host.panel.frame, geometry.frame(for: size)) { failures.append("horizontal feedback did not settle") }
             host.present(size: geometry.collapsed, geometry: geometry, animated: true, transitionContent: .dismiss)
-            advance(0.55)
+            advance(settleWait(from: size, to: geometry.collapsed))
         }
         // A notice whose sides differ reaches further toward its wider one,
         // its centre travelling with its width, so the camera's gap stays put.
@@ -958,7 +965,7 @@ enum NotchPresentationProbe {
             if !reduceMotion, !(drawnShift() < -0.5 && drawnShift() > shifted.surfaceShift + 0.5) {
                 failures.append("a lopsided notice's centre did not travel with its width")
             }
-            advance(0.6)
+            advance(settleWait(from: geometry.collapsed, to: size, offset: shifted.surfaceShift))
             if !matchesNativeFrame(host.panel.frame, shifted.frame(for: size)) || abs(drawnShift() - shifted.surfaceShift) > 0.5 {
                 failures.append("a lopsided notice did not settle toward its wider side")
             }
@@ -979,7 +986,7 @@ enum NotchPresentationProbe {
                     failures.append("an equal-width notice replacement has no intermediate centre")
                 }
                 checkBackdrop(host, failures: &failures)
-                advance(0.6)
+                advance(settleWait(from: size, to: size, steady: true, offset: destination.surfaceShift - before))
                 if !matchesNativeFrame(host.panel.frame, destination.frame(for: size))
                     || abs(drawnShift() - destination.surfaceShift) > 0.5 {
                     failures.append("an equal-width notice replacement did not settle at its new centre")
@@ -992,10 +999,10 @@ enum NotchPresentationProbe {
             if !reduceMotion, abs(drawnShift() - shifted.surfaceShift) > 1 {
                 failures.append("a lopsided notice jumped sideways as another replaced it")
             }
-            advance(0.6)
+            advance(settleWait(from: size, to: geometry.noticeSize(wings: mirrored), offset: other.surfaceShift - shifted.surfaceShift))
             if abs(drawnShift() - other.surfaceShift) > 0.5 { failures.append("a replacing notice did not settle toward its own wider side") }
             host.present(size: geometry.collapsed, geometry: geometry, animated: true, transitionContent: .dismiss)
-            advance(0.6)
+            advance(settleWait(from: geometry.noticeSize(wings: mirrored), to: geometry.collapsed, offset: -other.surfaceShift))
             if !matchesNativeFrame(host.panel.frame, geometry.frame(for: geometry.collapsed)) || abs(drawnShift()) > 0.5 {
                 failures.append("closing a lopsided notice did not return the island to the camera")
             }
@@ -1171,10 +1178,11 @@ enum NotchPresentationProbe {
             if bubbles.quickAccessProbeInteractive { failures.append("departing floating controls still accepted input") }
             if bubbles.quickAccessProbeTrackingAreas != 0 { failures.append("departing controls retained hover tracking") }
             advance(0.06)
-            if !reduceMotion, abs(bubbles.visibleFrame.width - geometry.expanded.width) > 0.5 {
-                failures.append("the notch withdrew before its floating controls could rejoin it")
+            if !reduceMotion,
+               bubbles.visibleFrame.width <= geometry.collapsed.width + 0.5 || bubbles.visibleFrame.width >= geometry.expanded.width {
+                failures.append("floating controls close snapped instead of withdrawing smoothly")
             }
-            advance(0.95)
+            advance(settleWait(from: geometry.expanded, to: geometry.collapsed, extra: 0.45))
             if !matchesNativeFrame(bubbles.panel.frame, geometry.frame(for: geometry.collapsed)) {
                 failures.append("closing retained transparent space for the floating controls")
             }
@@ -1185,7 +1193,7 @@ enum NotchPresentationProbe {
                 advance(0.04)
             }
             bubbles.present(size: geometry.expanded, geometry: geometry, animated: true, quickAccess: configuration, usesGlass: true)
-            advance(1.05)
+            advance(settleWait(from: geometry.collapsed, to: geometry.expanded, extra: 0.45))
             if !bubbles.quickAccessProbeInteractive || bubbles.quickAccessProbeTrackingAreas != 1
                 || !bubbles.quickAccessProbeCenters.allSatisfy(bubbles.contains) {
                 failures.append("reversing the floating animation lost its final hit targets")
@@ -1198,7 +1206,7 @@ enum NotchPresentationProbe {
             for side: NotchQuickAccessSide in [.left, .right] {
                 let access = NotchQuickAccessConfiguration(side: side, actions: [.explore, .settings, .pin])
                 bubbles.present(size: shortSize, geometry: shortGeometry, animated: true, quickAccess: access)
-                advance(0.8)
+                advance(settleWait(from: shortGeometry.collapsed, to: shortSize, extra: 0.35))
                 if bubbles.visibleFrame.size != shortSize || bubbles.contentCanvasSize != shortSize {
                     failures.append("reserving space for side buttons enlarged a short page")
                 }
@@ -1224,7 +1232,7 @@ enum NotchPresentationProbe {
                     failures.append("unchanged side-button padding restarted a window resize")
                 }
                 bubbles.present(size: shortGeometry.collapsed, geometry: shortGeometry, animated: true)
-                advance(0.95)
+                advance(settleWait(from: shortSize, to: shortGeometry.collapsed, extra: 0.45))
                 if !matchesNativeFrame(bubbles.panel.frame, shortGeometry.frame(for: shortGeometry.collapsed))
                     || bubbles.quickAccessProbeInteractive || bubbles.quickAccessProbeTrackingAreas != 0 {
                     failures.append("closing a short page retained side-button space or hover tracking")

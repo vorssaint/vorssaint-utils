@@ -222,7 +222,7 @@ private struct NotchAgentLimitReading: View {
     private var heading: some View {
         Text(title)
             .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(.primary.opacity(0.85))
             .lineLimit(1)
     }
 
@@ -415,7 +415,7 @@ private struct NotchAgentLimitsCard: View {
                 HStack(spacing: 5) {
                     Text(text.session)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(.primary.opacity(0.85))
                     Label(countdown(to: block.end), systemImage: "arrow.clockwise")
                         .labelStyle(NotchAgentInlineLabel())
                         .font(.system(size: 9.5))
@@ -442,7 +442,7 @@ private struct NotchAgentLimitsCard: View {
                     HStack(spacing: 5) {
                         Text(text.period(.today))
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.primary.opacity(0.85))
                         Spacer(minLength: 2)
                         Text(amount)
                             .font(.system(size: 12, weight: .semibold, design: .rounded))

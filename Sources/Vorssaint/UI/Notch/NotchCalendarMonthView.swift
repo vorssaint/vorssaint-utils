@@ -24,7 +24,7 @@ struct NotchCalendarMonthView: View {
                 let index = (Calendar.current.firstWeekday - 1 + column) % 7
                 Text(weekdaySymbols[index])
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.primary.opacity(0.45))
                     .frame(maxWidth: .infinity).frame(height: 18)
                     .accessibilityHidden(true)
             }
@@ -35,7 +35,7 @@ struct NotchCalendarMonthView: View {
                 dayButton(date)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
     }
 
     private var weekdaySymbols: [String] {
@@ -106,7 +106,7 @@ struct NotchCalendarWeekStrip: View {
             }
         }
         .frame(height: Self.height)
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(focus, format: .dateTime.month(.wide).year()))
     }
@@ -130,10 +130,10 @@ struct NotchCalendarWeekStrip: View {
             VStack(spacing: 2) {
                 Text(weekdaySymbols[calendar.component(.weekday, from: date) - 1])
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.primary.opacity(0.45))
                 Text(calendar.component(.day, from: date), format: .number)
                     .font(.system(size: 12, weight: isToday || selected ? .bold : .medium))
-                    .foregroundStyle(selected && !isToday ? .black : .white)
+                    .foregroundStyle(selected && !isToday ? Color.black : isToday ? Color.white : Color.primary)
                     .frame(width: 26, height: 26)
                     .background(isToday ? accent : selected ? .white : .clear, in: Circle())
                     .overlay {
@@ -188,7 +188,7 @@ struct NotchCalendarMonthGrid: View {
                 let index = (Calendar.current.firstWeekday - 1 + column) % 7
                 Text(weekdaySymbols[index])
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.primary.opacity(0.45))
                     .frame(maxWidth: .infinity).frame(height: NotchLayout.calendarMonthWeekdayHeight)
                     .accessibilityHidden(true)
             }
@@ -199,7 +199,7 @@ struct NotchCalendarMonthGrid: View {
                 dayButton(date)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(.primary)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -268,7 +268,7 @@ struct NotchCalendarWeekNumber: View {
         VStack(spacing: spacing) {
             Text(NotchCalendarSupport.weekNumber(of: date), format: .number)
                 .font(.system(size: 9, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.primary.opacity(0.45))
                 .frame(height: digit)
                 .accessibilityLabel(NotchCalendarSupport.weekNumberLabel(of: date, text: text))
             Color.clear.frame(height: 3)

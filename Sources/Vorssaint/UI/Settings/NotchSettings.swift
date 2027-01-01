@@ -50,6 +50,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchCoversMenus) private var coversMenus = true
     @AppStorage(DefaultsKey.notchHoverDelay) private var hoverDelay = NotchSupport.defaultHoverDelay
     @AppStorage(DefaultsKey.notchCloseDelay) private var closeDelay = NotchSupport.defaultCloseDelay
+    @AppStorage(DefaultsKey.notchAnimationSpeed) private var animationSpeed = NotchSupport.defaultAnimationSpeed
     @AppStorage(DefaultsKey.notchCloseOnPointerExit) private var closeOnPointerExit = false
     @AppStorage(DefaultsKey.notchReturnHome) private var returnHome = false
     @AppStorage(DefaultsKey.notchHomeModule) private var homeModule = NotchModule.controls.rawValue
@@ -96,6 +97,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchHapticFeedback) private var hapticFeedback = true
     @AppStorage(DefaultsKey.notchTranslucentBackground) private var translucentBackground = false
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var liquidGlass = false
+    @ObservedObject private var appearance = AppAppearanceController.shared
     @AppStorage(DefaultsKey.notchRestingGlass) private var restingGlass = false
     @AppStorage(DefaultsKey.notchRestingGlassTint) private var restingGlassTint = NotchRestingGlass.defaultTint
     @AppStorage(DefaultsKey.notchRestingGlassFrost) private var restingGlassFrost = NotchRestingGlass.defaultFrost
@@ -139,7 +141,8 @@ struct NotchSettings: View {
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
-         String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(shortcutEnabled)]
+         String(agentsEnabled), String(watchEnabled), String(keepAwakeActivity), String(shortcutEnabled),
+         appearance.notchLiquidGlassStyle.rawValue]
     }
 
     private var access: Binding<NotchQuickAccessConfiguration> {
@@ -249,6 +252,32 @@ struct NotchSettings: View {
                     }
                     Text(text.sizeHint).font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            SettingsCard(title: FeatureStrings.appearance(l10n.language).label) {
+#if compiler(>=6.2)
+                if #available(macOS 26.0, *) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            ForEach(NotchLiquidGlassStyle.allCases, id: \.self) { style in
+                                choice(editor.glassStyleTitle(style), symbol: style.symbol,
+                                       selected: appearance.notchLiquidGlassStyle == style) {
+                                    appearance.notchLiquidGlassStyle = style
+                                }
+                            }
+                        }
+                        Text(editor.glassStyleHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if appearance.notchLiquidGlassStyle != .normal, !permissions.screenRecording {
+                            Text(editor.glassContrastPermissionHint)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            PermissionRow(kind: .screenRecording)
+                        }
+                    }
+                }
+#endif
                 // Liquid Glass takes the open island's background when it is
                 // on and is already see-through, so the switch reads on and
                 // changes nothing then.
@@ -713,6 +742,7 @@ struct NotchSettings: View {
                                          caption: gesturesEnabled ? FeatureStrings.notchGestures(l10n.language).hint : nil,
                                          isOn: $gesturesEnabled, feature: .notchGestures)
                 switchRow("waveform.path", text.hapticFeedback, isOn: $hapticFeedback)
+                animationSpeedControl
                 SettingsRow(symbol: "arrow.uturn.backward", title: editor.reopening) {
                     Picker(editor.reopening, selection: Binding(get: {
                         guard returnHome else { return "" }
@@ -822,6 +852,52 @@ struct NotchSettings: View {
     private var closeDelayControl: some View {
         delayControl(editor.closeTime, hint: editor.closeTimeHint, value: $closeDelay,
                      range: NotchSupport.closeDelayRange, sanitize: NotchSupport.sanitizedCloseDelay)
+    }
+
+    private var animationSpeedControl: some View {
+        let value = Binding(
+            get: { NotchSupport.sanitizedAnimationSpeed(animationSpeed) },
+            set: { animationSpeed = NotchSupport.sanitizedAnimationSpeed($0) }
+        )
+        let formatted = Self.formattedAnimationSpeed(value.wrappedValue, language: l10n.language)
+        let isDefault = abs(value.wrappedValue - NotchSupport.defaultAnimationSpeed) < 0.001
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text(editor.animationSpeed)
+                Spacer()
+                if !isDefault {
+                    Button(l10n.s.shortcutReset) {
+                        animationSpeed = NotchSupport.defaultAnimationSpeed
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Text(formatted).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Slider(value: value, in: NotchSupport.animationSpeedRange, step: 0.05) {
+                Text(editor.animationSpeed)
+            }.labelsHidden().accessibilityValue(formatted)
+            HStack {
+                Text(editor.animationSpeedSlower)
+                Spacer()
+                Text(editor.animationSpeedFaster)
+            }
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            Text(editor.animationSpeedHint)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private static func formattedAnimationSpeed(_ speed: Double, language: AppLanguage) -> String {
+        let rounded = (speed * 100).rounded() / 100
+        let locale = Locale(identifier: language.rawValue)
+        if (rounded * 10).rounded() == rounded * 10 {
+            return String(format: "%.1f×", locale: locale, rounded)
+        }
+        return String(format: "%.2f×", locale: locale, rounded)
     }
 
     private func delayControl(_ title: String, hint: String, value stored: Binding<Double>,

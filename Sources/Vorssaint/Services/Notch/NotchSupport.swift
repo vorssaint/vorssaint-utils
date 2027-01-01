@@ -391,6 +391,9 @@ enum NotchLayout {
     /// frames of a collapse sit inside the notch instead of outlining a
     /// rounder one; the open island reaches the full radius and shoulder.
     static func surfaceRadius(height: CGFloat) -> CGFloat { min(28, height * 0.34) }
+    static func concentricRadius(outer: CGFloat, inset: CGFloat, minimum: CGFloat = 6) -> CGFloat {
+        max(minimum, outer - inset)
+    }
     static func shoulder(height: CGFloat) -> CGFloat { min(shoulder, height * 0.19) }
     /// The optional outline's stroke. Only its inner half, inside the island, shows.
     static let outlineWidth: CGFloat = 2
@@ -1563,7 +1566,7 @@ enum NotchQuickAccessLayout {
     static let gap: CGFloat = 12
     static let gutter: CGFloat = 72
     static let rowSpacing: CGFloat = 54
-    static let withdrawalDuration = 0.16
+    static let withdrawalDuration = NotchMotionTokens.bubbleWithdrawDuration
     static let hoverMargin: CGFloat = 16
     static let hoverExitDelay = 0.18
 
@@ -1703,6 +1706,20 @@ enum NotchSupport {
     /// An unset value keeps the old pause rather than reading as zero.
     static func closeDelay(in defaults: UserDefaults = .standard) -> TimeInterval {
         sanitizedCloseDelay(defaults.object(forKey: DefaultsKey.notchCloseDelay) as? Double ?? defaultCloseDelay)
+    }
+
+    /// Multiplier for notch animation speed (`1.0` = default, `0.25` = 4x slower, `2.0` = 2x faster).
+    static let defaultAnimationSpeed: Double = 1.0
+    static let animationSpeedRange: ClosedRange<Double> = 0.25...2.0
+
+    static func sanitizedAnimationSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultAnimationSpeed }
+        let clamped = min(animationSpeedRange.upperBound, max(animationSpeedRange.lowerBound, value))
+        return (clamped * 20).rounded() / 20
+    }
+
+    static func animationSpeed(in defaults: UserDefaults = .standard) -> Double {
+        sanitizedAnimationSpeed(defaults.object(forKey: DefaultsKey.notchAnimationSpeed) as? Double ?? defaultAnimationSpeed)
     }
 
     static func moduleShortcut(_ characters: String, modules: [NotchModule]) -> NotchModule? {
@@ -2905,6 +2922,97 @@ struct NotchSessionState {
     var hearsLockChange: Bool { !sleeping && onConsole && !displaysSleeping && !screenSaverRunning }
 }
 
+/// Single source of truth for Dynamic Island springs, choreography timings,
+/// stagger offsets, adaptive ink transitions, and Reduce Motion variants.
+enum NotchMotionTokens {
+    static func durationMultiplier(forSpeed speed: Double) -> Double {
+        1.0 / NotchSupport.sanitizedAnimationSpeed(speed)
+    }
+
+    /// Duration multiplier (`1.0` = default, `2.0` = 2x slower, `0.5` = 2x faster).
+    /// Always `1.0` under XCTest for deterministic unit tests.
+    static var speedMultiplier: Double {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return 1.0 }
+#if DEBUG || VORSSAINT_DEVELOPMENT
+        if let raw = ProcessInfo.processInfo.environment["VORSSAINT_NOTCH_SLOWMO"],
+           let value = Double(raw), value.isFinite, value > 0 {
+            return min(10.0, max(0.1, value))
+        }
+#endif
+        return durationMultiplier(forSpeed: NotchSupport.animationSpeed())
+    }
+
+    static func scaled(_ duration: TimeInterval) -> TimeInterval {
+        duration * speedMultiplier
+    }
+
+    // Container springs
+    static let expandWidth = NotchMotion.Spring(duration: 0.54, bounce: 0.37)
+    static let expandHeight = NotchMotion.Spring(duration: 0.49, bounce: 0.35)
+    static let collapseWidth = NotchMotion.Spring(duration: 0.38, bounce: 0)
+    static let collapseHeight = NotchMotion.Spring(duration: 0.35, bounce: 0)
+    static let steadyWidth = NotchMotion.Spring(duration: 0.78, bounce: 0)
+
+    // Bubble choreography
+    static let bubbleEmergeDuration: TimeInterval = 0.60
+    static let bubbleEmergeBounce: Double = 0.28
+    static let bubbleWithdrawDuration: TimeInterval = 0.20
+    static let bubbleStagger: TimeInterval = 0.028
+    static let bubbleArrivalFactor: Double = 0.0
+
+    // Content choreography
+    static let contentRevealThreshold: Double = 0.55
+    static let contentRevealDuration: TimeInterval = 0.58
+    static let contentDismissDuration: TimeInterval = 0.56
+    static let contentDismissExitDuration: TimeInterval = 0.28
+    static let contentDismissExitBlur: CGFloat = 3.5
+    static let contentDismissExitScale: CGFloat = 0.72
+    static let contentDepartDuration: TimeInterval = 0.16
+    static let contentFinishDepartureDelay: TimeInterval = 0.06
+    static let contentFinishDepartureDuration: TimeInterval = 0.14
+    static let contentPushDuration: TimeInterval = 0.34
+    static let contentReplaceDuration: TimeInterval = 0.18
+    static let contentArrivalBlur: CGFloat = 8
+    static let contentReappearBlur: CGFloat = 5
+    static let contentArrivalScale: CGFloat = 0.52
+    static let contentArrivalSpringDuration: TimeInterval = 0.36
+    static let contentArrivalSpringBounce: Double = 0.24
+    static let contentBumpSpringDuration: TimeInterval = 0.34
+    static let contentBumpSpringBounce: Double = 0.28
+    static let contentStagger: TimeInterval = 0.030
+    static let contentStaggerBlur: CGFloat = 4
+    static let contentStaggerScale: CGFloat = 0.96
+
+    // Adaptive ink & micro-interactions
+    static let adaptiveInkDuration: TimeInterval = 0.25
+    static let reduceMotionInkDuration: TimeInterval = 0.25
+    static let reduceMotionCrossfadeDuration: TimeInterval = 0.16
+    static let controlSpringDuration: TimeInterval = 0.28
+    static let controlSpringBounce: Double = 0.22
+    static let wingSpringDuration: TimeInterval = 0.24
+    static let wingSpringBounce: Double = 0.08
+    static let restingHoverDuration: TimeInterval = 0.30
+    static let restingHoverBounce: Double = 0.08
+
+    struct ShadowMetrics: Equatable {
+        let radius: CGFloat
+        let yOffset: CGFloat
+        let opacity: Double
+    }
+
+    static func shadowMetrics(forHeight height: CGFloat, stripHeight: CGFloat, isLight: Bool = false) -> ShadowMetrics {
+        guard height > stripHeight + 1 else {
+            return ShadowMetrics(radius: 0, yOffset: 0, opacity: 0)
+        }
+        let progress = min(1.0, max(0.0, Double((height - stripHeight) / 220.0)))
+        return ShadowMetrics(
+            radius: CGFloat(4.0 + 14.0 * progress),
+            yOffset: CGFloat(1.0 + 7.0 * progress),
+            opacity: (isLight ? 0.14 : 0.28) * progress
+        )
+    }
+}
+
 /// Reserve enough backing space for both ends. The visible silhouette moves
 /// inside it; the native window only shrinks after the transition finishes.
 ///
@@ -2948,16 +3056,16 @@ enum NotchMotion {
         }
     }
 
-    static let growingWidth = Spring(duration: 0.44, bounce: 0.25)
-    static let growingHeight = Spring(duration: 0.38, bounce: 0.22)
-    static let shrinkingWidth = Spring(duration: 0.30, bounce: 0)
-    static let shrinkingHeight = Spring(duration: 0.26, bounce: 0)
+    static let growingWidth = NotchMotionTokens.expandWidth
+    static let growingHeight = NotchMotionTokens.expandHeight
+    static let shrinkingWidth = NotchMotionTokens.collapseWidth
+    static let shrinkingHeight = NotchMotionTokens.collapseHeight
     /// A strip that stays on screen and only fits a new reading, as a level
     /// passing 99% or 9%, eases to its width without a swing, either way.
-    static let steadyWidth = Spring(duration: 0.5, bounce: 0)
+    static let steadyWidth = NotchMotionTokens.steadyWidth
     /// The farthest a side may pass its target. The display always keeps at
     /// least this much free around the island and its floating controls.
-    static let overshootLimit: CGFloat = 12
+    static let overshootLimit: CGFloat = 20
     /// Sides closer than this to their targets read as settled.
     static let settledDistance: CGFloat = 0.5
 
@@ -2988,6 +3096,33 @@ enum NotchMotion {
             return max(0, start + (end - start) * CGFloat(spring.progress(at: time)))
         }
         return CGSize(width: side(from.width, to.width, width: true), height: side(from.height, to.height, width: false))
+    }
+
+    /// When every side that moves first reaches `fraction` of its travel.
+    static func progressTime(fraction: Double, from: CGSize, to: CGSize, steady: Bool = false) -> TimeInterval {
+        let clamped = min(0.99, max(0.01, fraction))
+        let sides = [(from.width, to.width, true), (from.height, to.height, false)].filter { $0.0 != $0.1 }
+        guard !sides.isEmpty else { return 0 }
+        let step = 1.0 / 240
+        var time = step
+        while time < 2, !sides.allSatisfy({ spring(from: $0.0, to: $0.1, width: $0.2, steady: steady).progress(at: time) >= clamped }) {
+            time += step
+        }
+        return time
+    }
+
+    /// Clamps an animated silhouette size so overshoot never crosses the screen
+    /// edge or intrudes inside the camera housing.
+    static func clampedSize(_ size: CGSize, offset: CGFloat = 0, in geometry: NotchGeometry,
+                            minimumWidth: CGFloat = 0, minimumHeight: CGFloat = 0) -> CGSize {
+        let center = geometry.screen.midX + geometry.surfaceShift + offset
+        let sideRoom = max(0, min(center - geometry.screen.minX, geometry.screen.maxX - center))
+        let maxWidth = max(minimumWidth, sideRoom * 2)
+        let maxHeight = max(minimumHeight, geometry.screen.maxY - geometry.floatingDrop - geometry.screen.minY)
+        return CGSize(
+            width: min(maxWidth, max(minimumWidth, size.width)),
+            height: min(maxHeight, max(minimumHeight, size.height))
+        )
     }
 
     /// When every side that moves first comes within 1% of its travel from
@@ -3079,24 +3214,28 @@ struct NotchMotionTimeline: Equatable {
     /// its new one. A motion with either is never carried on.
     let steady: Bool
     let offset: CGFloat
+    let speed: Double
 
-    init(from: CGSize, to: CGSize, begin: CFTimeInterval, steady: Bool = false, offset: CGFloat = 0) {
+    init(from: CGSize, to: CGSize, begin: CFTimeInterval, steady: Bool = false, offset: CGFloat = 0, speed: Double = 1.0) {
         width = [Leg(begin: begin, from: from.width, to: to.width)]
         height = [Leg(begin: begin, from: from.height, to: to.height)]
         self.begin = begin
         start = from
         self.steady = steady
         self.offset = offset
+        self.speed = max(0.01, speed)
     }
 
     var target: CGSize { CGSize(width: width.last?.to ?? start.width, height: height.last?.to ?? start.height) }
 
     func size(at time: CFTimeInterval) -> CGSize {
-        CGSize(width: value(of: width, at: time, width: true), height: value(of: height, at: time, width: false))
+        let effectiveTime = begin + (time - begin) / speed
+        return CGSize(width: value(of: width, at: effectiveTime, width: true),
+                      height: value(of: height, at: effectiveTime, width: false))
     }
 
     func offset(at time: CFTimeInterval) -> CGFloat {
-        NotchMotion.offset(at: time - begin, from: start, to: target, start: offset, steady: steady)
+        NotchMotion.offset(at: (time - begin) / speed, from: start, to: target, start: offset, steady: steady)
     }
 
     /// The same motion with its latest move beginning at `time`: Core
@@ -3132,7 +3271,8 @@ struct NotchMotionTimeline: Equatable {
         let step = 1.0 / 240
         var duration = step
         var time = step
-        while time < 2 {
+        let limit = max(2.0, 2.0 * speed)
+        while time < limit {
             let size = size(at: begin + time)
             if abs(size.width - target.width) > NotchMotion.settledDistance
                 || abs(size.height - target.height) > NotchMotion.settledDistance {
@@ -3355,6 +3495,141 @@ enum NotchMenuBarLayout {
 /// such as OLED where a fixed black shape ages differently from the rest of
 /// the screen. A black tint lies over the system's behind-window blur; both
 /// are fractions from 0 to 1. Reduce Transparency keeps the island black.
+enum NotchLiquidGlassStyle: String, CaseIterable, Equatable {
+    case normal
+    case semi
+    case full
+
+    var symbol: String {
+        switch self {
+        case .normal: return "rectangle.fill"
+        case .semi: return "rectangle.bottomhalf.inset.filled"
+        case .full: return "sparkles"
+        }
+    }
+
+    static func resolved(enabled: Bool, stored: String?) -> Self {
+        if let stored, let explicit = Self(rawValue: stored) {
+            return explicit
+        }
+        return enabled ? .full : .normal
+    }
+}
+
+/// Pure sRGB EOTF linearization, CIE perceptual lightness (`L*/100`), hysteresis,
+/// and region averaging for adaptive Liquid Glass contrast.
+enum NotchAdaptiveContrastEvaluator {
+    static let enterLightThreshold: Double = 0.56
+    static let exitLightThreshold: Double = 0.44
+
+    /// IEC 61966-2-1 sRGB EOTF linearization.
+    static func linearizeSRGB(_ channel: Double) -> Double {
+        let clamped = min(1.0, max(0.0, channel))
+        return clamped <= 0.04045 ? clamped / 12.92 : pow((clamped + 0.055) / 1.055, 2.4)
+    }
+
+    /// Rec. 709 / WCAG 2.x linear relative luminance `Y` in `0...1`.
+    static func relativeLuminance(r: UInt8, g: UInt8, b: UInt8) -> Double {
+        let rLin = linearizeSRGB(Double(r) / 255.0)
+        let gLin = linearizeSRGB(Double(g) / 255.0)
+        let bLin = linearizeSRGB(Double(b) / 255.0)
+        return 0.2126 * rLin + 0.7152 * gLin + 0.0722 * bLin
+    }
+
+    /// CIE 1976 perceptual lightness `L*` normalized to `0...1`.
+    static func perceptualLightness(relativeLuminance y: Double) -> Double {
+        let clamped = min(1.0, max(0.0, y))
+        let lStar = clamped <= 0.008856 ? 903.3 * clamped : 116.0 * cbrt(clamped) - 16.0
+        return min(1.0, max(0.0, lStar / 100.0))
+    }
+
+    /// Hysteresis prevents rapid flipping over mid-gray backgrounds.
+    static func nextLightState(lightness: Double, wasLight: Bool) -> Bool {
+        wasLight ? lightness >= exitLightThreshold : lightness >= enterLightThreshold
+    }
+
+    /// Computes mean linear relative luminance over an RGBA8 pixel slice and converts to `L*/100`.
+    static func regionPerceptualLightness(
+        rgba: [UInt8],
+        width: Int,
+        height: Int,
+        bytesPerRow: Int,
+        xRange: Range<Int>,
+        yRange: Range<Int>
+    ) -> Double? {
+        guard width > 0, height > 0, bytesPerRow >= width * 4, rgba.count >= height * bytesPerRow else {
+            return nil
+        }
+        let x0 = max(0, min(width, xRange.lowerBound))
+        let x1 = max(x0, min(width, xRange.upperBound))
+        let y0 = max(0, min(height, yRange.lowerBound))
+        let y1 = max(y0, min(height, yRange.upperBound))
+        guard x1 > x0, y1 > y0 else { return nil }
+
+        var totalY = 0.0
+        var count = 0
+        for y in y0..<y1 {
+            let rowOffset = y * bytesPerRow
+            for x in x0..<x1 {
+                let idx = rowOffset + x * 4
+                totalY += relativeLuminance(r: rgba[idx], g: rgba[idx + 1], b: rgba[idx + 2])
+                count += 1
+            }
+        }
+        guard count > 0 else { return nil }
+        return perceptualLightness(relativeLuminance: totalY / Double(count))
+    }
+}
+
+/// Temporal debounce state requiring consecutive confirming samples after the initial reading.
+struct NotchContrastDebounceState: Equatable, Sendable {
+    private(set) var isLight: Bool
+    private(set) var hasCommittedInitial: Bool = false
+    private var pendingLight: Bool?
+    private var pendingCount: Int = 0
+    var hasPendingChange: Bool { pendingLight != nil }
+
+    init(isLight: Bool = false) {
+        self.isLight = isLight
+    }
+
+    mutating func reset(isLight: Bool = false) {
+        self.isLight = isLight
+        self.hasCommittedInitial = false
+        self.pendingLight = nil
+        self.pendingCount = 0
+    }
+
+    @discardableResult
+    mutating func ingest(lightness: Double, requiredConsecutive: Int = 2) -> Bool {
+        let candidate = NotchAdaptiveContrastEvaluator.nextLightState(lightness: lightness, wasLight: isLight)
+        if !hasCommittedInitial {
+            hasCommittedInitial = true
+            isLight = candidate
+            pendingLight = nil
+            pendingCount = 0
+            return isLight
+        }
+        if candidate == isLight {
+            pendingLight = nil
+            pendingCount = 0
+            return isLight
+        }
+        if pendingLight == candidate {
+            pendingCount += 1
+        } else {
+            pendingLight = candidate
+            pendingCount = 1
+        }
+        if pendingCount >= max(1, requiredConsecutive) {
+            isLight = candidate
+            pendingLight = nil
+            pendingCount = 0
+        }
+        return isLight
+    }
+}
+
 enum NotchRestingGlass {
     static let defaultTint = 0.35
     static let defaultFrost = 1.0

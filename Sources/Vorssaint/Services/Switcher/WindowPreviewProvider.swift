@@ -242,8 +242,11 @@ final class WindowPreviewProvider {
 
     /// ScreenCaptureKit captures that run on their own, like Watch's
     /// readings, take their turn with the window-server ones.
-    static func captureViaScreenCaptureKit<Value>(_ operation: @escaping () async -> Value?) async -> Value? {
-        await windowServerCaptures.perform(operation)
+    static func captureViaScreenCaptureKit<Value>(
+        waitingForOtherCaptures: Bool = true,
+        _ operation: @escaping () async -> Value?
+    ) async -> Value? {
+        await windowServerCaptures.perform(waitingForOtherCaptures: waitingForOtherCaptures, operation)
     }
 
     /// Paused, or stuck behind a capture that has not come back: a capture

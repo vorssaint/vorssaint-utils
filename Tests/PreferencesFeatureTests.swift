@@ -61,6 +61,10 @@ enum PreferencesFeatureTests {
                "liquid glass in other windows follows settings backups")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLiquidGlassEnabled),
                "liquid glass in Dynamic Island follows settings backups")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLiquidGlassStyle),
+               "liquid glass style in Dynamic Island follows settings backups")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchAnimationSpeed),
+               "notch animation speed follows settings backups")
         suite.expect(SettingsBackupSupport.keysToClear(whenImporting: [
             DefaultsKey.notchEnabled: true
         ]).contains(DefaultsKey.notchLiquidGlassEnabled)
