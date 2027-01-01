@@ -119,4 +119,23 @@ extension CommandBarExtras {
                         URL(fileURLWithPath: "/Applications")))
         return folders
     }
+
+    /// Opens a file or folder the bar found. A folder goes to the file manager
+    /// the person made their default, the one ⌘Return already reveals in;
+    /// everything else, and every Mac without one, opens as it always did.
+    static func open(_ url: URL) {
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+        guard url.isFileURL, values?.isDirectory == true, values?.isPackage != true,
+              let id = CommandBarFileSearchSupport.folderViewerBundleID(
+                  preferred: UserDefaults.standard.string(forKey: "NSFileViewer")),
+              let viewer = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: viewer,
+                                configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            guard error != nil else { return }
+            DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+        }
+    }
 }

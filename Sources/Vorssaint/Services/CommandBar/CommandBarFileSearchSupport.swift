@@ -20,6 +20,19 @@ enum CommandBarFileSearchSupport {
         "node_modules", ".git", "DerivedData", "Pods", ".build", "vendor",
     ]
 
+    /// The app somebody chose to show folders in place of Finder, if any.
+    /// File managers that stand in for Finder (ForkLift, Path Finder and the
+    /// like) write their bundle id to the global `NSFileViewer` default, and
+    /// macOS 27 no longer lets them become the default app for folders, so
+    /// that default is the only place the choice is written down. Finder's
+    /// own id, or nothing, leaves the system's choice alone.
+    static func folderViewerBundleID(preferred: String?) -> String? {
+        guard let id = preferred?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !id.isEmpty,
+              id.caseInsensitiveCompare("com.apple.finder") != .orderedSame else { return nil }
+        return id
+    }
+
     /// Below this a filename search says almost nothing and Spotlight is asked
     /// for the whole disk, so the bar simply does not ask.
     static let shortestQuery = 2

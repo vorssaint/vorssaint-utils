@@ -1034,6 +1034,13 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarFileSearchSupport.expression(for: "a") == nil
                 && CommandBarFileSearchSupport.expression(for: "   ") == nil,
                "one letter is not a search, so Spotlight is never asked")
+        suite.expect(CommandBarFileSearchSupport.folderViewerBundleID(preferred: "com.binarynights.ForkLift") == "com.binarynights.ForkLift"
+                && CommandBarFileSearchSupport.folderViewerBundleID(preferred: " com.rustyfiles.mac\n") == "com.rustyfiles.mac",
+               "a folder opens in the file manager somebody made their default")
+        suite.expect(CommandBarFileSearchSupport.folderViewerBundleID(preferred: nil) == nil
+                && CommandBarFileSearchSupport.folderViewerBundleID(preferred: "  ") == nil
+                && CommandBarFileSearchSupport.folderViewerBundleID(preferred: "com.apple.Finder") == nil,
+               "without that choice, or with Finder named, the system opens the folder")
         suite.expect(CommandBarFileSearchSupport.escaped("re*port") == "re\\*port"
                 && CommandBarFileSearchSupport.escaped("say \"hi\"") == "say \\\"hi\\\"",
                "a wildcard somebody typed is the character, not a wider search")

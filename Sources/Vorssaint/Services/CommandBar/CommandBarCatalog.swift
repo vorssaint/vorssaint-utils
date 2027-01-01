@@ -894,7 +894,7 @@ enum CommandBarCatalog {
                 icon: .filePath(folder.url.path),
                 countsUsage: true,
                 revealPath: folder.url.path,
-                run: { _ in NSWorkspace.shared.open(folder.url) }))
+                run: { _ in CommandBarExtras.open(folder.url) }))
         }
 
         entries.append(contentsOf: dateAnswerEntries(bar: bar))
@@ -992,7 +992,7 @@ enum CommandBarCatalog {
                         QuickToolHUD.show(icon: "doc.questionmark", message: url.lastPathComponent)
                         return
                     }
-                    NSWorkspace.shared.open(url)
+                    CommandBarExtras.open(url)
                 })
         }
     }
@@ -1517,7 +1517,7 @@ enum CommandBarCatalog {
                 QuickToolHUD.show(icon: "folder.badge.questionmark", message: link.name)
                 return
             }
-            NSWorkspace.shared.open(url)
+            CommandBarExtras.open(url)
         }
     }
 
