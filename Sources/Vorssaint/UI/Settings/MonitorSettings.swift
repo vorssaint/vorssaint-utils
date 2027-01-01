@@ -22,6 +22,7 @@ struct MonitorSettings: View {
     @AppStorage(DefaultsKey.monitorInterval) private var interval = 2
     @AppStorage(DefaultsKey.monitorGraphScale) private var graphScale = true
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
+    @AppStorage(DefaultsKey.networkConnectionIndicator) private var connectionIndicator = false
     @AppStorage(DefaultsKey.networkSpeedUnit) private var networkSpeedUnit = NetworkSpeedUnit.bytes
     @AppStorage(DefaultsKey.monitorMemoryMetric) private var memoryMetric = "used"
     @AppStorage(DefaultsKey.panelShowFanControl) private var showFanControl = true
@@ -196,6 +197,12 @@ struct MonitorSettings: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                }
+                let network = FeatureStrings.networkIndicator(l10n.language)
+                NetworkRateSettings()
+                SettingsRow(symbol: "globe", title: network.indicator,
+                            caption: network.caption) {
+                    Toggle(network.indicator, isOn: $connectionIndicator).labelsHidden()
                 }
             }
             if AppFeature.monitorMemory.isAvailable {
@@ -452,6 +459,76 @@ private struct MenuBarMetricTile: View {
             .pickerStyle(.menu))
         default:
             return nil
+        }
+    }
+}
+
+private struct NetworkRateSettings: View {
+    @ObservedObject private var l10n = L10n.shared
+    private var preferences = NetworkRatePreferences()
+
+    var body: some View {
+        let strings = FeatureStrings.networkIndicator(l10n.language)
+        SettingsRow(symbol: "arrow.up.arrow.down", title: strings.colors) {
+            Toggle(strings.colors, isOn: preferences.$colored).labelsHidden()
+        }
+        if preferences.colored {
+            let rates = preferences.style
+            let download = ColorPicker(l10n.s.networkDownload,
+                                       selection: color(preferences.$downloadHex, fallback: NetworkTint.download),
+                                       supportsOpacity: false)
+            let upload = ColorPicker(l10n.s.networkUpload,
+                                     selection: color(preferences.$uploadHex, fallback: NetworkTint.upload),
+                                     supportsOpacity: false)
+            let reset = Button(strings.resetColors) {
+                preferences.downloadHex = ""
+                preferences.uploadHex = ""
+            }
+            .controlSize(.small)
+            .disabled(preferences.downloadHex.isEmpty && preferences.uploadHex.isEmpty)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 18) {
+                    download.fixedSize()
+                    upload.fixedSize()
+                    Spacer(minLength: 0)
+                    reset.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    download
+                    upload
+                    reset
+                }
+            }
+            .padding(.leading, settingsRowTextInset)
+
+            SettingsRow(symbol: "number", title: strings.decimalPlaces) {
+                Picker(strings.decimalPlaces, selection: Binding(
+                    get: { rates.decimalPlaces }, set: { preferences.decimalPlaces = $0 }
+                )) {
+                    ForEach(MetricFormat.networkDecimalRange, id: \.self) { digits in
+                        Text(String(digits)).tag(digits)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+
+    private func color(_ storage: Binding<String>, fallback: NSColor) -> Binding<Color> {
+        Binding {
+            guard let hex = MenuBarUsageBarSupport.normalizedColorHex(storage.wrappedValue) else {
+                return Color(nsColor: fallback)
+            }
+            let rgb = MenuBarUsageBarSupport.rgb(for: hex, fallback: hex)
+            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        } set: { color in
+            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+            storage.wrappedValue = MenuBarUsageBarSupport.hex(red: Double(rgb.redComponent),
+                                                              green: Double(rgb.greenComponent),
+                                                              blue: Double(rgb.blueComponent))
         }
     }
 }

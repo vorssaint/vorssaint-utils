@@ -19,6 +19,7 @@ struct NetworkSection: View {
     @AppStorage(DefaultsKey.monitorNetTest) private var netTest = true
     @AppStorage(DefaultsKey.monitorNetAddresses) private var netAddresses = true
     @AppStorage(DefaultsKey.panelNetworkOrder) private var networkOrderRaw = ""
+    var networkRates = NetworkRatePreferences()
     @AppStorage(DefaultsKey.networkSpeedUnit) private var speedUnit = NetworkSpeedUnit.bytes
     @State private var draggingBlock: Block?
     @State private var appRows: [ProcessUsage] = []
@@ -179,16 +180,18 @@ struct NetworkSection: View {
                         PanelInlineHideButton(isVisible: $netSpeed)
                     }
                 }
+                NetworkIndicator()
+                let rates = networkRates.style
                 HStack(spacing: 10) {
                     rateColumn(icon: "arrow.down",
                                label: l10n.s.networkDownload,
                                value: monitor.snapshot.netDownBytesPerSec,
-                               color: .accentColor)
+                               color: rates.colored ? Color(nsColor: rates.download) : .accentColor)
                     Divider().frame(height: 28)
                     rateColumn(icon: "arrow.up",
                                label: l10n.s.networkUpload,
                                value: monitor.snapshot.netUpBytesPerSec,
-                               color: PanelMetricColor.green(for: colorScheme))
+                               color: rates.colored ? Color(nsColor: rates.upload) : PanelMetricColor.green(for: colorScheme))
                     speedUnitToggle
                 }
                 if showGraph, monitor.snapshot.netDownHistory.count >= 2 {
@@ -228,13 +231,22 @@ struct NetworkSection: View {
 
     private func rateColumn(icon: String, label: String, value: Double?, color: Color) -> some View {
         HStack(spacing: 7) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(color)
+            let rates = networkRates.style
+            if rates.showsArrows {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(color)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 1) {
-                Text(value.map { MetricFormat.networkRate($0, inBits: speedInBits) } ?? l10n.s.networkMeasuring)
+                Text(value.map {
+                    rates.rate($0, inBits: speedInBits)
+                } ?? l10n.s.networkMeasuring)
                     .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .monospacedDigit()
+                    .foregroundStyle(rates.colored ? color : .primary)
                     .contentTransition(.numericText())
                 Text(label)
                     .font(.system(size: 10))
@@ -247,14 +259,16 @@ struct NetworkSection: View {
 
     /// Download (filled) and upload (line) share one scale so they compare fairly.
     private var graph: some View {
+        let rates = networkRates.style
         let down = monitor.snapshot.netDownHistory
         let up = monitor.snapshot.netUpHistory
         let peak = MetricFormat.networkGraphCeiling(max(down.max() ?? 0, up.max() ?? 0, 1),
                                                     inBits: speedInBits)
         return ZStack {
-            Sparkline(values: down, color: .accentColor, maxValue: peak, showsZeroBaseline: true)
+            Sparkline(values: down, color: rates.colored ? Color(nsColor: rates.download) : .accentColor,
+                      maxValue: peak, showsZeroBaseline: true)
             Sparkline(values: up,
-                      color: PanelMetricColor.green(for: colorScheme),
+                      color: rates.colored ? Color(nsColor: rates.upload) : PanelMetricColor.green(for: colorScheme),
                       maxValue: peak,
                       fillOpacity: 0.08)
         }

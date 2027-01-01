@@ -263,9 +263,33 @@ enum MetricFormat {
         UserDefaults.standard.string(forKey: DefaultsKey.networkSpeedUnit) == NetworkSpeedUnit.bits.rawValue
     }
 
-    /// A network speed in the chosen unit. Used in the panel.
-    static func networkRate(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits) -> String {
-        inBits ? bitsPerSec(bytesPerSecond) : bytesPerSec(bytesPerSecond)
+    static let networkDecimalRange = 0...3
+
+    static func networkDecimals(_ value: Int) -> Int {
+        networkDecimalRange.contains(value) ? value : 2
+    }
+
+    /// A nil precision preserves the original panel and graph formatting.
+    static func networkRate(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits,
+                            decimalPlaces: Int? = nil) -> String {
+        guard let decimalPlaces else {
+            return inBits ? bitsPerSec(bytesPerSecond) : bytesPerSec(bytesPerSecond)
+        }
+        let units = inBits ? ["bps", "Kbps", "Mbps", "Gbps", "Tbps", "Pbps"]
+                           : ["B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s"]
+        let step = inBits ? 1000.0 : 1024.0
+        let rate = inBits ? bytesPerSecond * 8 : bytesPerSecond
+        var value = rate.isFinite ? max(0, rate) : 0
+        var index = 0
+        let digits = networkDecimals(decimalPlaces)
+        let factor = pow(10.0, Double(digits))
+        // Promote at the selected precision so rounding never prints 1024 KB/s.
+        while index < units.count - 1, (value * factor).rounded() >= step * factor {
+            value /= step
+            index += 1
+        }
+        let number = value.formatted(.number.precision(.fractionLength(digits)).grouping(.never).locale(locale))
+        return "\(number) \(units[index])"
     }
 
     /// A compact network speed in the chosen unit, for the menu bar and lists.

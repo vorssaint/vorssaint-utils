@@ -148,6 +148,7 @@ struct MetricDetailView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var speed = SpeedTest.shared
+    var networkRates = NetworkRatePreferences()
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
     @AppStorage(DefaultsKey.monitorInterval) private var monitorInterval = 2
@@ -195,7 +196,8 @@ struct MetricDetailView: View {
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        let rates = networkRates.style
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: kind.symbolName)
                     .font(.system(size: 15, weight: .semibold))
@@ -203,15 +205,17 @@ struct MetricDetailView: View {
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(primaryValue)
+                        .foregroundStyle(kind == .network && rates.colored ? Color(nsColor: rates.download) : .primary)
                         .font(.system(size: 28, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                     Text(secondaryValue)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(kind == .network && rates.colored ? Color(nsColor: rates.upload) : .secondary)
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
+            if kind == .network { NetworkIndicator() }
             graph
         }
         .panelCard()
@@ -259,6 +263,7 @@ struct MetricDetailView: View {
 
     @ViewBuilder
     private var networkGraph: some View {
+        let rates = networkRates.style
         let down = monitor.snapshot.netDownHistory
         let up = monitor.snapshot.netUpHistory
         if down.count >= 2 || up.count >= 2 {
@@ -266,9 +271,10 @@ struct MetricDetailView: View {
             let peak = MetricFormat.networkGraphCeiling(max(down.max() ?? 0, up.max() ?? 0, 1),
                                                         inBits: inBits)
             ZStack {
-                Sparkline(values: down, color: .accentColor, maxValue: peak, showsZeroBaseline: true)
+                Sparkline(values: down, color: rates.colored ? Color(nsColor: rates.download) : .accentColor,
+                          maxValue: peak, showsZeroBaseline: true)
                 Sparkline(values: up,
-                          color: PanelMetricColor.green(for: colorScheme),
+                          color: rates.colored ? Color(nsColor: rates.upload) : PanelMetricColor.green(for: colorScheme),
                           maxValue: peak,
                           fillOpacity: 0.08)
             }
@@ -399,11 +405,17 @@ struct MetricDetailView: View {
             }
             return rows
         case .network:
+            let rates = networkRates.style
+            func rate(_ value: Double) -> String {
+                rates.rate(value, inBits: speedUnit == .bits)
+            }
             return [
                 row(l10n.s.networkDownload,
-                    snapshot.netDownBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring),
+                    snapshot.netDownBytesPerSec.map(rate) ?? l10n.s.networkMeasuring,
+                    tint: rates.colored ? Color(nsColor: rates.download) : .primary),
                 row(l10n.s.networkUpload,
-                    snapshot.netUpBytesPerSec.map { MetricFormat.networkRate($0) } ?? l10n.s.networkMeasuring),
+                    snapshot.netUpBytesPerSec.map(rate) ?? l10n.s.networkMeasuring,
+                    tint: rates.colored ? Color(nsColor: rates.upload) : .primary),
                 row(l10n.s.networkThisSession, sessionNetworkText(snapshot)),
             ]
         case .disk:
@@ -497,7 +509,9 @@ struct MetricDetailView: View {
             guard let used = memoryValue, let total = snapshot.memoryTotal, total > 0 else { return "-" }
             return MetricFormat.percent(Double(used) / Double(total))
         case .network:
-            return snapshot.netDownBytesPerSec.map { MetricFormat.networkRateCompact($0) } ?? "-"
+            return snapshot.netDownBytesPerSec.map {
+                networkRates.style.rate($0, inBits: speedUnit == .bits, compactWhenPlain: true)
+            } ?? "-"
         case .disk:
             return primaryDisk(from: snapshot.disk).map { MetricFormat.percent($0.usedFraction) } ?? "-"
         case .battery:
@@ -529,7 +543,10 @@ struct MetricDetailView: View {
             guard let used = memoryValue, let total = snapshot.memoryTotal else { return l10n.s.memoryPressure }
             return "\(formatMemory(used)) / \(formatMemory(total))"
         case .network:
-            return "\(l10n.s.networkUpload) \(snapshot.netUpBytesPerSec.map { MetricFormat.networkRateCompact($0) } ?? "-")"
+            let up = snapshot.netUpBytesPerSec.map {
+                networkRates.style.rate($0, inBits: speedUnit == .bits, compactWhenPlain: true)
+            } ?? "-"
+            return "\(l10n.s.networkUpload) \(up)"
         case .disk:
             guard let disk = primaryDisk(from: snapshot.disk) else { return l10n.s.diskNoDisks }
             return "\(MetricFormat.diskBytes(disk.freeBytes)) \(l10n.s.diskAvailable)"
@@ -624,7 +641,7 @@ struct MetricDetailView: View {
                     Text(row.value)
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(row.tint)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -637,13 +654,15 @@ struct MetricDetailView: View {
                      _ value: String,
                      showsPressure: Bool = false,
                      wrapsValue: Bool = false,
-                     symbolName: String? = nil) -> MetricDetailRow {
+                     symbolName: String? = nil,
+                     tint: Color = .primary) -> MetricDetailRow {
         MetricDetailRow(id: id ?? title,
                         title: title,
                         value: value,
                         showsPressure: showsPressure,
                         wrapsValue: wrapsValue,
-                        symbolName: symbolName)
+                        symbolName: symbolName,
+                        tint: tint)
     }
 
     private func refreshProcessRows(force: Bool, delay: TimeInterval = 0) {
@@ -818,4 +837,5 @@ private struct MetricDetailRow: Identifiable {
     var showsPressure = false
     var wrapsValue = false
     var symbolName: String?
+    var tint: Color = .primary
 }

@@ -9,6 +9,7 @@ struct NotchSystemView: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.networkSpeedUnit) private var networkSpeedUnit = NetworkSpeedUnit.bytes
+    var networkRates = NetworkRatePreferences()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Card: Identifiable {
@@ -53,10 +54,13 @@ struct NotchSystemView: View {
         }
         if AppFeature.monitorNetwork.isAvailable {
             // The observed unit, so a switch redraws the card at once, not on the next sample.
-            let inBits = networkSpeedUnit == .bits
+            let rates = networkRates.style
+            func rate(_ value: Double) -> String {
+                rates.rate(value, inBits: networkSpeedUnit == .bits)
+            }
             cards.append(Card(kind: .network, title: l10n.s.networkSection, symbol: "network",
-                              value: snapshot.netDownBytesPerSec.map { "↓ " + MetricFormat.networkRate($0, inBits: inBits) },
-                              detail: snapshot.netUpBytesPerSec.map { "↑ " + MetricFormat.networkRate($0, inBits: inBits) }))
+                              value: snapshot.netDownBytesPerSec.map(rate),
+                              detail: snapshot.netUpBytesPerSec.map(rate)))
         }
         if AppFeature.monitorDisk.isAvailable {
             let disk = snapshot.disk?.devices.first(where: { $0.mountPath == "/" })
@@ -128,17 +132,23 @@ struct NotchSystemView: View {
     }
 
     private func cardButton(_ card: Card) -> some View {
-        Button { select(card.kind) } label: {
+        let rates = networkRates.style
+        let colored = card.kind == .network && rates.colored
+        let arrows = card.kind == .network && rates.showsArrows
+        return Button { select(card.kind) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Label(card.title, systemImage: card.symbol)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary).lineLimit(1)
-                Text(card.value ?? "…")
+                Text(card.value.map { arrows ? "↓ " + $0 : $0 } ?? "…")
+                    .foregroundStyle(colored ? Color(nsColor: rates.download) : .primary)
                     .font(.system(size: card.detail == nil ? 22 : 15, weight: .medium, design: .rounded))
                     .monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.75)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: card.value)
                 if let detail = card.detail {
-                    Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    Text(arrows ? "↑ " + detail : detail).font(.system(size: 11)).monospacedDigit()
+                        .foregroundStyle(colored ? Color(nsColor: rates.upload) : .secondary)
+                        .lineLimit(1).minimumScaleFactor(colored ? 0.75 : 1)
                 } else if let level = card.level {
                     NotchMeter(value: level, tint: card.wantsAttention ? .orange : .white)
                 }
@@ -153,7 +163,16 @@ struct NotchSystemView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { select(card.kind) }
         .accessibilityLabel(card.title)
-        .accessibilityValue([card.value, card.detail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(accessibilityValue(for: card))
+    }
+
+    private func accessibilityValue(for card: Card) -> String {
+        if card.kind == .network {
+            let down = card.value.map { "\(l10n.s.networkDownload) \($0)" }
+            let up = card.detail.map { "\(l10n.s.networkUpload) \($0)" }
+            return [down, up].compactMap { $0 }.joined(separator: ", ")
+        }
+        return [card.value, card.detail].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func percent(_ value: Double?) -> String? {

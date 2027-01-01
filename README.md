@@ -83,6 +83,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Menu bar readouts.** Put your chosen readings, usage bars, battery time or fan speed directly in the menu bar.
 - **Network.** See live traffic, session totals and your local IP address, or run a speed test.
 - **Alerts.** Get notified about sustained CPU load, high temperatures, memory pressure, low disk space or low battery.
+- **Network indicators.** In Monitor settings, opt in to colored download and upload speeds or an internet status dot. Only the dot uses periodic checks to Cloudflare.
 
 ### Windows and the Dock
 
