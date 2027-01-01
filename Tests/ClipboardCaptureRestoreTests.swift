@@ -4,6 +4,8 @@
 import AppKit
 import Combine
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// The production poll, metadata/text reader and history mutations run against
 /// a private pasteboard. App attribution, delivery timing and disk writes are
@@ -326,5 +328,126 @@ enum ClipboardCaptureRestoreTests {
         suite.expect(linkID != nil && spreadsheet.latestPasteboardEntry?.id == linkID
                      && spreadsheet.latestPasteboardEntry?.text == link,
                      "republishing a URL cell as plain text keeps its literal spelling and identity")
+
+        // 1. HEIC image written solely as public.heic is decoded and normalized to 8-bit PNG.
+        let heicRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 160,
+            pixelsHigh: 90,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        heicRep.setColor(NSColor(srgbRed: 0.2, green: 0.6, blue: 0.9, alpha: 1), atX: 10, y: 10)
+        let heicData = NSMutableData()
+        let heicDestination = CGImageDestinationCreateWithData(
+            heicData, UTType.heic.identifier as CFString, 1, nil
+        )!
+        CGImageDestinationAddImage(heicDestination, heicRep.cgImage!, nil)
+        let finalizedHeic = CGImageDestinationFinalize(heicDestination)
+        suite.expect(finalizedHeic && heicData.length > 0, "the HEIC test fixture encodes")
+        let heicCapture = start()
+        board.clearContents()
+        board.setData(heicData as Data, forType: ClipboardHistoryImageSupport.heicPasteboardType)
+        heicCapture.captureIfChanged()
+        suite.expect(heicCapture.capturedImageSizes == [CGSize(width: 160, height: 90)],
+                     "an image written as public.heic enters clipboard history")
+
+        // 2. Full-screen 16-bit RGBA TIFF (3600x2338, > 64 MiB raw) enters history and downconverts to 8-bit PNG.
+        let deepScreenRep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 3600,
+            pixelsHigh: 2338,
+            bitsPerSample: 16,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        )!
+        let deepScreenTIFF = deepScreenRep.tiffRepresentation!
+        suite.expect(deepScreenTIFF.count > 64 * 1024 * 1024,
+                     "full-screen 16-bit TIFF exceeds legacy 64 MiB limit")
+        let deepScreenCapture = start()
+        board.clearContents()
+        board.setData(deepScreenTIFF, forType: .tiff)
+        deepScreenCapture.captureIfChanged()
+        let normalizedTIFF = ClipboardHistoryImageSupport.pngImage(
+            from: board,
+            maxImageBytes: 16 * 1024 * 1024,
+            maxRawImageBytes: 160 * 1024 * 1024
+        )
+        let normalizedTIFFBits = normalizedTIFF.flatMap {
+            CGImageSourceCreateWithData($0.data as CFData, nil).flatMap {
+                CGImageSourceCreateImageAtIndex($0, 0, nil)
+            }
+        }?.bitsPerComponent
+        suite.expect(deepScreenCapture.capturedImageSizes == [CGSize(width: 3600, height: 2338)]
+                     && normalizedTIFF?.width == 3600
+                     && normalizedTIFF?.height == 2338
+                     && normalizedTIFFBits == 8
+                     && (normalizedTIFF?.data.count ?? Int.max) < 16 * 1024 * 1024,
+                     "full-screen 16-bit TIFF (> 64 MiB) is captured and normalized to an 8-bit PNG under 16 MiB")
+
+        // 3. Oversized 16-bit Display P3 PNG automatically downconverts to an 8-bit PNG within maxImageBytes.
+        let displayP3 = CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpaceCreateDeviceRGB()
+        var p3Pixels = [UInt16](repeating: 0, count: 640 * 360 * 4)
+        var seed: UInt64 = 0x123456789abcdef0
+        for index in 0..<(640 * 360) {
+            seed &+= 0x9e3779b97f4a7c15
+            var z = seed
+            z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
+            z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
+            z = z ^ (z >> 31)
+            let offset = index * 4
+            p3Pixels[offset] = UInt16(truncatingIfNeeded: z)
+            p3Pixels[offset + 1] = UInt16(truncatingIfNeeded: z >> 16)
+            p3Pixels[offset + 2] = UInt16(truncatingIfNeeded: z >> 32)
+            p3Pixels[offset + 3] = 0xffff
+        }
+        let p3Data = p3Pixels.withUnsafeBytes { Data($0) }
+        let p3Provider = CGDataProvider(data: p3Data as CFData)!
+        let p316BitImage = CGImage(
+            width: 640,
+            height: 360,
+            bitsPerComponent: 16,
+            bitsPerPixel: 64,
+            bytesPerRow: 640 * 8,
+            space: displayP3,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
+            provider: p3Provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )!
+        let p316BitPNG = NSMutableData()
+        let p3Dest = CGImageDestinationCreateWithData(p316BitPNG, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(p3Dest, p316BitImage, nil)
+        suite.expect(CGImageDestinationFinalize(p3Dest), "the 16-bit Display P3 PNG fixture encodes")
+        board.clearContents()
+        board.setData(p316BitPNG as Data, forType: .png)
+        // Measure the 8-bit size threshold first, then enforce a strict maxImageBytes smaller than the 16-bit PNG.
+        let threshold = p316BitPNG.length - 1
+        let downconvertedPNG = ClipboardHistoryImageSupport.pngImage(
+            from: board,
+            maxImageBytes: threshold,
+            maxRawImageBytes: 160 * 1024 * 1024
+        )
+        let downconvertedBits = downconvertedPNG.flatMap {
+            CGImageSourceCreateWithData($0.data as CFData, nil).flatMap {
+                CGImageSourceCreateImageAtIndex($0, 0, nil)
+            }
+        }?.bitsPerComponent
+        suite.expect(downconvertedPNG?.width == 640
+                     && downconvertedPNG?.height == 360
+                     && downconvertedBits == 8
+                     && (downconvertedPNG?.data.count ?? Int.max) <= threshold,
+                     "oversized 16-bit Display P3 PNG downconverts to an 8-bit PNG below maxImageBytes")
+
     }
 }
