@@ -178,24 +178,38 @@ enum SwitcherAllWindowsTests {
         let role = GlobalShortcutRole.switcherAllWindows
         let defaults = Defaults.registeredDefaults
         suite.expect(defaults[DefaultsKey.switcherAllWindowsShortcutEnabled] as? Bool == false
+                     && defaults[DefaultsKey.switcherReverseWithTildeEnabled] as? Bool == false
+                     && defaults[DefaultsKey.switcherReverseShortcut] as? String == GlobalShortcut.switcherWindowDefault.storageValue
                      && defaults[role.storageKey] as? String == role.defaultShortcut.storageValue,
-                     "all windows is opt-in and has a registered configurable default")
+                     "all windows and reverse shortcut are opt-in and have registered defaults")
         for disabled in role.requiredEnableKeys {
             suite.expect(!GlobalShortcutRole.activeRoles(isOn: { $0 != disabled }, isAvailable: { _ in true }).contains(role),
                          "all windows releases its key when \(disabled) is off")
         }
         suite.expect(!GlobalShortcutRole.availableRoles(isAvailable: { $0 != .switcher }).contains(role),
                      "uninstalling the switcher also removes the new shortcut")
-        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [role.storageKey, DefaultsKey.switcherAllWindowsShortcutEnabled]),
-                     "the shortcut and opt-in travel in settings backups")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [role.storageKey,
+                                                                        DefaultsKey.switcherAllWindowsShortcutEnabled,
+                                                                        DefaultsKey.switcherReverseWithTildeEnabled,
+                                                                        DefaultsKey.switcherReverseShortcut]),
+                     "the shortcuts and opt-in toggles travel in settings backups")
         let english = FeatureStrings.switcherShortcuts(.enUS)
         for language in AppLanguage.allCases {
             let text = FeatureStrings.switcherShortcuts(language)
-            suite.expect(!text.allWindows.isEmpty && !text.allWindowsCaption.isEmpty,
-                         "all windows has complete labels in \(language.rawValue)")
+            suite.expect(!text.allWindows.isEmpty && !text.allWindowsCaption.isEmpty
+                         && !text.reverseShortcut.isEmpty && !text.reverseShortcutCaption.isEmpty
+                         && !text.reverseShortcutLabel.isEmpty,
+                         "switcher shortcut strings have complete labels in \(language.rawValue)")
+            suite.expect(!text.reverseShortcut.contains("\u{2014}")
+                         && !text.reverseShortcutCaption.contains("\u{2014}")
+                         && !text.reverseShortcutLabel.contains("\u{2014}"),
+                         "reverse shortcut strings avoid em-dashes in \(language.rawValue)")
             if language != .enUS {
-                suite.expect(text.allWindows != english.allWindows && text.allWindowsCaption != english.allWindowsCaption,
-                             "all windows is translated in \(language.rawValue)")
+                suite.expect(text.allWindows != english.allWindows && text.allWindowsCaption != english.allWindowsCaption
+                             && text.reverseShortcut != english.reverseShortcut
+                             && text.reverseShortcutCaption != english.reverseShortcutCaption
+                             && text.reverseShortcutLabel != english.reverseShortcutLabel,
+                             "switcher shortcut strings are translated in \(language.rawValue)")
             }
         }
     }
