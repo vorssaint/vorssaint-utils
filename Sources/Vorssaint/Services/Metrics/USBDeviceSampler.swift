@@ -48,7 +48,7 @@ final class USBDeviceSampler {
         return devices.filter { seenIDs.insert($0.id).inserted }
     }
 
-    private func parseDevice(_ entry: io_registry_entry_t) -> ConnectedUSBDevice? {
+    func parseDevice(_ entry: io_registry_entry_t) -> ConnectedUSBDevice? {
         var props: Unmanaged<CFMutableDictionary>?
         guard IORegistryEntryCreateCFProperties(entry, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
               let dict = props?.takeRetainedValue() as? [String: Any] else { return nil }

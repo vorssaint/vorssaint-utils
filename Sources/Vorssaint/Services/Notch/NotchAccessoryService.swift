@@ -10,6 +10,7 @@ final class NotchAccessoryService: NSObject {
     static let shared = NotchAccessoryService()
     private var subscription: AnyCancellable?
     private let connectionMonitor = NotchAccessoryConnectionMonitor()
+    private let usb = USBConnectionMonitor()
     private var batteryState = NotchAccessoryBatteryState()
     private var active = false
     private var activationTime: TimeInterval = 0
@@ -32,6 +33,20 @@ final class NotchAccessoryService: NSObject {
             guard let self, self.active, self.generation == currentGeneration,
                   NotchAccessorySupport.isEnabled() else { return }
             self.handleConnection(event)
+        }
+        usb.start { [weak self] id, connection in
+            guard let self, self.active, self.generation == currentGeneration,
+                  NotchAccessorySupport.isEnabled() else { return }
+            let key = "usb-\(id)"
+            self.pending.removeAll { $0.device == key }
+            guard let connection else { return }
+            let language = L10n.shared.language
+            let name = connection.device.name
+            let detail = connection.output.map { ($0.approximate ? "↑ ≈" : "↑ ") + MetricFormat.watts($0.watts) }
+                ?? FeatureStrings.notchActivities(language).connected
+            self.enqueue(NotchNotice(event: .accessory,
+                title: name.isEmpty ? FeatureStrings.connectedDevices(language).unnamedDevice : name,
+                detail: detail, symbol: "cable.connector"), device: key)
         }
         subscription = SystemMonitor.shared.$snapshot.map(\.peripheralBatterySample)
             .removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] sample in
@@ -66,6 +81,7 @@ final class NotchAccessoryService: NSObject {
         generation = UUID()
         subscription = nil
         connectionMonitor.stop()
+        usb.stop()
         noticeWork?.cancel(); noticeWork = nil
         pending.removeAll()
         SystemMonitor.shared.setNotchAccessoryMonitoring(false)
