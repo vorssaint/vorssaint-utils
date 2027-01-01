@@ -205,5 +205,6 @@ struct BrightnessOSDView: View {
         .accessibilityLabel(kind == .brightness ? labels.brightness : labels.volume)
         .accessibilityValue(kind == .mutedVolume
             ? FeatureStrings.brightness(language).mutedVolumeDescription(percent: percentage) : "\(percentage)%")
+        .appAccentTint()
     }
 }

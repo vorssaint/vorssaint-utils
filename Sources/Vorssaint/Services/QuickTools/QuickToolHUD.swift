@@ -192,7 +192,7 @@ enum QuickToolHUD {
                                 dismissAfter: Double,
                                 acceptsMouse: Bool = false,
                                 collapses: Bool = false) {
-        let host = NSHostingController(rootView: content)
+        let host = NSHostingController(rootView: content.appAccentTint())
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
 
