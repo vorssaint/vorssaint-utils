@@ -71,6 +71,26 @@ final class NotchAccessoryService: NSObject {
         SystemMonitor.shared.setNotchAccessoryMonitoring(false)
     }
 
+    /// A headset that powers on behind its USB dongle, which Bluetooth does
+    /// not see. It is announced as a wearable headset (audio/video major
+    /// 0x04, minor 0x01).
+    func announceConnected(name: String) {
+        guard active, NotchAccessorySupport.isEnabled() else { return }
+        handleConnection(.connected(name: name, majorClass: 0x04, minorClass: 0x01))
+    }
+
+    /// The matching report when that accessory goes away. Bluetooth
+    /// disconnections stay silent; a headset behind a dongle has no other
+    /// sign that it is gone, since macOS keeps listing the dongle.
+    func announceDisconnected(name: String) {
+        guard active, NotchAccessorySupport.isEnabled() else { return }
+        pending.removeAll { $0.device == name }
+        let text = FeatureStrings.notchActivities(L10n.shared.language)
+        enqueue(NotchNotice(event: .accessory, title: text.disconnected, detail: name,
+            symbol: NotchAccessorySupport.symbol(name: name, majorClass: 0x04, minorClass: 0x01)),
+                device: name)
+    }
+
     private func handleConnection(_ event: NotchAccessoryConnectionEvent) {
         switch event {
         case let .connected(name, majorClass, minorClass):
