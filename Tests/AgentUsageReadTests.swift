@@ -88,6 +88,7 @@ enum AgentUsageReadTests {
         func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool) {}
         func readClaudePlan() {}
         func readClaudeApp(now: Date) {}
+        func readKimiLimits(now: Date) {}
         func watch(_ roots: [AgentLogRoot]) { watchedRoots = roots }
         func startPolling() {}
         func syncPolling() {}
@@ -158,6 +159,14 @@ enum AgentUsageReadTests {
                 #"{"id":"end","timestamp":\#(timestamp),"type":"assistant.turn_end","data":{"turnId":"0"}}"#,
                 #"{"id":"usage","timestamp":\#(timestamp),"type":"session.shutdown","data":{"modelMetrics":{"gpt-6-sol":{"requests":{"count":1},"tokenDetails":{"input":{"tokenCount":10},"cache_read":{"tokenCount":20},"cache_write":{"tokenCount":0},"output":{"tokenCount":5}},"usage":{"reasoningTokens":2}}}}}"#,
                 #"{"id":"final-checkpoint","timestamp":\#(timestamp),"type":"session.usage_checkpoint","data":{}}"#
+            ]),
+            (.kimi, [
+                #"{"type":"metadata","protocol_version":"1.5","created_at":\#(timestamp)}"#,
+                #"{"turnId":0,"type":"agent.turn.started","time":\#(timestamp),"kind":"event"}"#,
+                #"{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"private"}],"time":\#(timestamp)}"#,
+                #"{"type":"llm.request","agentId":"main","model":"k3d1-agent","time":\#(timestamp)}"#,
+                #"{"type":"usage.record","agentId":"main","model":"k3d1-agent","usage":{"inputOther":10,"output":2,"inputCacheRead":20,"inputCacheCreation":0},"usageScope":"turn","time":\#(timestamp)}"#,
+                #"{"type":"turn.ended","agentId":"main","turnId":0,"reason":"completed","durationMs":20000,"time":\#(timestamp)}"#
             ])
         ]
         for (provider, lines) in cases {
@@ -175,6 +184,7 @@ enum AgentUsageReadTests {
                 case .opencode: entries += AgentLogParser.parseOpenCode(line, state: &cursor.state, now: now)
                 case .copilot: entries += AgentLogParser.parseCopilot(line, state: &cursor.state, now: now)
                 case .cursor: entries += AgentLogParser.parseCursor(line, state: &cursor.state, now: now)
+                case .kimi: entries += KimiReader().parse(line, state: &cursor.state, now: now)
                 }
             }
             if provider == .copilot {
@@ -476,7 +486,7 @@ enum AgentUsageReadTests {
                 suite.expect(false, "the startup fixture has a root for \(provider)")
                 return
             }
-            let file = root.url.appending(path: "session/events.jsonl")
+            let file = root.url.appending(path: provider == .kimi ? "wd_app_1/conv/agents/main/wire.jsonl" : "session/events.jsonl")
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
