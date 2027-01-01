@@ -32,7 +32,6 @@ struct NotchAgentStrip: View {
         // walks the preferences for every font, inset and frame.
         let geometry = displayGeometry ?? service.compactActivityGeometry
         let working = working(live)
-        let tint = working.first?.tint ?? .white
         let budget = geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2
         let iconSize = min(working.count > 1 ? 11.0 : 14.0, max(8, budget - 4))
         let textSize = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight)
@@ -57,17 +56,17 @@ struct NotchAgentStrip: View {
                 Group {
                     if geometry.compactActivityWingWidth >= 42 {
                         NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
-                            let text = reading(at: date, live: live)
-                            Text(text)
+                            let reading = reading(at: date, live: live)
+                            Text(reading.text)
                                 .font(.system(size: textSize, weight: .medium))
                                 .monospacedDigit()
-                                .foregroundStyle(tint)
+                                .foregroundStyle(reading.provider?.tint ?? .white)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 // A reading that gains a digit, like an hour
                                 // passing, needs wider wings; the service
                                 // measures the same reading.
-                                .onChange(of: NotchAgentSupport.readingShape(text)) { _, _ in
+                                .onChange(of: NotchAgentSupport.readingShape(reading.text)) { _, _ in
                                     DispatchQueue.main.async { service.refreshPresentation() }
                                 }
                         }
@@ -85,18 +84,18 @@ struct NotchAgentStrip: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(reading(at: Date(), live: live))
+        .accessibilityValue(reading(at: Date(), live: live).text)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { service.openActivity(.agents) }
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
 
-    private func reading(at now: Date, live: [AgentLiveSession]) -> String {
+    private func reading(at now: Date, live: [AgentLiveSession]) -> (text: String, provider: AgentProvider?) {
         var snapshot = usage.snapshot
         snapshot.live = live
-        return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
-                                              display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
-                                              focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+        return NotchAgentSupport.stripReadingDetails(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                                     display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
+                                                     focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
     }
 }
 

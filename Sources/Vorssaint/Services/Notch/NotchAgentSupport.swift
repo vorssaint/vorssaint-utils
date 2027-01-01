@@ -237,8 +237,20 @@ enum NotchAgentSupport {
     static func stripReading(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
                              display: NotchAgentLimitDisplay, focus: NotchAgentLimitFocus = .mostUsed,
                              now: Date) -> String {
+        stripReadingDetails(snapshot, readout: readout, display: display, focus: focus, now: now).text
+    }
+
+    static func stripReadingDetails(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
+                                    display: NotchAgentLimitDisplay, focus: NotchAgentLimitFocus = .mostUsed,
+                                    now: Date) -> (text: String, provider: AgentProvider?) {
         let live = snapshot.live
-        func elapsed() -> String { AgentFormat.clock(now.timeIntervalSince(live.map(\.started).min() ?? now)) }
+        var firstProvider: AgentProvider? {
+            AgentProvider.allCases.first { provider in live.contains { $0.provider == provider } }
+        }
+        func elapsed() -> (String, AgentProvider?) {
+            let earliest = live.min { $0.started < $1.started }
+            return (AgentFormat.clock(now.timeIntervalSince(earliest?.started ?? now)), earliest?.provider)
+        }
         switch readout {
         case .elapsed:
             return elapsed()
@@ -250,14 +262,14 @@ enum NotchAgentSupport {
             if readout == .tokens {
                 let tokens = metered.reduce(0) { $0 + $1.tokens.output }
                 let prefix = partial ? "≥ " : ""
-                return partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens)
+                return (partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens), firstProvider)
             }
             let cost = metered.reduce(0) { $0 + $1.cost }
-            return AgentFormat.cost(cost, partial: partial)
+            return (AgentFormat.cost(cost, partial: partial), firstProvider)
         case .limit:
-            guard let provider = AgentProvider.allCases.first(where: { provider in live.contains { $0.provider == provider } }),
+            guard let provider = firstProvider,
                   let window = focusedLimit(snapshot.limits[provider], focus: focus, now: now) else { return elapsed() }
-            return AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction)
+            return (AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction), provider)
         }
     }
 
