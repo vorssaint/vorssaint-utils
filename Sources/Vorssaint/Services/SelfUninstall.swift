@@ -208,7 +208,7 @@ enum SelfUninstall {
     }
 
     private static func detachFanControl() -> Bool {
-        FanControlService.restoreAndUnregisterForRemoval()
+        ChargeHoldService.restoreForRemoval() && FanControlService.restoreAndUnregisterForRemoval()
     }
 
     private static func detachLoginItem() {

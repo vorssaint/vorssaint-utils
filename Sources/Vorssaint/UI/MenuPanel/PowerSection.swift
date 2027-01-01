@@ -55,7 +55,7 @@ struct PowerSection: View {
         }
     }
 
-    private enum Block: String, PanelOrderItem { case charge, temperature, system, adapter, battery, remaining, health, peripherals }
+    private enum Block: String, PanelOrderItem { case charge, hold, temperature, system, adapter, battery, remaining, health, peripherals }
 
     private var orderedBlocks: [Block] {
         _ = powerOrderRaw
@@ -78,6 +78,8 @@ struct PowerSection: View {
     private func isAvailable(_ block: Block) -> Bool {
         switch block {
         case .system, .adapter, .peripherals: return true
+        // The hold is written by the Fan Control helper, so it lives and goes with that feature.
+        case .hold: return AppFeature.fanControl.isAvailable && PowerSampler.hasInternalBattery
         case .charge, .temperature, .battery, .remaining, .health: return PowerSampler.hasInternalBattery
         }
     }
@@ -85,6 +87,7 @@ struct PowerSection: View {
     private func isEnabled(_ block: Block) -> Bool {
         switch block {
         case .charge: return showCharge
+        case .hold: return true
         case .temperature: return showTemperature
         case .system: return pwrSystem
         case .adapter: return pwrAdapter
@@ -100,11 +103,12 @@ struct PowerSection: View {
         case .charge: return showCharge && monitor.snapshot.power?.chargePercent != nil
         case .temperature: return showTemperature && monitor.snapshot.batteryTemperature != nil
         case .peripherals: return showPeripherals && !monitor.snapshot.peripheralBatteries.isEmpty
+        case .hold: return true
         default: break
         }
         guard let power = monitor.snapshot.power, !power.isEmpty else { return false }
         switch block {
-        case .charge, .temperature, .peripherals: return false
+        case .charge, .hold, .temperature, .peripherals: return false
         case .system: return pwrSystem && power.systemWatts != nil
         case .adapter: return pwrAdapter && power.externalConnected && power.adapterWatts != nil
         case .battery: return pwrBattery && power.hasBattery && power.batteryWatts != nil
@@ -119,6 +123,8 @@ struct PowerSection: View {
     private func blockContent(_ block: Block, editing: Bool) -> some View {
         let power = monitor.snapshot.power
         switch block {
+        case .hold:
+            ChargeHoldRow(strings: FeatureStrings.fanControl(l10n.language))
         case .charge:
             if showCharge {
                 batteryUsageRow(editing: editing)

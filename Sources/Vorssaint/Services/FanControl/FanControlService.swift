@@ -684,6 +684,23 @@ final class FanControlService: ObservableObject {
         }
     }
 
+    /// Charge hold rides the fan helper's connection; nil means the helper did not answer.
+    func chargeHold(_ setting: ChargeHoldSetting?, completion: @escaping (ChargeHoldState?) -> Void) {
+        var finished = false
+        let finish: (ChargeHoldState?) -> Void = { state in
+            DispatchQueue.main.async {
+                guard !finished else { return }
+                finished = true
+                completion(state)
+            }
+        }
+        guard accessState == .enabled,
+              let proxy = proxy(errorHandler: { _ in finish(nil) }) else { finish(nil); return }
+        let reply: (Data) -> Void = { finish(ChargeHoldPolicy.decode(ChargeHoldState.self, $0)) }
+        if let setting { proxy.setChargeHold(ChargeHoldPolicy.encode(setting), withReply: reply) }
+        else { proxy.chargeHoldStatus(withReply: reply) }
+    }
+
     private func proxy(errorHandler: @escaping (NSXPCConnection) -> Void) -> FanControlXPCProtocol? {
         if connection == nil {
             let connection = NSXPCConnection(machServiceName: FanControlIdentifiers.helperID,
@@ -977,9 +994,13 @@ final class FanControlService: ObservableObject {
             return
         }
         guard !response.snapshot.isCooling else { startTimerIfNeeded(); return }
-        prepareForUnregister { reserved in
-            if reserved { self.finishUnregisterCheck(reserved: true) }
-            else { self.startTimerIfNeeded() }
+        ChargeHoldService.shared.restoreSaved { restored in
+            guard !AppFeature.fanControl.isAvailable else { return self.cancelUnregisterCheck() }
+            guard restored else { return self.startTimerIfNeeded() }
+            self.prepareForUnregister { reserved in
+                if reserved { self.finishUnregisterCheck(reserved: true) }
+                else { self.startTimerIfNeeded() }
+            }
         }
     }
 

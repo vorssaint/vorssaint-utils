@@ -425,3 +425,70 @@ struct FanControlCardContent: View {
         return curves.allSatisfy { available.contains($0.sensor) }
     }
 }
+
+/// One switch: run from the wall and keep the battery where it is.
+struct ChargeHoldRow: View {
+    let strings: FanControlFeatureStrings
+    @ObservedObject private var hold = ChargeHoldService.shared
+    @ObservedObject private var fans = FanControlService.shared
+    @ObservedObject private var monitor = SystemMonitor.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sailboat.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(tint)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(strings.holdCharge)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.primary.opacity(0.74))
+                Text(caption)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if hold.busy {
+                ProgressView().controlSize(.mini)
+            }
+            if fans.accessState != .enabled {
+                // The hold is written by the protected helper, which needs the same approval as Fan Control.
+                Button(strings.openSettings) { fans.authorize() }.controlSize(.mini)
+            } else if hold.supported {
+                Toggle(strings.holdCharge, isOn: Binding(get: { hold.isOn }, set: { hold.setEnabled($0) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .disabled(hold.busy)
+            }
+        }
+        .help(strings.holdChargeCaption)
+        .onAppear {
+            // The Power card can open before Fan Control has read the helper's approval.
+            fans.refresh()
+            hold.refresh()
+        }
+    }
+
+    private var pluggedIn: Bool { monitor.snapshot.power?.externalConnected ?? false }
+
+    private var tint: Color {
+        if hold.failed { return .red }
+        guard hold.isOn else { return .secondary }
+        return pluggedIn ? PanelMetricColor.green(for: colorScheme) : PanelMetricColor.yellow(for: colorScheme)
+    }
+
+    private var caption: String {
+        if fans.accessState != .enabled { return strings.approvalCaption }
+        if !hold.supported { return strings.helperUnavailable }
+        if hold.failed { return strings.holdChargeFailed }
+        // Below 80% PowerUI can apply the target only at the next 1% change, so wait until charging stops.
+        if hold.isOn, pluggedIn, monitor.snapshot.power?.isCharging == false, let limit = hold.limit {
+            return String(format: strings.holdChargeHeldFormat, limit)
+        }
+        return strings.holdChargeCaption
+    }
+}
