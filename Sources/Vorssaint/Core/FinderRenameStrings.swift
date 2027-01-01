@@ -16,6 +16,7 @@ extension FeatureStrings {
     static func finderRename(_ language: AppLanguage) -> FinderRenameFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -45,6 +46,14 @@ extension FinderRenameFeatureStrings {
         enableLabel: "Use a shortcut to rename",
         caption: "The shortcut only acts in Finder and leaves text fields alone. F2 works as a regular key; on keyboards where it controls brightness, use Fn-F2 or choose another shortcut.",
         shortcutLabel: "Rename"
+    )
+    static let pl = FinderRenameFeatureStrings(
+        pageTitle: "Skróty Findera",
+        hubTitle: "Skrót zmiany nazwy",
+        hubDescription: "Zmień nazwę zaznaczonego pliku lub folderu wybranym skrótem.",
+        enableLabel: "Zmieniaj nazwę skrótem",
+        caption: "Skrót działa tylko w Finderze, poza polami tekstowymi. Jeśli F2 reguluje jasność, użyj Fn-F2 lub wybierz inny skrót.",
+        shortcutLabel: "Zmień nazwę"
     )
 
     static let nl = FinderRenameFeatureStrings(

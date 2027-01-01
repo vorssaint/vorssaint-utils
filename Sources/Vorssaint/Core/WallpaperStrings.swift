@@ -35,6 +35,7 @@ extension FeatureStrings {
     static func wallpaper(_ language: AppLanguage) -> WallpaperFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -81,6 +82,31 @@ extension WallpaperFeatureStrings {
         applyFailed: "Could not set the wallpaper",
         previousPage: "Previous",
         nextPage: "Next"
+    )
+    static let pl = WallpaperFeatureStrings(
+        pageTitle: "Tapeta",
+        hubDescription: "Wybierz statyczną tapetę bez otwierania Ustawień systemowych",
+        panelDescription: "Wybierz statyczną tapetę bez otwierania Ustawień systemowych.",
+        filterAll: "Wszystkie",
+        filterOwn: "Twoje obrazy",
+        filterApple: "Apple",
+        applyAllDisplays: "Pokaż na wszystkich biurkach",
+        addImage: "Dodaj obraz",
+        addFolder: "Dodaj folder",
+        removeAdded: "Usuń",
+        doneRemoving: "Gotowe",
+        sourceUnavailable: "Niedostępne",
+        addImagePrompt: "Wybierz obrazy do zachowania na liście tapet Vorssaint",
+        addFolderPrompt: "Wybierz folder obrazów do zachowania na liście tapet Vorssaint",
+        openSystemSettings: "Otwórz ustawienia tapety",
+        emptyAll: "Nie znaleziono tapet",
+        emptyOwn: "Nie dodano jeszcze obrazów",
+        emptyApple: "Nie znaleziono statycznych tapet Apple",
+        downloading: "Pobieranie…",
+        downloadFailed: "Nie udało się pobrać tapety",
+        applyFailed: "Nie udało się ustawić tapety",
+        previousPage: "Poprzednia",
+        nextPage: "Następna"
     )
 
     static let nl = WallpaperFeatureStrings(

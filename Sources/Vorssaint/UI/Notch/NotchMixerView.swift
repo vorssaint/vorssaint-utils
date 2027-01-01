@@ -344,6 +344,8 @@ private struct NotchOutputDeviceMenu: View {
         if inBand {
             NotchMenuButton(title: l10n.s.mixerSystemOutputTitle, items: items, cornerRadius: 9) {
                 NotchBandMenuLabel(title: current)
+                    .minimumScaleFactor(0.8)
+                    .allowsTightening(true)
             }
             .help(current)
             .accessibilityValue(current)

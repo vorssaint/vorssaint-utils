@@ -78,6 +78,7 @@ extension FeatureStrings {
     static func snippets(_ language: AppLanguage) -> SnippetFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -303,6 +304,73 @@ extension SnippetFeatureStrings {
         soundCaption: "A short system sound plays each time a typed trigger expands.",
         soundPickerLabel: "Sound",
         soundUnavailable: "Sound unavailable"
+    )
+    static let pl = SnippetFeatureStrings(
+        pageTitle: "Fragmenty tekstu",
+        hubDescription: "Krótkie skróty rozwijają się w pełny tekst",
+        enable: "Rozwijaj fragmenty podczas pisania",
+        enableCaption: "Wpisz skrót w dowolnym miejscu, aby rozwinąć go w tekst. Dane pozostają na tym Macu.",
+        addButton: "Dodaj fragment",
+        newTitle: "Nowy fragment",
+        editTitle: "Edytuj fragment",
+        nameLabel: "Nazwa",
+        namePlaceholder: "Prywatny e-mail",
+        triggerLabel: "Skrót tekstowy",
+        triggerPlaceholder: ";email",
+        replacementLabel: "Tekst",
+        replacementPlaceholder: "mojemail@example.com",
+        expansionLabel: "Rozwiń",
+        expansionImmediate: "Natychmiast",
+        expansionDelimiter: "Po spacji, Tab lub Return",
+        variablesHint: "Zmienne: {{date}}, {{time}}, {{datetime}}, {{clipboard}}",
+        variablesCaption: "W chwili rozwinięcia zostaną zastąpione datą, godziną i skopiowanym tekstem.",
+        emptyList: "Brak fragmentów. Dodaj pierwszy.",
+        duplicateTrigger: "Ten skrót jest już używany przez inny fragment.",
+        triggerTooShort: "Skrót musi mieć co najmniej 2 znaki.",
+        deleteButton: "Usuń",
+        saveButton: "Zachowaj",
+        manageButton: "Zarządzaj fragmentami",
+        ignoreCaseLabel: "Ignoruj wielkość liter",
+        libraryTitle: "Szybkie menu fragmentów",
+        libraryToggle: "Otwieraj fragmenty z menu",
+        libraryCaption: "Skrót otwiera menu z wyszukiwarką. Wybrany fragment zostanie wpisany w miejscu kursora.",
+        librarySearchPlaceholder: "Szukaj fragmentów",
+        libraryNoResults: "Brak pasujących fragmentów.",
+        libraryEmpty: "Brak widocznych fragmentów. Dodaj je lub włącz opcję „Pokaż w szybkim menu” dla najczęściej używanych.",
+        libraryFooterHint: "↩ wstawia · Esc zamyka",
+        folderLabel: "Folder",
+        folderPlaceholder: "Praca",
+        showInLibraryLabel: "Pokaż w szybkim menu",
+        variablesFormatCaption: "Format po dwukropku określa wygląd, np. {{date:yyyy-MM-dd}}. Część -tz(...) ustawia strefę czasową, np. {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        editorFormatCaption: "Wpisz format po dwukropku, np. {{date:yyyy-MM-dd}}, lub użyj przycisku daty i czasu powyżej. Część -tz(...) ustawia strefę czasową, np. {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        dateTimeInsertButton: "Wstaw datę i czas",
+        dateTimeEditButton: "Edytuj datę i czas",
+        dateTimeTypeLabel: "Typ",
+        dateTimeKindDate: "Data",
+        dateTimeKindTime: "Czas",
+        dateTimeKindDateTime: "Data i czas",
+        dateTimeStyleLabel: "Styl",
+        dateTimeStyleShort: "Krótki",
+        dateTimeStyleMedium: "Średni",
+        dateTimeStyleLong: "Długi",
+        dateTimeStyleFull: "Pełny",
+        dateTimeStyleISO8601: "ISO 8601",
+        dateTimeStyleCustom: "Własne",
+        dateTimeStyleLocaleNote: "Nazwany styl zachowuje format używany obecnie w regionie ustawionym na Macu.",
+        dateTimeTimezoneLabel: "Strefa czasowa",
+        dateTimeTimezoneDeviceDefault: "Domyślna urządzenia",
+        dateTimeTimezoneValid: "Prawidłowa strefa czasowa",
+        dateTimeTimezoneInvalid: "Nieznana strefa czasowa",
+        dateTimeTimezoneClear: "Wyczyść strefę czasową",
+        dateTimeTimezoneSearchPlaceholder: "Szukaj stref czasowych",
+        dateTimePatternLabel: "Wzorzec",
+        dateTimePreviewLabel: "Podgląd",
+        dateTimeConfirmInsert: "Wstaw",
+        dateTimeConfirmUpdate: "Uaktualnij",
+        soundToggle: "Odtwarzaj dźwięk przy rozwijaniu wpisanego skrótu",
+        soundCaption: "Każdemu rozwinięciu wpisanego skrótu towarzyszy krótki dźwięk systemowy.",
+        soundPickerLabel: "Dźwięk",
+        soundUnavailable: "Dźwięk niedostępny"
     )
 
     static let nl = SnippetFeatureStrings(

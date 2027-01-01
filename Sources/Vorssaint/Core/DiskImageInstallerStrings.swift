@@ -30,6 +30,7 @@ extension FeatureStrings {
     static func diskImageInstaller(_ language: AppLanguage) -> DiskImageInstallerStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -73,6 +74,28 @@ extension DiskImageInstallerStrings {
         revealAppOption: "Show the installed app in Finder",
         installedKeptDownloadBodyFormat: "%@ is ready in %@. The disk image was ejected and its download kept.",
         installingFormat: "Installing %@…"
+    )
+    static let pl = DiskImageInstallerStrings(
+        title: "Instalator obrazów dysków",
+        hubDescription: "Zainstaluj pojedynczą aplikację z obrazu dysku i usuń pobrany plik",
+        useUserApplications: "Zainstaluj w folderze Aplikacje w folderze domowym",
+        applicationsFolder: "folder Aplikacje",
+        userApplicationsFolder: "folder Aplikacje w folderze domowym",
+        promptTitle: "Zainstalować tę aplikację?",
+        promptBodyFormat: "Aplikacja %@ zostanie skopiowana do folderu %@, a obraz dysku zostanie wysunięty.",
+        installButton: "Zainstaluj",
+        installedTitle: "Zainstalowano aplikację",
+        installedBodyFormat: "Aplikacja %@ jest gotowa w folderze %@. Obraz dysku wysunięto, a pobrany plik przeniesiono do Kosza.",
+        installedKeepingMountBodyFormat: "Zainstalowano %@ w folderze %@, ale nie udało się wysunąć obrazu dysku. Pobrany plik zachowano.",
+        installedKeepingDownloadBodyFormat: "Zainstalowano %@ w folderze %@ i wysunięto obraz dysku, ale nie udało się przenieść pobranego pliku do Kosza.",
+        failedTitle: "Nie udało się zainstalować",
+        failedBody: "Nic nie zmieniono. Nadal możesz przeciągnąć aplikację do folderu Aplikacje.",
+        verificationFailedBody: "Mac nie mógł zweryfikować aplikacji, więc jej nie zainstalowano.",
+        alreadyInstalledBodyFormat: "Aplikacja %@ jest już w folderze Aplikacje.",
+        trashDownloadOption: "Przenieś pobrany plik do Kosza",
+        revealAppOption: "Pokaż zainstalowaną aplikację w Finderze",
+        installedKeptDownloadBodyFormat: "Aplikacja %@ jest gotowa w folderze %@. Obraz dysku wysunięto, a pobrany plik zachowano.",
+        installingFormat: "Instalowanie %@…"
     )
 
     static let nl = DiskImageInstallerStrings(

@@ -8,6 +8,18 @@ struct ReleaseNotes {
     let date: String?
     let sections: [ReleaseNoteSection]
 
+    private static let polishChangelog: String? = {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("pl.lproj/ReleaseNotes.md") else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }()
+
+    func localized(for language: AppLanguage) -> ReleaseNotes {
+        guard language == .pl, let markdown = Self.polishChangelog,
+              let translated = Self.parse(version: version, changelog: markdown),
+              !translated.sections.isEmpty else { return self }
+        return translated
+    }
+
     static var current: ReleaseNotes {
         let direct = notes(for: AppInfo.version)
         if !direct.sections.isEmpty { return direct }

@@ -59,6 +59,7 @@ extension FeatureStrings {
     static func scratchpad(_ language: AppLanguage) -> ScratchpadFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -128,6 +129,54 @@ extension ScratchpadFeatureStrings {
         markLink: "Link",
         formatMarks: "Formatting",
         textSize: "Text size"
+    )
+    static let pl = ScratchpadFeatureStrings(
+        pageTitle: "Notatnik",
+        hubDescription: "Pływające okna na tymczasowe notatki",
+        panelCaption: "Szybkie notatki w osobnych kartach",
+        openButton: "Otwórz notatnik",
+        placeholder: "Zacznij pisać. Tekst zapisuje się sam.",
+        copyAll: "Kopiuj wszystko",
+        copied: "Skopiowano",
+        exportAction: "Zachowaj jako plik",
+        exportFailed: "Nie udało się zachować pliku",
+        loadFailed: "Nie udało się otworzyć notatek. Pozostawiono je bez zmian.",
+        saveFailed: "Nie udało się zapisać notatek. Przed zamknięciem skopiuj je w inne miejsce.",
+        clearAction: "Wyczyść",
+        retentionTitle: "Czyść automatycznie",
+        retentionNever: "Nigdy",
+        retentionDay: "Po dniu bez użycia",
+        retentionWeek: "Po tygodniu bez użycia",
+        retentionMonth: "Po miesiącu bez użycia",
+        retentionCaption: "Notatnik opróżni się automatycznie, jeśli przez wybrany czas tekst nie będzie edytowany.",
+        closeOnClickOutside: "Zamknij po kliknięciu poza oknem",
+        keepOpen: "Pozostaw otwarte",
+        backgroundOpacity: "Tło notatnika",
+        backgroundTranslucent: "Półprzezroczyste",
+        backgroundOpaque: "Nieprzezroczyste",
+        newPad: "Nowy notatnik",
+        padActions: "Czynności notatnika",
+        renamePad: "Zmień nazwę notatnika",
+        closePad: "Zamknij notatnik",
+        saveName: "Zachowaj",
+        cancel: "Anuluj",
+        deletePadMessageFormat: "Usunąć „%@” wraz z całą zawartością?",
+        padLimitFormat: "Maksymalna liczba notatników: %d",
+        previewFormatting: "Pokaż formatowanie",
+        editText: "Edytuj tekst",
+        taskDone: "Gotowe",
+        taskNotDone: "Nieukończone",
+        markBold: "Pogrubienie",
+        markItalic: "Kursywa",
+        markStrikethrough: "Przekreślenie",
+        markHeading: "Nagłówek",
+        markBullet: "Lista punktowana",
+        markNumbered: "Lista numerowana",
+        markQuote: "Cytat",
+        markCode: "Kod",
+        markLink: "Łącze",
+        formatMarks: "Formatowanie",
+        textSize: "Rozmiar tekstu"
     )
 
     static let nl = ScratchpadFeatureStrings(

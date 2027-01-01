@@ -12,6 +12,9 @@ extension FeatureStrings {
         case .enUS:
             return .init(allWindows: "All windows",
                          allWindowsCaption: "Use a separate shortcut to cycle through windows from all apps in any layout. Your window filters still apply.")
+        case .pl:
+            return .init(allWindows: "Wszystkie okna",
+                         allWindowsCaption: "Użyj osobnego skrótu, aby przełączać okna wszystkich aplikacji w dowolnym układzie. Filtry okien nadal obowiązują.")
         case .nl:
             return .init(allWindows: "Alle vensters",
                          allWindowsCaption: "Gebruik een aparte sneltoets om vensters van alle apps in elke indeling te doorlopen. Je vensterfilters blijven gelden.")

@@ -62,6 +62,7 @@ extension FeatureStrings {
     static func appUpdates(_ language: AppLanguage) -> AppUpdateStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -136,6 +137,59 @@ extension AppUpdateStrings {
         noVisibleUpdates: "No updates outside your rules",
         uncomparableVersions: "Versions not compared",
         uncomparableVersionsNote: "No update is shown when an app’s own version can’t be compared with the catalog. Check for updates in the app itself."
+    )
+    static let pl = AppUpdateStrings(
+        pageTitle: "Uaktualnienia aplikacji",
+        hubDescription: "Znajdź i zainstaluj uaktualnienia aplikacji",
+        caption: "Sprawdza dostępność nowych wersji aplikacji na tym Macu i pomaga uaktualniać je z oryginalnych źródeł.",
+        panelCaption: "Sprawdź, które aplikacje mają nowszą wersję",
+        checkNow: "Sprawdź teraz",
+        checking: "Sprawdzanie",
+        lastCheckFormat: "Ostatnie sprawdzenie %@",
+        neverChecked: "Jeszcze nie sprawdzano",
+        upToDate: "Brak uaktualnień",
+        partialUpToDate: "Częściowe sprawdzenie nie wykazało uaktualnień",
+        coverageNote: "Sprawdza źródła zainstalowanych aplikacji i publiczny katalog. Uaktualnienia pochodzą z oryginalnych źródeł.",
+        selectAll: "Zaznacz wszystko",
+        clearSelection: "Wyczyść",
+        updateSelectedFormat: "Uaktualnij %d",
+        updateOne: "Uaktualnij",
+        openAppStore: "Otwórz App Store",
+        appStoreBadge: "App Store",
+        storeHint: "Otwiera App Store, aby zainstalować uaktualnienie",
+        frequencyLabel: "Sprawdzaj w tle",
+        frequencyOff: "Wył.",
+        frequencyDaily: "Codziennie",
+        frequencyWeekly: "Co tydzień",
+        nextCheckFormat: "Następne sprawdzenie %@",
+        notifyToggle: "Powiadamiaj o dostępnych uaktualnieniach",
+        includeStoreToggle: "Uwzględniaj aplikacje z App Store",
+        includeStoreCaption: "Sprawdza wersje w sklepie dla regionu tego Maca. Uaktualnienia instaluje Apple.",
+        packageMissing: "Homebrew nie jest zainstalowany, więc na razie nie można tu uaktualniać aplikacji.",
+        notificationBodyFormat: "Dostępne uaktualnienia aplikacji: %@.",
+        notificationBodyOne: "Jedna aplikacja ma nowszą wersję.",
+        showInPanel: "Pokaż w panelu",
+        homebrewBadge: "Homebrew",
+        sourcesTitle: "Źródła",
+        includeHomebrewToggle: "Uwzględniaj aplikacje Homebrew",
+        onlineBadge: "Online",
+        openApp: "Otwórz",
+        openAppHint: "Otwiera aplikację, aby mogła dokończyć uaktualnienie",
+        includeOnlineToggle: "Uwzględniaj inne zainstalowane aplikacje",
+        includeOnlineCaption: "Jeśli to możliwe, sprawdza wersje bezpośrednio u deweloperów, a następnie w publicznym katalogu. Uaktualnienie instaluje sama aplikacja.",
+        incompleteCheck: "Sprawdzanie niepełne",
+        onlineUnavailable: "Nie udało się ukończyć sprawdzania online. Pozostałe wyniki są nadal widoczne.",
+        skipVersionFormat: "Pomiń wersję %@",
+        excludeApp: "Nie sprawdzaj tej aplikacji",
+        rulesTitle: "Wyjątki uaktualnień",
+        addException: "Dodaj aplikację do pominięcia",
+        skippedVersionFormat: "Pominięto wersję %@",
+        excludedApp: "Pomijana do czasu usunięcia reguły",
+        removeRule: "Usuń",
+        rulesHint: "Pominięcie wersji nie blokuje nowszych wydań. Po usunięciu wyjątku wybierz Sprawdź teraz, aby odświeżyć wyniki.",
+        noVisibleUpdates: "Brak uaktualnień poza regułami",
+        uncomparableVersions: "Nie porównano wersji",
+        uncomparableVersionsNote: "Gdy nie można porównać wersji aplikacji z katalogiem, uaktualnienie nie jest wyświetlane. Sprawdź dostępność uaktualnień w aplikacji."
     )
 
     static let nl = AppUpdateStrings(

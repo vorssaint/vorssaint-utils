@@ -48,6 +48,7 @@ struct WhatsAppDownloadStrings {
     static func localized(_ language: AppLanguage) -> WhatsAppDownloadStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .es: return .es
@@ -111,6 +112,48 @@ extension WhatsAppDownloadStrings {
         notificationFormat: "%1$d files (%2$@) moved to the Trash. %3$d failed.",
         scanFailed: "Downloads could not be scanned. Check Files & Folders in System Settings.",
         manageButton: "Manage…"
+    )
+    static let pl = WhatsAppDownloadStrings(
+        title: "Pliki pobrane z WhatsAppa",
+        hubDescription: "Utrzymuj porządek w plikach WhatsAppa w folderze Pobrane rzeczy",
+        intro: "Znajduje pliki, których pochodzenie z WhatsAppa potwierdza macOS. Nie odczytuje zawartości plików ani rozmów.",
+        automatic: "Czyść automatycznie",
+        automaticCaption: "Raz dziennie sprawdza pliki i przenosi do Kosza te, które spełniają reguły i są starsze od ustawionego limitu.",
+        folder: "Obserwowany folder",
+        accessReady: "Dostęp do folderu Pobrane rzeczy przyznany",
+        accessDenied: "Vorssaint nie ma dostępu do folderu Pobrane rzeczy. Zezwól na dostęp w sekcji Pliki i foldery.",
+        fileTypes: "Typy plików",
+        allTypes: "Wszystkie",
+        image: "Obrazy",
+        video: "Filmy",
+        audio: "Dźwięk i notatki głosowe",
+        document: "Dokumenty",
+        archive: "Archiwa",
+        other: "Inne",
+        retention: "Przechowuj przez",
+        retentionCaption: "Po edycji pliku okres oczekiwania biegnie od początku.",
+        daysFormat: "%d dni",
+        manualIntro: "Skanuj w dowolnym momencie. Wstępne zaznaczenie uwzględnia wybrane typy i wiek plików. Możesz sprawdzić każdy potwierdzony plik.",
+        noFiles: "W folderze Pobrane rzeczy nie znaleziono potwierdzonych plików z WhatsAppa.",
+        resultsFormat: "Potwierdzone pliki: %1$d · %2$@",
+        selectRules: "Zaznacz według moich reguł",
+        cleanSelectedFormat: "Przenieś do Kosza (%1$d) · %2$@",
+        keep: "Zachowaj",
+        manageAgain: "Zarządzaj ponownie",
+        activity: "Aktywność",
+        neverRun: "Nie wykonano jeszcze porządków.",
+        lastRunFormat: "Ostatnie porządki %@: pliki: %d · %@ · błędy: %d",
+        nextRunFormat: "Następne automatyczne sprawdzenie %@.",
+        firstTitle: "Co z istniejącymi plikami?",
+        firstMessageFormat: "Liczba istniejących plików spełniających reguły: %d. Wybierz, czy automatyzacja ma obejmować również te pliki, czy tylko rzeczy pobrane w przyszłości.",
+        futureOnly: "Tylko nowe pliki",
+        includeExisting: "Uwzględnij istniejące pliki",
+        trashNote: "Pliki trafiają do Kosza i można je odzyskać do czasu jego opróżnienia.",
+        localNote: "Sprawdzane są tylko lokalne metadane plików. Vorssaint nie odczytuje rozmów ani zawartości plików.",
+        notificationTitle: "Porządki w plikach WhatsAppa",
+        notificationFormat: "Przeniesiono do Kosza: %1$d (%2$@). Błędy: %3$d.",
+        scanFailed: "Nie udało się przeskanować folderu Pobrane rzeczy. Sprawdź sekcję Pliki i foldery w Ustawieniach systemowych.",
+        manageButton: "Zarządzaj…"
     )
 
     static let nl = WhatsAppDownloadStrings(
@@ -641,6 +684,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: enUS.lastRunFormat, nextRunFormat: enUS.nextRunFormat,
             firstMessageFormat: enUS.firstMessageFormat, localNote: enUS.localNote,
             notificationFormat: enUS.notificationFormat, scanFailed: enUS.scanFailed, manageButton: enUS.manageButton)
+        case .pl: return OperationalStrings(
+            automaticCaption: pl.automaticCaption, retentionCaption: pl.retentionCaption,
+            manualIntro: pl.manualIntro, resultsFormat: pl.resultsFormat,
+            selectRules: pl.selectRules, cleanSelectedFormat: pl.cleanSelectedFormat,
+            lastRunFormat: pl.lastRunFormat, nextRunFormat: pl.nextRunFormat,
+            firstMessageFormat: pl.firstMessageFormat, localNote: pl.localNote,
+            notificationFormat: pl.notificationFormat, scanFailed: pl.scanFailed, manageButton: pl.manageButton)
         case .nl: return OperationalStrings(
             automaticCaption: nl.automaticCaption, retentionCaption: nl.retentionCaption,
             manualIntro: nl.manualIntro, resultsFormat: nl.resultsFormat,

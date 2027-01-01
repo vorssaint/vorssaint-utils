@@ -32,6 +32,18 @@ extension FeatureStrings {
             unavailable: "This notification can no longer accept this action.",
             hideSystemBanner: "Hide the system banner",
             hideSystemBannerHint: "Hide the original while the Dynamic Island shows it. To mirror an app’s notifications, keep its desktop alerts on in macOS.")
+        case .pl: return NotchNotificationStrings(
+            title: "Powiadomienia",
+            description: "Nowe powiadomienia systemowe na Dynamic Island.",
+            privacy: "Pokazuj tylko nowe widoczne banery. Wiadomości pozostają w pamięci do zablokowania Maca lub wyłączenia tej opcji.",
+            empty: "Tutaj pojawią się nowe powiadomienia",
+            waiting: "Oczekiwanie na systemową usługę powiadomień",
+            open: "Otwórz",
+            dismiss: "Zamknij",
+            clearAll: "Wyczyść wszystko",
+            unavailable: "Nie można już wykonać tej czynności dla powiadomienia.",
+            hideSystemBanner: "Ukryj baner systemowy",
+            hideSystemBannerHint: "Ukryj oryginalny baner, gdy wyświetla go Dynamic Island. Aby powielać powiadomienia aplikacji, pozostaw włączone jej alerty na biurku w macOS.")
         case .nl: return NotchNotificationStrings(
             title: "Meldingen",
             description: "Nieuwe systeemmeldingen in Dynamic Island.",

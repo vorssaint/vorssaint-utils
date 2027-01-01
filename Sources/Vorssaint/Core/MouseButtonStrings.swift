@@ -47,6 +47,7 @@ extension FeatureStrings {
     static func mouseButtons(_ language: AppLanguage) -> MouseButtonFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -103,6 +104,41 @@ extension MouseButtonFeatureStrings {
         spacesCaptureExists: "That button already has a shortcut. Pick another one.",
         spacesFollowsDragLabel: "Spaces follow the drag",
         spacesFollowsDragCaption: "Dragging right brings the Space on the left, the way a trackpad swipe carries it along with your fingers."
+    )
+    static let pl = MouseButtonFeatureStrings(
+        pageTitle: "Skróty przycisków myszy",
+        hubDescription: "Dodatkowe przyciski i kierunki bocznego kółka wywołują wybrany skrót.",
+        enableLabel: "Używaj dodatkowych przycisków jako skrótów",
+        enableCaption: "Każdemu dodatkowemu przyciskowi lub kierunkowi bocznego kółka możesz przypisać skrót. Zastąpi on dotychczasową czynność.",
+        addButton: "Dodaj przycisk lub boczne kółko",
+        captureWaiting: "Naciśnij dodatkowy przycisk lub obróć boczne kółko.",
+        captureCancel: "Anuluj",
+        captureBlind: "Vorssaint nie może teraz monitorować myszy.",
+        captureUnsupported: "Nie można przypisać tu skrótu. Użyj dodatkowego przycisku lub kierunku bocznego kółka.",
+        captureWheel: "Ten przycisk otwiera już menu kołowe. Wybierz inny lub zwolnij go w ustawieniach menu.",
+        captureExists: "Ten przycisk lub kierunek jest już na liście poniżej.",
+        captureHint: "Jeśli nic się nie dzieje, tę czynność może już obsługiwać oprogramowanie myszy.",
+        middleButtonName: "Środkowy przycisk",
+        backButtonName: "Boczny przycisk Wstecz",
+        forwardButtonName: "Boczny przycisk Dalej",
+        otherButtonFormat: "Przycisk %d",
+        setShortcutButton: "Ustaw skrót",
+        removeButton: "Usuń",
+        emptyCaption: "Brak skrótów. Dodaj przycisk lub kierunek bocznego kółka.",
+        rowWheelNote: "Ten przycisk otwiera teraz menu kołowe, więc skrót jest wstrzymany.",
+        manageButton: "Skonfiguruj…",
+        panelCaption: "Dodatkowe przyciski i kierunki bocznego kółka wywołują wybrane skróty.",
+        sideWheelLeftName: "Kółko boczne w lewo",
+        sideWheelRightName: "Kółko boczne w prawo",
+        spacesEnableLabel: "Zmieniaj biurka, przeciągając z wciśniętym przyciskiem",
+        spacesEnableCaption: "Przytrzymaj wybrany przycisk i przeciągnij w bok, aby zmienić biurko, w górę, aby otworzyć Mission Control, lub w dół, aby otworzyć App Exposé. Krótkie kliknięcie działa jak zwykle.",
+        spacesPickButton: "Wybierz przycisk",
+        spacesShortcutsOffNote: "Skróty Mission Control są wyłączone w Ustawieniach systemowych, więc gest nie może ich wywołać.",
+        spacesCaptureWaiting: "Naciśnij środkowy lub dodatkowy przycisk.",
+        spacesCaptureUnsupported: "Nie można użyć tej czynności do przeciągania. Użyj środkowego lub dodatkowego przycisku.",
+        spacesCaptureExists: "Ten przycisk ma już skrót. Wybierz inny.",
+        spacesFollowsDragLabel: "Przełączaj Spaces podczas przeciągania",
+        spacesFollowsDragCaption: "Przeciągnięcie w prawo odsłania biurko po lewej, tak jak gest przesuwania palcami na gładziku."
     )
 
     static let nl = MouseButtonFeatureStrings(

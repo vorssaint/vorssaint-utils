@@ -44,6 +44,7 @@ extension FeatureStrings {
     static func superKey(_ language: AppLanguage) -> SuperKeyStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -94,6 +95,30 @@ extension SuperKeyStrings {
         mappingSystemRefused: "macOS refused the key mapping. Reconnect the keyboard or restart the Mac, then switch this on again.",
         keyboardTapRefused: "macOS would not let Vorssaint watch the keyboard.",
         keyboardTapRetry: " Turn Vorssaint off and on in System Settings › Privacy & Security › Accessibility, then switch this on again."
+    )
+    static let pl = SuperKeyStrings(
+        pageTitle: "Klawisz Super",
+        hubDescription: "Zastępuje jeden klawisz wybraną kombinacją modyfikatorów.",
+        enableToggle: "Używaj tego klawisza jako Super",
+        enableCaption: "Przytrzymaj go i naciśnij dowolny klawisz. Poniżej wybierz co najmniej jeden modyfikator.",
+        modifierKeysNote: "Pozostaw domyślne działanie tego klawisza w sekcji Ustawienia systemowe › Klawiatura › Klawisze modyfikujące.",
+        sourceKey: "Przytrzymywany klawisz",
+        capsLockKey: "Caps Lock",
+        rightKeyFormat: "Prawy %@",
+        holdHint: "Przytrzymanie",
+        soloSection: "Pojedyncze naciśnięcie",
+        soloCaption: "Działanie krótkiego naciśnięcia bez innych klawiszy.",
+        soloNothing: "Nic",
+        soloCapsLock: "Przełączaj wielkie litery",
+        soloEscape: "Naciśnij Escape",
+        activeNow: "Działa teraz",
+        panelCaptionFormat: "%1$@ zawiera %2$@.",
+        manageButton: "Skonfiguruj…",
+        soloInputSource: "Zmień źródło wprowadzania, przytrzymaj dla Caps Lock",
+        mappingForeignMapping: "Wybrany klawisz ma przypisanie w innej aplikacji. Usuń je w tamtej aplikacji. Samo jej zamknięcie nie wystarczy.",
+        mappingSystemRefused: "macOS odrzucił przypisanie klawisza. Podłącz klawiaturę ponownie lub uruchom Maca ponownie i włącz tę opcję.",
+        keyboardTapRefused: "macOS nie zezwolił Vorssaint na monitorowanie klawiatury.",
+        keyboardTapRetry: " Wyłącz i włącz Vorssaint w sekcji Ustawienia systemowe › Prywatność i ochrona › Dostępność, a następnie ponownie włącz tę opcję."
     )
 
     static let nl = SuperKeyStrings(

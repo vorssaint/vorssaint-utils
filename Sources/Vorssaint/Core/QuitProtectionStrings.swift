@@ -58,6 +58,7 @@ extension FeatureStrings {
     static func quitProtection(_ language: AppLanguage) -> QuitProtectionStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -110,6 +111,40 @@ extension QuitProtectionStrings {
         extraCloseHUDFormat: "Use %@ to close",
         cancelHint: "Esc cancels",
         releaseHint: "Release to confirm",
+        shiftKey: "Shift",
+        optionKey: "Option",
+        controlKey: "Control"
+    )
+    static let pl = QuitProtectionStrings(
+        name: "Ochrona przed zakończeniem i zamknięciem",
+        description: "Chroni przed przypadkowym naciśnięciem ⌘Q i ⌘W",
+        intro: "Skonfiguruj każdy skrót osobno. Oryginalna czynność zostanie wykonana dopiero po wybranym potwierdzeniu.",
+        enabled: "Chroń ten skrót",
+        enabledCaption: "Pozostałe skróty z Command działają normalnie.",
+        mode: "Sposób potwierdzania",
+        hold: "Przytrzymaj, aby potwierdzić",
+        doublePress: "Podwójne naciśnięcie",
+        extraModifier: "Wymagaj dodatkowego modyfikatora",
+        holdDuration: "Czas przytrzymania",
+        doublePressInterval: "Odstęp między naciśnięciami",
+        modifier: "Dodatkowy modyfikator",
+        appScope: "Aplikacje",
+        allApps: "Wszystkie aplikacje",
+        selectedOnly: "Tylko wybrane aplikacje",
+        allExceptSelected: "Wszystkie oprócz wybranych",
+        exceptions: "Wybrane aplikacje",
+        noExceptions: "Nie wybrano aplikacji",
+        addApp: "Dodaj aplikację…",
+        feedback: "Pokazuj potwierdzenie wizualne",
+        accessibilityCaption: "Ochrona korzysta z funkcji dostępności, aby globalnie obserwować wyłącznie ⌘Q i ⌘W.",
+        holdQuitHUDFormat: "Przytrzymaj %@, aby zakończyć",
+        holdCloseHUDFormat: "Przytrzymaj %@, aby zamknąć",
+        doubleQuitHUDFormat: "Naciśnij %@ ponownie, aby zakończyć",
+        doubleCloseHUDFormat: "Naciśnij %@ ponownie, aby zamknąć",
+        extraQuitHUDFormat: "Zakończ za pomocą %@",
+        extraCloseHUDFormat: "Zamknij za pomocą %@",
+        cancelHint: "Esc anuluje",
+        releaseHint: "Puść, aby potwierdzić",
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"

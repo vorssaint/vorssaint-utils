@@ -49,6 +49,7 @@ extension FeatureStrings {
     static func quickToggles(_ language: AppLanguage) -> QuickToggleFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -108,6 +109,44 @@ extension QuickToggleFeatureStrings {
         screenSaverTitle: "Start the screen saver",
         screenSaverCaption: "Starts right away, on every display.",
         actionFailed: "Could not complete."
+    )
+    static let pl = QuickToggleFeatureStrings(
+        pageTitle: "Szybkie przełączniki",
+        hubDescription: "Tryb ciemny, Kosz i inne czynności jednym kliknięciem",
+        panelCaption: "Czynności systemowe dostępne jednym kliknięciem w panelu paska menu i szybkim panelu.",
+        darkModeToDark: "Przełącz na tryb ciemny",
+        darkModeToLight: "Przełącz na tryb jasny",
+        darkModeCaption: "Zmienia wygląd całego systemu.",
+        emptyTrashTitle: "Opróżnij Kosz",
+        emptyTrashCaption: "Usuwa całą zawartość Kosza.",
+        emptyTrashConfirmTitle: "Opróżnić Kosz?",
+        emptyTrashConfirmMessage: "Wszystkie rzeczy z Kosza zostaną usunięte. Tej czynności nie można cofnąć.",
+        emptyTrashConfirmButton: "Opróżnij Kosz",
+        quitAllTitle: "Zakończ wszystkie aplikacje",
+        quitOthersTitle: "Zakończ wszystkie aplikacje oprócz aktywnej",
+        quitAppsHeader: "Otwarte aplikacje",
+        quitAppsQuitAll: "Zakończ wszystkie",
+        quitAppsQuitAllExcept: "Zakończ wszystkie oprócz %@",
+        quitAppsQuitOne: "Zakończ %@",
+        quitAppsFrontBadge: "Aktywna",
+        quitAppsKeptBadge: "Pozostawione",
+        quitAppsEmpty: "Brak innych otwartych aplikacji.",
+        exceptionsTitle: "Pozostawione aplikacje",
+        exceptionsCaption: "Polecenie Zakończ wszystkie pomija te aplikacje. Finder, Vorssaint i Telefon zawsze pozostają otwarte. Pominiętą aplikację możesz zakończyć z jej wiersza.",
+        ejectTitle: "Wysuń wszystkie dyski",
+        ejectCaption: "Bezpiecznie wysuwa wszystkie dyski zewnętrzne.",
+        hiddenFilesShow: "Pokaż ukryte pliki",
+        hiddenFilesHide: "Ukryj ukryte pliki",
+        desktopIconsHide: "Ukryj ikony biurka",
+        desktopIconsShow: "Pokaż ikony biurka",
+        finderRestartCaption: "Zmiana wymaga ponownego uruchomienia Findera.",
+        lockScreenTitle: "Zablokuj ekran",
+        lockScreenCaption: "Powrót wymaga podania hasła.",
+        displayOffTitle: "Wyłącz ekran",
+        displayOffCaption: "Mac działa dalej przy wyłączonym ekranie.",
+        screenSaverTitle: "Uruchom wygaszacz ekranu",
+        screenSaverCaption: "Uruchamia się od razu na wszystkich monitorach.",
+        actionFailed: "Nie udało się ukończyć."
     )
 
     static let nl = QuickToggleFeatureStrings(

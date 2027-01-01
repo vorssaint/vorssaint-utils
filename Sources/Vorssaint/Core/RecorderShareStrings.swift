@@ -19,6 +19,7 @@ extension FeatureStrings {
     static func recorderShare(_ language: AppLanguage) -> RecorderShareStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -51,6 +52,17 @@ extension RecorderShareStrings {
         tooLarge: "This recording cannot fit under 100 MB without losing too much quality.",
         failed: "The temporary link could not be created",
         tourCaption: "Compress a finished recording on this Mac and share it for 1 or 6 hours."
+    )
+    static let pl = RecorderShareStrings(
+        caption: "Wybierz 1 lub 6 godzin. Gotowy film zostanie skompresowany na Macu do rozmiaru poniżej 100 MB, a po upływie wybranego czasu automatycznie usunięty z usługi.",
+        privacyData: "Vorssaint wysyła tylko gotowy film z zachowanym dźwiękiem oraz wybrany czas ważności. Nie wysyła imienia, nazwiska, konta ani identyfikatora urządzenia.",
+        privacyStorage: "Dostawcy sieci i usługa tymczasowo przetwarzają publiczny adres IP, aby zapobiegać nadużyciom. Film i metadane łącza są trwale usuwane po usunięciu lub wygaśnięciu łącza. Usługa nie tworzy kopii zapasowych.",
+        privacyAccess: "Każdy, kto ma łącze, może obejrzeć, pobrać, zapisać lub dalej udostępnić film. Operator usługi ma dostęp do aktywnych łączy w celu kontroli nadużyć. Udostępniaj tylko zaufanym osobom.",
+        compressing: "Kompresowanie do udostępnienia…",
+        uploading: "Bezpieczne przesyłanie…",
+        tooLarge: "Nie można zmniejszyć nagrania poniżej 100 MB bez nadmiernej utraty jakości.",
+        failed: "Nie udało się utworzyć łącza tymczasowego",
+        tourCaption: "Skompresuj gotowe nagranie na Macu i udostępnij je na 1 lub 6 godzin."
     )
 
     static let nl = RecorderShareStrings(

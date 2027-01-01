@@ -19,6 +19,7 @@ extension FeatureStrings {
     static func cpuCores(_ language: AppLanguage) -> CPUCoreFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -49,6 +50,16 @@ extension CPUCoreFeatureStrings {
         efficiencyCores: "Efficiency",
         apps: "Apps using CPU",
         perCore: "Per core"
+    )
+    static let pl = CPUCoreFeatureStrings(
+        title: "Rdzenie logiczne CPU",
+        coreFormat: "Rdzeń %d",
+        hint: "Każdy słupek oznacza jeden rdzeń logiczny. Wysokość wypełnienia pokazuje jego wykorzystanie.",
+        superCores: "Super",
+        performanceCores: "Wydajnościowe",
+        efficiencyCores: "Energooszczędne",
+        apps: "Aplikacje używające CPU",
+        perCore: "Według rdzeni"
     )
 
     static let nl = CPUCoreFeatureStrings(
