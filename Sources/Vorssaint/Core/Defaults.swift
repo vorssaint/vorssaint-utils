@@ -192,6 +192,7 @@ enum DefaultsKey {
     static let finderCutPasteShowHUD = "finderCutPasteShowHUD"
     static let finderRenameEnabled = "finderRenameEnabled"
     static let finderRenameShortcut = "finderRenameShortcut"
+    static let finderReturnOpens = "finderReturnOpens"     // Return opens; needs finderRenameEnabled
     static let finderNewFileEnabled = "finderNewFileEnabled"
     static let finderNewFileKinds = "finderNewFileKinds"
     static let finderNewFileCustomItems = "finderNewFileCustomItems"
@@ -1917,6 +1918,7 @@ enum Defaults {
         DefaultsKey.pastePlainShortcut: GlobalShortcut.pastePlainDefault.storageValue,
         DefaultsKey.finderRenameEnabled: false,
         DefaultsKey.finderRenameShortcut: GlobalShortcut.finderRenameDefault.storageValue,
+        DefaultsKey.finderReturnOpens: false,
         DefaultsKey.finderNewFileEnabled: false,
         DefaultsKey.finderNewFileKinds: FinderNewFileKind.defaultSelection,
         DefaultsKey.finderNewFileCustomItems: "[]",

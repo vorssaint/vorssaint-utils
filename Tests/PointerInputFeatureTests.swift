@@ -4108,6 +4108,45 @@ enum PointerInputFeatureTests {
                 && !FinderRenameSupport.acceptsFocusedRole("AXTextArea")
                 && !FinderRenameSupport.acceptsFocusedRole(nil),
                "Finder rename only acts outside editable fields with a known focus")
+        for key in [kVK_Return, kVK_ANSI_KeypadEnter] {
+            suite.expect(FinderRenameSupport.isOpenKey(keyCode: Int64(key), modifiers: []),
+                   "a plain Return or Enter opens the Finder selection")
+            for modifier in [GlobalShortcutModifiers.command, .option, .control, .shift] {
+                suite.expect(!FinderRenameSupport.isOpenKey(keyCode: Int64(key), modifiers: modifier),
+                       "Return with a modifier keeps its own meaning in Finder")
+            }
+        }
+        suite.expect(!FinderRenameSupport.isOpenKey(keyCode: Int64(kVK_Space), modifiers: []),
+               "other keys never open the Finder selection")
+        for role in ["AXOutline", "AXList", "AXBrowser"] {
+            suite.expect(FinderRenameSupport.isFileView(role: role, inWindow: true),
+                   "Return opens from a Finder file view reporting \(role)")
+        }
+        suite.expect(FinderRenameSupport.isFileView(role: "AXGroup", inWindow: false)
+                && !FinderRenameSupport.isFileView(role: "AXGroup", inWindow: true),
+               "the desktop is the group outside any window, not one inside a dialog")
+        for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXButton", "AXSheet", "AXWindow",
+                     "AXMenu", "AXMenuItem", nil] {
+            suite.expect(!FinderRenameSupport.isFileView(role: role, inWindow: true)
+                    && !FinderRenameSupport.isFileView(role: role, inWindow: false),
+                   "Return stays Return while \(role ?? "an unknown element") has the focus")
+        }
+        let returnKey = Int64(kVK_Return)
+        var openPress = FinderRenameSupport.OpenPress()
+        suite.expect(openPress.down(returnKey, isRepeat: false, opens: true) == .open,
+               "Return over a file view opens")
+        suite.expect(openPress.down(returnKey, isRepeat: true, opens: true) == .swallow,
+               "a held Return opens once instead of opening whatever comes up next")
+        suite.expect(openPress.up(Int64(kVK_Space)) == .pass,
+               "another key let go meanwhile is not the one that opened")
+        suite.expect(openPress.up(returnKey) == .open,
+               "the release follows its press, or the key it became stays down and Finder ignores the next one")
+        suite.expect(openPress.up(returnKey) == .pass,
+               "only the release of a press that opened is changed")
+        suite.expect(openPress.down(returnKey, isRepeat: false, opens: false) == .pass
+                && openPress.down(returnKey, isRepeat: true, opens: true) == .pass
+                && openPress.up(returnKey) == .pass,
+               "a Return that began in a name or a dialog stays Return until it is let go")
 
 
 

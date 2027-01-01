@@ -531,7 +531,8 @@ enum SettingsDirectory {
                                        featureKeywords: [
                                         (.finderCutPaste, [s.cutPasteEnable]),
                                         (.finderRename,
-                                         [FeatureStrings.finderRename(language).enableLabel]),
+                                         [FeatureStrings.finderRename(language).enableLabel,
+                                          FeatureStrings.finderRename(language).returnOpensLabel]),
                                          (.finderNewFile,
                                           [finderNewFile.title, finderNewFile.enable, finderNewFile.extensionWarning,
                                             finderNewFile.restoreToolbar, finderNewFile.customTitle, finderNewFile.addItem,

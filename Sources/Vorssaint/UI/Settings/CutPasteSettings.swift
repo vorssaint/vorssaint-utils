@@ -12,6 +12,7 @@ struct CutPasteSettings: View {
     @AppStorage(DefaultsKey.finderRenameEnabled) private var renameEnabled = false
     @AppStorage(DefaultsKey.finderRenameShortcut) private var renameShortcutRaw =
         GlobalShortcut.finderRenameDefault.storageValue
+    @AppStorage(DefaultsKey.finderReturnOpens) private var returnOpens = false
     @State private var renameError: String?
     @State private var recordingRename = false
     @State private var pendingRenameTakeOver: GlobalShortcut?
@@ -127,6 +128,15 @@ struct CutPasteSettings: View {
                                 renameError = String(format: l10n.s.shortcutConflictFormat, "macOS")
                             }
                         )
+                    }
+                    if renameEnabled {
+                        Toggle(renameText.returnOpensLabel, isOn: $returnOpens)
+                            .onChange(of: returnOpens) { _, _ in
+                                FinderRenameService.shared.syncWithPreferences()
+                            }
+                        Text(renameText.returnOpensCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 } header: {
                     Text(renameText.hubTitle)

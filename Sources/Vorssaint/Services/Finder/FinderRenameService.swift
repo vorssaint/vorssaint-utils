@@ -7,7 +7,8 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
-/// Turns one chosen key combination into Finder's native Rename command.
+/// Turns one chosen key combination into Finder's native Rename command and,
+/// when asked to, Return into its Open command.
 /// Unrelated keys stay on the tap thread's fast path, and the tap only lives
 /// while the feature is on and Accessibility is available.
 final class FinderRenameService {
@@ -17,6 +18,9 @@ final class FinderRenameService {
 
     private let routeLock = NSLock()
     private var routeShortcut = GlobalShortcut.finderRenameDefault
+    private var routeReturnOpens = false
+    /// Touched only on the tap thread.
+    private var openPress = FinderRenameSupport.OpenPress()
 
     private let lifecycleLock = NSLock()
     private var tap: CFMachPort?
@@ -33,7 +37,11 @@ final class FinderRenameService {
     func syncWithPreferences() {
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.finderRenameShortcut,
                                             fallback: .finderRenameDefault)
-        routeLock.withLock { routeShortcut = shortcut }
+        let returnOpens = UserDefaults.standard.bool(forKey: DefaultsKey.finderReturnOpens)
+        routeLock.withLock {
+            routeShortcut = shortcut
+            routeReturnOpens = returnOpens
+        }
         let enabled = AppFeature.finderRename.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.finderRenameEnabled)
         if SessionActivitySupport.tapShouldRun(featureWanted: enabled,
@@ -109,6 +117,7 @@ final class FinderRenameService {
             }
 
             let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+                | CGEventMask(1 << CGEventType.keyUp.rawValue)
             guard let tap = CGEvent.tapCreate(
                 tap: .cgSessionEventTap,
                 // The Super Key decorates shortcuts before this tap sees them.
@@ -180,11 +189,23 @@ final class FinderRenameService {
             }
             return Unmanaged.passUnretained(event)
         }
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        if type == .keyUp {
+            return openPress.up(keyCode) == .open
+                ? openEvent(from: event, keyDown: false) : Unmanaged.passUnretained(event)
+        }
         guard type == .keyDown else { return Unmanaged.passUnretained(event) }
 
-        let shortcut = routeLock.withLock { routeShortcut }
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let (shortcut, returnOpens) = routeLock.withLock { (routeShortcut, routeReturnOpens) }
         let modifiers = GlobalShortcutModifiers(cgFlags: event.flags)
+        if returnOpens, FinderRenameSupport.isOpenKey(keyCode: keyCode, modifiers: modifiers) {
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            switch openPress.down(keyCode, isRepeat: isRepeat, opens: fileViewIsActive()) {
+            case .open: return openEvent(from: event, keyDown: true)
+            case .swallow: return nil
+            case .pass: return Unmanaged.passUnretained(event)
+            }
+        }
         guard shortcut.matches(keyCode: keyCode, modifiers: modifiers),
               AXIsProcessTrusted(),
               let front = NSWorkspace.shared.frontmostApplication,
@@ -196,6 +217,48 @@ final class FinderRenameService {
         replacement.setIntegerValueField(.keyboardEventKeycode, value: Int64(kVK_Return))
         replacement.flags = []
         return Unmanaged.passRetained(replacement)
+    }
+
+    /// ⌘↓ is Finder's own key for Open and, unlike ⌘O, sits on the same key in
+    /// every keyboard layout. Made from scratch, since a copy of the event
+    /// keeps Return as its character and Finder ignores it.
+    private func openEvent(from event: CGEvent, keyDown: Bool) -> Unmanaged<CGEvent>? {
+        guard let replacement = CGEvent(keyboardEventSource: CGEventSource(event: event),
+                                        virtualKey: CGKeyCode(kVK_DownArrow), keyDown: keyDown)
+        else { return Unmanaged.passUnretained(event) }
+        replacement.flags = [.maskCommand, .maskNumericPad, .maskSecondaryFn]
+        return Unmanaged.passRetained(replacement)
+    }
+
+    private func fileViewIsActive() -> Bool {
+        guard AXIsProcessTrusted(),
+              let front = NSWorkspace.shared.frontmostApplication,
+              front.bundleIdentifier == Self.finderBundleID
+        else { return false }
+        return fileViewHasFocus(in: front.processIdentifier)
+    }
+
+    /// Asked system-wide: a panel such as Spotlight takes the keyboard while
+    /// Finder stays in front and still names its file list as focused.
+    private func fileViewHasFocus(in pid: pid_t) -> Bool {
+        // No timeout here: on the system-wide element it is the default for
+        // every question this process asks.
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(),
+                                            kAXFocusedUIElementAttribute as CFString,
+                                            &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        else { return false }
+        let element = focused as! AXUIElement
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(element, &owner) == .success, owner == pid else { return false }
+        var role: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success
+        else { return false }
+        var window: CFTypeRef?
+        let inWindow = AXUIElementCopyAttributeValue(element, kAXWindowAttribute as CFString,
+                                                     &window) == .success
+        return FinderRenameSupport.isFileView(role: role as? String, inWindow: inWindow)
     }
 
     private func focusedRole(for pid: pid_t) -> String? {
