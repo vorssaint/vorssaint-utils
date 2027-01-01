@@ -143,6 +143,8 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Scratchpad.** Keep autosaved notes in tabs, with Markdown preview and export, in a floating window or Dynamic Island.
 - **Cleaning Mode.** Lock keyboard input while cleaning, with a black screen or a small visible indicator.
 
+The compact AI Agents activity shows one badge per distinct agent. When there are more distinct agents than the available space, a `+N` badge counts the remaining agents. Multiple sessions from the same agent share one badge and the strip keeps the configured shared readout.
+
 ### Capture and create
 
 - **Screen capture.** Switch between screenshots, recording, text recognition, QR scanning and color picking in one selector with a pixel magnifier.

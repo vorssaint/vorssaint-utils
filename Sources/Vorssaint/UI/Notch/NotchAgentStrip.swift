@@ -3,9 +3,8 @@
 
 import SwiftUI
 
-/// The closed island while an agent works: its mark on one side of the
-/// camera, one reading the person chose on the other. The wings are as wide
-/// as the reading, and both sit at the ends, where the island shows.
+/// The closed island while agents work: session marks on one side of the
+/// camera, the chosen reading on the other.
 struct NotchAgentStrip: View {
     @ObservedObject var service: NotchService
     /// Where the island draws it: its own strip as of the last update, or
@@ -17,10 +16,6 @@ struct NotchAgentStrip: View {
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var focus = NotchAgentLimitFocus.mostUsed.rawValue
 
-    private func working(_ live: [AgentLiveSession]) -> [AgentProvider] {
-        AgentProvider.allCases.filter { provider in live.contains { $0.provider == provider } }
-    }
-
     var body: some View {
         // The last agent stopping empties the list before the strip has left.
         NotchStripHold(usage.snapshot.live, shows: !usage.snapshot.live.isEmpty) { strip(live: $0) }
@@ -31,20 +26,18 @@ struct NotchAgentStrip: View {
         // these values, so ticking the clock never remeasures the island or
         // walks the preferences for every font, inset and frame.
         let geometry = displayGeometry ?? service.compactActivityGeometry
-        let working = working(live)
-        let tint = working.first?.tint ?? .white
-        let budget = geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2
-        let iconSize = min(working.count > 1 ? 11.0 : 14.0, max(8, budget - 4))
+        let sessions = NotchAgentSupport.compactSessions(live)
+        let tint = sessions.count == 1 ? sessions[0].provider.tint : Color.white
+        let badges = NotchAgentSupport.stripBadges(sessionCount: sessions.count, geometry: geometry)
         let textSize = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight)
-        let iconInset = !geometry.compactActivityUsesFooter
-            ? geometry.compactActivityEdgeInset(boxHeight: iconSize + 4, radius: (iconSize + 4) / 2) : 0
+        let iconInset = NotchAgentSupport.stripBadgeInset(in: geometry, iconSize: badges.iconSize)
         let textInset = !geometry.compactActivityUsesFooter
             ? geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0) : 0
         HStack(spacing: 0) {
             Button { service.openActivity(.agents) } label: {
-                HStack(spacing: 1) {
+                Group {
                     if geometry.compactActivityWingWidth >= 28 {
-                        ForEach(working) { NotchAgentGlyph(provider: $0, size: iconSize) }
+                        NotchAgentBadgeRow(sessions: sessions, layout: badges)
                     }
                 }
                 .padding(.leading, iconInset)
@@ -84,7 +77,7 @@ struct NotchAgentStrip: View {
         .padding(.top, geometry.compactActivityTopPadding)
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
+        .accessibilityLabel(sessions.map(\.provider.displayName).joined(separator: ", "))
         .accessibilityValue(reading(at: Date(), live: live))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { service.openActivity(.agents) }
@@ -97,6 +90,29 @@ struct NotchAgentStrip: View {
         return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
+    }
+}
+
+struct NotchAgentBadgeRow: View {
+    let sessions: [AgentLiveSession]
+    let layout: NotchAgentBadgeLayout
+
+    var body: some View {
+        HStack(spacing: NotchAgentBadgeLayout.spacing) {
+            ForEach(sessions.prefix(layout.visibleCount)) { session in
+                NotchAgentGlyph(provider: session.provider, size: layout.iconSize)
+            }
+            if let overflow = layout.overflowText {
+                Text(overflow)
+                    .font(.system(size: NotchAgentBadgeLayout.overflowFontSize, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(1)
+                    .frame(width: layout.overflowWidth)
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityHidden(true)
     }
 }
 
