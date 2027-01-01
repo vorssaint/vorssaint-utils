@@ -103,7 +103,8 @@ enum PermissionScopeTests {
             let hub = FeatureStrings.hub(language)
             suite.expect(guide.partial != hub.statusGranted && guide.partial != hub.statusMissing
                          && !guide.partial.isEmpty, "distinct partial status in \(language)")
-            suite.expect(!guide.appControlTitle.isEmpty && guide.appControlInstructions.contains(guide.appControl)
+            suite.expect(!guide.partialHint.isEmpty && !guide.overrideStaleHint.isEmpty
+                         && guide.appControlInstructions.contains(guide.appControl)
                          && guide.diskInstructions(hub).contains(hub.permFullDisk)
                          && guide.diskHint.contains("+") && !guide.trashHint.isEmpty,
                          "both new privacy routes include the localized instructions in \(language)")

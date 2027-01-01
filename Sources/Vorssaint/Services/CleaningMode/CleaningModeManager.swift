@@ -441,8 +441,9 @@ final class CleaningModeManager: ObservableObject {
     private func promptForAccessibility() {
         let strings = L10n.shared.s
         let alert = NSAlert()
-        alert.messageText = strings.cleaningNeedsAxTitle
-        alert.informativeText = strings.cleaningNeedsAxBody
+        let language = L10n.shared.language
+        alert.messageText = strings.accessibilityNamed(strings.cleaningNeedsAxTitle, language: language)
+        alert.informativeText = strings.accessibilityNamed(strings.cleaningNeedsAxBody, language: language)
         alert.addButton(withTitle: strings.permissionOpenSettings)
         alert.addButton(withTitle: strings.uninstallerCancel)
         NSApp.activate(ignoringOtherApps: true)

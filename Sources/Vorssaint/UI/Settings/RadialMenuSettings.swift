@@ -101,8 +101,9 @@ struct RadialMenuSettings: View {
                 Section {
                     PermissionRow(kind: .accessibility)
                     Text(RadialMenuSupport.usesWindowLayout(currentProfileItems)
-                         ? FeatureStrings.windowLayout(l10n.language).missingPermission
-                         : text.permissionCaption)
+                         ? l10n.s.accessibilityNamed(FeatureStrings.windowLayout(l10n.language).missingPermission,
+                                                     language: l10n.language)
+                         : l10n.s.accessibilityNamed(text.permissionCaption, language: l10n.language))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -47,7 +47,8 @@ struct WindowLayoutSettings: View {
                     Text(text.caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Label(text.permissionCaption, systemImage: "hand.raised")
+                    Label(l10n.s.accessibilityNamed(text.permissionCaption, language: l10n.language),
+                          systemImage: "hand.raised")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -418,10 +419,12 @@ struct WindowLayoutSettings: View {
     private var resultMessage: String? {
         switch service.lastResult {
         case .success(let restored): return restored ? text.restored : text.done
-        case .failure(.missingAccessibility): return text.missingPermission
+        case .failure(.missingAccessibility):
+            return l10n.s.accessibilityNamed(text.missingPermission, language: l10n.language)
         case .failure(.appAccessDenied(let name)):
             let guide = FeatureStrings.permissionGuide(l10n.language)
-            let path = Permissions.supportsScopedAccess ? guide.appControlPath : l10n.s.permissionAccessibility
+            let path = Permissions.supportsScopedAccess
+                ? guide.appControlPath : l10n.s.accessibilityPermissionDisplayName(l10n.language)
             return "\(name) · \(l10n.s.permissionRequired)\n\(path)"
         case .failure(.noWindow): return text.noWindow
         case .failure(.noRestore): return text.noRestore

@@ -76,7 +76,7 @@ struct ScreenshotCaptureSettings: View {
                     .foregroundStyle(.secondary)
                 if tool == .scrolling {
                     Toggle(strings.scrollingAutoScrollToggle, isOn: $autoScroll)
-                    Text(strings.scrollingAutoScrollCaption)
+                    Text(l10n.s.accessibilityNamed(strings.scrollingAutoScrollCaption, language: l10n.language))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if autoScroll, !permissions.accessibility {

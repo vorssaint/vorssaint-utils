@@ -77,7 +77,7 @@ struct AdvancedSettings: View {
             }
 
             Section(l10n.s.advancedResetSection) {
-                Text(l10n.s.advancedResetDescription)
+                Text(l10n.s.accessibilityNamed(l10n.s.advancedResetDescription, language: l10n.language))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

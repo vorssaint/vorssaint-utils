@@ -694,7 +694,7 @@ extension ScreenshotFeatureStrings {
         sharePrivacyStorage: "Netwerkaanbieders en de dienst verwerken je openbare IP-adres tijdelijk om misbruik te voorkomen. De afbeelding en linkmetagegevens worden definitief verwijderd zodra je de link verwijdert of de tijd afloopt. De dienst maakt geen reservekopieën van schermafbeeldingen.",
         sharePrivacyAccess: "Iedereen met de link kan de afbeelding bekijken, downloaden, bewaren of verder verspreiden. De dienstbeheerder kan actieve links bekijken voor misbruikcontrole. Deel alleen met mensen die je vertrouwt.",
         scrollingAutoScrollToggle: "Scrol automatisch",
-        scrollingAutoScrollCaption: "Scrolt door het geselecteerde gebied en stopt als er geen nieuwe inhoud verschijnt. Vereist toegang tot toegankelijkheidsfuncties.",
+        scrollingAutoScrollCaption: "Scrolt door het geselecteerde gebied en stopt als er geen nieuwe inhoud verschijnt. Vereist toegang tot Toegankelijkheid.",
         scrollingAutoScrollProgressHUD: "Automatisch scrollen. Stopt onderaan. Druk op Return of klik op ‘Gereed’ om eerder te stoppen.",
         scrollingCaptureCaption: "Kies een gebied, scrol met je muis of trackpad en druk daarna op Enter of ‘Gereed’ om het samen te voegen.",
         scrollingCaptureSelectionHint: "Sleep alleen over het deel van de pagina dat beweegt.",

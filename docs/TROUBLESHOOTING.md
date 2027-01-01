@@ -23,11 +23,11 @@ Most features lean on a macOS permission, which the [permissions guide](PERMISSI
 2. Find the permission the feature needs and make sure Vorssaint is listed and switched on.
 3. If it is listed and still quiet, toggle it off and back on.
 
-Vorssaint keeps an eye on Accessibility and Screen Recording, so features tend to wake up within a second or two of a grant, with no relaunch needed.
+Vorssaint watches for Screen Recording and the control permission (System & App Protection Override on macOS 27.3 and later, Device Control & Data Access on macOS 27.0–27.2, or Accessibility on macOS 26 and earlier), so features usually wake up automatically without a relaunch. On macOS 27.3 and later, the grant may take a little longer to be reported.
 
-### Accessibility
+## System & App Protection Override
 
-This one powers the scroll direction inverter, Window Layout, the switcher, Dock Preview, Finder cut and paste and quit on close. If they do nothing, open System Settings, Privacy and Security, Accessibility and confirm Vorssaint is switched on. If you rebuilt the app yourself, its signature can shift and macOS may treat it as a different app, so remove the old Vorssaint entry with the minus button and grant it again. For steady local signing while you develop, see the [contributing guide](../CONTRIBUTING.md).
+This permission powers the scroll direction inverter, Window Layout, the switcher, Dock Preview, Finder cut and paste and quit on close. On macOS 27.0–27.2 it is listed as **Device Control & Data Access**; on macOS 27.3 and later as **System & App Protection Override**. If they do nothing, open System Settings, Privacy and Security and confirm Vorssaint is granted under the name for your macOS version (see the [permissions guide](PERMISSIONS.md#system--app-protection-override) for the 27.3+ add-and-override flow). If you rebuilt the app yourself, its signature can shift and macOS may treat it as a different app, so remove the old Vorssaint entry using System Settings and grant it again. For steady local signing while you develop, see the [contributing guide](../CONTRIBUTING.md).
 
 ### Screen Recording
 
@@ -46,7 +46,7 @@ Finder cut and paste and the uninstaller may ask for Automation. If a Finder mov
 First check whether a fresh copy appears in history. History must be enabled,
 and copies from excluded apps or marked as concealed are not saved. Compare
 copy-only followed by Command-V with automatic paste. If only automatic paste
-fails, check Accessibility and the app that should receive the paste.
+fails, check the System & App Protection Override permission (Device Control & Data Access on macOS 27.0–27.2, Accessibility on macOS 26 and earlier) and the app that should receive the paste.
 
 A failed history copy sounds the system alert and does not trigger automatic
 paste. A request also fails after five seconds, or if another history copy is
