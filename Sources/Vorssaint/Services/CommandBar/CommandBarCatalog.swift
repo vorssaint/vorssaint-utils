@@ -79,6 +79,9 @@ struct CommandBarEntry: Identifiable {
     let revealPath: String?
     /// Selection must succeed before the bar replaces search with a review.
     let uninstallAppURL: URL?
+    /// Runs the row when its own global shortcut invoked it, for rows whose
+    /// shortcut path differs from Return in the bar (snippet insertion).
+    let shortcutRun: (() -> Void)?
     let run: (Int?) -> Void
 
     /// Whether this row can be shown where it lives. One rule, read by the
@@ -107,7 +110,8 @@ struct CommandBarEntry: Identifiable {
                         isAnswer: isAnswer, reusableExpression: reusableExpression, countsUsage: countsUsage,
                         matchTitle: matchTitle, keepsBarOpen: keepsBarOpen,
                         takesArgument: takesArgument, revealPath: revealPath,
-                        uninstallAppURL: uninstallAppURL, run: run)
+                        uninstallAppURL: uninstallAppURL,
+                        shortcutRun: shortcutRun, run: run)
     }
 
     /// System answers require a name, not a short prefix or a broad keyword.
@@ -154,6 +158,7 @@ struct CommandBarEntry: Identifiable {
          takesArgument: Bool = false,
          revealPath: String? = nil,
          uninstallAppURL: URL? = nil,
+         shortcutRun: (() -> Void)? = nil,
          run: @escaping (Int?) -> Void) {
         self.id = id
         self.stableKey = stableKey ?? id
@@ -178,6 +183,7 @@ struct CommandBarEntry: Identifiable {
         self.takesArgument = takesArgument
         self.revealPath = revealPath
         self.uninstallAppURL = uninstallAppURL
+        self.shortcutRun = shortcutRun
         self.run = run
     }
 }
@@ -1038,6 +1044,9 @@ enum CommandBarCatalog {
                     keywords: snippet.trigger + " " + snippet.folder,
                     icon: .symbol("text.append"),
                     trouble: Permissions.shared.accessibility ? nil : .needsPermission,
+                    shortcutRun: {
+                        SnippetLibraryService.shared.insert(snippet, fromShortcut: true)
+                    },
                     run: { _ in
                         SnippetLibraryService.shared.insert(snippet)
                     })

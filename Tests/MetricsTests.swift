@@ -168,6 +168,7 @@ struct MetricsTests {
             ("utilities", {
                 UtilitiesFeatureTests.run(suite)
                 TextSnippetExpansionTests.run(suite)
+                SnippetShortcutInsertTests.run(suite)
                 QuickTogglesAlertTests.run(suite)
                 MenuPanelHoldContract.run(suite)
                 QuickTogglesQuitAllTests.run(suite)

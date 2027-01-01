@@ -620,8 +620,10 @@ enum SettingsFeatureTests {
                      && FinderNewFileItem.items(newFileRestored[DefaultsKey.finderNewFileItems] as? String ?? "").first == newFileItem,
                      "new file backup round trips ordered metadata, visibility, and template references")
         suite.expect(backupKeys.contains(DefaultsKey.textSnippets)
-                && backupKeys.contains(DefaultsKey.textSnippetsEnabled),
-               "snippets travel with the settings backup")
+                && backupKeys.contains(DefaultsKey.textSnippetsEnabled)
+                && backupKeys.contains(DefaultsKey.snippetImmediateShortcutInsert)
+                && Defaults.registeredDefaults[DefaultsKey.snippetImmediateShortcutInsert] as? Bool == false,
+               "snippets and the opt-in immediate shortcut insertion travel with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.windowGestureEnabled)
                 && backupKeys.contains(DefaultsKey.windowEdgeSnapEnabled)
                 && backupKeys.contains(DefaultsKey.windowEdgeSnapDisabledZones)

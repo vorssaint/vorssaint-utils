@@ -7,10 +7,13 @@ import SwiftUI
 
 /// The snippet library: a small floating panel, summoned by its own global
 /// shortcut, that shows the snippets marked for it grouped by folder. Typing
-/// filters, Enter (or a click) types the snippet into the app that was
+/// filters, Enter (or a click) inserts the snippet into the app that was
 /// active, Esc closes. The panel never activates Vorssaint, so the target
-/// app keeps focus the whole time. The hotkey only lives while the library
-/// toggle is on. Requires Accessibility (the synthesized typing).
+/// app keeps focus the whole time. A snippet row can also run from its own
+/// Command Bar shortcut; the opt-in immediate path pastes it while the keys
+/// are still held instead of waiting for them. The hotkey only lives while
+/// the library toggle is on. Requires Accessibility (synthesized typing or
+/// paste).
 final class SnippetLibraryService: ObservableObject {
     static let shared = SnippetLibraryService()
 
@@ -150,13 +153,13 @@ final class SnippetLibraryService: ObservableObject {
         insert(rows[index])
     }
 
-    func insert(_ snippet: TextSnippet) {
+    func insert(_ snippet: TextSnippet, fromShortcut: Bool = false) {
         hide()
         // The panel never activates, so focus normally sits in the target
         // app. When Vorssaint itself is frontmost (its Settings window, for
         // example), the synthetic typing would land in our own fields.
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier
-            == ProcessInfo.processInfo.processIdentifier {
+        let target = NSWorkspace.shared.frontmostApplication
+        if target?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
             NSSound.beep()
             return
         }
@@ -175,12 +178,63 @@ final class SnippetLibraryService: ObservableObject {
         let text = TextSnippetSupport.expand(snippet.replacement,
                                              date: Date(),
                                              clipboard: clipboard)
+        if fromShortcut,
+           UserDefaults.standard.bool(forKey: DefaultsKey.snippetImmediateShortcutInsert) {
+            guard !IsSecureEventInputEnabled() else {
+                NSSound.beep()
+                return
+            }
+            if let target, postImmediately(text: text, target: target) { return }
+        }
         // A beat for the panel to leave the screen; the target app kept focus
         // (the panel never activates), so the caret is exactly where the user
         // left it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.postWhenModifiersReleased(text: text, attempt: 0)
         }
+    }
+
+    /// Opt-in shortcut insertion: paste now instead of typing once every
+    /// modifier is up. The pasteboard lane still snapshots, restores and
+    /// cancels the clipboard; the shortcut only drops the modifier wait. The
+    /// destination is rechecked right before Command-V goes out, and secure
+    /// input cancels instead of pasting into a password field. Returns false
+    /// only when no paste could start, so the caller can use the typed path.
+    @discardableResult
+    private func postImmediately(text: String, target: NSRunningApplication) -> Bool {
+        let targetPID = target.processIdentifier
+        func destinationStillValid() -> Bool {
+            guard !IsSecureEventInputEnabled(),
+                  let front = NSWorkspace.shared.frontmostApplication,
+                  front.processIdentifier == targetPID,
+                  !front.isTerminated
+            else { return false }
+            return true
+        }
+        var releasedPlainPaste = false
+        var releasedRowShortcut = false
+        return TransientPaste.shared.paste(
+            text,
+            prepareShortcut: {
+                guard destinationStillValid() else {
+                    NSSound.beep()
+                    return false
+                }
+                return true
+            },
+            willPostShortcut: {
+                releasedPlainPaste = PastePlainService.shared.releaseForStandardPaste()
+                releasedRowShortcut = CommandBarService.shared.releaseRowShortcutForStandardPaste()
+            },
+            didPostShortcut: {
+                if releasedPlainPaste { PastePlainService.shared.syncWithPreferences() }
+                if releasedRowShortcut { CommandBarService.shared.restoreRowShortcutAfterStandardPaste() }
+            },
+            didFail: {
+                NSSound.beep()
+            },
+            waitForModifiersRelease: false
+        )
     }
 
     /// Typing while ⌘ (or any modifier of ⌘1/Enter) is still physically down

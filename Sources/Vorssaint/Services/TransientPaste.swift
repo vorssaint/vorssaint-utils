@@ -210,7 +210,8 @@ final class TransientPaste {
                prepareShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
-               didFail: (() -> Void)? = nil) -> Bool {
+               didFail: (() -> Void)? = nil,
+               waitForModifiersRelease: Bool = true) -> Bool {
         guard Thread.isMainThread else { return false }
         guard !isPerforming else { return false }
         isPerforming = true
@@ -263,6 +264,7 @@ final class TransientPaste {
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    waitForModifiersRelease: waitForModifiersRelease,
                     prepare: prepareShortcut,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
@@ -320,35 +322,42 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       waitForModifiersRelease: Bool = true,
                                                        prepare: (() -> Bool)? = nil,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
                                                        completion: @escaping () -> Void) {
+        func postWhenCurrent() {
+            // A copy made while waiting belongs to the user, not this
+            // operation. Do not paste it or delete a snippet's trigger.
+            // Read on the shared lane: pboard can block even for its count.
+            GeneralPasteboardAccess.shared.async({
+                NSPasteboard.general.changeCount == expectedChangeCount
+            }) { isCurrent in
+                guard isCurrent else {
+                    didFail?()
+                    completion()
+                    return
+                }
+                postPasteShortcut(prepare: prepare, willPost: willPost, didPost: didPost,
+                                  didFail: didFail, completion: completion)
+            }
+        }
+        if !waitForModifiersRelease {
+            postWhenCurrent()
+            return
+        }
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-                // A copy made while waiting belongs to the user, not this
-                // operation. Do not paste it or delete a snippet's trigger.
-                // Read on the shared lane: pboard can block even for its count.
-                GeneralPasteboardAccess.shared.async({
-                    NSPasteboard.general.changeCount == expectedChangeCount
-                }) { isCurrent in
-                    guard isCurrent else {
-                        didFail?()
-                        completion()
-                        return
-                    }
-                    postPasteShortcut(prepare: prepare, willPost: willPost, didPost: didPost,
-                                      didFail: didFail, completion: completion)
-                }
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: postWhenCurrent)
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           waitForModifiersRelease: true,
                                            prepare: prepare,
                                            willPost: willPost,
                                            didPost: didPost,

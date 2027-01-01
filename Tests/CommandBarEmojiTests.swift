@@ -26,9 +26,10 @@ enum CommandBarEmojiContract {
         let icon: Icon
         let trouble: Trouble?
         let matchTitle: String?
-        let run: (Int?) -> Void
+        var run: (Int?) -> Void
         var countsUsage = true
         var keepsBarOpen = false
+        var shortcutRun: (() -> Void)? = nil
     }
     enum Catalog {
         typealias CommandBarEntry = CommandBarEmojiContract.CommandBarEntry
@@ -261,6 +262,25 @@ enum CommandBarEmojiContract {
         suite.expect(open.isVisible && open.queryMemoryStep == 0
                      && defaults.string(forKey: DefaultsKey.commandBarUsage) == before,
                      "non-learning rows and commands that keep the bar open retain their behavior")
+        var shortcutRow = row
+        shortcutRow.countsUsage = false
+        var shortcutRunCalls = 0
+        var runCalls = 0
+        shortcutRow.shortcutRun = { shortcutRunCalls += 1 }
+        shortcutRow.run = { _ in runCalls += 1 }
+        let shortcutOnly = Service()
+        shortcutOnly.isVisible = false
+        shortcutOnly.query = ""
+        shortcutOnly.finish(shortcutRow, value: nil, fromShortcut: true)
+        suite.expect(shortcutRunCalls == 1 && runCalls == 0
+                     && !shortcutOnly.isVisible && shortcutOnly.farewell == .happy,
+                     "a row invoked by its own shortcut uses its shortcut path")
+        let barChoice = Service()
+        barChoice.isVisible = false
+        barChoice.query = ""
+        barChoice.finish(shortcutRow, value: nil)
+        suite.expect(shortcutRunCalls == 1 && runCalls == 1,
+                     "a row chosen in the bar keeps its ordinary path")
 
         let payload = SettingsBackupSupport.payload(appVersion: "test", valueFor: defaults.object(forKey:))
         let restored = SettingsBackupSupport.sanitizedSettings(from: payload)

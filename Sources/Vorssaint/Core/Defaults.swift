@@ -882,6 +882,7 @@ enum DefaultsKey {
     static let snippetLibraryShortcut = "snippetLibraryShortcut"
     static let snippetSoundEnabled = "snippetSoundEnabled"
     static let snippetSoundName = "snippetSoundName"
+    static let snippetImmediateShortcutInsert = "snippetImmediateShortcutInsert"
 
     // Optional top-of-screen workspace and activity presentations.
     static let notchShowPlayingMusic = "notchShowPlayingMusic"
@@ -1527,6 +1528,7 @@ enum Defaults {
         DefaultsKey.snippetLibraryShortcut: GlobalShortcut.snippetLibraryDefault.storageValue,
         DefaultsKey.snippetSoundEnabled: false,
         DefaultsKey.snippetSoundName: defaultSnippetSoundName,
+        DefaultsKey.snippetImmediateShortcutInsert: false,
         DefaultsKey.notchShowPlayingMusic: true,
         DefaultsKey.notchIncludeOtherPlayers: true,
         DefaultsKey.notchMusicShowVolume: false,

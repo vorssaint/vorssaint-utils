@@ -72,6 +72,9 @@ struct SnippetFeatureStrings {
     let soundCaption: String
     let soundPickerLabel: String
     let soundUnavailable: String
+    let shortcutInsertTitle: String
+    let shortcutInsertToggle: String
+    let shortcutInsertCaption: String
 }
 
 extension FeatureStrings {
@@ -165,7 +168,10 @@ extension SnippetFeatureStrings {
         soundToggle: "입력한 트리거가 확장될 때 소리 재생",
         soundCaption: "입력한 트리거가 확장될 때마다 짧은 시스템 소리가 재생됩니다.",
         soundPickerLabel: "소리",
-        soundUnavailable: "사용할 수 없는 소리"
+        soundUnavailable: "사용할 수 없는 소리",
+        shortcutInsertTitle: "단축키 스니펫",
+        shortcutInsertToggle: "단축키 스니펫 즉시 삽입",
+        shortcutInsertCaption: "명령 막대에서 자체 단축키가 있는 스니펫 행은 키를 누르고 있는 동안에도 바로 붙여넣어집니다. 클립보드는 나중에 복원됩니다."
     )
     static let uk = SnippetFeatureStrings(
         pageTitle: "Текстові сніпети",
@@ -232,7 +238,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Відтворювати звук, коли тригер розгортається",
         soundCaption: "Щоразу, коли введений тригер розгортається, лунає короткий системний звук.",
         soundPickerLabel: "Звук",
-        soundUnavailable: "Звук недоступний"
+        soundUnavailable: "Звук недоступний",
+        shortcutInsertTitle: "Сніпети за сполученням",
+        shortcutInsertToggle: "Вставляти сніпети за сполученням одразу",
+        shortcutInsertCaption: "Рядок сніпета з власним сполученням у панелі команд вставляється одразу, поки клавіші ще утримуються. Буфер обміну потім відновлюється."
     )
 }
 
@@ -302,7 +311,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Play a sound when a typed trigger expands",
         soundCaption: "A short system sound plays each time a typed trigger expands.",
         soundPickerLabel: "Sound",
-        soundUnavailable: "Sound unavailable"
+        soundUnavailable: "Sound unavailable",
+        shortcutInsertTitle: "Shortcut snippets",
+        shortcutInsertToggle: "Insert shortcut snippets immediately",
+        shortcutInsertCaption: "A snippet row with its own shortcut in the Command Bar is pasted right away while the keys are still held. The clipboard is restored afterwards."
     )
 
     static let nl = SnippetFeatureStrings(
@@ -370,7 +382,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Speel een geluid af bij vervangen van een getypte afkorting",
         soundCaption: "Bij elke vervanging van een getypte afkorting klinkt een kort systeemgeluid.",
         soundPickerLabel: "Geluid",
-        soundUnavailable: "Geluid niet beschikbaar"
+        soundUnavailable: "Geluid niet beschikbaar",
+        shortcutInsertTitle: "Snippets via sneltoets",
+        shortcutInsertToggle: "Snippets via sneltoets meteen invoegen",
+        shortcutInsertCaption: "Een snippetrij met een eigen sneltoets in de Opdrachtenbalk wordt meteen geplakt terwijl de toetsen nog ingedrukt zijn. Het klembord wordt daarna hersteld."
     )
 
     static let ptBR = SnippetFeatureStrings(
@@ -438,7 +453,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Tocar um som quando um gatilho digitado expandir",
         soundCaption: "Um som curto do sistema toca sempre que um gatilho digitado se expande.",
         soundPickerLabel: "Som",
-        soundUnavailable: "Som indisponível"
+        soundUnavailable: "Som indisponível",
+        shortcutInsertTitle: "Snippets com atalho",
+        shortcutInsertToggle: "Inserir snippets com atalho imediatamente",
+        shortcutInsertCaption: "Uma linha de snippet com atalho próprio na Barra de comando é colada na hora enquanto as teclas ainda estão pressionadas. A área de transferência é restaurada depois."
     )
 
     static let tr = SnippetFeatureStrings(
@@ -506,7 +524,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Yazılan bir tetikleyici genişlediğinde ses çal",
         soundCaption: "Yazılan bir tetikleyici genişlediğinde kısa bir sistem sesi çalar.",
         soundPickerLabel: "Ses",
-        soundUnavailable: "Ses kullanılamıyor"
+        soundUnavailable: "Ses kullanılamıyor",
+        shortcutInsertTitle: "Kısayollu parçacıklar",
+        shortcutInsertToggle: "Kısayollu parçacıkları hemen ekle",
+        shortcutInsertCaption: "Komut çubuğunda kendi kısayolu olan bir parçacık satırı, tuşlar hâlâ basılıyken hemen yapıştırılır. Pano sonra geri yüklenir."
     )
 
     static let ru = SnippetFeatureStrings(
@@ -574,7 +595,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Воспроизводить звук при развёртывании введённого триггера",
         soundCaption: "Короткий системный звук воспроизводится каждый раз, когда введённый триггер разворачивается.",
         soundPickerLabel: "Звук",
-        soundUnavailable: "Звук недоступен"
+        soundUnavailable: "Звук недоступен",
+        shortcutInsertTitle: "Сниппеты по сочетанию",
+        shortcutInsertToggle: "Вставлять сниппеты по сочетанию сразу",
+        shortcutInsertCaption: "Строка сниппета с собственным сочетанием в командной панели вставляется сразу, пока клавиши ещё удерживаются. Буфер обмена затем восстанавливается."
     )
 
     static let es = SnippetFeatureStrings(
@@ -642,7 +666,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Reproducir un sonido al expandir un disparador escrito",
         soundCaption: "Se reproduce un sonido corto del sistema cada vez que un disparador escrito se expande.",
         soundPickerLabel: "Sonido",
-        soundUnavailable: "Sonido no disponible"
+        soundUnavailable: "Sonido no disponible",
+        shortcutInsertTitle: "Fragmentos con atajo",
+        shortcutInsertToggle: "Insertar fragmentos con atajo al instante",
+        shortcutInsertCaption: "Una fila de fragmento con su propio atajo en la barra de comandos se pega al instante mientras las teclas siguen pulsadas. El portapapeles se restaura después."
     )
 
     static let ca = SnippetFeatureStrings(
@@ -710,7 +737,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Reprodueix un so quan s’expandeix un activador escrit",
         soundCaption: "Es reprodueix un so curt del sistema cada vegada que s’expandeix un activador escrit.",
         soundPickerLabel: "So",
-        soundUnavailable: "So no disponible"
+        soundUnavailable: "So no disponible",
+        shortcutInsertTitle: "Fragments amb drecera",
+        shortcutInsertToggle: "Insereix fragments amb drecera a l’instant",
+        shortcutInsertCaption: "Una fila de fragment amb la seva pròpia drecera a la barra d’ordres s’enganxa a l’instant mentre les tecles encara estan premudes. El porta-retalls es restaura després."
     )
 
     static let sk = SnippetFeatureStrings(
@@ -778,7 +808,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Prehrať zvuk pri rozbalení napísaného spúšťača",
         soundCaption: "Krátky systémový zvuk zaznie vždy, keď sa napísaný spúšťač rozbalí.",
         soundPickerLabel: "Zvuk",
-        soundUnavailable: "Zvuk nie je k dispozícii"
+        soundUnavailable: "Zvuk nie je k dispozícii",
+        shortcutInsertTitle: "Úryvky s klávesovou skratkou",
+        shortcutInsertToggle: "Vkladať úryvky so skratkou okamžite",
+        shortcutInsertCaption: "Riadok úryvku s vlastnou skratkou v príkazovej lište sa vloží okamžite, kým sú klávesy ešte stlačené. Schránka sa potom obnoví."
     )
 
     static let cs = SnippetFeatureStrings(
@@ -846,7 +879,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Přehrát zvuk při rozbalení napsaného spouštěče",
         soundCaption: "Krátký systémový zvuk zazní pokaždé, když se napsaný spouštěč rozbalí.",
         soundPickerLabel: "Zvuk",
-        soundUnavailable: "Zvuk není k dispozici"
+        soundUnavailable: "Zvuk není k dispozici",
+        shortcutInsertTitle: "Úryvky s klávesovou zkratkou",
+        shortcutInsertToggle: "Vkládat úryvky se zkratkou okamžitě",
+        shortcutInsertCaption: "Řádek úryvku s vlastní zkratkou v příkazové liště se vloží okamžitě, dokud jsou klávesy ještě stisknuté. Schránka se poté obnoví."
     )
 
     static let de = SnippetFeatureStrings(
@@ -914,7 +950,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Ton abspielen, wenn ein getipptes Kürzel ausgeschrieben wird",
         soundCaption: "Ein kurzer Systemton wird jedes Mal abgespielt, wenn ein getipptes Kürzel ausgeschrieben wird.",
         soundPickerLabel: "Ton",
-        soundUnavailable: "Ton nicht verfügbar"
+        soundUnavailable: "Ton nicht verfügbar",
+        shortcutInsertTitle: "Snippets per Tastenkürzel",
+        shortcutInsertToggle: "Snippets per Tastenkürzel sofort einfügen",
+        shortcutInsertCaption: "Eine Snippet-Zeile mit eigenem Tastenkürzel in der Befehlsleiste wird sofort eingefügt, während die Tasten noch gedrückt sind. Die Zwischenablage wird danach wiederhergestellt."
     )
 
     static let fr = SnippetFeatureStrings(
@@ -982,7 +1021,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Jouer un son au développement d’un déclencheur tapé",
         soundCaption: "Un court son système est joué chaque fois qu’un déclencheur tapé se développe.",
         soundPickerLabel: "Son",
-        soundUnavailable: "Son indisponible"
+        soundUnavailable: "Son indisponible",
+        shortcutInsertTitle: "Snippets par raccourci",
+        shortcutInsertToggle: "Insérer les snippets par raccourci immédiatement",
+        shortcutInsertCaption: "Une ligne de snippet dotée de son propre raccourci dans la barre de commande est collée immédiatement pendant que les touches sont encore enfoncées. Le presse-papiers est restauré ensuite."
     )
 
     static let it = SnippetFeatureStrings(
@@ -1050,7 +1092,10 @@ extension SnippetFeatureStrings {
         soundToggle: "Riproduci un suono quando un trigger digitato si espande",
         soundCaption: "Un breve suono di sistema viene riprodotto ogni volta che un trigger digitato si espande.",
         soundPickerLabel: "Suono",
-        soundUnavailable: "Suono non disponibile"
+        soundUnavailable: "Suono non disponibile",
+        shortcutInsertTitle: "Snippet con scorciatoia",
+        shortcutInsertToggle: "Inserisci subito gli snippet con scorciatoia",
+        shortcutInsertCaption: "Una riga di snippet con la propria scorciatoia nella barra dei comandi viene incollata subito mentre i tasti sono ancora premuti. Gli appunti vengono ripristinati dopo."
     )
 
     static let ja = SnippetFeatureStrings(
@@ -1118,7 +1163,10 @@ extension SnippetFeatureStrings {
         soundToggle: "入力したトリガーが展開されたときに音を再生",
         soundCaption: "入力したトリガーが展開されるたびに、短いシステム音が再生されます。",
         soundPickerLabel: "サウンド",
-        soundUnavailable: "利用できないサウンド"
+        soundUnavailable: "利用できないサウンド",
+        shortcutInsertTitle: "ショートカットのスニペット",
+        shortcutInsertToggle: "ショートカットのスニペットをすぐに挿入",
+        shortcutInsertCaption: "コマンドバーで独自のショートカットを持つスニペット行は、キーを押したままでもすぐに貼り付けられます。クリップボードはその後元に戻ります。"
     )
 
     static let zhHans = SnippetFeatureStrings(
@@ -1186,7 +1234,10 @@ extension SnippetFeatureStrings {
         soundToggle: "输入的触发词展开时播放声音",
         soundCaption: "每次输入的触发词展开时都会播放一个简短的系统声音。",
         soundPickerLabel: "声音",
-        soundUnavailable: "声音不可用"
+        soundUnavailable: "声音不可用",
+        shortcutInsertTitle: "快捷键片段",
+        shortcutInsertToggle: "立即插入快捷键片段",
+        shortcutInsertCaption: "在命令栏中带有独立快捷键的片段行会在按键仍按住时立即粘贴。之后会恢复剪贴板。"
     )
 
     static let zhTW = SnippetFeatureStrings(
@@ -1254,7 +1305,10 @@ extension SnippetFeatureStrings {
         soundToggle: "輸入的觸發詞展開時播放聲音",
         soundCaption: "每次輸入的觸發詞展開時都會播放一個簡短的系統聲音。",
         soundPickerLabel: "聲音",
-        soundUnavailable: "聲音無法使用"
+        soundUnavailable: "聲音無法使用",
+        shortcutInsertTitle: "快捷鍵片段",
+        shortcutInsertToggle: "立即插入快捷鍵片段",
+        shortcutInsertCaption: "在指令列中帶有獨立快捷鍵的片段列會在按鍵仍按住時立即貼上。之後會還原剪貼簿。"
     )
 
     static let zhHK = SnippetFeatureStrings(
@@ -1322,6 +1376,9 @@ extension SnippetFeatureStrings {
         soundToggle: "輸入嘅觸發詞展開時播放聲音",
         soundCaption: "每次輸入嘅觸發詞展開時都會播放一個簡短嘅系統聲音。",
         soundPickerLabel: "聲音",
-        soundUnavailable: "聲音無法使用"
+        soundUnavailable: "聲音無法使用",
+        shortcutInsertTitle: "快捷鍵片段",
+        shortcutInsertToggle: "立即插入快捷鍵片段",
+        shortcutInsertCaption: "在指令列中帶有獨立快捷鍵的片段列會在按鍵仍按住時立即貼上。之後會還原剪貼簿。"
     )
 }
