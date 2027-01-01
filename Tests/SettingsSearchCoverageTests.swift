@@ -22,6 +22,8 @@ enum SettingsSearchCoverageTests {
          "    static func keyboardBrightnessShortcutItem(", nil),
         ("Sources/Vorssaint/UI/Settings/SettingsSearchSupport.swift",
          "    static func screenCaptureFeatureKeywords(", nil),
+        ("Sources/Vorssaint/UI/Settings/SettingsSearchSupport.swift",
+         "    static func brightnessKeywords(", nil),
         // Every feature's name is a search result of its own.
         ("Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift", "    func hubTitle(", nil),
         ("Sources/Vorssaint/Core/NotchMascotStrings.swift", "    var searchKeywords:", "NotchMascotStrings"),

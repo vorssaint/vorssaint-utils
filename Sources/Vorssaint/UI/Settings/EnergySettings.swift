@@ -16,6 +16,7 @@ struct EnergySettings: View {
     @ObservedObject private var extraBrightness = ExtraBrightnessService.shared
     @ObservedObject private var brightness = BrightnessService.shared
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
+    @AppStorage(DefaultsKey.brightnessShowAllDisplayModes) private var showAllDisplayModes = false
     @AppStorage(DefaultsKey.brightnessKeysEnabled) private var brightnessKeysEnabled = false
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
     @AppStorage(DefaultsKey.displayVolumeEnabled) private var displayVolume = false
@@ -67,6 +68,10 @@ struct EnergySettings: View {
                     bluetoothCard
                         .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
                 }
+                if (focus == nil || focus == .displayScaling), AppFeature.displayScaling.isAvailable {
+                    DisplayScalingSettingsCard()
+                        .settingsSectionAnchor(.displayScaling, cornerRadius: 16)
+                }
             }
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -105,6 +110,7 @@ struct EnergySettings: View {
         case .brightness: return FeatureStrings.brightness(l10n.language).pageTitle
         case .extraBrightness: return l10n.s.extraBrightnessName
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).pageTitle
+        case .displayScaling: return FeatureStrings.displayScaling(l10n.language).pageTitle
         default: return l10n.s.tabEnergy
         }
     }
@@ -115,6 +121,7 @@ struct EnergySettings: View {
         case .brightness: return FeatureStrings.brightness(l10n.language).hubDescription
         case .extraBrightness: return FeatureStrings.hub(l10n.language).descExtraBrightness
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).hubDescription
+        case .displayScaling: return FeatureStrings.displayScaling(l10n.language).hubDescription
         default: return FeatureStrings.settingsPages(l10n.language).energyDescription
         }
     }
@@ -357,6 +364,11 @@ struct EnergySettings: View {
                             .pickerStyle(.menu)
                             .labelsHidden()
                         }
+                        SettingsRow(symbol: "aspectratio", title: strings.showAllResolutions,
+                                    caption: strings.showAllResolutionsCaption) {
+                            Toggle(strings.showAllResolutions, isOn: $showAllDisplayModes)
+                                .labelsHidden()
+                        }
                         DisplayBrightnessShortcutControls(showsSettingsRow: true)
                         if brightness.brightnessOSDSupported {
                             SettingsRow(symbol: "sun.max", title: strings.osdToggle, caption: strings.osdCaption) {
@@ -418,42 +430,45 @@ struct EnergySettings: View {
     }
 
     private func displayRow(_ display: BrightnessDisplay) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(display.isActive ? Color.accentColor : Color.secondary)
-                .frame(width: 26, height: 26)
-                .background((display.isActive ? Color.accentColor : Color.secondary).opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            Text(display.label)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(minWidth: 80, alignment: .leading)
-            if display.nameKey != nil {
-                DisplayRenameButton(display: display, language: l10n.language)
-            }
-            if display.isActive, display.method != nil {
-                Slider(value: Binding(get: { display.brightness },
-                                      set: { BrightnessService.shared.setBrightness(
-                                          $0, for: display.id, target: display.brightnessTarget,
-                                          showOSD: brightnessOSDEnabled) }),
-                       in: 0...1)
-                    .disabled(brightness.isDisplayPending(display.id))
-                    .accessibilityLabel(display.label)
-                Text("\(Int((display.brightness * 100).rounded()))%")
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 52, alignment: .trailing)
-            } else {
-                Spacer()
-                if !display.isActive {
-                    Text(FeatureStrings.brightness(l10n.language).displayOff)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(display.isActive ? Color.accentColor : Color.secondary)
+                    .frame(width: 26, height: 26)
+                    .background((display.isActive ? Color.accentColor : Color.secondary).opacity(0.12),
+                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text(display.label)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(minWidth: 80, alignment: .leading)
+                if display.nameKey != nil {
+                    DisplayRenameButton(display: display, language: l10n.language)
+                }
+                if display.isActive, display.method != nil {
+                    Slider(value: Binding(get: { display.brightness },
+                                          set: { BrightnessService.shared.setBrightness(
+                                              $0, for: display.id, target: display.brightnessTarget,
+                                              showOSD: brightnessOSDEnabled) }),
+                           in: 0...1)
+                        .disabled(brightness.isDisplayPending(display.id))
+                        .accessibilityLabel(display.label)
+                    Text("\(Int((display.brightness * 100).rounded()))%")
+                        .font(.system(.body, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .frame(width: 52, alignment: .trailing)
+                } else {
+                    Spacer()
+                    if !display.isActive {
+                        Text(FeatureStrings.brightness(l10n.language).displayOff)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 52, alignment: .trailing)
+                    }
                 }
+                SoftwareDimmingButton(display: display)
+                DisplayPowerButton(display: display)
             }
-            SoftwareDimmingButton(display: display)
-            DisplayPowerButton(display: display)
+            DisplayResolutionSlider(display: display, compact: false)
         }
     }
 

@@ -114,6 +114,9 @@ enum BrightnessReconnectTests {
         static func currentTopology() -> BrightnessSupport.DisplayTopology { topology(online: Set(online.keys)) }
         static func displayInfoDictionary(_ id: UInt32) -> NSDictionary? { nil }
         static func displayName(_ id: UInt32, info: NSDictionary?, screenNames: [UInt32: String]) -> String { "Dock" }
+        static func displayModes(for id: UInt32) -> (modes: [BrightnessSupport.DisplayModeOption], selectedModeID: Int32?) {
+            ([], nil)
+        }
         static func displayIdentity(_ id: UInt32, info: NSDictionary?) -> BrightnessSupport.DisplayIdentity {
             .init(ioDisplayLocation: "port\(id)")
         }

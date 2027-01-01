@@ -165,7 +165,8 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 ### Energy and display
 
 - **Keep awake.** Keep your Mac working on a timer, with the lid closed, or while selected apps, power or external displays are present.
-- **Displays.** Control individual displays and brightness, with hardware control where supported, half or quarter steps for the brightness keys, optional extra dimming below a monitor's minimum, software dimming as a fallback, and the volume and mute of a monitor's built-in speakers. Give external monitors with distinct serial numbers a custom name in Energy settings to tell their sliders apart.
+- **Displays.** Control individual displays and brightness, with hardware control where supported, half or quarter steps for the brightness keys, optional extra dimming below a monitor's minimum, software dimming as a fallback, and the volume and mute of a monitor's built-in speakers. Change the resolution and refresh rate from the same place; the previous one returns after 15 seconds unless you keep the new one. Give external monitors with distinct serial numbers a custom name in Energy settings to tell their sliders apart.
+- **Flexible scaling.** Add HiDPI sizes to an external monitor in steps of one percent, so text stays sharp at the size you want. They go up to 4096 points wide, and macOS can leave out the sizes closest to the native resolution. Each change asks for your administrator password.
 - **Extra brightness.** Use a MacBook Pro XDR display's HDR headroom to go beyond its normal maximum brightness.
 - **Bluetooth on sleep.** Disconnect Bluetooth during sleep and restore it on wake only if Vorssaint turned it off.
 

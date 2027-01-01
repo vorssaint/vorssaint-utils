@@ -161,6 +161,9 @@ struct NotchPagePreview: View {
         case .calendar: NotchCalendarView(size: size)
         case .controls: NotchControlsView(service: notch, size: size)
         case .mixer: NotchMixerView(size: size)
+        case .displays:
+            NotchEmptyView(symbol: NotchModule.displays.symbol,
+                           message: FeatureStrings.brightness(l10n.language).hubDescription)
         case .music: NotchMusicView(size: size, extrasHeight: notch.geometry.musicExtrasHeight)
         case .clipboard: NotchClipboardView(service: notch, size: size)
         case .captures:
@@ -308,9 +311,9 @@ struct NotchSectionListRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(editor.summary(module))
+                .help(editor.summary(module, language: l10n.language))
                 .accessibilityLabel(title)
-                .accessibilityValue(editor.summary(module))
+                .accessibilityValue(editor.summary(module, language: l10n.language))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityAction(named: FeatureStrings.clipboard(l10n.language).moveUp) { move(by: -1) }
                 .accessibilityAction(named: FeatureStrings.clipboard(l10n.language).moveDown) { move(by: 1) }
@@ -347,7 +350,7 @@ struct NotchSectionHeader: View {
             NotchSectionTile(module: module, shown: shown, side: 38)
             VStack(alignment: .leading, spacing: 3) {
                 Text(module.title(l10n.language)).font(.title3.weight(.semibold))
-                Text(editor.summary(module))
+                Text(editor.summary(module, language: l10n.language))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -392,6 +395,7 @@ extension NotchModule {
         switch self {
         case .controls: return .blue
         case .mixer: return .purple
+        case .displays: return .cyan
         case .music: return .pink
         case .clipboard: return .brown
         case .captures: return .indigo
