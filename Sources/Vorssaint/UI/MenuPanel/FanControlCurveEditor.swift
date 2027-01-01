@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import SwiftUI
 
 struct FanControlCurveEditor: View {
@@ -9,6 +10,7 @@ struct FanControlCurveEditor: View {
     let snapshot: FanControlSnapshot
     let temperatureUnit: TemperatureUnit
     let disabled: Bool
+    @AppStorage(DefaultsKey.fanControlShowLivePosition) private var showLivePosition = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -30,12 +32,19 @@ struct FanControlCurveEditor: View {
                 .controlSize(.small)
                 .disabled(disabled)
             }
+
+            Toggle(strings.showLivePosition, isOn: $showLivePosition)
+                .font(.system(size: 10))
+                .toggleStyle(.checkbox)
+                .controlSize(.mini)
         }
     }
 
     @ViewBuilder
     private func curveRule(at curveIndex: Int) -> some View {
         let curve = curveBinding(at: curveIndex)
+        let sensorTemperature = temperature(for: curve.wrappedValue.sensor)
+        let formattedReading = sensorTemperature.map(formattedTemperature)
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Picker(strings.sensor, selection: curve.sensor) {
@@ -50,8 +59,8 @@ struct FanControlCurveEditor: View {
 
                 Spacer(minLength: 4)
 
-                if let temperature = temperature(for: curve.wrappedValue.sensor) {
-                    Text(formattedTemperature(temperature))
+                if let formattedReading {
+                    Text(formattedReading)
                         .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -71,8 +80,11 @@ struct FanControlCurveEditor: View {
             }
 
             FanControlCurveGraph(points: curve.points,
+                                 liveTemperature: showLivePosition ? sensorTemperature : nil,
                                  accessibilityLabel: strings.curveGraph,
+                                 accessibilityValue: formattedReading ?? "",
                                  disabled: disabled)
+                .id(curve.wrappedValue.sensor)
                 .frame(height: 92)
 
             HStack {
@@ -233,19 +245,20 @@ struct FanControlCurveEditor: View {
 
 private struct FanControlCurveGraph: View {
     @Binding var points: [FanControlCurvePoint]
+    let liveTemperature: Double?
     let accessibilityLabel: String
+    let accessibilityValue: String
     let disabled: Bool
     @State private var draggedPoint: Int?
+    @State private var lastPointClick: (point: FanControlCurvePoint, date: Date)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let curvePath = Path { path in
-                for (index, point) in points.enumerated() {
-                    let position = position(for: point, in: size)
-                    index == 0 ? path.move(to: position) : path.addLine(to: position)
-                }
-            }
+            let curvePoints = points
+            let line = linePositions(in: size)
+            let curvePath = Path { $0.addLines(line) }
             ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(Color.primary.opacity(0.035))
@@ -263,19 +276,31 @@ private struct FanControlCurveGraph: View {
                 curvePath.stroke(Color.cyan,
                                  style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
 
-                ForEach(points.indices, id: \.self) { index in
+                ForEach(curvePoints.indices, id: \.self) { index in
                     Circle()
                         .fill(Color.cyan)
                         .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
                         .frame(width: draggedPoint == index ? 10 : 8,
                                height: draggedPoint == index ? 10 : 8)
-                        .position(position(for: points[index], in: geometry.size))
+                        .position(position(for: curvePoints[index], in: size))
+                }
+
+                if let liveTemperature,
+                   let reading = FanControlPolicy.curveOperatingPoint(points: curvePoints,
+                                                                      temperature: liveTemperature) {
+                    FanControlCurveMarker(position: position(temperature: reading.temperature,
+                                                             level: reading.level, in: size),
+                                          temperature: reading.temperature,
+                                          line: line,
+                                          animated: !reduceMotion)
+                        .allowsHitTesting(false)
                 }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 3)
                 .onChanged { value in
                     if draggedPoint == nil {
+                        lastPointClick = nil
                         draggedPoint = nearestPoint(to: value.startLocation, in: size)
                     }
                     guard let draggedPoint else { return }
@@ -284,13 +309,16 @@ private struct FanControlCurveGraph: View {
                 .onEnded { _ in draggedPoint = nil }
                 .exclusively(before: SpatialTapGesture().onEnded { value in
                     let location = value.location
+                    if let index = nearestPoint(to: location, in: size),
+                       squaredDistance(position(for: points[index], in: size), location) <= 36 {
+                        clickPoint(at: index)
+                        return
+                    }
+                    lastPointClick = nil
                     let hitStyle = StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
                     let hitArea = curvePath.strokedPath(hitStyle)
                     let clickedTemperature = temperature(at: location.x, in: size)
                     guard hitArea.contains(location),
-                          !points.contains(where: {
-                              squaredDistance(position(for: $0, in: size), location) <= 36
-                          }),
                           let updated = FanControlPolicy.addingCurvePoint(to: points,
                                                                         at: clickedTemperature) else { return }
                     points = updated
@@ -299,15 +327,30 @@ private struct FanControlCurveGraph: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(accessibilityValue)
+    }
+
+    /// The drawn line, with the first and last levels carried flat to the axis edges.
+    private func linePositions(in size: CGSize) -> [CGPoint] {
+        guard let first = points.first, let last = points.last else { return [] }
+        return [position(temperature: Double(FanControlPolicy.minimumCurveTemperature),
+                         level: Double(first.coolingLevel), in: size)]
+            + points.map { position(for: $0, in: size) }
+            + [position(temperature: Double(FanControlPolicy.maximumCurveTemperature),
+                        level: Double(last.coolingLevel), in: size)]
     }
 
     private func position(for point: FanControlCurvePoint, in size: CGSize) -> CGPoint {
+        position(temperature: Double(point.temperature), level: Double(point.coolingLevel), in: size)
+    }
+
+    private func position(temperature: Double, level: Double, in size: CGSize) -> CGPoint {
         let width = max(1, size.width - 12)
         let height = max(1, size.height - 12)
-        let x = Double(point.temperature - FanControlPolicy.minimumCurveTemperature)
+        let x = (temperature - Double(FanControlPolicy.minimumCurveTemperature))
             / Double(FanControlPolicy.maximumCurveTemperature
                      - FanControlPolicy.minimumCurveTemperature)
-        let y = 1 - Double(point.coolingLevel) / Double(FanControlPolicy.maximumCoolingLevel)
+        let y = 1 - level / Double(FanControlPolicy.maximumCoolingLevel)
         return CGPoint(x: 6 + CGFloat(x) * width, y: 6 + CGFloat(y) * height)
     }
 
@@ -333,6 +376,19 @@ private struct FanControlCurveGraph: View {
             + Int((fraction * CGFloat(temperatureRange)).rounded())
     }
 
+    /// A double click removes the point. Pairing the clicks here, not with a two-click gesture,
+    /// keeps adding a point immediate and never removes the one the first click just added.
+    private func clickPoint(at index: Int) {
+        guard let last = lastPointClick, last.point == points[index],
+              Date().timeIntervalSince(last.date) <= NSEvent.doubleClickInterval else {
+            lastPointClick = (points[index], Date())
+            return
+        }
+        lastPointClick = nil
+        guard points.count > FanControlPolicy.minimumCurvePointCount else { return }
+        points.remove(at: index)
+    }
+
     private func movePoint(at index: Int, to location: CGPoint, in size: CGSize) {
         guard points.indices.contains(index) else { return }
         let height = max(1, size.height - 12)
@@ -355,5 +411,71 @@ private struct FanControlCurveGraph: View {
         level = min(FanControlPolicy.maximumCoolingLevel,
                     max(FanControlPolicy.minimumCoolingLevel, level))
         points[index] = FanControlCurvePoint(temperature: temperature, coolingLevel: level)
+    }
+}
+
+/// Core Animation moves the dot, so SwiftUI does not re-evaluate the graph on every frame.
+private struct FanControlCurveMarker: NSViewRepresentable {
+    let position: CGPoint
+    let temperature: Double
+    let line: [CGPoint]
+    let animated: Bool
+
+    func makeNSView(context: Context) -> FanControlCurveMarkerView { FanControlCurveMarkerView() }
+
+    func updateNSView(_ view: FanControlCurveMarkerView, context: Context) {
+        view.move(to: position, temperature: temperature, along: line, animated: animated)
+    }
+}
+
+private final class FanControlCurveMarkerView: NSView {
+    private let dot = CALayer()
+    private var line: [CGPoint] = []
+    private var shownTemperature = 0.0
+
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        dot.bounds = CGRect(x: 0, y: 0, width: 12, height: 12)
+        dot.cornerRadius = 6
+        dot.backgroundColor = NSColor.systemRed.cgColor
+        dot.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
+        dot.borderWidth = 1
+        layer?.addSublayer(dot)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func move(to position: CGPoint, temperature: Double, along line: [CGPoint], animated: Bool) {
+        if !animated { dot.removeAnimation(forKey: "slide") }
+        let lineChanged = line != self.line
+        // A steady Mac's reading still wavers by a degree; the dot rests until it really moves.
+        guard lineChanged || abs(temperature - shownTemperature) >= FanControlPolicy.curveHysteresis else { return }
+        self.line = line
+        shownTemperature = temperature
+        let start = dot.presentation()?.position ?? dot.position
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        dot.position = position
+        CATransaction.commit()
+        // An edited or resized line moves under the dot, so the dot goes with it at once.
+        guard animated, !lineChanged else {
+            dot.removeAnimation(forKey: "slide")
+            return
+        }
+        let corners = line.filter { $0.x > min(start.x, position.x) && $0.x < max(start.x, position.x) }
+        let path = CGMutablePath()
+        path.addLines(between: [start] + (start.x < position.x ? corners : corners.reversed()) + [position])
+        let slide = CAKeyframeAnimation(keyPath: "position")
+        slide.path = path
+        slide.calculationMode = .paced
+        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        // Slightly longer than the one-second refresh, so a steady climb never stops between readings.
+        slide.duration = 1.2
+        slide.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        dot.add(slide, forKey: "slide")
     }
 }
