@@ -64,7 +64,7 @@ enum AlertSoundStrings {
 
     private static func names(for language: AppLanguage) -> [String: String] {
         switch language {
-        case .enUS:
+        case .enUS, .pl:
             return english
         case .nl:
             return dutch

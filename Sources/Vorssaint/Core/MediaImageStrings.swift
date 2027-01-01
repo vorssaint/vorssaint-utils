@@ -65,6 +65,7 @@ struct MediaImageConverterStrings {
     static func localized(_ language: AppLanguage) -> MediaImageConverterStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -144,6 +145,66 @@ extension MediaImageConverterStrings {
         batchSavedFormat: "%d images saved",
         batchPartialFormat: "%d saved, %d failed",
         batchSummaryHeaderFormat: "%d saved, %d failed",
+        batchSummaryItemFormat: "%@ -> %@"
+    )
+
+    static let pl = MediaImageConverterStrings(
+        filesSelectedFormat: "Wybrano pliki %d",
+        profile: "Profil",
+        noProfile: "Brak profilu",
+        profileName: "Nazwa profilu",
+        saveAsNew: "Zapisz nowy",
+        updateProfile: "Zaktualizuj",
+        deleteProfile: "Usuń profil",
+        profileModified: "Zmodyfikowany",
+        profileDefaultNameFormat: "Profil %d",
+        presetWeb: "Internet",
+        presetSocial: "Social media",
+        presetDocs: "Dokumenty",
+        resize: "Zmień rozmiar",
+        resizeNone: "Bez zmian",
+        resizeMax: "Maksymalna długość boku",
+        resizeWidth: "Szerokość",
+        resizeHeight: "Wysokość",
+        resizeExact: "Własne",
+        exactStretch: "Rozciągnij",
+        exactFit: "Dopasuj",
+        exactFill: "Wypełnienie",
+        height: "Wysokość",
+        watermark: "Znak wodny",
+        watermarkOff: "Wyłączony",
+        watermarkText: "Tekst",
+        watermarkLogo: "Logo",
+        watermarkBoth: "Tekst + logo",
+        watermarkTextPlaceholder: "Tekst znaku wodnego",
+        noLogo: "Brak logo",
+        chooseLogo: "Wybierz logo",
+        position: "Pozycja",
+        topLeft: "U góry po lewej",
+        topRight: "U góry po prawej",
+        center: "Środek",
+        bottomLeft: "Na dole po lewej",
+        bottomRight: "Prawy dolny róg",
+        opacity: "Nieprzezroczystość",
+        margin: "Margines",
+        scale: "Skala",
+        rename: "Zmień nazwę",
+        preview: "Podgląd",
+        outputName: "Wyjście",
+        background: "Tło",
+        backgroundTransparent: "Przezroczyste",
+        backgroundWhite: "Białe",
+        backgroundBlack: "Czarne",
+        preserveDate: "Zachowaj oryginalną datę modyfikacji",
+        saveInSubfolder: "Zapisz w podfolderze „Converted”.",
+        moreOptions: "Więcej opcji",
+        tooLarge: "Wymiary te są zbyt duże, aby można je było bezpiecznie przetwarzać. Wybierz mniejszy rozmiar.",
+        copySummary: "Skopiuj podsumowanie",
+        savedBytesFormat: "%@ zapisano",
+        grewBytesFormat: "%@ większy",
+        batchSavedFormat: "Zapisane obrazy: %d",
+        batchPartialFormat: "%d zapisany, %d nie powiódł się",
+        batchSummaryHeaderFormat: "%d zapisany, %d nie powiódł się",
         batchSummaryItemFormat: "%@ -> %@"
     )
 

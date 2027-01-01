@@ -43,6 +43,7 @@ extension FeatureStrings {
     static func permissionGuide(_ language: AppLanguage) -> PermissionGuideStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -130,6 +131,28 @@ extension PermissionGuideStrings {
         diskFailure: "You may need to allow access to the folders containing these items.",
         diskHint: "If Vorssaint is missing, add it with +. When available, choose just the folders you need.",
         trashHint: "Opens the uninstaller when you move an app to the Trash in Finder. Requires access to the Trash."
+    )
+
+    static let pl = PermissionGuideStrings(
+        title: "Pozostał jeden krok",
+        stepOpen: "macOS otworzył Ustawienia systemowe na prawej liście.",
+        stepToggle: "Włącz Vorssaint na tej liście.",
+        stepReturn: "Wracać. Ta karta zauważa sama.",
+        waiting: "Oczekiwanie na pozwolenie…",
+        granted: "Pozwolenie udzielone!",
+        closeHelp: "Zamknij",
+        staleHint: "Jesteś już na tej liście? Ten wpis należy do wcześniejszej kopii aplikacji. Zacznij od nowa, aby go wymienić.",
+        startOver: "Zacznij od nowa",
+        relaunch: "Uruchom ponownie, aby zastosować",
+        partial: "Częściowy dostęp",
+        privacy: "Prywatność i ochrona",
+        appControlTitle: "Sterowanie aplikacjami",
+        appControl: "Zastępowanie ochrony systemu i aplikacji",
+        chooseApps: "Wybierz aplikacje, którymi Vorssaint może sterować.",
+        diskScan: "Możesz uwzględnić chronione foldery podczas skanowania.",
+        diskFailure: "Może być konieczne zezwolenie na dostęp do folderów zawierających te elementy.",
+        diskHint: "Jeśli brakuje Vorssaint, dodaj aplikację przyciskiem +. Gdy to możliwe, wybierz tylko potrzebne foldery.",
+        trashHint: "Otwiera deinstalator po przeniesieniu aplikacji do Kosza w Finderze. Wymaga dostępu do Kosza."
     )
 
     static let nl = PermissionGuideStrings(

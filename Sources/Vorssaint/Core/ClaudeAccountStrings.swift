@@ -24,6 +24,13 @@ extension FeatureStrings {
             unknownAccount: "No account identified in this profile.",
             noLimits: "Claude Code has not returned limits for this account yet.",
             signInHelp: "How to sign in to another Claude account")
+        case .pl: return ClaudeAccountStrings(
+            title: "Konto Claude", defaultAccount: "Konto domyślne", chooseFolder: "Wybierz folder konta…",
+            explanation: "Wybierz profil, w którym zalogowano się już do Claude Code. Dane o użyciu pochodzą z sesji tego profilu, a Claude Code sprawdza limity jego konta. Zmiana wyboru nie zmienia konta w innych aplikacjach.",
+            invalidFolder: "Wybierz istniejący folder własnego profilu Claude Code z jego plikiem .claude.json. Inni użytkownicy nie mogą mieć prawa zapisu do folderu, a plik nie może być dowiązaniem.",
+            unknownAccount: "Nie rozpoznano konta w tym profilu.",
+            noLimits: "Claude Code nie zwrócił jeszcze limitów dla tego konta.",
+            signInHelp: "Jak zalogować się na inne konto Claude")
         case .nl: return ClaudeAccountStrings(
             title: "Claude-account", defaultAccount: "Standaardaccount", chooseFolder: "Kies accountmap…",
             explanation: "Kies een profiel dat al is ingelogd bij Claude Code. Het gebruik komt uit de sessies van dat profiel en Claude Code controleert de limieten van het account. Deze keuze wijzigt het account in je andere apps niet.",

@@ -6,7 +6,7 @@ import Foundation
 enum LocalizationTests {
     static let languages: [(AppLanguage, Strings)] = [
         (.enUS, .enUS), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
-        (.sk, .sk), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
+        (.sk, .sk), (.pl, .pl), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
         (.zhHans, .zhHans), (.zhTW, .zhTW), (.zhHK, .zhHK), (.ca, .ca),
     ]
 
@@ -24,6 +24,18 @@ enum LocalizationTests {
                      "\(name): translated fields match the English schema")
         let empty = values.filter { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.keys.sorted()
         suite.expect(empty.isEmpty, "\(name): missing text in \(empty.joined(separator: ", "))")
+        if name.hasSuffix("/pl") {
+            let variable = try! NSRegularExpression(pattern: #"\{\{[^}]+\}\}"#)
+            func tokens(_ text: String) -> [String] {
+                let source = text as NSString
+                return variable.matches(in: text, range: NSRange(location: 0, length: source.length))
+                    .map { source.substring(with: $0.range) }
+            }
+            for (field, original) in base where !tokens(original).isEmpty {
+                suite.expect(tokens(values[field] ?? "") == tokens(original),
+                             "\(name).\(field): preserves executable snippet variables")
+            }
+        }
         let dashes = values.filter { $0.value.contains("\u{2014}") }.keys.sorted()
         suite.expect(dashes.isEmpty, "\(name): em-dash in \(dashes.joined(separator: ", "))")
         if name.hasSuffix("/nl") {
@@ -43,7 +55,7 @@ enum LocalizationTests {
             let actual = values[field].flatMap(TestFormat.parse)
             suite.expect(expected != nil && actual?.arguments == expected?.arguments,
                          "\(name).\(field): format arguments retain their positions and types")
-            if name.hasSuffix("/nl") || name.hasSuffix("/cs") || name.hasSuffix("/ca") {
+            if name.hasSuffix("/nl") || name.hasSuffix("/cs") || name.hasSuffix("/ca") || name.hasSuffix("/pl") {
                 suite.expect(expected != nil && actual?.tokens == expected?.tokens,
                              "\(name).\(field): preserves exact format tokens in source order")
             }
@@ -114,6 +126,7 @@ enum LocalizationTests {
         let examples: [(String, AppLanguage)] = [
             ("ca", .ca), ("ca-ES", .ca), ("ca-AD", .ca), ("CA_fr", .ca), ("ca_IT", .ca),
             ("cad", .enUS), ("cad-US", .enUS), ("cad_US", .enUS), ("en-CA", .enUS), ("zz_CA", .enUS),
+            ("pl", .pl), ("pl-PL", .pl), ("PL_pl", .pl), ("plx", .enUS), ("en-PL", .enUS),
             ("cs", .cs), ("cs-CZ", .cs), ("cs-SK", .cs), ("CS_us", .cs),
             ("csb-PL", .enUS), ("csb_PL", .enUS), ("cz", .enUS), ("en-CZ", .enUS),
             ("nl", .nl), ("nl-NL", .nl), ("nl-BE", .nl), ("NL_be", .nl),
@@ -324,6 +337,7 @@ enum LocalizationTests {
             .es: ("hasta ", "ancho y alto ÷ 2, mín. \(minimum) px", "desde el editor"),
             .ca: ("fins a ", "dimensions a la meitat, mín. \(minimum) px", "des de l’editor"),
             .sk: ("najviac ", "polovičné rozmery, min. \(minimum) px", "z editora"),
+            .pl: ("do ", "połowa szerokości i wysokości, min. \(minimum) px", "z edytora"),
             .cs: ("až ", "poloviční rozměry, min. \(minimum) px", "z editoru"),
             .de: ("bis zu ", "halbe Breite und Höhe, mind. \(minimum) px", "aus dem Editor"),
             .fr: ("jusqu’à ", "dimensions ÷ 2, min. \(minimum) px", "depuis l’éditeur"),
@@ -353,6 +367,10 @@ enum LocalizationTests {
         recorderQualityChecks(suite)
         formattingChecks(suite)
         systemLanguageChecks(suite)
+        suite.expect(AppLanguage.pl.displayName == "Polski" && AppLanguage.pl.rawValue == "pl",
+                     "Polish is selectable in Settings")
+        suite.expect(AppLanguage.pl.formattingLocale(system: Locale(identifier: "pl_PL")).language.languageCode?.identifier == "pl",
+                     "Polish dates and times use Polish vocabulary")
         catalanChecks(suite)
         czechChecks(suite)
         dutchChecks(suite)

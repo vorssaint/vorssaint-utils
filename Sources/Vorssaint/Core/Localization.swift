@@ -14,6 +14,8 @@ enum CountAgreement {
     /// Slovak and Czech use the whole number. Only 1 takes the first form
     /// and only 2 through 4 take the middle one. Both 21 and 22 take the last.
     case byWholeNumber
+    /// Polish: only 1 is singular; numbers ending in 2–4 use the few form, except 12–14.
+    case polish
 }
 
 /// Languages the interface can use. The first launch defaults to the system
@@ -26,6 +28,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case ru = "ru"
     case es = "es"
     case sk = "sk"
+    case pl = "pl"
     case cs = "cs"
     case de = "de"
     case fr = "fr"
@@ -46,6 +49,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         switch self {
         case .ru, .uk: return .byLastDigits
         case .sk, .cs: return .byWholeNumber
+        case .pl: return .polish
         default: return .oneAndMany
         }
     }
@@ -60,6 +64,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .ru: return "Русский"
         case .es: return "Español"
         case .sk: return "Slovenčina"
+        case .pl: return "Polski"
         case .cs: return "Čeština"
         case .de: return "Deutsch"
         case .fr: return "Français"
@@ -137,6 +142,7 @@ extension Strings {
     static func localized(_ language: AppLanguage) -> Strings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr

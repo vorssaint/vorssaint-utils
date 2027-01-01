@@ -16,6 +16,10 @@ extension FeatureStrings {
             title: "Dynamic Island Gestures",
             description: "Open and close the Dynamic Island with scrolling, and swipe to change tracks or pages.",
             hint: "Scroll down to open. Scroll up over the top row to close. Swipe left or right over the music to change tracks. Swipe sideways over the top row or any other page to move between pages. Lists keep their own scrolling.")
+        case .pl: return NotchGestureStrings(
+            title: "Gesty Dynamic Island",
+            description: "Otwieraj i zamykaj Dynamic Island przez przewijanie, a przesuwaj palcem, aby zmieniać utwory lub strony.",
+            hint: "Przewiń w dół, aby otworzyć. Przewiń w górę nad górnym wierszem, aby zamknąć. Przesuń palcem w lewo lub w prawo nad odtwarzaczem muzyki, aby zmienić utwór. Przesuń poziomo nad górnym wierszem lub inną stroną, aby zmienić stronę. Listy zachowują własne przewijanie.")
         case .nl: return NotchGestureStrings(
             title: "Dynamic Island-gebaren",
             description: "Open en sluit Dynamic Island door te scrollen en veeg om van nummer of pagina te wisselen.",
