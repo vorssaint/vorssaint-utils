@@ -13,8 +13,10 @@ enum NotchLyricsContract {
     enum Preferences {
         static var enabled = true
         static var online = false
+        static var pinned = false
         static func isEnabled() -> Bool { enabled }
         static func onlineEnabled() -> Bool { enabled && online }
+        static func isPinned() -> Bool { enabled && pinned }
         static let maximumBytes = ProductionLyricsParser.maximumBytes
         static let maximumSearchBytes = ProductionLyricsParser.maximumSearchBytes
         typealias Candidate = ProductionLyricsParser.Candidate
@@ -709,7 +711,12 @@ enum NotchMusicHardeningTests {
     private static func lyricLifecycle(_ suite: TestSuite) {
         NotchLyricsContract.Preferences.enabled = true
         NotchLyricsContract.Preferences.online = false
-        defer { NotchLyricsContract.Preferences.enabled = true; NotchLyricsContract.Preferences.online = false }
+        NotchLyricsContract.Preferences.pinned = false
+        defer {
+            NotchLyricsContract.Preferences.enabled = true
+            NotchLyricsContract.Preferences.online = false
+            NotchLyricsContract.Preferences.pinned = false
+        }
         let current = playback("current"), next = playback("next")
         let identity = NotchMusicIdentity(current)
         let imported = NotchLyrics(lines: [NotchLyricLine(time: 1, text: "Imported")], plain: "", instrumental: false)
@@ -907,6 +914,35 @@ enum NotchMusicHardeningTests {
                          "without a valid ID the adapter's revision includes the duration")
             changed(a, b, "a metadata-only match cannot keep the old lyrics")
         }
+
+        // Pinned compact lyrics keep loading across collapse and track switches,
+        // and stop once unpinned.
+        NotchLyricsContract.Preferences.enabled = true
+        NotchLyricsContract.Preferences.online = true
+        NotchLyricsContract.Preferences.pinned = true
+        let pinnedService = NotchLyricsContract.Service()
+        let songA = playback("Track A")
+        let songB = playback("Track B")
+        pinnedService.update(playback: songA, visible: true)
+        pinnedService.setPinnedCompact(playback: songA, active: true)
+        let firstLoadSession = pinnedService.session
+        pinnedService.hide()
+        suite.expect(pinnedService.active && !pinnedService.panelVisible && pinnedService.pinnedCompact
+                     && firstLoadSession?.cancelled == false && pinnedService.loads.count == 1,
+                     "closing the expanded lyrics panel keeps pinned compact lyrics active")
+        pinnedService.playbackChanged(songB)
+        suite.expect(pinnedService.active && pinnedService.pinnedCompact && pinnedService.loads.count == 2
+                     && pinnedService.track == NotchMusicIdentity(songB),
+                     "track changes while collapsed and pinned automatically fetch lyrics for the next song")
+        let secondLoadSession = pinnedService.session
+        NotchLyricsContract.Preferences.pinned = false
+        pinnedService.setPinnedCompact(playback: songB, active: false)
+        suite.expect(!pinnedService.active && !pinnedService.pinnedCompact && secondLoadSession?.cancelled == true,
+                     "unpinning compact lyrics cancels in-flight lookups")
+        let songC = playback("Track C")
+        pinnedService.playbackChanged(songC)
+        suite.expect(!pinnedService.active && pinnedService.loads.count == 2,
+                     "track changes after unpinning do not fetch lyrics while collapsed")
     }
 
     private static func lyricLookup(_ suite: TestSuite) {

@@ -1896,6 +1896,89 @@ enum NotchTests {
                   == (Layout.endInset + titleOnly + Layout.spacing + short.compactActivityWingWidth - Layout.coverInset(short))
                      .rounded(.up),
                "a strip too short for a second line names only the title and measures only it")
+
+        // Pinned compact lyrics on hanging notch and floating capsule.
+        let baseNotch = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32, compactSideRoom: 200)
+        let plainNotch = baseNotch.compactMusicGeometry(lyricsTextWidth: nil)
+        let pinnedShort = baseNotch.compactMusicGeometry(lyricsTextWidth: 40)
+        let pinnedMedium = baseNotch.compactMusicGeometry(lyricsTextWidth: 260)
+        let pinnedLong = baseNotch.compactMusicGeometry(lyricsTextWidth: 900)
+        suite.expect(plainNotch == baseNotch.compactMusicGeometry && plainNotch.compactLyricsHeight == 0,
+               "absent compact lyrics keep the hanging music strip unchanged")
+        let pinnedShortMulti = baseNotch.compactMusicGeometry(lyricsTextWidth: 40, lyricsLineCount: 3)
+        suite.expect(pinnedShort.compactLyricsHeight == NotchCompactLyricsLayout.notchRowHeight
+               && pinnedShort.compactActivitySize.height == baseNotch.stripHeight + NotchCompactLyricsLayout.notchRowHeight
+               && pinnedShort.compactActivitySize.width >= plainNotch.compactActivitySize.width
+               && pinnedShort.compactActivityWingWidth >= pinnedShort.compactMusicArtworkInset + pinnedShort.compactMusicArtworkSide
+               && pinnedShort.compactActivityWingWidth >= pinnedShort.compactMusicBarsInset + NotchLayout.compactMusicBarsWidth
+               && pinnedShortMulti.compactActivityWingWidth >= pinnedShortMulti.compactMusicArtworkInset + pinnedShortMulti.compactMusicArtworkSide
+               && pinnedShortMulti.compactActivityWingWidth >= pinnedShortMulti.compactMusicBarsInset + NotchLayout.compactMusicBarsWidth,
+               "short lyrics widen enough for the taller top shoulders so cover and equalizer keep their margin")
+        suite.expect(pinnedMedium.compactActivitySize.width > plainNotch.compactActivitySize.width
+               && pinnedMedium.compactActivitySize.width <= NotchCompactLyricsLayout.maximumNotchWidth
+               && pinnedLong.compactActivitySize.width <= NotchCompactLyricsLayout.maximumNotchWidth
+               && pinnedLong.compactLyricsHorizontalInset > NotchLayout.shoulder(height: pinnedLong.compactActivitySize.height),
+               "longer lyrics widen the hanging strip up to its cap and keep clear of corners")
+        let tightNotch = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, menuBarHeight: 32, compactSideRoom: 60)
+        let pinnedTight = tightNotch.compactMusicGeometry(lyricsTextWidth: 400)
+        suite.expect(pinnedTight.compactActivitySize.width <= 180 + 60 * 2
+               && pinnedTight.compactActivitySize.height == tightNotch.stripHeight + NotchCompactLyricsLayout.notchRowHeight,
+               "pinned lyrics widen only within the available menu-bar room")
+        let capsuleBase = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
+                                        compactSideRoom: 220, silhouette: .capsule)
+        let capsulePlain = NotchCapsuleLayout.musicSurface(title: nil, geometry: capsuleBase)
+        let capsuleLyrics = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 260, geometry: capsuleBase)
+        let capsuleMulti = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 260, lyricsLineCount: 3, geometry: capsuleBase)
+        let capsuleLong = NotchCapsuleLayout.musicSurface(title: nil, lyricsTextWidth: 900, geometry: capsuleBase)
+        let notchZeroLines = baseNotch.compactMusicGeometry(lyricsTextWidth: 260, lyricsLineCount: 0)
+        let notchMulti = baseNotch.compactMusicGeometry(lyricsTextWidth: 260, lyricsLineCount: 3)
+        suite.expect(notchZeroLines == plainNotch
+               && notchMulti.compactLyricsHeight == NotchCompactLyricsLayout.notchHeight(forLines: 3)
+               && capsuleLyrics.height == capsuleBase.stripHeight + NotchCompactLyricsLayout.capsuleRowHeight
+               && capsuleMulti.height == capsuleBase.stripHeight + NotchCompactLyricsLayout.capsuleHeight(forLines: 3)
+               && capsuleLyrics.width > capsulePlain.width
+               && capsuleLong.width <= NotchCapsuleLayout.Maximum.musicLyrics + NotchLayout.shoulder(height: capsuleLong.height) * 2
+               && capsuleLong.width <= NotchCapsuleLayout.availableWidth(capsuleBase),
+               "floating capsule and hanging notch scale dynamically with pinned lyric line count within caps")
+
+        // Swipe up on collapsed island dismisses pinned lyrics only when allowed.
+        var dismissGesture = NotchGestureSupport()
+        _ = dismissGesture.handle(x: 0, y: -5, timestamp: 1, began: true, ended: false, momentum: false,
+                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                  expanded: false, allowDismissCompact: true)
+        let dismissAction = dismissGesture.handle(x: 0, y: -20, timestamp: 1.05, began: false, ended: false, momentum: false,
+                                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                                  expanded: false, allowDismissCompact: true)
+        var ignoredGesture = NotchGestureSupport()
+        _ = ignoredGesture.handle(x: 0, y: -5, timestamp: 2, began: true, ended: false, momentum: false,
+                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                  expanded: false, allowDismissCompact: false)
+        let ignoredAction = ignoredGesture.handle(x: 0, y: -20, timestamp: 2.05, began: false, ended: false, momentum: false,
+                                                  precise: true, hasPhase: true, allowVertical: true, allowHorizontal: false,
+                                                  expanded: false, allowDismissCompact: false)
+        suite.expect(dismissAction == .dismissCompactLyrics && ignoredAction == nil,
+                     "swiping up while collapsed dismisses compact lyrics only when compact lyrics are showing")
+
+        // Active compact lyric marquee scrolls only overflowing lines and fits within verse duration.
+        suite.expect(NotchCompactLyricsLayout.marqueeSchedule(textWidth: 200, availableWidth: 300, lineDuration: 4) == nil
+                     && NotchCompactLyricsLayout.marqueeSchedule(textWidth: 302, availableWidth: 300, lineDuration: 4) == nil,
+                     "lines that fit within the island do not marquee")
+        let timedMarquee = NotchCompactLyricsLayout.marqueeSchedule(textWidth: 420, availableWidth: 300, lineDuration: 3.5)
+        let untimedMarquee = NotchCompactLyricsLayout.marqueeSchedule(textWidth: 420, availableWidth: 300, lineDuration: nil)
+        suite.expect(timedMarquee != nil && timedMarquee!.overflow == 120
+                     && timedMarquee!.delay + timedMarquee!.duration < 3.5
+                     && untimedMarquee != nil && untimedMarquee!.overflow == 120 && untimedMarquee!.duration >= 1.2,
+                     "overflowing active lyrics schedule a smooth marquee sized to finish before the next line")
+
+        // Under Reduce Motion, overflowing active lines wrap instead of scrolling and stay capped.
+        let shortWrapped = NotchCompactLyricsLayout.wrappedLineCount(for: "Ho!", availableWidth: 280)
+        let longLine = "Finally divided by a word so undecided and there's nowhere to go"
+        let longWrapped = NotchCompactLyricsLayout.wrappedLineCount(for: longLine, availableWidth: 280)
+        let hugeLine = Array(repeating: longLine, count: 6).joined(separator: " ")
+        let cappedWrapped = NotchCompactLyricsLayout.wrappedLineCount(for: hugeLine, availableWidth: 200)
+        suite.expect(shortWrapped == 1 && longWrapped >= 2 && longWrapped <= NotchCompactLyricsLayout.maximumWrappedLines
+                     && cappedWrapped == NotchCompactLyricsLayout.maximumWrappedLines,
+                     "Reduce Motion wrapped line count stays 1 for short lines, wraps long lines and caps at maximumWrappedLines")
     }
 
     private static func activitySelectionContracts(_ suite: TestSuite) {

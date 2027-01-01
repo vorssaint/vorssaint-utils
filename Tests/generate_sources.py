@@ -3019,7 +3019,8 @@ def main():
     write("NotchLyricsLifecycle.swift", "import Foundation\nimport UniformTypeIdentifiers\n\nextension NotchLyricsContract {\n"
           + "final class Service {\nvar memory = NotchLyricsMemory()\n"
           + "var lyrics: NotchLyrics? { memory.lyrics }\nvar track: NotchMusicIdentity? { memory.track }\n"
-          + "var visible = false\nvar online = false\nvar generation = UUID()\nvar state: State = .idle\n"
+          + "var panelVisible = false\nvar pinnedCompact = false\nvar active = false\nvar visible: Bool { active }\n"
+          + "var online = false\nvar generation = UUID()\nvar state: State = .idle\n"
           + "var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?\n"
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
@@ -3027,6 +3028,8 @@ def main():
           + "func load(_ track: NotchMusicIdentity) { loads.append(track); state = .loading; session = Session() }\n"
           + lyrics_playback
           + declaration(lyrics, "    func update(playback:")
+          + declaration(lyrics, "    func setPinnedCompact(")
+          + declaration(lyrics, "    private func reconcile(")
           + declaration(lyrics, "    func playbackChanged(")
           + declaration(lyrics, "    func hide()")
           + declaration(lyrics, "    func stop()")
@@ -3038,13 +3041,16 @@ def main():
     write("NotchLyricsLookup.swift", "import Foundation\n\nextension NotchLyricsContract {\n"
           + "final class LookupService {\nvar memory = NotchLyricsMemory()\n"
           + "var lyrics: NotchLyrics? { memory.lyrics }\nvar track: NotchMusicIdentity? { memory.track }\n"
-          + "var visible = false\nvar online = false\nvar generation = UUID()\nvar state: State = .idle\n"
+          + "var panelVisible = false\nvar pinnedCompact = false\nvar active = false\nvar visible: Bool { active }\n"
+          + "var online = false\nvar generation = UUID()\nvar state: State = .idle\n"
           + "var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?\n"
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
           + "var session: Session?\nvar importPanel: Panel?\n"
           + lyrics_playback
           + declaration(lyrics, "    func update(playback:")
+          + declaration(lyrics, "    func setPinnedCompact(")
+          + declaration(lyrics, "    private func reconcile(")
           + declaration(lyrics, "    func playbackChanged(")
           + declaration(lyrics, "    func retry()")
           + declaration(lyrics, "    func hide()")

@@ -16,7 +16,9 @@ final class NotchLyricsService: ObservableObject {
     private var spotifyStart: SpotifyStart?
     private var session: URLSession?
     private var generation = UUID()
-    private var visible = false
+    private var panelVisible = false
+    private var pinnedCompact = false
+    private var active = false
     private var online = false
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
@@ -67,14 +69,26 @@ final class NotchLyricsService: ObservableObject {
 
     func update(playback: NotchPlayback?, visible: Bool) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        panelVisible = visible && playback != nil
+        reconcile(playback: playback)
+    }
+
+    /// Keeps timed lyrics loaded for the collapsed music strip while pinned.
+    func setPinnedCompact(playback: NotchPlayback?, active pinned: Bool) {
+        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        pinnedCompact = pinned && playback != nil && NotchLyricsSupport.isPinned()
+        reconcile(playback: playback)
+    }
+
+    private func reconcile(playback: NotchPlayback?) {
         let next = playback.map(NotchMusicIdentity.init)
-        let wanted = visible && next != nil
+        let wanted = (panelVisible || pinnedCompact) && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
         let changedTrack = next != nil && next != track && !isShortened(next, playback: playback)
-        guard changedTrack || wanted != self.visible || online != self.online else { return }
+        guard changedTrack || wanted != active || online != self.online else { return }
         cancel()
         if changedTrack { spotifyStart = nil; memory.select(next); settledAttempt = nil }
-        self.visible = wanted
+        active = wanted
         self.online = online
         guard wanted, let track else { state = lyrics == nil ? .idle : .ready; return }
         if lyrics != nil { state = .ready; return }
@@ -101,18 +115,25 @@ final class NotchLyricsService: ObservableObject {
             }
         }
         guard next != track else { spotifyStart = nil; return }
-        let wasVisible = visible
+        let wasPanelVisible = panelVisible
+        let wasPinned = pinnedCompact
         cancel()
         spotifyStart = sample
         memory.select(next)
         settledAttempt = nil
-        visible = false
+        panelVisible = false
+        pinnedCompact = false
+        active = false
         state = .idle
-        if let playback { update(playback: playback, visible: wasVisible) }
+        if let playback {
+            panelVisible = wasPanelVisible
+            pinnedCompact = wasPinned && NotchLyricsSupport.isPinned() && playback.isPlaying
+            reconcile(playback: playback)
+        }
     }
 
     func retry() {
-        guard visible, NotchLyricsSupport.onlineEnabled(), let track else { return }
+        guard active, NotchLyricsSupport.onlineEnabled(), let track else { return }
         cancel()
         settledAttempt = nil
         let key = NotchLyricsSupport.artistCacheKey(for: track)
@@ -126,20 +147,27 @@ final class NotchLyricsService: ObservableObject {
     func resetOffset() { memory.resetOffset() }
 
     func hide() {
-        cancel()
-        visible = false
+        panelVisible = false
         if !NotchLyricsSupport.isEnabled() {
-            spotifyStart = nil
-            memory.clear()
-            settledAttempt = nil
-            artistCache.removeAll()
+            stop()
+            return
         }
+        if pinnedCompact && NotchLyricsSupport.isPinned() {
+            importPanel?.cancel(nil)
+            importPanel = nil
+            return
+        }
+        cancel()
+        pinnedCompact = false
+        active = false
         state = lyrics == nil ? .idle : .ready
     }
 
     func stop() {
         cancel()
-        visible = false
+        panelVisible = false
+        pinnedCompact = false
+        active = false
         online = false
         spotifyStart = nil
         memory.clear()
@@ -184,7 +212,7 @@ final class NotchLyricsService: ObservableObject {
     }
 
     private func acceptsResult(for track: NotchMusicIdentity, generation requested: UUID) -> Bool {
-        visible && generation == requested && self.track == track && NotchLyricsSupport.onlineEnabled()
+        active && generation == requested && self.track == track && NotchLyricsSupport.onlineEnabled()
     }
 
     private func finish(_ lyrics: NotchLyrics?, for track: NotchMusicIdentity, failed: Bool) {
@@ -335,7 +363,7 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func importLyrics() {
-        guard visible, NotchLyricsSupport.isEnabled(), let track, importPanel == nil,
+        guard panelVisible, NotchLyricsSupport.isEnabled(), let track, importPanel == nil,
               let parent = NotchService.shared.presentationWindow,
               canReturnToLyrics(parent, track: track) else { return }
         let panel = NSOpenPanel()
@@ -382,7 +410,7 @@ final class NotchLyricsService: ObservableObject {
                 }
                 let imported = lines
                 DispatchQueue.main.async {
-                    guard self.generation == importedGeneration, self.track == track, self.visible,
+                    guard self.generation == importedGeneration, self.track == track, self.panelVisible,
                           NotchLyricsSupport.isEnabled() else { return }
                     guard self.memory.replace(imported.isEmpty ? nil : NotchLyrics(lines: imported, plain: "", instrumental: false),
                                               for: track) else { return }
@@ -399,7 +427,7 @@ final class NotchLyricsService: ObservableObject {
 
     private func canReturnToLyrics(_ window: NSWindow, track expected: NotchMusicIdentity) -> Bool {
         let notch = NotchService.shared
-        return visible && track == expected && NotchLyricsSupport.isEnabled()
+        return panelVisible && track == expected && NotchLyricsSupport.isEnabled()
             && notch.acceptsUserInteraction && notch.presentationWindow === window && window.isVisible
             && notch.expanded && notch.selected == .music && !notch.showingAppPanel
             && notch.selectedMetric == nil && notch.captureControls == nil
