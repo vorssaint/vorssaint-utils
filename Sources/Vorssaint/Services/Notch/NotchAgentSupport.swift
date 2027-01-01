@@ -360,9 +360,15 @@ enum NotchAgentSupport {
         return rows
     }
 
+    /// Account cards, the default Claude limits card, which says how current
+    /// its reading is, and the Resets card that names its account.
+    static func hasStatusLine(_ tile: NotchAgentTile) -> Bool {
+        tile.accountID != nil || tile.namesDefaultAccount || (tile.card == .limits && tile.provider == .claude)
+    }
+
     static func height(of row: [NotchAgentTile]) -> CGFloat {
         if row.contains(where: \.card.fullWidth) { return chartHeight }
-        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        let base = row.contains(where: hasStatusLine) ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
         // Vertical padding, header and header gap take 44 points. Each idle
         // mark needs 15 points, with a 5-point gap between providers.
