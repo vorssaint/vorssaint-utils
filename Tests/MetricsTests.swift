@@ -253,7 +253,10 @@ struct MetricsTests {
                 UninstallerCommandBarCleanupTests.run(suite)
                 SelfUninstallContract.run(suite)
             }),
-            ("force-quit", { ProcessForceQuitTests.run(suite) }),
+            ("force-quit", {
+                ProcessForceQuitTests.run(suite)
+                PausedAppTests.run(suite)
+            }),
             ("launcher", { QuickLauncherContract.run(suite) }),
             ("dock-autohide", {
                 DockPreviewPositionTests.run(suite)

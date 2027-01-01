@@ -23,6 +23,8 @@ struct KillProcessEntry: Identifiable, Equatable {
     /// safe identity for a destructive action confirmed from an old row.
     let startedAt: UInt64?
 
+    let pausedApp: KillProcessSupport.PausedApp?
+
     var id: pid_t { pid }
 }
 
@@ -175,6 +177,21 @@ final class KillProcessService: ObservableObject {
                 completion?()
             }
         }
+    }
+
+    // MARK: - Resume
+
+    /// Check again at click time, even if the last refresh failed. Never
+    /// escalate privileges or send a signal to a group of related processes.
+    func resume(_ entry: KillProcessEntry) -> Bool {
+        guard AppFeature.killProcess.isAvailable, let target = entry.pausedApp,
+              target.pid == entry.pid, target.startedAt == entry.startedAt,
+              !entry.isProtected, let app = NSRunningApplication(processIdentifier: entry.pid),
+              !app.isTerminated, app.activationPolicy == .regular else { return false }
+        let info = Self.processInfo(pid: entry.pid, expectedParent: entry.ppid, expectedPath: entry.path)
+        let current = KillProcessSupport.PausedApp(pid: entry.pid, info: info, isRegularApp: true,
+                                                  isProtected: Self.isProtected(pid: entry.pid, name: entry.name, path: entry.path))
+        return target.resume(ifMatching: current)
     }
 
     // MARK: - Kill
@@ -409,9 +426,13 @@ final class KillProcessService: ObservableObject {
         currentStartTime(pid: target.pid) == target.startedAt
     }
 
-    private static func currentStartTime(pid: pid_t,
-                                         expectedParent: pid_t? = nil,
-                                         expectedPath: String? = nil) -> UInt64? {
+    private static func currentStartTime(pid: pid_t) -> UInt64? {
+        processInfo(pid: pid).map(KillProcessSupport.startTime)
+    }
+
+    private static func processInfo(pid: pid_t,
+                                    expectedParent: pid_t? = nil,
+                                    expectedPath: String? = nil) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
@@ -421,7 +442,7 @@ final class KillProcessService: ObservableObject {
             guard proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count)) > 0,
                   String(cString: pathBuffer) == expectedPath else { return nil }
         }
-        return info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec
+        return info
     }
 
     private static func currentStartDescription(pid: pid_t) -> String? {
@@ -459,9 +480,8 @@ final class KillProcessService: ObservableObject {
             let shortName = commandPath.contains("/")
                 ? (commandPath as NSString).lastPathComponent : commandPath
             let running = NSRunningApplication(processIdentifier: pid)
-            let startedAt = currentStartTime(pid: pid,
-                                             expectedParent: ppid,
-                                             expectedPath: commandPath)
+            let info = processInfo(pid: pid, expectedParent: ppid, expectedPath: commandPath)
+            let startedAt = info.map(KillProcessSupport.startTime)
             let isProt = isProtected(pid: pid, name: shortName, path: commandPath)
                 || startedAt == nil
             rows.append(KillProcessEntry(
@@ -475,7 +495,10 @@ final class KillProcessService: ObservableObject {
                 bundleURL: running?.bundleURL,
                 groupedCount: 1,
                 isProtected: isProt,
-                startedAt: startedAt))
+                startedAt: startedAt,
+                pausedApp: KillProcessSupport.PausedApp(pid: pid, info: info,
+                                                        isRegularApp: running?.activationPolicy == .regular,
+                                                        isProtected: isProt)))
         }
         return rows
     }
@@ -504,7 +527,8 @@ final class KillProcessService: ObservableObject {
                 bundleURL: running?.bundleURL,
                 groupedCount: members.count,
                 isProtected: isProt,
-                startedAt: primary.startedAt)
+                startedAt: primary.startedAt,
+                pausedApp: isProt || running?.activationPolicy != .regular ? nil : primary.pausedApp)
         }
     }
 }
