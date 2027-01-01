@@ -227,6 +227,80 @@ enum PeripheralBatterySupport {
         return result
     }
 
+    /// Accessories listed by `pmset -g accps -xml`, one property list per
+    /// power source. The same output also describes the Mac's own battery and
+    /// any UPS, so a source counts only when it carries an accessory
+    /// identifier and is not typed as either. A source without a readable
+    /// name and percentage is skipped rather than guessed at. Parts of one
+    /// device (AirPods buds and case) share a group identifier and report the
+    /// lowest part, matching the Bluetooth route's combined reading.
+    static func accessoryDevices(fromPowerSourceXML data: Data,
+                                 knownKinds: [String: PeripheralBatteryKind] = [:]) -> [PeripheralBatteryDevice] {
+        guard !data.isEmpty else { return [] }
+        var byID: [String: PeripheralBatteryDevice] = [:]
+        for plist in powerSourcePlists(from: data) {
+            guard let device = accessoryDevice(fromPowerSource: plist,
+                                               knownKinds: knownKinds) else { continue }
+            if let existing = byID[device.id], existing.percent <= device.percent { continue }
+            byID[device.id] = device
+        }
+        return sorted(Array(byID.values))
+    }
+
+    /// `pmset -xml` concatenates one complete property list per source
+    /// instead of emitting an array, so each document is parsed on its own.
+    /// A truncated or malformed document is dropped without affecting the
+    /// others.
+    private static func powerSourcePlists(from data: Data) -> [[String: Any]] {
+        String(decoding: data, as: UTF8.self).components(separatedBy: "<?xml").compactMap { chunk in
+            guard !chunk.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  let xml = ("<?xml" + chunk).data(using: .utf8),
+                  let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil)
+            else { return nil }
+            return plist as? [String: Any]
+        }
+    }
+
+    private static func accessoryDevice(fromPowerSource plist: [String: Any],
+                                        knownKinds: [String: PeripheralBatteryKind])
+        -> PeripheralBatteryDevice? {
+        let type = string(from: plist["Type"])
+        guard type != "UPS", type != "InternalBattery",
+              let name = string(from: plist["Name"]),
+              let percent = accessoryPercent(capacity: int(from: plist["Current Capacity"]),
+                                             maximum: int(from: plist["Max Capacity"])),
+              let identifier = identifier(from: plist["Group Identifier"])
+                ?? identifier(from: plist["Accessory Identifier"])
+        else { return nil }
+        let normalized = normalizedBluetoothName(name)
+        guard !normalized.isEmpty else { return nil }
+        let category = string(from: plist["Accessory Category"])
+        let kind = knownKinds[normalized] ?? kind(product: name,
+                                                  minorType: category,
+                                                  primaryUsagePage: nil,
+                                                  primaryUsage: nil,
+                                                  usagePairs: [])
+        return PeripheralBatteryDevice(id: "Accessory:\(identifier)",
+                                       name: name,
+                                       percent: percent,
+                                       kind: kind)
+    }
+
+    /// A power source may report its capacities in percent or in mAh, so the
+    /// percentage is derived the same way `pmset` does. Apple's accessory
+    /// sources report a maximum of 100, which leaves the reading unchanged.
+    private static func accessoryPercent(capacity: Int?, maximum: Int?) -> Int? {
+        guard let capacity else { return nil }
+        guard let maximum, maximum > 0 else { return percent(from: capacity) }
+        return percent(from: Double(capacity) * 100 / Double(maximum))
+    }
+
+    private static func identifier(from value: Any?) -> String? {
+        if let string = string(from: value) { return string }
+        if let number = value as? NSNumber { return number.stringValue }
+        return nil
+    }
+
     static func mergingBluetoothReadings(_ readings: [BluetoothBatteryReading],
                                          into devices: [PeripheralBatteryDevice],
                                          knownKinds: [String: PeripheralBatteryKind]) -> [PeripheralBatteryDevice] {
@@ -252,6 +326,24 @@ enum PeripheralBatterySupport {
                                                   name: reading.name,
                                                   percent: reading.percent,
                                                   kind: kind))
+        }
+        return sorted(result)
+    }
+
+    /// Adds the accessory readings the Bluetooth route did not supply. A
+    /// device the profiler already reported keeps its reading, so the fallback
+    /// only fills gaps instead of replacing richer data.
+    static func mergingAccessoryDevices(_ accessories: [PeripheralBatteryDevice],
+                                        into devices: [PeripheralBatteryDevice]) -> [PeripheralBatteryDevice] {
+        var result = devices
+        var seenIDs = Set(devices.map(\.id))
+        var seenNames = Set(devices.map { normalizedBluetoothName($0.name) })
+        for accessory in accessories {
+            let name = normalizedBluetoothName(accessory.name)
+            guard !name.isEmpty,
+                  seenNames.insert(name).inserted,
+                  seenIDs.insert(accessory.id).inserted else { continue }
+            result.append(accessory)
         }
         return sorted(result)
     }

@@ -15,6 +15,7 @@ final class PeripheralBatterySampler {
     private let bluetoothQueue: DispatchQueue
     private let readFast: () -> [PeripheralBatteryDevice]
     private let readProfiler: (BoundedProcessCancellation) -> Data
+    private let readAccessories: (BoundedProcessCancellation) -> Data
     private let makeBluetoothRead: (DispatchQueue, BoundedProcessCancellation, @escaping ([BluetoothBatteryReading]) -> Void) -> PeripheralBluetoothReading
     private let currentTime: () -> TimeInterval
     private var enabled = false
@@ -38,6 +39,7 @@ final class PeripheralBatterySampler {
     init(bluetoothQueue: DispatchQueue = DispatchQueue(label: "com.vorssaint.peripheral-battery.bluetooth", qos: .utility),
          readFast: @escaping () -> [PeripheralBatteryDevice] = PeripheralBatterySampler.readFastDevices,
          readProfiler: @escaping (BoundedProcessCancellation) -> Data = PeripheralBatterySampler.readBluetoothSystemProfilerData,
+         readAccessories: @escaping (BoundedProcessCancellation) -> Data = PeripheralBatterySampler.readAccessoryPowerSourceData,
          makeBluetoothRead: @escaping (DispatchQueue, BoundedProcessCancellation, @escaping ([BluetoothBatteryReading]) -> Void) -> PeripheralBluetoothReading = {
              BluetoothBatteryRead(queue: $0, cancellation: $1, completion: $2)
          },
@@ -45,6 +47,7 @@ final class PeripheralBatterySampler {
         self.bluetoothQueue = bluetoothQueue
         self.readFast = readFast
         self.readProfiler = readProfiler
+        self.readAccessories = readAccessories
         self.makeBluetoothRead = makeBluetoothRead
         self.currentTime = currentTime
     }
@@ -128,12 +131,22 @@ final class PeripheralBatterySampler {
             guard let self, !request.isCancelled else { return }
             let profilerData = self.readProfiler(request)
             guard !request.isCancelled else { return }
+            // The same refresh also asks macOS for every accessory battery it
+            // tracks: some devices, mostly third-party Bluetooth mice and
+            // speakers, appear there while their HID or Bluetooth battery
+            // properties stay empty.
+            let accessoryData = self.readAccessories(request)
+            guard !request.isCancelled else { return }
             let profilerDevices = PeripheralBatterySupport.bluetoothDevices(fromSystemProfilerJSON: profilerData)
             let knownKinds = PeripheralBatterySupport.bluetoothKindsByName(fromSystemProfilerJSON: profilerData)
+            let bluetoothDevices = PeripheralBatterySupport.mergingAccessoryDevices(
+                PeripheralBatterySupport.accessoryDevices(fromPowerSourceXML: accessoryData,
+                                                          knownKinds: knownKinds),
+                into: profilerDevices)
             let reader = self.makeBluetoothRead(self.bluetoothQueue, request) { [weak self] readings in
                 guard let self, !request.isCancelled else { return }
                 let devices = PeripheralBatterySupport.mergingBluetoothReadings(
-                    readings, into: profilerDevices, knownKinds: knownKinds)
+                    readings, into: bluetoothDevices, knownKinds: knownKinds)
                 self.finishBluetoothRefresh(with: devices, request: request, observedAt: now)
                 if self.bluetoothBatteryRead?.request === request { self.bluetoothBatteryRead = nil }
             }
@@ -163,6 +176,17 @@ final class PeripheralBatterySampler {
         let result = BoundedProcessRunner.run(
             "/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"],
             timeout: 2, maxOutputBytes: 4 * 1024 * 1024, cancellation: cancellation)
+        return result.status == 0 && !cancellation.isCancelled ? result.output : Data()
+    }
+
+    /// `pmset -g accps -xml` lists the accessory batteries macOS itself
+    /// reports. It fills the gap for devices that never expose a battery
+    /// property to the HID or Bluetooth routes, and a macOS without the
+    /// subcommand answers with an error, which reads as no accessories.
+    private static func readAccessoryPowerSourceData(cancellation: BoundedProcessCancellation) -> Data {
+        let result = BoundedProcessRunner.run(
+            "/usr/bin/pmset", ["-g", "accps", "-xml"],
+            timeout: 2, maxOutputBytes: 256 * 1024, cancellation: cancellation)
         return result.status == 0 && !cancellation.isCancelled ? result.output : Data()
     }
 

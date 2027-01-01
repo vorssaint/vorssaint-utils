@@ -24,9 +24,11 @@ enum PeripheralBatteryLifecycleTests {
     static func run(_ suite: TestSuite) {
         freshness(suite)
         cachedSources(suite)
+        accessoryFallback(suite)
         refreshHandoff(suite)
         cancellation(suite)
         cancelledProfiler(suite)
+        cancelledAccessories(suite)
         cancelledFastRead(suite)
         processCancellation(suite)
     }
@@ -106,6 +108,51 @@ enum PeripheralBatteryLifecycleTests {
         clock = 303
         suite.expect(sampler.sample(now: clock).observedAt == actual.observedAt,
                "the fast cache preserves source timestamps exactly")
+    }
+
+    /// macOS also reports accessory batteries through `pmset`; the sampler
+    /// adds the ones the Bluetooth profiler could not supply.
+    private static func accessoryFallback(_ suite: TestSuite) {
+        let queue = DispatchQueue(label: "com.vorssaint.tests.battery-accessories")
+        let profilerJSON = Data("""
+        {"SPBluetoothDataType":[{"device_connected":[
+          {"soundcore Space Q45":{"device_address":"F4:9D:8A:A2:4C:12","device_batteryLevelMain":"100%","device_minorType":"Headset"}},
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ]}]}
+        """.utf8)
+        let accessoryOutput = Data([
+            powerSourcePlist(name: "InternalBattery-0", identifier: nil, capacity: 80,
+                             type: "InternalBattery"),
+            powerSourcePlist(name: "soundcore Space Q45", identifier: "2", capacity: 17,
+                             category: "Headset"),
+            powerSourcePlist(name: "Travel Pointer", identifier: "3", capacity: 64,
+                             category: "Mouse"),
+            powerSourcePlist(name: "Beats Pill", identifier: "4", capacity: 10,
+                             category: "Headset"),
+        ].joined(separator: "\n").utf8)
+        var readers: [Reader] = [] // Access only while the serial queue is drained or inside it.
+        let sampler = PeripheralBatterySampler(bluetoothQueue: queue, readFast: { [] },
+            readProfiler: { _ in profilerJSON }, readAccessories: { _ in accessoryOutput },
+            makeBluetoothRead: { _, cancellation, completion in
+                let reader = Reader(cancellation: cancellation, completion: completion)
+                readers.append(reader)
+                return reader
+            }, currentTime: { 1 })
+        defer { sampler.setEnabled(false); queue.sync {} }
+        sampler.setEnabled(true)
+        _ = sampler.sample(now: 1)
+        queue.sync { readers[0].completion([]) }
+        let devices = sampler.sample(now: 2).devices
+        suite.expect(devices.contains { $0.name == "Travel Pointer" && $0.percent == 64 && $0.kind == .mouse },
+               "the sampler adds a pmset accessory the profiler has no charge for")
+        suite.expect(devices.first { $0.name == "Beats Pill" }?.percent == 10,
+               "the sampler publishes a pmset accessory the profiler omitted")
+        suite.expect(devices.first { $0.name.caseInsensitiveCompare("soundcore Space Q45") == .orderedSame }?.percent == 100,
+               "a pmset reading cannot replace richer profiler charge data")
+        suite.expect(!devices.contains { $0.name.hasPrefix("InternalBattery") },
+               "the sampler never lists the Mac's own battery as an accessory")
+        suite.expect(sampler.sample(now: 2).observedAt["Accessory:4"] == 1,
+               "a pmset accessory carries the refresh observation time")
     }
 
     /// A finished Bluetooth refresh tells the monitor to read at once, and
@@ -221,6 +268,34 @@ enum PeripheralBatteryLifecycleTests {
         suite.expect(readers == 0, "a profiler result arriving after disable cannot create Bluetooth connections")
     }
 
+    private static func cancelledAccessories(_ suite: TestSuite) {
+        let queue = DispatchQueue(label: "com.vorssaint.tests.battery-accessories-cancel")
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        var readers = 0
+        var capturedRequest: BoundedProcessCancellation?
+        let sampler = PeripheralBatterySampler(bluetoothQueue: queue, readFast: { [] },
+            readProfiler: { _ in Data() },
+            readAccessories: { request in
+                capturedRequest = request
+                entered.signal()
+                _ = release.wait(timeout: .now() + 3)
+                return Data(" -Beats Pill (id=4)\t10%; \n".utf8)
+            }, makeBluetoothRead: { _, cancellation, completion in
+                readers += 1
+                return Reader(cancellation: cancellation, completion: completion)
+            })
+        sampler.setEnabled(true)
+        _ = sampler.sample(now: 0)
+        let didEnter = entered.wait(timeout: .now() + 2) == .success
+        sampler.setEnabled(false)
+        release.signal()
+        queue.sync {}
+        suite.expect(didEnter && capturedRequest?.isCancelled == true,
+               "disabling during the accessory phase cancels that pending request")
+        suite.expect(readers == 0, "an accessory result arriving after disable cannot create Bluetooth connections")
+    }
+
     private static func cancelledFastRead(_ suite: TestSuite) {
         let queue = DispatchQueue(label: "com.vorssaint.tests.battery-fast-read")
         var sampler: PeripheralBatterySampler!
@@ -248,5 +323,31 @@ enum PeripheralBatteryLifecycleTests {
                                                maxOutputBytes: 0, cancellation: running)
         suite.expect(running.isCancelled && !stopped.timedOut && stopped.status != 0,
                "cancellation terminates an active process without waiting for its normal timeout")
+    }
+
+    /// One power source as `pmset -g accps -xml` prints it, followed by the
+    /// next document directly: macOS concatenates complete property lists.
+    private static func powerSourcePlist(name: String,
+                                         identifier: String?,
+                                         capacity: Int?,
+                                         type: String = "Accessory Source",
+                                         category: String? = nil) -> String {
+        var keys: [String] = []
+        if let identifier {
+            keys.append("<key>Accessory Identifier</key><string>\(identifier)</string>")
+        }
+        if let capacity {
+            keys.append("<key>Current Capacity</key><integer>\(capacity)</integer>")
+        }
+        if let category {
+            keys.append("<key>Accessory Category</key><string>\(category)</string>")
+        }
+        keys.append("<key>Name</key><string>\(name)</string>")
+        keys.append("<key>Type</key><string>\(type)</string>")
+        return """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>\(keys.joined())</dict></plist>
+        """
     }
 }
