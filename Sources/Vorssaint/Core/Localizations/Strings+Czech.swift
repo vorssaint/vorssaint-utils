@@ -800,6 +800,7 @@ extension Strings {
         diskMenuBarUsedSpace: "Využité místo",
         diskAvailable: "dostupné",
         diskPurgeable: "uvolnitelné",
+        diskAvailableIncludingPurgeableFormat: "%@ dostupné (z toho %@ lze uvolnit)",
         diskInternal: "Interní",
         diskExternal: "Externí",
         diskSelect: "Vybrat disk",

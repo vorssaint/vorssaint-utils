@@ -112,7 +112,9 @@ enum DiskCapacityTests {
         external.values.volumeAvailableCapacity = 0
         external.values.volumeAvailableCapacityForImportantUsage = 0
         let full = sample([external])
-        suite.expect(full.devices.first?.freeBytes == 0 && lowDisk(full) == "External",
+        suite.expect(full.devices.first?.freeBytes == 0
+                     && full.devices.first?.physicalFreeBytes == 0
+                     && lowDisk(full) == "External",
                      "a fresh zero remains full and alerts even with metadata cached from an earlier empty-disk sample")
         external.values.volumeAvailableCapacity = 1_000_000_000_000
         let empty = sample([external])
@@ -134,10 +136,21 @@ enum DiskCapacityTests {
         internalVolume.values.volumeAvailableCapacityForImportantUsage = 200_000_000_000
         let purgeable = sample([internalVolume])
         suite.expect(purgeable.devices.first?.freeBytes == 200_000_000_000
+                     && purgeable.devices.first?.physicalFreeBytes == 20_000_000_000
                      && purgeable.devices.first?.usedBytes == 980_000_000_000
                      && purgeable.devices.first?.purgeableBytes == 180_000_000_000,
                      "APFS retains reclaimable space without subtracting it from physical usage")
         suite.expect(lowDisk(purgeable) == nil, "reclaimable space still prevents a premature APFS alert")
+
+        var smallDifference = internalVolume
+        for delta: Int64 in [12_000_000, 499_999_999, 500_000_000] {
+            smallDifference.values.volumeAvailableCapacityForImportantUsage = 20_000_000_000 + delta
+            let disk = sample([smallDifference]).devices.first
+            suite.expect(disk?.purgeableBytes == UInt64(delta)
+                         && disk?.freeBytes == 20_000_000_000 + UInt64(delta)
+                         && disk?.showsPurgeableSpace == (delta == 500_000_000),
+                         "the panel includes \(delta) bytes in available space but only labels purgeable space from 500 MB")
+        }
 
         let mixed = sample([external, internalVolume])
         suite.expect(mixed.devices.first?.name == "Internal" && lowDisk(mixed) == "External",
@@ -158,8 +171,11 @@ enum DiskCapacityTests {
         suite.expect(sample([external]).isEmpty, "invalid negative capacities remain unavailable")
         external.values.volumeAvailableCapacity = nil
         external.values.volumeAvailableCapacityForImportantUsage = 50_000_000_000
-        suite.expect(lowDisk(sample([external])) == "External",
+        let availableOnly = sample([external])
+        suite.expect(lowDisk(availableOnly) == "External",
                      "an important-use reading can still detect low space when the raw reading is unavailable")
+        suite.expect(availableOnly.devices.first?.physicalFreeBytes == nil,
+                     "an important-use estimate alone does not supply physical free space")
 
         external.values.volumeAvailableCapacity = 900_000_000_000
         external.values.volumeAvailableCapacityForImportantUsage = Int64.max
