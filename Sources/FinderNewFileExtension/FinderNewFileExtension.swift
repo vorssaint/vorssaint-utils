@@ -7,10 +7,10 @@ import notify
 
 @objc(FinderNewFileExtension)
 final class FinderNewFileExtension: FIFinderSync {
-    private struct Action {
-        let id: UUID
+    private enum Action {
+        case copy(FinderPathFormat, URL)
         // Finder can omit the toolbar's target in a File Provider folder.
-        let directory: URL?
+        case create(UUID, URL?)
     }
 
     // Finder serializes menu items. Tags survive; representedObject may not.
@@ -41,9 +41,10 @@ final class FinderNewFileExtension: FIFinderSync {
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let controller = FIFinderSyncController.default()
         guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled, !snapshot.entries.isEmpty else { return nil }
+        let selection = menuKind == .contextualMenuForItems ? controller.selectedItemURLs() : nil
         let directory = Self.destination(for: menuKind, snapshot: snapshot,
                                          target: controller.targetedURL,
-                                         selection: controller.selectedItemURLs)
+                                         selection: { selection })
         if menuKind != .toolbarItemMenu {
             guard let directory, FinderNewFileRequest.isLocalDirectoryURL(directory) else { return nil }
         }
@@ -58,11 +59,11 @@ final class FinderNewFileExtension: FIFinderSync {
         let submenu = NSMenu()
         for entry in snapshot.entries {
             guard nextTag < Int.max else { break }
-            let item = NSMenuItem(title: entry.title, action: #selector(create(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: entry.title, action: #selector(performAction(_:)), keyEquivalent: "")
             item.image = Self.menuImage(entry.symbol, dark: dark)
             item.target = self
             item.tag = nextTag
-            actions[nextTag] = Action(id: entry.id, directory: directory)
+            actions[nextTag] = .create(entry.id, directory)
             nextTag += 1
             submenu.addItem(item)
         }
@@ -72,7 +73,32 @@ final class FinderNewFileExtension: FIFinderSync {
         parent.image = Self.menuImage("doc.badge.plus", dark: dark)
         parent.submenu = submenu
         menu.addItem(parent)
+        if let selected = selection?.first, FinderNewFileRequest.isLocalDirectoryURL(selected) {
+            guard nextTag <= Int.max - FinderPathFormat.allCases.count else { return menu }
+            let paths = Self.pathMenu(language: snapshot.language, dark: dark) { item, format in
+                item.target = self
+                item.tag = nextTag
+                actions[nextTag] = .copy(format, selected)
+                nextTag += 1
+            }
+            menu.addItem(paths)
+        }
         return menu
+    }
+
+    static func pathMenu(language: String, dark: Bool,
+                         configure: (NSMenuItem, FinderPathFormat) -> Void = { _, _ in }) -> NSMenuItem {
+        let labels = FinderPathStrings.localized(language)
+        let parent = NSMenuItem(title: labels.title, action: nil, keyEquivalent: "")
+        parent.image = menuImage("doc.on.doc", dark: dark)
+        let submenu = NSMenu()
+        for format in FinderPathFormat.allCases {
+            let item = submenu.addItem(withTitle: labels.label(for: format),
+                                       action: #selector(performAction(_:)), keyEquivalent: "")
+            configure(item, format)
+        }
+        parent.submenu = submenu
+        return parent
     }
 
     /// Finder stops honoring `isTemplate` when it re-encodes extension menu
@@ -110,17 +136,22 @@ final class FinderNewFileExtension: FIFinderSync {
         }
     }
 
-    @objc private func create(_ item: NSMenuItem) {
-        guard let action = actions.removeValue(forKey: item.tag) else { return }
-        guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled,
-              snapshot.entries.contains(where: { $0.id == action.id }) else { return }
+    @objc private func performAction(_ item: NSMenuItem) {
+        guard let action = actions.removeValue(forKey: item.tag),
+              let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled,
+              !snapshot.entries.isEmpty else { return }
         let request: FinderNewFileRequest
-        if let directory = action.directory {
-            request = FinderNewFileRequest(customID: action.id, directory: directory)
-        } else {
-            request = FinderNewFileRequest(choosingDirectoryFor: action.id)
+        switch action {
+        case let .copy(format, selected):
+            request = FinderNewFileRequest(copy: format, item: selected)
+        case let .create(id, directory):
+            guard snapshot.entries.contains(where: { $0.id == id }) else { return }
+            if let directory {
+                request = FinderNewFileRequest(customID: id, directory: directory)
+            } else {
+                request = FinderNewFileRequest(choosingDirectoryFor: id)
+            }
         }
-        guard request.isValid() else { return }
         guard let url = request.url else { return }
 
         let appURL = Bundle.main.bundleURL.deletingLastPathComponent()

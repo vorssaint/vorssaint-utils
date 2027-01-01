@@ -83,6 +83,7 @@ enum FinderNewFileTests {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
+            try checkCopyPath(suite, in: directory)
             let first = try FinderNewFileCreator.create(.text, in: directory, templates: nil)
             try Data("keep".utf8).write(to: first)
             let second = try FinderNewFileCreator.create(.text, in: directory, templates: nil)
@@ -306,6 +307,48 @@ enum FinderNewFileTests {
         suite.expect(toolbar(folder) == folder, "the toolbar can create directly in a known folder")
         suite.expect(toolbar(nil) == nil && toolbar(URL(fileURLWithPath: CommandLine.arguments[0])) == nil,
                      "missing and non-folder toolbar targets require an explicit choice")
+    }
+
+    private static func checkCopyPath(_ suite: TestSuite, in directory: URL) throws {
+        suite.expect(FinderPathStrings.supportedCodes == Set(AppLanguage.allCases.map(\.rawValue)),
+                     "copy path supports every app language")
+        for language in AppLanguage.allCases {
+            let menu = FinderNewFileExtension.pathMenu(language: language.rawValue, dark: false)
+            let titles = menu.submenu?.items.map(\.title) ?? []
+            suite.expect(!menu.title.isEmpty && !titles.contains("") && Set(titles).count == 5,
+                         "five distinct path formats in \(language)")
+        }
+        let file = directory.appendingPathComponent("Sam's #1.txt", isDirectory: false)
+        suite.expect(FinderPathFormat.absolute.text(for: file) == file.path, "absolute path keeps the filename")
+        suite.expect(FinderPathFormat.home.text(for: file, home: directory) == "~/Sam's #1.txt",
+                     "home-relative paths retain spaces")
+        let neighbor = URL(fileURLWithPath: directory.path + "-other", isDirectory: true)
+        suite.expect(FinderPathFormat.home.text(for: neighbor, home: directory) == neighbor.path,
+                     "a sibling with the same prefix is outside home")
+        suite.expect(FinderPathFormat.shell.text(for: file) == "'\(directory.path)/Sam'\\''s #1.txt'",
+                     "single quotes are escaped as part of one shell argument")
+        suite.expect(FinderPathFormat.fileURL.text(for: file).hasSuffix("%20%231.txt"), "file URL escapes space and #")
+        suite.expect(FinderPathFormat.git.text(for: file) == file.lastPathComponent, "outside Git use the name")
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent(".git"), withIntermediateDirectories: false)
+        let nested = directory.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+        let source = nested.appendingPathComponent("main.swift", isDirectory: false)
+        suite.expect(FinderPathFormat.git.text(for: source) == "project/main.swift", "relative to repository")
+        try Data().write(to: nested.appendingPathComponent(".git"))
+        suite.expect(FinderPathFormat.git.text(for: source) == "main.swift"
+                     && FinderPathFormat.git.text(for: nested) == ".", "nearest worktree marker wins")
+        for format in FinderPathFormat.allCases {
+            let request = FinderNewFileRequest(copy: format, item: file)
+            suite.expect(request.url.flatMap { FinderNewFileRequest.decode($0) } == request,
+                         "copy request preserves the selected file and format")
+            var guardState = FinderNewFileReplayGuard()
+            suite.expect(guardState.accept(request) && !guardState.accept(request), "reject repeated copies")
+            var parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+            parts.host = "create"
+            suite.expect(FinderNewFileRequest.decode(parts.url!) == nil, "copy cannot use the creation route")
+        }
+        suite.expect(FinderNewFileRequest(copy: .absolute, item: URL(string: "https://example.org")!).url == nil,
+                     "only local file URLs are accepted")
     }
 
     private static func checkMenuImages(_ suite: TestSuite) {
