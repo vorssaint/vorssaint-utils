@@ -164,11 +164,11 @@ enum NotchMascotTests {
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil && $0.hasPrefix("notch") }
                      && SettingsBackupSupport.exportKeys().isSuperset(of: keys),
                      "every companion preference travels in a settings backup with the island's")
-        suite.expect(Set(NotchMascotShape.allCases.map(\.rawValue)).count == 4
+        suite.expect(Set(NotchMascotShape.allCases.map(\.rawValue)).count == 12
                      && Set(NotchMascotPalette.allCases.map(\.rawValue)).count == 7
                      && Set(NotchMascotPalette.allCases.map { "\($0.light)" }).count == 7
                      && Set(NotchMascotPalette.allCases.map { "\($0.shade)" }).count == 7,
-                     "four shapes and seven distinct colors")
+                     "twelve shapes and seven distinct colors")
         suite.expect(NotchMascotPalette.allCases.first == .pearl
                      && ["pearl", "mint", "peach", "lilac", "lemon", "rose"].allSatisfy { NotchMascotPalette(rawValue: $0) != nil },
                      "every color saved before keeps its name, white first")

@@ -145,7 +145,7 @@ struct NotchMascotSettings: View {
     }
 
     private var shapes: some View {
-        HStack(spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 8) {
             ForEach(NotchMascotShape.allCases) { item in
                 let selected = look.shape == item
                 Button { shape = item.rawValue } label: {

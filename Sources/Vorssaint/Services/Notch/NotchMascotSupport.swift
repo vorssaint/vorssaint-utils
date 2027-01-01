@@ -18,7 +18,7 @@ enum NotchMascotStyle: String, CaseIterable, Identifiable {
 }
 
 enum NotchMascotShape: String, CaseIterable, Identifiable {
-    case ball, egg, squircle, pill
+    case ball, egg, squircle, pill, heart, star, diamond, triangle, cloud, flower, butterfly, snowflake
 
     var id: String { rawValue }
 }
@@ -343,6 +343,46 @@ extension NotchMascotLook {
                                          eyeSize: CGSize(width: 0.09, height: 0.19),
                                          shineCenter: CGPoint(x: 0.20, y: 0.42), shineRadii: CGSize(width: 0.07, height: 0.045),
                                          shineAngle: -0.45)
+        case .heart:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.36, y: 0.49), rightEye: CGPoint(x: 0.64, y: 0.49),
+                                        eyeSize: CGSize(width: 0.09, height: 0.18),
+                                        shineCenter: CGPoint(x: 0.27, y: 0.29), shineRadii: CGSize(width: 0.07, height: 0.045),
+                                        shineAngle: -0.55)
+        case .star:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.36, y: 0.54), rightEye: CGPoint(x: 0.64, y: 0.54),
+                                        eyeSize: CGSize(width: 0.085, height: 0.17),
+                                        shineCenter: CGPoint(x: 0.42, y: 0.40), shineRadii: CGSize(width: 0.07, height: 0.045),
+                                        shineAngle: -0.55)
+        case .diamond:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.36, y: 0.50), rightEye: CGPoint(x: 0.64, y: 0.50),
+                                        eyeSize: CGSize(width: 0.085, height: 0.17),
+                                        shineCenter: CGPoint(x: 0.30, y: 0.34), shineRadii: CGSize(width: 0.07, height: 0.045),
+                                        shineAngle: -0.55)
+        case .triangle:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.38, y: 0.65), rightEye: CGPoint(x: 0.62, y: 0.65),
+                                        eyeSize: CGSize(width: 0.08, height: 0.16),
+                                        shineCenter: CGPoint(x: 0.40, y: 0.40), shineRadii: CGSize(width: 0.06, height: 0.04),
+                                        shineAngle: -0.55)
+        case .cloud:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.37, y: 0.53), rightEye: CGPoint(x: 0.63, y: 0.53),
+                                        eyeSize: CGSize(width: 0.085, height: 0.17),
+                                        shineCenter: CGPoint(x: 0.36, y: 0.35), shineRadii: CGSize(width: 0.07, height: 0.045),
+                                        shineAngle: -0.55)
+        case .flower:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.36, y: 0.53), rightEye: CGPoint(x: 0.64, y: 0.53),
+                                        eyeSize: CGSize(width: 0.085, height: 0.17),
+                                        shineCenter: CGPoint(x: 0.36, y: 0.39), shineRadii: CGSize(width: 0.07, height: 0.045),
+                                        shineAngle: -0.55)
+        case .butterfly:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.43, y: 0.49), rightEye: CGPoint(x: 0.57, y: 0.49),
+                                        eyeSize: CGSize(width: 0.07, height: 0.15),
+                                        shineCenter: CGPoint(x: 0.40, y: 0.37), shineRadii: CGSize(width: 0.055, height: 0.04),
+                                        shineAngle: -0.55)
+        case .snowflake:
+            return NotchMascotFaceLayout(leftEye: CGPoint(x: 0.37, y: 0.50), rightEye: CGPoint(x: 0.63, y: 0.50),
+                                        eyeSize: CGSize(width: 0.075, height: 0.12),
+                                        shineCenter: CGPoint(x: 0.58, y: 0.36), shineRadii: CGSize(width: 0.06, height: 0.04),
+                                        shineAngle: -0.55)
         }
     }
 }
@@ -381,6 +421,80 @@ enum NotchMascotGeometry {
         case .pill:
             path.addRoundedRect(in: CGRect(x: 0.05 * size, y: 0.28 * size, width: 0.90 * size, height: 0.60 * size),
                                 cornerWidth: 0.30 * size, cornerHeight: 0.30 * size)
+        case .heart:
+            path.move(to: point(0.5, 0.94))
+            path.addCurve(to: point(0.09, 0.36), control1: point(0.18, 0.83), control2: point(0.08, 0.66))
+            path.addCurve(to: point(0.27, 0.13), control1: point(0.08, 0.17), control2: point(0.16, 0.10))
+            path.addCurve(to: point(0.5, 0.31), control1: point(0.36, 0.12), control2: point(0.43, 0.22))
+            path.addCurve(to: point(0.73, 0.13), control1: point(0.57, 0.22), control2: point(0.64, 0.12))
+            path.addCurve(to: point(0.91, 0.36), control1: point(0.84, 0.10), control2: point(0.92, 0.17))
+            path.addCurve(to: point(0.5, 0.94), control1: point(0.92, 0.66), control2: point(0.82, 0.83))
+            path.closeSubpath()
+        case .star:
+            for index in 0..<10 {
+                let angle = -CGFloat.pi / 2 + CGFloat(index) * CGFloat.pi / 5
+                let radius: CGFloat = index.isMultiple(of: 2) ? 0.44 : 0.19
+                let vertex = point(0.5 + cos(angle) * radius, 0.54 + sin(angle) * radius)
+                if index == 0 { path.move(to: vertex) } else { path.addLine(to: vertex) }
+            }
+            path.closeSubpath()
+        case .diamond:
+            path.move(to: point(0.5, 0.08))
+            path.addLine(to: point(0.92, 0.5))
+            path.addLine(to: point(0.5, 0.92))
+            path.addLine(to: point(0.08, 0.5))
+            path.closeSubpath()
+        case .triangle:
+            path.move(to: point(0.5, 0.08))
+            path.addLine(to: point(0.92, 0.90))
+            path.addLine(to: point(0.08, 0.90))
+            path.closeSubpath()
+        case .cloud:
+            path.move(to: point(0.20, 0.80))
+            path.addCurve(to: point(0.23, 0.44), control1: point(0.06, 0.77), control2: point(0.08, 0.51))
+            path.addCurve(to: point(0.40, 0.30), control1: point(0.24, 0.30), control2: point(0.31, 0.27))
+            path.addCurve(to: point(0.57, 0.24), control1: point(0.43, 0.11), control2: point(0.54, 0.11))
+            path.addCurve(to: point(0.75, 0.34), control1: point(0.64, 0.14), control2: point(0.73, 0.23))
+            path.addCurve(to: point(0.87, 0.49), control1: point(0.89, 0.38), control2: point(0.93, 0.43))
+            path.addCurve(to: point(0.80, 0.80), control1: point(0.94, 0.57), control2: point(0.91, 0.73))
+            path.closeSubpath()
+        case .flower:
+            for index in 0..<100 {
+                let angle = CGFloat(index) / 100 * 2 * .pi
+                let radius = 0.35 + 0.08 * cos(5 * (angle + .pi / 2))
+                let vertex = point(0.5 + cos(angle) * radius, 0.53 + sin(angle) * radius)
+                if index == 0 { path.move(to: vertex) } else { path.addLine(to: vertex) }
+            }
+            path.closeSubpath()
+        case .butterfly:
+            path.move(to: point(0.5, 0.23))
+            path.addCurve(to: point(0.10, 0.29), control1: point(0.38, 0.07), control2: point(0.13, 0.08))
+            path.addCurve(to: point(0.41, 0.54), control1: point(0.06, 0.49), control2: point(0.27, 0.61))
+            path.addCurve(to: point(0.32, 0.90), control1: point(0.29, 0.67), control2: point(0.21, 0.82))
+            path.addCurve(to: point(0.5, 0.70), control1: point(0.42, 0.97), control2: point(0.49, 0.80))
+            path.addCurve(to: point(0.68, 0.90), control1: point(0.51, 0.80), control2: point(0.58, 0.97))
+            path.addCurve(to: point(0.59, 0.54), control1: point(0.79, 0.82), control2: point(0.71, 0.67))
+            path.addCurve(to: point(0.90, 0.29), control1: point(0.73, 0.61), control2: point(0.94, 0.49))
+            path.addCurve(to: point(0.5, 0.23), control1: point(0.87, 0.08), control2: point(0.62, 0.07))
+            path.closeSubpath()
+        case .snowflake:
+            func rotated(_ rect: CGRect, by angle: CGFloat) -> CGPath {
+                var transform = CGAffineTransform(translationX: 0.5 * size, y: 0.5 * size)
+                    .rotated(by: angle)
+                    .translatedBy(x: -0.5 * size, y: -0.5 * size)
+                return CGPath(roundedRect: rect, cornerWidth: rect.height / 2, cornerHeight: rect.height / 2,
+                              transform: &transform)
+            }
+            path.addEllipse(in: CGRect(x: 0.40 * size, y: 0.40 * size, width: 0.20 * size, height: 0.20 * size))
+            for arm in 0..<6 {
+                let angle = CGFloat(arm) * .pi / 3
+                path.addPath(rotated(CGRect(x: 0.13 * size, y: 0.44 * size, width: 0.74 * size, height: 0.12 * size),
+                                     by: angle))
+                path.addPath(rotated(CGRect(x: 0.62 * size, y: 0.27 * size, width: 0.25 * size, height: 0.10 * size),
+                                     by: angle))
+                path.addPath(rotated(CGRect(x: 0.62 * size, y: 0.63 * size, width: 0.25 * size, height: 0.10 * size),
+                                     by: angle))
+            }
         }
         return path
     }
