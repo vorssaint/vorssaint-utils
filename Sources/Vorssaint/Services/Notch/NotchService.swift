@@ -742,7 +742,9 @@ final class NotchService: ObservableObject {
             geometry.compactSideRoom = min(geometry.compactSideRoom ?? 0, room)
         }
         switch activity {
-        case .music: return geometry.compactMusicGeometry
+        case .music:
+            let showsLyrics = NotchLyricsSupport.belowIslandEnabled() && hasLyricsActivity
+            return geometry.compactMusicGeometry(showsLyrics: showsLyrics)
         case .timer:
             return geometry.compactTimerGeometry(showsDownloads: companion == .downloads,
                                                  wing: timerStripWing(for: companion, in: geometry))
@@ -759,6 +761,10 @@ final class NotchService: ObservableObject {
         case .keepAwake: return geometry.compactTimerGeometry(showsDownloads: false, wing: keepAwakeStripWing(in: geometry))
         default: return geometry
         }
+    }
+
+    private var hasLyricsActivity: Bool {
+        NotchLyricsService.shared.hasActiveLyrics
     }
 
     /// The wider side: the eye at the left end, or the reading, or the
@@ -1048,12 +1054,18 @@ final class NotchService: ObservableObject {
         return metric == .fan ? FeatureStrings.fanControl(language).title : metric.title(L10n.shared.s)
     }
     var contentSize: CGSize { expandedGeometry.contentSize(for: pageExpandedSize) }
+    var showsCompactLyricsSurface: Bool {
+        compactMusicIsVisible && !showsCompactActivityPicker && !geometry.floats
+            && compactActivityGeometry.showsCompactLyrics
+    }
+
     var usesGlassSurface: Bool {
         // The Command Bar keeps the island black, as its drop is: it changes
         // height with every keystroke, and the glass is drawn a frame behind
         // the shape, which showed rows outside it for that frame.
         (expanded && !showingCommandBar) || peeking || dragPlaceholder || noticeExpanded
             || (captureControls != nil && !captureControlsCollapsed)
+            || showsCompactLyricsSurface
     }
 
     /// The open capture controls, measured with their title's font.
@@ -2973,6 +2985,7 @@ final class NotchService: ObservableObject {
                                     || UserDefaults.standard.bool(forKey: DefaultsKey.notchHideUntilHover)
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
+                            compactLyrics: showsCompactLyricsSurface,
                             steady: fitsInPlace)
         if let checkCameraHover, let windowHost {
             if windowHost.isAnimating { windowHost.whenSettled(checkCameraHover) }
@@ -4873,6 +4886,12 @@ final class NotchService: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.nameCapsuleSong() }
                 .store(in: &subscriptions)
+            NotchLyricsService.shared.$state.removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self, self.compactActivity == .music else { return }
+                    self.objectWillChange.send()
+                    self.refreshPresentation(animated: true)
+                }.store(in: &subscriptions)
         }
         if NotchSupport.routes(.track) {
             // Received at once, on the main thread, while the strip still

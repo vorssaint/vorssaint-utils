@@ -12,11 +12,17 @@ final class NotchLyricsService: ObservableObject {
     @Published private var memory = NotchLyricsMemory()
     var lyrics: NotchLyrics? { memory.lyrics }
     var offset: Double { memory.offset }
+    /// Whether lyrics are available to display below the compact island.
+    var hasActiveLyrics: Bool {
+        guard let lyrics = memory.lyrics else { return false }
+        return (!lyrics.lines.isEmpty || !lyrics.plain.isEmpty) && !lyrics.instrumental
+    }
     private var track: NotchMusicIdentity? { memory.track }
     private var spotifyStart: SpotifyStart?
     private var session: URLSession?
     private var generation = UUID()
     private var visible = false
+    private var viewVisible = false
     private var online = false
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
@@ -67,8 +73,10 @@ final class NotchLyricsService: ObservableObject {
 
     func update(playback: NotchPlayback?, visible: Bool) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        self.viewVisible = visible
         let next = playback.map(NotchMusicIdentity.init)
-        let wanted = visible && next != nil
+        let compactWanted = playback?.isPlaying == true && NotchLyricsSupport.belowIslandEnabled()
+        let wanted = (visible || compactWanted) && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
         let changedTrack = next != nil && next != track && !isShortened(next, playback: playback)
         guard changedTrack || wanted != self.visible || online != self.online else { return }
@@ -86,6 +94,10 @@ final class NotchLyricsService: ObservableObject {
     /// A hidden view supplies no such evidence and must not discard an import.
     func playbackChanged(_ playback: NotchPlayback?) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        // Pause and resume can change compact eligibility without changing the recording.
+        defer {
+            if let playback { update(playback: playback, visible: viewVisible) }
+        }
         let next = playback.map(NotchMusicIdentity.init)
         if isShortened(next, playback: playback) { return }
         let sample = playback.flatMap(SpotifyStart.init)
@@ -101,14 +113,12 @@ final class NotchLyricsService: ObservableObject {
             }
         }
         guard next != track else { spotifyStart = nil; return }
-        let wasVisible = visible
         cancel()
         spotifyStart = sample
         memory.select(next)
         settledAttempt = nil
         visible = false
         state = .idle
-        if let playback { update(playback: playback, visible: wasVisible) }
     }
 
     func retry() {
@@ -127,6 +137,7 @@ final class NotchLyricsService: ObservableObject {
 
     func hide() {
         cancel()
+        viewVisible = false
         visible = false
         if !NotchLyricsSupport.isEnabled() {
             spotifyStart = nil
@@ -137,8 +148,18 @@ final class NotchLyricsService: ObservableObject {
         state = lyrics == nil ? .idle : .ready
     }
 
+    func syncBelowIsland(playback: NotchPlayback?) {
+        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        if NotchLyricsSupport.belowIslandEnabled() {
+            update(playback: playback, visible: viewVisible)
+        } else if !viewVisible {
+            hide()
+        }
+    }
+
     func stop() {
         cancel()
+        viewVisible = false
         visible = false
         online = false
         spotifyStart = nil

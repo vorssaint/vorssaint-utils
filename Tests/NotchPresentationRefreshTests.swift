@@ -200,7 +200,7 @@ enum NotchPresentationRefreshContract {
         func setPointerOver(_ over: Bool) {}
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
-                     revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {
+                     revealFromHidden: Bool, usesGlass: Bool, compactLyrics: Bool, steady: Bool) {
             transitions.append(transitionContent)
             self.steady = steady
             departsContent = transitionContent == .depart && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
