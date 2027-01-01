@@ -381,6 +381,20 @@ enum SmoothScrollRoutingTests {
         _ = tick(inverted, wheel())
         suite.expect(inverted.engine.remainingVertical == -40,
                      "smoothing applies vertical inversion once before targeted delivery")
+        for marked in [false, true] {
+            for inverts in [false, true] {
+                defaults.set(inverts, forKey: DefaultsKey.scrollInverterEnabled)
+                let glide = Service()
+                let source = wheel()
+                source.setIntegerValueField(ScrollWheelSupport.directionInvertedField, value: marked ? 1 : 0)
+                _ = tick(glide, source)
+                frame(glide)
+                suite.expect(posted.last.flatMap { NSEvent(cgEvent: $0.event) }?.isDirectionInvertedFromDevice
+                             == (marked != inverts),
+                             "a glide says whether it runs against the device (marked \(marked), inverted \(inverts))")
+            }
+        }
+        defaults.set(true, forKey: DefaultsKey.scrollInverterEnabled)
         defaults.set(true, forKey: AppFeature.scrollHorizontal.availabilityKey)
         defaults.set(true, forKey: DefaultsKey.scrollHorizontalEnabled)
         defaults.set(ScrollHorizontalModifier.option.rawValue, forKey: DefaultsKey.scrollHorizontalModifier)
