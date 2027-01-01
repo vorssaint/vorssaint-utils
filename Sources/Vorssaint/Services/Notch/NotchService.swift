@@ -2096,6 +2096,8 @@ final class NotchService: ObservableObject {
             case .microphone: MicMuteService.shared.toggle()
             case .screenshot: perform { ScreenshotService.shared.capture() }
             case .recording: perform { ScreenRecorderService.shared.toggle() }
+            case .colorPicker: perform { ColorSamplerService.shared.pick() }
+            case .screenOCR: perform { ScreenTextService.shared.capture() }
             case .speedTest: showMetric(.network)
             case .panel: openAppPanel()
             case .mixer: select(.mixer)

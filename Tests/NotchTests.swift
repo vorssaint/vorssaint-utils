@@ -738,7 +738,7 @@ enum NotchTests {
         let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
         let levels: [NotchControlItem] = [.volume, .brightness, .keyboardLight]
         let tiles: [NotchControlItem] = [.mixer, .keepAwake, .timer, .calendar, .microphone, .screenshot, .recording,
-                                         .speedTest, .panel, .commandBar, .scratchpad]
+                                         .colorPicker, .screenOCR, .speedTest, .panel, .commandBar, .scratchpad]
         let tile = NotchLayout.shortcutWidth, spacing = NotchLayout.shortcutSpacing
         var sizes: [(NotchSize, Double, Double)] = [(.compact, NotchSize.defaultWidth, NotchSize.defaultHeight),
                                                     (.spacious, NotchSize.defaultWidth, NotchSize.defaultHeight)]
@@ -838,7 +838,7 @@ enum NotchTests {
         let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
         let levels: [NotchControlItem] = [.volume, .brightness, .keyboardLight]
         let tiles: [NotchControlItem] = [.mixer, .keepAwake, .timer, .calendar, .microphone, .screenshot, .recording,
-                                         .speedTest, .panel, .commandBar, .scratchpad]
+                                         .colorPicker, .screenOCR, .speedTest, .panel, .commandBar, .scratchpad]
         let tile = NotchLayout.shortcutWidth, row = NotchLayout.shortcutHeight, spacing = NotchLayout.shortcutSpacing
         var sizes: [(NotchSize, Double, Double)] = [(.compact, NotchSize.defaultWidth, NotchSize.defaultHeight),
                                                     (.spacious, NotchSize.defaultWidth, NotchSize.defaultHeight)]
@@ -2705,12 +2705,58 @@ enum NotchTests {
         defaults.set(savedBrightness, forKey: AppFeature.brightness.availabilityKey)
         suite.expect(NotchControlItem.brightness.setupRequirement == .feature(.brightness)
                      && NotchControlItem.recording.setupRequirement == .feature(.screenRecorder)
+                     && NotchControlItem.colorPicker.setupRequirement == .feature(.colorPicker)
+                     && NotchControlItem.screenOCR.setupRequirement == .feature(.screenOCR)
                      && NotchControlItem.scratchpad.setupRequirement == .feature(.scratchpad),
                      "feature-gated controls lead to the matching feature in the hub")
         suite.expect(NotchControlItem.music.setupRequirement == .page(.music, feature: nil)
                      && NotchControlItem.mixer.setupRequirement == .page(.mixer, feature: .mixer)
                      && NotchControlItem.speedTest.setupRequirement == .page(.system, feature: .monitorNetwork),
                      "page-gated controls lead to their island section or the required feature")
+        let captureDomain = "com.vorssaint.tests.notch-capture-controls"
+        let captureDefaults = UserDefaults(suiteName: captureDomain)!
+        captureDefaults.removePersistentDomain(forName: captureDomain)
+        defer { captureDefaults.removePersistentDomain(forName: captureDomain) }
+        captureDefaults.set("", forKey: DefaultsKey.notchHiddenControls)
+        captureDefaults.set(false, forKey: AppFeature.colorPicker.availabilityKey)
+        captureDefaults.set(false, forKey: AppFeature.screenOCR.availabilityKey)
+        suite.expect(!NotchSupport.controls(in: captureDefaults).contains(.colorPicker)
+               && !NotchSupport.controls(in: captureDefaults).contains(.screenOCR)
+               && !NotchQuickAction.control(.colorPicker).isAvailable(in: captureDefaults)
+               && !NotchQuickAction.control(.screenOCR).isAvailable(in: captureDefaults)
+               && NotchControlItem.colorPicker.symbol == "eyedropper"
+               && NotchControlItem.screenOCR.symbol == "text.viewfinder",
+               "color picker and screen text controls follow their features and keep their symbols")
+        captureDefaults.set(true, forKey: AppFeature.colorPicker.availabilityKey)
+        captureDefaults.set(true, forKey: AppFeature.screenOCR.availabilityKey)
+        captureDefaults.set("colorPicker,screenOCR", forKey: DefaultsKey.notchControlOrder)
+        suite.expect(NotchSupport.controls(in: captureDefaults).prefix(2) == [.colorPicker, .screenOCR]
+               && NotchQuickAction.optionalActions.contains(.control(.colorPicker))
+               && NotchQuickAction.optionalActions.contains(.control(.screenOCR)),
+               "color picker and screen text controls can be ordered in the controls row or placed as floating buttons")
+        captureDefaults.set(NotchControlItem.defaultHidden, forKey: DefaultsKey.notchHiddenControls)
+        suite.expect(!NotchSupport.controls(in: captureDefaults).contains(.colorPicker)
+               && !NotchSupport.controls(in: captureDefaults).contains(.screenOCR),
+               "the new capture controls start hidden like screenshot and recording")
+        let repository = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+        func wires(_ path: String, item: String, service: String) -> Bool {
+            guard let source = try? String(contentsOf: repository.appendingPathComponent(path), encoding: .utf8),
+                  let start = source.range(of: "case .\(item):") else { return false }
+            let tail = source[start.upperBound...]
+            let end = tail.range(of: "case .")?.lowerBound ?? tail.endIndex
+            return tail[..<end].contains(service)
+        }
+        suite.expect(["Sources/Vorssaint/UI/Notch/NotchControlsView.swift",
+                      "Sources/Vorssaint/Services/Notch/NotchService.swift"].allSatisfy { path in
+            wires(path, item: "colorPicker", service: "ColorSamplerService")
+                && wires(path, item: "screenOCR", service: "ScreenTextService")
+        }, "both the controls row and floating shortcut launch color picking and screen text capture")
+        for language in AppLanguage.allCases {
+            let strings = Strings.localized(language)
+            suite.expect(!strings.colorPickerName.isEmpty && !strings.ocrName.isEmpty,
+                         "color picker and screen text have control titles in \(language.rawValue)")
+        }
         defaults.set("panel,panel,unknown,speedTest", forKey: DefaultsKey.notchControlOrder)
         defaults.set("volume,screenshot", forKey: DefaultsKey.notchHiddenControls)
         let controls = NotchSupport.controls(in: defaults)
@@ -2955,6 +3001,8 @@ enum NotchTests {
                                 DefaultsKey.notchCustomWidth, DefaultsKey.notchCustomHeight, DefaultsKey.notchHapticFeedback,
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
+                                DefaultsKey.notchScratchpadControlHidden, DefaultsKey.notchKeyboardLightControlHidden,
+                                DefaultsKey.notchColorPickerControlHidden, DefaultsKey.notchScreenOCRControlHidden,
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
                                 DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
@@ -2963,6 +3011,13 @@ enum NotchTests {
                                 DefaultsKey.notchTrackChange, DefaultsKey.notchMusicActivity, DefaultsKey.notchHideInCaptures, DefaultsKey.panelControlNotch,
                                 AppFeature.notch.availabilityKey]
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: keys), "every portable notch preference travels in backup")
+        for marker in [DefaultsKey.notchScratchpadControlHidden, DefaultsKey.notchKeyboardLightControlHidden,
+                       DefaultsKey.notchColorPickerControlHidden, DefaultsKey.notchScreenOCRControlHidden] {
+            suite.expect(SettingsBackupSupport.exportKeys().contains(marker),
+                         "the control visibility migration marker travels in backup: \(marker)")
+            suite.expect(!SettingsBackupSupport.valueLooksRight(marker, "true"),
+                         "an imported control visibility migration marker must be a boolean: \(marker)")
+        }
         for enabled in [false, true] {
             let backup = SettingsBackupSupport.sanitizedSettings(from: [
                 SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,

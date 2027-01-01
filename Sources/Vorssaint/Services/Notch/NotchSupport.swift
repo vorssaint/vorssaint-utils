@@ -1304,8 +1304,8 @@ enum NotchControlSetupRequirement: Equatable {
 }
 
 enum NotchControlItem: String, CaseIterable, Identifiable {
-    case volume, brightness, keyboardLight, music, mixer, keepAwake, timer, calendar, microphone, screenshot, recording, speedTest, panel, commandBar, scratchpad
-    static let defaultHidden = "keyboardLight,microphone,screenshot,recording,speedTest,panel,commandBar,scratchpad"
+    case volume, brightness, keyboardLight, music, mixer, keepAwake, timer, calendar, microphone, screenshot, recording, colorPicker, screenOCR, speedTest, panel, commandBar, scratchpad
+    static let defaultHidden = "keyboardLight,microphone,screenshot,recording,colorPicker,screenOCR,speedTest,panel,commandBar,scratchpad"
     var id: String { rawValue }
 
     /// A level draws as a slider in the card row; everything else is a tile.
@@ -1326,6 +1326,8 @@ enum NotchControlItem: String, CaseIterable, Identifiable {
         case .microphone: return "mic.fill"
         case .screenshot: return "camera.viewfinder"
         case .recording: return "record.circle"
+        case .colorPicker: return "eyedropper"
+        case .screenOCR: return "text.viewfinder"
         case .speedTest: return "speedometer"
         // The app panel opens as a bubble under the menu bar icon.
         case .panel: return "bubble.middle.top"
@@ -1346,6 +1348,8 @@ enum NotchControlItem: String, CaseIterable, Identifiable {
         case .microphone: return .feature(.micMute)
         case .screenshot: return .feature(.screenshot)
         case .recording: return .feature(.screenRecorder)
+        case .colorPicker: return .feature(.colorPicker)
+        case .screenOCR: return .feature(.screenOCR)
         case .commandBar: return .feature(.commandBar)
         case .scratchpad: return .feature(.scratchpad)
         case .panel: return .none
@@ -1367,6 +1371,8 @@ enum NotchControlItem: String, CaseIterable, Identifiable {
         case .microphone: return AppFeature.micMute.isAvailable(in: defaults)
         case .screenshot: return AppFeature.screenshot.isAvailable(in: defaults)
         case .recording: return AppFeature.screenRecorder.isAvailable(in: defaults)
+        case .colorPicker: return AppFeature.colorPicker.isAvailable(in: defaults)
+        case .screenOCR: return AppFeature.screenOCR.isAvailable(in: defaults)
         case .speedTest: return AppFeature.monitorNetwork.isAvailable(in: defaults) && NotchSupport.modules(in: defaults).contains(.system)
         case .commandBar: return AppFeature.commandBar.isAvailable(in: defaults)
         case .scratchpad: return AppFeature.scratchpad.isAvailable(in: defaults)

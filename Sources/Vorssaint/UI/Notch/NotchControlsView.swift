@@ -100,6 +100,14 @@ struct NotchControlsView: View {
                 service.perform { ScreenshotService.shared.capture() }
             }
         case .recording: NotchRecorderButton(service: service)
+        case .colorPicker:
+            NotchActionTile(symbol: item.symbol, title: item.title(l10n)) {
+                service.perform { ColorSamplerService.shared.pick() }
+            }
+        case .screenOCR:
+            NotchActionTile(symbol: item.symbol, title: item.title(l10n)) {
+                service.perform { ScreenTextService.shared.capture() }
+            }
         case .speedTest:
             NotchActionTile(symbol: item.symbol, title: item.title(l10n)) { service.showMetric(.network) }
         case .panel:
@@ -127,6 +135,8 @@ extension NotchControlItem {
         case .microphone: return l10n.s.micMuteName
         case .screenshot: return FeatureStrings.recentCaptures(l10n.language).screenshot
         case .recording: return FeatureStrings.recorder(l10n.language).pageTitle
+        case .colorPicker: return l10n.s.colorPickerName
+        case .screenOCR: return l10n.s.ocrName
         case .speedTest: return l10n.s.speedTestRun
         case .panel: return FeatureStrings.notch(l10n.language).panel
         case .mixer: return l10n.s.mixerSection
