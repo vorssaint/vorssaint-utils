@@ -226,9 +226,11 @@ enum MenuBarRenderer {
     private static let glyphAndButtonChrome: CGFloat = 26
     private static let separatorWidth = 3
     private static let rateBlockReservedLines = [
-        "↓999Kb", "↑999Kb", "R8888B", "W8888B",
-        "↓8888M", "↑8888M", "R8888M", "W8888M",
+        "R8888B", "W8888B", "R8888M", "W8888M",
     ]
+    /// The widest speeds either unit prints, so the block keeps its width
+    /// while the numbers change.
+    private static let networkReservedValues = ["8888 KB/s", "8888 MB/s", "88.8 Kbps", "88.8 Mbps"]
     private static let blockImageCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 300
@@ -292,6 +294,26 @@ enum MenuBarRenderer {
 
     static func networkBlockLineHeight(style: MenuBarBlockStyle) -> CGFloat {
         style == .readable ? 11.0 : 10.0
+    }
+
+    static func networkDotDiameter(style: MenuBarBlockStyle) -> CGFloat {
+        style == .readable ? 6.0 : 5.5
+    }
+
+    /// Download is blue and upload is red, whichever row each one is on.
+    static func networkDotColor(isUpload: Bool) -> NSColor {
+        isUpload ? .systemRed : .systemBlue
+    }
+
+    static func networkBlockWidth(down: String, up: String, style: MenuBarBlockStyle) -> CGFloat {
+        let attrs: [NSAttributedString.Key: Any] = [.font: networkBlockFont(style: style)]
+        let valueWidth = (networkReservedValues + [down, up])
+            .map { ($0 as NSString).size(withAttributes: attrs).width }.max() ?? 0
+        return ceil(networkDotDiameter(style: style) + 3.5 + valueWidth + 1)
+    }
+
+    private static func networkBlockFont(style: MenuBarBlockStyle) -> NSFont {
+        .monospacedDigitSystemFont(ofSize: networkBlockFontSize(style: style), weight: .medium)
     }
 
     static func rateBlockWidth(style: MenuBarBlockStyle) -> CGFloat {
@@ -472,8 +494,8 @@ enum MenuBarRenderer {
                 }
             case .network:
                 if let down = snapshot.netDownBytesPerSec, let up = snapshot.netUpBytesPerSec {
-                    groups.append([.networkBlock(down: MetricFormat.networkRateCompact(down),
-                                                 up: MetricFormat.networkRateCompact(up),
+                    groups.append([.networkBlock(down: MetricFormat.networkRate(down),
+                                                 up: MetricFormat.networkRate(up),
                                                  style: style)])
                 }
             case .diskUsage:
@@ -1029,11 +1051,32 @@ enum MenuBarRenderer {
         let cacheKey = "network|\(down)|\(up)|\(style)|\(uploadFirst)" as NSString
         if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
 
-        let lines = uploadFirst ? ["↑\(up)", "↓\(down)"] : ["↓\(down)", "↑\(up)"]
-        return stackedRatesImage(lines: lines,
-                                 reservedLines: ["↓000B", "↑000B"],
-                                 cacheKey: cacheKey,
-                                 style: style)
+        let rows = uploadFirst ? [(up, true), (down, false)] : [(down, false), (up, true)]
+        let font = networkBlockFont(style: style)
+        let lineHeight = networkBlockLineHeight(style: style)
+        let diameter = networkDotDiameter(style: style)
+        let size = NSSize(width: networkBlockWidth(down: down, up: up, style: style),
+                          height: lineHeight * 2)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.clear.setFill()
+            rect.fill()
+            let attrs = dynamicTextAttributes(font: font)
+            for (index, row) in rows.enumerated() {
+                let centerY = lineHeight * (CGFloat(1 - index) + 0.5)
+                networkDotColor(isUpload: row.1).setFill()
+                NSBezierPath(ovalIn: NSRect(x: 0.5, y: centerY - diameter / 2,
+                                            width: diameter, height: diameter)).fill()
+                // Center the capitals on the dot, not the font's line box.
+                let value = row.0 as NSString
+                let x = size.width - value.size(withAttributes: attrs).width - 0.5
+                value.draw(at: NSPoint(x: x, y: centerY - font.capHeight / 2 + font.descender),
+                           withAttributes: attrs)
+            }
+            return true
+        }
+        image.isTemplate = false
+        blockImageCache.setObject(image, forKey: cacheKey, cost: blockImageCost(image))
+        return image
     }
 
     private static func diskActivityBlockImage(read: String,
