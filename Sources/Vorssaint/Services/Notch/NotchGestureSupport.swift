@@ -54,6 +54,13 @@ struct NotchGestureSupport {
         !control && (!expanded || inHeader || (musicSurface && !scroll))
     }
 
+    /// A collapsed track-change notice represents the playing song, so horizontal
+    /// track-skip swipes work immediately without waiting for the banner to close.
+    static func allowsMusicSwipeOnNotice(event: NotchEvent?, expanded: Bool, peeking: Bool,
+                                         dragPlaceholder: Bool, fullscreenCompact: Bool) -> Bool {
+        !expanded && !peeking && !dragPlaceholder && !fullscreenCompact && event == .track
+    }
+
     mutating func handle(x: Double, y: Double, timestamp: TimeInterval,
                          began: Bool, ended: Bool, momentum: Bool, precise: Bool, hasPhase: Bool,
                          allowVertical: Bool, allowHorizontal: Bool, panels: Bool = false,

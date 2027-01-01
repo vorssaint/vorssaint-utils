@@ -4729,9 +4729,13 @@ final class NotchService: ObservableObject {
                                                        height: expanded ? (row ? page.headerRowHeight : page.pageTopInset)
                                                            : NotchLayout.headerHeight)
         let interaction = NotchGestureSupport.nativeInteraction(at: panel.contentView?.hitTest(event.locationInWindow))
+        let trackNoticeVisible = NotchGestureSupport.allowsMusicSwipeOnNotice(
+            event: (notice ?? departingNotice)?.event, expanded: expanded, peeking: peeking,
+            dragPlaceholder: dragPlaceholder, fullscreenCompact: fullscreenCompact)
         let musicSurface = modules.contains(.music)
-            && (compactMusicIsVisible || (expanded && selected == .music && !showingAppPanel && !showingSections
-                                          && !showingCommandBar))
+            && (compactMusicIsVisible || trackNoticeVisible
+                || (expanded && selected == .music && !showingAppPanel && !showingSections
+                    && !showingCommandBar))
         let vertical = NotchGestureSupport.allowsVertical(expanded: expanded, inHeader: inHeader,
                                                           musicSurface: musicSurface,
                                                           control: interaction.control, scroll: interaction.scroll)
