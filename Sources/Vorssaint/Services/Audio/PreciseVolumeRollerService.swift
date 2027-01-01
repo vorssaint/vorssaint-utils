@@ -359,8 +359,9 @@ final class PreciseVolumeRollerService: ObservableObject {
         let state = (nsEvent.data1 >> 8) & 0xff
         guard let key = PreciseVolumeMediaKey(rawValue: code), key != .play else { return false }
         let mixer = AppVolumeMixer.shared
+        let lifetime = mixer.currentOutputControlLifetime
         let action = notchKeyGate.handle(
-            keyCode: code, state: state, isRepeat: nsEvent.data1 & 1 != 0,
+            keyCode: code, state: state, isRepeat: nsEvent.data1 & 1 != 0, outputLifetime: lifetime,
             enabled: NotchSupport.routes(.volume) && NotchService.shared.acceptsSystemFeedback,
             acceptsNewPress: NotchService.shared.showsSystemFeedback,
             hasVolume: mixer.systemOutputVolume != nil && !mixer.outputIsMonitorSpeakers,
@@ -368,6 +369,10 @@ final class PreciseVolumeRollerService: ObservableObject {
             option: event.flags.contains(.maskAlternate), shift: event.flags.contains(.maskShift),
             commandOrControl: event.flags.contains(.maskCommand) || event.flags.contains(.maskControl))
         if action == .passThrough { return false }
+        if action == .cancelFeedback {
+            if feedback?.key == code, feedback?.monitorTarget == nil { feedback = nil }
+            return true
+        }
         if action == .consume {
             if state == 0x0b, feedback?.key == code {
                 feedback?.released = true
@@ -388,7 +393,6 @@ final class PreciseVolumeRollerService: ObservableObject {
             ? (code, step, nil, false, false) : nil
         let fine = precise || (event.flags.contains(.maskAlternate) && event.flags.contains(.maskShift))
         let fallback = event.copy()
-        let lifetime = mixer.currentOutputControlLifetime
         // CoreAudio can wait for a reconnecting device. Never hold the event
         // tap's reply while reading or writing the audio driver.
         pendingNotchKeys += 1
