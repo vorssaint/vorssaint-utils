@@ -18,7 +18,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Full Disk Access | Yes | A deeper uninstaller scan and the optional cleanup offer for apps moved to the Trash |
 | Administrator (one time) | Yes | Password free closed lid toggling |
 | Automation | Yes | Finder actions and supported music playback controls |
-| App Management | Yes | App installs, updates and removal |
+| App Management | Yes | App installs, updates, removal and custom icons |
 
 ## Accessibility
 
@@ -167,11 +167,11 @@ Download monitoring watches only the folder you choose in the system picker. Fol
 
 **Why it comes up.** macOS protects installed app bundles from changes by apps signed by another developer.
 
-**What uses it.** The package manager, App updates and disk image installer, when they install, replace or remove apps.
+**What uses it.** The package manager, App updates and disk image installer, when they install, replace or remove apps. Icon Changer also uses it when applying or restoring a custom icon.
 
 **If you say no.** Package updates keep working, but operations that change installed apps can be blocked. You can grant access later in System Settings, under Privacy and Security, App Management.
 
-**Optional.** Yes. macOS records the request when an update first tries to change an installed app, so Vorssaint cannot check the status beforehand.
+**Optional.** Yes. macOS records the request when Vorssaint first tries to change an installed app, so Vorssaint cannot check the status beforehand.
 
 ## Resetting permissions
 

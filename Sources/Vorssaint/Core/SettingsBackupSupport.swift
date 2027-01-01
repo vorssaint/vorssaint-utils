@@ -160,6 +160,8 @@ enum SettingsBackupSupport {
         DefaultsKey.appUpdatesLastCheck,
         DefaultsKey.appUpdatesLastCount,
         DefaultsKey.appUpdatesNotifiedIDs,
+        // Custom icon rules reference stored image files and installed app paths on this Mac.
+        DefaultsKey.iconChangerRules,
         DefaultsKey.cleanerLastAutoFreed,
         DefaultsKey.cleanerLastAutoFailed,
         DefaultsKey.whatsAppDownloadsAutomaticStartDate,

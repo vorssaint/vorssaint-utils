@@ -418,7 +418,6 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -429,7 +428,7 @@ enum FeatureCatalogTests {
             "diskImageInstaller",
             "mixer", "soundOutputSwitcher", "audioPriority", "micMute", "musicBlock",
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
-            "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
+            "quickLauncher", "quickToggles", "quitApps", "iconChanger", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview",
             "radialMenu", "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
@@ -1836,8 +1835,8 @@ enum FeatureCatalogTests {
                 == FeatureSettingsDestination(.quickTools, sectionAnchor: .quitApps)
                 && !FeaturePreset.allCases.contains { $0.features.contains(.quitApps) },
                "Quit apps opens its own Quick tools section and joins no preset")
-        suite.expect(activeSet(.appManagement) == [.homebrew, .appUpdates, .diskImageInstaller],
-               "package, update and disk-image installs declare App Management access")
+        suite.expect(activeSet(.appManagement) == [.homebrew, .appUpdates, .diskImageInstaller, .iconChanger],
+               "package, update, disk-image and icon-changer tools declare App Management access")
         suite.expect(AppFeature.homebrew.permissions == [.appManagement],
                "the package manager needs no Automation: the person's own terminal runs its commands")
         suite.expect(activeSet(.audioCapture) == [.mixer], "the mixer is the only audio capture user")

@@ -42,6 +42,10 @@ enum Uninstaller {
                   ? "UNINSTALL: Space rearranging restored"
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
         }
+        let restoredIcons = IconChangerService.restoreAllForUninstall()
+        if restoredIcons.attempted > 0 {
+            print("UNINSTALL: restored \(restoredIcons.restored)/\(restoredIcons.attempted) custom app icon(s)")
+        }
         do {
             try SMAppService.mainApp.unregister()
             print("UNINSTALL: login item unregistered")

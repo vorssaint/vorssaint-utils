@@ -359,6 +359,9 @@ enum DefaultsKey {
     static let panelUtilityCleaner = "panelUtilityCleaner"
     static let panelUtilityHomebrew = "panelUtilityHomebrew"
     static let homebrewGroupDependencies = "homebrewGroupDependencies"
+    static let iconChangerAutoReapply = "iconChangerAutoReapply"
+    static let iconChangerRefreshDock = "iconChangerRefreshDock"
+    static let iconChangerRules = "iconChangerRules" // JSON, machine-local app paths & stored icons
     static let panelUtilityAppUpdates = "panelUtilityAppUpdates"
     static let appUpdatesCheckFrequency = "appUpdatesCheckFrequency"  // off | daily | weekly
     static let appUpdatesIncludeHomebrewApps = "appUpdatesIncludeHomebrewApps"
@@ -1689,6 +1692,9 @@ enum Defaults {
         DefaultsKey.panelUtilityCleaner: true,
         DefaultsKey.panelUtilityHomebrew: true,
         DefaultsKey.homebrewGroupDependencies: true,
+        DefaultsKey.iconChangerAutoReapply: true,
+        DefaultsKey.iconChangerRefreshDock: false,
+        DefaultsKey.iconChangerRules: "[]",
         DefaultsKey.panelUtilityAppUpdates: true,
         // The list itself costs nothing until it is opened; only the
         // background check keeps a timer, so it starts off.
