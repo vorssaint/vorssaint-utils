@@ -60,6 +60,7 @@ struct MetricsTests {
             }),
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
+                InstalledAppsCacheTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
             }),

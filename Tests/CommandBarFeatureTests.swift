@@ -1195,6 +1195,50 @@ enum CommandBarFeatureTests {
                 of: #"installedApplications\(\s*includeSystemApplications: true,\s*includeBundledApplications: true,"#,
                 options: .regularExpression) != nil,
                "the bar's app scan lists the apps other apps ship, such as Xcode's tools")
+
+        // MARK: Uninstall browse cache
+        var acceptedScans = 0
+        let acceptedIDs: Set<String> = ["com.example.app"]
+        let accepted: () -> Set<String> = {
+            acceptedScans += 1
+            return acceptedIDs
+        }
+        var uninstallable = CommandBarUninstallableCache.State<CommandBarUninstallableCondition>()
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: false, condition: nil, accepted: accepted)
+        suite.expect(uninstallable.ids.isEmpty && uninstallable.condition == nil && acceptedScans == 0,
+                     "with uninstall rows off nothing is computed or remembered")
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: true,
+            condition: CommandBarUninstallableCondition(fullDiskAccess: true), accepted: accepted)
+        suite.expect(uninstallable.ids == acceptedIDs && acceptedScans == 1,
+                     "turning uninstall rows on computes the accepted list even when the apps did not change")
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: true,
+            condition: CommandBarUninstallableCondition(fullDiskAccess: true), accepted: accepted)
+        suite.expect(uninstallable.ids == acceptedIDs && acceptedScans == 1,
+                     "an unchanged app list under the same condition reuses the accepted list")
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: true,
+            condition: CommandBarUninstallableCondition(fullDiskAccess: false), accepted: accepted)
+        suite.expect(uninstallable.ids == acceptedIDs && acceptedScans == 2,
+                     "a disk access change recomputes the accepted list for the same apps")
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: false,
+            condition: CommandBarUninstallableCondition(fullDiskAccess: false), accepted: accepted)
+        suite.expect(acceptedScans == 3, "a changed app list recomputes the accepted list")
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: true, condition: nil, accepted: accepted)
+        suite.expect(uninstallable.ids.isEmpty && uninstallable.condition == nil && acceptedScans == 3,
+                     "turning uninstall rows off drops the accepted list")
+        uninstallable = CommandBarUninstallableCache.resolve(
+            previous: uninstallable, appsUnchanged: true,
+            condition: CommandBarUninstallableCondition(fullDiskAccess: false), accepted: accepted)
+        suite.expect(uninstallable.ids == acceptedIDs && acceptedScans == 4,
+                     "turning uninstall rows back on recomputes the accepted list")
+        suite.expect(commandBarServiceSource.contains("CommandBarUninstallableCache.resolve(")
+                && commandBarServiceSource.contains("CommandBarUninstallableCondition("),
+               "the bar remembers whether the accepted list was computed and under which condition")
         let uninstallCatalogSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
             encoding: .utf8)) ?? ""
