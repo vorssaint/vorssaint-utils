@@ -28,6 +28,8 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
+    @Published private(set) var antigravityAccountChecking = false
+    @Published private(set) var antigravityAccountFailure: AgentAntigravityServer.Failure?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
@@ -76,6 +78,13 @@ final class AgentUsageService: ObservableObject {
     /// Checks in a row that Claude Code did not answer, counted again from
     /// zero once the Mac is back online.
     private var claudeAccountUnreachable = 0
+    /// Antigravity's quota is asked of its own CLI, one check at a time.
+    private let antigravityQueue = DispatchQueue(label: "com.vorssaint.antigravity-limits", qos: .utility)
+    private var antigravityRequest: AgentAntigravityServer.Request?
+    private var antigravityAccountAttempted = Date.distantPast
+    /// Checks in a row that Antigravity did not answer, counted again from
+    /// zero once the Mac is back online.
+    private var antigravityAccountUnreachable = 0
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
@@ -147,6 +156,7 @@ final class AgentUsageService: ObservableObject {
         }
         syncPrices()
         refreshClaudeLimits()
+        refreshAntigravityLimits()
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -160,6 +170,7 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
+        cancelAntigravityLimits()
         timer?.invalidate()
         timer = nil
         queue.async { [self] in
@@ -199,6 +210,10 @@ final class AgentUsageService: ObservableObject {
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
+        cancelAntigravityLimits()
+        antigravityAccountAttempted = .distantPast
+        antigravityAccountFailure = nil
+        antigravityAccountUnreachable = 0
         online = true
         paused = false
         session += 1
@@ -253,6 +268,7 @@ final class AgentUsageService: ObservableObject {
         if !preview { pageVisible = true }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
+        refreshAntigravityLimits(pageShows: true)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
@@ -405,7 +421,10 @@ final class AgentUsageService: ObservableObject {
             guard let self else { return }
             defer { self.syncPolling() }
             let read = self.pollOpenLogs(within: Self.pollWindow)
-            var stopped = self.store.closeSettledTurns(now: Date())
+            let now = Date()
+            let finished = self.store.finishSettledAntigravityTurns(now: now)
+            finished.forEach(self.report)
+            var stopped = !finished.isEmpty || self.store.closeSettledTurns(now: now)
             // After the logs too, which can hold a reply or a command's
             // result written meanwhile.
             if let offline = self.offlineSince,
@@ -645,6 +664,7 @@ final class AgentUsageService: ObservableObject {
         guard running else { return }
         syncPrices()
         refreshClaudeLimits()
+        refreshAntigravityLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -931,7 +951,75 @@ final class AgentUsageService: ObservableObject {
     private func networkChanged(online: Bool) {
         guard online != self.online else { return }
         self.online = online
-        if online { claudeAccountUnreachable = 0 }
+        if online {
+            claudeAccountUnreachable = 0
+            antigravityAccountUnreachable = 0
+        }
+    }
+
+    // MARK: Antigravity limits
+
+    /// Main thread. Asks Antigravity's CLI for the account's quota, at the
+    /// same cadence as Claude's check, with the same backoff on failures.
+    /// Looking at the page does not bypass that backoff.
+    func refreshAntigravityLimits(now: Date = Date(), pageShows: Bool = false) {
+        guard antigravityLimitsDue(at: now, pageShows: pageShows) else { return }
+        antigravityAccountAttempted = now
+        antigravityAccountChecking = true
+        let request = AgentAntigravityServer.Request()
+        antigravityRequest = request
+        let session = self.session
+        let home = self.home
+        antigravityQueue.async { [weak self] in
+            let result: Result<AgentAntigravityServer.Summary, AgentAntigravityServer.Failure>
+            if let executable = AgentAntigravityServer.executable(
+                home: home, searchPath: ProcessInfo.processInfo.environment["PATH"]) {
+                result = request.run(executable, environment: AgentAntigravityServer.environment(for: executable))
+            } else { result = .failure(.missing) }
+            DispatchQueue.main.async {
+                guard let self, self.running, !self.paused, self.session == session,
+                      self.antigravityRequest === request else { return }
+                self.antigravityRequest = nil
+                self.antigravityAccountChecking = false
+                switch result {
+                case .failure(let failure): self.noteAntigravityCheck(failure)
+                case .success(let summary):
+                    self.noteAntigravityCheck(nil)
+                    self.queue.async {
+                        guard self.readerSession == session, self.enabled.contains(.antigravity) else { return }
+                        self.store.updateLimits(summary.limits)
+                        self.checkLimits()
+                        self.schedulePublish()
+                    }
+                }
+            }
+        }
+    }
+
+    private func cancelAntigravityLimits() {
+        guard let request = antigravityRequest else { return }
+        request.cancel()
+        antigravityRequest = nil
+        antigravityAccountChecking = false
+        // Resume asks again instead of waiting out a cancelled check; with
+        // none in flight, the wait after a failure still holds.
+        antigravityAccountAttempted = .distantPast
+    }
+
+    /// Never while the feature is off, asleep, offline or already checking,
+    /// nor while nothing shows or alerts on the limits. Main thread.
+    private func antigravityLimitsDue(at now: Date, pageShows: Bool) -> Bool {
+        guard running, !paused, online, providers.contains(.antigravity), antigravityRequest == nil,
+              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+        return now.timeIntervalSince(antigravityAccountAttempted) >= AgentAntigravityServer.interval(
+            after: antigravityAccountFailure, repeated: antigravityAccountUnreachable, pageVisible: pageVisible)
+    }
+
+    /// Main thread.
+    private func noteAntigravityCheck(_ failure: AgentAntigravityServer.Failure?) {
+        antigravityAccountFailure = failure
+        antigravityAccountUnreachable = failure == .unreachable || failure == .rateLimited
+            ? antigravityAccountUnreachable + 1 : 0
     }
 
     // MARK: Prices

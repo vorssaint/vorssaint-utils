@@ -331,9 +331,9 @@ enum AgentUsageArchiveTests {
             ("AgentUsageArchive.Contents", labels(contents), ["providers", "store", "cursors"]),
             ("AgentUsageStore", labels(first),
              ["records", "billables", "sources", "index", "cursorCopies", "cursorUsageRevisions", "cursorUsageGeneration",
-              "summary", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting", "registered", "settled", "replies", "reportsTransitions"]),
+              "summary", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting", "registered", "settled", "notified", "replies", "reportsTransitions"]),
             ("AgentUsageStore.Saved", labels(sample),
-             ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting"]),
+             ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting", "notified"]),
             ("AgentUsageStore.Saved.Record", labels(sampleRecord), ["key", "record", "billable", "sources"]),
             ("AgentUsageRecord", labels(sampleRecord.record),
              ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "reportedCost"]),
@@ -358,7 +358,7 @@ enum AgentUsageArchiveTests {
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
               "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
-              "parentSession", "openCodeSessions", "runningCommands"])
+              "parentSession", "openCodeSessions", "runningCommands", "antigravityFinalDate"])
         ]
         for layout in layouts {
             suite.expect(layout.stored == layout.written,

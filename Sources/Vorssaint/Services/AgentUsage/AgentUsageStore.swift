@@ -29,8 +29,19 @@ final class AgentUsageStore {
     private(set) var waiting: [String: AgentLiveSession] = [:]
     /// Claude turns whose process was seen running, by log file.
     private var registered: Set<String> = []
-    /// Turns whose last step ended expecting more, by log file, with when.
-    private var settled: [String: Date] = [:]
+    /// Turns whose last step ended expecting more, by log file, with when,
+    /// whether a final-looking reply could finish the turn and whether a
+    /// finish notice was allowed when it settled. A settled turn stays live
+    /// until the quiet window passes.
+    private struct Settlement: Equatable {
+        let date: Date
+        let finishes: Bool
+        let announces: Bool
+    }
+    private var settled: [String: Settlement] = [:]
+    /// Logs whose current prompt already announced its finish, so a later
+    /// continuation in the same prompt does not notify again.
+    private var notified: Set<String> = []
     /// When a model last replied, by the log of the turn it counts toward.
     private var replies: [String: Date] = [:]
     /// Off while the logs are first read, so history never replays as news.
@@ -135,6 +146,7 @@ final class AgentUsageStore {
             case .turnBegan(let date):
                 guard tracksTurns else { continue }
                 settled[file] = nil
+                notified.remove(file)
                 // A log rewritten in place is read again from its start; the
                 // turn it already holds keeps what its responses added, which
                 // the second reading skips as repeats.
@@ -165,17 +177,19 @@ final class AgentUsageStore {
                     turns[file] = AgentLiveSession(id: file, provider: provider, started: moment, lastActivity: moment,
                                                    model: "", project: "", tokens: AgentTokens(), cost: 0)
                 }
-            case .turnSettled(let date):
+            case .turnSettled(let date, let finishes):
                 guard tracksTurns, var turn = turns[file] ?? waiting.removeValue(forKey: file) else { continue }
                 turn.lastActivity = max(turn.lastActivity, date)
                 turns[file] = turn
-                settled[file] = date
+                settled[file] = Settlement(date: date, finishes: finishes, announces: reportsTransitions)
             case .turnEnded(let date, let completed, let duration):
                 guard tracksTurns else { continue }
                 settled[file] = nil
                 // A turn that went quiet on the way ends as the whole turn.
                 let quiet = waiting.removeValue(forKey: file)
-                guard let turn = turns.removeValue(forKey: file) ?? quiet, completed, reportsTransitions else { continue }
+                guard let turn = turns.removeValue(forKey: file) ?? quiet else { continue }
+                let alreadyNotified = notified.remove(file) != nil
+                guard completed, reportsTransitions, !alreadyNotified else { continue }
                 let end = date ?? modified
                 guard now.timeIntervalSince(end) <= Self.lateEnd else { continue }
                 events.append(.finished(provider: provider,
@@ -195,6 +209,7 @@ final class AgentUsageStore {
     func forget(file: String) -> Bool {
         waiting[file] = nil
         settled = settled.filter { $0.key != file && !$0.key.hasPrefix(file + "#") }
+        notified = notified.filter { $0 != file && !$0.hasPrefix(file + "#") }
         var removed = turns.removeValue(forKey: file) != nil
         for key in turns.keys where key.hasPrefix(file + "#") {
             turns.removeValue(forKey: key)
@@ -440,16 +455,42 @@ final class AgentUsageStore {
     /// A turn whose last step ended expecting more, with nothing after it
     /// for a while, stopped there, as when OpenCode's loop stops on a
     /// rejected tool call: it ends without a notice, since nothing finished.
+    /// Antigravity's settled replies are finished by the method below so
+    /// they can still report completion after the quiet window.
     /// True when one was showing.
     @discardableResult
     func closeSettledTurns(now: Date) -> Bool {
         var removed = false
-        for (file, date) in settled where now.timeIntervalSince(date) >= AgentLogParser.openCodeSettle {
+        for (file, settlement) in settled {
+            guard let turn = turns[file] ?? waiting[file], turn.provider != .antigravity,
+                  now.timeIntervalSince(settlement.date) >= AgentLogParser.openCodeSettle else { continue }
             settled[file] = nil
             waiting[file] = nil
             if turns.removeValue(forKey: file) != nil { removed = true }
         }
         return removed
+    }
+
+    /// Finishes Antigravity replies that looked final once their quiet window
+    /// has passed without a system message or another planner step. The turn
+    /// stays in `waiting` so a continuation in the same prompt resumes it,
+    /// while `notified` keeps that prompt to one completion notice.
+    func finishSettledAntigravityTurns(now: Date) -> [AgentUsageEvent] {
+        var events: [AgentUsageEvent] = []
+        for (file, settlement) in settled {
+            guard let turn = turns[file] ?? waiting[file], turn.provider == .antigravity,
+                  now.timeIntervalSince(settlement.date) >= AgentLogParser.antigravitySettle else { continue }
+            settled[file] = nil
+            turns[file] = nil
+            waiting[file] = turn
+            guard settlement.finishes, settlement.announces, reportsTransitions,
+                  !notified.contains(file), now.timeIntervalSince(settlement.date) <= Self.lateEnd else { continue }
+            notified.insert(file)
+            events.append(.finished(provider: .antigravity,
+                                    duration: max(0, settlement.date.timeIntervalSince(turn.started)),
+                                    cost: turn.cost, tokens: turn.tokens.total, project: turn.project))
+        }
+        return events
     }
 
     /// A Claude session quit or killed in the middle of a turn, as when its
@@ -521,6 +562,7 @@ final class AgentUsageStore {
         var codexPlanObserved = Date.distantPast
         var turns: [AgentLiveSession] = []
         var waiting: [AgentLiveSession] = []
+        var notified: Set<String> = []
     }
 
     var saved: Saved {
@@ -533,7 +575,8 @@ final class AgentUsageStore {
                      limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
                      turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
-                     waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
+                     waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
+                     notified: notified)
     }
 
     convenience init(saved: Saved) {
@@ -550,6 +593,7 @@ final class AgentUsageStore {
         codexPlanObserved = saved.codexPlanObserved
         turns = Dictionary(saved.turns.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         waiting = Dictionary(saved.waiting.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        notified = saved.notified
     }
 
     /// Keeps memory bounded to the history the island can show.
@@ -639,7 +683,14 @@ struct AgentLogRoot: Equatable {
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+        // Antigravity keeps a brain folder per surface: the app, its earlier
+        // IDE layout and the CLI.
+        let antigravity = providers.contains(.antigravity) ? [
+            ".gemini/antigravity/brain", ".gemini/antigravity-ide/brain", ".gemini/antigravity-cli/brain",
+        ].map {
+            AgentLogRoot(provider: .antigravity, url: canonical(home.appending(path: $0, directoryHint: .isDirectory)))
+        } : []
+        return claude + antigravity + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
          (.cursor, ".cursor/projects")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
@@ -675,6 +726,12 @@ struct AgentLogRoot: Equatable {
             guard (3...4).contains(parts.count), !parts[0].isEmpty, !parts[0].hasPrefix("."),
                   parts[1] == "agent-transcripts", !parts[2].isEmpty, !parts[2].hasPrefix(".") else { return false }
             return parts.count == 3 || parts[3] == parts[2] + ".jsonl"
+        }
+        if provider == .antigravity {
+            // One transcript per conversation brain folder; everything else
+            // there (tool output, media, chunk copies) is never a log.
+            return parts.count == 4 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && parts[1] == ".system_generated" && parts[2] == "logs" && parts[3] == "transcript.jsonl"
         }
         return true
     }
@@ -812,6 +869,7 @@ final class AgentLogCursor {
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
     }
 
     /// The log whose turn a Codex subagent's responses count toward. It can
@@ -885,6 +943,7 @@ final class AgentLogCursor {
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        if provider == .antigravity { AntigravityReader.adopt(path: path, into: &state) }
         fingerprinted = nil
         codexParentSearch = -1
     }
@@ -1165,6 +1224,17 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // Antigravity keeps one brain folder per conversation. Only its
+            // transcript is read; the step outputs, media and chunk copies
+            // beside it are never walked or decoded.
+            if root.provider == .antigravity {
+                let conversations = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for conversation in conversations {
+                    include(conversation.appending(path: ".system_generated/logs/transcript.jsonl"), from: root)
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,
