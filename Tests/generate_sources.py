@@ -1197,6 +1197,8 @@ def main():
           + "".join(declaration(bar, prefix).replace("private func", "func", 1) for prefix in [
               "    @Published var query", "    private func stopClipboardSearch(", "    private func beginUninstallReview(",
               "    private func handleUninstallKey(", "    func stepBack()",
+              "    struct RowAction:", "    func openActions()", "    private func leaveActions()",
+              "    var actionRows:", "    func moveActionSelection(", "    func runSelectedAction()",
               "    private func confirmUninstallReview(",
               "    private func finishUninstallReview()"])
           + "}\n}\nextension UninstallerFlowTests.Finder {\n"

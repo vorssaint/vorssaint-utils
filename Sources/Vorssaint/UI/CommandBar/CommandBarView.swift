@@ -316,7 +316,15 @@ struct CommandBarView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 2)
             VStack(spacing: 1) {
-                ForEach(Array(service.actionRows.enumerated()), id: \.element.id) { index, action in
+                let actions = service.actionRows
+                if actions.isEmpty {
+                    Text(text.noResultsTitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
                     Button {
                         service.runAction(action)
                     } label: {

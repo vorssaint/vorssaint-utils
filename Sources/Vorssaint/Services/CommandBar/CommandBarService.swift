@@ -75,6 +75,11 @@ final class CommandBarService: ObservableObject {
     @Published var query = "" {
         didSet {
             guard query != oldValue else { return }
+            if case .actions = mode {
+                actionIndex = 0
+                refreshPanelLayout()
+                return
+            }
             stopClipboardSearch()
             uninstallWarning = nil
             uninstallFinderRequestID = nil
@@ -2304,7 +2309,11 @@ final class CommandBarService: ObservableObject {
     /// "unpin" the moment it is pinned.
     var actionRows: [RowAction] {
         guard case .actions(let entryID) = mode, let entry = entry(withID: entryID) else { return [] }
-        return actions(for: entry)
+        let actions = actions(for: entry)
+        let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !filter.isEmpty else { return actions }
+        let candidates = actions.enumerated().map { CommandBarCandidate(index: $0.offset, title: $0.element.title) }
+        return CommandBarSearch.rankedIndexes(candidates: candidates, matching: filter).map { actions[$0] }
     }
 
     /// Whether the selected row has anything to offer here. A clipboard item
@@ -2753,9 +2762,11 @@ final class CommandBarService: ObservableObject {
 
     func openActions() {
         guard canOpenActions, let entry = selectedEntry else { return }
+        stopClipboardSearch()
         savedQuery = query
         mode = .actions(entryID: entry.id)
         actionIndex = 0
+        query = ""
         refreshPanelLayout()
     }
 

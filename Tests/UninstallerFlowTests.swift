@@ -177,10 +177,17 @@ enum UninstallerFlowTests {
         var uninstallSelectionEntries: [Entry] = []
         func rebuildRunningEntries() {}
         var submissions = 0
-        func refreshResults() {}
+        var resultRefreshes = 0
+        func refreshResults() { resultRefreshes += 1 }
         func refreshPanelLayout() {}
-        func entry(withID: String) -> (id: String, other: Bool)? { nil }
-        func leaveActions() { mode = .search }
+        var actionIndex = 0
+        var selectedEntry: (id: String, other: Bool)?
+        var canOpenActions: Bool { selectedEntry != nil }
+        var availableActions: [Service.RowAction] = []
+        func entry(withID id: String) -> (id: String, other: Bool)? {
+            selectedEntry?.id == id ? selectedEntry : nil
+        }
+        func actions(for entry: (id: String, other: Bool)) -> [Service.RowAction] { availableActions }
         func endCapturingShortcut() {}
         func setCategory(_ value: String?) { activeCategory = value }
         func hide() { mode = .search }
