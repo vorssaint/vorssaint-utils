@@ -2859,6 +2859,43 @@ enum SwitcherModelFeatureTests {
                "compact dense spacing joins blocks with a hair space")
         suite.expect(MenuBarSpacingSupport.blockGlue(readableStyle: true, spacing: .compact) == " ",
                "compact readable spacing tightens the double space to a single one")
+
+        suite.expect(SystemMenuBarSpacingSupport.sanitized(-4) == 0
+                     && SystemMenuBarSpacingSupport.sanitized(6) == 6
+                     && SystemMenuBarSpacingSupport.sanitized(25) == 16
+                     && SystemMenuBarSpacingSupport.storedValue(for: 16) == nil
+                     && SystemMenuBarSpacingSupport.storedValue(for: 6) == 6,
+               "global menu bar spacing clamps bounds and treats default 16pt as clearing overrides")
+        var mockSpacingStore: [String: Int] = [:]
+        var mockBarRestarts = 0
+        let mockSpacingManager = SystemMenuBarSpacingManager(system: SystemMenuBarSpacingSystem(
+            read: { mockSpacingStore[$0] },
+            write: { key, value in
+                if let value { mockSpacingStore[key] = value } else { mockSpacingStore.removeValue(forKey: key) }
+                return true
+            },
+            restartSystemBars: { mockBarRestarts += 1; return true }
+        ))
+        suite.expect(mockSpacingManager.currentSpacing() == nil,
+               "absent global spacing reads as system default")
+        suite.expect(mockSpacingManager.apply(6)
+                     && mockSpacingStore[SystemMenuBarSpacingSupport.spacingKey] == 6
+                     && mockSpacingStore[SystemMenuBarSpacingSupport.selectionPaddingKey] == 6
+                     && mockSpacingManager.currentSpacing() == 6
+                     && mockBarRestarts == 1,
+               "applying custom global spacing writes both keys and refreshes system menu bar daemons")
+        suite.expect(mockSpacingManager.apply(nil)
+                     && mockSpacingStore.isEmpty
+                     && mockSpacingManager.currentSpacing() == nil
+                     && mockBarRestarts == 2,
+               "resetting global spacing removes both keys and refreshes system menu bar daemons")
+        for language in AppLanguage.allCases {
+            let copy = SystemMenuBarSpacingStrings.localized(language)
+            let fields = Mirror(reflecting: copy).children.compactMap { $0.value as? String }
+            suite.expect(fields.allSatisfy { !$0.isEmpty && !$0.contains("\u{2014}") }
+                         && copy.appliedCustomFormat.contains("%d"),
+                   "global menu bar spacing strings are complete and free of em-dashes (\(language.rawValue))")
+        }
         suite.expect(StatusItemAnchorSupport.anchorDriftX(clickX: 1135, reportedMidX: 1452, buttonWidth: 38) == -317,
                "a click far left of the status item's reported frame re-anchors the panel at the click")
         suite.expect(StatusItemAnchorSupport.anchorDriftX(clickX: 1452, reportedMidX: 1135, buttonWidth: 38) == 317,
