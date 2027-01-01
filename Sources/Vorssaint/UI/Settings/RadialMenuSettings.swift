@@ -1072,10 +1072,11 @@ private struct RadialItemEditor: View {
             }
         case .media:
             Picker(text.mediaLabel, selection: $item.payload) {
-                Text(text.mediaPlayPause).tag(RadialMenuMediaKey.playPause.rawValue)
-                Text(text.mediaPrevious).tag(RadialMenuMediaKey.previousTrack.rawValue)
-                Text(text.mediaNext).tag(RadialMenuMediaKey.nextTrack.rawValue)
-                Text(text.mediaNowPlaying).tag(RadialMenuMediaKey.nowPlaying.rawValue)
+                ForEach(RadialMenuMediaKey.allCases) { action in
+                    if !action.usesMixer || AppFeature.mixer.isAvailable || action == item.mediaKey {
+                        Text(action.title(text)).tag(action.rawValue)
+                    }
+                }
             }
         case .submenu:
             EmptyView()
