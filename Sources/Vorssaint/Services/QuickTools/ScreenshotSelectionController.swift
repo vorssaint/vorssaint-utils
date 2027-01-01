@@ -1078,6 +1078,7 @@ private final class ScreenshotOverlayView: NSView {
     private var pointerIsInside = false
     private var hoveredWindow: ScreenshotSupport.PickableWindow?
     private let highlightWindows = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotHighlightWindows)
+    private let crosshairGuides = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCrosshairGuides)
     /// The value just copied with C, shown briefly in the loupe's info bar
     /// because the regular HUD sits under these shielding-level panels.
     private var copiedValue: String?
@@ -1179,9 +1180,12 @@ private final class ScreenshotOverlayView: NSView {
     /// for the active app, so the pointer is set on every pointer event: the
     /// crosshair over the area to pick, the arrow over the clickable controls.
     private func refreshCursor(at point: CGPoint) {
-        let overControl = pointerIsOverFullScreenControl(point)
+        (pointerIsOverControl(point) ? NSCursor.arrow : NSCursor.crosshair).set()
+    }
+
+    private func pointerIsOverControl(_ point: CGPoint) -> Bool {
+        pointerIsOverFullScreenControl(point)
             || (!guideHost.isHidden && !guideHost.passesThrough && guideHost.frame.contains(point))
-        (overControl ? NSCursor.arrow : NSCursor.crosshair).set()
     }
 
     override func layout() {
@@ -1519,6 +1523,16 @@ private final class ScreenshotOverlayView: NSView {
             context.fill(bounds)
         }
 
+        if ScreenshotSupport.captureCrosshairGuidesAreVisible(
+            enabled: crosshairGuides,
+            pointerInside: pointerIsInside,
+            isDragging: isDragging,
+            isPickingColor: controller.isPickingColor,
+            pointerOverControl: pointerIsOverControl(hoverPoint),
+            capturePending: isCapturePending) {
+            drawCrosshairGuides(context, at: hoverPoint, pixelScale: panel.pixelScale)
+        }
+
         if controller.loupeEnabled, !controller.spaceIsDown,
            pointerIsInside, let loupeImage {
             let point = isDragging ? lastDragPoint : hoverPoint
@@ -1531,6 +1545,22 @@ private final class ScreenshotOverlayView: NSView {
         if let ghostRect, dragOrigin == nil, selection == .zero {
             drawGhost(context, rect: ghostRect)
         }
+    }
+
+    /// A light core inside a dark edge keeps the guides readable over both
+    /// light and dark content, the same pairing the selection chrome uses.
+    private func drawCrosshairGuides(_ context: CGContext, at point: CGPoint, pixelScale: CGFloat) {
+        let guides = ScreenshotSupport.captureCrosshairGuideRects(at: point,
+                                                                  in: bounds,
+                                                                  pixelScale: pixelScale)
+        let edge = 1 / max(pixelScale, 1)
+        context.saveGState()
+        context.setFillColor(CGColor(gray: 0, alpha: 0.35))
+        context.fill([guides.horizontal.insetBy(dx: 0, dy: -edge),
+                      guides.vertical.insetBy(dx: -edge, dy: 0)])
+        context.setFillColor(CGColor(gray: 1, alpha: 0.9))
+        context.fill([guides.horizontal, guides.vertical])
+        context.restoreGState()
     }
 
     private func drawSelectionChrome(_ context: CGContext, pixelScale: CGFloat) {

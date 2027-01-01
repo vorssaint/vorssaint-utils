@@ -756,6 +756,7 @@ enum DefaultsKey {
     static let screenshotIncludePointer = "screenshotIncludePointer"
     static let screenshotShowLastRegion = "screenshotShowLastRegion"
     static let screenshotHighlightWindows = "screenshotHighlightWindows"
+    static let screenshotCrosshairGuides = "screenshotCrosshairGuides"
     static let screenshotLoupeStartsOn = "screenshotLoupeStartsOn"
     static let screenshotLoupeRememberZoom = "screenshotLoupeRememberZoom"
     static let screenshotLoupeDefaultZoom = "screenshotLoupeDefaultZoom"
@@ -2030,6 +2031,7 @@ enum Defaults {
         DefaultsKey.screenshotIncludePointer: false,
         DefaultsKey.screenshotShowLastRegion: true,
         DefaultsKey.screenshotHighlightWindows: true,
+        DefaultsKey.screenshotCrosshairGuides: false,
         DefaultsKey.screenshotLoupeStartsOn: false,
         DefaultsKey.screenshotLoupeRememberZoom: false,
         DefaultsKey.screenshotLoupeDefaultZoom: 1.0,

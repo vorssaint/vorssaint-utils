@@ -1344,6 +1344,71 @@ enum ScreenshotFeatureTests {
                                                             selectionInProgress: false,
                                                             capturePending: false),
                "the capture chooser disappears for the whole drag and while capture is pending")
+        suite.expect(ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: true,
+                                                                  pointerInside: true,
+                                                                  isDragging: false,
+                                                                  isPickingColor: false,
+                                                                  pointerOverControl: false,
+                                                                  capturePending: false),
+               "crosshair guides follow the pointer before an area selection starts")
+        suite.expect(!ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: false,
+                                                                   pointerInside: true,
+                                                                   isDragging: false,
+                                                                   isPickingColor: false,
+                                                                   pointerOverControl: false,
+                                                                   capturePending: false),
+               "crosshair guides stay hidden while the preference is off")
+        suite.expect(!ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: true,
+                                                                   pointerInside: true,
+                                                                   isDragging: true,
+                                                                   isPickingColor: false,
+                                                                   pointerOverControl: false,
+                                                                   capturePending: false)
+                && !ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: true,
+                                                                     pointerInside: true,
+                                                                     isDragging: false,
+                                                                     isPickingColor: false,
+                                                                     pointerOverControl: false,
+                                                                     capturePending: true),
+               "crosshair guides give way to the selection once the drag starts or capture is pending")
+        suite.expect(!ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: true,
+                                                                   pointerInside: false,
+                                                                   isDragging: false,
+                                                                   isPickingColor: false,
+                                                                   pointerOverControl: false,
+                                                                   capturePending: false)
+                && !ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: true,
+                                                                     pointerInside: true,
+                                                                     isDragging: false,
+                                                                     isPickingColor: false,
+                                                                     pointerOverControl: true,
+                                                                     capturePending: false),
+               "crosshair guides only cross the display under the pointer, never over its controls")
+        suite.expect(!ScreenshotSupport.captureCrosshairGuidesAreVisible(enabled: true,
+                                                                   pointerInside: true,
+                                                                   isDragging: false,
+                                                                   isPickingColor: true,
+                                                                   pointerOverControl: false,
+                                                                   capturePending: false),
+               "the color picker keeps its loupe without area guides")
+        let retinaGuides = ScreenshotSupport.captureCrosshairGuideRects(
+            at: CGPoint(x: 10.3, y: 20.7),
+            in: CGRect(x: 0, y: 0, width: 100, height: 50),
+            pixelScale: 2)
+        suite.expect(retinaGuides.vertical == CGRect(x: 10, y: 0, width: 0.5, height: 50)
+                && retinaGuides.horizontal == CGRect(x: 0, y: 20.5, width: 100, height: 0.5),
+               "crosshair guides are one device pixel thick and cover the pixel under the pointer")
+        let standardGuides = ScreenshotSupport.captureCrosshairGuideRects(
+            at: CGPoint(x: 99.9, y: 0.2),
+            in: CGRect(x: 0, y: 0, width: 100, height: 50),
+            pixelScale: 1)
+        suite.expect(standardGuides.vertical == CGRect(x: 99, y: 0, width: 1, height: 50)
+                && standardGuides.horizontal == CGRect(x: 0, y: 0, width: 100, height: 1),
+               "crosshair guides span the whole display on a standard-density screen")
+        suite.expect(ScreenshotFeatureStrings.enUS.crosshairGuidesToggle.isEmpty == false
+                && ScreenshotFeatureStrings.fr.crosshairGuidesToggle
+                    != ScreenshotFeatureStrings.enUS.crosshairGuidesToggle,
+               "the crosshair guides preference is labelled and translated")
         suite.expect(ScreenshotSupport.fullScreenCaptureControlIsAvailable(
             selectedTool: nil,
             standaloneScreenshot: true,
@@ -3789,6 +3854,8 @@ enum ScreenshotFeatureTests {
                "the previous capture outline stays visible by default, as it always was")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotHighlightWindows] as? Bool == true,
                "window highlights preserve the existing selection appearance by default")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotCrosshairGuides] as? Bool == false,
+               "crosshair guides are an opt-in and ship off")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotLoupeStartsOn] as? Bool == false,
                "the always-on loupe is an opt-in and ships off")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotLoupeRememberZoom] as? Bool == false
