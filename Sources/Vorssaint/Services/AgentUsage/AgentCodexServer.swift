@@ -20,8 +20,18 @@ struct AgentCodexResetSummary: Equatable {
     /// The limits read in the same request, newer than any log.
     let limits: AgentLimits?
     let checkedAt: Date
+    /// The account's raw plan identifier from the same reading.
+    let plan: String?
 
     var nextExpiry: Date? { resets.lazy.compactMap(\.expiresAt).min() }
+
+    init(available: Int, resets: [AgentCodexReset], limits: AgentLimits?, checkedAt: Date, plan: String? = nil) {
+        self.available = available
+        self.resets = resets
+        self.limits = limits
+        self.checkedAt = checkedAt
+        self.plan = plan
+    }
 }
 
 /// Codex's own server, started for one short conversation at a time, answers
@@ -153,7 +163,23 @@ enum AgentCodexServer {
         let resets = listed.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }
         let count = max(resets.count, AgentLogParser.int(credits?["availableCount"]))
         return AgentCodexResetSummary(available: count, resets: resets, limits: limits(result, observed: now),
-                                      checkedAt: now)
+                                      checkedAt: now, plan: plan(result))
+    }
+
+    /// The main allowance's plan identifier. Older replies may leave it on
+    /// the single top-level allowance instead.
+    private static func plan(_ result: [String: Any]) -> String? {
+        let main = (result["rateLimitsByLimitId"] as? [String: Any])?["codex"] as? [String: Any]
+        if let plan = plan(in: main) { return plan }
+        guard let single = result["rateLimits"] as? [String: Any],
+              AgentLogParser.isMainBucket(["limit_id": single["limitId"] as? String ?? ""]) else { return nil }
+        return plan(in: single)
+    }
+
+    private static func plan(in snapshot: [String: Any]?) -> String? {
+        guard let raw = (snapshot?["planType"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        return raw
     }
 
     /// The main allowance's windows, as a log names them.

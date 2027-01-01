@@ -237,11 +237,14 @@ final class AgentUsageService: ObservableObject {
 
     /// Limits an agent read from the account on request, newer than its
     /// logs until it writes again: after a banked reset, right away.
-    func noteLimits(_ reading: AgentLimits) {
+    func noteLimits(_ reading: AgentLimits, codexPlan: String? = nil) {
         guard running else { return }
         queue.async { [self] in
             guard readerSession >= 0, enabled.contains(reading.provider) else { return }
             store.updateLimits(reading)
+            if reading.provider == .codex, let codexPlan {
+                store.updateCodexPlan(codexPlan, observedAt: reading.observedAt)
+            }
             checkLimits()
             schedulePublish()
         }
@@ -250,7 +253,10 @@ final class AgentUsageService: ObservableObject {
     /// Reads local fallbacks immediately and asks Claude for fresh account
     /// limits. A Settings preview reads too, without counting as the page.
     func pageDidAppear(preview: Bool = false) {
-        if !preview { pageVisible = true }
+        if !preview {
+            pageVisible = true
+            if providers.contains(.codex) { AgentCodexResetService.shared.refreshIfStale() }
+        }
         guard running else { return }
         refreshClaudeLimits(pageShows: true)
         queue.async { [self] in

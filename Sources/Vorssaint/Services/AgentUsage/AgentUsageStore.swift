@@ -129,9 +129,7 @@ final class AgentUsageStore {
             case .plan(let plan, let date):
                 // An archived session read again from its start holds an
                 // older plan than the one in use.
-                guard codexPlanObserved <= date else { continue }
-                codexPlan = plan
-                codexPlanObserved = date
+                updateCodexPlan(plan, observedAt: date)
             case .turnBegan(let date):
                 guard tracksTurns else { continue }
                 settled[file] = nil
@@ -418,6 +416,13 @@ final class AgentUsageStore {
         if (limits[reading.provider]?.observedAt ?? .distantPast) <= reading.observedAt {
             limits[reading.provider] = reading
         }
+    }
+
+    /// Keeps plan changes ordered by when the account reported them.
+    func updateCodexPlan(_ plan: String, observedAt date: Date) {
+        guard codexPlanObserved <= date else { return }
+        codexPlan = plan
+        codexPlanObserved = date
     }
 
     func clearLimits(_ provider: AgentProvider) {
