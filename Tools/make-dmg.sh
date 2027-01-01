@@ -125,8 +125,20 @@ elif (( STYLE_STATUS != 0 )); then
 fi
 
 sync
-hdiutil detach "$MOUNT" -quiet \
-    || hdiutil detach "$MOUNT" -force -quiet
+# Finder can hold the volume busy for a moment after closing the window; no
+# -quiet, so a real error is visible in the build log rather than swallowed.
+detached=0
+for attempt in 1 2 3; do
+    if hdiutil detach "$MOUNT"; then
+        detached=1
+        break
+    fi
+    echo "  hdiutil detach failed (attempt $attempt of 3), retrying…" >&2
+    sleep 2
+done
+if [[ $detached -ne 1 ]]; then
+    hdiutil detach "$MOUNT" -force
+fi
 MOUNT=""
 
 echo "▸ Compressing…"

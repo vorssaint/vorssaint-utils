@@ -16,6 +16,7 @@ struct EnergySettings: View {
     @ObservedObject private var extraBrightness = ExtraBrightnessService.shared
     @ObservedObject private var brightness = BrightnessService.shared
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
+    @AppStorage(DefaultsKey.builtInBrightnessLidRestoreEnabled) private var lidRestoreEnabled = false
     @AppStorage(DefaultsKey.brightnessKeysEnabled) private var brightnessKeysEnabled = false
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
     @AppStorage(DefaultsKey.displayVolumeEnabled) private var displayVolume = false
@@ -306,6 +307,7 @@ struct EnergySettings: View {
                     .labelsHidden()
                     .onChange(of: brightnessEnabled) { _, _ in
                         BrightnessService.shared.syncWithPreferences()
+                        LidBrightnessWatcher.shared.syncWithPreferences()
                     }
             }
             if brightnessEnabled {
@@ -339,6 +341,14 @@ struct EnergySettings: View {
                 }
                 if brightnessOptionsExpanded {
                     VStack(alignment: .leading, spacing: 13) {
+                        SettingsRow(symbol: "lock.laptopcomputer", title: strings.lidRestoreToggle,
+                                    caption: strings.lidRestoreCaption) {
+                            Toggle(strings.lidRestoreToggle, isOn: $lidRestoreEnabled)
+                                .labelsHidden()
+                                .onChange(of: lidRestoreEnabled) { _, _ in
+                                    LidBrightnessWatcher.shared.syncWithPreferences()
+                                }
+                        }
                         SettingsRow(symbol: "cursorarrow.rays", title: strings.keysToggle,
                                     caption: strings.keysCaption) {
                             Toggle(strings.keysToggle, isOn: $brightnessKeysEnabled)

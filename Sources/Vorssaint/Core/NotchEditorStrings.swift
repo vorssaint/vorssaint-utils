@@ -71,6 +71,7 @@ struct NotchEditorStrings {
     let scratchpadSummary: String
     let agentsSummary: String
     let watchSummary: String
+    let displaysSummary: String
 
     func enableFeature(_ title: String) -> String { String(format: enableFeatureFormat, title) }
     func enableSetting(_ title: String) -> String { String(format: enableSettingFormat, title) }
@@ -95,6 +96,7 @@ struct NotchEditorStrings {
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
         case .watch: return watchSummary
+        case .displays: return displaysSummary
         }
     }
 }
@@ -169,7 +171,8 @@ extension FeatureStrings {
             downloadsSummary: "Downloads in progress and just finished.",
             scratchpadSummary: "Quick notes that save by themselves.",
             agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot and Cursor usage, limits and costs.",
-            watchSummary: "Any part of a window, read live, with an alert when it changes."
+            watchSummary: "Any part of a window, read live, with an alert when it changes.",
+            displaysSummary: "Opens a map to arrange a newly connected display, then closes itself automatically."
         )
         case .nl: return NotchEditorStrings(
             layout: "Indeling",
@@ -238,7 +241,8 @@ extension FeatureStrings {
             downloadsSummary: "Lopende en zojuist voltooide downloads.",
             scratchpadSummary: "Snelle notities die vanzelf worden bewaard.",
             agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode, GitHub Copilot en Cursor.",
-            watchSummary: "Lees een venstergedeelte live, met een waarschuwing bij wijzigingen."
+            watchSummary: "Lees een venstergedeelte live, met een waarschuwing bij wijzigingen.",
+            displaysSummary: "Opent een kaart om een nieuw aangesloten scherm te rangschikken en sluit daarna vanzelf."
         )
         case .ptBR: return NotchEditorStrings(
             layout: "Layout",
@@ -307,7 +311,8 @@ extension FeatureStrings {
             downloadsSummary: "Downloads em andamento e os que acabaram de terminar.",
             scratchpadSummary: "Anotações rápidas que se salvam sozinhas.",
             agentsSummary: "Uso, limites e custos do Claude Code, do Codex, do OpenCode, do GitHub Copilot e do Cursor.",
-            watchSummary: "Qualquer parte de uma janela, lida ao vivo, com aviso quando mudar."
+            watchSummary: "Qualquer parte de uma janela, lida ao vivo, com aviso quando mudar.",
+            displaysSummary: "Abre um mapa para organizar um monitor recém-conectado e se fecha sozinho em seguida."
         )
         case .es: return NotchEditorStrings(
             layout: "Diseño",
@@ -376,7 +381,8 @@ extension FeatureStrings {
             downloadsSummary: "Descargas en curso y las recién terminadas.",
             scratchpadSummary: "Notas rápidas que se guardan solas.",
             agentsSummary: "Uso, límites y costes de Claude Code, Codex, OpenCode, GitHub Copilot y Cursor.",
-            watchSummary: "Cualquier parte de una ventana, leída en directo, con aviso cuando cambie."
+            watchSummary: "Cualquier parte de una ventana, leída en directo, con aviso cuando cambie.",
+            displaysSummary: "Abre un mapa para organizar una pantalla recién conectada y se cierra solo después."
         )
         case .ca: return NotchEditorStrings(
             layout: "Disposició",
@@ -445,7 +451,8 @@ extension FeatureStrings {
             downloadsSummary: "Les descàrregues en curs i les que acaben de finalitzar.",
             scratchpadSummary: "Notes ràpides que es desen soles.",
             agentsSummary: "Ús, límits i costos del Claude Code, el Codex, l’OpenCode, el GitHub Copilot i el Cursor.",
-            watchSummary: "Qualsevol part d’una finestra, llegida en directe, amb un avís quan canvia."
+            watchSummary: "Qualsevol part d’una finestra, llegida en directe, amb un avís quan canvia.",
+            displaysSummary: "Obre un mapa per organitzar una pantalla acabada de connectar i es tanca tot sol després."
         )
         case .sk: return NotchEditorStrings(
             layout: "Rozloženie",
@@ -514,7 +521,8 @@ extension FeatureStrings {
             downloadsSummary: "Prebiehajúce a práve dokončené sťahovania.",
             scratchpadSummary: "Rýchle poznámky, ktoré sa ukladajú samy.",
             agentsSummary: "Využitie, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
-            watchSummary: "Ľubovoľná časť okna čítaná naživo s upozornením, keď sa zmení."
+            watchSummary: "Ľubovoľná časť okna čítaná naživo s upozornením, keď sa zmení.",
+            displaysSummary: "Otvorí mapu na usporiadanie novo pripojeného displeja a potom sa sám zatvorí."
         )
         case .cs: return NotchEditorStrings(
             layout: "Rozložení",
@@ -583,7 +591,8 @@ extension FeatureStrings {
             downloadsSummary: "Probíhající a právě dokončená stahování.",
             scratchpadSummary: "Rychlé poznámky, které se ukládají samy.",
             agentsSummary: "Využití, limity a náklady Claude Code, Codexu, OpenCode, GitHub Copilot a Cursor.",
-            watchSummary: "Libovolná část okna čtená živě s upozorněním, když se změní."
+            watchSummary: "Libovolná část okna čtená živě s upozorněním, když se změní.",
+            displaysSummary: "Otevře mapu k uspořádání nově připojeného displeje a poté se sám zavře."
         )
         case .de: return NotchEditorStrings(
             layout: "Layout",
@@ -652,7 +661,8 @@ extension FeatureStrings {
             downloadsSummary: "Laufende und gerade fertige Downloads.",
             scratchpadSummary: "Schnelle Notizen, die sich selbst sichern.",
             agentsSummary: "Nutzung, Limits und Kosten von Claude Code, Codex, OpenCode, GitHub Copilot und Cursor.",
-            watchSummary: "Ein beliebiger Teil eines Fensters, live gelesen, mit Hinweis bei Änderungen."
+            watchSummary: "Ein beliebiger Teil eines Fensters, live gelesen, mit Hinweis bei Änderungen.",
+            displaysSummary: "Öffnet eine Karte, um einen neu verbundenen Bildschirm anzuordnen, und schließt sich danach von selbst."
         )
         case .fr: return NotchEditorStrings(
             layout: "Disposition",
@@ -721,7 +731,8 @@ extension FeatureStrings {
             downloadsSummary: "Les téléchargements en cours et ceux qui viennent de finir.",
             scratchpadSummary: "Des notes rapides qui s’enregistrent seules.",
             agentsSummary: "Utilisation, limites et coûts de Claude Code, Codex, OpenCode, GitHub Copilot et Cursor.",
-            watchSummary: "N’importe quelle partie d’une fenêtre, lue en direct, avec une alerte quand elle change."
+            watchSummary: "N’importe quelle partie d’une fenêtre, lue en direct, avec une alerte quand elle change.",
+            displaysSummary: "Ouvre une carte pour disposer un écran nouvellement connecté, puis se referme tout seul."
         )
         case .it: return NotchEditorStrings(
             layout: "Layout",
@@ -790,7 +801,8 @@ extension FeatureStrings {
             downloadsSummary: "Download in corso e appena completati.",
             scratchpadSummary: "Note veloci che si salvano da sole.",
             agentsSummary: "Uso, limiti e costi di Claude Code, Codex, OpenCode, GitHub Copilot e Cursor.",
-            watchSummary: "Qualsiasi parte di una finestra, letta dal vivo, con un avviso quando cambia."
+            watchSummary: "Qualsiasi parte di una finestra, letta dal vivo, con un avviso quando cambia.",
+            displaysSummary: "Apre una mappa per disporre uno schermo appena collegato, poi si chiude da solo."
         )
         case .ru: return NotchEditorStrings(
             layout: "Макет",
@@ -859,7 +871,8 @@ extension FeatureStrings {
             downloadsSummary: "Текущие и только что завершённые загрузки.",
             scratchpadSummary: "Быстрые заметки, которые сохраняются сами.",
             agentsSummary: "Использование, лимиты и стоимость Claude Code, Codex, OpenCode, GitHub Copilot и Cursor.",
-            watchSummary: "Любая часть окна, читаемая вживую, с оповещением об изменениях."
+            watchSummary: "Любая часть окна, читаемая вживую, с оповещением об изменениях.",
+            displaysSummary: "Открывает карту для расположения недавно подключённого дисплея, а затем закрывается сама."
         )
         case .tr: return NotchEditorStrings(
             layout: "Yerleşim",
@@ -928,7 +941,8 @@ extension FeatureStrings {
             downloadsSummary: "Süren ve yeni biten indirmeler.",
             scratchpadSummary: "Kendi kendine kaydedilen hızlı notlar.",
             agentsSummary: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor kullanımı, sınırları ve maliyetleri.",
-            watchSummary: "Bir pencerenin herhangi bir bölümü, canlı okunur ve değişince haber verilir."
+            watchSummary: "Bir pencerenin herhangi bir bölümü, canlı okunur ve değişince haber verilir.",
+            displaysSummary: "Yeni bağlanan bir ekranı düzenlemek için bir harita açar, ardından kendiliğinden kapanır."
         )
         case .ja: return NotchEditorStrings(
             layout: "レイアウト",
@@ -997,7 +1011,8 @@ extension FeatureStrings {
             downloadsSummary: "進行中と完了したばかりのダウンロード。",
             scratchpadSummary: "自動で保存されるクイックメモ。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot、Cursorの使用量、上限、コスト。",
-            watchSummary: "ウインドウの好きな部分をライブで読み取り、変化したら知らせます。"
+            watchSummary: "ウインドウの好きな部分をライブで読み取り、変化したら知らせます。",
+            displaysSummary: "新しく接続されたディスプレイを配置するためのマップを開き、その後自動的に閉じます。"
         )
         case .ko: return NotchEditorStrings(
             layout: "레이아웃",
@@ -1066,7 +1081,8 @@ extension FeatureStrings {
             downloadsSummary: "진행 중이거나 방금 끝난 다운로드.",
             scratchpadSummary: "저절로 저장되는 빠른 메모.",
             agentsSummary: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor의 사용량, 한도, 비용.",
-            watchSummary: "윈도우의 원하는 부분을 실시간으로 읽고 바뀌면 알려 줍니다."
+            watchSummary: "윈도우의 원하는 부분을 실시간으로 읽고 바뀌면 알려 줍니다.",
+            displaysSummary: "새로 연결된 디스플레이를 배치할 수 있는 지도를 열고, 이후 자동으로 닫힙니다."
         )
         case .zhHans: return NotchEditorStrings(
             layout: "布局",
@@ -1135,7 +1151,8 @@ extension FeatureStrings {
             downloadsSummary: "进行中和刚完成的下载。",
             scratchpadSummary: "自动保存的快速笔记。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限额和费用。",
-            watchSummary: "实时读取窗口的任意部分，变化时提醒你。"
+            watchSummary: "实时读取窗口的任意部分，变化时提醒你。",
+            displaysSummary: "打开一张地图来排列新连接的显示器，随后自动关闭。"
         )
         case .zhTW: return NotchEditorStrings(
             layout: "佈局",
@@ -1204,7 +1221,8 @@ extension FeatureStrings {
             downloadsSummary: "進行中和剛完成的下載。",
             scratchpadSummary: "自動儲存的快速筆記。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
-            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。"
+            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。",
+            displaysSummary: "開啟一張地圖來排列新連接的螢幕，隨後自動關閉。"
         )
         case .zhHK: return NotchEditorStrings(
             layout: "佈局",
@@ -1273,7 +1291,8 @@ extension FeatureStrings {
             downloadsSummary: "進行中和剛完成的下載。",
             scratchpadSummary: "自動儲存的快速筆記。",
             agentsSummary: "Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 的用量、限額和費用。",
-            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。"
+            watchSummary: "即時讀取視窗的任何部分，變化時提醒你。",
+            displaysSummary: "開啟一張地圖來排列新連接的螢幕，隨後自動關閉。"
         )
         case .uk: return NotchEditorStrings(
             layout: "Розкладка",
@@ -1342,7 +1361,8 @@ extension FeatureStrings {
             downloadsSummary: "Завантаження, що тривають або щойно завершилися.",
             scratchpadSummary: "Швидкі нотатки, що зберігаються автоматично.",
             agentsSummary: "Використання Claude Code, Codex, OpenCode, GitHub Copilot і Cursor, ліміти й витрати.",
-            watchSummary: "Будь-яка частина вікна, яку читають наживо, зі сповіщенням про зміни."
+            watchSummary: "Будь-яка частина вікна, яку читають наживо, зі сповіщенням про зміни.",
+            displaysSummary: "Відкриває карту для розташування щойно підключеного дисплея, а потім закривається сама."
         )
         }
     }

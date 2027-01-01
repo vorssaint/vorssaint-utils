@@ -337,7 +337,10 @@ final class FeatureRuntime: ObservableObject {
             KeepAwakeManager.shared.syncWithFeatures()
             HotkeyManager.shared.syncWithPreferences()
         },
-        .brightness: { BrightnessService.shared.syncWithPreferences() },
+        .brightness: {
+            BrightnessService.shared.syncWithPreferences()
+            LidBrightnessWatcher.shared.syncWithPreferences()
+        },
         .extraBrightness: { ExtraBrightnessService.shared.syncWithPreferences() },
         .bluetoothSleep: { BluetoothSleepService.shared.syncWithPreferences() },
         .quickLauncher: { QuickLauncherService.shared.syncWithPreferences() },
@@ -372,6 +375,10 @@ final class FeatureRuntime: ObservableObject {
         .notchAccessories: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { NotchAccessoryService.shared.stop() }
+        },
+        .notchDisplayArrangement: {
+            if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
+            else { NotchDisplayArrangementService.shared.stop() }
         },
         .notchLyrics: {
             if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
