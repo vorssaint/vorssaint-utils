@@ -9,6 +9,8 @@ enum DockClickAction: Equatable {
     case restore
     case hide
     case cycleWindows
+    /// Bring one window of a background app forward and leave its others be.
+    case raiseWindow
     case passThrough
 }
 
@@ -170,7 +172,7 @@ enum DockClickSupport {
         switch lastAction {
         case .minimize: return .toggle(.restore)
         case .restore: return .toggle(.minimize)
-        case .hide, .cycleWindows: return .deriveFromState
+        case .hide, .cycleWindows, .raiseWindow: return .deriveFromState
         case .passThrough: return .deriveFromState
         }
     }
@@ -224,6 +226,17 @@ enum DockClickSupport {
             depths.append((index, depth))
         }
         return depths.sorted { $0.depth < $1.depth }.map(\.index)
+    }
+
+    /// The window a click on a background app's icon brings forward, or nil
+    /// when the Dock's own activation already shows no more than one. The Dock
+    /// raises every window of the app, on every display, over whatever covers
+    /// them; this keeps the click to the window that was used last.
+    static func windowToRaise(onScreenFrontToBack: [CGWindowID],
+                              focusedWindowID: CGWindowID?) -> CGWindowID? {
+        guard onScreenFrontToBack.count > 1 else { return nil }
+        if let focusedWindowID, onScreenFrontToBack.contains(focusedWindowID) { return focusedWindowID }
+        return onScreenFrontToBack.first
     }
 
     static func action(appIsFrontmost: Bool,
