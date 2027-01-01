@@ -2716,6 +2716,7 @@ struct KeepAwakeCard: View {
     @ObservedObject private var awake = KeepAwakeManager.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration: Int = 0
+    @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
     @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
@@ -2816,6 +2817,7 @@ struct KeepAwakeCard: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
+                .id(batteryLimit) // Refresh the warning immediately when the cutoff changes.
 
                 optionsDisclosure
 
@@ -2831,6 +2833,7 @@ struct KeepAwakeCard: View {
         }
         .onAppear {
             defaultDuration = Defaults.sanitizedDefaultDuration(defaultDuration)
+            batteryLimit = Defaults.sanitizedBatteryLimit(batteryLimit)
             keepAwakeIconTint = Defaults.sanitizedKeepAwakeIconTint(keepAwakeIconTint).rawValue
             keepAwakeActiveIcon = Defaults.sanitizedKeepAwakeActiveIcon(keepAwakeActiveIcon).rawValue
             keepAwakeMouseJiggleInterval = Defaults.sanitizedKeepAwakeMouseJiggleInterval(keepAwakeMouseJiggleInterval)
@@ -2866,6 +2869,20 @@ struct KeepAwakeCard: View {
                         title: displaySleepStrings.allowDisplaySleep,
                         isOn: $keepAwakeAllowDisplaySleep
                     )
+                    if PowerSampler.hasInternalBattery {
+                        HStack(spacing: 7) {
+                            Image(systemName: "battery.25percent")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 15)
+                            Text(l10n.s.batteryDisableBelow)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            KeepAwakeBatteryLimitPicker(selection: $batteryLimit)
+                                .controlSize(.small)
+                                .fixedSize()
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                    }
                     compactOptionToggle(
                         icon: "play.circle",
                         title: l10n.s.keepAwakeAutoStart,
