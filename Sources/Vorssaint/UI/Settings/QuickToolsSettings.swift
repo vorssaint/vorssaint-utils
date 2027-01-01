@@ -92,6 +92,7 @@ struct QuickToolsSettings: View {
                                 .foregroundStyle(.secondary)
                                 .frame(width: 34, alignment: .trailing)
                         }
+                        KeyboardLightScheduleControls()
                     }
                     DiskExclusionsList()
                     Text(FeatureStrings.quickToggles(l10n.language).panelCaption)
@@ -368,6 +369,63 @@ struct QuickToolsSettings: View {
             get: { ScratchpadSupport.sanitizedTextSize(scratchpadTextSize) },
             set: { scratchpadTextSize = ScratchpadSupport.sanitizedTextSize($0) }
         )
+    }
+}
+
+/// "Follow my day" for the keyboard light. The times are plain preferences;
+/// `BrightnessService` notices them change and follows them on its own.
+private struct KeyboardLightScheduleControls: View {
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.keyboardLightScheduleEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.keyboardLightScheduleDimFrom) private var dimFrom = 18 * 60
+    @AppStorage(DefaultsKey.keyboardLightScheduleLowFrom) private var lowFrom = 21 * 60
+    @AppStorage(DefaultsKey.keyboardLightScheduleOnAt) private var onAt = 7 * 60
+    @AppStorage(DefaultsKey.keyboardLightScheduleLowLevel) private var lowLevel = 0.2
+
+    var body: some View {
+        let strings = FeatureStrings.brightness(l10n.language)
+        Toggle(strings.keyboardLightSchedule, isOn: $enabled)
+        if enabled {
+            HStack(spacing: 16) {
+                timePicker(strings.keyboardLightScheduleDimFrom, $dimFrom)
+                timePicker(strings.keyboardLightScheduleLowBy, $lowFrom)
+                timePicker(strings.keyboardLightScheduleOnAt, $onAt)
+            }
+            .padding(.vertical, 2)
+            HStack(spacing: 8) {
+                Text(strings.keyboardLightScheduleDimTo)
+                Slider(value: $lowLevel, in: 0...1)
+                    .accessibilityLabel(strings.keyboardLightScheduleDimTo)
+                Text("\(Int((lowLevel * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, alignment: .trailing)
+            }
+            Text(strings.keyboardLightScheduleCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// A time of day kept as minutes since midnight.
+    private func timePicker(_ title: String, _ minutes: Binding<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            DatePicker(title, selection: Binding(
+                get: {
+                    Calendar.current.date(bySettingHour: minutes.wrappedValue / 60,
+                                          minute: minutes.wrappedValue % 60, second: 0, of: .now) ?? .now
+                },
+                set: { date in
+                    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                    minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+                }
+            ), displayedComponents: .hourAndMinute)
+            .labelsHidden()
+            .fixedSize()
+        }
     }
 }
 

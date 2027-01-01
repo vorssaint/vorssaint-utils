@@ -204,6 +204,167 @@ enum BrightnessSupport {
         return min(max(current + step, 0), 1)
     }
 
+    /// "Follow my day" for the keyboard light. From the dim time it eases the
+    /// light from the level it already has down to a level of the user's
+    /// choosing, holds it there through the night and lets go when full hours
+    /// return. It never switches a light on, never lifts a level above what
+    /// the light had, and a raise the user makes themselves stands.
+    enum KeyboardLightSchedule {
+        /// The three times of day the schedule turns on, each in minutes
+        /// since midnight. Read clockwise from `onAt`: untouched until
+        /// `dimFrom`, easing down until `lowFrom`, low until `onAt` again.
+        struct Times: Equatable {
+            var dimFrom: Int
+            var lowFrom: Int
+            var onAt: Int
+
+            static let day = 24 * 60
+
+            init(dimFrom: Int, lowFrom: Int, onAt: Int) {
+                self.dimFrom = Self.wholeDay(dimFrom)
+                self.lowFrom = Self.wholeDay(lowFrom)
+                self.onAt = Self.wholeDay(onAt)
+            }
+
+            private static func wholeDay(_ minutes: Int) -> Int {
+                ((minutes % day) + day) % day
+            }
+        }
+
+        /// What the schedule remembers between looks and between runs. `day`
+        /// is the level the light had when the easing began, `unset` until the
+        /// evening has seen the light on. `written` is the ceiling the
+        /// schedule is holding the light to (0 when that is off), `unset` once
+        /// it has let go or the user raised the light themselves.
+        struct State: Equatable {
+            var day: Float = unset
+            var written: Float = unset
+            /// The user raised the light above the schedule. It stays where
+            /// they put it until the light goes off, the Mac sleeps or full
+            /// hours return.
+            var hold = false
+        }
+
+        static let unset: Float = -1
+        /// Half a keyboard step: a reading this close to a level the schedule
+        /// wrote is that level, however the system trimmed it.
+        static let tolerance: Float = keyboardLightStep / 2
+        /// Below this the keyboard is dark for anyone looking at it.
+        static let darkLevel: Float = 0.005
+        /// How often the light is checked while the schedule is on.
+        static let checkInterval: TimeInterval = 30
+
+        static func times(in defaults: UserDefaults) -> Times {
+            Times(dimFrom: defaults.integer(forKey: DefaultsKey.keyboardLightScheduleDimFrom),
+                  lowFrom: defaults.integer(forKey: DefaultsKey.keyboardLightScheduleLowFrom),
+                  onAt: defaults.integer(forKey: DefaultsKey.keyboardLightScheduleOnAt))
+        }
+
+        /// The level the light eases down to, 0...1. A low of 0 switches the
+        /// light off for the night.
+        static func lowLevel(in defaults: UserDefaults) -> Float {
+            let level = defaults.float(forKey: DefaultsKey.keyboardLightScheduleLowLevel)
+            return level.isFinite ? min(max(level, 0), 1) : 0
+        }
+
+        static func minuteOfDay(of date: Date, calendar: Calendar = .current) -> Int {
+            let parts = calendar.dateComponents([.hour, .minute], from: date)
+            return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        }
+
+        /// How far down the easing has got at this minute: 1 in full hours, a
+        /// straight fade to 0, then 0 through the night. Times that coincide
+        /// skip the part between them, except that "low" at the same minute as
+        /// "on" eases to the end of the day instead.
+        static func factor(_ times: Times, minuteOfDay minute: Int) -> Float {
+            let day = Times.day
+            // Everything is measured forward from the on time, so the night
+            // simply runs past midnight.
+            func afterOn(_ value: Int) -> Int { ((value - times.onAt) % day + day) % day }
+            let dim = afterOn(times.dimFrom)
+            let end = afterOn(times.lowFrom) == 0 ? day : afterOn(times.lowFrom)
+            let now = afterOn(minute)
+            if now < dim { return 1 }
+            guard dim < end, now < end else { return 0 }
+            return Float(end - now) / Float(end - dim)
+        }
+
+        /// The ceiling the schedule holds the light to for a day level and a
+        /// point of the easing. The easing starts from the level the light
+        /// had, so a low above that is never reached.
+        static func ceiling(day: Float, low: Float, factor f: Float) -> Float {
+            let full = max(day, 0)
+            let floor = min(min(max(low, 0), 1), full)
+            return floor + (full - floor) * min(max(f, 0), 1)
+        }
+
+        /// One look at the keyboard light, taken on the timer, on wake or
+        /// unlock, and after a brightness key or one of this app's controls
+        /// moved it. Returns the state to keep and the level to write, if any.
+        ///
+        /// `userSet` says a brightness key or one of this app's controls moved
+        /// the light since the last look; `userChose`, that the move was the
+        /// slider setting a level of the user's own.
+        static func step(low: Float, factor f: Float, state: State, level h: Float,
+                         userSet: Bool, userChose: Bool = false, presence: Bool)
+            -> (state: State, write: Float?) {
+            var s = state
+            if h <= darkLevel || f >= 1 { s.hold = false }
+
+            if f >= 1 {
+                // Full hours: a light the schedule still holds goes back to
+                // the day level once, then it is let go of until the evening.
+                guard s.written >= 0, s.day >= 0 else {
+                    s.day = unset // the evening starts from whatever the light has then
+                    return (s, nil)
+                }
+                if h <= darkLevel {
+                    // Off. The schedule's own off is undone once the user is
+                    // back; any other off is left until the light returns.
+                    guard s.written == 0, presence else { return (s, nil) }
+                    s.written = unset
+                    return (s, s.day)
+                }
+                let full = s.day
+                let held = s.written
+                s.written = unset
+                s.day = unset
+                // A level the user just picked is theirs, and so is a light
+                // found above the ceiling the schedule held: it was raised
+                // since, with nobody left to say who. After an off of the
+                // schedule's own, any switch-on is the light coming back.
+                guard !userChose, held == 0 || h <= held + tolerance,
+                      abs(h - full) > tolerance else { return (s, nil) }
+                return (s, full)
+            }
+
+            // The evening and the night. The easing starts from the level the
+            // light has when it is first seen on; an off light has none to take.
+            if s.day < 0, h >= darkLevel { s.day = h }
+            let cap = ceiling(day: s.day, low: low, factor: f)
+            guard h >= darkLevel else {
+                // Off, in a day whose full hours this part never reaches.
+                guard s.written == 0, presence, s.day >= 0 else { return (s, nil) }
+                s.written = cap
+                return (s, cap)
+            }
+            if s.hold { return (s, nil) } // the user's raise stands
+            // A low of 0 means off: a glow the easing stopped short of is
+            // finished at night.
+            let above = h > cap + tolerance || (f <= 0 && cap <= 0 && h > 0)
+            // A light still showing the level the schedule left it on was not
+            // raised, whatever a key press that changed nothing says.
+            let moved = s.written < 0 || abs(s.written - h) > tolerance
+            if above, userSet, moved {
+                s.hold = true
+                s.written = unset
+                return (s, nil)
+            }
+            s.written = cap
+            return above ? (s, cap) : (s, nil)
+        }
+    }
+
     /// The DDC/CI standard also spaces whole commands apart: a host waits at
     /// least 50ms after one command before starting the next. The pauses
     /// above pace the steps inside a command; without this one, a slider

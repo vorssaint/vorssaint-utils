@@ -248,6 +248,14 @@ enum DefaultsKey {
     static let keyboardBrightnessShortcutsEnabled = "keyboardBrightnessShortcutsEnabled"
     static let keyboardBrightnessDecreaseShortcut = "keyboardBrightnessDecreaseShortcut"
     static let keyboardBrightnessIncreaseShortcut = "keyboardBrightnessIncreaseShortcut"
+    // "Follow my day" for the keyboard light (BrightnessSupport.KeyboardLightSchedule)
+    static let keyboardLightScheduleEnabled = "keyboardLightScheduleEnabled"
+    static let keyboardLightScheduleDimFrom = "keyboardLightScheduleDimFrom" // minutes since midnight
+    static let keyboardLightScheduleLowFrom = "keyboardLightScheduleLowFrom"
+    static let keyboardLightScheduleOnAt = "keyboardLightScheduleOnAt"
+    static let keyboardLightScheduleLowLevel = "keyboardLightScheduleLowLevel" // Double 0...1, the level it eases down to; 0 switches the light off
+    static let keyboardLightScheduleDayLevel = "keyboardLightScheduleDayLevel" // Float, -1 until the evening has seen the light on
+    static let keyboardLightScheduleLevel = "keyboardLightScheduleLevel" // Float, the ceiling the schedule holds the light to, -1 once it lets go
     static let brightnessDisplayNames = "brightnessDisplayNames"
     // Per-monitor connection paths that accept brightness writes but never
     // answer reads. Kept local so wake handling does not repeatedly probe a
@@ -1476,6 +1484,13 @@ enum Defaults {
         DefaultsKey.keyboardBrightnessShortcutsEnabled: false,
         DefaultsKey.keyboardBrightnessDecreaseShortcut: "option+command:27",
         DefaultsKey.keyboardBrightnessIncreaseShortcut: "option+command:24",
+        DefaultsKey.keyboardLightScheduleEnabled: false,
+        DefaultsKey.keyboardLightScheduleDimFrom: 18 * 60,
+        DefaultsKey.keyboardLightScheduleLowFrom: 21 * 60,
+        DefaultsKey.keyboardLightScheduleOnAt: 7 * 60,
+        DefaultsKey.keyboardLightScheduleLowLevel: 0.2,
+        DefaultsKey.keyboardLightScheduleDayLevel: BrightnessSupport.KeyboardLightSchedule.unset,
+        DefaultsKey.keyboardLightScheduleLevel: BrightnessSupport.KeyboardLightSchedule.unset,
         DefaultsKey.bluetoothSleepEnabled: false,
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
