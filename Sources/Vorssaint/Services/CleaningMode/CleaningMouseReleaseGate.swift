@@ -53,3 +53,30 @@ struct CleaningMouseReleaseGate {
         deactivationPending = false
     }
 }
+
+/// Tracks whether the compact corner notification banner has been dismissed
+/// for the current Cleaning Mode session. Dismissing hides the banner without
+/// unlocking the keyboard; activating or ending the session resets it so the
+/// next session shows the banner normally.
+struct CleaningBannerDismissState {
+    private(set) var isDismissed = false
+
+    mutating func beginSession() {
+        isDismissed = false
+    }
+
+    @discardableResult
+    mutating func dismiss(isActive: Bool) -> Bool {
+        guard isActive, !isDismissed else { return false }
+        isDismissed = true
+        return true
+    }
+
+    mutating func endSession() {
+        isDismissed = false
+    }
+
+    func shouldShowOverlay(isActive: Bool) -> Bool {
+        isActive && !isDismissed
+    }
+}

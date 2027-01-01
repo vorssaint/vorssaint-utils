@@ -884,6 +884,7 @@ struct UtilitiesSection: View {
                                 needsAttention: cleaningNeedsAccessibility,
                                 permissionButtonTitle: l10n.s.permissionRequest,
                                 permissionAction: cleaningNeedsAccessibility ? grantAccessibility : nil,
+                                shortcutHint: shortcutHint(.cleaningMode),
                                 action: startCleaning)
         case .screenOCR:
             UtilityActionButton(title: l10n.s.ocrName,

@@ -192,6 +192,23 @@ enum FeatureCatalogTests {
         suite.expect(CleaningMouseReleaseGate.releaseWaitLimit > 0 && CleaningMouseReleaseGate.releaseWaitLimit <= 10,
                "a pending cleaning unlock has a short maximum wait")
 
+        var bannerState = CleaningBannerDismissState()
+        suite.expect(!bannerState.dismiss(isActive: false) && !bannerState.isDismissed,
+               "dismissing the cleaning banner while inactive is a no-op")
+        bannerState.beginSession()
+        suite.expect(bannerState.shouldShowOverlay(isActive: true),
+               "a new Cleaning Mode session shows its overlay banner")
+        suite.expect(bannerState.dismiss(isActive: true)
+                && bannerState.isDismissed
+                && !bannerState.shouldShowOverlay(isActive: true),
+               "dismissing the banner hides the overlay while Cleaning Mode remains active")
+        suite.expect(!bannerState.dismiss(isActive: true),
+               "dismissing an already-dismissed banner is idempotent")
+        bannerState.endSession()
+        bannerState.beginSession()
+        suite.expect(!bannerState.isDismissed && bannerState.shouldShowOverlay(isActive: true),
+               "starting Cleaning Mode again resets banner dismissal so the banner reappears")
+
         // The counters above build their own windows, so nothing else here
         // fails if the shipped constant regresses. Pin it at the source: the
         // 2s window made the gesture impossible for anyone pressing Escape
@@ -1983,6 +2000,28 @@ enum FeatureCatalogTests {
         suite.expect(!GlobalShortcutRole.activeRoles(isOn: { _ in true }, isAvailable: { $0 != .brightness })
                 .contains(where: \.isKeyboardBrightness),
                "removing the brightness feature releases both keyboard shortcuts")
+
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.cleaningModeShortcutEnabled] as? Bool == false
+                && Defaults.registeredDefaults[DefaultsKey.cleaningModeShortcut] as? String
+                    == GlobalShortcut.cleaningModeDefault.storageValue,
+               "cleaning mode shortcut starts disabled with its default combination registered")
+        suite.expect(GlobalShortcutRole.cleaningMode.feature == .cleaningMode
+                && GlobalShortcutRole.cleaningMode.storageKey == DefaultsKey.cleaningModeShortcut
+                && GlobalShortcutRole.cleaningMode.requiredEnableKeys == [DefaultsKey.cleaningModeShortcutEnabled],
+               "cleaning mode shortcut role maps to its feature, storage key, and opt-in toggle")
+        suite.expect(GlobalShortcutRole.conflict(for: .cleaningModeDefault,
+                                                 excluding: .cleaningMode,
+                                                 isOn: { _ in true },
+                                                 includeInactive: true) == nil,
+               "cleaning mode default shortcut does not collide with any other role default")
+        suite.expect(!GlobalShortcutRole.activeRoles(isOn: { _ in false }).contains(.cleaningMode)
+                && GlobalShortcutRole.activeRoles(isOn: { $0 == DefaultsKey.cleaningModeShortcutEnabled })
+                    .contains(.cleaningMode)
+                && !GlobalShortcutRole.activeRoles(isOn: { _ in true }, isAvailable: { $0 != .cleaningMode })
+                    .contains(.cleaningMode),
+               "cleaning mode shortcut activates only when opted in and the feature is available")
+        suite.expect(GlobalShortcutRole.featuresToSilenceWhileRecording.contains(.cleaningMode),
+               "recording a shortcut silences cleaning mode hotkey until recording ends")
 
         let superSpace = GlobalShortcut(keyCode: Int64(kVK_Space), modifiers: .validMask)
         let customSuperSpace = GlobalShortcut(keyCode: Int64(kVK_Space),
