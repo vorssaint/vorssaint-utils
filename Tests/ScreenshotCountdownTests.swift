@@ -185,7 +185,7 @@ enum ScreenshotCountdownTests {
 
         let captures = screenshot.captures
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
-        for point in [NSPoint(x: 41, y: 41), NSPoint(x: 2, y: 2)] {
+        for point in [NSPoint(x: 41, y: 41), NSPoint(x: 17, y: 17)] {
             screenshot.captureFullScreen()
             guard let panel = LiveHUD.countdowns[.screenshot]?.panel else {
                 suite.expect(false, "a delayed screenshot creates a countdown panel")
@@ -211,17 +211,23 @@ enum ScreenshotCountdownTests {
             suite.expect(LiveHUD.countdowns[.screenshot]?.panel === panel && LiveHUD.countdowns[.screenshot]?.value == 1
                          && panel.frame.midX == screen.midX && panel.frame.size == CGSize(width: 82, height: 82)
                          && !panel.ignoresMouseEvents,
-                         "one button follows the pointer display without an invisible margin")
+                         "one countdown panel follows the pointer display")
             // No pointer update or mouseMoved precedes this first click.
             click(point, in: panel)
             Clock.main.advance()
             suite.expect(!panel.isVisible && panel.contentView == nil && LiveHUD.countdowns.isEmpty
                          && screenshot.captures == captures && chooser.countdown == nil,
-                         "first click at the center or visible corner cancels and retires the panel")
+                         "a click at the center or near the visible edge cancels and retires the panel")
         }
 
         screenshot.captureFullScreen()
         let expiring = LiveHUD.countdowns[.screenshot]?.panel
+        if let expiring {
+            settle()
+            click(NSPoint(x: 2, y: 2), in: expiring)
+        }
+        suite.expect(expiring?.isVisible == true && chooser.countdown != nil && screenshot.captures == captures,
+                     "the transparent corner does not cancel the countdown")
         for _ in 0..<3 { Clock.main.advance() }
         suite.expect(expiring?.isVisible == false && expiring?.contentView == nil
                      && LiveHUD.currentCountdownWindowNumbers.isEmpty
