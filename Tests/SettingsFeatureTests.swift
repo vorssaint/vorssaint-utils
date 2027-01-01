@@ -595,6 +595,11 @@ enum SettingsFeatureTests {
         suite.expect(backupKeys.contains(DefaultsKey.dockClickHide)
                 && backupKeys.contains(DefaultsKey.panelControlDockClickHide),
                "Dock hiding and its panel visibility travel with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.finderDedupeEnabled)
+                && backupKeys.contains(DefaultsKey.finderDedupeShortcut)
+                && backupKeys.contains(DefaultsKey.finderDedupeAutomatic)
+                && backupKeys.contains(DefaultsKey.finderDedupeShowHUD),
+               "Finder deduplication preferences participate in backup")
         suite.expect(backupKeys.contains(DefaultsKey.finderRenameEnabled)
                 && backupKeys.contains(DefaultsKey.finderRenameShortcut),
                "the Finder rename choice and shortcut travel with the settings backup")

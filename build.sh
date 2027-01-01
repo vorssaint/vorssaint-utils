@@ -390,6 +390,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Wallpaper/WallpaperSupport.swift
         Sources/Vorssaint/UI/MenuPanel/WallpaperThumbnailView.swift
         Sources/Vorssaint/Core/ScratchpadStrings.swift
+        Sources/Vorssaint/Core/FinderDedupeStrings.swift
         Sources/Vorssaint/Core/FinderRenameStrings.swift
         Sources/Vorssaint/Core/FinderNewFileStrings.swift
         Sources/Vorssaint/Core/FinderNewFileSupport.swift
@@ -499,6 +500,8 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Shelf/ShelfSupport.swift
         Sources/Vorssaint/Services/Shelf/ShelfFilePromiseTransfer.swift
         Sources/Vorssaint/Core/ShelfPromiseDeliveryStrings.swift
+        Sources/Vorssaint/Services/Finder/FinderDuplicateEngine.swift
+        Sources/Vorssaint/Services/Finder/FinderDuplicateGroups.swift
         Sources/Vorssaint/Services/Finder/FinderRenameSupport.swift
         Sources/Vorssaint/Services/Update/UpdateInstallerSupport.swift
         Sources/Vorssaint/Services/Update/UpdateServiceSupport.swift

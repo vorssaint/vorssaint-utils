@@ -304,6 +304,7 @@ final class FeatureRuntime: ObservableObject {
         },
         .pastePlain: { PastePlainService.shared.syncWithPreferences() },
         .finderCutPaste: { FinderCutPaste.shared.syncWithPreferences() },
+        .finderDedupe: { FinderDedupeService.shared.syncWithPreferences() },
         .finderRename: { FinderRenameService.shared.syncWithPreferences() },
         .finderNewFile: { FinderNewFileService.syncWithPreferences() },
         .shelf: {
