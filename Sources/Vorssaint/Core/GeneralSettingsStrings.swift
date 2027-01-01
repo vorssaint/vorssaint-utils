@@ -32,6 +32,13 @@ struct GeneralSettingsStrings {
     let sectionUtilities: String
     let sectionControls: String
     let sectionToggles: String
+    let hideIndicatorTitle: String
+    let hideIndicatorCaption: String
+    let hideIndicatorGuidance: String
+    let hideIndicatorUnavailable: String
+    let hideIndicatorOpenSettings: String
+    let hideIndicatorNeedsAccess: String
+    let hideIndicatorAllowAccess: String
 }
 
 extension FeatureStrings {
@@ -86,7 +93,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Швидкість вентиляторів і власна крива їхньої роботи.",
         sectionUtilities: "Знімки екрана, очищення, оновлення та інші інструменти.",
         sectionControls: "Перемикачі функцій миші, клавіатури й вікон.",
-        sectionToggles: "Дії одним натисканням, як-от темний режим і вимкнення мікрофона."
+        sectionToggles: "Дії одним натисканням, як-от темний режим і вимкнення мікрофона.",
+        hideIndicatorTitle: "Сховати індикатор System & App Protection Override",
+        hideIndicatorCaption: "macOS показує цей індикатор безпеки, доки Vorssaint має доступ до спеціальних можливостей. Vorssaint може приховати його, не змінюючи ваш дозвіл. Вимкнено за замовчуванням.",
+        hideIndicatorGuidance: "Індикатор приховано, доки Vorssaint має доступ до спеціальних можливостей. Вимкніть цей параметр, щоб знову його показувати.",
+        hideIndicatorUnavailable: "Цей Mac не приховав індикатор. Відкрийте параметри System & App Protection Override, щоб керувати дозволом.",
+        hideIndicatorOpenSettings: "Відкрити параметри System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS заблокував запис. Надайте доступ, щоб Vorssaint міг зберегти зміну.",
+        hideIndicatorAllowAccess: "Надати доступ…"
     )
 
     static let enUS = GeneralSettingsStrings(
@@ -115,7 +129,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Fan speeds and your own fan curve.",
         sectionUtilities: "Screenshots, cleaner, updates and other tools.",
         sectionControls: "Switches for mouse, keyboard and window features.",
-        sectionToggles: "One-click actions like dark mode and muting the mic."
+        sectionToggles: "One-click actions like dark mode and muting the mic.",
+        hideIndicatorTitle: "Hide the System & App Protection Override indicator",
+        hideIndicatorCaption: "macOS draws this security indicator while Vorssaint has Accessibility access. Vorssaint can hide it without changing your permission. Off by default.",
+        hideIndicatorGuidance: "The indicator is hidden while Vorssaint has Accessibility access. Turn this option off to show it again.",
+        hideIndicatorUnavailable: "This Mac did not hide the indicator. Open System & App Protection Override settings to manage the permission.",
+        hideIndicatorOpenSettings: "Open System & App Protection Override settings",
+        hideIndicatorNeedsAccess: "macOS blocked the write. Allow access so Vorssaint can save the change.",
+        hideIndicatorAllowAccess: "Allow Access…"
     )
 
     static let nl = GeneralSettingsStrings(
@@ -144,7 +165,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Ventilatorsnelheden en je eigen ventilatorcurve.",
         sectionUtilities: "Schermafbeeldingen, opruimen, updates en andere hulpmiddelen.",
         sectionControls: "Schakelaars voor muis-, toetsenbord- en vensterfuncties.",
-        sectionToggles: "Acties met één klik, zoals donkere modus en microfoon uitschakelen."
+        sectionToggles: "Acties met één klik, zoals donkere modus en microfoon uitschakelen.",
+        hideIndicatorTitle: "Verberg de System & App Protection Override-indicator",
+        hideIndicatorCaption: "macOS toont deze beveiligingsindicator zolang Vorssaint toegang heeft tot Toegankelijkheid. Vorssaint kan hem verbergen zonder je toestemming te wijzigen. Standaard uitgezet.",
+        hideIndicatorGuidance: "De indicator is verborgen zolang Vorssaint toegang heeft tot Toegankelijkheid. Zet deze optie uit om hem weer te tonen.",
+        hideIndicatorUnavailable: "Deze Mac heeft de indicator niet verborgen. Open de instellingen voor System & App Protection Override om de toestemming te beheren.",
+        hideIndicatorOpenSettings: "Open de instellingen voor System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS heeft de schrijfbewerking geblokkeerd. Sta toegang toe zodat Vorssaint de wijziging kan opslaan.",
+        hideIndicatorAllowAccess: "Toegang verlenen…"
     )
 
     static let ptBR = GeneralSettingsStrings(
@@ -173,7 +201,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Velocidade das ventoinhas e sua própria curva.",
         sectionUtilities: "Capturas de tela, limpeza, atualizações e outras ferramentas.",
         sectionControls: "Chaves para recursos de mouse, teclado e janelas.",
-        sectionToggles: "Ações de um clique, como modo escuro e silenciar o microfone."
+        sectionToggles: "Ações de um clique, como modo escuro e silenciar o microfone.",
+        hideIndicatorTitle: "Ocultar o indicador de System & App Protection Override",
+        hideIndicatorCaption: "O macOS exibe esse indicador de segurança enquanto o Vorssaint tem acesso de Acessibilidade. O Vorssaint pode ocultá-lo sem alterar sua permissão. Desativado por padrão.",
+        hideIndicatorGuidance: "O indicador fica oculto enquanto o Vorssaint tem acesso de Acessibilidade. Desative esta opção para mostrá-lo novamente.",
+        hideIndicatorUnavailable: "Este Mac não ocultou o indicador. Abra os ajustes de System & App Protection Override para gerenciar a permissão.",
+        hideIndicatorOpenSettings: "Abrir os ajustes de System & App Protection Override",
+        hideIndicatorNeedsAccess: "O macOS bloqueou a gravação. Permita o acesso para que o Vorssaint possa salvar a alteração.",
+        hideIndicatorAllowAccess: "Permitir acesso…"
     )
 
     static let tr = GeneralSettingsStrings(
@@ -202,7 +237,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Fan hızları ve kendi fan eğriniz.",
         sectionUtilities: "Ekran görüntüleri, temizleyici, güncellemeler ve diğer araçlar.",
         sectionControls: "Fare, klavye ve pencere özellikleri için anahtarlar.",
-        sectionToggles: "Karanlık mod ve mikrofonu sessize alma gibi tek tıklık eylemler."
+        sectionToggles: "Karanlık mod ve mikrofonu sessize alma gibi tek tıklık eylemler.",
+        hideIndicatorTitle: "System & App Protection Override göstergesini gizle",
+        hideIndicatorCaption: "macOS, Vorssaint’in Erişilebilirlik erişimi varken bu güvenlik göstergesini gösterir. Vorssaint, izninizi değiştirmeden bunu gizleyebilir. Varsayılan olarak kapalıdır.",
+        hideIndicatorGuidance: "Gösterge, Vorssaint’in Erişilebilirlik erişimi olduğu sürece gizlidir. Yeniden göstermek için bu seçeneği kapatın.",
+        hideIndicatorUnavailable: "Bu Mac göstergeyi gizlemedi. İzni yönetmek için System & App Protection Override ayarlarını açın.",
+        hideIndicatorOpenSettings: "System & App Protection Override ayarlarını aç",
+        hideIndicatorNeedsAccess: "macOS yazmayı engelledi. Vorssaint’in değişikliği kaydedebilmesi için erişime izin verin.",
+        hideIndicatorAllowAccess: "Erişime izin ver…"
     )
 
     static let ru = GeneralSettingsStrings(
@@ -231,7 +273,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Скорость вентиляторов и ваша собственная кривая.",
         sectionUtilities: "Снимки экрана, очистка, обновления и другие инструменты.",
         sectionControls: "Переключатели для функций мыши, клавиатуры и окон.",
-        sectionToggles: "Действия в одно нажатие, например тёмный режим и отключение микрофона."
+        sectionToggles: "Действия в одно нажатие, например тёмный режим и отключение микрофона.",
+        hideIndicatorTitle: "Скрыть индикатор System & App Protection Override",
+        hideIndicatorCaption: "macOS показывает этот индикатор безопасности, пока у Vorssaint есть доступ к специальным возможностям. Vorssaint может скрыть его, не меняя ваше разрешение. По умолчанию выключено.",
+        hideIndicatorGuidance: "Индикатор скрыт, пока у Vorssaint есть доступ к специальным возможностям. Выключите этот параметр, чтобы снова его показывать.",
+        hideIndicatorUnavailable: "Этот Mac не скрыл индикатор. Откройте настройки System & App Protection Override, чтобы управлять разрешением.",
+        hideIndicatorOpenSettings: "Открыть настройки System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS заблокировал запись. Разрешите доступ, чтобы Vorssaint мог сохранить изменение.",
+        hideIndicatorAllowAccess: "Разрешить доступ…"
     )
 
     static let es = GeneralSettingsStrings(
@@ -260,7 +309,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Velocidad de los ventiladores y tu propia curva.",
         sectionUtilities: "Capturas de pantalla, limpieza, actualizaciones y otras herramientas.",
         sectionControls: "Interruptores para funciones de ratón, teclado y ventanas.",
-        sectionToggles: "Acciones de un clic, como el modo oscuro y silenciar el micrófono."
+        sectionToggles: "Acciones de un clic, como el modo oscuro y silenciar el micrófono.",
+        hideIndicatorTitle: "Ocultar el indicador de System & App Protection Override",
+        hideIndicatorCaption: "macOS muestra este indicador de seguridad mientras Vorssaint tiene acceso de Accesibilidad. Vorssaint puede ocultarlo sin cambiar tu permiso. Desactivado por defecto.",
+        hideIndicatorGuidance: "El indicador se oculta mientras Vorssaint tiene acceso de Accesibilidad. Desactiva esta opción para volver a mostrarlo.",
+        hideIndicatorUnavailable: "Este Mac no ocultó el indicador. Abre los ajustes de System & App Protection Override para gestionar el permiso.",
+        hideIndicatorOpenSettings: "Abrir los ajustes de System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS bloqueó la escritura. Permite el acceso para que Vorssaint pueda guardar el cambio.",
+        hideIndicatorAllowAccess: "Permitir acceso…"
     )
 
     static let ca = GeneralSettingsStrings(
@@ -290,7 +346,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Velocitat dels ventiladors i corba de ventilació pròpia.",
         sectionUtilities: "Captures de pantalla, netejador, actualitzacions i altres eines.",
         sectionControls: "Interruptors per a funcions del ratolí, el teclat i les finestres.",
-        sectionToggles: "Accions d’un sol clic, com ara el mode fosc o silenciar el micròfon."
+        sectionToggles: "Accions d’un sol clic, com ara el mode fosc o silenciar el micròfon.",
+        hideIndicatorTitle: "Amaga l’indicador de System & App Protection Override",
+        hideIndicatorCaption: "macOS mostra aquest indicador de seguretat mentre el Vorssaint té accés d’Accessibilitat. El Vorssaint pot amagar-lo sense canviar el teu permís. Desactivat per defecte.",
+        hideIndicatorGuidance: "L’indicador s’amaga mentre el Vorssaint té accés d’Accessibilitat. Desactiva aquesta opció per tornar-lo a mostrar.",
+        hideIndicatorUnavailable: "Aquest Mac no ha amagat l’indicador. Obre els paràmetres de System & App Protection Override per gestionar el permís.",
+        hideIndicatorOpenSettings: "Obrir els paràmetres de System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS ha bloquejat l’escriptura. Permet l’accés perquè el Vorssaint pugui desar el canvi.",
+        hideIndicatorAllowAccess: "Permet l’accés…"
     )
 
     static let sk = GeneralSettingsStrings(
@@ -319,7 +382,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Rýchlosť ventilátorov a vlastná krivka ventilátora.",
         sectionUtilities: "Snímky obrazovky, čistenie, aktualizácie a ďalšie nástroje.",
         sectionControls: "Prepínače pre funkcie myši, klávesnice a okien.",
-        sectionToggles: "Akcie na jedno kliknutie, napríklad tmavý režim a stlmenie mikrofónu."
+        sectionToggles: "Akcie na jedno kliknutie, napríklad tmavý režim a stlmenie mikrofónu.",
+        hideIndicatorTitle: "Skryť indikátor System & App Protection Override",
+        hideIndicatorCaption: "macOS zobrazuje tento bezpečnostný indikátor, kým má Vorssaint prístup k dostupnosti. Vorssaint ho môže skryť bez zmeny vášho povolenia. Štandardne vypnuté.",
+        hideIndicatorGuidance: "Indikátor je skrytý, kým má Vorssaint prístup k dostupnosti. Vypnite túto možnosť, ak ho chcete znova zobraziť.",
+        hideIndicatorUnavailable: "Tento Mac indikátor neskryl. Otvorte nastavenia System & App Protection Override a spravujte povolenie.",
+        hideIndicatorOpenSettings: "Otvoriť nastavenia System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS zablokoval zápis. Povoľte prístup, aby Vorssaint mohol uložiť zmenu.",
+        hideIndicatorAllowAccess: "Povoliť prístup…"
     )
 
     static let cs = GeneralSettingsStrings(
@@ -348,7 +418,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Rychlost ventilátorů a vlastní křivka ventilátoru.",
         sectionUtilities: "Snímky obrazovky, čištění, aktualizace a další nástroje.",
         sectionControls: "Přepínače pro funkce myši, klávesnice a oken.",
-        sectionToggles: "Akce na jedno kliknutí, například tmavý režim a ztlumení mikrofonu."
+        sectionToggles: "Akce na jedno kliknutí, například tmavý režim a ztlumení mikrofonu.",
+        hideIndicatorTitle: "Skrýt indikátor System & App Protection Override",
+        hideIndicatorCaption: "macOS zobrazuje tento bezpečnostní indikátor, dokud má Vorssaint přístup k usnadnění přístupu. Vorssaint jej může skrýt bez změny vašeho oprávnění. Ve výchozím nastavení vypnuto.",
+        hideIndicatorGuidance: "Indikátor je skrytý, dokud má Vorssaint přístup k usnadnění přístupu. Vypnutím této možnosti jej znovu zobrazíte.",
+        hideIndicatorUnavailable: "Tento Mac indikátor neskryl. Otevřete nastavení System & App Protection Override pro správu oprávnění.",
+        hideIndicatorOpenSettings: "Otevřít nastavení System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS zablokoval zápis. Povolte přístup, aby Vorssaint mohl uložit změnu.",
+        hideIndicatorAllowAccess: "Povolit přístup…"
     )
 
     static let de = GeneralSettingsStrings(
@@ -377,7 +454,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Lüfterdrehzahlen und deine eigene Lüfterkurve.",
         sectionUtilities: "Bildschirmfotos, Bereinigung, Updates und weitere Werkzeuge.",
         sectionControls: "Schalter für Maus-, Tastatur- und Fensterfunktionen.",
-        sectionToggles: "Aktionen mit einem Klick, etwa Dunkelmodus und Mikrofon stummschalten."
+        sectionToggles: "Aktionen mit einem Klick, etwa Dunkelmodus und Mikrofon stummschalten.",
+        hideIndicatorTitle: "Indikator für System & App Protection Override ausblenden",
+        hideIndicatorCaption: "macOS zeigt diesen Sicherheitsindikator, solange Vorssaint Zugriff auf Bedienungshilfen hat. Vorssaint kann ihn ausblenden, ohne deine Berechtigung zu ändern. Standardmäßig deaktiviert.",
+        hideIndicatorGuidance: "Der Indikator ist ausgeblendet, solange Vorssaint Zugriff auf Bedienungshilfen hat. Deaktiviere diese Option, um ihn wieder anzuzeigen.",
+        hideIndicatorUnavailable: "Dieser Mac hat den Indikator nicht ausgeblendet. Öffne die Einstellungen für System & App Protection Override, um die Berechtigung zu verwalten.",
+        hideIndicatorOpenSettings: "Einstellungen für System & App Protection Override öffnen",
+        hideIndicatorNeedsAccess: "macOS hat das Schreiben blockiert. Erlaube den Zugriff, damit Vorssaint die Änderung speichern kann.",
+        hideIndicatorAllowAccess: "Zugriff erlauben…"
     )
 
     static let fr = GeneralSettingsStrings(
@@ -406,7 +490,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Vitesse des ventilateurs et votre propre courbe.",
         sectionUtilities: "Captures d’écran, nettoyage, mises à jour et autres outils.",
         sectionControls: "Interrupteurs pour les fonctions de souris, clavier et fenêtres.",
-        sectionToggles: "Actions en un clic, comme le mode sombre et la coupure du micro."
+        sectionToggles: "Actions en un clic, comme le mode sombre et la coupure du micro.",
+        hideIndicatorTitle: "Masquer l’indicateur de System & App Protection Override",
+        hideIndicatorCaption: "macOS affiche cet indicateur de sécurité pendant que Vorssaint dispose de l’accès aux fonctionnalités d’accessibilité. Vorssaint peut le masquer sans modifier votre autorisation. Désactivé par défaut.",
+        hideIndicatorGuidance: "L’indicateur est masqué pendant que Vorssaint dispose de l’accès aux fonctionnalités d’accessibilité. Désactivez cette option pour le réafficher.",
+        hideIndicatorUnavailable: "Ce Mac n’a pas masqué l’indicateur. Ouvrez les réglages de System & App Protection Override pour gérer l’autorisation.",
+        hideIndicatorOpenSettings: "Ouvrir les réglages de System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS a bloqué l’écriture. Autorisez l’accès pour que Vorssaint puisse enregistrer la modification.",
+        hideIndicatorAllowAccess: "Autoriser l’accès…"
     )
 
     static let it = GeneralSettingsStrings(
@@ -435,7 +526,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "Velocità delle ventole e la tua curva personale.",
         sectionUtilities: "Istantanee, pulizia, aggiornamenti e altri strumenti.",
         sectionControls: "Interruttori per le funzioni di mouse, tastiera e finestre.",
-        sectionToggles: "Azioni con un clic, come la modalità scura e il silenziamento del microfono."
+        sectionToggles: "Azioni con un clic, come la modalità scura e il silenziamento del microfono.",
+        hideIndicatorTitle: "Nascondi l’indicatore di System & App Protection Override",
+        hideIndicatorCaption: "macOS mostra questo indicatore di sicurezza mentre Vorssaint ha accesso ad Accessibilità. Vorssaint può nasconderlo senza modificare il tuo permesso. Disattivata per impostazione predefinita.",
+        hideIndicatorGuidance: "L’indicatore è nascosto mentre Vorssaint ha accesso ad Accessibilità. Disattiva questa opzione per mostrarlo di nuovo.",
+        hideIndicatorUnavailable: "Questo Mac non ha nascosto l’indicatore. Apri le impostazioni di System & App Protection Override per gestire il permesso.",
+        hideIndicatorOpenSettings: "Apri le impostazioni di System & App Protection Override",
+        hideIndicatorNeedsAccess: "macOS ha bloccato la scrittura. Consenti l’accesso affinché Vorssaint possa salvare la modifica.",
+        hideIndicatorAllowAccess: "Consenti accesso…"
     )
 
     static let ja = GeneralSettingsStrings(
@@ -464,7 +562,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "ファンの回転数と自分で決めるファンカーブ。",
         sectionUtilities: "スクリーンショット、クリーナー、アップデートなどのツール。",
         sectionControls: "マウス、キーボード、ウインドウ機能のスイッチ。",
-        sectionToggles: "ダークモードやマイクのミュートなど、ワンクリックの操作。"
+        sectionToggles: "ダークモードやマイクのミュートなど、ワンクリックの操作。",
+        hideIndicatorTitle: "System & App Protection Override のインジケータを非表示にする",
+        hideIndicatorCaption: "macOS は、Vorssaint がアクセシビリティへのアクセス権を持つ間、このセキュリティインジケータを表示します。Vorssaint は許可を変更せずに非表示にできます。初期設定ではオフです。",
+        hideIndicatorGuidance: "Vorssaint がアクセシビリティへのアクセス権を持つ間、インジケータは非表示です。再び表示するにはこのオプションをオフにしてください。",
+        hideIndicatorUnavailable: "この Mac はインジケータを非表示にしませんでした。許可を管理するには、System & App Protection Override の設定を開いてください。",
+        hideIndicatorOpenSettings: "System & App Protection Override の設定を開く",
+        hideIndicatorNeedsAccess: "macOS が書き込みをブロックしました。Vorssaint が変更を保存できるようにアクセスを許可してください。",
+        hideIndicatorAllowAccess: "アクセスを許可…"
     )
 
     static let ko = GeneralSettingsStrings(
@@ -493,7 +598,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "팬 속도와 직접 만드는 팬 곡선.",
         sectionUtilities: "스크린샷, 클리너, 업데이트 및 기타 도구.",
         sectionControls: "마우스, 키보드, 윈도우 기능 스위치.",
-        sectionToggles: "다크 모드, 마이크 음소거 같은 원클릭 동작."
+        sectionToggles: "다크 모드, 마이크 음소거 같은 원클릭 동작.",
+        hideIndicatorTitle: "System & App Protection Override 표시기 숨기기",
+        hideIndicatorCaption: "macOS는 Vorssaint가 손쉬운 사용 접근 권한을 가진 동안 이 보안 표시기를 표시합니다. Vorssaint는 권한을 변경하지 않고 표시기를 숨길 수 있습니다. 기본적으로 꺼져 있습니다.",
+        hideIndicatorGuidance: "Vorssaint가 손쉬운 사용 접근 권한을 가진 동안 표시기가 숨겨집니다. 다시 표시하려면 이 옵션을 끄십시오.",
+        hideIndicatorUnavailable: "이 Mac은 표시기를 숨기지 않았습니다. 권한을 관리하려면 System & App Protection Override 설정을 여십시오.",
+        hideIndicatorOpenSettings: "System & App Protection Override 설정 열기",
+        hideIndicatorNeedsAccess: "macOS가 쓰기를 차단했습니다. Vorssaint가 변경 사항을 저장할 수 있도록 접근을 허용하십시오.",
+        hideIndicatorAllowAccess: "접근 허용…"
     )
 
     static let zhHans = GeneralSettingsStrings(
@@ -522,7 +634,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "风扇转速和你自己的风扇曲线。",
         sectionUtilities: "截屏、清理、更新和其他工具。",
         sectionControls: "鼠标、键盘和窗口功能的开关。",
-        sectionToggles: "深色模式、静音麦克风等一键操作。"
+        sectionToggles: "深色模式、静音麦克风等一键操作。",
+        hideIndicatorTitle: "隐藏 System & App Protection Override 指示器",
+        hideIndicatorCaption: "当 Vorssaint 拥有辅助功能访问权限时，macOS 会显示此安全指示器。Vorssaint 可以在不更改权限的情况下隐藏它。默认关闭。",
+        hideIndicatorGuidance: "当 Vorssaint 拥有辅助功能访问权限时，该指示器会隐藏。关闭此选项可重新显示。",
+        hideIndicatorUnavailable: "此 Mac 未隐藏该指示器。打开 System & App Protection Override 设置以管理权限。",
+        hideIndicatorOpenSettings: "打开 System & App Protection Override 设置",
+        hideIndicatorNeedsAccess: "macOS 阻止了写入。请允许访问，以便 Vorssaint 保存更改。",
+        hideIndicatorAllowAccess: "允许访问…"
     )
 
     static let zhTW = GeneralSettingsStrings(
@@ -551,7 +670,14 @@ extension GeneralSettingsStrings {
         sectionFanControl: "風扇轉速和你自訂的風扇曲線。",
         sectionUtilities: "截圖、清理、更新和其他工具。",
         sectionControls: "滑鼠、鍵盤和視窗功能的開關。",
-        sectionToggles: "深色模式、將麥克風靜音等一鍵操作。"
+        sectionToggles: "深色模式、將麥克風靜音等一鍵操作。",
+        hideIndicatorTitle: "隱藏 System & App Protection Override 指示器",
+        hideIndicatorCaption: "當 Vorssaint 擁有輔助使用存取權時，macOS 會顯示此安全指示器。Vorssaint 可以在不變更權限的情況下隱藏它。預設為關閉。",
+        hideIndicatorGuidance: "當 Vorssaint 擁有輔助使用存取權時，該指示器會隱藏。關閉此選項可重新顯示。",
+        hideIndicatorUnavailable: "此 Mac 未隱藏該指示器。打開 System & App Protection Override 設定以管理權限。",
+        hideIndicatorOpenSettings: "打開 System & App Protection Override 設定",
+        hideIndicatorNeedsAccess: "macOS 阻止了寫入。請允許存取，以便 Vorssaint 儲存變更。",
+        hideIndicatorAllowAccess: "允許存取…"
     )
 
     static let zhHK = GeneralSettingsStrings(
@@ -580,6 +706,13 @@ extension GeneralSettingsStrings {
         sectionFanControl: "風扇轉速和你自訂的風扇曲線。",
         sectionUtilities: "截圖、清理、更新和其他工具。",
         sectionControls: "滑鼠、鍵盤和視窗功能的開關。",
-        sectionToggles: "深色模式、將麥克風靜音等一鍵操作。"
+        sectionToggles: "深色模式、將麥克風靜音等一鍵操作。",
+        hideIndicatorTitle: "隱藏 System & App Protection Override 指示器",
+        hideIndicatorCaption: "當 Vorssaint 擁有輔助使用存取權時，macOS 會顯示此安全指示器。Vorssaint 可以在不變更權限的情況下隱藏它。預設為關閉。",
+        hideIndicatorGuidance: "當 Vorssaint 擁有輔助使用存取權時，該指示器會隱藏。關閉此選項可重新顯示。",
+        hideIndicatorUnavailable: "此 Mac 未隱藏該指示器。開啟 System & App Protection Override 設定以管理權限。",
+        hideIndicatorOpenSettings: "開啟 System & App Protection Override 設定",
+        hideIndicatorNeedsAccess: "macOS 阻止了寫入。請允許存取，以便 Vorssaint 儲存變更。",
+        hideIndicatorAllowAccess: "允許存取…"
     )
 }

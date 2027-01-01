@@ -58,6 +58,11 @@ enum SelfUninstallContract {
         static let shared = Permissions()
         func refresh() { events.append("refresh permissions") }
     }
+    /// The production `resetTCC()` restores the protection-indicator option
+    /// first. A no-op double keeps the exact event-sequence assertions intact.
+    enum ProtectionIndicatorRestore {
+        static func run() {}
+    }
     struct BrightnessService {
         static let shared = BrightnessService()
         func resumeInputTaps() { events.append("resume brightness") }
