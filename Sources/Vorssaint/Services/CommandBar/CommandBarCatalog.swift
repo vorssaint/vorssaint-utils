@@ -517,6 +517,16 @@ enum CommandBarCatalog {
                 trouble: accessibilityTrouble(),
                 run: { _ in afterBeat(0.1) { CleaningModeManager.shared.activate() } }))
         }
+        if AppFeature.agentLock.isAvailable {
+            let agentLock = FeatureStrings.agentLock(language)
+            entries.append(CommandBarEntry(
+                id: "action.agentLock",
+                title: agentLock.name,
+                subtitle: area(.agentLock, under: agentLock.name),
+                icon: .symbol(AppFeature.agentLock.symbolName),
+                trouble: accessibilityTrouble(),
+                run: { _ in afterBeat(0.1) { CleaningModeManager.shared.activateAgentLock() } }))
+        }
 
         if AppFeature.keepAwake.isAvailable {
             let awake = KeepAwakeManager.shared
