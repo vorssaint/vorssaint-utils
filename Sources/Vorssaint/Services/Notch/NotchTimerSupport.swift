@@ -114,7 +114,8 @@ struct NotchTimerSession: Equatable {
     var cycleFinished: Bool { mode == .pomodoro && completed && completedFocuses >= configuration.totalSessions }
     var canStartNext: Bool { mode == .pomodoro && completed && !cycleFinished }
     var sessionNumber: Int {
-        min(configuration.totalSessions, completedFocuses + (phase == .focus && !completed ? 1 : 0))
+        let upcoming = (phase == .focus && !completed) || (canStartNext && nextPhase == .focus)
+        return min(configuration.totalSessions, completedFocuses + (upcoming ? 1 : 0))
     }
 
     /// Seconds left in a countdown, or elapsed on a stopwatch.
@@ -171,13 +172,23 @@ struct NotchTimerSession: Equatable {
         phase == .focus ? (completedFocuses.isMultiple(of: configuration.longBreakInterval) ? .longBreak : .shortBreak) : .focus
     }
 
+    func duration(of phase: NotchTimerPhase) -> TimeInterval {
+        let minutes: Int
+        switch phase {
+        case .focus: minutes = configuration.focusMinutes
+        case .shortBreak: minutes = configuration.shortBreakMinutes
+        case .longBreak: minutes = configuration.longBreakMinutes
+        case .timer, .stopwatch: return 0
+        }
+        return Double(minutes) * 60
+    }
+
     /// A new phase always starts by an explicit action. Returning from a long
     /// sleep cannot silently complete work/break cycles the user never took.
     mutating func startNext(at now: TimeInterval) {
         guard canStartNext, now.isFinite else { return }
         phase = nextPhase
-        duration = Double(phase == .focus ? configuration.focusMinutes
-            : phase == .longBreak ? configuration.longBreakMinutes : configuration.shortBreakMinutes) * 60
+        duration = duration(of: phase)
         completed = false
         anchor = now + duration
     }
