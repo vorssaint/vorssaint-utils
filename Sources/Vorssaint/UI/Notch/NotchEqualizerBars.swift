@@ -58,7 +58,7 @@ final class NotchEqualizerView: NSView {
     private var height: CGFloat = 0
     private var animates = false
     private var levels: [Double]?
-    private var visibilityObservers: [NSObjectProtocol] = []
+    private let exposure = ExposureObserver()
     /// Each bar's swing: its lowest and highest height, how long it takes
     /// to rise, and how far into its swing it starts.
     private var swings: [(low: CGFloat, high: CGFloat, rise: Double, lead: Double)] = []
@@ -84,10 +84,6 @@ final class NotchEqualizerView: NSView {
     }
 
     required init?(coder: NSCoder) { nil }
-
-    deinit {
-        visibilityObservers.forEach(NotificationCenter.default.removeObserver)
-    }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -117,8 +113,7 @@ final class NotchEqualizerView: NSView {
         animates = false
         levels = nil
         updateBars()
-        visibilityObservers.forEach(NotificationCenter.default.removeObserver)
-        visibilityObservers = []
+        exposure.stop()
     }
 
     /// Draws the wave in its present pose. A display change asks for this
@@ -139,16 +134,7 @@ final class NotchEqualizerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        visibilityObservers.forEach(NotificationCenter.default.removeObserver)
-        visibilityObservers = []
-        if let window {
-            let names = [NSWindow.didChangeOcclusionStateNotification, Self.holdWaveNotification]
-            visibilityObservers = names.map { name in
-                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    self?.updateBars()
-                }
-            }
-        }
+        exposure.follow(window, others: [Self.holdWaveNotification]) { [weak self] in self?.updateBars() }
         updateBars()
     }
 
@@ -159,12 +145,10 @@ final class NotchEqualizerView: NSView {
     var isMoving: Bool { clock.isRunning }
 
     private func updateBars() {
-        let exposed = !isHiddenOrHasHiddenAncestor
-            && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
         // Offscreen only to change displays: keep the pose. Dropping to dots
         // and rising again is the blink while music plays.
         let held = (window as? NotchWaveHold)?.holdsWave == true
-        let moving = animates && (exposed || held)
+        let moving = animates && (isExposed || held)
         let live = moving ? levels.flatMap { $0.isEmpty ? nil : $0 } : nil
         let center = Double(bars.count - 1) / 2
         swings = bars.indices.map { index in

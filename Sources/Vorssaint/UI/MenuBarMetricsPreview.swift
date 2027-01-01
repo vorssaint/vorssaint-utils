@@ -26,7 +26,11 @@ struct MenuBarMetricsPreview: View {
     @AppStorage(DefaultsKey.menuBarConnectedDevices) private var connectedDevices = false
     @AppStorage(DefaultsKey.menuBarMetricOrder) private var metricOrder = ""
     @AppStorage(DefaultsKey.menuBarCombineTemperatures) private var combineTemperatures = true
-    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var metricAppearance = "values"
+    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var metricAppearance = MenuBarMetricAppearance.values
+    @AppStorage(DefaultsKey.menuBarCatType) private var catType = MenuBarCatType.standard
+    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var catUsesCustomColor = false
+    @AppStorage(DefaultsKey.menuBarCatColor) private var catColor = MenuBarCatLook.defaultColorHex
+    @AppStorage(DefaultsKey.menuBarCatShowsPercentage) private var catShowsPercentage = true
     @AppStorage(DefaultsKey.menuBarUsageBarNormalColor) private var usageBarNormalColor = "#64D2FF"
     @AppStorage(DefaultsKey.menuBarUsageBarElevatedColor) private var usageBarElevatedColor = "#FFD60A"
     @AppStorage(DefaultsKey.menuBarUsageBarCriticalColor) private var usageBarCriticalColor = "#FF453A"
@@ -46,6 +50,10 @@ struct MenuBarMetricsPreview: View {
         let _ = metricOrder
         let _ = combineTemperatures
         let _ = metricAppearance
+        let _ = catType
+        let _ = catUsesCustomColor
+        let _ = catColor
+        let _ = catShowsPercentage
         let _ = usageBarNormalColor
         let _ = usageBarElevatedColor
         let _ = usageBarCriticalColor
@@ -172,6 +180,9 @@ struct MenuBarMetricsPreview: View {
                           fraction: fraction,
                           style: style,
                           pressure: pressure)
+        case let .cat(reading):
+            MenuBarCatSample(reading: reading, look: .stored(in: .standard))
+                .accessibilityHidden(true)
         case let .networkBlock(down, up, style):
             let rows = networkUploadFirst ? [("↑", up), ("↓", down)] : [("↓", down), ("↑", up)]
             VStack(alignment: .trailing, spacing: -0.6) {
@@ -313,10 +324,8 @@ struct MenuBarMetricsPreview: View {
 
     private func usageBarColor(for fraction: Double) -> Color {
         let level = MenuBarUsageBarSupport.currentLevel(for: fraction)
-        let hex = MenuBarUsageBarSupport.currentColorHex(for: level)
-        let rgb = MenuBarUsageBarSupport.rgb(for: hex,
-                                             fallback: MenuBarUsageBarSupport.defaultNormalColor)
-        return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
+        return ColorValue(stored: MenuBarUsageBarSupport.currentColorHex(for: level),
+                          fallback: MenuBarUsageBarSupport.defaultNormalColor).color
     }
 
     private func metricValueMinWidth(minimumValue: String, style: MenuBarBlockStyle) -> CGFloat {

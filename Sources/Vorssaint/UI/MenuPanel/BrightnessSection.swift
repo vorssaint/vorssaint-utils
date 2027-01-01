@@ -249,10 +249,6 @@ struct MonitorSpeakerVolumeRow: View {
         fileprivate var control: (audio: BrightnessDisplay.Audio, row: SpeakerSliderFeedback)?
         private var visible: Bool?
         private var requested = false
-        private var exposed: Bool {
-            window?.isVisible == true && window?.occlusionState.contains(.visible) == true
-                && !isHiddenOrHasHiddenAncestor
-        }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -283,13 +279,13 @@ struct MonitorSpeakerVolumeRow: View {
         override func mouseEntered(with event: NSEvent) { sample() }
 
         private func sample() {
-            guard let control, visible == true, exposed, bounds.intersects(visibleRect) else { return }
+            guard let control, visible == true, isExposed, bounds.intersects(visibleRect) else { return }
             requested = true
             BrightnessService.shared.refreshSpeakerVolume(control.audio, row: control.row)
         }
 
         @objc private func visibilityChanged(_ notification: Notification? = nil) {
-            guard exposed else { hide(); return }
+            guard isExposed else { hide(); return }
             let returning = visible == false
             visible = true
             if returning { sample() }

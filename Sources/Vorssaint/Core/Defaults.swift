@@ -441,7 +441,11 @@ enum DefaultsKey {
     static let menuBarFanSpeed = "menuBarFanSpeed"
     static let menuBarPreset = "menuBarPreset"           // dense
     static let menuBarMetricSpacing = "menuBarMetricSpacing" // standard | compact
-    static let menuBarMetricAppearance = "menuBarMetricAppearance" // values | bars
+    static let menuBarMetricAppearance = "menuBarMetricAppearance" // MenuBarMetricAppearance.rawValue
+    static let menuBarCatType = "menuBarCatType" // MenuBarCatType.rawValue
+    static let menuBarCatUsesCustomColor = "menuBarCatUsesCustomColor" // off takes the menu bar's text color
+    static let menuBarCatColor = "menuBarCatColor" // #RRGGBB
+    static let menuBarCatShowsPercentage = "menuBarCatShowsPercentage"
     static let menuBarUsageBarNormalColor = "menuBarUsageBarNormalColor" // #RRGGBB
     static let menuBarUsageBarElevatedColor = "menuBarUsageBarElevatedColor" // #RRGGBB
     static let menuBarUsageBarCriticalColor = "menuBarUsageBarCriticalColor" // #RRGGBB
@@ -1264,7 +1268,6 @@ enum Defaults {
     static let allowedMouseClickDebounceWindowRange = 5...100
     static let allowedMenuBarPresets = ["dense"]
     static let allowedMenuBarMetricSpacings = ["standard", "compact"]
-    static let allowedMenuBarMetricAppearances = ["values", "bars"]
     static let defaultMenuBarMetricOrder = [
         "cpu", "cpuTemperature",
         "gpu", "gpuTemperature",
@@ -1763,7 +1766,11 @@ enum Defaults {
         DefaultsKey.menuBarFanSpeed: false,
         DefaultsKey.menuBarPreset: "dense",
         DefaultsKey.menuBarMetricSpacing: "compact",  // owner's call: compact by default in 3.1.8
-        DefaultsKey.menuBarMetricAppearance: "values",
+        DefaultsKey.menuBarMetricAppearance: MenuBarMetricAppearance.values.rawValue,
+        DefaultsKey.menuBarCatType: MenuBarCatType.standard.rawValue,
+        DefaultsKey.menuBarCatUsesCustomColor: false,
+        DefaultsKey.menuBarCatColor: MenuBarCatLook.defaultColorHex,
+        DefaultsKey.menuBarCatShowsPercentage: true,
         DefaultsKey.menuBarUsageBarNormalColor: "#64D2FF",
         DefaultsKey.menuBarUsageBarElevatedColor: "#FFD60A",
         DefaultsKey.menuBarUsageBarCriticalColor: "#FF453A",
@@ -2709,10 +2716,6 @@ enum Defaults {
     static func sanitizedMenuBarMetricSpacing(_ spacing: String) -> String {
         // Corrupt values fall back to the registered default (compact).
         allowedMenuBarMetricSpacings.contains(spacing) ? spacing : "compact"
-    }
-
-    static func sanitizedMenuBarMetricAppearance(_ appearance: String) -> String {
-        allowedMenuBarMetricAppearances.contains(appearance) ? appearance : "values"
     }
 
     static func sanitizedMenuBarMetricOrder(_ raw: String) -> [String] {

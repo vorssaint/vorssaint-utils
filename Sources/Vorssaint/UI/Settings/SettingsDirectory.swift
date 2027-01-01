@@ -10,12 +10,13 @@ struct SettingsSearchState: Equatable {
     }
 
     let hardware: Hardware
-    let bars, batteryRest, capsule, customSize, minimalMascot, groupsMinimizedWindows: Bool
+    let menuBarAppearance: MenuBarMetricAppearance
+    let batteryRest, capsule, customSize, minimalMascot, groupsMinimizedWindows: Bool
     private let switches: Set<String>
 
     init(defaults: UserDefaults, hardware: Hardware) {
         self.hardware = hardware
-        bars = defaults.string(forKey: DefaultsKey.menuBarMetricAppearance) == "bars"
+        menuBarAppearance = .stored(in: defaults)
         batteryRest = defaults.string(forKey: DefaultsKey.notchIdleContent) == NotchIdleContent.battery.rawValue
         capsule = defaults.string(forKey: DefaultsKey.notchSilhouette) != NotchSilhouette.notch.rawValue
         customSize = defaults.string(forKey: DefaultsKey.notchSize) == NotchSize.custom.rawValue
@@ -246,6 +247,7 @@ enum SettingsDirectory {
         let brightness = FeatureStrings.brightness(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
+        let cat = FeatureStrings.menuBarCat(language)
         let previews = FeatureStrings.windowPreviewExclusions(language)
         let notch = FeatureStrings.notch(language)
         let notchEditor = FeatureStrings.notchEditor(language)
@@ -396,14 +398,18 @@ enum SettingsDirectory {
                                                   barStyle.bars, barStyle.values, s.monitorSeparateMenuBarMetrics,
                                                   s.monitorIntervalLabel, s.temperatures, GraphScaleStrings.localized(language).title],
                                        featureKeywords: [
+                                        (.monitorCPU, [cat.style]),
                                         (.monitorMemory, [s.monitorMemoryPressureDot, s.monitorMemoryMetricLabel]),
                                         (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit]),
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
                                        ], terms: [
-                                        .init([s.monitorCombineTemperatures], when: !state.bars),
+                                        .init([s.monitorCombineTemperatures], when: state.menuBarAppearance.allowsCombinedTemperatures),
                                         .init([s.monitorMenuBarReadingClicks], when: !state.on(DefaultsKey.menuBarSeparateMetrics)),
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,
-                                               barStyle.mediumFrom, barStyle.highFrom], when: state.bars),
+                                               barStyle.mediumFrom, barStyle.highFrom], when: state.menuBarAppearance == .bars),
+                                        .init([cat.type, cat.ownColor, cat.color, cat.percentage]
+                                                + MenuBarCatType.allCases.map(cat.name(of:)), feature: .monitorCPU,
+                                              when: state.menuBarAppearance == .cat),
                                        ]),
             ]),
             (categories.windowsControls, [

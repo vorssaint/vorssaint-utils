@@ -17,17 +17,38 @@ enum MenuBarMetricSpacing: String, CaseIterable {
 }
 /// How percentage based monitor readings appear in the menu bar. Values keep
 /// the existing numeric blocks; bars replace CPU, GPU, memory and disk usage
-/// with a compact vertical gauge. Readings without a fixed 0...100 scale stay
-/// numeric in either mode.
+/// with a compact vertical gauge; a cat runs as fast as the CPU works while
+/// the others stay numeric. Readings without a fixed 0...100 scale stay
+/// numeric in every mode.
 enum MenuBarMetricAppearance: String, CaseIterable {
-    case values, bars
+    case values, bars, cat
 
-    var allowsCombinedTemperatures: Bool { self == .values }
+    var allowsCombinedTemperatures: Bool { self != .bars }
 
-    static var current: MenuBarMetricAppearance {
-        let raw = UserDefaults.standard.string(forKey: DefaultsKey.menuBarMetricAppearance) ?? ""
-        let appearance = Defaults.sanitizedMenuBarMetricAppearance(raw)
-        return MenuBarMetricAppearance(rawValue: appearance) ?? .values
+    /// The looks there are to choose from. The cat is the CPU reading, which
+    /// can be left out of the hub.
+    static func offered(withCPU: Bool) -> [MenuBarMetricAppearance] {
+        allCases.filter { withCPU || $0 != .cat }
+    }
+
+    /// What a saved look comes to: a cat without its reading leaves the
+    /// others as they are with values.
+    func shown(withCPU: Bool) -> MenuBarMetricAppearance {
+        Self.offered(withCPU: withCPU).contains(self) ? self : .values
+    }
+
+    static var current: MenuBarMetricAppearance { stored(in: UserDefaults.standard) }
+
+    static func stored(in defaults: UserDefaults) -> MenuBarMetricAppearance {
+        let raw = defaults.string(forKey: DefaultsKey.menuBarMetricAppearance) ?? ""
+        return MenuBarMetricAppearance(rawValue: raw) ?? .values
+    }
+
+    /// Makes this the look of the menu bar. The cat is the CPU reading, so
+    /// choosing it without one would show nothing at all.
+    func choose(in defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: DefaultsKey.menuBarMetricAppearance)
+        if self == .cat { defaults.set(true, forKey: DefaultsKey.menuBarCPU) }
     }
 }
 
@@ -40,12 +61,6 @@ enum MenuBarUsageBarSupport {
 
     enum Level {
         case normal, elevated, critical
-    }
-
-    struct RGB: Equatable {
-        let red: Double
-        let green: Double
-        let blue: Double
     }
 
     static func memoryFraction(used: UInt64?, total: UInt64?) -> Double? {
@@ -94,49 +109,16 @@ enum MenuBarUsageBarSupport {
                                 defaults: UserDefaults = .standard) -> String {
         switch level {
         case .normal:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarNormalColor),
-                                     fallback: defaultNormalColor)
+            return ColorValue.storedHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarNormalColor),
+                                        fallback: defaultNormalColor)
         case .elevated:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarElevatedColor),
-                                     fallback: defaultElevatedColor)
+            return ColorValue.storedHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarElevatedColor),
+                                        fallback: defaultElevatedColor)
         case .critical:
-            return sanitizedColorHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarCriticalColor),
-                                     fallback: defaultCriticalColor)
+            return ColorValue.storedHex(defaults.string(forKey: DefaultsKey.menuBarUsageBarCriticalColor),
+                                        fallback: defaultCriticalColor)
         }
     }
-
-    static func sanitizedColorHex(_ raw: String?, fallback: String) -> String {
-        let fallback = normalizedColorHex(fallback) ?? defaultNormalColor
-        guard let raw, let normalized = normalizedColorHex(raw) else { return fallback }
-        return normalized
-    }
-
-    static func rgb(for raw: String?, fallback: String) -> RGB {
-        let hex = sanitizedColorHex(raw, fallback: fallback)
-        let digits = String(hex.dropFirst())
-        let value = UInt64(digits, radix: 16) ?? 0
-        return RGB(red: Double((value >> 16) & 0xFF) / 255,
-                   green: Double((value >> 8) & 0xFF) / 255,
-                   blue: Double(value & 0xFF) / 255)
-    }
-
-    static func hex(red: Double, green: Double, blue: Double) -> String {
-        let components = [red, green, blue].map {
-            Int((clampedFraction($0) * 255).rounded())
-        }
-        return String(format: "#%02X%02X%02X", components[0], components[1], components[2])
-    }
-
-    private static func normalizedColorHex(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let digits = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed
-        let allowed = CharacterSet(charactersIn: "0123456789ABCDEF")
-        guard digits.count == 6,
-              digits.unicodeScalars.allSatisfy({ allowed.contains($0) })
-        else { return nil }
-        return "#" + digits
-    }
-
 }
 
 enum MenuBarSpacingSupport {

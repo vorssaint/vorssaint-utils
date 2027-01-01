@@ -845,7 +845,7 @@ final class NotchMascotHostView: NSView {
     let mascot = NotchMascotRig()
     private let stage = CALayer()
     private let visibilityMask = CAShapeLayer()
-    private var visibilityObserver: NSObjectProtocol?
+    private let exposure = ExposureObserver()
     private var idlesWhenVisible = false
     private var playedVisit: UUID?
     private var lastCueID = 0
@@ -890,7 +890,6 @@ final class NotchMascotHostView: NSView {
     required init?(coder: NSCoder) { nil }
 
     deinit {
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
         if let dragObserver { NotificationCenter.default.removeObserver(dragObserver) }
         if let yieldObserver { NotificationCenter.default.removeObserver(yieldObserver) }
         cameoWork?.cancel()
@@ -955,13 +954,7 @@ final class NotchMascotHostView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
-        visibilityObserver = window.map { window in
-            NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
-                                                   object: window, queue: .main) { [weak self] _ in
-                self?.syncIdling()
-            }
-        }
+        exposure.follow(window) { [weak self] in self?.syncIdling() }
         syncIdling()
         if window != nil, let waiting = waitingReaction {
             waitingReaction = nil
@@ -1055,25 +1048,19 @@ final class NotchMascotHostView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        mascot.configure(look: mascot.look, size: mascot.size, contentsScale: backingScale)
+        mascot.configure(look: mascot.look, size: mascot.size, contentsScale: drawingScale)
     }
 
-    private var backingScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
-
-    private var isOnScreen: Bool {
-        !isHiddenOrHasHiddenAncestor && window?.isVisible == true
-            && window?.occlusionState.contains(.visible) == true
-    }
 
     private func syncIdling() {
-        mascot.setIdles(idlesWhenVisible, visible: isOnScreen)
+        mascot.setIdles(idlesWhenVisible, visible: isExposed)
     }
 
     func configure(look: NotchMascotLook, size: CGFloat, mood: NotchMascotMood, idles: Bool,
                    reduceMotion: Bool, animated: Bool) {
         mascot.reduceMotion = reduceMotion
         let shift = figureShift
-        mascot.configure(look: look, size: size, contentsScale: backingScale)
+        mascot.configure(look: look, size: size, contentsScale: drawingScale)
         if figureShift != shift { applyPlacement() }
         if mood != requestedMood {
             requestedMood = mood

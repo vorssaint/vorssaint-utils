@@ -17,7 +17,7 @@ struct MonitorSettings: View {
     @AppStorage(DefaultsKey.menuBarSeparateMetrics) private var separateMetrics = false
     @AppStorage(DefaultsKey.menuBarReadingClicks) private var readingClicks = false
     @AppStorage(DefaultsKey.menuBarMetricSpacing) private var metricSpacing = "standard"
-    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var metricAppearance = "values"
+    @AppStorage(DefaultsKey.menuBarMetricAppearance) private var appearance = MenuBarMetricAppearance.values
     @AppStorage(DefaultsKey.menuBarHideIconWithMetrics) private var hideIconWithMetrics = false
     @AppStorage(DefaultsKey.monitorInterval) private var interval = 2
     @AppStorage(DefaultsKey.monitorGraphScale) private var graphScale = true
@@ -75,7 +75,6 @@ struct MonitorSettings: View {
         .toggleStyle(.switch)
         .onAppear {
             interval = Defaults.sanitizedMonitorInterval(interval)
-            metricAppearance = Defaults.sanitizedMenuBarMetricAppearance(metricAppearance)
             if TemperatureUnit(rawValue: temperatureUnit) == nil {
                 temperatureUnit = TemperatureUnit.celsius.rawValue
             }
@@ -100,8 +99,8 @@ struct MonitorSettings: View {
         FeatureStrings.menuBarAppearance(l10n.language)
     }
 
-    private var appearance: MenuBarMetricAppearance {
-        MenuBarMetricAppearance(rawValue: Defaults.sanitizedMenuBarMetricAppearance(metricAppearance)) ?? .values
+    private var catStrings: MenuBarCatStrings {
+        FeatureStrings.menuBarCat(l10n.language)
     }
 
     /// The readings that can sit in the menu bar, as tiles in the order they
@@ -120,20 +119,26 @@ struct MonitorSettings: View {
     }
 
     private var menuBarStyleCard: some View {
-        SettingsCard(title: appearanceStrings.label) {
+        let hasCPU = MenuBarMetric.cpu.feature.isAvailable
+        let appearance = appearance.shown(withCPU: hasCPU)
+        return SettingsCard(title: appearanceStrings.label) {
             HStack(spacing: 10) {
-                MenuBarStyleChoice(appearance: .values, title: appearanceStrings.values,
-                                   selected: appearance == .values) { metricAppearance = "values" }
-                MenuBarStyleChoice(appearance: .bars, title: appearanceStrings.bars,
-                                   selected: appearance == .bars) { metricAppearance = "bars" }
+                ForEach(MenuBarMetricAppearance.offered(withCPU: hasCPU), id: \.self) { style in
+                    MenuBarSampleTile(title: title(of: style), selected: appearance == style) {
+                        style.choose(in: .standard)
+                    } sample: {
+                        MenuBarStyleSample(appearance: style)
+                    }
+                }
             }
-            Text(appearanceStrings.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            Text(appearance == .cat ? catStrings.caption : appearanceStrings.caption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if appearance == .bars {
-                MenuBarUsageBarSettings(strings: appearanceStrings)
-            } else {
+            if appearance == .bars { MenuBarUsageBarSettings(strings: appearanceStrings) }
+            if appearance == .cat { MenuBarCatSettings(strings: catStrings) }
+            if appearance.allowsCombinedTemperatures {
                 SettingsRow(symbol: "thermometer.medium", title: l10n.s.monitorCombineTemperatures,
                             caption: l10n.s.monitorCombineTemperaturesCaption) {
                     Toggle(l10n.s.monitorCombineTemperatures, isOn: $combineTemperatures).labelsHidden()
@@ -165,6 +170,14 @@ struct MonitorSettings: View {
                     Toggle(l10n.s.monitorMenuBarReadingClicks, isOn: $readingClicks).labelsHidden()
                 }
             }
+        }
+    }
+
+    private func title(of style: MenuBarMetricAppearance) -> String {
+        switch style {
+        case .values: return appearanceStrings.values
+        case .bars: return appearanceStrings.bars
+        case .cat: return catStrings.style
         }
     }
 
@@ -269,26 +282,28 @@ struct MonitorSettings: View {
     }
 }
 
-/// Values or bars, each drawn the way the menu bar would draw a CPU reading.
-private struct MenuBarStyleChoice: View {
-    let appearance: MenuBarMetricAppearance
+/// A choice of how something looks in the menu bar, shown on a piece of it.
+private struct MenuBarSampleTile<Sample: View>: View {
     let title: String
     let selected: Bool
     let action: () -> Void
+    @ViewBuilder let sample: Sample
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                mockup
+                sample
                     .frame(maxWidth: .infinity)
                     .frame(height: 36)
                     .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(selected ? Color.accentColor : .primary)
             }
             .padding(8)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(selected ? Color.accentColor.opacity(0.10) : Color.secondary.opacity(0.05),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay {
@@ -301,11 +316,18 @@ private struct MenuBarStyleChoice: View {
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+}
+
+/// Values, bars or a cat, each drawn the way the menu bar would draw a CPU reading.
+private struct MenuBarStyleSample: View {
+    let appearance: MenuBarMetricAppearance
+    @AppStorage(DefaultsKey.menuBarCatType) private var catType = MenuBarCatType.standard
+    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var catUsesCustomColor = false
+    @AppStorage(DefaultsKey.menuBarCatColor) private var catColor = MenuBarCatLook.defaultColorHex
 
     // The same proportions the real blocks use (MenuBarRenderer), reduced to
-    // a CPU sample so the two styles read as themselves.
-    @ViewBuilder
-    private var mockup: some View {
+    // a CPU sample so the styles read as themselves.
+    var body: some View {
         switch appearance {
         case .values:
             HStack(spacing: 10) {
@@ -317,7 +339,17 @@ private struct MenuBarStyleChoice: View {
                 bar(label: "CPU", fraction: 0.42)
                 bar(label: "RAM", fraction: 0.61)
             }
+        case .cat:
+            HStack(spacing: 4) {
+                MenuBarCatSample(reading: MenuBarCatReading(usage: 0.42), look: catLook)
+                    .fixedSize()
+                block(label: "CPU", value: "42%")
+            }
         }
+    }
+
+    private var catLook: MenuBarCatLook {
+        MenuBarCatLook(type: catType, usesOwnColor: catUsesCustomColor, colorHex: catColor)
     }
 
     private func block(label: String, value: String) -> some View {
@@ -471,16 +503,13 @@ private struct MenuBarUsageBarSettings: View {
                 .font(.subheadline.weight(.semibold))
 
             ColorPicker(strings.normalColor,
-                        selection: colorBinding($normalColor,
-                                                fallback: MenuBarUsageBarSupport.defaultNormalColor),
+                        selection: Binding(stored: $normalColor, fallback: MenuBarUsageBarSupport.defaultNormalColor),
                         supportsOpacity: false)
             ColorPicker(strings.mediumColor,
-                        selection: colorBinding($elevatedColor,
-                                                fallback: MenuBarUsageBarSupport.defaultElevatedColor),
+                        selection: Binding(stored: $elevatedColor, fallback: MenuBarUsageBarSupport.defaultElevatedColor),
                         supportsOpacity: false)
             ColorPicker(strings.highColor,
-                        selection: colorBinding($criticalColor,
-                                                fallback: MenuBarUsageBarSupport.defaultCriticalColor),
+                        selection: Binding(stored: $criticalColor, fallback: MenuBarUsageBarSupport.defaultCriticalColor),
                         supportsOpacity: false)
 
             Divider()
@@ -515,28 +544,67 @@ private struct MenuBarUsageBarSettings: View {
                 set: { highThreshold = min(100, max(mediumThreshold + 1, $0)) })
     }
 
-    private func colorBinding(_ storage: Binding<String>, fallback: String) -> Binding<Color> {
-        Binding {
-            let rgb = MenuBarUsageBarSupport.rgb(for: storage.wrappedValue, fallback: fallback)
-            return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
-        } set: { color in
-            guard let converted = NSColor(color).usingColorSpace(.sRGB) else { return }
-            storage.wrappedValue = MenuBarUsageBarSupport.hex(red: Double(converted.redComponent),
-                                                              green: Double(converted.greenComponent),
-                                                              blue: Double(converted.blueComponent))
-        }
-    }
-
     private func sanitize() {
-        normalColor = MenuBarUsageBarSupport.sanitizedColorHex(normalColor,
-                                                               fallback: MenuBarUsageBarSupport.defaultNormalColor)
-        elevatedColor = MenuBarUsageBarSupport.sanitizedColorHex(elevatedColor,
-                                                                 fallback: MenuBarUsageBarSupport.defaultElevatedColor)
-        criticalColor = MenuBarUsageBarSupport.sanitizedColorHex(criticalColor,
-                                                                 fallback: MenuBarUsageBarSupport.defaultCriticalColor)
+        normalColor = ColorValue.storedHex(normalColor, fallback: MenuBarUsageBarSupport.defaultNormalColor)
+        elevatedColor = ColorValue.storedHex(elevatedColor, fallback: MenuBarUsageBarSupport.defaultElevatedColor)
+        criticalColor = ColorValue.storedHex(criticalColor, fallback: MenuBarUsageBarSupport.defaultCriticalColor)
         let thresholds = MenuBarUsageBarSupport.thresholds(medium: mediumThreshold,
                                                            high: highThreshold)
         mediumThreshold = thresholds.medium
         highThreshold = thresholds.high
+    }
+}
+
+/// Which cat, in which color, and whether the number stays beside it.
+private struct MenuBarCatSettings: View {
+    let strings: MenuBarCatStrings
+
+    @AppStorage(DefaultsKey.menuBarCatType) private var type = MenuBarCatType.standard
+    @AppStorage(DefaultsKey.menuBarCatUsesCustomColor) private var usesCustomColor = false
+    @AppStorage(DefaultsKey.menuBarCatColor) private var color = MenuBarCatLook.defaultColorHex
+    @AppStorage(DefaultsKey.menuBarCatShowsPercentage) private var showsPercentage = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(strings.type)
+                .font(.subheadline.weight(.semibold))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(MenuBarCatType.allCases) { choice in
+                    MenuBarSampleTile(title: strings.name(of: choice), selected: type == choice) {
+                        type = choice
+                    } sample: {
+                        MenuBarCatOnHover(look: MenuBarCatLook(type: choice, usesOwnColor: usesCustomColor, colorHex: color))
+                    }
+                }
+            }
+            SettingsRow(symbol: "paintpalette", title: strings.ownColor, caption: strings.ownColorCaption) {
+                HStack(spacing: 10) {
+                    if usesCustomColor {
+                        ColorPicker(strings.color,
+                                    selection: Binding(stored: $color, fallback: MenuBarCatLook.defaultColorHex),
+                                    supportsOpacity: false)
+                            .labelsHidden()
+                    }
+                    Toggle(strings.ownColor, isOn: $usesCustomColor).labelsHidden()
+                }
+            }
+            SettingsRow(symbol: "percent", title: strings.percentage) {
+                Toggle(strings.percentage, isOn: $showsPercentage).labelsHidden()
+            }
+        }
+    }
+}
+
+/// A cat that sits, and takes off while the pointer is on it.
+private struct MenuBarCatOnHover: View {
+    let look: MenuBarCatLook
+    @State private var hovering = false
+
+    var body: some View {
+        MenuBarCatSample(reading: MenuBarCatReading(usage: hovering ? MenuBarCatGait.trot.start + MenuBarCatGait.margin : 0), look: look)
+            .fixedSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
     }
 }
