@@ -60,7 +60,7 @@ struct MixerSection: View {
         VStack(alignment: .leading, spacing: 8) {
             audioDevicesSection
 
-            if AppVolumeMixer.isSupported, (!visibleApps.isEmpty || mixer.needsPermission) {
+            if AppVolumeMixer.isSupported {
                 Divider()
             }
 
@@ -69,8 +69,10 @@ struct MixerSection: View {
             } else if mixer.needsPermission {
                 permissionHint
             } else if visibleApps.isEmpty {
+                GeneralEqualizerRow()
                 emptyLabel(l10n.s.mixerEmpty)
             } else {
+                GeneralEqualizerRow()
                 mixerRows
             }
 
@@ -956,6 +958,7 @@ private struct MixerRow: View {
                         .accessibilityLabel("\(arrangementStrings.actions): \(app.name)")
                     }
                     if !app.isBypassed {
+                        AppEqualizerButton(app: app)
                         outputPicker
                     }
                 }

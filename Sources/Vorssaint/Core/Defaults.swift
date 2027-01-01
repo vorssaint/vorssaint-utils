@@ -167,6 +167,8 @@ enum DefaultsKey {
     static let curvedAppVolumeBoosts = "curvedAppVolumeBoosts"
     static let pendingAppVolumePositions = "pendingAppVolumePositions"
     static let appOutputDevices = "appOutputDevices"      // [bundle id: audio device UID]
+    static let generalEqualizer = "generalEqualizer"      // the same values once, for every app without its own
+    static let appEqualizers = "appEqualizers"            // [bundle id: enabled, preamp and band gains in dB]
     static let mixerCallAppVolumeEnabled = "mixerCallAppVolumeEnabled" // bundle ids explicitly allowed to process call audio despite screen-sharing echo
     static let mixerUniversalOutputDevice = "mixerUniversalOutputDevice" // retired: all-apps output saved by 3.4.1 betas
     static let mixerShowFinder = "mixerShowFinder"

@@ -86,6 +86,8 @@ enum SettingsBackupSupport {
         DefaultsKey.appVolumes,
         DefaultsKey.appVolumesArePositions,
         DefaultsKey.appOutputDevices,
+        DefaultsKey.appEqualizers,
+        DefaultsKey.generalEqualizer,
         DefaultsKey.mixerCallAppVolumeEnabled,
         DefaultsKey.mixerHiddenApps,
         DefaultsKey.preferredInputDevice,
@@ -387,6 +389,11 @@ enum SettingsBackupSupport {
             case DefaultsKey.recorderEditorPresets:
                 guard let data = value as? Data else { return false }
                 return data.isEmpty || (try? JSONDecoder().decode([RecorderEditPreset].self, from: data)) != nil
+            case DefaultsKey.generalEqualizer:
+                return EqualizerSettings(stored: value) != nil
+            case DefaultsKey.appEqualizers:
+                guard let curves = value as? [String: Any] else { return false }
+                return curves.values.allSatisfy { EqualizerSettings(stored: $0) != nil }
             case DefaultsKey.appVolumes:
                 guard let levels = value as? [String: Any] else { return false }
                 let validUnit = settings[DefaultsKey.appVolumesArePositions].map(isBoolean) ?? true
