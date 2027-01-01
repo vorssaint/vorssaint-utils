@@ -323,6 +323,11 @@ struct SystemSection: View {
                         temperatureCell(icon: "memorychip", label: l10n.s.gpuLabel,
                                         value: monitor.snapshot.gpuTemperature)
                     }
+                    // Read-only, so it needs no Fan Control helper. Macs
+                    // without fans report no fan telemetry and show no cell.
+                    if SystemMonitor.fanTelemetryAvailable {
+                        fanCell(speeds: monitor.snapshot.fanSpeeds)
+                    }
                 }
                 if monitor.snapshot.cpuTemperature == nil,
                    monitor.snapshot.gpuTemperature == nil {
@@ -334,7 +339,7 @@ struct SystemSection: View {
         }
     }
 
-    private func temperatureCell(icon: String, label: String, value: Double?) -> some View {
+    private func metricCell(icon: String, label: String, value: String) -> some View {
         VStack(spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
@@ -344,8 +349,10 @@ struct SystemSection: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
-            Text(value.map { MetricFormat.temperature($0, unit: displayTemperatureUnit) } ?? "-")
+            Text(value)
                 .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .monospacedDigit()
         }
         .frame(maxWidth: .infinity)
@@ -354,6 +361,27 @@ struct SystemSection: View {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.primary.opacity(0.045))
         )
+    }
+
+    private func fanCell(speeds: [Double]) -> some View {
+        let strings = FeatureStrings.fanControl(l10n.language)
+        let reading = FanControlPolicy.panelReading(for: speeds)
+        let value = reading.map { String(format: strings.rpmFormat, $0) } ?? "-"
+        // Two fans show the faster one; each fan's own speed stays one hover away.
+        let perFan = reading == nil || speeds.count < 2 ? [] : speeds.enumerated().map { index, rpm in
+            String(format: strings.fanNameFormat, index + 1) + ": "
+                + String(format: strings.rpmFormat, Int(rpm.rounded()))
+        }
+        return metricCell(icon: "fanblades", label: strings.panelFans, value: value)
+            .help(perFan.joined(separator: "\n"))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(strings.panelFans)
+            .accessibilityValue(perFan.isEmpty ? value : perFan.joined(separator: ", "))
+    }
+
+    private func temperatureCell(icon: String, label: String, value: Double?) -> some View {
+        metricCell(icon: icon, label: label,
+                   value: value.map { MetricFormat.temperature($0, unit: displayTemperatureUnit) } ?? "-")
     }
 
     private var displayTemperatureUnit: TemperatureUnit {

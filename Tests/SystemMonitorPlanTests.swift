@@ -130,5 +130,46 @@ enum SystemMonitorPlanTests {
         suite.expect(monitor.currentPlan(defaults: defaults).needPeripheralBattery,
                      "the island's Battery detail still lists peripherals with the Power row hidden")
         monitor.notchDetailNeeds = .none
+
+        // The System card's read-only fan cell beside the chip temperatures.
+        defaults.set(false, forKey: AppFeature.fanControl.availabilityKey)
+        defaults.set(true, forKey: AppFeature.monitorCPU.availabilityKey)
+        defaults.set(true, forKey: AppFeature.monitorGPU.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.monitorSysTemps)
+        defaults.set(true, forKey: DefaultsKey.menuBarFanSpeed)
+        monitor.menuPanelNeeds = SystemMonitorPanelNeeds(system: true)
+        let fansWithoutControl = monitor.currentPlan(defaults: defaults)
+        suite.expect(fansWithoutControl.needFanSpeed,
+                     "the System card reads fan speed with Fan Control uninstalled")
+        suite.expect(!fansWithoutControl.needFanSpeedMenuBar,
+                     "an uninstalled Fan Control still keeps the fan speed out of the menu bar")
+        defaults.set(false, forKey: DefaultsKey.monitorSysTemps)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needFanSpeed,
+                     "hiding the System card's temperatures stops its fan reads")
+        defaults.set(true, forKey: DefaultsKey.monitorSysTemps)
+        defaults.set(false, forKey: AppFeature.monitorCPU.availabilityKey)
+        suite.expect(monitor.currentPlan(defaults: defaults).needFanSpeed,
+                     "the fan cell stays read with only the GPU monitor installed")
+        defaults.set(false, forKey: AppFeature.monitorGPU.availabilityKey)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needFanSpeed,
+                     "with no CPU or GPU monitor the System card has no temperatures and reads no fans")
+        defaults.set(true, forKey: AppFeature.monitorCPU.availabilityKey)
+        defaults.set(true, forKey: AppFeature.monitorGPU.availabilityKey)
+        monitor.menuPanelNeeds = .none
+        suite.expect(!monitor.currentPlan(defaults: defaults).needFanSpeed,
+                     "a closed panel reads no fans while Fan Control is uninstalled")
+        monitor.fullMonitorVisible = true
+        suite.expect(monitor.currentPlan(defaults: defaults).needFanSpeed,
+                     "the Settings preview draws the System card and reads its fan cell without Fan Control")
+        monitor.fullMonitorVisible = false
+        defaults.set(true, forKey: AppFeature.fanControl.availabilityKey)
+        let menuBarFans = monitor.currentPlan(defaults: defaults)
+        suite.expect(menuBarFans.needFanSpeed && menuBarFans.needFanSpeedMenuBar,
+                     "the menu bar fan reading still samples with the panel closed")
+        defaults.set(false, forKey: DefaultsKey.menuBarFanSpeed)
+        monitor.menuPanelNeeds = SystemMonitorPanelNeeds(fanSpeed: true)
+        suite.expect(monitor.currentPlan(defaults: defaults).needFanSpeed,
+                     "the fan detail still reads fan speed through Fan Control")
+        monitor.menuPanelNeeds = .none
     }
 }

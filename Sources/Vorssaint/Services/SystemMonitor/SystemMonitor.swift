@@ -598,11 +598,17 @@ final class SystemMonitor: ObservableObject {
             (panelNeedsPower && defaults.bool(forKey: DefaultsKey.monitorPwrTemperature))
                 || menuPanelNeeds.batteryTemperature
                 || defaults.bool(forKey: DefaultsKey.menuBarBatteryTemperature) || alertBatteryTemperature)
-        if defaults.bool(forKey: AppFeature.fanControl.availabilityKey),
-           Self.fanTelemetryAvailable {
-            plan.needFanSpeed = fullMonitorVisible || menuPanelNeeds.fanSpeed
-                || defaults.bool(forKey: DefaultsKey.menuBarFanSpeed)
-            plan.needFanSpeedMenuBar = defaults.bool(forKey: DefaultsKey.menuBarFanSpeed)
+        if Self.fanTelemetryAvailable {
+            let fanControl = defaults.bool(forKey: AppFeature.fanControl.availabilityKey)
+            let menuBarFanSpeed = fanControl && defaults.bool(forKey: DefaultsKey.menuBarFanSpeed)
+            // The System card's fan cell sits beside the chip temperatures and
+            // is read-only: reading the SMC fan keys needs neither root nor the
+            // Fan Control helper, so it does not depend on Fan Control.
+            let panelFans = panelTemps && (defaults.bool(forKey: AppFeature.monitorCPU.availabilityKey)
+                || defaults.bool(forKey: AppFeature.monitorGPU.availabilityKey))
+            plan.needFanSpeed = panelFans || menuBarFanSpeed
+                || (fanControl && (fullMonitorVisible || menuPanelNeeds.fanSpeed))
+            plan.needFanSpeedMenuBar = menuBarFanSpeed
         }
         // The island preview in Settings shows the device card too; the
         // panel's System card reads USB only for its device row's count.
@@ -639,10 +645,6 @@ final class SystemMonitor: ObservableObject {
             plan.needPowerDraw = false
             plan.needPeripheralBattery = false
             plan.needBatteryTemperature = false
-        }
-        if !available(.fanControl) {
-            plan.needFanSpeed = false
-            plan.needFanSpeedMenuBar = false
         }
         if !available(.connectedDevices) { plan.needConnectedDevices = false }
         return plan

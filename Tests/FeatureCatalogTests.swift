@@ -1490,6 +1490,23 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.menuBarWidthUnits(fanCount: 2) == 18
                 && FanControlPolicy.menuBarWidthUnits(fanCount: 0) == 0,
                "fan RPM menu bar width reserves one or several five-digit readings")
+        suite.expect(FanControlPolicy.panelReading(for: [1_361, 1_481]) == 1_481
+                && FanControlPolicy.panelReading(for: [1_481, 1_361]) == 1_481
+                && FanControlPolicy.panelReading(for: [1_249.6]) == 1_250,
+               "the System card's fan cell shows the fastest fan as one value")
+        suite.expect(FanControlPolicy.panelReading(for: [0, 0]) == 0
+                && FanControlPolicy.panelReading(for: [0, 1_200]) == 1_200,
+               "stopped fans read 0 RPM in the System card instead of disappearing")
+        suite.expect(FanControlPolicy.panelReading(for: []) == nil
+                && FanControlPolicy.panelReading(for: [1_200, .nan]) == nil
+                && FanControlPolicy.panelReading(for: [1_200, -1]) == nil
+                && FanControlPolicy.panelReading(for: [1_200, 25_000]) == nil,
+               "the System card's fan cell shows no value for missing or implausible readings")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.fanControl(language)
+            suite.expect(!strings.panelFans.trimmingCharacters(in: .whitespaces).isEmpty,
+                         "the System card's fan label is translated for \(language.rawValue)")
+        }
 
         let floatRPM = SMCValueCodec.encode(4_850, type: "flt ", size: 4)
         suite.expect(floatRPM.flatMap { SMCValueCodec.decode($0, type: "flt ") } == 4_850,
