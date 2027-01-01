@@ -1105,7 +1105,7 @@ struct PermissionRow: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing: 8) {
+                SettingsActionRow {
                     if !granted {
                         Button(l10n.s.permissionRequest) {
                             switch kind {

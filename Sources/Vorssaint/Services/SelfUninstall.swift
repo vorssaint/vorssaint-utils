@@ -94,6 +94,7 @@ enum SelfUninstall {
                 stop(L10n.shared.s.advancedUninstallFailedBody)
                 return
             }
+            AgentInteractionService.shared.stop()
             DispatchQueue.global(qos: .userInitiated).async {
                 FinderNewFileService.waitForPendingIO()
                 // Sleep may still be restored through the rule, and a refused
@@ -107,6 +108,12 @@ enum SelfUninstall {
                 removeSudoersRuleIfPresent { ruleRemoved in
                     guard ruleRemoved else {
                         stop(L10n.shared.s.advancedClearFailed, sleepRestored: true)
+                        return
+                    }
+                    do {
+                        try AgentProviderInstallation.removeForUninstall()
+                    } catch {
+                        stop("\(L10n.shared.s.advancedUninstallFailedBody)\n\(error.localizedDescription)", sleepRestored: true)
                         return
                     }
                     // The helper must be safely removed before permissions go;

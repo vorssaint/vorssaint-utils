@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 9
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -360,6 +360,7 @@ enum AgentUsageArchive {
             optional(value.serviceTier) { $0.bytes.append($1.rawValue) }
             bool(value.codexSubagent)
             bool(value.codexHeaderRead)
+            bool(value.codexAutoReview)
             string(value.codexRoot)
             string(value.codexTotalsSession)
             dictionary(value.copilotTotals) { $0.tokens($1) }
@@ -540,6 +541,7 @@ enum AgentUsageArchive {
                                       sawUsageRecords: try bool(), lastTotal: try optional { try $0.tokens() }, serviceTier: try optional { try $0.serviceTier() })
             value.codexSubagent = try bool()
             value.codexHeaderRead = try bool()
+            value.codexAutoReview = try bool()
             value.codexRoot = try string()
             value.codexTotalsSession = try string()
             value.copilotTotals = try dictionary { try $0.tokens() }

@@ -67,7 +67,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Vorssaint uses Automation to move files, send items to the Trash, open requested commands and control playback in your media apps.</string>
+	<string>When you click an agent session card, Vorssaint selects its tab in Terminal or its pane in iTerm2. Vorssaint uses Automation to move files, send items to the Trash, open requested commands and control playback in your media apps.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Vorssaint uses each app's audio for the volume mixer and Dynamic Island's music bars. You choose whether to include Mac sound in audio-only or screen recordings, stream it via AirPlay or share a recording.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

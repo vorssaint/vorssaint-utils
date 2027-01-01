@@ -19,7 +19,22 @@ enum NotchSettingsChoiceTests {
         // under a switch as the AI agents card indents its menus.
         let column = 16 + settingsRowTextInset
         let indentedColumn = column + settingsRowTextInset
+        suite.expect(AgentProvider.allCases.filter(\.supportsSessionSetup) == [.claude, .codex, .opencode],
+                     "session settings offer installation for Claude, Codex and OpenCode")
+        for selected in [true, false] {
+            let row = AgentSessionIntegrationRow(provider: .claude, selected: selected, subtitle: "Claude Code",
+                                                 settingsLabel: "Settings", showsDetails: .constant(true)) {
+                Toggle("Setup", isOn: .constant(false)).toggleStyle(.switch)
+            } details: {
+                Toggle("Details", isOn: .constant(true)).toggleStyle(.switch)
+            }
+            let size = NSHostingController(rootView: row).sizeThatFits(in: CGSize(width: narrowest, height: 1000))
+            let options = switches(in: host(AnyView(row), width: narrowest))
+            suite.expect(size.height >= 36 && options.count == (selected ? 2 : 0),
+                         "the session card remains visible, and only a selected agent exposes setup and detail controls")
+        }
         for (language, _) in LocalizationTests.languages {
+            checkIntegrationRow(suite, language: language, width: narrowest)
             let destinations = [FeatureStrings.notch(language).files, FeatureStrings.clipboard(language).title,
                                 FeatureStrings.scratchpad(language).pageTitle]
             let choices = destinations.map { ($0, AnyView(Destination(language: language, title: $0))) }
@@ -70,6 +85,54 @@ enum NotchSettingsChoiceTests {
                          + (installed ? "installed" : "uninstalled") + (enabled ? "" : " and something else rules it out"))
         }
         FeatureRuntime.shared.installed = true
+    }
+
+    private static func checkIntegrationRow(_ suite: TestSuite, language: AppLanguage, width: CGFloat) {
+        let strings = FeatureStrings.agentInteractionProviders(language)
+        let actions = FeatureStrings.agentInteraction(language)
+        suite.expect(strings.selectSupportedAgent.contains("OpenCode")
+                     && strings.sessionClients(for: .opencode) == "OpenCode Desktop · OpenCode CLI"
+                     && strings.openCodeHint.contains("OpenCode Desktop") && !strings.openCodeHint.contains("Codex"),
+                     "\(language.rawValue): OpenCode setup identifies its two clients and has its own instructions")
+        for (provider, expanded) in AgentProvider.allCases.filter(\.supportsSessionSetup).flatMap({ [($0, false), ($0, true)] }) {
+            let subtitle = strings.sessionClients(for: provider)
+            let row = AgentSessionIntegrationRow(provider: provider, selected: true, subtitle: subtitle, settingsLabel: strings.manageIntegration,
+                                                 showsDetails: .constant(expanded)) {
+                Button(strings.completeSetup) {}.controlSize(.small)
+                if provider == .codex {
+                    Text(strings.codexSupport).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            } details: {
+                if provider == .opencode {
+                    Text(strings.openCodeHint).font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+                SettingsActionRow {
+                    Button(strings.reinstall) {}
+                    Button(actions.uninstall) {}
+                }
+                .controlSize(.small)
+            }
+            let measured = NSHostingController(rootView: SettingsCard { row })
+                .sizeThatFits(in: CGSize(width: width, height: 1000))
+            suite.expect(measured.width <= width + 0.5,
+                         "\(language.rawValue): \(provider.displayName) integration actions fit a \(Int(width))-point card")
+        }
+
+        // At a width that fits either translated action individually, the two
+        // installed-state buttons must stack. At desktop width they share a line.
+        let reinstall = FeatureStrings.agentInteractionProviders(language).reinstall
+        let remove = FeatureStrings.agentInteraction(language).uninstall
+        let wide = CGSize(width: 1000, height: 500)
+        let first = NSHostingController(rootView: Button(reinstall) {}.controlSize(.small)).sizeThatFits(in: wide)
+        let second = NSHostingController(rootView: Button(remove) {}.controlSize(.small)).sizeThatFits(in: wide)
+        let actionRow = NSHostingController(rootView: SettingsActionRow {
+            Button(reinstall) {}
+            Button(remove) {}
+        }.controlSize(.small))
+        let stacked = actionRow.sizeThatFits(in: CGSize(width: max(first.width, second.width) + 1, height: 500))
+        let inline = actionRow.sizeThatFits(in: wide)
+        suite.expect(stacked.height > inline.height + 5,
+                     "\(language.rawValue): integration actions wrap to two rows at narrow widths")
     }
 
     /// The switches a row draws: SwiftUI draws its switch style as an AppKit switch.

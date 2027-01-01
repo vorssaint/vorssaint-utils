@@ -14,8 +14,8 @@ enum AgentUsageArchiveTests {
 
     private static let firstHalf = [
         codex("2026-09-22T14:44:23.000Z", #""session_meta","payload":{"id":"s9","cwd":"/Users/me/code/web"}"#),
-        codex("2026-09-22T14:44:24.000Z", #""turn_context","payload":{"model":"gpt-6-astra","cwd":"/Users/me/code/web","service_tier":"fast"}"#),
-        codex("2026-09-22T14:44:25.000Z", #""event_msg","payload":{"type":"task_started"}"#),
+        codex("2026-09-22T14:44:24.000Z", #""event_msg","payload":{"type":"task_started"}"#),
+        codex("2026-09-22T14:44:25.000Z", #""turn_context","payload":{"model":"gpt-6-astra","cwd":"/Users/me/code/web","service_tier":"fast","approvals_reviewer":"auto_review"}"#),
         codex("2026-09-22T14:44:53.000Z", #""token_usage_record","payload":{"response_id":"r1","usage":{"input_tokens":300,"cached_input_tokens":200,"output_tokens":15,"reasoning_output_tokens":4}}"#),
         codex("2026-09-22T14:44:54.000Z", #""event_msg","payload":{"type":"token_count","info":null,"rate_limits":{"limit_id":"codex","primary":{"used_percent":12.5,"window_minutes":300,"resets_at":1790100000},"secondary":null,"plan_type":"pro"}}"#)
     ]
@@ -58,6 +58,7 @@ enum AgentUsageArchiveTests {
         let data = AgentUsageArchive.encode(contents, build: build)
         let decoded = AgentUsageArchive.decode(data, build: build)
         suite.expect(decoded == contents, "saved progress reads back as it was written")
+        suite.expect(decoded?.cursors.first?.state.codexAutoReview == true, "an open turn keeps its reviewer after relaunch")
         var sourced = contents
         sourced.store.limits = [AgentLimits.Source.sessionLog, .claudeApp, .account].map {
             AgentLimits(provider: .codex, windows: [AgentLimitWindow(id: "test", kind: .session, minutes: 300,
@@ -353,7 +354,7 @@ enum AgentUsageArchiveTests {
             ("CursorUnmeteredResponse", labels(CursorUnmeteredResponse()), ["minute", "model", "undatedThrough"]),
             ("AgentLogState", labels(cursor.state),
              ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "serviceTier",
-              "codexSubagent", "codexHeaderRead", "codexRoot", "codexTotalsSession",
+              "codexSubagent", "codexHeaderRead", "codexAutoReview", "codexRoot", "codexTotalsSession",
               "copilotTotals", "copilotRequests", "copilotRequestModels", "copilotReportedRequests",
               "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",

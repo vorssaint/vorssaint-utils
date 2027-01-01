@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "Vorssaint používa Automatizáciu na presúvanie súborov, presun položiek do Koša, otváranie vyžiadaných príkazov a na ovládanie prehrávania vo vašich mediálnych aplikáciách.";
+"NSAppleEventsUsageDescription" = "Po kliknutí na kartu relácie agenta vyberie Vorssaint príslušný tab v Termináli alebo panel v iTerm2. Vorssaint používa Automatizáciu na presúvanie súborov, presun položiek do Koša, otváranie vyžiadaných príkazov a na ovládanie prehrávania vo vašich mediálnych aplikáciách.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "Vorssaint používa zvuk aplikácií pre mixér hlasitosti a hudobné stĺpce Dynamic Island. Sami rozhodujete, či zvuk Macu zahrniete do zvukovej nahrávky alebo záznamu obrazovky, prehráte ho cez AirPlay alebo budete zdieľať nahrávku.";

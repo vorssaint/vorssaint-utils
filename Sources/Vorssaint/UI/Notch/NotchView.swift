@@ -55,6 +55,9 @@ struct NotchView: View {
             .onChange(of: contrast) {
                 DispatchQueue.main.async { service.refreshPresentation(animated: false) }
             }
+            .onChange(of: reduceMotion) {
+                DispatchQueue.main.async { service.refreshPresentation(animated: false) }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
@@ -135,6 +138,12 @@ struct NotchView: View {
                     .padding(.bottom, NotchLayout.bottomInset)
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
                     .id(notice.clickTarget)
+            } else if let completion = notice.sessionCompletion {
+                NotchCompletedSessionView(notice: notice, provider: completion.key.provider, geometry: service.geometry,
+                                          open: { service.activateNotice(notice) },
+                                          dismiss: { service.dismissSessionBanner(completion) })
+                    .id(notice.clickTarget)
+                    .transition(.opacity)
             } else {
                 Button {
                     service.activateNotice(notice)
@@ -151,8 +160,7 @@ struct NotchView: View {
                     }
                     // Beside a camera the notice reaches further toward its
                     // wider side, and takes clicks all the way to its end.
-                    .contentShape(Rectangle().offset(x: floats ? 0
-                        : service.geometry.noticeShift(notice.wings(in: service.geometry))))
+                    .contentShape(Rectangle().offset(x: notice.stripShift(in: service.geometry)))
                 }
                 // A floating capsule lights up under the pointer. Beside a
                 // camera the wash would outline the housing, so the notch keeps

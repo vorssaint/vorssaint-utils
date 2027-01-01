@@ -74,6 +74,11 @@ enum AgentUsageReadTests {
         var readerCancellation: Cancellation? = Cancellation()
         var cursors: [String: AgentLogCursor] = [:]
         var store = AgentUsageStore()
+        var codexSessionLogs = AgentLogRoot(provider: .codex, url: URL(fileURLWithPath: "/unused/codex/sessions"))
+        var codexEnds: [CodexLogTurn] = []
+        func reportCodexEnd(_ turn: CodexLogTurn, date: Date, completed: Bool) {
+            if completed { codexEnds.append(turn) }
+        }
         var enabled: Set<AgentProvider> = []
         var readerClaudeProfile = ClaudeAccountProfile()
         var previousLimits: [AgentProvider: AgentLimits] = [:]
@@ -334,6 +339,21 @@ enum AgentUsageReadTests {
             _ = (target ?? host).read(file.path, provider: .codex)
             return file
         }
+        let desktop = Host()
+        desktop.codexSessionLogs = AgentLogRoot(provider: .codex, url: folder)
+        let uuid = "00000000-0000-7000-8000-000000000042"
+        let name = "rollout-Desktop.jsonl"
+        let began = #"{"type":"event_msg","timestamp":\#(now - 1),"payload":{"type":"task_started"}}"#
+        let ended = #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"task_complete"}}"#
+        _ = write(name, [
+            #"{"type":"session_meta","payload":{"id":"\#(uuid)","source":"vscode","originator":"Codex Desktop","cwd":"/fixture/indigo"}}"#,
+            began, ended
+        ], into: desktop)
+        suite.expect(desktop.codexEnds.isEmpty, "startup never replays a completed Desktop task")
+        desktop.store.reportsTransitions = true
+        _ = write(name, [began, ended, ended], append: true, into: desktop)
+        suite.expect(desktop.codexEnds.map(\.threadID) == [uuid] && desktop.codexEnds.first?.project == "indigo",
+                     "a short Codex Desktop turn reports its native UUID and project once even between snapshots")
         // Editing an earlier message reverts the thread: its turn stops, and
         // the thread goes on in a log named after it and a new rollout.
         let thread = "01a14017-9c92-7862-8f2a-2019293313fe"

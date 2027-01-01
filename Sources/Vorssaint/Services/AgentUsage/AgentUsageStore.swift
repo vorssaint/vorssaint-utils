@@ -51,6 +51,19 @@ final class AgentUsageStore {
 
     var live: [AgentLiveSession] { Array(turns.values) }
 
+    func codexAutoReview(threadID: String, cursors: [String: AgentLogCursor], root: AgentLogRoot) -> Bool {
+        let id = threadID.lowercased()
+        var latest: CodexLogTurn?
+        for group in [turns, waiting] {
+            for turn in group.values where turn.provider == .codex {
+                guard let observed = cursors[turn.id]?.codexLogTurn(turn, in: root),
+                      observed.threadID == id, observed.started > (latest?.started ?? .distantPast) else { continue }
+                latest = observed
+            }
+        }
+        return latest?.autoReview == true
+    }
+
     /// Any copy with counters resolves the missing usage for that response ID.
     func transcriptActivity(for state: AgentLogState) -> CursorTranscriptActivity {
         var activity = CursorTranscriptActivity(project: state.project, minutes: state.cursorUnmeteredMinutes,
@@ -812,6 +825,14 @@ final class AgentLogCursor {
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
         if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+    }
+
+    func codexLogTurn(_ turn: AgentLiveSession, in root: AgentLogRoot) -> CodexLogTurn? {
+        guard provider == .codex, tracksTurns, state.codexHeaderRead,
+              root.accepts(path), state.session.utf8.count == 36,
+              let id = UUID(uuidString: state.session) else { return nil }
+        return CodexLogTurn(threadID: id.uuidString.lowercased(), started: turn.started, project: state.project,
+                            autoReview: state.codexAutoReview)
     }
 
     /// The log whose turn a Codex subagent's responses count toward. It can

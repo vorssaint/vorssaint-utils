@@ -58,6 +58,8 @@ struct AgentLogState: Equatable {
     /// The first Codex metadata line describes the log's own thread; a later
     /// one is history copied from the thread it came from.
     var codexHeaderRead = false
+    /// Only an explicit reviewer in the current turn distinguishes automated approvals.
+    var codexAutoReview = false
     /// The thread a person started that a Codex subagent works for, whose
     /// turn its responses count toward.
     var codexRoot = ""

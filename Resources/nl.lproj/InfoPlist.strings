@@ -1,5 +1,5 @@
 /* macOS Automation permission prompt. */
-"NSAppleEventsUsageDescription" = "Vorssaint gebruikt Automatisering om bestanden te verplaatsen, onderdelen naar de prullenmand te verplaatsen, gevraagde opdrachten te openen en het afspelen in je media-apps te bedienen.";
+"NSAppleEventsUsageDescription" = "Als je op de kaart van een agentsessie klikt, selecteert Vorssaint het bijbehorende tabblad in Terminal of het paneel in iTerm2. Vorssaint gebruikt Automatisering om bestanden te verplaatsen, onderdelen naar de prullenmand te verplaatsen, gevraagde opdrachten te openen en het afspelen in je media-apps te bedienen.";
 
 /* macOS Screen & System Audio Recording permission prompt. */
 "NSAudioCaptureUsageDescription" = "Vorssaint gebruikt het geluid van apps voor de volumemixer en de muziekbalken van Dynamic Island. Je bepaalt zelf of je het geluid van je Mac toevoegt aan een geluidsopname of schermopname, het afspeelt via AirPlay of een opname deelt.";
