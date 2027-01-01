@@ -766,6 +766,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "メトリクスをクリックして詳細を開く",
         monitorMenuBarReadingClicksCaption: "メニューバーの各ブロックが、個別の項目と同じように自分の詳細を開きます。アイコンは引き続きパネルを開きます。",
         monitorNetworkUploadFirst: "アップロードをダウンロードの上に表示",
+        monitorFanStacked: "ファンを上下に表示",
         monitorShowCPU: "CPU",
         monitorShowMemory: "メモリ",
         monitorShowNetwork: "ネットワーク",

@@ -767,6 +767,7 @@ extension Strings {
         monitorMenuBarReadingClicks: "지표를 클릭하여 세부 정보 열기",
         monitorMenuBarReadingClicksCaption: "메뉴 막대의 각 블록이 개별 항목처럼 자체 세부 정보를 엽니다. 아이콘은 계속 패널을 엽니다.",
         monitorNetworkUploadFirst: "업로드를 다운로드 위에 표시",
+        monitorFanStacked: "팬을 위아래로 표시",
         monitorShowCPU: "CPU",
         monitorShowMemory: "메모리",
         monitorShowNetwork: "네트워크",
