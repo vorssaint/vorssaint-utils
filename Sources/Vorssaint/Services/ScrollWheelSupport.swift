@@ -564,6 +564,49 @@ struct ScrollSpeedPreferences {
 
 // MARK: - HID stage
 
+/// The wheel events the HID stage transformed for an open Dock stack grid.
+/// They must pass the annotated taps untouched, while the session taps before
+/// them still see `horizontalRedirectTag` or whatever marker the transform
+/// left in the event. Keyed by the same normalized timestamp the HID ledger
+/// uses, since the stages may report the same clock in different units.
+///
+/// Guarded because the annotated smooth-scroll tap runs on the main relay
+/// while the HID processor sits on the pointer thread.
+final class DockGridWheelLedger {
+    static let shared = DockGridWheelLedger()
+    static let capacity = 64
+    static let tolerance: UInt64 = 1_000
+
+    private let lock = NSLock()
+    private var timestamps = [UInt64](repeating: 0, count: capacity)
+    private var next = 0
+
+    func record(_ event: CGEvent) {
+        let timestamp = EventTimestamp.nanoseconds(of: event)
+        lock.withLock {
+            timestamps[next] = timestamp
+            next = (next + 1) % Self.capacity
+        }
+    }
+
+    func contains(_ event: CGEvent) -> Bool {
+        let timestamp = EventTimestamp.nanoseconds(of: event)
+        return lock.withLock {
+            timestamps.contains { noted in
+                noted != 0 && (noted >= timestamp ? noted - timestamp : timestamp - noted) <= Self.tolerance
+            }
+        }
+    }
+
+    /// Test support only.
+    func reset() {
+        lock.withLock {
+            timestamps = [UInt64](repeating: 0, count: Self.capacity)
+            next = 0
+        }
+    }
+}
+
 /// The wheel events that came in at the HID stage, told apart from those
 /// posted further down the event path.
 ///

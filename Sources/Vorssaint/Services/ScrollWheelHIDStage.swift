@@ -27,6 +27,7 @@ final class ScrollWheelHIDStage {
     private let lock = NSLock()
     private var ledger = ScrollWheelHIDStageLedger()
     private var clients = Set<Client>()
+    private var gridProcessor: ((CGEvent) -> Unmanaged<CGEvent>?)?
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     /// Main thread only, like `setWatching`.
@@ -40,6 +41,12 @@ final class ScrollWheelHIDStage {
         let timestamp = event.timestamp
         let sourceProcessID = event.getIntegerValueField(.eventSourceUnixProcessID)
         return lock.withLock { ledger.passed(timestamp, sourceProcessID: sourceProcessID) }
+    }
+
+    /// Installs the HID-stage wheel transform owned by the scroll inverter.
+    /// Nil gives the stage back to passive noting.
+    func setGridProcessor(_ processor: ((CGEvent) -> Unmanaged<CGEvent>?)?) {
+        lock.withLock { gridProcessor = processor }
     }
 
     /// Main thread. Each wheel tap asks for the watch while it runs; the tap
@@ -57,6 +64,7 @@ final class ScrollWheelHIDStage {
             let current = (tap, runLoopSource)
             tap = nil
             runLoopSource = nil
+            gridProcessor = nil
             ledger.reset()
             return current
         }
@@ -76,8 +84,7 @@ final class ScrollWheelHIDStage {
             callback: { _, type, event, userInfo in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let stage = Unmanaged<ScrollWheelHIDStage>.fromOpaque(userInfo).takeUnretainedValue()
-                stage.handle(type: type, event: event)
-                return Unmanaged.passUnretained(event)
+                return stage.handle(type: type, event: event)
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
@@ -107,17 +114,24 @@ final class ScrollWheelHIDStage {
         lock.withLock { ledger.isWatching = true }
     }
 
-    private func handle(type: CGEventType, event: CGEvent) {
+    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // Re-armed like the wheel taps, except in a session that was switched
         // away from, where they are about to hand this tap back.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if SessionActivity.shared.isActive, let port = lock.withLock({ tap }) {
                 CGEvent.tapEnable(tap: port, enable: true)
             }
-            return
+            return Unmanaged.passUnretained(event)
         }
-        guard type == .scrollWheel else { return }
+        guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
         let timestamp = event.timestamp
-        lock.withLock { ledger.note(timestamp) }
+        let processor = lock.withLock { () -> ((CGEvent) -> Unmanaged<CGEvent>?)? in
+            ledger.note(timestamp)
+            return gridProcessor
+        }
+        // Called outside the lock: the processor asks `passed(_:)`, which
+        // takes the same lock to read the note made just above.
+        if let processor { return processor(event) }
+        return Unmanaged.passUnretained(event)
     }
 }

@@ -1394,6 +1394,10 @@ def main():
     write("LinearScrollTap.swift", "import CoreGraphics\nimport Foundation\nextension LinearScrollTapTests.Inverter {\n"
           + wheel_lifecycle + wheel_tap.replace("private func", "func", 1)
                      .replace("AppFeature.linearScroll.isAvailable", "AppFeature.linearScroll.isAvailable(in: defaults)")
+          + declaration(wheel, "    private func processDockGridAtHID(").replace("private func", "func", 1)
+          + declaration(wheel, "    private func isMouseWheelEvent(").replace("private func", "func", 1)
+          + declaration(wheel, "    private struct WheelState:")
+          + declaration(wheel, "    private func wheelState(")
           + declaration("Sources/Vorssaint/Services/ScrollInverter.swift", "    func consumeZoom(")
           + "".join(declaration("Sources/Vorssaint/Services/ScrollInverter.swift", prefix)
                     .replace("private func", "func", 1) for prefix in [
