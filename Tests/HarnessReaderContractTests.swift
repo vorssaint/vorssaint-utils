@@ -19,7 +19,14 @@ enum HarnessReaderContractTests {
 
     private static func readersCoverProviders(_ suite: TestSuite) {
         for provider in AgentProvider.allCases {
-            let reader = provider.reader
+            if provider == .muse {
+                suite.expect(provider.reader == nil, "personal Muse has no local log reader")
+                continue
+            }
+            guard let reader = provider.reader else {
+                suite.expect(false, "\(provider.rawValue) must retain its log reader")
+                continue
+            }
             suite.expect(reader.provider == provider,
                          "\(provider.rawValue) resolves to its own harness reader")
             suite.expect(reader.readsFullHistoryFirst == (provider == .copilot),
@@ -30,7 +37,10 @@ enum HarnessReaderContractTests {
     private static func claudeGolden(_ suite: TestSuite) {
         let now = Date(timeIntervalSince1970: 0)
         var state = AgentLogState()
-        let reader = AgentProvider.claude.reader
+        guard let reader = AgentProvider.claude.reader else {
+            suite.expect(false, "claude reader is available")
+            return
+        }
         let began = Date(timeIntervalSince1970: 1_790_088_000)
         let prompt = line(#"{"type":"user","timestamp":1790088000,"sessionId":"s","cwd":"/Users/me/code/app","message":{"content":"work"}}"#)
         suite.expect(reader.parse(prompt, state: &state, now: now) == [.turnBegan(began)],
@@ -86,7 +96,10 @@ enum HarnessReaderContractTests {
     private static func codexGolden(_ suite: TestSuite) {
         let now = Date(timeIntervalSince1970: 0)
         var state = AgentLogState()
-        let reader = AgentProvider.codex.reader
+        guard let reader = AgentProvider.codex.reader else {
+            suite.expect(false, "codex reader is available")
+            return
+        }
         let meta = line(#"{"type":"session_meta","timestamp":1790088000,"payload":{"id":"s","cwd":"/tmp/example"}}"#)
         suite.expect(reader.parse(meta, state: &state, now: now).isEmpty
                         && state.session == "s" && state.project == "example",
@@ -103,7 +116,10 @@ enum HarnessReaderContractTests {
     private static func openCodeGolden(_ suite: TestSuite) {
         let now = Date(timeIntervalSince1970: 0)
         var state = AgentLogState()
-        let reader = AgentProvider.opencode.reader
+        guard let reader = AgentProvider.opencode.reader else {
+            suite.expect(false, "opencode reader is available")
+            return
+        }
         let user = line(#"{"session_id":"s_oc_1","time_created":1790088000,"directory":"/Users/me/code/backend","role":"user","parts":[{"type":"text","text":"go"}]}"#)
         suite.expect(reader.parse(user, state: &state, now: now)
                         == [.turnBegan(Date(timeIntervalSince1970: 1_790_088_000))],
@@ -121,7 +137,10 @@ enum HarnessReaderContractTests {
     private static func copilotGolden(_ suite: TestSuite) {
         let now = Date(timeIntervalSince1970: 0)
         var state = AgentLogState()
-        let reader = AgentProvider.copilot.reader
+        guard let reader = AgentProvider.copilot.reader else {
+            suite.expect(false, "copilot reader is available")
+            return
+        }
         let start = line(#"{"id":"start","timestamp":1790088000,"type":"session.start","data":{"sessionId":"s","selectedModel":"gpt-6-sol","context":{"cwd":"/tmp/example"}}}"#)
         suite.expect(reader.parse(start, state: &state, now: now).isEmpty
                         && state.session == "s" && state.model == "gpt-6-sol" && state.project == "example",
@@ -150,7 +169,10 @@ enum HarnessReaderContractTests {
         CursorReader.adopt(
             path: "/Users/me/.cursor/projects/Users-me-code-app/agent-transcripts/s/s.jsonl",
             into: &state)
-        let reader = AgentProvider.cursor.reader
+        guard let reader = AgentProvider.cursor.reader else {
+            suite.expect(false, "cursor reader is available")
+            return
+        }
         suite.expect(state.session == "s" && !state.project.isEmpty,
                      "a Cursor transcript path names the session and project")
         let prompt = line(#"{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Wednesday, Nov 18, 2026, 6:00 PM (UTC+0)</timestamp>\n<user_query>hi</user_query>"}]}}"#)
