@@ -753,6 +753,8 @@ extension Strings {
         secureInputSwitcherHeldFormat: "%@ era l’app activa quan es va activar l’entrada segura i potser la reté. Mentre estigui activada, el macOS oculta les pulsacions de teclat al selector i ⌘Tab obre, en canvi, el selector del macOS. Tanca’n el camp de contrasenya o surt de l’app per alliberar-la.",
         secureInputSwitcherUnattributed: "No es pot saber quina app la reté. Mentre estigui activada, el macOS oculta les pulsacions de teclat al selector i ⌘Tab obre, en canvi, el selector del macOS. Tanca els camps de contrasenya oberts, o bé tanca la sessió i torna a iniciar-la, per desactivar-la.",
         secureInputSwitcherUnidentified: "No s’ha pogut identificar l’app que la reté. Mentre estigui activada, el macOS oculta les pulsacions de teclat al selector i ⌘Tab obre, en canvi, el selector del macOS.",
+        secureInputSwitcherLimited: "El selector del Vorssaint encara s’obre. W, Q i S queden en pausa fins que s’acabi l’entrada segura.",
+        secureInputSwitcherLimitedAppFormat: "%@ era l’app activa quan es va activar l’entrada segura i potser la manté activada.",
         aboutDescription: "Un centre d’utilitats per al Mac.\nEnergia, monitor del sistema, desplaçament i selector de finestres, directament a la barra de menús.",
         versionPrefix: "Versió",
         reviewIntro: "Torna a veure la introducció",
