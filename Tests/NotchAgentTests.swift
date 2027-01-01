@@ -114,8 +114,14 @@ enum NotchAgentTests {
                         && AgentPricing.price(for: "codex-auto-review") == nil
                         && AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 10)), model: "gpt-reserve").cost == nil,
                      "an unlisted model or sibling has no price rather than a borrowed one")
-        // Sonnet 5.5 now has published prices: https://platform.claude.com/docs/en/models/sonnet-5-5/overview
-        suite.expect(AgentPricing.price(for: "claude-opus-5-6") == nil && AgentPricing.price(for: "claude-sonnet-5-6") == nil
+        // Opus and Sonnet 5.6 rates: https://platform.claude.com/docs/en/about-claude/pricing
+        suite.expect(AgentPricing.price(for: "claude-opus-5-6") == AgentPrice(
+            input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8, fastMultiplier: 2),
+                     "Opus 5.6 includes both cache durations and Fast pricing")
+        suite.expect(AgentPricing.price(for: "claude-sonnet-5.6") == AgentPrice(
+            input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4),
+                     "Copilot's dotted Sonnet 5.6 ID uses the direct API rates")
+        suite.expect(AgentPricing.price(for: "claude-opus-5-99") == nil && AgentPricing.price(for: "claude-sonnet-5-99") == nil
                         && AgentPricing.price(for: "claude-opus-6") == nil && AgentPricing.price(for: "gpt-7") == nil
                         && AgentPricing.price(for: "gpt-6-sol-2") == nil,
                      "a version the list does not name yet has no price rather than its predecessor's")
@@ -146,8 +152,11 @@ enum NotchAgentTests {
         // OpenAI's Ultrafast list price starts at midnight Pacific on March 1, 2027.
         let listStartsAt = Date(timeIntervalSince1970: 1_803_888_000)
         let promotion = listStartsAt.addingTimeInterval(-1)
+        // Standard and Fast tables: https://developers.openai.com/api/docs/pricing.md
         for (model, shortCost, longCost, hasFast) in [("gpt-6.2-astra", 1.52, 3.010016, true),
                                                       ("gpt-6.2-sol", 0.38, 0.752504, true),
+                                                      ("gpt-6.2-cyber", 7.6, 15.05008, false),
+                                                      ("gpt-6.3-astra-law", 1.52, 3.010016, false),
                                                       ("gpt-6.2-astra-law", 1.52, 3.010016, false)] {
             var request = AgentBillable(tokens: AgentTokens(input: 160_000, cacheWrite: 12_000, cacheRead: 100_000, output: 1500))
             request.longCacheWrite = 2000
@@ -159,7 +168,7 @@ enum NotchAgentTests {
                 suite.expectClose(short.cost ?? -1, shortCost * 3, "\(model) bills the Ultrafast promotion at 272K")
                 suite.expectClose(short.savings, model == "gpt-6.2-sol" ? 0.57 : 2.28, "\(model) applies the promotion to cache savings")
             } else {
-                suite.expect(short.cost == nil && short.savings == 0, "Astra Law has no published Ultrafast rate")
+                suite.expect(short.cost == nil && short.savings == 0, "\(model) has no published Ultrafast rate")
             }
             request.serviceTier = .standard
             request.tokens.input += 1
@@ -180,7 +189,7 @@ enum NotchAgentTests {
                              "a substitute file date cannot choose the Ultrafast rate")
             } else {
                 suite.expect(AgentPricing.cost(request, model: "\(model)-2026-11-24").cost == nil,
-                             "Astra Law and its snapshots have no published Fast rate")
+                             "\(model) and its snapshots have no published Fast rate")
             }
             request.serviceTier = .unknown
             suite.expect(AgentPricing.cost(request, model: model, at: listStartsAt).cost == nil,
