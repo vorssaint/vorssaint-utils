@@ -338,7 +338,8 @@ enum SettingsDirectory {
                                        // The first title of each feature places its sidebar row,
                                        // so these follow the sidebar's order.
                                        featureKeywords: [
-                                        (.musicBlock, [s.musicBlockTitle, s.musicBlockSection]),
+                                        (.musicBlock, [s.musicBlockTitle, s.musicBlockSection,
+                                                       FeatureStrings.mediaKeys(language).playerOnlyTitle]),
                                         (.mixer, [s.mixerSection]),
                                         (.soundOutputSwitcher, [s.soundOutputSwitcherTitle]),
                                         (.audioPriority, [s.audioPrioritySection]),
