@@ -348,13 +348,14 @@ extension WindowLayoutFeatureStrings {
 extension MonitorAlertFeatureStrings {
     static let ko = MonitorAlertFeatureStrings(
         section: "알림",
-        caption: "선택한 기준에 도달하면 알림이 표시됩니다. CPU 사용량과 온도 알림은 기준을 약 12초 동안 계속 넘어야 하므로 짧은 급증은 무시됩니다. 같은 볼륨의 디스크 공간 알림은 6시간 후에 반복됩니다. 여유 공간이 선택한 기준의 절반 미만으로 줄어들면 한 번 더 일찍 알립니다. 반복 설정은 그 외 알림에 각각 적용됩니다.",
+        caption: "선택한 기준에 도달하면 알림이 표시됩니다. CPU 사용량과 온도 알림은 기준을 약 12초 동안 계속 넘어야 하므로 짧은 급증은 무시됩니다. 같은 볼륨의 디스크 공간 알림은 6시간 후에 반복됩니다. 여유 공간이 선택한 기준의 절반 미만으로 줄어들면 한 번 더 일찍 알립니다. 주변 기기 배터리 알림은 기기당 24시간에 한 번만 표시됩니다. 반복 설정은 그 외 알림에 각각 적용됩니다.",
         notificationsDenied: "시스템 설정에서 Vorssaint 알림이 꺼져 있어 경고를 표시할 수 없습니다.",
         cpu: "높은 CPU 사용량",
         cpuTemperature: "높은 CPU 온도",
         memory: "위험한 메모리 압력",
         disk: "부족한 디스크 공간",
         battery: "낮은 배터리",
+        peripheralBattery: "주변 기기 배터리 부족",
         cpuThreshold: "CPU 사용량",
         cpuTemperatureThreshold: "온도",
         diskThreshold: "남은 공간",
@@ -3384,6 +3385,7 @@ struct MonitorAlertFeatureStrings {
     let memory: String
     let disk: String
     let battery: String
+    let peripheralBattery: String
     let cpuThreshold: String
     let cpuTemperatureThreshold: String
     let diskThreshold: String
@@ -3411,13 +3413,14 @@ struct MonitorAlertFeatureStrings {
 
     static let enUS = MonitorAlertFeatureStrings(
         section: "Alerts",
-        caption: "Alerts fire when their selected limits are reached. CPU use and temperature alerts ignore spikes shorter than about 12 seconds. Alerts for the same disk volume repeat after 6 hours, with one earlier alert if free space drops below half the selected limit. The repeat setting applies separately to each other alert.",
+        caption: "Alerts fire when their selected limits are reached. CPU use and temperature alerts ignore spikes shorter than about 12 seconds. Alerts for the same disk volume repeat after 6 hours, with one earlier alert if free space drops below half the selected limit. Peripheral battery alerts appear at most once every 24 hours per device. The repeat setting applies separately to each other alert.",
         notificationsDenied: "Notifications for Vorssaint are off in System Settings, so alerts cannot appear.",
         cpu: "High CPU",
         cpuTemperature: "High CPU temperature",
         memory: "Critical memory pressure",
         disk: "Low disk space",
         battery: "Low battery",
+        peripheralBattery: "Low peripheral battery",
         cpuThreshold: "CPU above",
         cpuTemperatureThreshold: "Temperature above",
         diskThreshold: "Free space below",
@@ -3446,13 +3449,14 @@ struct MonitorAlertFeatureStrings {
 
     static let nl = MonitorAlertFeatureStrings(
         section: "Waarschuwingen",
-        caption: "Waarschuwingen verschijnen zodra de gekozen limieten worden bereikt. Waarschuwingen voor CPU-gebruik en -temperatuur negeren pieken korter dan ongeveer 12 seconden. Waarschuwingen voor hetzelfde schijfvolume worden na 6 uur herhaald, met één eerdere waarschuwing als de vrije ruimte onder de helft van de gekozen limiet komt. Voor elke andere waarschuwing geldt de herhaalinstelling afzonderlijk.",
+        caption: "Waarschuwingen verschijnen zodra de gekozen limieten worden bereikt. Waarschuwingen voor CPU-gebruik en -temperatuur negeren pieken korter dan ongeveer 12 seconden. Waarschuwingen voor hetzelfde schijfvolume worden na 6 uur herhaald, met één eerdere waarschuwing als de vrije ruimte onder de helft van de gekozen limiet komt. Je krijgt per apparaat hoogstens één waarschuwing per 24 uur als de batterij van een randapparaat bijna leeg is. Voor elke andere waarschuwing geldt de herhaalinstelling afzonderlijk.",
         notificationsDenied: "Meldingen voor Vorssaint zijn uitgeschakeld in Systeeminstellingen. Waarschuwingen kunnen daarom niet verschijnen.",
         cpu: "Hoog CPU-gebruik",
         cpuTemperature: "Hoge CPU-temperatuur",
         memory: "Kritieke geheugendruk",
         disk: "Weinig schijfruimte",
         battery: "Batterij bijna leeg",
+        peripheralBattery: "Batterij van randapparaat bijna leeg",
         cpuThreshold: "CPU boven",
         cpuTemperatureThreshold: "Temperatuur boven",
         diskThreshold: "Vrije ruimte onder",
@@ -3481,13 +3485,14 @@ struct MonitorAlertFeatureStrings {
 
     static let ptBR = MonitorAlertFeatureStrings(
         section: "Alertas",
-        caption: "Os alertas disparam quando os limites escolhidos são atingidos. O uso da CPU e os alertas de temperatura ignoram picos com menos de 12 segundos. O alerta de espaço para o mesmo volume se repete após 6 horas, com um aviso antecipado se o espaço livre cair abaixo da metade do limite escolhido. A opção de repetição vale separadamente para cada outro alerta.",
+        caption: "Os alertas disparam quando os limites escolhidos são atingidos. O uso da CPU e os alertas de temperatura ignoram picos com menos de 12 segundos. O alerta de espaço para o mesmo volume se repete após 6 horas, com um aviso antecipado se o espaço livre cair abaixo da metade do limite escolhido. Os alertas de bateria dos periféricos aparecem no máximo uma vez a cada 24 horas por dispositivo. A opção de repetição vale separadamente para cada outro alerta.",
         notificationsDenied: "As notificações do Vorssaint estão desativadas nos Ajustes do Sistema, então os alertas não aparecem.",
         cpu: "CPU alta",
         cpuTemperature: "Temperatura alta da CPU",
         memory: "Pressão de memória crítica",
         disk: "Pouco espaço em disco",
         battery: "Bateria baixa",
+        peripheralBattery: "Bateria baixa do periférico",
         cpuThreshold: "CPU acima de",
         cpuTemperatureThreshold: "Temperatura acima de",
         diskThreshold: "Espaço livre abaixo de",
@@ -3516,13 +3521,14 @@ struct MonitorAlertFeatureStrings {
 
     static let tr = MonitorAlertFeatureStrings(
         section: "Uyarılar",
-        caption: "Uyarılar seçilen eşiklere ulaşıldığında gönderilir. CPU kullanımı ve sıcaklık uyarıları yaklaşık 12 saniyeden kısa sıçramaları yok sayar. Aynı disk birimi için uyarılar 6 saat sonra yinelenir. Boş alan, seçilen eşiğin yarısının altına düşerse bir uyarı daha erken gönderilir. Yineleme ayarı diğer her uyarı için ayrı ayrı geçerlidir.",
+        caption: "Uyarılar seçilen eşiklere ulaşıldığında gönderilir. CPU kullanımı ve sıcaklık uyarıları yaklaşık 12 saniyeden kısa sıçramaları yok sayar. Aynı disk birimi için uyarılar 6 saat sonra yinelenir. Boş alan, seçilen eşiğin yarısının altına düşerse bir uyarı daha erken gönderilir. Çevre birimi pil uyarıları her aygıt için 24 saatte en fazla bir kez gösterilir. Yineleme ayarı diğer her uyarı için ayrı ayrı geçerlidir.",
         notificationsDenied: "Sistem Ayarları’nda Vorssaint bildirimleri kapalı, bu yüzden uyarılar görünemez.",
         cpu: "Yüksek CPU",
         cpuTemperature: "Yüksek CPU sıcaklığı",
         memory: "Kritik bellek basıncı",
         disk: "Düşük disk alanı",
         battery: "Düşük pil",
+        peripheralBattery: "Çevre biriminin pili düşük",
         cpuThreshold: "CPU şu değerin üstünde",
         cpuTemperatureThreshold: "Sıcaklık şu değerin üstünde",
         diskThreshold: "Boş alan şu değerin altında",
@@ -3551,13 +3557,14 @@ struct MonitorAlertFeatureStrings {
 
     static let ru = MonitorAlertFeatureStrings(
         section: "Оповещения",
-        caption: "Оповещения появляются при достижении выбранных порогов. Загрузка CPU и температурные оповещения игнорируют скачки короче примерно 12 секунд. Оповещения о месте на одном и том же томе повторяются через 6 часов. Если свободного места станет меньше половины выбранного порога, одно оповещение придёт раньше. Настройка повтора действует отдельно для каждого из остальных оповещений.",
+        caption: "Оповещения появляются при достижении выбранных порогов. Загрузка CPU и температурные оповещения игнорируют скачки короче примерно 12 секунд. Оповещения о месте на одном и том же томе повторяются через 6 часов. Если свободного места станет меньше половины выбранного порога, одно оповещение придёт раньше. Оповещения о заряде периферийного устройства появляются не чаще одного раза в 24 часа для каждого устройства. Настройка повтора действует отдельно для каждого из остальных оповещений.",
         notificationsDenied: "Уведомления Vorssaint выключены в Системных настройках, поэтому оповещения не появятся.",
         cpu: "Высокая нагрузка CPU",
         cpuTemperature: "Высокая температура CPU",
         memory: "Критическое давление памяти",
         disk: "Мало места на диске",
         battery: "Низкий заряд батареи",
+        peripheralBattery: "Низкий заряд периферийного устройства",
         cpuThreshold: "CPU выше",
         cpuTemperatureThreshold: "Температура выше",
         diskThreshold: "Свободного места меньше",
@@ -3586,13 +3593,14 @@ struct MonitorAlertFeatureStrings {
 
     static let es = MonitorAlertFeatureStrings(
         section: "Alertas",
-        caption: "Las alertas aparecen cuando se alcanzan los límites elegidos. El uso de CPU y las alertas de temperatura ignoran los picos de menos de unos 12 segundos. Las alertas de espacio para un mismo volumen se repiten tras 6 horas. Si el espacio libre cae por debajo de la mitad del límite elegido, se emite un aviso antes de tiempo. El ajuste de repetición se aplica por separado a cada una de las demás alertas.",
+        caption: "Las alertas aparecen cuando se alcanzan los límites elegidos. El uso de CPU y las alertas de temperatura ignoran los picos de menos de unos 12 segundos. Las alertas de espacio para un mismo volumen se repiten tras 6 horas. Si el espacio libre cae por debajo de la mitad del límite elegido, se emite un aviso antes de tiempo. Los avisos de batería de periféricos aparecen como máximo una vez cada 24 horas por dispositivo. El ajuste de repetición se aplica por separado a cada una de las demás alertas.",
         notificationsDenied: "Las notificaciones de Vorssaint están desactivadas en Ajustes del Sistema, así que las alertas no aparecen.",
         cpu: "CPU alta",
         cpuTemperature: "Temperatura de CPU alta",
         memory: "Presión de memoria crítica",
         disk: "Poco espacio en disco",
         battery: "Batería baja",
+        peripheralBattery: "Batería baja del periférico",
         cpuThreshold: "CPU por encima de",
         cpuTemperatureThreshold: "Temperatura por encima de",
         diskThreshold: "Espacio libre por debajo de",
@@ -3621,7 +3629,7 @@ struct MonitorAlertFeatureStrings {
 
     static let ca = MonitorAlertFeatureStrings(
         section: "Avisos",
-        caption: "Els avisos s’activen quan s’arriba als límits seleccionats. Els avisos d’ús de la CPU i de temperatura ignoren els pics de menys d’uns 12 segons. Els avisos d’espai en disc d’un mateix volum es repeteixen al cap de 6 hores, però se n’envia un abans si l’espai lliure baixa de la meitat del límit seleccionat. L’opció de repetició s’aplica per separat a cada un dels altres avisos.",
+        caption: "Els avisos s’activen quan s’arriba als límits seleccionats. Els avisos d’ús de la CPU i de temperatura ignoren els pics de menys d’uns 12 segons. Els avisos d’espai en disc d’un mateix volum es repeteixen al cap de 6 hores, però se n’envia un abans si l’espai lliure baixa de la meitat del límit seleccionat. Els avisos de bateria baixa dels perifèrics es mostren com a màxim una vegada cada 24 hores per dispositiu. L’opció de repetició s’aplica per separat a cada un dels altres avisos.",
         notificationsDenied: "Les notificacions del Vorssaint estan desactivades a l’app Configuració del Sistema i, per això, els avisos no poden aparèixer.",
         cpu: "Ús alt de la CPU",
         // Shorter than “Temperatura alta de la CPU”, which took two lines in the alert block.
@@ -3629,6 +3637,7 @@ struct MonitorAlertFeatureStrings {
         memory: "Pressió de memòria crítica",
         disk: "Poc espai al disc",
         battery: "Bateria baixa",
+        peripheralBattery: "Bateria baixa del perifèric",
         cpuThreshold: "CPU per sobre del",
         cpuTemperatureThreshold: "Temperatura per sobre de",
         diskThreshold: "Espai lliure per sota del",
@@ -3657,13 +3666,14 @@ struct MonitorAlertFeatureStrings {
 
     static let sk = MonitorAlertFeatureStrings(
         section: "Hlásenia",
-        caption: "Hlásenia sa spustia po dosiahnutí vybraných limitov. Hlásenia o vyťažení a teplote CPU ignorujú výkyvy kratšie ako približne 12 sekúnd. Upozornenia na voľné miesto na tom istom zväzku sa opakujú po 6 hodinách. Ak voľné miesto klesne pod polovicu zvoleného limitu, jedno upozornenie príde skôr. Nastavenie opakovania platí osobitne pre každé ďalšie upozornenie.",
+        caption: "Hlásenia sa spustia po dosiahnutí vybraných limitov. Hlásenia o vyťažení a teplote CPU ignorujú výkyvy kratšie ako približne 12 sekúnd. Upozornenia na voľné miesto na tom istom zväzku sa opakujú po 6 hodinách. Ak voľné miesto klesne pod polovicu zvoleného limitu, jedno upozornenie príde skôr. Upozornenia na batériu periférie sa zobrazujú najviac raz za 24 hodín pre každé zariadenie. Nastavenie opakovania platí osobitne pre každé ďalšie upozornenie.",
         notificationsDenied: "Hlásenia pre Vorssaint sú vypnuté v Systémových nastaveniach, takže sa nemôžu zobraziť.",
         cpu: "Vysoké vyťaženie CPU",
         cpuTemperature: "Vysoká teplota CPU",
         memory: "Kritický tlak na pamäť",
         disk: "Málo miesta na disku",
         battery: "Nízka batéria",
+        peripheralBattery: "Slabá batéria periférie",
         cpuThreshold: "CPU nad",
         cpuTemperatureThreshold: "Teplota nad",
         diskThreshold: "Voľné miesto pod",
@@ -3692,13 +3702,14 @@ struct MonitorAlertFeatureStrings {
 
     static let cs = MonitorAlertFeatureStrings(
         section: "Oznámení",
-        caption: "Upozornění se spustí po dosažení vybraných limitů. Upozornění na vytížení a teplotu CPU ignorují výkyvy kratší než přibližně 12 sekund. Upozornění na volné místo na stejném svazku se opakují po 6 hodinách. Pokud volné místo klesne pod polovinu zvoleného limitu, jedno upozornění přijde dříve. Nastavení opakování platí zvlášť pro každé další upozornění.",
+        caption: "Upozornění se spustí po dosažení vybraných limitů. Upozornění na vytížení a teplotu CPU ignorují výkyvy kratší než přibližně 12 sekund. Upozornění na volné místo na stejném svazku se opakují po 6 hodinách. Pokud volné místo klesne pod polovinu zvoleného limitu, jedno upozornění přijde dříve. Upozornění na slabou baterii příslušenství se pro každé zařízení zobrazí nejvýše jednou za 24 hodin. Nastavení opakování platí zvlášť pro každé další upozornění.",
         notificationsDenied: "Oznámení pro Vorssaint jsou vypnutá v Nastavení systému, takže se nemohou zobrazit.",
         cpu: "Vysoké vytížení CPU",
         cpuTemperature: "Vysoká teplota CPU",
         memory: "Kritické zatížení paměti",
         disk: "Málo místa na disku",
         battery: "Slabá baterie",
+        peripheralBattery: "Slabá baterie příslušenství",
         cpuThreshold: "CPU nad",
         cpuTemperatureThreshold: "Teplota nad",
         diskThreshold: "Volné místo pod",
@@ -3727,13 +3738,14 @@ struct MonitorAlertFeatureStrings {
 
     static let de = MonitorAlertFeatureStrings(
         section: "Warnungen",
-        caption: "Warnungen erscheinen, wenn die gewählten Grenzwerte erreicht werden. CPU-Auslastung und Temperaturwarnungen ignorieren Spitzen, die kürzer als etwa 12 Sekunden dauern. Für dasselbe Volume werden Speicherplatzwarnungen nach 6 Stunden wiederholt. Fällt der freie Speicherplatz unter die Hälfte des gewählten Grenzwerts, kann eine Warnung früher erscheinen. Die Wiederholungseinstellung gilt für jede andere Warnung einzeln.",
+        caption: "Warnungen erscheinen, wenn die gewählten Grenzwerte erreicht werden. CPU-Auslastung und Temperaturwarnungen ignorieren Spitzen, die kürzer als etwa 12 Sekunden dauern. Für dasselbe Volume werden Speicherplatzwarnungen nach 6 Stunden wiederholt. Fällt der freie Speicherplatz unter die Hälfte des gewählten Grenzwerts, kann eine Warnung früher erscheinen. Akkuwarnungen für Zubehör erscheinen höchstens einmal alle 24 Stunden pro Gerät. Die Wiederholungseinstellung gilt für jede andere Warnung einzeln.",
         notificationsDenied: "Mitteilungen für Vorssaint sind in den Systemeinstellungen aus, daher können keine Warnungen erscheinen.",
         cpu: "Hohe CPU",
         cpuTemperature: "Hohe CPU-Temperatur",
         memory: "Kritischer Speicherdruck",
         disk: "Wenig Speicherplatz",
         battery: "Niedriger Akkustand",
+        peripheralBattery: "Niedriger Akkustand bei Zubehör",
         cpuThreshold: "CPU über",
         cpuTemperatureThreshold: "Temperatur über",
         diskThreshold: "Freier Platz unter",
@@ -3762,13 +3774,14 @@ struct MonitorAlertFeatureStrings {
 
     static let fr = MonitorAlertFeatureStrings(
         section: "Alertes",
-        caption: "Les alertes apparaissent lorsque les seuils choisis sont atteints. L’utilisation du processeur et les alertes de température ignorent les pics de moins de 12 secondes environ. Pour un même volume, les alertes d’espace disque se répètent après 6 heures. Une alerte peut s’afficher plus tôt si l’espace libre passe sous la moitié du seuil choisi. Le réglage de répétition s’applique séparément à chaque autre alerte.",
+        caption: "Les alertes apparaissent lorsque les seuils choisis sont atteints. L’utilisation du processeur et les alertes de température ignorent les pics de moins de 12 secondes environ. Pour un même volume, les alertes d’espace disque se répètent après 6 heures. Une alerte peut s’afficher plus tôt si l’espace libre passe sous la moitié du seuil choisi. Les alertes de batterie des périphériques apparaissent au maximum une fois par période de 24 heures pour chaque appareil. Le réglage de répétition s’applique séparément à chaque autre alerte.",
         notificationsDenied: "Les notifications de Vorssaint sont désactivées dans Réglages Système, les alertes ne peuvent donc pas apparaître.",
         cpu: "CPU élevé",
         cpuTemperature: "Température CPU élevée",
         memory: "Pression mémoire critique",
         disk: "Espace disque faible",
         battery: "Batterie faible",
+        peripheralBattery: "Batterie faible d’un périphérique",
         cpuThreshold: "CPU au-dessus de",
         cpuTemperatureThreshold: "Température au-dessus de",
         diskThreshold: "Espace libre sous",
@@ -3797,13 +3810,14 @@ struct MonitorAlertFeatureStrings {
 
     static let it = MonitorAlertFeatureStrings(
         section: "Avvisi",
-        caption: "Gli avvisi compaiono quando vengono raggiunte le soglie scelte. L’uso della CPU e gli avvisi di temperatura ignorano i picchi più brevi di circa 12 secondi. Gli avvisi sullo spazio libero dello stesso volume si ripetono dopo 6 ore. Se lo spazio libero scende sotto metà della soglia scelta, può comparire un avviso in anticipo. L’impostazione di ripetizione si applica separatamente a ciascun altro avviso.",
+        caption: "Gli avvisi compaiono quando vengono raggiunte le soglie scelte. L’uso della CPU e gli avvisi di temperatura ignorano i picchi più brevi di circa 12 secondi. Gli avvisi sullo spazio libero dello stesso volume si ripetono dopo 6 ore. Se lo spazio libero scende sotto metà della soglia scelta, può comparire un avviso in anticipo. Gli avvisi sulla batteria delle periferiche compaiono al massimo una volta ogni 24 ore per dispositivo. L’impostazione di ripetizione si applica separatamente a ciascun altro avviso.",
         notificationsDenied: "Le notifiche di Vorssaint sono disattivate in Impostazioni di Sistema, quindi gli avvisi non compaiono.",
         cpu: "CPU alta",
         cpuTemperature: "Temperatura CPU alta",
         memory: "Pressione memoria critica",
         disk: "Poco spazio su disco",
         battery: "Batteria scarica",
+        peripheralBattery: "Batteria della periferica quasi scarica",
         cpuThreshold: "CPU sopra",
         cpuTemperatureThreshold: "Temperatura sopra",
         diskThreshold: "Spazio libero sotto",
@@ -3832,13 +3846,14 @@ struct MonitorAlertFeatureStrings {
 
     static let ja = MonitorAlertFeatureStrings(
         section: "アラート",
-        caption: "選択したしきい値に達すると通知します。CPU 使用率と温度の通知は約 12 秒未満の短い急上昇を無視します。同じボリュームの空き容量に関する通知は 6 時間後に繰り返されます。空き容量が設定したしきい値の半分を下回ると、1 回だけ早めに通知します。繰り返し設定はその他の通知に個別に適用されます。",
+        caption: "選択したしきい値に達すると通知します。CPU 使用率と温度の通知は約 12 秒未満の短い急上昇を無視します。同じボリュームの空き容量に関する通知は 6 時間後に繰り返されます。空き容量が設定したしきい値の半分を下回ると、1 回だけ早めに通知します。周辺機器のバッテリー通知は、機器ごとに 24 時間に 1 回まで表示されます。繰り返し設定はその他の通知に個別に適用されます。",
         notificationsDenied: "システム設定でVorssaintの通知がオフのため、アラートは表示されません。",
         cpu: "CPU 高負荷",
         cpuTemperature: "CPU 温度が高い",
         memory: "メモリ圧迫が深刻",
         disk: "ディスク空き容量不足",
         battery: "バッテリー残量低下",
+        peripheralBattery: "周辺機器のバッテリー残量低下",
         cpuThreshold: "CPU が次を超過",
         cpuTemperatureThreshold: "温度が次を超過",
         diskThreshold: "空き容量が次を下回る",
@@ -3867,13 +3882,14 @@ struct MonitorAlertFeatureStrings {
 
     static let zhHans = MonitorAlertFeatureStrings(
         section: "提醒",
-        caption: "达到所选阈值时会发出提醒。CPU 使用率和温度提醒会忽略短于约 12 秒的短暂峰值。同一宗卷的磁盘空间提醒间隔为 6 小时。可用空间降至所选阈值的一半以下时，会提前提醒一次。重复设置分别适用于其他各项提醒。",
+        caption: "达到所选阈值时会发出提醒。CPU 使用率和温度提醒会忽略短于约 12 秒的短暂峰值。同一宗卷的磁盘空间提醒间隔为 6 小时。可用空间降至所选阈值的一半以下时，会提前提醒一次。每台外设每 24 小时最多提醒一次。重复设置分别适用于其他各项提醒。",
         notificationsDenied: "Vorssaint 的通知已在系统设置中关闭，警报无法显示。",
         cpu: "CPU 过高",
         cpuTemperature: "CPU 温度过高",
         memory: "内存压力严重",
         disk: "磁盘空间不足",
         battery: "电池电量低",
+        peripheralBattery: "外设电量低",
         cpuThreshold: "CPU 高于",
         cpuTemperatureThreshold: "温度高于",
         diskThreshold: "可用空间低于",
@@ -3902,13 +3918,14 @@ struct MonitorAlertFeatureStrings {
 
     static let zhTW = MonitorAlertFeatureStrings(
         section: "提醒",
-        caption: "達到所選門檻時會發出提醒。CPU 使用率和溫度提醒會忽略短於約 12 秒的短暫尖峰。同一卷宗的磁碟空間提醒間隔為 6 小時。可用空間降至所選門檻的一半以下時，會提前提醒一次。重複設定分別適用於其他各項提醒。",
+        caption: "達到所選門檻時會發出提醒。CPU 使用率和溫度提醒會忽略短於約 12 秒的短暫尖峰。同一卷宗的磁碟空間提醒間隔為 6 小時。可用空間降至所選門檻的一半以下時，會提前提醒一次。每部外接裝置每 24 小時最多提醒一次。重複設定分別適用於其他各項提醒。",
         notificationsDenied: "Vorssaint 的通知已在系統設定中關閉，警示無法顯示。",
         cpu: "CPU 使用率過高",
         cpuTemperature: "CPU 溫度過高",
         memory: "記憶體壓力過高",
         disk: "磁碟空間不足",
         battery: "電池電量偏低",
+        peripheralBattery: "外接裝置電量低",
         cpuThreshold: "CPU 高於",
         cpuTemperatureThreshold: "溫度高於",
         diskThreshold: "可用空間低於",
@@ -3937,13 +3954,14 @@ struct MonitorAlertFeatureStrings {
 
     static let zhHK = MonitorAlertFeatureStrings(
         section: "提示",
-        caption: "達到所選門檻時會發出提示。CPU 使用率和溫度提示會忽略短於約 12 秒的短暫尖峰。同一卷宗的磁碟空間提示相隔 6 小時。可用空間跌至所選門檻的一半以下時，會提早發出一次提示。重複設定分別適用於其他各項提示。",
+        caption: "達到所選門檻時會發出提示。CPU 使用率和溫度提示會忽略短於約 12 秒的短暫尖峰。同一卷宗的磁碟空間提示相隔 6 小時。可用空間跌至所選門檻的一半以下時，會提早發出一次提示。每部外置裝置每 24 小時最多提示一次。重複設定分別適用於其他各項提示。",
         notificationsDenied: "Vorssaint 的通知已在系統設定中關閉，警示無法顯示。",
         cpu: "CPU 使用率過高",
         cpuTemperature: "CPU 溫度過高",
         memory: "記憶體壓力過高",
         disk: "磁碟空間不足",
         battery: "電池電量偏低",
+        peripheralBattery: "外置裝置電量低",
         cpuThreshold: "CPU 高於",
         cpuTemperatureThreshold: "溫度高於",
         diskThreshold: "可用空間低於",
@@ -4156,13 +4174,14 @@ extension WindowLayoutFeatureStrings {
 extension MonitorAlertFeatureStrings {
     static let uk = MonitorAlertFeatureStrings(
         section: "Сповіщення",
-        caption: "Сповіщення спрацьовують, коли досягаються вибрані межі. Сповіщення про використання й температуру CPU ігнорують сплески коротші за 12 секунд. Сповіщення про вільне місце на тому самому томі повторюються через 6 годин. Якщо вільного місця залишиться менше половини вибраного порога, одне сповіщення з’явиться раніше. Налаштування повтору діє окремо для кожного іншого сповіщення.",
+        caption: "Сповіщення спрацьовують, коли досягаються вибрані межі. Сповіщення про використання й температуру CPU ігнорують сплески коротші за 12 секунд. Сповіщення про вільне місце на тому самому томі повторюються через 6 годин. Якщо вільного місця залишиться менше половини вибраного порога, одне сповіщення з’явиться раніше. Сповіщення про заряд периферійного пристрою з’являються щонайбільше раз на 24 години для кожного пристрою. Налаштування повтору діє окремо для кожного іншого сповіщення.",
         notificationsDenied: "Сповіщення Vorssaint вимкнено в Системних параметрах, тому вони не можуть з’являтися.",
         cpu: "Високий CPU",
         cpuTemperature: "Висока температура CPU",
         memory: "Критичний тиск пам’яті",
         disk: "Мало місця на диску",
         battery: "Низький заряд акумулятора",
+        peripheralBattery: "Низький заряд периферійного пристрою",
         cpuThreshold: "CPU вище",
         cpuTemperatureThreshold: "Температура вище",
         diskThreshold: "Вільного місця менше",

@@ -26,6 +26,7 @@ struct PeripheralBatteryDevice: Identifiable, Equatable {
     let name: String
     let percent: Int
     let kind: PeripheralBatteryKind
+    var isCharging: Bool? = nil
 }
 
 struct BluetoothBatteryReading: Equatable {
@@ -77,6 +78,31 @@ enum PeripheralBatterySupport {
             }
         }
         return nil
+    }
+
+    static func charging(in properties: [String: Any]) -> Bool? {
+        if let number = properties["IsCharging"] as? NSNumber {
+            if number == 1 { return true }
+            if number == 0 { return false }
+        }
+        switch string(from: properties["IsCharging"])?.lowercased() {
+        case "1", "true", "yes": return true
+        case "0", "false", "no": return false
+        default: break
+        }
+        guard properties["IOClass"] as? String == "AppleDeviceManagementHIDEventService",
+              let flags = int(from: properties["BatteryStatusFlags"]), (0...255).contains(flags) else {
+            return nil
+        }
+        // In the Apple HID battery report, 0x02 signals external power
+        // and 0x01 signals charge complete.
+        return flags & 0x03 == 0x02
+    }
+
+    /// The sampler coalesces an accessory by name and kind when it appears in
+    /// both HID and Bluetooth. Use the same identity across source changes.
+    static func identity(_ device: PeripheralBatteryDevice) -> String {
+        device.kind.rawValue + ":" + device.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     static func bool(from value: Any?) -> Bool {
@@ -338,6 +364,8 @@ struct PeripheralBatterySample: Equatable {
 }
 
 enum PeripheralBatteryRefreshPolicy {
+    static let bluetoothInterval: TimeInterval = 300
+
     static func shouldStartBluetoothRefresh(now: TimeInterval,
                                             lastStartedAt: TimeInterval,
                                             lastFinishedAt: TimeInterval,

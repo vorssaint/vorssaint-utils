@@ -23,6 +23,8 @@ enum PeripheralBatteryLifecycleTests {
 
     static func run(_ suite: TestSuite) {
         freshness(suite)
+        peripheralAlerts(suite)
+        chargingTelemetry(suite)
         cachedSources(suite)
         refreshHandoff(suite)
         cancellation(suite)
@@ -37,6 +39,66 @@ enum PeripheralBatteryLifecycleTests {
 
     private static func sample(_ percent: Int, at observedAt: TimeInterval, id: String = "HID:fixture") -> PeripheralBatterySample {
         PeripheralBatterySample(devices: [device(percent, id: id)], observedAt: [id: observedAt])
+    }
+
+    private static func peripheralAlerts(_ suite: TestSuite) {
+        let sentAt = Date(timeIntervalSince1970: 100_000)
+        let day: TimeInterval = 24 * 60 * 60
+        let keyboard = device(15)
+        let mouse = PeripheralBatteryDevice(id: "mouse", name: "Mouse", percent: 5, kind: .mouse, isCharging: false)
+        let charging = PeripheralBatteryDevice(id: "pad", name: "Trackpad", percent: 3, kind: .trackpad, isCharging: true)
+        let stale = PeripheralBatteryDevice(id: "buds", name: "Earbuds", percent: 4, kind: .audio)
+        let sample = PeripheralBatterySample(devices: [keyboard, mouse, charging, stale, device(16, id: "other")],
+                                             observedAt: [keyboard.id: 400, mouse.id: 400, charging.id: 400,
+                                                          stale.id: 1, "other": 400])
+        var gate = PeripheralBatteryAlertGate()
+        let alerts = gate.begin(sample, threshold: 15, now: sentAt, uptime: 401)
+        suite.expect(alerts.map(\.device.id) == [keyboard.id, mouse.id],
+                     "a first low reading and equality with the threshold alert per device, excluding charging and stale readings")
+        guard let keyboardAlert = alerts.first, let mouseAlert = alerts.last, alerts.count == 2 else { return }
+        suite.expect(gate.begin(sample, threshold: 15, now: sentAt, uptime: 401).isEmpty,
+                     "repeated snapshots cannot queue a duplicate while a post is pending")
+        suite.expect(gate.finish(keyboardAlert, accepted: true, now: sentAt),
+                     "accepting a post starts its cooldown")
+        suite.expect(!gate.finish(mouseAlert, accepted: false, now: sentAt),
+                     "a refused post does not start a daily cooldown")
+        suite.expect(gate.begin(sample, threshold: 15, now: sentAt.addingTimeInterval(59), uptime: 460).isEmpty,
+                     "a denied notification is not retried on every sample")
+        let retry = gate.begin(sample, threshold: 15, now: sentAt.addingTimeInterval(60), uptime: 461)
+        suite.expect(retry.map(\.device.id) == [mouse.id], "only the refused device can retry after a minute")
+
+        let domain = "vorss.tests.peripheral-alert." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let key = DefaultsKey.monitorAlertPeripheralBatteryLastSent
+        defaults.set(gate.lastSent, forKey: key)
+        var restarted = PeripheralBatteryAlertGate(lastSent: defaults.dictionary(forKey: key) as? [String: Date] ?? [:])
+        let reconnected = device(9, id: "Bluetooth:fixture")
+        let fresh = PeripheralBatterySample(devices: [reconnected], observedAt: [reconnected.id: 1])
+        suite.expect(restarted.begin(fresh, threshold: 15, now: sentAt.addingTimeInterval(day - 1), uptime: 2).isEmpty,
+                     "a restart and a different sampling source preserve the device's cooldown")
+        suite.expect(restarted.begin(fresh, threshold: 15, now: sentAt.addingTimeInterval(day), uptime: 2)
+                     .map(\.device.id) == [reconnected.id],
+                     "a device still low can alert again after a full day")
+        let backupKeys = SettingsBackupSupport.exportKeys()
+        suite.expect(backupKeys.contains(DefaultsKey.monitorAlertPeripheralBattery)
+                     && backupKeys.contains(DefaultsKey.monitorAlertPeripheralBatteryPercent)
+                     && !backupKeys.contains(key), "settings travel in backups and delivery history stays local")
+    }
+
+    private static func chargingTelemetry(_ suite: TestSuite) {
+        suite.expect(PeripheralBatterySupport.charging(in: ["IsCharging": true]) == true
+                     && PeripheralBatterySupport.charging(in: ["IsCharging": "No"]) == false
+                     && PeripheralBatterySupport.charging(in: ["IsCharging": "unknown"]) == nil,
+                     "direct charging telemetry preserves charging, discharging, and unknown")
+        func appleHID(_ flags: Int) -> Bool? {
+            PeripheralBatterySupport.charging(in: [
+                "IOClass": "AppleDeviceManagementHIDEventService", "BatteryStatusFlags": flags,
+            ])
+        }
+        suite.expect(appleHID(2) == true && appleHID(3) == false && appleHID(4) == false
+                     && PeripheralBatterySupport.charging(in: ["BatteryStatusFlags": 2]) == nil,
+                     "charge flags apply only to Apple HID telemetry and distinguish charging from a completed charge")
     }
 
     private static func freshness(_ suite: TestSuite) {

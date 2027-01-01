@@ -15,11 +15,13 @@ struct MonitorAlertsControls: View {
     @AppStorage(DefaultsKey.monitorAlertMemory) private var alertMemory = false
     @AppStorage(DefaultsKey.monitorAlertDisk) private var alertDisk = false
     @AppStorage(DefaultsKey.monitorAlertBattery) private var alertBattery = false
+    @AppStorage(DefaultsKey.monitorAlertPeripheralBattery) private var alertPeripheralBattery = false
     @AppStorage(DefaultsKey.monitorAlertCPUThreshold) private var alertCPUThreshold = 90
     @AppStorage(DefaultsKey.monitorAlertCPUTemperatureThreshold) private var alertCPUTemperatureThreshold = 90
     @AppStorage(DefaultsKey.monitorAlertBatteryTemperatureThreshold) private var alertBatteryTemperatureThreshold = 40
     @AppStorage(DefaultsKey.monitorAlertDiskFreePercent) private var alertDiskFreePercent = 10
     @AppStorage(DefaultsKey.monitorAlertBatteryPercent) private var alertBatteryPercent = 15
+    @AppStorage(DefaultsKey.monitorAlertPeripheralBatteryPercent) private var alertPeripheralBatteryPercent = 15
     @AppStorage(DefaultsKey.monitorAlertCooldownMinutes) private var alertCooldown = 15
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit = TemperatureUnit.celsius.rawValue
 
@@ -55,11 +57,13 @@ struct MonitorAlertsControls: View {
         .onChange(of: alertMemory) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertDisk) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertBattery) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
+        .onChange(of: alertPeripheralBattery) { _, _ in MonitorAlertService.shared.syncWithPreferences(); refreshNotificationStatus() }
         .onChange(of: alertCPUThreshold) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertCPUTemperatureThreshold) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertBatteryTemperatureThreshold) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertDiskFreePercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertBatteryPercent) { _, _ in sanitizeAlertValues() }
+        .onChange(of: alertPeripheralBatteryPercent) { _, _ in sanitizeAlertValues() }
         .onChange(of: alertCooldown) { _, _ in sanitizeAlertValues() }
     }
 
@@ -89,6 +93,11 @@ struct MonitorAlertsControls: View {
                                             range: 30...50, step: 5, formatValue: formattedTemperature))
                     alertToken(text.battery, symbol: "battery.25percent", isOn: $alertBattery,
                                limit: .init(label: text.batteryThreshold, value: $alertBatteryPercent,
+                                            range: 5...50, step: 5, formatValue: { "\($0)%" }))
+                }
+                if AppFeature.monitorPower.isAvailable {
+                    alertToken(text.peripheralBattery, symbol: "keyboard", isOn: $alertPeripheralBattery,
+                               limit: .init(label: text.batteryThreshold, value: $alertPeripheralBatteryPercent,
                                             range: 5...50, step: 5, formatValue: { "\($0)%" }))
                 }
             }
@@ -192,6 +201,15 @@ struct MonitorAlertsControls: View {
                             step: 5)
                 }
             }
+            if AppFeature.monitorPower.isAvailable {
+                Toggle(text.peripheralBattery, isOn: $alertPeripheralBattery)
+                if alertPeripheralBattery {
+                    Stepper("\(text.batteryThreshold) \(alertPeripheralBatteryPercent)%",
+                            value: $alertPeripheralBatteryPercent,
+                            in: 5...50,
+                            step: 5)
+                }
+            }
             if repeatSettingApplies {
                 cooldownPicker
             }
@@ -215,7 +233,7 @@ struct MonitorAlertsControls: View {
     }
 
     private var repeatSettingApplies: Bool {
-        MonitorAlertService.anyEnabled(in: .standard, includingDisk: false)
+        MonitorAlertService.anyEnabled(in: .standard, includingFixedCooldowns: false)
     }
 
     /// Checked slightly delayed so a just-fired authorization prompt has a
@@ -238,6 +256,8 @@ struct MonitorAlertsControls: View {
                                                                      range: 30...50)
         alertDiskFreePercent = Defaults.sanitizedPercent(alertDiskFreePercent, fallback: 10, range: 5...30)
         alertBatteryPercent = Defaults.sanitizedPercent(alertBatteryPercent, fallback: 15, range: 5...50)
+        alertPeripheralBatteryPercent = Defaults.sanitizedPercent(alertPeripheralBatteryPercent,
+                                                                  fallback: 15, range: 5...50)
         alertCooldown = Defaults.sanitizedMonitorAlertCooldown(alertCooldown)
     }
 }
