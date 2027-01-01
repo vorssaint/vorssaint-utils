@@ -12,6 +12,7 @@ import Foundation
 enum AgentLogEntry: Equatable {
     /// `key` identifies the response across duplicate lines and files.
     case usage(key: String, record: AgentUsageRecord, billable: AgentBillable)
+    case historicalUsage(key: String, record: AgentUsageRecord, billable: AgentBillable)
     /// A later chunk can identify the model of an already-counted request.
     case usageModel(key: String, model: String)
     case limits(AgentLimits)
@@ -41,6 +42,7 @@ struct CursorUnmeteredResponse: Equatable {
 
 /// Per-file context carried from line to line.
 struct AgentLogState: Equatable {
+    var workbuddyRequest: String?
     var session = ""
     var project = ""
     var model = ""
