@@ -2362,6 +2362,9 @@ def main():
     if len(toggle) != 1 or not toggle[0].rstrip().endswith("}"):
         raise ValueError("Expected a one-line toggle() in NotchService")
     write("NotchDestinations.swift", "import Foundation\n\nextension NotchDestinationContract {\n"
+          + "final class PanelFocus: PanelFocusRecorder {\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift", "    func showPanel(on section:")
+          + "}\n"
           + "enum MetricDetailKind: String {\n" + metric_cases + "\n}\n"
           + "enum MenuBarMetric: String, CaseIterable {\n" + menu_metric_cases + "\n"
           + declaration(renderer, "    var feature: AppFeature")

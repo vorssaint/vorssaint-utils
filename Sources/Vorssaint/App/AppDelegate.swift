@@ -153,6 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             self?.captureStatusClick()
             self?.showMetricPanel(for: metric, anchoredTo: button, anchorRect: anchorRect)
         }
+        statusController.onReadingPanelClick = { [weak self] metric in
+            self?.captureStatusClick()
+            self?.toggleMainPopover(section: metric.detailKind.panelSection)
+        }
         statusController.onClipboardPreviewClick = {
             // No captureStatusClick() here, unlike the other click handlers:
             // it only ever helps anchor the main popover to a status item,
@@ -575,14 +579,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         showPopover(anchor: button, anchorRect: anchorRect)
     }
 
-    private func toggleMainPopover() {
+    /// `section` is the one to open on, for a click on a reading. Without it
+    /// the panel keeps the section it last showed.
+    private func toggleMainPopover(section: PanelSectionID? = nil) {
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
-            NotchService.shared.openAppPanel(toggle: true); return
+            NotchService.shared.openAppPanel(toggle: true, section: section); return
         }
         let wasMetric = MenuPanelFocus.shared.activeMetric != nil
         activeMetricReading = nil
         if popoverIsOpen, wasMetric {
-            MenuPanelFocus.shared.showNormalPanel()
+            MenuPanelFocus.shared.showPanel(on: section)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
                 guard let self, self.popover.isShown,
                       MenuPanelFocus.shared.activeMetric == nil else { return }
@@ -591,7 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             return
         }
         if !popoverIsOpen {
-            MenuPanelFocus.shared.showNormalPanel()
+            MenuPanelFocus.shared.showPanel(on: section)
         }
         togglePopover(anchorRect: statusController?.mainItemAnchorRect())
     }

@@ -2132,9 +2132,9 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func openAppPanel(toggle: Bool = false) {
+    func openAppPanel(toggle: Bool = false, section: PanelSectionID? = nil) {
         if toggle, expanded, showingAppPanel, !showingSections, !showingCommandBar { collapse(); return }
-        MenuPanelFocus.shared.showNormalPanel()
+        MenuPanelFocus.shared.showPanel(on: section)
         open(.controls, appPanel: true)
         // The toggling route is the menu bar's. Opened from there, the panel
         // has nothing behind it and closes on Escape, like the menu panel.

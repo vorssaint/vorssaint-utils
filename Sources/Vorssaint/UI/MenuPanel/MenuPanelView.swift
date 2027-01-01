@@ -37,6 +37,16 @@ final class MenuPanelFocus: ObservableObject {
         request = MenuPanelFocusRequest(target: .normal, serial: serial)
     }
 
+    /// Opens the panel on `section`, or on the section it last showed when
+    /// there is none or it is hidden from the panel.
+    func showPanel(on section: PanelSectionID?) {
+        if let section, PanelLayout.isVisibleInPanel(section) {
+            focus(section)
+        } else {
+            showNormalPanel()
+        }
+    }
+
     func focus(_ section: PanelSectionID) {
         serial += 1
         activeMetric = nil
@@ -92,6 +102,7 @@ struct MenuPanelView: View {
     @State private var updateBannerHeight: CGFloat = 0
     @State private var selectedSection: PanelSectionID = PanelLayout.order.first ?? .keepAwake
     @State private var selectedMetric: MetricDetailKind?
+    @State private var appliedSectionSerial: Int?
     @FocusState private var focusedSection: PanelSectionID?
 
     /// Cap the panel to the usable screen height so it never overflows the menu
@@ -169,7 +180,10 @@ struct MenuPanelView: View {
         case .normal:
             selectedMetric = nil
         case .section(let section):
-            guard isSectionVisible(section) else { return }
+            // The panel can reappear without a new request, and by then the
+            // person may have moved to another section.
+            guard appliedSectionSerial != request.serial, isSectionVisible(section) else { return }
+            appliedSectionSerial = request.serial
             selectedMetric = nil
             selectedSection = section
             focusedSection = section

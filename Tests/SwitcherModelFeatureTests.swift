@@ -3052,6 +3052,10 @@ enum SwitcherModelFeatureTests {
         } else {
             suite.expect(false, "clicked() gates the reading lookup on the reading-click option")
         }
+        suite.expect(statusClickedCode.components(separatedBy: "onReadingPanelClick?(").count == 2
+                     && statusAnchorAppDelegateSource.contains(
+                        "toggleMainPopover(section: metric.detailKind.panelSection)"),
+                     "with the option off, a reading opens the panel on its own section")
         suite.expect(statusClickedCode.hasSuffix("onLeftClick?()"),
                      "a click no reading takes still opens the panel")
 
