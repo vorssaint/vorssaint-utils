@@ -570,6 +570,11 @@ struct NotchView: View {
                 if let capture = service.captureContent {
                     // The capture's own toolbar takes a full row, below a camera.
                     capture.frame(maxWidth: .infinity)
+                        .overlay(alignment: .topTrailing) {
+                            NotchIconButton(symbol: "chevron.left", title: l10n.s.obBack, action: service.goBack)
+                                .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 9))
+                                .padding(6)
+                        }
                         .notchBand(trailing: { service.captureActions?.fixedSize() })
                 } else {
                     RecentCapturesView(onClose: nil, notchSize: pageSize)

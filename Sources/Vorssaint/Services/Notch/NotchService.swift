@@ -2176,6 +2176,15 @@ final class NotchService: ObservableObject {
     }
 
     func goBack() {
+        if expanded, selected == .captures, !showingSections, !showingCommandBar,
+           !showingAppPanel, selectedMetric == nil, let close = captureClose {
+            // Detach first so the preview's close cannot collapse the history.
+            mutatePresentation(transitionContent: .replace) { clearCapture() }
+            close()
+            syncVisibleConsumers()
+            provideHapticFeedback()
+            return
+        }
         let changesPresentation = selectedMetric != nil || showingAppPanel
         mutatePresentation(transitionContent: changesPresentation ? .replace : .none) { selectedMetric = nil; showingAppPanel = false }
         syncVisibleConsumers()

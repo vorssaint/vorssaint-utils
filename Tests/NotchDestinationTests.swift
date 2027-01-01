@@ -167,6 +167,25 @@ enum NotchDestinationContract {
         for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
         for feature in AppFeature.allCases { defaults.set(true, forKey: feature.availabilityKey) }
         defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        let captureHistory = Service()
+        captureHistory.expanded = true
+        captureHistory.selected = .captures
+        var closedPreviews = 0
+        captureHistory.captureClose = {
+            closedPreviews += 1
+            suite.expect(captureHistory.captureClose == nil,
+                         "Back detaches the preview before its close callback can collapse the island")
+        }
+        captureHistory.goBack()
+        suite.expect(closedPreviews == 1 && captureHistory.captureClose == nil,
+                     "Back closes the screenshot preview exactly once")
+        suite.expect(captureHistory.expanded && captureHistory.selected == .captures && !captureHistory.pinned,
+                     "Back keeps the unpinned island open on Recent Captures")
+        suite.expect(captureHistory.transitions.last == .replace,
+                     "Back replaces the preview with the Recent Captures page")
+        captureHistory.goBack()
+        suite.expect(closedPreviews == 1, "Back does not close a detached screenshot again")
+
         let focus = Service()
         focus.showsKeyboardFocus = true
         focus.open(.controls)
