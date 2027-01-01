@@ -874,17 +874,51 @@ enum FeatureCatalogTests {
         suite.expect(BluetoothSleepSupport.sleepPlan(isPoweredOn: false, restoresOnWake: true)
                 == BluetoothSleepSupport.SleepPlan(powersOff: false, owesRestore: false),
                "Bluetooth already off before sleep is left alone, so the wake never turns it on")
-        suite.expect(BluetoothSleepSupport.restores(owesRestore: true, isPoweredOn: false),
-               "a wake that still owes a restore switches Bluetooth back on")
-        suite.expect(!BluetoothSleepSupport.restores(owesRestore: false, isPoweredOn: false),
-               "a wake owing nothing leaves Bluetooth off")
-        suite.expect(!BluetoothSleepSupport.restores(owesRestore: true, isPoweredOn: true),
-               "Bluetooth the user switched on first is left alone")
-        var readControllerPower = false
-        func controllerPower() -> Bool { readControllerPower = true; return false }
-        _ = BluetoothSleepSupport.restores(owesRestore: false, isPoweredOn: controllerPower())
-        suite.expect(!readControllerPower,
+        var reads = 0
+        var wakePower: Int32? = 0
+        var writes = 0
+        var callbacks: [() -> Void] = []
+        var pending = true
+        let restore = BluetoothWakeRestore(
+            read: { reads += 1; return wakePower },
+            turnOn: { writes += 1 },
+            clearPending: { pending = false },
+            schedule: { callbacks.append($0) })
+        func nextCheck() {
+            guard !callbacks.isEmpty else {
+                suite.expect(false, "a pending restore schedules a follow-up")
+                return
+            }
+            callbacks.removeFirst()()
+        }
+        restore.start(ifOwed: false)
+        suite.expect(reads == 0 && writes == 0 && callbacks.isEmpty,
                "a launch owing no restore never reads the Bluetooth controller")
+        restore.start(ifOwed: pending)
+        restore.start(ifOwed: pending)
+        suite.expect(pending && writes == 1 && callbacks.count == 1,
+               "overlapping wakes leave one restore pending until power is confirmed")
+        nextCheck()
+        suite.expect(pending && writes == 2, "a dropped wake request gets another chance")
+        wakePower = 1
+        nextCheck()
+        suite.expect(!pending && callbacks.isEmpty && writes == 2,
+               "confirmed power settles the restore without another request")
+        wakePower = 0
+        pending = true
+        restore.start(ifOwed: pending)
+        restore.cancel()
+        restore.start(ifOwed: pending)
+        nextCheck()
+        suite.expect(pending && writes == 4, "a cancelled callback cannot affect a later wake")
+        for _ in 0..<3 { nextCheck() }
+        suite.expect(!pending && callbacks.isEmpty && writes == 6,
+               "an unresponsive controller cannot cause indefinite retries")
+        pending = true
+        wakePower = 1
+        restore.start(ifOwed: pending)
+        suite.expect(!pending && callbacks.isEmpty && writes == 6,
+               "already restored power needs neither a write nor a follow-up")
 
         suite.expect((Defaults.registeredDefaults[DefaultsKey.panelShowFanControl] as? Bool) == true,
                "installing fan control reveals its panel section by default")

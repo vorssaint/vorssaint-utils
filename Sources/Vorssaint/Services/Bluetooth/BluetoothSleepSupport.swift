@@ -23,12 +23,49 @@ enum BluetoothSleepSupport {
         guard isPoweredOn else { return SleepPlan(powersOff: false, owesRestore: false) }
         return SleepPlan(powersOff: true, owesRestore: restoresOnWake)
     }
+}
 
-    /// Whether waking (or a launch that finds a restore still owed, because
-    /// the Mac was shut down while asleep) should switch Bluetooth back on.
-    /// Bluetooth the user turned on themselves in the meantime is left alone.
-    /// Every launch asks, so the controller is read only when a restore is owed.
-    static func restores(owesRestore: Bool, isPoweredOn: @autoclosure () -> Bool) -> Bool {
-        owesRestore && !isPoweredOn()
+/// The power setter has no result. Recheck only during a short wake window,
+/// keeping the recorded restore alive if another sleep interrupts that window.
+final class BluetoothWakeRestore {
+    private let read: () -> Int32?
+    private let turnOn: () -> Void
+    private let clearPending: () -> Void
+    private let schedule: (@escaping () -> Void) -> Void
+    private var generation = 0
+    private(set) var isRunning = false
+
+    init(read: @escaping () -> Int32?, turnOn: @escaping () -> Void,
+         clearPending: @escaping () -> Void, schedule: @escaping (@escaping () -> Void) -> Void) {
+        self.read = read
+        self.turnOn = turnOn
+        self.clearPending = clearPending
+        self.schedule = schedule
+    }
+
+    func start(ifOwed owed: Bool) {
+        guard owed, !isRunning else { return }
+        isRunning = true
+        check(remaining: 3)
+    }
+
+    func cancel() {
+        generation += 1
+        isRunning = false
+    }
+
+    private func check(remaining: Int) {
+        let power = read()
+        guard power != 1, remaining > 0 else {
+            // Expire a failed request too, so a later manual off stays off.
+            cancel()
+            clearPending()
+            return
+        }
+        if power == 0 { turnOn() }
+        schedule { [weak self, generation] in
+            guard let self, self.generation == generation else { return }
+            self.check(remaining: remaining - 1)
+        }
     }
 }
