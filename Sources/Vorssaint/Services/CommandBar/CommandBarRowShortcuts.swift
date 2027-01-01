@@ -206,6 +206,22 @@ enum CommandBarRowShortcuts {
         return shortcuts.filter { !keys.contains($0.key) }
     }
 
+    /// App rows with a stored shortcut whose app is no longer listed (its bundle
+    /// ID changed, or it is gone), so the shortcut can still be seen and cleared.
+    static func unlistedAppKeys(in shortcuts: [String: GlobalShortcut],
+                                listed: Set<String>) -> [String] {
+        shortcuts.keys.filter { $0.hasPrefix("app.") && !listed.contains($0) }.sorted()
+    }
+
+    /// What to call an app row that is no longer listed: its bundle ID, or the
+    /// file name of its path. Nil for a row that is not an app.
+    static func unlistedAppTitle(_ key: String) -> String? {
+        if key.hasPrefix("app.bundle.") { return String(key.dropFirst("app.bundle.".count)) }
+        guard key.hasPrefix("app.") else { return nil }
+        let name = (String(key.dropFirst("app.".count)) as NSString).lastPathComponent
+        return (name as NSString).deletingPathExtension
+    }
+
     /// Whether a combination is worth registering at all. A bare letter would
     /// take that letter away from every app on the Mac.
     static func isUsable(_ shortcut: GlobalShortcut) -> Bool {

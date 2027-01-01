@@ -909,7 +909,8 @@ final class CommandBarService: ObservableObject {
         case .invalid: return strings.shortcutInvalid
         case .occupied(let owner):
             return String(format: strings.shortcutConflictFormat,
-                          entryTitle(forStableKey: owner) ?? text.namedTitle)
+                          entryTitle(forStableKey: owner)
+                            ?? CommandBarRowShortcuts.unlistedAppTitle(owner) ?? text.namedTitle)
         case .full: return String(format: text.rowShortcutsLimitFormat, CommandBarRowShortcuts.limit)
         case nil: break
         }

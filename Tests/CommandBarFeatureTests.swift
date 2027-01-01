@@ -2468,6 +2468,18 @@ enum CommandBarFeatureTests {
                "a key macOS has switched off saves at once and drops a stale take-over")
         suite.expect(rowTakeOverKey == "\(DefaultsKey.commandBarRowShortcuts).app.bundle.a",
                "an app row's take-over is kept under the name its hotkey is claimed with")
+        let goneShortcuts = [
+            "app.bundle.a": lookUp, "app.bundle.x.y": lookUp,
+            "app./Volumes/Gone/Old Tool.app": lookUp,
+            CommandBarPreferences.emojiBrowserRowID: lookUp,
+        ]
+        suite.expect(CommandBarRowShortcuts.unlistedAppKeys(in: goneShortcuts, listed: ["app.bundle.a"])
+                == ["app./Volumes/Gone/Old Tool.app", "app.bundle.x.y"],
+               "stored app shortcuts whose app is no longer listed are found, other rows are left out")
+        suite.expect(CommandBarRowShortcuts.unlistedAppTitle("app.bundle.x.y") == "x.y"
+                && CommandBarRowShortcuts.unlistedAppTitle("app./Volumes/Gone/Old Tool.app") == "Old Tool"
+                && CommandBarRowShortcuts.unlistedAppTitle(CommandBarPreferences.emojiBrowserRowID) == nil,
+               "an unlisted app shortcut is named by its bundle ID or file name")
         let emojiBinding = CommandBarRowShortcuts.setting(
             commandPeriod, for: CommandBarPreferences.emojiBrowserRowID, in: [:])
         suite.expect(CommandBarRowShortcuts.key(for: commandPeriod, in: emojiBinding)
