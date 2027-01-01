@@ -10,7 +10,7 @@ protocol PanelOrderItem: RawRepresentable, CaseIterable, Hashable where RawValue
 /// stable identifiers persisted in the saved order and the collapsed set, so
 /// renaming a case would orphan a user's stored layout — keep them stable.
 enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
-    case keepAwake, brightness, mixer, system, network, disk, power, fanControl, utilities, controls,
+    case keepAwake, brightness, mixer, audioPriority, system, network, disk, power, fanControl, utilities, controls,
          toggles, wallpaper
 
     var id: String { rawValue }
@@ -21,6 +21,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .keepAwake: return s.keepAwakeTitle
         case .brightness: return FeatureStrings.brightness(L10n.shared.language).pageTitle
         case .mixer: return s.mixerSection
+        case .audioPriority: return s.audioPrioritySection
         case .system: return s.systemSection
         case .network: return s.networkSection
         case .disk: return s.diskSection
@@ -38,6 +39,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .keepAwake: return "moon.zzz.fill"
         case .brightness: return "display.2"
         case .mixer: return "speaker.wave.2"
+        case .audioPriority: return "list.number"
         case .system: return "cpu"
         case .network: return "network"
         case .disk: return "internaldrive"
@@ -58,6 +60,7 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         case .keepAwake: return DefaultsKey.panelShowKeepAwake
         case .brightness: return DefaultsKey.panelShowBrightness
         case .mixer: return DefaultsKey.monitorShowMixer
+        case .audioPriority: return DefaultsKey.panelShowAudioPriority
         case .system: return DefaultsKey.monitorShowSystem
         case .network: return DefaultsKey.monitorShowNetwork
         case .disk: return DefaultsKey.monitorShowDisk
@@ -81,7 +84,8 @@ enum PanelSectionID: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .keepAwake: return [.keepAwake]
         case .brightness: return [.brightness]
-        case .mixer: return [.mixer, .audioPriority]
+        case .mixer: return [.mixer]
+        case .audioPriority: return [.audioPriority]
         case .system: return [.monitorCPU, .monitorGPU, .monitorMemory, .connectedDevices]
         case .network: return [.monitorNetwork]
         case .disk: return [.monitorDisk]
@@ -126,6 +130,10 @@ enum PanelLayout {
                 result.insert(id, at: networkIndex + 1)
             } else if id == .controls, let utilitiesIndex = result.firstIndex(of: .utilities) {
                 result.insert(id, at: utilitiesIndex + 1)
+            } else if id == .audioPriority, let mixerIndex = result.firstIndex(of: .mixer) {
+                // Its own tab since audio priority left the mixer: saved orders
+                // predate it, so it slots in right after the mixer.
+                result.insert(id, at: mixerIndex + 1)
             } else if id == .brightness, let keepAwakeIndex = result.firstIndex(of: .keepAwake) {
                 // New in 3.1.13: saved orders predate it, so it slots in at
                 // its canonical place instead of the end.

@@ -674,6 +674,8 @@ extension Strings {
         audioPriorityRemove: "移除",
         audioPriorityCurrent: "使用中",
         audioPriorityCaption: "裝置會依優先順序選用。當優先順序較高的裝置連接時，系統會切換至該裝置；使用中的裝置中斷連接時，則切換至下一個可用裝置。",
+        audioPriorityEnforceOrder: "強制使用此順序",
+        audioPriorityEnforceOrderHelp: "每當裝置變更時（不只是裝置連接時）都會切回優先順序最高的可用裝置。在 Vorssaint 中選擇的裝置會移到最上方。",
 
         updatesSection: "更新",
         autoCheckToggle: "自動檢查更新",

@@ -569,9 +569,6 @@ struct MixerOptionsControls: View {
             if includeSharedAudioFeatures, AppFeature.soundOutputSwitcher.isAvailable {
                 SoundOutputSwitcherControls()
             }
-            if includeSharedAudioFeatures, AppFeature.audioPriority.isAvailable {
-                AudioPriorityDisclosure()
-            }
             if AppVolumeMixer.isSupported, !listChoices.isEmpty {
                 listVisibilityFooter
             }
