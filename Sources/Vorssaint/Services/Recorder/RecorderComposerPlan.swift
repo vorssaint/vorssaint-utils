@@ -3,6 +3,7 @@
 
 import AppKit
 import CoreImage
+import CoreMedia
 
 /// Builds everything a composer needs before the first frame is drawn: the
 /// background plate, the rounded mask, and the whole pointer and zoom timeline
@@ -23,6 +24,7 @@ extension RecorderComposer {
                          sourceSize: CGSize,
                          frameRate: Int,
                          duration: Double,
+                         timeline: RecorderComposition.Timeline? = nil,
                          outputScale: CGFloat = 1,
                          outputFormat: RecorderSupport.ExportFormat = .video) -> Plan? {
         guard sourceSize.width > 0, sourceSize.height > 0, duration > 0 else { return nil }
@@ -69,12 +71,11 @@ extension RecorderComposer {
         // and every frame drawn is in the FINISHED video's time. The path is
         // solved once over the recording, and each output frame then reaches
         // back through the trim and the cuts to the moment it came from.
-        let trim = document.trim(duration: duration)
-        let cuts = RecorderTimeline.normalized(cuts: document.cuts, duration: duration)
-        let outputDuration = RecorderTimeline.outputDuration(trim: trim, cuts: cuts)
+        let timeline = timeline ?? RecorderComposition.Timeline(ranges: document.keptRanges(duration: duration))
+        let outputDuration = timeline.duration.seconds
         guard outputDuration > 0 else { return nil }
         let frames = max(1, Int((outputDuration * Double(max(1, frameRate))).rounded()))
-        let step = 1.0 / Double(max(1, frameRate))
+        let frameTimescale = CMTimeScale(max(1, frameRate))
 
         let sourceRaw = RecorderMotion.resampled(track.samples,
                                                  frameRate: frameRate,
@@ -106,9 +107,9 @@ extension RecorderComposer {
         // The moment of the recording each finished frame shows.
         var sourceTimes = [Double](repeating: 0, count: frames)
         for index in 0..<frames {
-            sourceTimes[index] = RecorderTimeline.sourceTime(forOutput: Double(index) * step,
-                                                             trim: trim,
-                                                             cuts: cuts)
+            let output = CMTime(value: Int64(index), timescale: frameTimescale)
+            guard let source = timeline.sourceTime(forOutput: output) else { return nil }
+            sourceTimes[index] = source
         }
         func sourceIndex(_ time: Double) -> Int {
             min(max(0, Int((time * Double(frameRate)).rounded())), max(0, sourcePositions.count - 1))
