@@ -773,6 +773,14 @@ enum NotchPresentationProbe {
         }
         tracksClosingGlass = true
         host.present(size: geometry.notice, geometry: geometry, animated: true, transitionContent: .dismiss)
+        // The leaving content fades and blurs out with the closing shape,
+        // rather than vanishing in the frame that swaps the page out.
+        if !reduceMotion, host.contentProbeTransition?.type != .fade {
+            failures.append("closing content swapped out without a fade")
+        }
+        if !reduceMotion, !host.contentProbeBlurred {
+            failures.append("closing content left without a departing blur")
+        }
         var completedActions = 0
         host.whenSettled { completedActions += 1 }
         if !reduceMotion, completedActions != 0 { failures.append("screen action ran before the closing transition finished") }
@@ -781,13 +789,14 @@ enum NotchPresentationProbe {
         if host.resizeCount != beforeBurst { failures.append("value burst restarted the resize") }
         advance(0.08)
         checkBackdrop(host, failures: &failures)
-        if !reduceMotion, host.contentProbeOpacity > 0.01 {
-            failures.append("closing left content visible under the moving clip")
+        if !reduceMotion, host.contentProbeOpacity != 1 {
+            failures.append("closing hid the content its fade was keeping on screen")
         }
         if host.contentProbeAlpha != 1 {
             failures.append("closing disabled the hosting view's interaction frame")
         }
-        advance(0.52)
+        // The fade runs the shape's settle time, which can pass 0.52 s.
+        advance(0.8)
         tracksClosingGlass = false
         if !reduceMotion, (closingGlassOpenness ?? 1) > 0.15 {
             failures.append("glass reached the black strip still open: \(closingGlassOpenness ?? 1)")
@@ -799,10 +808,28 @@ enum NotchPresentationProbe {
         if host.contentProbeOpacity != 1 {
             failures.append("settled content remained hidden")
         }
+        if host.contentProbeTransition != nil {
+            failures.append("closing transition outlived its shape")
+        }
         if host.contentProbeBlurred || host.contentProbeGrowing {
             failures.append("content settled after closing kept its blur or growth")
         }
         if completedActions != 1 { failures.append("transition completion did not run exactly once") }
+        // Reopening while the close is still fading leaves no trace of the
+        // departing motion behind.
+        host.present(size: geometry.expanded, geometry: geometry, animated: true, transitionContent: .reveal)
+        advance(0.52)
+        host.present(size: geometry.collapsed, geometry: geometry, animated: true, transitionContent: .dismiss)
+        advance(0.1)
+        host.present(size: geometry.expanded, geometry: geometry, animated: true, transitionContent: .reveal)
+        advance(0.8)
+        if !matchesNativeFrame(host.panel.frame, geometry.frame(for: geometry.expanded)) {
+            failures.append("reopening during a close did not settle")
+        }
+        if host.contentProbeOpacity != 1 || host.contentProbeBlurred
+            || host.contentProbeTransition != nil || host.contentProbeGrowing {
+            failures.append("reopening during a close kept the departing motion")
+        }
         // A leaving notice stays drawn while the shape closes around it, and
         // is gone before the resting content returns.
         host.present(size: geometry.collapsed, geometry: geometry, animated: true, transitionContent: .depart)
