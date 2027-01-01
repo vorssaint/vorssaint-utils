@@ -856,12 +856,23 @@ enum RecorderSupport {
     static let minimumFreeBytesToStart: Int64 = 2_000_000_000
     static let minimumFreeBytesToContinue: Int64 = 500_000_000
 
-    static func canStart(freeBytes: Int64) -> Bool {
-        freeBytes >= minimumFreeBytesToStart
+    /// Room that exists right now, without what macOS could still reclaim. The
+    /// writer needs real blocks: when something else fills the disk faster than
+    /// purgeable files are given up, the estimate above can still promise
+    /// gigabytes at the moment a write fails.
+    static let minimumPhysicalBytesToStart: Int64 = 500_000_000
+    static let minimumPhysicalBytesToContinue: Int64 = 250_000_000
+
+    /// `physicalBytes` is nil when the volume does not report it, which says
+    /// nothing about the disk and leaves the decision to the estimate.
+    static func canStart(freeBytes: Int64, physicalBytes: Int64? = nil) -> Bool {
+        if let physicalBytes, physicalBytes < minimumPhysicalBytesToStart { return false }
+        return freeBytes >= minimumFreeBytesToStart
     }
 
-    static func shouldStopForDisk(freeBytes: Int64) -> Bool {
-        freeBytes < minimumFreeBytesToContinue
+    static func shouldStopForDisk(freeBytes: Int64, physicalBytes: Int64? = nil) -> Bool {
+        if let physicalBytes, physicalBytes < minimumPhysicalBytesToContinue { return true }
+        return freeBytes < minimumFreeBytesToContinue
     }
 
     /// Rough size of one second of master, used only to tell the person what

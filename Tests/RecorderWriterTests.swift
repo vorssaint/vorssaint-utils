@@ -14,6 +14,7 @@ enum RecorderWriterTests {
             do {
                 try await checkAudioOnly(suite)
                 try await checkFinalFrame(suite)
+                try await checkWriteFailure(suite)
                 try await check(suite)
                 try await check(suite, delayedVideo: true)
                 try await check(suite, delayedVideo: true, capturesAudio: false)
@@ -31,6 +32,83 @@ enum RecorderWriterTests {
         }
         suite.expect(finished.wait(timeout: .now() + 90) == .success,
                      "recorder writer scenarios finish within their bounded fixture deadline")
+    }
+
+    /// The file size limit makes the system refuse a write in the middle of a
+    /// recording, the way a full disk does, without filling one.
+    private static func checkWriteFailure(_ suite: TestSuite) async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recorder-fail-\(UUID())", isDirectory: true)
+            .appendingPathComponent("Recordings", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let store = RecorderTakeStore(root: root)
+        guard let take = store.makeTake(),
+              let writer = RecorderWriter(url: take.videoURL,
+                  pixelSize: CGSize(width: RecorderCaptureRateTests.width, height: RecorderCaptureRateTests.height),
+                  frameRate: 30, capturesSystemAudio: true, capturesMicrophone: false,
+                  pauseClock: RecorderPauseClock())
+        else { throw RecorderCaptureRateTests.FixtureFailure.writerFailed }
+        var failures: [RecorderFailure] = []
+        writer.onFailure = { failures.append($0) }
+        guard writer.start() else { throw RecorderCaptureRateTests.FixtureFailure.writerFailed }
+        writer.beginSession(at: time(100))
+
+        var original = rlimit()
+        precondition(getrlimit(RLIMIT_FSIZE, &original) == 0)
+        let handler = signal(SIGXFSZ, SIG_IGN)
+        defer {
+            setrlimit(RLIMIT_FSIZE, &original)
+            signal(SIGXFSZ, handler)
+        }
+        func second(_ index: Int) async throws {
+            let at = time(100 + Double(index))
+            for (sample, kind) in [
+                (try RecorderCaptureRateTests.frame(index: index % 12, at: at), RecorderCaptureEngine.Kind.video),
+                (RecorderSampleTimingTests.audio(count: 48_000, time: at), .systemAudio),
+            ] {
+                var attempts = 0
+                while writer.append(sample, kind: kind) == .notReady, writer.failure == nil {
+                    attempts += 1
+                    guard attempts < 4_000 else { throw RecorderCaptureRateTests.FixtureFailure.dropped }
+                    try await Task.sleep(nanoseconds: 1_000_000)
+                }
+            }
+        }
+        var index = 0
+        while index < 25 { try await second(index); index += 1 }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        suite.expect(failures.isEmpty && writer.failure == nil, "a healthy recording reports no failure")
+        let size = try take.videoURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        var limit = original
+        limit.rlim_cur = rlim_t(size + 1)
+        precondition(setrlimit(RLIMIT_FSIZE, &limit) == 0)
+        while index < 120, writer.failure == nil { try await second(index); index += 1 }
+        try await second(index)
+        try await second(index + 1)
+        setrlimit(RLIMIT_FSIZE, &original)
+
+        suite.expect(failures == [.writerFailed], "a file that stops accepting media is reported once, while recording")
+        let finished = await writer.finish(at: time(Double(102 + index)))
+        suite.expect(!finished, "a failed file is never presented as complete")
+        let readable = await store.holdsReadableVideo(take)
+        let kept = try await AVURLAsset(url: take.videoURL).loadTracks(withMediaType: .video).first?
+            .load(.timeRange).end.seconds ?? 0
+        suite.expect(readable && kept >= 10,
+                     "what was recorded before the failure is still there to deliver (\(kept) of \(index) seconds)")
+        try Data("not a movie".utf8).write(to: take.videoURL)
+        let broken = await store.holdsReadableVideo(take)
+        suite.expect(!broken, "a file without readable picture is not delivered")
+
+        func wrapped(_ domain: String, _ code: Int) -> NSError {
+            NSError(domain: AVFoundationErrorDomain, code: AVError.Code.unknown.rawValue,
+                    userInfo: [NSUnderlyingErrorKey: NSError(domain: domain, code: code)])
+        }
+        suite.expect(RecorderWriter.isOutOfSpace(AVError(.diskFull))
+                     && RecorderWriter.isOutOfSpace(wrapped(NSPOSIXErrorDomain, Int(ENOSPC)))
+                     && RecorderWriter.isOutOfSpace(wrapped(NSOSStatusErrorDomain, Int(ENOSPC)))
+                     && !RecorderWriter.isOutOfSpace(wrapped(NSPOSIXErrorDomain, Int(EFBIG)))
+                     && !RecorderWriter.isOutOfSpace(nil),
+                     "only a full disk is described as one")
     }
 
     private static func checkFinalFrame(_ suite: TestSuite) async throws {
