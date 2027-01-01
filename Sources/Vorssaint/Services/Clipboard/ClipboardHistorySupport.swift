@@ -155,6 +155,28 @@ enum ClipboardHistoryPasteTarget {
     static func acceptsSyntheticPaste(bundleID: String?) -> Bool {
         bundleID.map { !copyOnlyBundleIDs.contains($0) } ?? true
     }
+
+    /// Whether a history pick may activate and paste into `targetPID`.
+    /// Normal hotkey opens leave the target app frontmost; opening the
+    /// window from the menu bar panel leaves Vorssaint itself frontmost,
+    /// so `needsActivation` permits activating the remembered panel source
+    /// only while Vorssaint still holds the front (not after a third app
+    /// has taken focus).
+    static func canActivateTarget(targetPID: pid_t,
+                                  frontmostPID: pid_t?,
+                                  ownPID: pid_t,
+                                  needsActivation: Bool) -> Bool
+    {
+        guard targetPID > 0 else
+        {
+            return false
+        }
+        if frontmostPID == targetPID
+        {
+            return true
+        }
+        return needsActivation && frontmostPID == ownPID
+    }
 }
 
 /// A trip to a different app or login session cancels a pick even if the
@@ -1056,6 +1078,119 @@ enum ClipboardHistorySelection {
 enum ClipboardHistoryPreview {
     static func handlesSpace(selectionIsVisible: Bool, hasModifiers: Bool) -> Bool {
         selectionIsVisible && !hasModifiers
+    }
+}
+
+/// One thing that can be done to the selected entry from the ⌘K action card.
+enum ClipboardQuickActionKind: String
+{
+    case paste
+    case copy
+    case edit
+    case openLink
+    case lookUp
+    case showInFinder
+    case copyPath
+    case pin
+    case moveUp
+    case moveDown
+    case preview
+    case delete
+}
+
+enum ClipboardQuickActions
+{
+    /// What an entry offers, in the order the card shows it.
+    /// `canEditImage`, `canMoveUp` and `canMoveDown` come from the caller so
+    /// the card offers only actions that can succeed right now.
+    static func kinds(for entry: ClipboardHistoryEntry,
+                      canEditImage: Bool = false,
+                      canMoveUp: Bool = false,
+                      canMoveDown: Bool = false) -> [ClipboardQuickActionKind]
+    {
+        var kinds: [ClipboardQuickActionKind] = [.paste, .copy]
+        switch entry.kind
+        {
+        case .text:
+            if entry.linkURL != nil
+            {
+                kinds.append(contentsOf: [.openLink, .edit])
+            }
+            else
+            {
+                kinds.append(.edit)
+                if isLookUpCandidate(entry.text)
+                {
+                    kinds.append(.lookUp)
+                }
+            }
+        case .image:
+            if canEditImage
+            {
+                kinds.append(.edit)
+            }
+        case .files:
+            if canEditImage
+            {
+                kinds.append(.edit)
+            }
+            kinds.append(contentsOf: [.showInFinder, .copyPath])
+        }
+        kinds.append(.pin)
+        if canMoveUp
+        {
+            kinds.append(.moveUp)
+        }
+        if canMoveDown
+        {
+            kinds.append(.moveDown)
+        }
+        kinds.append(contentsOf: [.preview, .delete])
+        return kinds
+    }
+
+    /// A word or short phrase, which is what Dictionary can answer for; a
+    /// paragraph is not a look-up.
+    static func isLookUpCandidate(_ text: String) -> Bool
+    {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && trimmed.count <= 60 && !trimmed.contains(where: \.isNewline)
+    }
+
+    /// A `dict:` URL for a look-up candidate, or nil when the text is not one.
+    static func dictionaryURL(for text: String) -> URL?
+    {
+        guard isLookUpCandidate(text) else
+        {
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else
+        {
+            return nil
+        }
+        return URL(string: "dict://\(encoded)")
+    }
+
+    /// Wrapping movement, so ↓ from the last action returns to the first.
+    static func movedIndex(_ index: Int, by delta: Int, count: Int) -> Int
+    {
+        guard count > 0 else
+        {
+            return 0
+        }
+        let next = (index + delta) % count
+        return next < 0 ? next + count : next
+    }
+
+    /// → opens the action card only in the list layout, where side arrows do
+    /// not walk cards, and only once arrow navigation has made a row's
+    /// selection visible (so typing in the search box keeps its caret).
+    static func rightArrowOpensActions(layout: ClipboardHistoryLayout,
+                                       settingEnabled: Bool,
+                                       selectionIsVisible: Bool) -> Bool
+    {
+        !layout.sideArrowsMoveSelection && settingEnabled && selectionIsVisible
     }
 }
 

@@ -749,6 +749,18 @@ enum SettingsFeatureTests {
         }
         suite.expect(backupKeys.contains(DefaultsKey.clipboardHistoryLayout),
                "the clipboard history layout travels with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.clipboardArrowOpensActions),
+               "the right-arrow clipboard actions preference travels with the settings backup")
+        for value in [false, true]
+        {
+            let backup = SettingsBackupSupport.payload(appVersion: "test")
+            { key in
+                key == DefaultsKey.clipboardArrowOpensActions ? value : nil
+            }
+            suite.expect(SettingsBackupSupport.sanitizedSettings(from: backup)?[
+                DefaultsKey.clipboardArrowOpensActions] as? Bool == value,
+                "the right-arrow clipboard actions choice survives a settings backup round trip: \(value)")
+        }
         suite.expect(!backupKeys.contains(DefaultsKey.clipboardHistoryWindowWidth)
                 && !backupKeys.contains(DefaultsKey.clipboardHistoryWindowHeight)
                 && !backupKeys.contains(DefaultsKey.clipboardHistoryWindowX)

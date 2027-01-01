@@ -113,9 +113,13 @@ struct PanelClipboardView: View {
                 .help(text.clearRecent)
                 .disabled(history.recentEntries.isEmpty)
                 .modifier(ClipboardClearRecentConfirmation(entryIDs: $clearingIDs))
-                Button {
-                    history.showHistoryWindow()
-                } label: {
+                Button
+                {
+                    let pasteTarget = appDelegate()?.panelActivationSourceApp
+                    appDelegate()?.closePopover()
+                    history.showHistoryWindow(preferNotch: false, pasteTarget: pasteTarget)
+                } label:
+                {
                     Image(systemName: "arrow.up.forward.app")
                         .font(.system(size: 11, weight: .semibold))
                         .frame(width: 24, height: 22)
@@ -332,5 +336,15 @@ struct PanelClipboardView: View {
             }
         }
         .panelCard()
+        // The panel row shows three lines at most, so double-clicking opens
+        // the whole item in the history window with the preview pane up.
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2)
+        {
+            let pasteTarget = appDelegate()?.panelActivationSourceApp
+            appDelegate()?.closePopover()
+            history.showHistoryWindow(preferNotch: false, focusing: entry, pasteTarget: pasteTarget)
+        }
+        .help(text.openInWindowHint)
     }
 }

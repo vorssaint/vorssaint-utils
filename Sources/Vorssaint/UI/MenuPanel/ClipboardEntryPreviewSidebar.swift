@@ -9,6 +9,7 @@ import SwiftUI
 /// history list.
 struct ClipboardEntryPreviewSidebar: View {
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var history = ClipboardHistoryService.shared
     var text: ClipboardFeatureStrings
     var entry: ClipboardHistoryEntry?
     @Binding var isEditing: Bool
@@ -42,6 +43,18 @@ struct ClipboardEntryPreviewSidebar: View {
             if editingEntryID != nil, editingEntryID != newID {
                 cancelEditing()
             }
+        }
+        // The ⌘K action card can ask for editing, which only this view knows
+        // how to start; `initial: true` catches the sidebar and the request
+        // arriving in the same turn when Edit also opens the pane.
+        .onChange(of: history.quickEditRequest, initial: true)
+        { _, requested in
+            guard let requested, let entry, entry.id == requested, entry.kind == .text else
+            {
+                return
+            }
+            beginEditing(entry)
+            history.clearQuickEditRequest()
         }
         .onDisappear { cancelEditing() }
         .task(id: entry) {

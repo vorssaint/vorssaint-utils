@@ -60,13 +60,30 @@ enum ClipboardFeatureTests {
             styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered, defer: false)
         var quickQuery = ""
+        var quickSelectionID: UUID?
+        var quickSelectionIsVisible = false
+        var quickActionsPresented = false
+        var quickEditRequest: UUID?
+        var filteredQuickEntries: [ClipboardHistoryEntry] = []
         var shelfSlideGeneration = 0
         var shelfIsSlidingOut = false
         var shelfDepartureWork: [() -> Void] = []
         func ensurePanel() -> NSPanel { openingPanel }
-        func rememberPasteTarget() {}
+        func rememberPasteTarget(fallbackApp: AppKit.NSRunningApplication? = nil) {}
         func clearQuickBatchSelection() {}
-        func resetQuickSelection() {}
+        func resetQuickSelection()
+        {
+            quickSelectionID = nil
+            quickSelectionIsVisible = false
+        }
+        func setQuickActionsPresented(_ presented: Bool)
+        {
+            quickActionsPresented = presented
+        }
+        func clearQuickEditRequest()
+        {
+            quickEditRequest = nil
+        }
         func installKeyMonitor(for panel: NSPanel) {}
         func installDismissMonitors(for panel: NSPanel) {}
         func captureIfChanged() {}
@@ -81,6 +98,8 @@ enum ClipboardFeatureTests {
     /// Accessibility grant, the beep and the paste all recorded as events.
     final class QuickPasteHost {
         final class App: NSObject {
+            static let current = App(isTerminated: false, bundleIdentifier: "com.vorssaint.utils",
+                                     processIdentifier: 999)
             var isTerminated: Bool
             let bundleIdentifier: String?
             let processIdentifier: Int32
@@ -93,6 +112,19 @@ enum ClipboardFeatureTests {
             func activate(options: [Int]) {
                 host?.events.append("activate")
                 host?.frontmost = self
+            }
+            func activate(from app: App, options: [Int]) -> Bool
+            {
+                host?.events.append("activate")
+                host?.frontmost = self
+                return true
+            }
+        }
+        enum ActivationHandoff
+        {
+            static func yield(to app: App)
+            {
+                host?.events.append("yield")
             }
         }
         typealias NSRunningApplication = App
@@ -134,6 +166,7 @@ enum ClipboardFeatureTests {
         var quickSelectionID: UUID?
         var quickSelectionIsVisible = false
         var pasteTargetApp: App?
+        var pasteTargetNeedsActivation = false
         var copiedCardIDs: [UUID] = []
         var isRunning = true
         struct SessionActivity {
@@ -434,6 +467,27 @@ enum ClipboardFeatureTests {
                          && panel.frame == (layout == .list ? dragged : shelf),
                          "an old slide cannot move, hide or paste into the reopened \(layout)")
         }
+
+        // Opening the window on a focused entry highlights it and opens the
+        // preview pane for that showing without flipping the saved preference.
+        defaults.set(ClipboardHistoryLayout.list.rawValue, forKey: DefaultsKey.clipboardHistoryLayout)
+        defaults.set(false, forKey: DefaultsKey.clipboardHistoryQuickPreview)
+        let first = ClipboardHistoryEntry(text: "First")
+        let focused = ClipboardHistoryEntry(text: "Focused")
+        host.filteredQuickEntries = [first, focused]
+        host.quickActionsPresented = true
+        host.quickEditRequest = first.id
+        host.showHistoryWindow(preferNotch: false, focusing: focused)
+        suite.expect(host.quickSelectionID == focused.id
+                     && host.quickSelectionIsVisible
+                     && host.quickPreviewPresented
+                     && !host.quickActionsPresented
+                     && host.quickEditRequest == nil
+                     && !defaults.bool(forKey: DefaultsKey.clipboardHistoryQuickPreview),
+                     "focusing an entry selects it and opens preview transiently without persisting the toggle")
+        host.showHistoryWindow()
+        suite.expect(!host.quickPreviewPresented,
+                     "the next ordinary open restores the persisted preview state")
     }
 
     private static func cardClicks(_ suite: TestSuite) {
@@ -1187,6 +1241,61 @@ enum ClipboardFeatureTests {
 
         suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardHistoryShowSourceAppIcons] as? Bool == false,
                      "source app icons are opt-in, preserving the existing list by default")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardArrowOpensActions] as? Bool == true,
+                     "the right arrow opens list actions until switched off")
+
+        // MARK: Clipboard quick action card
+
+        let actionShortTextEntry = ClipboardHistoryEntry(text: "copied words")
+        suite.expect(ClipboardQuickActions.kinds(for: actionShortTextEntry)
+                     == [.paste, .copy, .edit, .lookUp, .pin, .preview, .delete],
+                     "short text offers edit and Dictionary look-up in the action card")
+        suite.expect(ClipboardQuickActions.kinds(for: ClipboardHistoryEntry(text: "line one\nline two"))
+                     == [.paste, .copy, .edit, .pin, .preview, .delete]
+                     && !ClipboardQuickActions.isLookUpCandidate("")
+                     && !ClipboardQuickActions.isLookUpCandidate("   ")
+                     && ClipboardQuickActions.isLookUpCandidate(String(repeating: "a", count: 60))
+                     && !ClipboardQuickActions.isLookUpCandidate(String(repeating: "a", count: 61)),
+                     "blank, multiline, or long text is not offered to Dictionary")
+        suite.expect(ClipboardQuickActions.dictionaryURL(for: "  hello world  ")?.absoluteString
+                     == "dict://hello%20world"
+                     && ClipboardQuickActions.dictionaryURL(for: "line one\nline two") == nil,
+                     "dictionaryURL builds a dict: URL only for look-up candidates")
+        suite.expect(ClipboardQuickActions.kinds(for: actionShortTextEntry, canMoveUp: true, canMoveDown: true)
+                     == [.paste, .copy, .edit, .lookUp, .pin, .moveUp, .moveDown, .preview, .delete],
+                     "the action card includes only the moves the list allows")
+        let actionLinkEntry = ClipboardHistoryEntry(text: "https://example.com/a?b=c")
+        suite.expect(ClipboardQuickActions.kinds(for: actionLinkEntry)
+                     == [.paste, .copy, .openLink, .edit, .pin, .preview, .delete],
+                     "a link entry offers Open link and Edit rather than Dictionary look-up")
+        let actionImageEntry = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "a.png")
+        suite.expect(ClipboardQuickActions.kinds(for: actionImageEntry, canEditImage: false)
+                     == [.paste, .copy, .pin, .preview, .delete]
+                     && ClipboardQuickActions.kinds(for: actionImageEntry, canEditImage: true)
+                     == [.paste, .copy, .edit, .pin, .preview, .delete],
+                     "image entries offer Edit only when image editing is available")
+        let actionFileEntry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/tmp/a.pdf"])
+        suite.expect(ClipboardQuickActions.kinds(for: actionFileEntry, canEditImage: false)
+                     == [.paste, .copy, .showInFinder, .copyPath, .pin, .preview, .delete]
+                     && ClipboardQuickActions.kinds(for: actionFileEntry, canEditImage: true)
+                     == [.paste, .copy, .edit, .showInFinder, .copyPath, .pin, .preview, .delete],
+                     "file entries offer Show in Finder and Copy path, plus Edit for editable image files")
+        suite.expect(ClipboardQuickActions.movedIndex(0, by: -1, count: 4) == 3
+                     && ClipboardQuickActions.movedIndex(3, by: 1, count: 4) == 0
+                     && ClipboardQuickActions.movedIndex(1, by: 1, count: 4) == 2
+                     && ClipboardQuickActions.movedIndex(2, by: 1, count: 0) == 0,
+                     "action card selection wraps at both ends and stays at zero when empty")
+        suite.expect(ClipboardQuickActions.rightArrowOpensActions(layout: .list, settingEnabled: true, selectionIsVisible: true)
+                     && !ClipboardQuickActions.rightArrowOpensActions(layout: .list, settingEnabled: true, selectionIsVisible: false)
+                     && !ClipboardQuickActions.rightArrowOpensActions(layout: .list, settingEnabled: false, selectionIsVisible: true)
+                     && !ClipboardQuickActions.rightArrowOpensActions(layout: .cards, settingEnabled: true, selectionIsVisible: true),
+                     "right arrow opens actions only in list view with the setting on and visible selection")
+        suite.expect(ClipboardHistoryPasteTarget.canActivateTarget(targetPID: 501, frontmostPID: 501, ownPID: 999, needsActivation: false)
+                     && !ClipboardHistoryPasteTarget.canActivateTarget(targetPID: 501, frontmostPID: 999, ownPID: 999, needsActivation: false)
+                     && ClipboardHistoryPasteTarget.canActivateTarget(targetPID: 501, frontmostPID: 999, ownPID: 999, needsActivation: true)
+                     && !ClipboardHistoryPasteTarget.canActivateTarget(targetPID: 501, frontmostPID: 502, ownPID: 999, needsActivation: true)
+                     && !ClipboardHistoryPasteTarget.canActivateTarget(targetPID: 0, frontmostPID: 999, ownPID: 999, needsActivation: true),
+                     "panel-opened paste targets activate only while Vorssaint still holds the front")
 
         // MARK: Clipboard history layout
 
@@ -1551,6 +1660,16 @@ enum ClipboardFeatureTests {
                          && (language == .enUS || clipboardStrings.showSourceAppIconsInList
                              != FeatureStrings.clipboard(.enUS).showSourceAppIconsInList),
                          "\(language.rawValue) source app icons setting is localized")
+            suite.expect([clipboardStrings.openInWindowHint, clipboardStrings.actionsTitle,
+                          clipboardStrings.openLink, clipboardStrings.copyPath,
+                          clipboardStrings.lookUpInDictionary, clipboardStrings.arrowOpensActions]
+                            .allSatisfy { !$0.isEmpty && !$0.contains("—") },
+                         "\(language.rawValue) clipboard action card and panel open strings are set without em-dashes")
+            suite.expect(language == .enUS
+                         || clipboardStrings.openInWindowHint != FeatureStrings.clipboard(.enUS).openInWindowHint
+                            && clipboardStrings.lookUpInDictionary != FeatureStrings.clipboard(.enUS).lookUpInDictionary
+                            && clipboardStrings.arrowOpensActions != FeatureStrings.clipboard(.enUS).arrowOpensActions,
+                         "\(language.rawValue) clipboard action card labels are translated")
             let layoutStrings = FeatureStrings.windowLayout(language)
             suite.expect(!layoutStrings.sixths.isEmpty
                    && !layoutStrings.topLeftSixth.isEmpty
@@ -2375,6 +2494,31 @@ enum ClipboardFeatureTests {
             suite.expect(host.events.isEmpty,
                    "quick paste with no target app stays a silent copy, found \(host.events)")
         }
+
+        // Opening the window from the menu panel leaves Vorssaint frontmost;
+        // yielding and activating the remembered target still lands the paste,
+        // while a switch to a third app drops it cleanly.
+        let panelHost = QuickPasteHost()
+        let rememberedTarget = QuickPasteHost.App(isTerminated: false, processIdentifier: 601)
+        panelHost.frontmost = QuickPasteHost.App.current
+        panelHost.pasteTargetApp = rememberedTarget
+        panelHost.pasteTargetNeedsActivation = true
+        panelHost.copyQuickEntries([ClipboardHistoryEntry(text: "From panel")])
+        panelHost.shelfDidLeave()
+        suite.expect(panelHost.events == ["yield", "activate", "paste"]
+                     && panelHost.pasteTargetPIDs == [601]
+                     && !panelHost.pasteTargetNeedsActivation,
+                     "panel-opened quick paste hands activation back to the remembered app and pastes, found \(panelHost.events)")
+
+        let switchedPanelHost = QuickPasteHost()
+        let otherFront = QuickPasteHost.App(isTerminated: false, processIdentifier: 602)
+        switchedPanelHost.frontmost = otherFront
+        switchedPanelHost.pasteTargetApp = rememberedTarget
+        switchedPanelHost.pasteTargetNeedsActivation = true
+        switchedPanelHost.copyQuickEntries([ClipboardHistoryEntry(text: "Stale panel")])
+        switchedPanelHost.shelfDidLeave()
+        suite.expect(switchedPanelHost.events.isEmpty && switchedPanelHost.frontmost === otherFront,
+                     "a third app taking focus before a panel-opened paste keeps focus and receives no paste")
 
     }
 }
