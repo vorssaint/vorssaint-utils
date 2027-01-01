@@ -33,6 +33,68 @@ enum NotchAudioLevelSupport {
         !heard && elapsed >= silenceGrace
     }
 
+    /// How long a player that was heard may stay silent before its tap stops
+    /// listening. Longer than the gaps inside and between tracks.
+    static let restAfter = 15.0
+    /// How long a callback already on its way may take to arrive after that.
+    static let restSettle = 1.0
+
+    /// Follows a player that still says it is playing once its sound is gone,
+    /// as when playback moved to another device. Its tap would otherwise keep
+    /// capturing, with the system audio indicator on, until the next pause.
+    ///
+    /// The tap is first put to rest, waiting for the player's audio. If that
+    /// wakes it without any sound, the player is sending plain silence and
+    /// would wake it every time, so this play is given up instead.
+    struct SilenceWatch {
+        enum Step: Equatable {
+            /// Carry on reading levels.
+            case listen
+            /// Stop the capture and leave it waiting for the player's audio.
+            case rest
+            /// At rest: there is nothing new to read.
+            case resting
+            case giveUp
+        }
+
+        private enum State {
+            case listening(since: TimeInterval?)
+            case settling(until: TimeInterval)
+            case resting(callbacks: UInt64)
+        }
+
+        private var state = State.listening(since: nil)
+        /// A rest was already tried in this silence.
+        private var rested = false
+
+        mutating func step(hasSound: Bool, callbacks: UInt64, now: TimeInterval) -> Step {
+            if hasSound {
+                state = .listening(since: nil)
+                rested = false
+                return .listen
+            }
+            switch state {
+            case .listening(let since):
+                guard let since else {
+                    state = .listening(since: now)
+                    return .listen
+                }
+                guard now - since >= restAfter else { return .listen }
+                if rested { return .giveUp }
+                rested = true
+                state = .settling(until: now + restSettle)
+                return .rest
+            case .settling(let until):
+                if now >= until { state = .resting(callbacks: callbacks) }
+                return .resting
+            case .resting(let seen):
+                guard callbacks != seen else { return .resting }
+                state = .listening(since: now)
+                return .listen
+            }
+        }
+    }
+
     /// What a change in the player's audio processes asks of its tap.
     enum TapChange: Equatable {
         /// Nothing the tap was built from moved.

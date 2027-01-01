@@ -49,6 +49,64 @@ enum NotchAudioLevelTests {
         tapChangeContracts(expect: expect)
         NotchAudioLevelLifecycleContract.run(expect: expect)
         NotchAudioRingContract.run(expect: expect)
+        silenceWatch(expect: expect)
+    }
+
+    /// A player can keep reporting that it plays after its sound is gone. The
+    /// clock ticks like the analysis does, and the capture counts callbacks
+    /// for as long as it runs.
+    private static func silenceWatch(expect: (Bool, String) -> Void) {
+        struct Player {
+            var watch = NotchAudioLevelSupport.SilenceWatch()
+            var now = 0.0
+            var callbacks: UInt64 = 0
+            var capturing = true
+            /// Silence streamed by the player wakes a waiting capture at once.
+            var streamsSilence = false
+            var rests = 0
+            var gaveUp = false
+
+            mutating func play(_ seconds: Double, sound: Bool) {
+                let end = now + seconds
+                if sound { capturing = true }
+                while now < end, !gaveUp {
+                    now += 0.1
+                    if capturing { callbacks += 9 }
+                    switch watch.step(hasSound: sound, callbacks: callbacks, now: now) {
+                    case .rest:
+                        rests += 1
+                        callbacks += 1
+                        capturing = streamsSilence
+                    case .giveUp:
+                        gaveUp = true
+                        capturing = false
+                    case .listen, .resting:
+                        break
+                    }
+                }
+            }
+        }
+
+        var moved = Player()
+        moved.play(60, sound: true)
+        moved.play(10, sound: false)
+        moved.play(10, sound: true)
+        expect(moved.rests == 0 && moved.capturing, "a quiet passage or a gap between tracks keeps the bars listening")
+        moved.play(600, sound: false)
+        expect(moved.rests == 1 && !moved.capturing && !moved.gaveUp,
+               "a player that still says it plays but went silent stops being captured")
+        moved.play(5, sound: true)
+        expect(moved.watch.step(hasSound: true, callbacks: moved.callbacks, now: moved.now) == .listen,
+               "its sound coming back is read again without a new play")
+        moved.play(600, sound: false)
+        expect(moved.rests == 2 && !moved.capturing && !moved.gaveUp, "and a later silence is let go the same way")
+
+        var streaming = Player()
+        streaming.streamsSilence = true
+        streaming.play(5, sound: true)
+        streaming.play(60, sound: false)
+        expect(streaming.gaveUp && streaming.rests == 1,
+               "a player streaming silence is given up instead of being stopped and started over and over")
     }
 
     /// What the player's audio processes moving asks of the tap. A browser
@@ -109,6 +167,7 @@ enum NotchAudioRingContract {
                                    mData: buffer.baseAddress))
         }
         expect(!ring.hasHeard(gain: 1), "quiet uncorrected samples stay below the sound threshold")
+        expect(ring.takeSound(gain: 4) && !ring.takeSound(gain: 4), "each sound is reported once, at the corrected level")
         expect(ring.hasHeard(gain: 4), "corrected quiet samples prove the tap has sound")
         let heardAfterDrop = ring.hasHeard(gain: 1)
         expect(heardAfterDrop, "a correction drop cannot undo sound the ring already heard")
@@ -121,6 +180,7 @@ enum NotchAudioRingContract {
                                    mData: buffer.baseAddress))
         }
         expect(ring.hasHeard(gain: 1), "later silence does not revoke the ring's proof of sound")
+        expect(!ring.takeSound(gain: 4), "silence after a sound is still told apart from it")
         expect(!NotchAudioRing(capacity: 2).hasHeard(gain: 4),
                "a new ring still has to prove its own sound")
     }
