@@ -1519,6 +1519,10 @@ private struct FileRowDragModifier: ViewModifier {
 private final class FileDragSource: NSObject, NSDraggingSource {
     weak var view: NSView?
     private var isDragging = false
+    /// Whether this drag is reported to the Shelf. Checked before touching
+    /// `ShelfService.shared`, which would otherwise start the Shelf for
+    /// someone who has it turned off.
+    private var reportsToShelf = false
 
     func begin(path: String) {
         // The gesture keeps reporting while the pointer moves; only the first
@@ -1530,7 +1534,18 @@ private final class FileDragSource: NSObject, NSDraggingSource {
         let point = view.convert(event.locationInWindow, from: nil)
         item.setDraggingFrame(NSRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32),
                               contents: NSWorkspace.shared.icon(forFile: path))
+        // Our own drags never reach the Shelf's global monitor, so tell it
+        // directly; shaking or the other open triggers then work as they do
+        // for a drag from Finder.
+        reportsToShelf = AppFeature.shelf.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled)
+        if reportsToShelf { ShelfService.shared.ownDragWillBegin() }
         view.beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        guard reportsToShelf else { return }
+        ShelfService.shared.ownDragMoved(shiftDown: NSEvent.modifierFlags.contains(.shift))
     }
 
     func draggingSession(_ session: NSDraggingSession,
@@ -1541,6 +1556,8 @@ private final class FileDragSource: NSObject, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
                          operation: NSDragOperation) {
         isDragging = false
+        if reportsToShelf { ShelfService.shared.ownDragEnded() }
+        reportsToShelf = false
     }
 }
 
