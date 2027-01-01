@@ -902,7 +902,7 @@ final class ScreenshotSelectionController {
 /// asked for never appeared (measured on macOS 27). The connection property
 /// lifts that only while a session is up. Resolved at runtime, so a macOS
 /// that drops it degrades to the arrow pointer as before.
-private enum BackgroundCursor {
+enum BackgroundCursor {
     private typealias ConnectionID = UInt32
     private typealias SetPropertyFunction =
         @convention(c) (ConnectionID, ConnectionID, CFString, CFTypeRef) -> CGError
