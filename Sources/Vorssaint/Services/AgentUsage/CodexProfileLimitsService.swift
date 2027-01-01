@@ -9,6 +9,8 @@ struct CodexProfileLimitsState: Equatable, Identifiable {
     var profile: CodexAccountProfile
     var limits: AgentLimits?
     var plan: String?
+    /// The address the home is signed in with, once a check has read it.
+    var email: String?
     /// Waiting for its turn or being checked.
     var checking = false
     var failure: CodexAccountUsageError?
@@ -171,8 +173,11 @@ final class CodexProfileLimitsService: ObservableObject {
         state.checking = false
         switch result {
         case .success(let reading):
+            // Another sign-in behind the same home: the one that left is kept.
+            if let email = reading.email, state.email != nil, state.email != email { archive(state) }
             state.limits = reading.limits
             state.plan = reading.plan
+            state.email = reading.email ?? state.email
             state.failure = nil
         case .failure(.cancelled):
             state.attempted = nil
@@ -180,13 +185,24 @@ final class CodexProfileLimitsService: ObservableObject {
             // Another sign-in may be behind the home now. A check that could
             // not finish leaves the last reading standing.
             if failure == .needsSignIn || failure == .invalidProfile {
+                archive(state)
                 state.limits = nil
                 state.plan = nil
+                state.email = nil
             }
             state.failure = failure
         }
         states[index] = state
     }
+
+    /// An account that signed out of a home keeps its last reading in the memory.
+    private func archive(_ state: CodexProfileLimitsState) {
+        guard let email = state.email else { return }
+        AgentAccountMemory.shared.remember(provider: .codex, id: email, label: email, plan: state.plan, limits: state.limits)
+    }
+
+    /// The addresses signed in right now, so the memory never repeats one.
+    var activeKeys: Set<String> { Set(states.compactMap(\.email)) }
 
     private func cancelChecks() {
         guard running != nil || !waiting.isEmpty else { return }

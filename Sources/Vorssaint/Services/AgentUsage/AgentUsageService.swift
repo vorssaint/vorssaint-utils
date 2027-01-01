@@ -102,6 +102,7 @@ final class AgentUsageService: ObservableObject {
     /// The organization Claude Code signs in to, when its profile says.
     private var claudeOrganization: String? { claudeIdentity?.organization }
     private var claudeIdentity: ClaudeAccountProfile.Identity? { claudeProfileReading.identity }
+    private var splitCache: (key: SplitKey, value: [AgentProvider: AgentAccountSplit])?
     private var readerClaudeProfile = ClaudeAccountProfile()
     private var claudeProfileReading = ClaudeAccountProfile.Reading()
     private var claudeAppHistory: AgentClaudeAppUsage.History?
@@ -123,6 +124,8 @@ final class AgentUsageService: ObservableObject {
 
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
+        ClaudeExtraAccountsService.shared.synchronize()
+        AgentAccountMemory.shared.synchronize()
         guard NotchAgentSupport.isEnabled() else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
@@ -154,6 +157,7 @@ final class AgentUsageService: ObservableObject {
     /// way back costs far more than the pause saves.
     func pause() {
         CodexProfileLimitsService.shared.pause()
+        ClaudeExtraAccountsService.shared.pause()
         // A page torn down with the island never reports leaving, so the
         // minute cadence would outlive it.
         pageVisible = false
@@ -187,7 +191,10 @@ final class AgentUsageService: ObservableObject {
     }
 
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true) {
-        if pausingAccounts { CodexProfileLimitsService.shared.pause() }
+        if pausingAccounts {
+            CodexProfileLimitsService.shared.pause()
+            ClaudeExtraAccountsService.shared.pause()
+        }
         pageVisible = false
         // A first read still going stops at its next chunk, so the wait
         // below is short.
@@ -709,9 +716,10 @@ final class AgentUsageService: ObservableObject {
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
-        let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
+        var next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
                                   cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+        next.accountSplits = accountSplits(for: next)
         published = next
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last?.date : nil
@@ -725,6 +733,38 @@ final class AgentUsageService: ObservableObject {
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
             if self.snapshot != next { self.snapshot = next }
         }
+    }
+
+    /// Splits an agent's use by login once it has had two. Runs on `queue`; a
+    /// split is reused until the records, the logins or the days change.
+    private func accountSplits(for snapshot: AgentUsageSnapshot) -> [AgentProvider: AgentAccountSplit] {
+        let periods = AgentAccountMemory.shared.periods()
+        let providers = Set(periods.map(\.provider)).filter { provider in
+            Set(periods.filter { $0.provider == provider }.map(\.account)).count > 1 && enabled.contains(provider)
+        }
+        guard !providers.isEmpty else { splitCache = nil; return [:] }
+        let key = SplitKey(records: store.records.count, last: store.records.last?.date, periods: periods,
+                           firstDay: snapshot.days.first?.start, hours: snapshot.hours.first?.start)
+        if let splitCache, splitCache.key == key { return splitCache.value }
+        var ledger = AgentAccountLedger()
+        ledger.periods = periods
+        var result: [AgentProvider: AgentAccountSplit] = [:]
+        for provider in providers {
+            if let split = AgentAccountSplit.build(provider: provider, records: store.records, ledger: ledger,
+                                                   days: snapshot.days, hours: snapshot.hours) {
+                result[provider] = split
+            }
+        }
+        splitCache = (key, result)
+        return result
+    }
+
+    private struct SplitKey: Equatable {
+        let records: Int
+        let last: Date?
+        let periods: [AgentAccountPeriod]
+        let firstDay: Date?
+        let hours: Date?
     }
 
     // MARK: Alerts
@@ -798,6 +838,11 @@ final class AgentUsageService: ObservableObject {
         let reading = readerClaudeProfile.read(home: home, reusing: claudeProfileReading)
         guard reading != claudeProfileReading else { return }
         if reading.identity != claudeIdentity || reading.rejected {
+            // The account leaving keeps its last reading beside the new one.
+            if let leaving = claudeIdentity, let key = leaving.account ?? leaving.email {
+                AgentAccountMemory.shared.remember(provider: .claude, id: key, label: leaving.email ?? key,
+                                                   plan: claudePlan?.name, limits: store.limits[.claude])
+            }
             claudeAppHistory = nil
             previousLimits[.claude] = nil
             warned = warned.filter { $0.value.provider != .claude }
@@ -807,6 +852,9 @@ final class AgentUsageService: ObservableObject {
             store.clearLimits(.claude)
         }
         claudeProfileReading = reading
+        if let identity = reading.identity, let key = identity.account ?? identity.email {
+            AgentAccountMemory.shared.began(provider: .claude, account: key, label: identity.email ?? key)
+        }
     }
 
     /// Reads the limits the Claude app saved when the file changes, and

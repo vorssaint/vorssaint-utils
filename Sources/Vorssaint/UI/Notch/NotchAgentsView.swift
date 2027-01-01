@@ -8,6 +8,8 @@ struct NotchAgentsView: View {
     let size: CGSize
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var accounts = CodexProfileLimitsService.shared
+    @ObservedObject private var claudeExtras = ClaudeExtraAccountsService.shared
+    @ObservedObject private var memory = AgentAccountMemory.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchSettingsPreview) private var preview
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
@@ -44,8 +46,29 @@ struct NotchAgentsView: View {
         return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
                                                               codexAccounts: codexAccounts.map(\.id),
                                                               claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
+                                                              claudeExtra: claudeExtraStates.map { Self.extraPrefix + $0.id },
+                                                              remembered: rememberedAccounts.mapValues { $0.map { Self.memoryPrefix + $0.id } },
                                                               snapshot: usage.snapshot),
                                       width: size.width)
+    }
+
+    private static let extraPrefix = "extra:"
+    private static let memoryPrefix = "memory:"
+
+    /// The extra Claude folders, only while Claude's Limits card shows.
+    private var claudeExtraStates: [ClaudeExtraAccountState] {
+        _ = (claude, hiddenCards)
+        return NotchAgentSupport.providers().contains(.claude) ? claudeExtras.states : []
+    }
+
+    /// Accounts that signed out of an agent, which keep a quiet card beside the live ones.
+    private var rememberedAccounts: [AgentProvider: [RememberedAccount]] {
+        var result: [AgentProvider: [RememberedAccount]] = [:]
+        let claudeActive = Set([usage.claudeAccountIdentity].compactMap { $0.flatMap { $0.account ?? $0.email } })
+            .union(claudeExtras.activeKeys)
+        result[.claude] = memory.signedOut(.claude, excluding: claudeActive)
+        result[.codex] = memory.signedOut(.codex, excluding: accounts.activeKeys)
+        return result.filter { !$0.value.isEmpty }
     }
 
     var body: some View {
@@ -82,11 +105,13 @@ struct NotchAgentsView: View {
         .onAppear {
             usage.pageDidAppear(preview: preview)
             accounts.pageDidAppear(preview: preview)
+            claudeExtras.pageDidAppear(preview: preview)
         }
         .onDisappear {
             guard !preview else { return }
             usage.pageDidDisappear()
             accounts.pageDidDisappear()
+            claudeExtras.pageDidDisappear()
         }
     }
 
@@ -116,10 +141,14 @@ struct NotchAgentsView: View {
         switch tile.card {
         case .limits:
             if let provider = tile.provider {
-                NotchAgentLimitsCard(provider: provider, snapshot: snapshot, now: now,
-                                     display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
-                                     account: account(tile, now: now),
-                                     accountName: provider == .claude ? claudeAccountName : nil)
+                if tile.pages.count > 1 {
+                    // Every account of the agent is a page of one card.
+                    NotchAgentAccountStack(count: tile.pages.count, tint: provider.tint) { page in
+                        limitsCard(provider, id: tile.pages[page], shade: page, now: now)
+                    }
+                } else {
+                    limitsCard(provider, id: tile.accountID ?? "", shade: 0, now: now)
+                }
             }
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
@@ -140,16 +169,51 @@ struct NotchAgentsView: View {
         }
     }
 
-    private func account(_ tile: NotchAgentTile, now: Date) -> NotchAgentAccount? {
-        if tile.provider == .claude, tile.accountID != nil {
-            let strings = FeatureStrings.codexAccounts(l10n.language)
+    /// One page of an agent's limits card: the live login or one of its accounts.
+    private func limitsCard(_ provider: AgentProvider, id: String, shade: Int, now: Date) -> some View {
+        let account = account(provider, id: id, shade: shade, now: now)
+        return NotchAgentLimitsCard(provider: provider, snapshot: usage.snapshot, now: now,
+                                    display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
+                                    account: account,
+                                    accountName: provider == .claude ? claudeAccountName : nil)
+    }
+
+    private func account(_ provider: AgentProvider, id: String, shade: Int, now: Date) -> NotchAgentAccount? {
+        guard !id.isEmpty, var account = resolvedAccount(provider, id: id, now: now) else { return nil }
+        account.tint = AgentAccountShade.tint(provider.tint, index: shade)
+        return account
+    }
+
+    private func resolvedAccount(_ provider: AgentProvider, id accountID: String, now: Date) -> NotchAgentAccount? {
+        let strings = FeatureStrings.codexAccounts(l10n.language)
+        let accountText = FeatureStrings.agentAccounts(l10n.language)
+        if accountID.hasPrefix(Self.memoryPrefix),
+           let entry = memory.ledger.accounts.first(where: { $0.provider == provider && Self.memoryPrefix + $0.id == accountID }) {
+            let seen = entry.lastSeen.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)
+                .locale(l10n.language.formattingLocale()))
+            return NotchAgentAccount(name: entry.label, limits: entry.limits(at: now), plan: entry.plan, checking: false,
+                                     failure: nil, refreshHint: accountText.signedOutHint, checkLabel: accountText.forget,
+                                     remembered: accountText.signedOut(seen)) {
+                memory.forget(provider: provider, id: entry.id)
+            }
+        }
+        if accountID.hasPrefix(Self.extraPrefix),
+           let state = claudeExtraStates.first(where: { Self.extraPrefix + $0.id == accountID }) {
+            let failure = state.failure.map { text.claudeCode($0) }
+            let name = state.profile.name(defaultName: FeatureStrings.claudeAccount(l10n.language).defaultAccount)
+            return NotchAgentAccount(name: state.label.map { name + " · " + $0 } ?? name, limits: state.currentLimits(at: now),
+                                     plan: state.plan, checking: state.checking, failure: failure,
+                                     refreshHint: strings.refreshHint, checkLabel: strings.check) {
+                claudeExtras.refresh(id: state.id, force: true)
+            }
+        }
+        if provider == .claude {
             return NotchAgentAccount(name: claudeAccountName, limits: usage.snapshot.limits[.claude],
                 plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
                 failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
                 checkLabel: strings.check, refresh: usage.checkClaudeAccount)
         }
-        guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
-        let strings = FeatureStrings.codexAccounts(l10n.language)
+        guard provider == .codex, let state = codexAccounts.first(where: { $0.id == accountID }) else { return nil }
         let failure = state.failure.map { failure -> String in
             switch failure {
             case .missingCLI: return text.resetsNeedCodex
@@ -159,9 +223,10 @@ struct NotchAgentsView: View {
             case .unavailable, .cancelled: return strings.failed
             }
         }
-        return NotchAgentAccount(name: state.profile.name, limits: state.currentLimits(at: now), plan: state.plan,
+        return NotchAgentAccount(name: state.email.map { state.profile.name + " · " + $0 } ?? state.profile.name,
+                                 limits: state.currentLimits(at: now), plan: state.plan,
                                  checking: state.checking, failure: failure, refreshHint: strings.refreshHint,
-                                 checkLabel: strings.check) { accounts.refresh(id: id, force: true) }
+                                 checkLabel: strings.check) { accounts.refresh(id: accountID, force: true) }
     }
 
     private var claudeAccountName: String {
@@ -247,7 +312,24 @@ private struct NotchAgentAccount {
     let failure: String?
     let refreshHint: String
     let checkLabel: String
+    /// Set for an account that signed out: how long ago it was last seen. Its
+    /// button forgets the account instead of asking it again.
+    var remembered: String? = nil
     let refresh: () -> Void
+    var tint: Color? = nil
+
+    init(name: String, limits: AgentLimits?, plan: String?, checking: Bool, failure: String?, refreshHint: String,
+         checkLabel: String, remembered: String? = nil, refresh: @escaping () -> Void) {
+        self.name = name
+        self.limits = limits
+        self.plan = plan
+        self.checking = checking
+        self.failure = failure
+        self.refreshHint = refreshHint
+        self.checkLabel = checkLabel
+        self.remembered = remembered
+        self.refresh = refresh
+    }
 }
 
 private struct NotchAgentLimitsCard: View {
@@ -264,6 +346,9 @@ private struct NotchAgentLimitsCard: View {
         guard let account else { return snapshot.limits[provider] }
         return account.limits
     }
+
+    /// The agent's color, or the shade of it this account wears in a stack.
+    private var tint: Color { account?.tint ?? provider.tint }
 
     /// A reading from a while ago: still the latest known, shown quieter
     /// until it is checked again.
@@ -285,16 +370,17 @@ private struct NotchAgentLimitsCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: (account?.name ?? accountName).map { provider.displayName + " · " + $0 }
                                         ?? provider.displayName,
-                                     symbol: provider.symbol, tint: provider.tint, provider: provider) {
+                                     symbol: provider.symbol, tint: tint, provider: provider) {
                     HStack(spacing: 4) {
                         if let account {
-                            if let plan = account.plan { NotchAgentChip(text: plan, tint: provider.tint) }
+                            if let plan = account.plan { NotchAgentChip(text: plan, tint: tint) }
                             // A check waiting its turn shows as one under way.
                             if account.checking {
                                 ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
                             } else {
                                 Button(action: account.refresh) {
-                                    Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                                    Image(systemName: account.remembered == nil ? "arrow.clockwise" : "xmark")
+                                        .font(.system(size: 10))
                                 }
                                 .buttonStyle(.plain)
                                 .help(account.checkLabel)
@@ -311,7 +397,7 @@ private struct NotchAgentLimitsCard: View {
                     let notes = NotchAgentSupport.accountNotes(
                         hasWindows: !windows.isEmpty, checking: account.checking, failure: account.failure,
                         hint: account.refreshHint, loading: text.loading,
-                        updated: limits.map { text.updated($0.observedAt.formatted(
+                        updated: account.remembered ?? limits.map { text.updated($0.observedAt.formatted(
                             .relative(presentation: .named, unitsStyle: .abbreviated).locale(locale))) })
                     if let placeholder = notes.placeholder {
                         Text(placeholder).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
@@ -321,7 +407,7 @@ private struct NotchAgentLimitsCard: View {
                     if let note = notes.caption {
                         Text(note)
                             .font(.system(size: 8.5))
-                            .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
+                            .foregroundStyle(account.failure == nil && (!stale || account.remembered != nil) ? Color.secondary : Color.orange)
                             .lineLimit(1)
                     }
                 } else if windows.isEmpty {
@@ -357,7 +443,8 @@ private struct NotchAgentLimitsCard: View {
     /// what is left or used, as chosen, and when the window renews.
     private func row(_ window: AgentLimitWindow) -> some View {
         let pace = AgentLimitSupport.pace(for: window, now: now)
-        let tint = agentLimitTint(provider, usedFraction: window.usedFraction)
+        let base = self.tint
+        let tint = agentLimitTint(base, usedFraction: window.usedFraction)
         let remaining = display == .remaining
         let fraction = remaining ? window.remainingFraction : window.usedFraction
         let reset = AgentLimitSupport.displayedReset(window, now: now).map {
@@ -366,7 +453,7 @@ private struct NotchAgentLimitsCard: View {
         return VStack(alignment: .leading, spacing: 2) {
             NotchAgentLimitReading(title: label(window),
                                   share: NotchAgentSupport.limitShare(window, display: display, text: text),
-                                  countdown: reset, tint: tint == provider.tint ? Color.white : tint)
+                                  countdown: reset, tint: tint == base && account?.tint == nil ? Color.white : tint)
             NotchAgentMeter(value: fraction, pace: pace.map { remaining ? 1 - $0.elapsed : $0.elapsed },
                             tint: tint, height: 4)
         }
@@ -526,6 +613,7 @@ private struct NotchAgentSpendCard: View {
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 5) {
                 NotchAgentCardHeader(title: text.spendCard, symbol: NotchAgentCard.spend.symbol) {
+                    if let legend = accountLegend { legend }
                     if period == .month { multiples(usage) }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -571,22 +659,48 @@ private struct NotchAgentSpendCard: View {
         }
     }
 
+    /// The agents drawn that have had more than one login.
+    private var accountLegend: NotchAgentAccountLegend? {
+        guard providers.count == 1, let provider = providers.first, let split = snapshot.accountSplits[provider] else { return nil }
+        return NotchAgentAccountLegend(labels: split.accounts.map(\.label),
+                                       tints: split.accounts.indices.map { AgentAccountShade.tint(provider.tint, index: $0) })
+    }
+
+    /// The widths of the bar and their colors: every agent in its own color, and
+    /// an agent with several logins in one shade of it for each.
+    private func splitParts(_ usage: AgentPeriodUsage, byCost: Bool) -> (parts: [Double], colors: [Color]) {
+        var parts: [Double] = []
+        var colors: [Color] = []
+        for provider in providers {
+            if let totals = snapshot.accountSplits[provider]?.periods[period] {
+                for (index, account) in totals.enumerated() {
+                    parts.append(account.weight(byCost: byCost))
+                    colors.append(AgentAccountShade.tint(provider.tint, index: index))
+                }
+            } else {
+                parts.append(usage.byProvider[provider]?.weight(byCost: byCost) ?? 0)
+                colors.append(provider.tint)
+            }
+        }
+        return (parts, colors)
+    }
+
     @ViewBuilder private func split(_ usage: AgentPeriodUsage) -> some View {
         let byCost = usage.fullyPriced
-        let parts = providers.map { usage.byProvider[$0]?.weight(byCost: byCost) ?? 0 }
+        let (parts, colors) = splitParts(usage, byCost: byCost)
         let total = parts.reduce(0, +)
         let shown = parts.filter { $0 > 0 }.count
         GeometryReader { proxy in
             let gap: CGFloat = 2
-            // Every agent keeps a visible sliver; the rest shares what is left.
+            // Every part keeps a visible sliver; the rest shares what is left.
             let room = max(0, proxy.size.width - gap * CGFloat(max(0, shown - 1)) - 4 * CGFloat(shown))
             HStack(spacing: gap) {
                 if total <= 0 {
                     Capsule().fill(.white.opacity(0.13))
                 } else {
-                    ForEach(providers.indices, id: \.self) { index in
+                    ForEach(parts.indices, id: \.self) { index in
                         if parts[index] > 0 {
-                            Capsule(style: .continuous).fill(providers[index].tint.opacity(0.9))
+                            Capsule(style: .continuous).fill(colors[index].opacity(0.9))
                                 .frame(width: 4 + room * parts[index] / total)
                         }
                     }
@@ -598,6 +712,15 @@ private struct NotchAgentSpendCard: View {
     }
 
     private func footer(_ usage: AgentPeriodUsage) -> String {
+        // One agent with several logins: what each of them used.
+        if providers.count == 1, let only = providers.first, let split = snapshot.accountSplits[only],
+           let totals = split.periods[period] {
+            let byCost = usage.fullyPriced
+            return zip(split.accounts, totals).map { account, used in
+                NotchAgentAccountLegend.short(account.label) + " "
+                    + (byCost ? AgentFormat.cost(used) : text.tokens(AgentFormat.tokens(used.tokens.total)))
+            }.joined(separator: " · ")
+        }
         var parts = [text.tokens(AgentFormat.tokens(usage.total.tokens.total))]
         if let rate = usage.total.tokens.cacheHitRate, rate > 0 { parts.append(text.cached(AgentFormat.percent(rate))) }
         return parts.joined(separator: " · ")
@@ -704,6 +827,7 @@ private struct NotchAgentTrendCard: View {
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.trendCard, symbol: NotchAgentCard.trend.symbol) {
+                    if let legend = accountLegend { legend }
                     Text(caption.reading)
                         .font(.system(size: 9.5, weight: .medium))
                         .monospacedDigit()
@@ -711,10 +835,44 @@ private struct NotchAgentTrendCard: View {
                         .lineLimit(1)
                         .accessibilityLabel(text.costDescription(caption.reading, partial: caption.partial))
                 }
-                NotchAgentBars(buckets: buckets, providers: providers, byCost: byCost, hovered: $hovered)
+                NotchAgentBars(buckets: buckets, providers: providers, byCost: byCost, hovered: $hovered,
+                               accountParts: accountParts(byCost: byCost), accountTints: accountTints)
                 axis
             }
         }
+    }
+
+    /// The agents among those drawn that have had more than one login.
+    private var splitProviders: [AgentProvider] { providers.filter { snapshot.accountSplits[$0] != nil } }
+
+    private var accountTints: [AgentProvider: [Color]] {
+        Dictionary(uniqueKeysWithValues: splitProviders.compactMap { provider in
+            snapshot.accountSplits[provider].map { split in
+                (provider, split.accounts.indices.map { AgentAccountShade.tint(provider.tint, index: $0) })
+            }
+        })
+    }
+
+    /// Each bar's use told apart by account, for the agents that have several.
+    private func accountParts(byCost: Bool) -> [AgentProvider: [Date: [Double]]] {
+        let hourly = period == .today
+        return Dictionary(uniqueKeysWithValues: splitProviders.compactMap { provider -> (AgentProvider, [Date: [Double]])? in
+            guard let split = snapshot.accountSplits[provider] else { return nil }
+            let rows = hourly ? split.hours : split.days
+            let source = hourly ? snapshot.hours : snapshot.days
+            var result: [Date: [Double]] = [:]
+            for (index, bucket) in source.enumerated() where rows.indices.contains(index) {
+                result[bucket.start] = rows[index].map { $0.weight(byCost: byCost) }
+            }
+            return (provider, result)
+        })
+    }
+
+    /// Whose shades the chart wears, when it shows a single agent with several logins.
+    private var accountLegend: NotchAgentAccountLegend? {
+        guard providers.count == 1, let provider = providers.first, let split = snapshot.accountSplits[provider] else { return nil }
+        return NotchAgentAccountLegend(labels: split.accounts.map(\.label),
+                                       tints: split.accounts.indices.map { AgentAccountShade.tint(provider.tint, index: $0) })
     }
 
     private func caption(byCost: Bool) -> (reading: String, partial: Bool) {

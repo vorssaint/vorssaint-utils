@@ -109,6 +109,9 @@ struct AgentUsageSnapshot: Equatable {
     var limits: [AgentProvider: AgentLimits] = [:]
     var plans: [AgentProvider: AgentPlan] = [:]
     var live: [AgentLiveSession] = []
+    /// An agent's use split by the login that was signed in, for each agent
+    /// that has had more than one.
+    var accountSplits: [AgentProvider: AgentAccountSplit] = [:]
     var claudeBlock: AgentBlock?
     /// The last half hour, scaled to an hour.
     var burnRate: [AgentProvider: AgentTotals] = [:]
