@@ -74,11 +74,14 @@ If you select both sources for an audio-only recording and only one provides aud
 
 **Why it comes up.** macOS asks before an app can record your microphone.
 
-**What uses it.** The recorder uses the microphone only when you turn it on for an audio-only or screen recording. In the video editor, you can adjust or remove the microphone track separately.
+**What uses it.**
 
-**If you say no.** You can still record the screen without the microphone. To record just Mac sound, select **Record the sound of the Mac**, turn off **Record the microphone** and click **Record audio**.
+- **Screen recorder**, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor.
+- **Dictation**, only while you hold the push-to-talk shortcut. Audio is transcribed on this Mac and discarded when the session ends.
 
-**Optional.** Yes. Vorssaint saves audio-only recordings to a file without opening the video editor or uploading the recording. You can share the saved file yourself. Temporary recording links are available only for videos.
+**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice. Dictation cannot start until microphone access is granted.
+
+**Optional.** Yes. Microphone audio stays on your Mac unless you explicitly create a temporary link for a finished recording. Dictation never uploads audio.
 
 ## Camera
 

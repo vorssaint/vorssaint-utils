@@ -5,11 +5,12 @@ import Carbon.HIToolbox
 import Foundation
 
 /// One Carbon global hotkey with the register/unregister lifecycle the quick
-/// tools share. A single process-wide event handler routes presses to the
-/// owning instance by id, so each tool stays a few lines.
+/// tools share. A single process-wide event handler routes presses (and, when
+/// asked, releases) to the owning instance by id, so each tool stays a few lines.
 final class QuickToolHotkey {
     private static var instances: [UInt32: QuickToolHotkey] = [:]
-    private static var sharedHandler: EventHandlerRef?
+    private static var pressHandler: EventHandlerRef?
+    private static var releaseHandler: EventHandlerRef?
 
     private let hotKeyID: UInt32
     private var hotKeyRef: EventHotKeyRef?
@@ -18,6 +19,8 @@ final class QuickToolHotkey {
     /// hears about this hotkey coming and going.
     private var claimedKey: String?
     var onPress: (() -> Void)?
+    /// Optional: hold-to-talk tools observe Carbon's hotkey-released event.
+    var onRelease: (() -> Void)?
     var isRegistered: Bool { hotKeyRef != nil }
 
     init(id: UInt32) {
@@ -36,7 +39,7 @@ final class QuickToolHotkey {
             return true
         }
         unregister()
-        Self.installSharedHandlerIfNeeded()
+        Self.installSharedHandlersIfNeeded()
         Self.instances[hotKeyID] = self
         let id = EventHotKeyID(signature: 0x5655_5154, id: hotKeyID) // 'VUQT'
         var ref: EventHotKeyRef?
@@ -74,22 +77,40 @@ final class QuickToolHotkey {
         for instance in instances.values { instance.unregister() }
     }
 
-    private static func installSharedHandlerIfNeeded() {
-        guard sharedHandler == nil else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                 eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ -> OSStatus in
-            var id = EventHotKeyID()
-            if let event {
-                GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                                  EventParamType(typeEventHotKeyID), nil,
-                                  MemoryLayout<EventHotKeyID>.size, nil, &id)
-            }
-            guard id.signature == 0x5655_5154,
-                  let instance = QuickToolHotkey.instances[id.id]
-            else { return OSStatus(eventNotHandledErr) }
-            DispatchQueue.main.async { instance.onPress?() }
-            return noErr
-        }, 1, &spec, nil, &sharedHandler)
+    private static func installSharedHandlersIfNeeded() {
+        if pressHandler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                     eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ -> OSStatus in
+                var id = EventHotKeyID()
+                if let event {
+                    GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                      EventParamType(typeEventHotKeyID), nil,
+                                      MemoryLayout<EventHotKeyID>.size, nil, &id)
+                }
+                guard id.signature == 0x5655_5154,
+                      let instance = QuickToolHotkey.instances[id.id]
+                else { return OSStatus(eventNotHandledErr) }
+                DispatchQueue.main.async { instance.onPress?() }
+                return noErr
+            }, 1, &spec, nil, &pressHandler)
+        }
+        if releaseHandler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
+                                     eventKind: UInt32(kEventHotKeyReleased))
+            InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ -> OSStatus in
+                var id = EventHotKeyID()
+                if let event {
+                    GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                                      EventParamType(typeEventHotKeyID), nil,
+                                      MemoryLayout<EventHotKeyID>.size, nil, &id)
+                }
+                guard id.signature == 0x5655_5154,
+                      let instance = QuickToolHotkey.instances[id.id]
+                else { return OSStatus(eventNotHandledErr) }
+                DispatchQueue.main.async { instance.onRelease?() }
+                return noErr
+            }, 1, &spec, nil, &releaseHandler)
+        }
     }
 }
