@@ -96,6 +96,7 @@ def main():
           + declaration("Sources/Vorssaint/Services/SystemShortcutTakeover.swift", "enum SystemShortcutTakeover {")
           + declaration("Sources/Vorssaint/Services/ShortcutCapture.swift", "enum ShortcutCapture {")
           + declaration(shortcut_row, "final class RecorderButton:")
+              .replace("NSEvent.pressedMouseButtons", "ShortcutClearingTests.mouseButtonsForRecording")
           + "final class Library: LibraryState {\nstatic let shared = Library()\n"
           + shortcut_preferences(declaration("Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift",
                                               "    func syncWithPreferences()"))
@@ -1724,6 +1725,7 @@ def main():
     tap = "Sources/Vorssaint/Services/ShortcutRecordingTap.swift"
     # Avoid a #fileID collision with the production path in #sourceLocation.
     (OUTPUT / "ShortcutRecordingTap.swift").unlink(missing_ok=True)
+    (OUTPUT / "ShortcutRecordingTapHarness.swift").unlink(missing_ok=True)
     write("ShortcutRecordingTapContract.swift", "import ApplicationServices\nimport Carbon.HIToolbox\n"
           + "import CoreGraphics\nimport Foundation\n"
           + "enum ShortcutRecordingTapContract {\n"
@@ -1743,6 +1745,7 @@ def main():
           + "    var tap: CFMachPort?\n"
           + "    var runLoopSource: CFRunLoopSource?\n"
           + "    var handler: ((Int64, GlobalShortcutModifiers, CGEventFlags) -> Void)?\n"
+          + "    var functionKeyHandler: ((CGEventType, CGEvent) -> Bool)?\n"
           + "    var superState = SuperKeySupport.State()\n"
           + "    var superKeyTap: CFMachPort?\n"
           + "    var watchdogArms = 0\n"
@@ -2997,6 +3000,28 @@ def main():
           + declaration(selection, "    private static func matchesShortcutKey(")
           + declaration(selection, "    private func confirmSelectionWithKeyboard()")
           + declaration(selection, "    private func installKeyMonitor()")
+          + "}\n}\n")
+    gesture = "Sources/Vorssaint/Services/InstantSpaces/InstantSpacesGesture.swift"
+    write("InstantSpacesGesturePreferences.swift", "import CoreGraphics\nimport Darwin\nimport Foundation\n"
+          + "extension InstantSpacesTests.GesturePreferences {\n"
+          + declaration(gesture, "enum InstantSpacesGesture {")
+          + "}\n"
+          + declaration(gesture, "private extension Data {"))
+    write("InstantSpacesKeyboard.swift", "import CoreGraphics\nimport Foundation\n"
+          + "extension InstantSpacesTests {\nfinal class KeyboardHost: KeyboardFixture {\n"
+          + declaration("Sources/Vorssaint/Services/InstantSpaces/InstantSpacesService.swift",
+                        "    private func handle(proxy:").replace("private func", "func", 1)
+          + declaration("Sources/Vorssaint/Services/InstantSpaces/InstantSpacesService.swift",
+                        "    private func forwardFnDown(").replace("private func", "func", 1)
+              .replace("_ = MainHandledTap.post(fnDown, through: proxy)", "forwardedFlags.append(fnDown.flags)")
+          + declaration("Sources/Vorssaint/Services/InstantSpaces/InstantSpacesService.swift",
+                        "    private func acceptShortcuts(").replace("private func", "func", 1)
+          + "}\nfinal class TeardownHost: TeardownFixture {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/InstantSpaces/InstantSpacesService.swift", prefix)
+                        .replace("private func", "func", 1)
+                        .replace("event.post(tap: .cgSessionEventTap)", "posted.append(event)")
+                    for prefix in ["    private func discardSwipe(", "    private func restoreSwipePrefix(",
+                                   "    private func resetSwipe()"])
           + "}\n}\n")
     hop = "Sources/Vorssaint/Services/Switcher/SpaceHop.swift"
     write("PointerOnDisplay.swift", "import AppKit\n"

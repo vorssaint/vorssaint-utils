@@ -15,6 +15,8 @@ struct ShortcutsSettings: View {
     @AppStorage(DefaultsKey.commandBarDisabledSources) private var commandBarDisabledSources = ""
     @AppStorage(DefaultsKey.keepAwakeShortcut) private var keepAwakeShortcut = GlobalShortcut.keepAwakeDefault.storageValue
     @AppStorage(DefaultsKey.snippetLibraryShortcut) private var snippetLibraryShortcut = GlobalShortcut.snippetLibraryDefault.storageValue
+    @AppStorage(DefaultsKey.instantSpacesCycleEnabled) private var cycleEnabled = false
+    @AppStorage(DefaultsKey.instantSpacesCycleCustom) private var cycleCustom = false
     /// Keyed by group too: brightness has a row in two groups, and each opens on its own.
     @State private var expandedFeatures: [FeatureGroup: Set<AppFeature>] = [.tools: [.screenshot]]
     @State private var showsAppShortcuts = false
@@ -243,11 +245,17 @@ struct ShortcutsSettings: View {
             superKeyModifiers: superKey.modifiers,
             includeInactiveConflicts: true,
             reservesClearButtonSpace: reservesClearButtonSpace,
+            functionKeySelected: role == .instantSpacesCycle && !cycleCustom,
+            captureFunctionKeyAction: role == .instantSpacesCycle ? {
+                cycleCustom = false
+                FeatureRuntime.shared.sync(role.availabilityFeatures)
+            } : nil,
             additionalConflict: { shortcut in
                 guard AppFeature.windowLayout.isAvailable else { return nil }
                 return WindowLayoutService.shared.shortcutConflictTitle(shortcut, excluding: nil)
             },
             onChange: {
+                if role == .instantSpacesCycle { cycleCustom = true }
                 FeatureRuntime.shared.sync(role.availabilityFeatures)
             }
         )
@@ -267,6 +275,7 @@ struct ShortcutsSettings: View {
 
     private func featureHasActiveShortcut(_ feature: AppFeature,
                                           roles: [GlobalShortcutRole]) -> Bool {
+        if feature == .instantSpaces, cycleEnabled { return true }
         if feature == .windowLayout,
            UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutShortcutsEnabled),
            WindowLayoutAction.shortcutActions.contains(where: { $0.savedShortcut != nil }) {
@@ -276,7 +285,8 @@ struct ShortcutsSettings: View {
     }
 
     private func shortcutIsActive(_ role: GlobalShortcutRole) -> Bool {
-        role.isActive(storedValue: { key in
+        if role == .instantSpacesCycle { return cycleEnabled }
+        return role.isActive(storedValue: { key in
             switch key {
             case DefaultsKey.keepAwakeShortcut: return keepAwakeShortcut
             case DefaultsKey.snippetLibraryShortcut: return snippetLibraryShortcut
