@@ -460,6 +460,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew stáhne a nainstaluje %@. Mohou se nainstalovat i závislosti.",
         homebrewConfirmUninstallTitle: "Odinstalovat přes Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew odinstaluje %@. Konfigurační soubory mohou v systému zůstat.",
+        homebrewUninstallZap: "Odinstalovat i s daty",
+        homebrewConfirmZapHint: "„Odinstalovat i s daty“ smaže také nastavení, mezipaměti a podpůrné soubory, které mohou sdílet i jiné aplikace stejného vývojáře.",
         homebrewConfirmUpgradeTitle: "Aktualizovat přes Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew stáhne a nainstaluje nejnovější verzi %@. Mohou se aktualizovat i závislosti.",
         homebrewConfirmUpgradeAllTitle: "Aktualizovat vše přes Homebrew?",

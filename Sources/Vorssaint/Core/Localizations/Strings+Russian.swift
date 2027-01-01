@@ -462,6 +462,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew загрузит и установит %@. Также могут быть установлены зависимости.",
         homebrewConfirmUninstallTitle: "Удалить через Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew удалит %@. Конфигурационные файлы могут остаться в системе.",
+        homebrewUninstallZap: "Удалить вместе с данными",
+        homebrewConfirmZapHint: "«Удалить вместе с данными» также стирает настройки, кэши и вспомогательные файлы, которые могут использоваться другими приложениями того же разработчика.",
         homebrewConfirmUpgradeTitle: "Обновить через Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew загрузит и применит последнюю версию %@. Также могут обновиться зависимости.",
         homebrewConfirmUpgradeAllTitle: "Обновить всё через Homebrew?",

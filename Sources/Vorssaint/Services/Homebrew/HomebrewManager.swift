@@ -236,8 +236,8 @@ final class HomebrewManager: ObservableObject {
         perform(.install, package: package)
     }
 
-    func uninstall(_ package: HomebrewPackage, fromUninstaller: Bool = false) {
-        perform(.uninstall, package: package, fromUninstaller: fromUninstaller)
+    func uninstall(_ package: HomebrewPackage, zap: Bool = false, fromUninstaller: Bool = false) {
+        perform(.uninstall, package: package, zap: zap, fromUninstaller: fromUninstaller)
     }
 
     /// Removal needs a fresh inventory: an app may have just been installed
@@ -381,11 +381,12 @@ final class HomebrewManager: ObservableObject {
     private func perform(_ action: HomebrewOperation.Action,
                          package: HomebrewPackage?,
                          command commandOverride: HomebrewCommand? = nil,
+                         zap: Bool = false,
                          fromUninstaller: Bool = false) {
         guard operation == nil else { return }
         guard let brewPath = brewPath ?? detectBrewPath() else { return }
         guard let command = commandOverride
-                ?? standardCommand(for: action, package: package, brewPath: brewPath) else { return }
+                ?? standardCommand(for: action, package: package, zap: zap, brewPath: brewPath) else { return }
         dismissedStatus = nil
         operation = HomebrewOperation(action: action, package: package)
         let startedAt = Date()
@@ -448,7 +449,8 @@ final class HomebrewManager: ObservableObject {
                     self.refreshInstalled(clearingError: false)
                 } else if let tap = HomebrewCommandBuilder.untrustedTapName(fromOutput: output) {
                     self.presentUntrustedTap(tap) { [weak self] in
-                        self?.perform(action, package: package, command: commandOverride, fromUninstaller: fromUninstaller)
+                        self?.perform(action, package: package, command: commandOverride, zap: zap,
+                                      fromUninstaller: fromUninstaller)
                     }
                     self.markOperationComplete(result: .failed,
                                                phase: self.operationStatus?.phase ?? .finalizing,
@@ -481,6 +483,7 @@ final class HomebrewManager: ObservableObject {
 
     private func standardCommand(for action: HomebrewOperation.Action,
                                  package: HomebrewPackage?,
+                                 zap: Bool,
                                  brewPath: String) -> HomebrewCommand? {
         switch action {
         case .install, .uninstall, .upgrade:
@@ -488,7 +491,7 @@ final class HomebrewManager: ObservableObject {
                   HomebrewCommandBuilder.isValidToken(package.name) else { return nil }
             switch action {
             case .install: return HomebrewCommandBuilder.install(brewPath: brewPath, package: package)
-            case .uninstall: return HomebrewCommandBuilder.uninstall(brewPath: brewPath, package: package)
+            case .uninstall: return HomebrewCommandBuilder.uninstall(brewPath: brewPath, package: package, zap: zap)
             default: return HomebrewCommandBuilder.upgrade(brewPath: brewPath, package: package)
             }
         case .upgradeAll:

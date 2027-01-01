@@ -642,6 +642,8 @@ struct Strings {
     let homebrewConfirmInstallBodyFormat: String
     let homebrewConfirmUninstallTitle: String
     let homebrewConfirmUninstallBodyFormat: String
+    let homebrewUninstallZap: String
+    let homebrewConfirmZapHint: String
     let homebrewConfirmUpgradeTitle: String
     let homebrewConfirmUpgradeBodyFormat: String
     let homebrewConfirmUpgradeAllTitle: String
@@ -1828,6 +1830,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "O Homebrew vai baixar e instalar %@. Dependências também podem ser instaladas.",
         homebrewConfirmUninstallTitle: "Desinstalar pelo Homebrew?",
         homebrewConfirmUninstallBodyFormat: "O Homebrew vai desinstalar %@. Arquivos de configuração podem permanecer no sistema.",
+        homebrewUninstallZap: "Desinstalar e remover dados",
+        homebrewConfirmZapHint: "“Desinstalar e remover dados” também apaga ajustes, caches e arquivos de suporte, que podem ser compartilhados com outros apps do mesmo desenvolvedor.",
         homebrewConfirmUpgradeTitle: "Atualizar pelo Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "O Homebrew vai baixar e aplicar a versão mais recente de %@. Dependências também podem ser atualizadas.",
         homebrewConfirmUpgradeAllTitle: "Atualizar todos pelo Homebrew?",
@@ -2980,6 +2984,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew will download and install %@. Dependencies may also be installed.",
         homebrewConfirmUninstallTitle: "Uninstall with Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew will uninstall %@. Configuration files may remain on the system.",
+        homebrewUninstallZap: "Uninstall and Remove Data",
+        homebrewConfirmZapHint: "“Uninstall and Remove Data” also deletes its settings, caches and support files, which may be shared with other apps from the same developer.",
         homebrewConfirmUpgradeTitle: "Update with Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew will download and apply the latest version of %@. Dependencies may also be updated.",
         homebrewConfirmUpgradeAllTitle: "Update all with Homebrew?",

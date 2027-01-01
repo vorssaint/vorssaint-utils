@@ -1003,13 +1003,23 @@ extension NSAlert {
     /// the Scratchpad page does, and the island gets the keyboard back after.
     static func confirmAboveIsland(_ title: String, message: String, action: String,
                                    destructive: Bool, cancel: String) -> Bool {
+        chooseAboveIsland(title, message: message, actions: [action],
+                          destructive: destructive, cancel: cancel) == 0
+    }
+
+    /// The same question with several actions; the index of the one chosen, nil when cancelled.
+    static func chooseAboveIsland(_ title: String, message: String, actions: [String],
+                                  destructive: Bool, cancel: String) -> Int? {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: action).hasDestructiveAction = destructive
+        for action in actions {
+            alert.addButton(withTitle: action).hasDestructiveAction = destructive
+        }
         // Escape cancels in every language, like the dialog's cancel role.
         alert.addButton(withTitle: cancel).keyEquivalent = "\u{1b}"
-        return alert.runAboveIsland() == .alertFirstButtonReturn
+        let index = alert.runAboveIsland().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        return actions.indices.contains(index) ? index : nil
     }
 
     /// One-line text prompt above the window that asked for it; nil when cancelled.

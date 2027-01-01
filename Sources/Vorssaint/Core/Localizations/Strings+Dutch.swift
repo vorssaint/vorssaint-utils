@@ -459,6 +459,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew downloadt en installeert %@. Mogelijk worden ook afhankelijkheden geïnstalleerd.",
         homebrewConfirmUninstallTitle: "Verwijderen met Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew verwijdert %@. Configuratiebestanden kunnen op het systeem achterblijven.",
+        homebrewUninstallZap: "Verwijder met gegevens",
+        homebrewConfirmZapHint: "‘Verwijder met gegevens’ wist ook instellingen, caches en ondersteuningsbestanden, die gedeeld kunnen zijn met andere apps van dezelfde ontwikkelaar.",
         homebrewConfirmUpgradeTitle: "Bijwerken met Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew downloadt en installeert de nieuwste versie van %@. Mogelijk worden ook afhankelijkheden bijgewerkt.",
         homebrewConfirmUpgradeAllTitle: "Alles bijwerken met Homebrew?",

@@ -49,6 +49,11 @@ struct HomebrewSettings: View {
                 Button(actionTitle(for: pendingAction), role: pendingAction.action == .uninstall ? .destructive : nil) {
                     run(pendingAction)
                 }
+                if pendingAction.offersZap {
+                    Button(l10n.s.homebrewUninstallZap, role: .destructive) {
+                        run(pendingAction, zap: true)
+                    }
+                }
             }
             Button(l10n.s.uninstallerCancel, role: .cancel) {
                 pendingAction = nil
@@ -759,7 +764,9 @@ struct HomebrewSettings: View {
         case .install:
             format = l10n.s.homebrewConfirmInstallBodyFormat
         case .uninstall:
-            format = l10n.s.homebrewConfirmUninstallBodyFormat
+            format = action.offersZap
+                ? l10n.s.homebrewConfirmUninstallBodyFormat + " " + l10n.s.homebrewConfirmZapHint
+                : l10n.s.homebrewConfirmUninstallBodyFormat
         case .upgrade:
             format = l10n.s.homebrewConfirmUpgradeBodyFormat
         case .upgradeAll:
@@ -780,13 +787,13 @@ struct HomebrewSettings: View {
         }
     }
 
-    private func run(_ action: HomebrewPendingAction) {
+    private func run(_ action: HomebrewPendingAction, zap: Bool = false) {
         pendingAction = nil
         switch action.action {
         case .install:
             if let package = action.package { homebrew.install(package) }
         case .uninstall:
-            if let package = action.package { homebrew.uninstall(package) }
+            if let package = action.package { homebrew.uninstall(package, zap: zap) }
         case .upgrade:
             if let package = action.package { homebrew.upgrade(package) }
         case .upgradeAll:

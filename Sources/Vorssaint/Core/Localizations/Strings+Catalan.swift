@@ -509,6 +509,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "El Homebrew descarregarà i instal·larà %@. És possible que també s’instal·lin dependències.",
         homebrewConfirmUninstallTitle: "Vols desinstal·lar-ho amb el Homebrew?",
         homebrewConfirmUninstallBodyFormat: "El Homebrew desinstal·larà %@. És possible que quedin arxius de configuració al sistema.",
+        homebrewUninstallZap: "Desinstal·la amb les dades",
+        homebrewConfirmZapHint: "“Desinstal·la amb les dades” també esborra els ajustos, les memòries cau i els arxius de suport, que poden ser compartits amb altres apps del mateix desenvolupador.",
         homebrewConfirmUpgradeTitle: "Vols actualitzar-ho amb el Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "El Homebrew descarregarà i aplicarà la versió més recent de %@. És possible que també s’actualitzin dependències.",
         homebrewConfirmUpgradeAllTitle: "Vols actualitzar-ho tot amb el Homebrew?",

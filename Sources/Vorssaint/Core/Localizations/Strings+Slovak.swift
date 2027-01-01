@@ -461,6 +461,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew stiahne a nainštaluje %@. Môžu sa nainštalovať aj závislosti.",
         homebrewConfirmUninstallTitle: "Odinštalovať cez Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew odinštaluje %@. Konfiguračné súbory môžu v systéme ostať.",
+        homebrewUninstallZap: "Odinštalovať aj s dátami",
+        homebrewConfirmZapHint: "„Odinštalovať aj s dátami“ vymaže aj nastavenia, vyrovnávacie pamäte a podporné súbory, ktoré môžu zdieľať aj iné aplikácie toho istého vývojára.",
         homebrewConfirmUpgradeTitle: "Aktualizovať cez Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew stiahne a nainštaluje najnovšiu verziu %@. Môžu sa aktualizovať aj závislosti.",
         homebrewConfirmUpgradeAllTitle: "Aktualizovať všetko cez Homebrew?",

@@ -62,6 +62,11 @@ struct PanelHomebrewView: View {
                 Button(actionTitle(for: pendingAction), role: pendingAction.action == .uninstall ? .destructive : nil) {
                     run(pendingAction)
                 }
+                if pendingAction.offersZap {
+                    Button(l10n.s.homebrewUninstallZap, role: .destructive) {
+                        run(pendingAction, zap: true)
+                    }
+                }
             }
             Button(l10n.s.uninstallerCancel, role: .cancel) {
                 dismissConfirmation()
@@ -696,7 +701,9 @@ struct PanelHomebrewView: View {
         case .install:
             format = l10n.s.homebrewConfirmInstallBodyFormat
         case .uninstall:
-            format = l10n.s.homebrewConfirmUninstallBodyFormat
+            format = action.offersZap
+                ? l10n.s.homebrewConfirmUninstallBodyFormat + " " + l10n.s.homebrewConfirmZapHint
+                : l10n.s.homebrewConfirmUninstallBodyFormat
         case .upgrade:
             format = l10n.s.homebrewConfirmUpgradeBodyFormat
         case .upgradeAll:
@@ -717,12 +724,12 @@ struct PanelHomebrewView: View {
         }
     }
 
-    private func run(_ action: HomebrewPendingAction) {
+    private func run(_ action: HomebrewPendingAction, zap: Bool = false) {
         switch action.action {
         case .install:
             if let package = action.package { homebrew.install(package) }
         case .uninstall:
-            if let package = action.package { homebrew.uninstall(package) }
+            if let package = action.package { homebrew.uninstall(package, zap: zap) }
         case .upgrade:
             if let package = action.package { homebrew.upgrade(package) }
         case .upgradeAll:
@@ -764,10 +771,12 @@ struct PanelHomebrewView: View {
         // The dialog would hang from the island as a sheet; there it asks on its own.
         guard !inNotch else {
             DispatchQueue.main.async {
-                guard NSAlert.confirmAboveIsland(dialogTitle(for: action), message: confirmationBody(for: action),
-                                                 action: actionTitle(for: action), destructive: action.action == .uninstall,
-                                                 cancel: l10n.s.uninstallerCancel) else { return }
-                run(action)
+                var actions = [actionTitle(for: action)]
+                if action.offersZap { actions.append(l10n.s.homebrewUninstallZap) }
+                guard let choice = NSAlert.chooseAboveIsland(dialogTitle(for: action), message: confirmationBody(for: action),
+                                                             actions: actions, destructive: action.action == .uninstall,
+                                                             cancel: l10n.s.uninstallerCancel) else { return }
+                run(action, zap: choice == 1)
             }
             return
         }

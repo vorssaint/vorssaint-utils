@@ -447,6 +447,8 @@ extension Strings {
         homebrewConfirmInstallBodyFormat: "Homebrew завантажить та встановить %@. Залежності також можуть бути встановлені.",
         homebrewConfirmUninstallTitle: "Видалити через Homebrew?",
         homebrewConfirmUninstallBodyFormat: "Homebrew видалить %@. Конфігураційні файли можуть залишитися в системі.",
+        homebrewUninstallZap: "Видалити разом з даними",
+        homebrewConfirmZapHint: "«Видалити разом з даними» також стирає налаштування, кеші та допоміжні файли, якими можуть користуватися інші програми того самого розробника.",
         homebrewConfirmUpgradeTitle: "Оновити через Homebrew?",
         homebrewConfirmUpgradeBodyFormat: "Homebrew завантажить та застосує останню версію %@. Залежності також можуть бути оновлені.",
         homebrewConfirmUpgradeAllTitle: "Оновити все через Homebrew?",
