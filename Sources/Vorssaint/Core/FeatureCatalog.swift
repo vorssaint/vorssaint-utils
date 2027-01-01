@@ -369,9 +369,9 @@ extension AppFeature {
         // Finder extension approval is handled in its settings section; file
         // access is contextual and macOS enforces it for the selected folder.
         case .finderNewFile: return [.filesAndFolders]
-        // Only emptying the Trash asks the Finder; every other quick toggle
-        // (dark mode included) works without a permission.
-        case .quickToggles: return [.automationFinder]
+        // Finder access is for emptying the Trash. Accessibility is only for
+        // the optional hardware shortcut, not the appearance action itself.
+        case .quickToggles: return [.automationFinder, .accessibility]
         case .switcher: return [.accessibility, .screenRecording]
         case .dockPreview: return [.accessibility, .screenRecording]
         case .screenOCR: return [.screenRecording]
@@ -520,6 +520,8 @@ extension AppFeature {
             let keys = feature.enabledKeys
             guard keys.isEmpty || keys.contains(where: boolFor) else { return false }
             switch (feature, permission) {
+            case (.quickToggles, .accessibility):
+                return boolFor(DefaultsKey.darkModeMoonKeyEnabled)
             case (.notch, .automationPlayback):
                 return !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("music")
             case (.switcher, .screenRecording):

@@ -1536,6 +1536,29 @@ enum UtilitiesFeatureTests {
 
         // MARK: Quick toggles
 
+        let unrelatedRemap = ["HIDKeyboardModifierMappingSrc": UInt64(0x700000039),
+                              "HIDKeyboardModifierMappingDst": UInt64(0x70000006D)]
+        let moonKeyTable = [unrelatedRemap, DarkModeKeyMapping.entry]
+        suite.expect(DarkModeKeyMapping.enabling(in: [unrelatedRemap], ownsMapping: false) == moonKeyTable
+                     && DarkModeKeyMapping.enabling(in: moonKeyTable, ownsMapping: true) == moonKeyTable
+                     && DarkModeKeyMapping.removingOwnedEntry(from: moonKeyTable) == [unrelatedRemap]
+                     && DarkModeKeyMapping.matches(moonKeyTable, Array(moonKeyTable.reversed())),
+                     "the appearance trigger adds and removes only its own key mapping")
+        suite.expect(DarkModeKeyMapping.enabling(in: moonKeyTable, ownsMapping: false) == nil
+                     && DarkModeKeyMapping.enabling(in: [
+                         ["HIDKeyboardModifierMappingSrc": DarkModeKeyMapping.source,
+                          "HIDKeyboardModifierMappingDst": 0x700000068],
+                     ], ownsMapping: false) == nil
+                     && DarkModeKeyMapping.enabling(in: [
+                         ["HIDKeyboardModifierMappingSrc": 0x700000068,
+                          "HIDKeyboardModifierMappingDst": DarkModeKeyMapping.destination],
+                     ], ownsMapping: false) == nil,
+                     "the appearance trigger refuses foreign moon-key and F20 mappings")
+        let backupKeys = SettingsBackupSupport.exportKeys()
+        suite.expect(backupKeys.contains(DefaultsKey.darkModeMoonKeyEnabled)
+                     && !backupKeys.contains(DefaultsKey.darkModeMoonKeyMappedKeyboards),
+                     "settings backup includes the moon-key preference but no keyboard ownership")
+
         suite.expect(QuickTogglesSupport.emptyTrashSource == "tell application \"Finder\" to empty trash",
                "the Trash script asks the Finder and nothing else")
         suite.expect(QuickTogglesSupport.isPermissionError(-1743)

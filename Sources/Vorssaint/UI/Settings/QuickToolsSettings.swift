@@ -10,6 +10,8 @@ struct QuickToolsSettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var micMute = MicMuteService.shared
     @ObservedObject private var quickToggles = QuickTogglesService.shared
+    @ObservedObject private var darkModeKey = DarkModeKeyShortcut.shared
+    @AppStorage(DefaultsKey.darkModeMoonKeyEnabled) private var darkModeMoonKeyEnabled = false
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var cameraPreview = CameraPreviewService.shared
     @ObservedObject private var scratchpad = ScratchpadService.shared
@@ -71,6 +73,17 @@ struct QuickToolsSettings: View {
                                 ? FeatureStrings.quickToggles(l10n.language).darkModeToLight
                                 : FeatureStrings.quickToggles(l10n.language).darkModeToDark,
                               systemImage: colorScheme == .dark ? "sun.max.fill" : "moon.fill")
+                    }
+                    Toggle(FeatureStrings.quickToggles(l10n.language).darkModeMoonKey,
+                           isOn: $darkModeMoonKeyEnabled)
+                        .onChange(of: darkModeMoonKeyEnabled) { _, enabled in
+                            DarkModeKeyShortcut.shared.syncWithPreferences()
+                            if enabled, !permissions.accessibility { permissions.requestAccessibility() }
+                        }
+                    if darkModeMoonKeyEnabled, darkModeKey.unavailable {
+                        Text(l10n.s.shortcutUnavailable)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
                     }
                     if brightness.keyboardLightEnabled != nil {
                         Toggle(isOn: Binding(
