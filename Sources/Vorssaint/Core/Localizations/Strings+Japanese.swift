@@ -193,6 +193,8 @@ extension Strings {
         ocrCopied: "テキストをコピーしました",
         copiedToClipboard: "クリップボードにコピーしました",
         ocrNoText: "テキストが見つかりません",
+        ocrRestartNeeded: "テキスト認識に失敗しました。Vorssaintを再起動してもう一度お試しください。",
+        ocrBasicReadingNote: "基本認識でコピーしました。アクセント付き文字を読み取るにはVorssaintを再起動してください。",
         qrScanName: "QRコードをスキャン",
         qrScanCaption: "画面の範囲を選択します。QRコードがあれば、コピーまたはリンクを開けるように内容を表示します。",
         qrScanNone: "QRコードが見つかりません",

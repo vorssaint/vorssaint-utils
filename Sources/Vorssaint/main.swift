@@ -3,6 +3,10 @@
 
 import AppKit
 
+// A fresh process for one text recognition (issue #3844). It reads no
+// preferences and touches no state, so it comes before everything else.
+TextRecognitionRecovery.runIfRequestedAndExit()
+
 // Select backup mode before cleanup and diagnostic arguments can act. Invalid
 // backup commands must leave files, input mappings and recovery journals alone.
 if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {

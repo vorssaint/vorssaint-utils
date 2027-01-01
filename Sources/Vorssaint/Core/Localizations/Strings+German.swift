@@ -193,6 +193,8 @@ extension Strings {
         ocrCopied: "Text kopiert",
         copiedToClipboard: "In die Zwischenablage kopiert",
         ocrNoText: "Kein Text gefunden",
+        ocrRestartNeeded: "Die Texterkennung ist fehlgeschlagen. Starte Vorssaint neu und versuche es erneut.",
+        ocrBasicReadingNote: "Mit einfacher Erkennung kopiert. Starte Vorssaint neu, um Akzente zu lesen.",
         qrScanName: "QR-Code scannen",
         qrScanCaption: "Wähle einen Bildschirmbereich aus. Ein QR-Code darin wird gezeigt, damit du ihn kopieren oder den Link öffnen kannst.",
         qrScanNone: "Kein QR-Code gefunden",

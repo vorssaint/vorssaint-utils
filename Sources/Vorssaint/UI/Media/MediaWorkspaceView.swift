@@ -1664,6 +1664,7 @@ struct MediaWorkspaceView: View {
                           maxSeconds)
         case .targetTooSmall: return l10n.s.mediaErrorTargetTooSmall
         case .watermarkUnavailable: return imageText.noLogo
+        case .recognitionNeedsRestart: return l10n.s.ocrRestartNeeded
         case .cancelled: return l10n.s.mediaCancelled
         case let .failed(message): return message.isEmpty ? l10n.s.mediaErrorUnsupported : message
         }
