@@ -43,10 +43,17 @@ struct PanelWindowLayoutView: View {
             actionGroup(title: text.quarterColumns, actions: [
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
             ])
-            actionGroup(title: text.sixths, actions: [
-                .topLeftSixth, .topCenterSixth, .topRightSixth,
-                .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
-            ])
+            // Grouped so the stack stays within the ten-view ViewBuilder limit.
+            Group {
+                actionGroup(title: text.sixths, actions: [
+                    .topLeftSixth, .topCenterSixth, .topRightSixth,
+                    .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
+                ])
+                actionGroup(title: text.eighths, actions: [
+                    .topLeftEighth, .topCenterLeftEighth, .topCenterRightEighth, .topRightEighth,
+                    .bottomLeftEighth, .bottomCenterLeftEighth, .bottomCenterRightEighth, .bottomRightEighth,
+                ])
+            }
             actionGroup(title: text.corners, actions: [.topLeft, .topRight, .bottomLeft, .bottomRight])
             actionGroup(title: text.other, actions: [
                 .maximize, .marginMaximize, .fullScreen, .center, .previousDisplay, .nextDisplay, .restore,

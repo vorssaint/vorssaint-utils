@@ -1560,6 +1560,14 @@ enum ClipboardFeatureTests {
                    && !layoutStrings.bottomCenterSixth.isEmpty
                    && !layoutStrings.bottomRightSixth.isEmpty,
                    "\(language.rawValue) window sixth layout labels are localized")
+            let eighthLabels = [layoutStrings.eighths,
+                                layoutStrings.topLeftEighth, layoutStrings.topCenterLeftEighth,
+                                layoutStrings.topCenterRightEighth, layoutStrings.topRightEighth,
+                                layoutStrings.bottomLeftEighth, layoutStrings.bottomCenterLeftEighth,
+                                layoutStrings.bottomCenterRightEighth, layoutStrings.bottomRightEighth]
+            suite.expect(eighthLabels.allSatisfy { !$0.isEmpty }
+                   && Set(eighthLabels).count == eighthLabels.count,
+                   "\(language.rawValue) window eighth layout labels are localized and tell the cells apart")
             suite.expect(!layoutStrings.gestureSection.isEmpty
                    && !layoutStrings.gestureEnable.isEmpty
                    && !layoutStrings.gestureCaption.isEmpty

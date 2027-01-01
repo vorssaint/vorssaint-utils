@@ -34,6 +34,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
     case leftQuarter, leftMiddleQuarter, rightMiddleQuarter, rightQuarter
     case topLeftSixth, topCenterSixth, topRightSixth
     case bottomLeftSixth, bottomCenterSixth, bottomRightSixth
+    case topLeftEighth, topCenterLeftEighth, topCenterRightEighth, topRightEighth
+    case bottomLeftEighth, bottomCenterLeftEighth, bottomCenterRightEighth, bottomRightEighth
     case topLeft, topRight, bottomLeft, bottomRight
     case maximize, marginMaximize, fullScreen, center
     case previousDisplay, nextDisplay, restore
@@ -48,6 +50,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
         .topLeftSixth, .topCenterSixth, .topRightSixth,
         .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
+        .topLeftEighth, .topCenterLeftEighth, .topCenterRightEighth, .topRightEighth,
+        .bottomLeftEighth, .bottomCenterLeftEighth, .bottomCenterRightEighth, .bottomRightEighth,
         .topLeft, .topRight, .bottomLeft, .bottomRight,
         .maximize, .marginMaximize, .fullScreen, .center, .restore,
         .previousDisplay, .nextDisplay,
@@ -113,6 +117,14 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return 68
         case .rightMiddleQuarter: return 69
         case .rightQuarter: return 70
+        case .topLeftEighth: return 71
+        case .topCenterLeftEighth: return 72
+        case .topCenterRightEighth: return 73
+        case .topRightEighth: return 74
+        case .bottomLeftEighth: return 75
+        case .bottomCenterLeftEighth: return 76
+        case .bottomCenterRightEighth: return 77
+        case .bottomRightEighth: return 78
         }
     }
 
@@ -164,6 +176,14 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomLeftSixth: return DefaultsKey.windowLayoutShortcutBottomLeftSixth
         case .bottomCenterSixth: return DefaultsKey.windowLayoutShortcutBottomCenterSixth
         case .bottomRightSixth: return DefaultsKey.windowLayoutShortcutBottomRightSixth
+        case .topLeftEighth: return DefaultsKey.windowLayoutShortcutTopLeftEighth
+        case .topCenterLeftEighth: return DefaultsKey.windowLayoutShortcutTopCenterLeftEighth
+        case .topCenterRightEighth: return DefaultsKey.windowLayoutShortcutTopCenterRightEighth
+        case .topRightEighth: return DefaultsKey.windowLayoutShortcutTopRightEighth
+        case .bottomLeftEighth: return DefaultsKey.windowLayoutShortcutBottomLeftEighth
+        case .bottomCenterLeftEighth: return DefaultsKey.windowLayoutShortcutBottomCenterLeftEighth
+        case .bottomCenterRightEighth: return DefaultsKey.windowLayoutShortcutBottomCenterRightEighth
+        case .bottomRightEighth: return DefaultsKey.windowLayoutShortcutBottomRightEighth
         }
     }
 
@@ -191,6 +211,8 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .nextDisplay: return .windowLayoutNextDisplayDefault
         case .topLeftSixth, .topCenterSixth, .topRightSixth,
                 .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
+                .topLeftEighth, .topCenterLeftEighth, .topCenterRightEighth, .topRightEighth,
+                .bottomLeftEighth, .bottomCenterLeftEighth, .bottomCenterRightEighth, .bottomRightEighth,
                 .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
                 .topQuarter, .upperMiddleQuarter, .lowerMiddleQuarter, .bottomQuarter,
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
@@ -277,6 +299,14 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomLeftSixth: return text.bottomLeftSixth
         case .bottomCenterSixth: return text.bottomCenterSixth
         case .bottomRightSixth: return text.bottomRightSixth
+        case .topLeftEighth: return text.topLeftEighth
+        case .topCenterLeftEighth: return text.topCenterLeftEighth
+        case .topCenterRightEighth: return text.topCenterRightEighth
+        case .topRightEighth: return text.topRightEighth
+        case .bottomLeftEighth: return text.bottomLeftEighth
+        case .bottomCenterLeftEighth: return text.bottomCenterLeftEighth
+        case .bottomCenterRightEighth: return text.bottomCenterRightEighth
+        case .bottomRightEighth: return text.bottomRightEighth
         case .previousDisplay: return text.previousDisplay
         case .nextDisplay: return text.nextDisplay
         }
@@ -314,6 +344,15 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomLeftSixth, .bottomLeft: return "arrow.down.left"
         case .bottomCenterSixth: return "arrow.down"
         case .bottomRightSixth, .bottomRight: return "arrow.down.right"
+        // Eighths fill a 4 by 2 grid, numbered left to right from the top row.
+        case .topLeftEighth: return "1.square"
+        case .topCenterLeftEighth: return "2.square"
+        case .topCenterRightEighth: return "3.square"
+        case .topRightEighth: return "4.square"
+        case .bottomLeftEighth: return "5.square"
+        case .bottomCenterLeftEighth: return "6.square"
+        case .bottomCenterRightEighth: return "7.square"
+        case .bottomRightEighth: return "8.square"
         case .maximize: return "arrow.up.left.and.arrow.down.right"
         case .marginMaximize: return "rectangle.inset.filled"
         case .fullScreen: return "rectangle.fill"
@@ -707,6 +746,30 @@ enum WindowLayoutGeometry {
         case .bottomRightSixth:
             return CGRect(x: visibleFrame.maxX - thirdWidth, y: visibleFrame.minY,
                           width: thirdWidth, height: halfHeight).integral
+        case .topLeftEighth:
+            return CGRect(x: visibleFrame.minX, y: visibleFrame.midY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .topCenterLeftEighth:
+            return CGRect(x: visibleFrame.minX + quarterWidth, y: visibleFrame.midY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .topCenterRightEighth:
+            return CGRect(x: visibleFrame.minX + quarterWidth * 2, y: visibleFrame.midY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .topRightEighth:
+            return CGRect(x: visibleFrame.maxX - quarterWidth, y: visibleFrame.midY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .bottomLeftEighth:
+            return CGRect(x: visibleFrame.minX, y: visibleFrame.minY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .bottomCenterLeftEighth:
+            return CGRect(x: visibleFrame.minX + quarterWidth, y: visibleFrame.minY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .bottomCenterRightEighth:
+            return CGRect(x: visibleFrame.minX + quarterWidth * 2, y: visibleFrame.minY,
+                          width: quarterWidth, height: halfHeight).integral
+        case .bottomRightEighth:
+            return CGRect(x: visibleFrame.maxX - quarterWidth, y: visibleFrame.minY,
+                          width: quarterWidth, height: halfHeight).integral
         case .topLeft:
             return CGRect(x: visibleFrame.minX, y: visibleFrame.midY,
                           width: halfWidth, height: halfHeight).integral
@@ -779,22 +842,22 @@ enum WindowLayoutGeometry {
         case .rightThird, .rightTwoThirds, .rightMiddleQuarter, .rightQuarter:
             origin.x = targetRect.maxX - size.width
             origin.y = targetRect.minY
-        case .topLeftSixth:
+        case .topLeftSixth, .topLeftEighth, .topCenterLeftEighth:
             origin.x = targetRect.minX
             origin.y = targetRect.maxY - size.height
         case .topCenterSixth:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.maxY - size.height
-        case .topRightSixth:
+        case .topRightSixth, .topRightEighth, .topCenterRightEighth:
             origin.x = targetRect.maxX - size.width
             origin.y = targetRect.maxY - size.height
-        case .bottomLeftSixth:
+        case .bottomLeftSixth, .bottomLeftEighth, .bottomCenterLeftEighth:
             origin.x = targetRect.minX
             origin.y = targetRect.minY
         case .bottomCenterSixth:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.minY
-        case .bottomRightSixth:
+        case .bottomRightSixth, .bottomRightEighth, .bottomCenterRightEighth:
             origin.x = targetRect.maxX - size.width
             origin.y = targetRect.minY
         case .topLeft:
@@ -876,7 +939,7 @@ enum WindowLayoutGeometry {
             return abs(actualRect.maxX - targetRect.maxX) <= anchorTolerance
                 && fullHeight
                 && overlap > 0.45
-        case .topLeftSixth:
+        case .topLeftSixth, .topLeftEighth, .topCenterLeftEighth:
             return abs(actualRect.minX - targetRect.minX) <= anchorTolerance
                 && abs(actualRect.maxY - targetRect.maxY) <= anchorTolerance
                 && overlap > 0.35
@@ -884,11 +947,11 @@ enum WindowLayoutGeometry {
             return abs(actualRect.midX - targetRect.midX) <= anchorTolerance
                 && abs(actualRect.maxY - targetRect.maxY) <= anchorTolerance
                 && overlap > 0.35
-        case .topRightSixth:
+        case .topRightSixth, .topRightEighth, .topCenterRightEighth:
             return abs(actualRect.maxX - targetRect.maxX) <= anchorTolerance
                 && abs(actualRect.maxY - targetRect.maxY) <= anchorTolerance
                 && overlap > 0.35
-        case .bottomLeftSixth:
+        case .bottomLeftSixth, .bottomLeftEighth, .bottomCenterLeftEighth:
             return abs(actualRect.minX - targetRect.minX) <= anchorTolerance
                 && abs(actualRect.minY - targetRect.minY) <= anchorTolerance
                 && overlap > 0.35
@@ -896,7 +959,7 @@ enum WindowLayoutGeometry {
             return abs(actualRect.midX - targetRect.midX) <= anchorTolerance
                 && abs(actualRect.minY - targetRect.minY) <= anchorTolerance
                 && overlap > 0.35
-        case .bottomRightSixth:
+        case .bottomRightSixth, .bottomRightEighth, .bottomCenterRightEighth:
             return abs(actualRect.maxX - targetRect.maxX) <= anchorTolerance
                 && abs(actualRect.minY - targetRect.minY) <= anchorTolerance
                 && overlap > 0.35
