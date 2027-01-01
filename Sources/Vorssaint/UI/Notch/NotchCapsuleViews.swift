@@ -296,7 +296,7 @@ struct NotchCapsuleMusicStrip: View {
                 .padding(.horizontal, CapsuleLayout.endPadding)
                 .frame(maxWidth: .infinity)
                 ZStack {
-                    NotchLiveEqualizerBars(isPlaying: playing && !showsControl,
+                    NotchMusicIndicator(isPlaying: playing && !showsControl,
                                            bars: NotchLayout.compactMusicBarCount,
                                            barWidth: NotchLayout.compactMusicBarWidth,
                                            height: CapsuleLayout.barsHeight(geometry),

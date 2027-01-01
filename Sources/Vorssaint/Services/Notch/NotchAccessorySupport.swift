@@ -30,6 +30,34 @@ enum NotchAccessorySupport {
         }
     }
 
+    /// What the island's music indicator shows while sound goes to
+    /// headphones: wired earphones, wireless earbuds or an over-ear headset.
+    /// A cable says nothing of the shape, so a wired output counts as
+    /// earphones unless its name says it is a headset.
+    static func headphoneSymbol(name: String, wireless: Bool) -> String {
+        let model = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
+        if model.contains("airpods max") { return "airpodsmax" }
+        if model.contains("airpods pro") { return "airpodspro" }
+        if model.contains("airpods") { return "airpods" }
+        let headsetTerms = ["casque", "headset", "over-ear", "over ear", "on-ear", "on ear", "studio", "solo",
+                            "quietcomfort", "wh-", "wh1", "momentum", "kopfhorer"]
+        if headsetTerms.contains(where: model.contains) { return "headphones" }
+        if wireless { return model.contains("headphone") ? "headphones" : "earbuds" }
+        return "earpods"
+    }
+
+    /// A USB output named only for its chip ("USB-Audio-1.0", "USB Audio
+    /// Device") is in practice a USB-C headphone adapter or earphones: speakers
+    /// and audio interfaces carry their maker's model name.
+    static func isGenericUSBAudio(name: String) -> Bool {
+        let model = name.lowercased().replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        let generic = ["usb audio", "usb audio device", "usb2 0 audio", "usb c audio", "usb c to 3 5mm",
+                       "usb c to 3 5mm headphone jack adapter", "usb pnp sound device", "usb sound device",
+                       "usb audio 1 0", "usb audio 2 0", "type c audio", "usb c headphone adapter"]
+        return generic.contains(model) || model.hasPrefix("usb audio ") || model.contains("headphone jack")
+    }
+
     /// Phones, tablets, computers and network access points are not
     /// accessories, and their Bluetooth links come and go without anyone
     /// reaching for them. Every other class announces a connection,
