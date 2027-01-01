@@ -74,4 +74,25 @@ enum KillProcessSupport {
         }
         return false
     }
+
+    /// What an empty process list means. A list keeps being empty after a
+    /// successful load when the search matches nothing, and that must stay a
+    /// plain empty result; only a request that finished without ever loading
+    /// is retryable, so a view that refreshes on appearance or a click does
+    /// not sit on a spinner for a request that already ended.
+    enum ListState: Equatable {
+        case entries
+        case empty
+        case failed
+        case loading
+    }
+
+    static func listState(hasVisibleEntries: Bool,
+                          hasLoadedOnce: Bool,
+                          refreshFailed: Bool) -> ListState {
+        if hasVisibleEntries { return .entries }
+        if hasLoadedOnce { return .empty }
+        if refreshFailed { return .failed }
+        return .loading
+    }
 }
