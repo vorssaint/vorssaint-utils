@@ -9,6 +9,7 @@ struct NotchSettings: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var notch = NotchService.shared
+    @ObservedObject private var displayArrangement = NotchDisplayArrangementService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.notchGesturesEnabled) private var gesturesEnabled = true
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
@@ -19,6 +20,10 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
     @AppStorage(DefaultsKey.notchCameraEnabled) private var cameraEnabled = true
     @AppStorage(DefaultsKey.notchAccessoriesEnabled) private var accessoriesEnabled = true
+    @AppStorage(DefaultsKey.notchDisplayArrangementEnabled) private var displayArrangementEnabled = true
+    @AppStorage(DefaultsKey.notchDisplayArrangementDismissDelay) private var displayArrangementDismissDelay = 6.0
+    @AppStorage(DefaultsKey.notchDisplayArrangementQuietList) private var displayArrangementQuietList = ""
+    @State private var newProfileName = ""
     @AppStorage(DefaultsKey.notchCalendarEnabled) private var calendarEnabled = true
     @AppStorage(DefaultsKey.notchCalendarCountdown) private var calendarCountdown = false
     @AppStorage(DefaultsKey.notchCalendarCountdownLead) private var calendarCountdownLead = NotchCalendarSupport.defaultCountdownLeadMinutes
@@ -565,10 +570,118 @@ struct NotchSettings: View {
         case .watch:
             NotchWatchSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
+        case .displays:
+            let arrangement = FeatureStrings.notchDisplayArrangement(l10n.language)
+            SettingsMenuRow(symbol: "timer", title: editor.closeTime, selection: Binding(
+                get: { displayArrangementDismissDelay }, set: { displayArrangementDismissDelay = $0 })) {
+                ForEach(Self.displayArrangementDismissDelayOptions, id: \.self) { seconds in
+                    Text(seconds == 0 ? FeatureStrings.notchAgents(l10n.language).off
+                         : AgentFormat.duration(seconds, locale: l10n.language.formattingLocale(), style: .short)).tag(seconds)
+                }
+            }
+            let quietKeys = DisplayArrangementSupport.parseQuietList(displayArrangementQuietList).sorted()
+            if !quietKeys.isEmpty {
+                Divider()
+                ForEach(quietKeys, id: \.self) { key in
+                    let name = NotchDisplayArrangementService.shared.name(
+                        for: DisplayArrangementSupport.DisplayIdentity(key: key))
+                    // Not a SettingsRow: its title would be the display's own
+                    // name, which Settings search cannot index (it names no
+                    // fixed setting, only whichever monitor is plugged in).
+                    HStack(spacing: 12) {
+                        Image(systemName: "display")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26, height: 26)
+                            .background(Color.accentColor.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        Text(name)
+                        Spacer(minLength: 12)
+                        Button {
+                            var quiet = DisplayArrangementSupport.parseQuietList(displayArrangementQuietList)
+                            quiet.remove(key)
+                            displayArrangementQuietList = DisplayArrangementSupport.encodeQuietList(quiet)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help(arrangement.quietListRemove)
+                        .accessibilityLabel("\(arrangement.quietListRemove), \(name)")
+                    }
+                }
+            }
+            let known = displayArrangement.visibleIdentities
+            if !known.isEmpty {
+                Divider()
+                ForEach(known, id: \.self) { id in nicknameRow(id, text: arrangement) }
+            }
+            Divider()
+            displaySetupsSection(arrangement)
         case .mixer, .system, .tools:
             EmptyView()
         }
     }
+
+    /// A connected display's own name alongside the nickname the person can
+    /// add — the system name already comes from macOS, so this is the only
+    /// field worth typing into.
+    private func nicknameRow(_ id: DisplayArrangementSupport.DisplayIdentity,
+                             text: NotchDisplayArrangementStrings) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "display")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26, height: 26)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Text(displayArrangement.name(for: id))
+            Spacer(minLength: 12)
+            TextField(text.nicknameFieldPlaceholder, text: Binding(
+                get: { displayArrangement.nickname(for: id) ?? "" },
+                set: { displayArrangement.setNickname($0, for: id) }))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 140)
+        }
+    }
+
+    /// Named snapshots of the current display positions. Saving one captures
+    /// whatever is connected right now; reconnecting that exact set later
+    /// reapplies it without the island ever opening.
+    private func displaySetupsSection(_ text: NotchDisplayArrangementStrings) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text.setupsTitle).font(.footnote).foregroundStyle(.secondary)
+            ForEach(displayArrangement.profiles, id: \.name) { profile in
+                HStack(spacing: 12) {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 26, height: 26)
+                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    Text(profile.name)
+                    Spacer(minLength: 12)
+                    Button {
+                        displayArrangement.deleteProfile(named: profile.name)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(text.setupsDelete)
+                    .accessibilityLabel("\(text.setupsDelete), \(profile.name)")
+                }
+            }
+            HStack(spacing: 8) {
+                TextField(text.setupsNamePlaceholder, text: $newProfileName)
+                    .textFieldStyle(.roundedBorder)
+                Button(text.setupsSaveCurrent) {
+                    displayArrangement.saveProfile(named: newProfileName.trimmingCharacters(in: .whitespacesAndNewlines))
+                    newProfileName = ""
+                }
+                .disabled(newProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || displayArrangement.visibleIdentities.isEmpty)
+            }
+        }
+    }
+
+    private static let displayArrangementDismissDelayOptions: [Double] = [3, 6, 10, 20, 0]
 
     private var activityPage: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -609,9 +722,10 @@ struct NotchSettings: View {
                     && NotchSupport.modules().contains(.clipboard)
                 let capturesAvailable = AppFeature.screenshot.isAvailable && NotchSupport.modules().contains(.captures)
                 let musicAvailable = NotchSupport.modules().contains(.music)
+                let displayArrangementAvailable = AppFeature.notchDisplayArrangement.isAvailable
                 let reserves = ![volumeAvailable, brightnessAvailable, keyboardLightAvailable, microphoneAvailable,
                                  batteryAvailable || !hasBattery, accessoriesAvailable, clipboardAvailable, capturesAvailable,
-                                 musicAvailable].allSatisfy { $0 }
+                                 musicAvailable, displayArrangementAvailable].allSatisfy { $0 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: 10)], spacing: 10) {
                     toggleCard(text.volume, symbol: "speaker.wave.2", value: $volume, available: volumeAvailable,
                                reason: AppFeature.mixer.enableReason(l10n), reservesReason: reserves,
@@ -659,6 +773,10 @@ struct NotchSettings: View {
                     // this card never waits on another feature.
                     toggleCard(text.inputSource, symbol: "keyboard", value: $inputSource,
                                available: true, reservesReason: reserves)
+                    toggleCard(FeatureStrings.notchDisplayArrangement(l10n.language).title, symbol: "display.2",
+                               value: $displayArrangementEnabled, available: displayArrangementAvailable,
+                               reason: AppFeature.notchDisplayArrangement.enableReason(l10n), reservesReason: reserves,
+                               unavailableAction: { AppFeature.notchDisplayArrangement.showInFeatures() })
                 }
                 if accessoriesEnabled { Text(FeatureStrings.notchActivities(l10n.language).accessoryDescription).font(.caption).foregroundStyle(.secondary) }
                 if (volume && volumeAvailable) || (brightness && brightnessAvailable) || (keyboardLight && keyboardLightAvailable) {
@@ -899,7 +1017,7 @@ struct NotchSettings: View {
     /// The one feature a page needs; Captures and System accept any of several.
     private func moduleFeature(_ module: NotchModule) -> AppFeature? {
         switch module {
-        case .controls, .music, .captures, .system: return nil
+        case .controls, .music, .captures, .system, .displays: return nil
         case .mixer: return .mixer
         case .clipboard: return .clipboardHistory
         case .files: return .shelf

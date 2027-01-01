@@ -602,6 +602,12 @@ def main():
           .replace("CGGetOnlineDisplayList(", "readDock(")
           .replace("CGDisplayIsBuiltin(", "isPanel(")
           .replace("CGDisplayIsAsleep(", "isAsleep(")
+          # The lid-restore hook talks to the real LidBrightnessWatcher
+          # singleton, which this fixture has no stand-in for and does not
+          # exercise.
+          .replace("        if isPanel(id) > 0 {\n"
+                   "            LidBrightnessWatcher.shared.userAdjustedBuiltInBrightness(to: clamped)\n"
+                   "        }\n", "")
           + "}\n}\n")
     speaker_panel = "Sources/Vorssaint/UI/MenuPanel/BrightnessSection.swift"
     write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\nimport SwiftUI\n"
