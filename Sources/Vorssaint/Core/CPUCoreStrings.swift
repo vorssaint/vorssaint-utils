@@ -13,6 +13,8 @@ struct CPUCoreFeatureStrings {
     let apps: String
     /// Settings switch for the per-core bars under CPU.
     let perCore: String
+    /// Settings switch for each core class's clock speed beside its bars.
+    let clockSpeed: String
 }
 
 extension FeatureStrings {
@@ -48,7 +50,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Performance",
         efficiencyCores: "Efficiency",
         apps: "Apps using CPU",
-        perCore: "Per core"
+        perCore: "Per core",
+        clockSpeed: "Clock speed"
     )
 
     static let nl = CPUCoreFeatureStrings(
@@ -59,7 +62,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Prestatie",
         efficiencyCores: "Efficiëntie",
         apps: "Apps die CPU gebruiken",
-        perCore: "Per kern"
+        perCore: "Per kern",
+        clockSpeed: "Klokfrequentie"
     )
 
     static let ptBR = CPUCoreFeatureStrings(
@@ -70,7 +74,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Desempenho",
         efficiencyCores: "Eficiência",
         apps: "Apps usando CPU",
-        perCore: "Por núcleo"
+        perCore: "Por núcleo",
+        clockSpeed: "Velocidade do clock"
     )
 
     static let tr = CPUCoreFeatureStrings(
@@ -81,7 +86,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Performans",
         efficiencyCores: "Verimlilik",
         apps: "CPU kullanan uygulamalar",
-        perCore: "Çekirdek başına"
+        perCore: "Çekirdek başına",
+        clockSpeed: "Saat hızı"
     )
 
     static let ru = CPUCoreFeatureStrings(
@@ -92,7 +98,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Производительность",
         efficiencyCores: "Эффективность",
         apps: "Приложения, использующие CPU",
-        perCore: "По ядрам"
+        perCore: "По ядрам",
+        clockSpeed: "Тактовая частота"
     )
 
     static let es = CPUCoreFeatureStrings(
@@ -103,7 +110,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Rendimiento",
         efficiencyCores: "Eficiencia",
         apps: "Apps usando CPU",
-        perCore: "Por núcleo"
+        perCore: "Por núcleo",
+        clockSpeed: "Velocidad de reloj"
     )
 
     static let ca = CPUCoreFeatureStrings(
@@ -114,7 +122,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Rendiment",
         efficiencyCores: "Eficiència",
         apps: "Apps que fan servir la CPU",
-        perCore: "Per nucli"
+        perCore: "Per nucli",
+        clockSpeed: "Velocitat de rellotge"
     )
 
     static let sk = CPUCoreFeatureStrings(
@@ -125,7 +134,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Výkonné",
         efficiencyCores: "Úsporné",
         apps: "Aplikácie využívajúce CPU",
-        perCore: "Po jadrách"
+        perCore: "Po jadrách",
+        clockSpeed: "Taktovacia frekvencia"
     )
 
     static let cs = CPUCoreFeatureStrings(
@@ -136,7 +146,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Výkonná",
         efficiencyCores: "Úsporná",
         apps: "Aplikace využívající CPU",
-        perCore: "Po jádrech"
+        perCore: "Po jádrech",
+        clockSpeed: "Taktovací frekvence"
     )
     static let de = CPUCoreFeatureStrings(
         title: "Logische CPU-Kerne",
@@ -146,7 +157,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Leistung",
         efficiencyCores: "Effizienz",
         apps: "Apps mit CPU-Last",
-        perCore: "Pro Kern"
+        perCore: "Pro Kern",
+        clockSpeed: "Taktfrequenz"
     )
 
     static let fr = CPUCoreFeatureStrings(
@@ -157,7 +169,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Performance",
         efficiencyCores: "Efficacité",
         apps: "Apps utilisant le CPU",
-        perCore: "Par cœur"
+        perCore: "Par cœur",
+        clockSpeed: "Fréquence d’horloge"
     )
 
     static let it = CPUCoreFeatureStrings(
@@ -168,7 +181,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Prestazioni",
         efficiencyCores: "Efficienza",
         apps: "App che usano la CPU",
-        perCore: "Per core"
+        perCore: "Per core",
+        clockSpeed: "Frequenza di clock"
     )
 
     static let ja = CPUCoreFeatureStrings(
@@ -179,7 +193,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "高性能",
         efficiencyCores: "高効率",
         apps: "CPUを使用中のアプリ",
-        perCore: "コアごと"
+        perCore: "コアごと",
+        clockSpeed: "クロック速度"
     )
 
     static let ko = CPUCoreFeatureStrings(
@@ -190,7 +205,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "성능",
         efficiencyCores: "효율",
         apps: "CPU를 사용하는 앱",
-        perCore: "코어별"
+        perCore: "코어별",
+        clockSpeed: "클럭 속도"
     )
 
     static let uk = CPUCoreFeatureStrings(
@@ -201,7 +217,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "Продуктивні",
         efficiencyCores: "Енергоефективні",
         apps: "Програми, що використовують CPU",
-        perCore: "По ядрах"
+        perCore: "По ядрах",
+        clockSpeed: "Тактова частота"
     )
     static let zhHans = CPUCoreFeatureStrings(
         title: "CPU 逻辑核心",
@@ -211,7 +228,8 @@ extension CPUCoreFeatureStrings {
         performanceCores: "性能核心",
         efficiencyCores: "能效核心",
         apps: "正在使用 CPU 的 App",
-        perCore: "每个核心"
+        perCore: "每个核心",
+        clockSpeed: "时钟频率"
     )
 
     static let zhTW = CPUCoreFeatureStrings(
@@ -222,6 +240,7 @@ extension CPUCoreFeatureStrings {
         performanceCores: "效能核心",
         efficiencyCores: "節能核心",
         apps: "正使用 CPU 的 App",
-        perCore: "每個核心"
+        perCore: "每個核心",
+        clockSpeed: "時脈速度"
     )
 }

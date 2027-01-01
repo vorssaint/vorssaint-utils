@@ -76,6 +76,15 @@ enum SystemMonitorPlanTests {
         suite.expect(!monitor.currentPlan(defaults: defaults).needCPUCores,
                      "the Per core switch stops reading every core")
         defaults.set(true, forKey: DefaultsKey.monitorSysCPUCores)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needCPUClock,
+                     "the clock speed is off until the user turns it on")
+        defaults.set(true, forKey: DefaultsKey.monitorSysCPUClock)
+        suite.expect(monitor.currentPlan(defaults: defaults).needCPUClock,
+                     "the clock speed is read once the user turns it on")
+        defaults.set(false, forKey: DefaultsKey.monitorSysCPUCores)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needCPUClock,
+                     "the clock speed is not read without the per-core bars it labels")
+        defaults.set(true, forKey: DefaultsKey.monitorSysCPUCores)
         monitor.menuPanelNeeds = .none
         suite.expect(!monitor.currentPlan(defaults: defaults).needCPUCores,
                      "a closed panel does not read every core")

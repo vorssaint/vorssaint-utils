@@ -19,6 +19,7 @@ struct MonitorPanelConfig: View {
     @AppStorage(DefaultsKey.monitorSysTemps) private var sysTemps = true
     @AppStorage(DefaultsKey.monitorSysCPU) private var sysCPU = true
     @AppStorage(DefaultsKey.monitorSysCPUCores) private var sysCPUCores = true
+    @AppStorage(DefaultsKey.monitorSysCPUClock) private var sysCPUClock = false
     @AppStorage(DefaultsKey.monitorSysGPU) private var sysGPU = true
     @AppStorage(DefaultsKey.monitorPwrTemperature) private var pwrTemperature = true
     @AppStorage(DefaultsKey.monitorSysBattery) private var sysBattery = true
@@ -128,9 +129,14 @@ struct MonitorPanelConfig: View {
                              MonitorTokenOption(symbol: "square.grid.3x2",
                                                 title: FeatureStrings.cpuCores(l10n.language).perCore,
                                                 isOn: $sysCPUCores)
+                             MonitorTokenOption(symbol: "speedometer",
+                                                title: FeatureStrings.cpuCores(l10n.language).clockSpeed,
+                                                isOn: $sysCPUClock)
+                                 .disabled(!sysCPUCores)
                          }),
                          summary: summary([(l10n.s.monitorGraphsSection, graphCPU),
-                                           (FeatureStrings.cpuCores(l10n.language).perCore, sysCPUCores)]))
+                                           (FeatureStrings.cpuCores(l10n.language).perCore, sysCPUCores),
+                                           (FeatureStrings.cpuCores(l10n.language).clockSpeed, sysCPUClock && sysCPUCores)]))
             }
             if AppFeature.monitorGPU.isAvailable {
                 itemTile(l10n.s.gpuLabel, symbol: MenuBarMetric.gpu.symbolName, value: $sysGPU, available: available,
