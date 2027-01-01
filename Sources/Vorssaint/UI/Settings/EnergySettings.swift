@@ -55,6 +55,10 @@ struct EnergySettings: View {
                         .settingsSectionAnchor(.keepAwake, cornerRadius: 16)
                     keepAwakeOptionsCard
                 }
+                if (focus == nil || focus == .chargeLimit), AppFeature.chargeLimit.isAvailable {
+                    ChargeLimitSettingsCard()
+                        .settingsSectionAnchor(.chargeLimit, cornerRadius: 16)
+                }
                 if (focus == nil || focus == .brightness), AppFeature.brightness.isAvailable {
                     displaysCard
                         .settingsSectionAnchor(.brightness, cornerRadius: 16)
@@ -101,6 +105,7 @@ struct EnergySettings: View {
 
     private var pageTitle: String {
         switch focus {
+        case .chargeLimit: return FeatureStrings.chargeLimit(l10n.language).title
         case .keepAwake: return l10n.s.keepAwakeTitle
         case .brightness: return FeatureStrings.brightness(l10n.language).pageTitle
         case .extraBrightness: return l10n.s.extraBrightnessName
@@ -111,6 +116,7 @@ struct EnergySettings: View {
 
     private var pageDescription: String {
         switch focus {
+        case .chargeLimit: return FeatureStrings.chargeLimit(l10n.language).description
         case .keepAwake: return FeatureStrings.hub(l10n.language).descKeepAwake
         case .brightness: return FeatureStrings.brightness(l10n.language).hubDescription
         case .extraBrightness: return FeatureStrings.hub(l10n.language).descExtraBrightness
@@ -561,5 +567,47 @@ private struct DisplayRenameButton: View {
         } message: {
             Text(display.name)
         }
+    }
+}
+
+private struct ChargeLimitSettingsCard: View {
+    @ObservedObject private var control = ChargeLimitControl.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        SettingsCard {
+            if let reason = AppFeature.chargeLimit.hardwareUnsupportedReason {
+                Text(reason).foregroundStyle(.secondary)
+            } else {
+                if let battery = control.battery {
+                    SettingsRow(symbol: battery.isCharging ? "battery.100.bolt" : "battery.75",
+                                title: l10n.s.batteryCharge, caption: status(battery)) {
+                        Text("\(battery.percent)%").monospacedDigit()
+                    }
+                    Divider()
+                }
+                ChargeLimitPicker(inSettings: true)
+                if let mode = control.state?.optimization {
+                    let strings = FeatureStrings.chargeLimit(l10n.language)
+                    Divider()
+                    SettingsRow(symbol: "battery.100.bolt", title: strings.optimized,
+                                caption: mode == .untilTomorrow ? strings.suspended : strings.explanation) {
+                        Toggle(strings.optimized, isOn: Binding(get: { mode == .on },
+                                                               set: control.toggleOptimization))
+                            .labelsHidden()
+                            .disabled(control.changing)
+                    }
+                }
+            }
+        }
+    }
+
+    private func status(_ battery: BatteryInfo) -> String {
+        if battery.isCharging { return l10n.s.powerCharging }
+        if battery.isOnExternalPower {
+            let strings = FeatureStrings.chargeLimit(l10n.language)
+            return control.state?.onHold == true ? strings.hold : strings.pluggedIn
+        }
+        return battery.isOnBattery ? l10n.s.powerOnBattery : l10n.s.powerUnavailable
     }
 }

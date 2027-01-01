@@ -1828,6 +1828,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             menu.addItem(durationsItem)
         }
 
+        MainActor.assumeIsolated { ChargeLimitControl.shared.addSubmenu(to: menu) }
+
         if AppFeature.cleaningMode.isAvailable {
             let cleaningItem = NSMenuItem(title: strings.cleaningMenuItem,
                                           action: #selector(menuCleaningMode), keyEquivalent: "")
