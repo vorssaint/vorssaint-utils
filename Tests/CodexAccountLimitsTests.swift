@@ -26,10 +26,12 @@ enum CodexAccountLimitsTests {
     }
 
     private static func strings(_ suite: TestSuite) {
-        // The app speaks to the person formally in Russian and Ukrainian.
+        // The app speaks to the person formally in Russian, Ukrainian and Belarusian.
         let informal: [AppLanguage: String] = [
             .ru: #"(?i)\b(выбери|войди|обнови|попробуй|ты|тебе|тебя|твой|твоя)\b"#,
-            .uk: #"(?i)\b(вибери|увійди|онови|спробуй|ти|тобі|тебе|твій|твоя)\b"#]
+            .uk: #"(?i)\b(вибери|увійди|онови|спробуй|ти|тобі|тебе|твій|твоя)\b"#,
+            .be: #"(?i)\b(выберы|ўвайдзі|абнаві|паспрабуй|ты|табе|цябе|твой|твая)\b"#,
+        ]
         for (language, pattern) in informal {
             let text = Mirror(reflecting: FeatureStrings.codexAccounts(language)).children.compactMap { $0.value as? String }
             suite.expect(!text.isEmpty && text.allSatisfy { $0.range(of: pattern, options: .regularExpression) == nil },

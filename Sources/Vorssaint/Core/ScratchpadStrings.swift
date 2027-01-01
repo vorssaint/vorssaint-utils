@@ -76,6 +76,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -914,6 +915,56 @@ extension ScratchpadFeatureStrings {
         formatMarks: "格式",
         textSize: "文字大小"
     )
+
+    static let be = ScratchpadFeatureStrings(
+        pageTitle: "Нататнік",
+        hubDescription: "Плаваючае акно для кароткіх нататак",
+        panelCaption: "Кароткія нататкі ў асобных укладках",
+        openButton: "Адкрыць нататнік",
+        placeholder: "Напішыце што-небудзь. Яно захоўваецца само па сабе.",
+        copyAll: "Скапіраваць усё",
+        copied: "Скапіравана",
+        exportAction: "Захаваць як файл",
+        exportFailed: "Файл не ўдалося захаваць",
+        loadFailed: "Вашы нататкі не ўдалося адкрыць. Яны засталіся без змен.",
+        saveFailed: "Вашы нататкі не ўдалося захаваць. Скапіруйце іх у іншае месца перад закрыццём.",
+        clearAction: "Ачысціць",
+        retentionTitle: "Аўтаматычная ачыстка",
+        retentionNever: "Ніколі",
+        retentionDay: "Пасля дня без выкарыстання",
+        retentionWeek: "Пасля тыдня невыкарыстання",
+        retentionMonth: "Пасля месяца невыкарыстання",
+        retentionCaption: "Нататка ачышчаецца, калі яе тэкст не рэдагаваўся на працягу гэтага часу.",
+        closeOnClickOutside: "Закрыць пры націсканні па-за межамі",
+        keepOpen: "Захаваць адкрытым",
+        backgroundOpacity: "Фон падлокі",
+        backgroundTranslucent: "Празрысты",
+        backgroundOpaque: "Непразрысты",
+        newPad: "Новы скратчпад",
+        padActions: "Дзеянні на чарнавой дошцы",
+        renamePad: "Перайменаваць часовы нататнік",
+        closePad: "Закрыць скратч-пад",
+        saveName: "Захаваць",
+        cancel: "Скасаваць",
+        deletePadMessageFormat: "Выдаліць «%@» і ўсё, што ў ім ёсць?",
+        padLimitFormat: "Вы можаце захаваць да %d скратч-пад",
+        previewFormatting: "Паказаць фарматаванне",
+        editText: "Рэдагаваць тэкст",
+        taskDone: "Гатова",
+        taskNotDone: "Не скончана",
+        markBold: "Тлусты",
+        markItalic: "Курсіў",
+        markStrikethrough: "Празёрка",
+        markHeading: "Загаловак",
+        markBullet: "Спіс з пунктамі",
+        markNumbered: "Спіс з нумарацыяй",
+        markQuote: "Цытата",
+        markCode: "Код",
+        markLink: "Спасылка",
+        formatMarks: "Афармленне",
+        textSize: "Памер тэксту"
+    )
+
     static let uk = ScratchpadFeatureStrings(
         pageTitle: "Нотатник",
         hubDescription: "Плаваючі блокноти для короткочасних нотаток",

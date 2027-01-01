@@ -35,6 +35,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -226,6 +227,18 @@ extension SwitcherAppRulesStrings {
         hidden: "一律不顯示",
         caption: "選擇每個 App 的顯示方式。沒有規則的 App 使用上方選項。"
     )
+
+    static let be = SwitcherAppRulesStrings(
+        listTitle: "Правілы дадатка",
+        addButton: "Дадаць дадатак…",
+        removeButton: "Выдаліць",
+        behaviorLabel: "Паводзіны свічэр",
+        showWithoutWindows: "Паказаць без вокнаў",
+        windowsOnly: "Толькі для Windows",
+        hidden: "Ніколі не паказваць",
+        caption: "Выберыце, як будзе выглядаць кожны дадатак. Дадаткі без правіла выкарыстоўваюць вышэйзгаданы выбар."
+    )
+
     static let uk = SwitcherAppRulesStrings(
         listTitle: "Правила за програмами",
         addButton: "Додати програму…",

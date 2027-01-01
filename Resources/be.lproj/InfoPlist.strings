@@ -1,0 +1,24 @@
+/* macOS Automation permission prompt. */
+"NSAppleEventsUsageDescription" = "Vorssaint выкарыстоўвае аўтаматызацыю, каб перамяшчаць файлы, адпраўляць элементы ў Кошык, запускаць каманды па вашым запыце і кіраваць прайграваннем у вашых медыяпраграмах.";
+
+/* macOS Screen & System Audio Recording permission prompt. */
+"NSAudioCaptureUsageDescription" = "Vorssaint выкарыстоўвае гук асобных праграм для мікшара гучнасці і музычных палосак Dynamic Island. Вы выбіраеце, ці дадаваць гук Mac у аўдыязапіс або запіс экрана, ці перадаваць яго праз AirPlay і ці дзяліцца запісам.";
+
+/* macOS Bluetooth permission prompt. */
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint выкарыстоўвае Bluetooth толькі для праверкі ўзроўню зараду падлучаных перыферыйных прылад. Даныя застаюцца на вашым Mac.";
+
+/* macOS Microphone permission prompt. */
+"NSMicrophoneUsageDescription" = "Vorssaint выкарыстоўвае мікрафон, толькі калі вы ўключылі яго для аўдыязапісу або запісу экрана. Вы самі вырашаеце, ці дзяліцца запісам. Калі вы ствараеце часовую спасылку, на сервер загружаецца відэа з гукам, які вы пакінулі ў запісе.";
+
+/* macOS Camera permission prompt. */
+"NSCameraUsageDescription" = "Vorssaint паказвае выяву з камеры толькі ў адкрытым вамі акне перадпрагляду, каб вы маглі праверыць свой выгляд перад званком. Выява не запісваецца і не перадаецца з вашага Mac.";
+
+/* macOS Downloads folder permission prompt. */
+"NSDownloadsFolderUsageDescription" = "Vorssaint правярае лакальныя метаданыя ў папцы «Спампоўкі», каб праглядаць, упарадкоўваць або адпраўляць у Кошык толькі выбраныя і пацверджаныя вамі файлы WhatsApp. Інструмент ачысткі таксама шукае забытыя здымкі экрана, калі вы захоўваеце іх тут.";
+
+/* macOS user-selected organizer destination prompts. */
+"NSDesktopFolderUsageDescription" = "Vorssaint упарадкоўвае пацверджаныя спампоўкі WhatsApp у выбранай вамі папцы. Інструмент ачысткі таксама шукае забытыя здымкі экрана, калі вы захоўваеце іх тут.";
+"NSDocumentsFolderUsageDescription" = "Vorssaint упарадкоўвае пацверджаныя спампоўкі WhatsApp у выбранай вамі папцы. Інструмент ачысткі таксама шукае забытыя здымкі экрана, калі вы захоўваеце іх тут.";
+"NSNetworkVolumesUsageDescription" = "Vorssaint упарадкоўвае пацверджаныя спампоўкі WhatsApp у выбранай вамі папцы. Інструмент ачысткі таксама шукае забытыя здымкі экрана, калі вы захоўваеце іх тут.";
+"NSRemovableVolumesUsageDescription" = "Vorssaint упарадкоўвае пацверджаныя спампоўкі WhatsApp у выбранай вамі папцы. Інструмент ачысткі таксама шукае забытыя здымкі экрана, калі вы захоўваеце іх тут.";
+"NSCalendarsFullAccessUsageDescription" = "Паказвае будучыя падзеі ў верхняй частцы экрана. Падзеі календара застаюцца на гэтым Mac.";

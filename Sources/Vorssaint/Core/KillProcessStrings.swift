@@ -60,6 +60,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -625,6 +626,40 @@ extension KillProcessFeatureStrings {
         killFailedMessage: "該處理程序可能已經結束，或需要額外的權限。",
         adminPromptFormat: "Vorssaint 需要管理員權限才能結束「%@」。"
     )
+
+    static let be = KillProcessFeatureStrings(
+        pageTitle: "Завяршэнне працэсаў",
+        browseSubtitle: "Пошук і завяршэнне",
+        hubDescription: "Знаходзіць запушчаныя працэсы, прымусова завяршае і перазапускае іх, у тым ліку разам з даччынымі працэсамі.",
+        searchPlaceholder: "Фільтраваць па назве",
+        columnProcess: "Працэс",
+        columnCPU: "CPU",
+        columnMemory: "Памяць",
+        columnPID: "PID",
+        groupToggle: "Групаваць звязаныя працэсы",
+        groupCaption: "Дапаможныя працэсы паказваюцца пад праграмай, да якой належаць.",
+        commandBarToggle: "Паказваць на Панэлі каманд",
+        commandBarCaption: "Дадае запушчаныя працэсы на Панэль каманд, каб іх можна было знайсці і завяршыць без адкрыцця Налад.",
+        refreshTooltip: "Абнавіць",
+        pidLabelFormat: "PID %d",
+        processCountFormat: "Працэсы: %d",
+        killButton: "Завяршыць",
+        forceKillButton: "Прымусова завяршыць",
+        killAllFormat: "Завяршыць усе працэсы «%@»",
+        killTreeButton: "Завяршыць дрэва працэсаў",
+        restartButton: "Перазапусціць",
+        copyPID: "Скапіраваць PID",
+        copyPath: "Скапіраваць шлях",
+        emptyStateTitle: "Працэсаў не знойдзена",
+        confirmKillFormat: "Завяршыць %@?",
+        confirmForceKillFormat: "Прымусова завяршыць %@?",
+        confirmKillAllFormat: "Завяршыць усе працэсы «%@»?",
+        confirmKillTreeFormat: "Завяршыць %@ і ўсе яго даччыныя працэсы?",
+        killFailedTitle: "Не ўдалося завяршыць працэс",
+        killFailedMessage: "Магчыма, працэс ужо завяршыўся або для яго завяршэння патрэбны дадатковыя правы.",
+        adminPromptFormat: "Vorssaint патрэбны правы адміністратара, каб завяршыць «%@»."
+    )
+
     static let uk = KillProcessFeatureStrings(
         pageTitle: "Завершити процес",
         browseSubtitle: "Огляд та завершення",

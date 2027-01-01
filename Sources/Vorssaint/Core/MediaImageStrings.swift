@@ -51,7 +51,7 @@ struct MediaImageConverterStrings {
     let backgroundWhite: String
     let backgroundBlack: String
     let preserveDate: String
-    let saveInSubfolder: String
+    let saveInSubfolderFormat: String
     let moreOptions: String
     let tooLarge: String
     let copySummary: String
@@ -61,6 +61,11 @@ struct MediaImageConverterStrings {
     let batchPartialFormat: String
     let batchSummaryHeaderFormat: String
     let batchSummaryItemFormat: String
+
+    /// The label and the destination URL must use the very same folder name.
+    func saveInSubfolder(named folder: String) -> String {
+        String(format: saveInSubfolderFormat, folder)
+    }
 
     static func localized(_ language: AppLanguage) -> MediaImageConverterStrings {
         switch language {
@@ -82,6 +87,7 @@ struct MediaImageConverterStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -135,7 +141,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "White",
         backgroundBlack: "Black",
         preserveDate: "Keep original modified date",
-        saveInSubfolder: "Save in “Converted” subfolder",
+        saveInSubfolderFormat: "Save in “%@” subfolder",
         moreOptions: "More options",
         tooLarge: "These dimensions are too large to process safely. Choose a smaller size.",
         copySummary: "Copy summary",
@@ -195,7 +201,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Wit",
         backgroundBlack: "Zwart",
         preserveDate: "Behoud oorspronkelijke wijzigingsdatum",
-        saveInSubfolder: "Bewaar in submap ‘Converted’",
+        saveInSubfolderFormat: "Bewaar in submap ‘%@’",
         moreOptions: "Meer opties",
         tooLarge: "Deze afmetingen zijn te groot om veilig te verwerken. Kies een kleiner formaat.",
         copySummary: "Kopieer samenvatting",
@@ -255,7 +261,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Branco",
         backgroundBlack: "Preto",
         preserveDate: "Manter data de modificação original",
-        saveInSubfolder: "Salvar na subpasta “Converted”",
+        saveInSubfolderFormat: "Salvar na subpasta “%@”",
         moreOptions: "Mais opções",
         tooLarge: "Estas dimensões são grandes demais para processar com segurança. Escolha um tamanho menor.",
         copySummary: "Copiar resumo",
@@ -315,7 +321,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Beyaz",
         backgroundBlack: "Siyah",
         preserveDate: "Özgün değiştirilme tarihini koru",
-        saveInSubfolder: "“Converted” alt klasörüne kaydet",
+        saveInSubfolderFormat: "“%@” alt klasörüne kaydet",
         moreOptions: "Daha fazla seçenek",
         tooLarge: "Bu boyutlar güvenle işlenemeyecek kadar büyük. Daha küçük bir boyut seçin.",
         copySummary: "Özeti kopyala",
@@ -375,7 +381,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Белый",
         backgroundBlack: "Черный",
         preserveDate: "Сохранить исходную дату изменения",
-        saveInSubfolder: "Сохранять в подпапку «Converted»",
+        saveInSubfolderFormat: "Сохранять в подпапку «%@»",
         moreOptions: "Дополнительные параметры",
         tooLarge: "Эти размеры слишком велики для безопасной обработки. Выберите меньший размер.",
         copySummary: "Копировать сводку",
@@ -435,7 +441,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Blanco",
         backgroundBlack: "Negro",
         preserveDate: "Conservar la fecha de modificación original",
-        saveInSubfolder: "Guardar en la subcarpeta «Converted»",
+        saveInSubfolderFormat: "Guardar en la subcarpeta «%@»",
         moreOptions: "Más opciones",
         tooLarge: "Estas dimensiones son demasiado grandes para procesarlas con seguridad. Elige un tamaño menor.",
         copySummary: "Copiar resumen",
@@ -495,7 +501,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Blanc",
         backgroundBlack: "Negre",
         preserveDate: "Conserva la data de modificació original",
-        saveInSubfolder: "Desa a la subcarpeta “Converted”",
+        saveInSubfolderFormat: "Desa a la subcarpeta “%@”",
         moreOptions: "Més opcions",
         tooLarge: "Aquestes dimensions són massa grans per processar-les amb seguretat. Tria una mida més petita.",
         copySummary: "Copia el resum",
@@ -555,7 +561,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Biele",
         backgroundBlack: "Čierne",
         preserveDate: "Zachovať pôvodný dátum úpravy",
-        saveInSubfolder: "Uložiť do podpriečinka „Converted“",
+        saveInSubfolderFormat: "Uložiť do podpriečinka „%@“",
         moreOptions: "Ďalšie možnosti",
         tooLarge: "Tieto rozmery sú príliš veľké na bezpečné spracovanie. Zvoľte menšiu veľkosť.",
         copySummary: "Kopírovať súhrn",
@@ -615,7 +621,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Bílé",
         backgroundBlack: "Černé",
         preserveDate: "Zachovat původní datum úpravy",
-        saveInSubfolder: "Uložit do podsložky „Converted“",
+        saveInSubfolderFormat: "Uložit do podsložky „%@“",
         moreOptions: "Další možnosti",
         tooLarge: "Tyto rozměry jsou příliš velké pro bezpečné zpracování. Zvolte menší velikost.",
         copySummary: "Kopírovat souhrn",
@@ -675,7 +681,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Weiß",
         backgroundBlack: "Schwarz",
         preserveDate: "Ursprüngliches Änderungsdatum behalten",
-        saveInSubfolder: "Im Unterordner „Converted“ speichern",
+        saveInSubfolderFormat: "Im Unterordner „%@“ speichern",
         moreOptions: "Weitere Optionen",
         tooLarge: "Diese Abmessungen sind für eine sichere Verarbeitung zu groß. Wähle eine kleinere Größe.",
         copySummary: "Zusammenfassung kopieren",
@@ -735,7 +741,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Blanc",
         backgroundBlack: "Noir",
         preserveDate: "Conserver la date de modification d’origine",
-        saveInSubfolder: "Enregistrer dans le sous-dossier «\u{00A0}Converted\u{00A0}»",
+        saveInSubfolderFormat: "Enregistrer dans le sous-dossier «\u{00A0}%@\u{00A0}»",
         moreOptions: "Plus d’options",
         tooLarge: "Ces dimensions sont trop grandes pour un traitement sûr. Choisissez une taille plus petite.",
         copySummary: "Copier le résumé",
@@ -795,7 +801,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Bianco",
         backgroundBlack: "Nero",
         preserveDate: "Mantieni la data di modifica originale",
-        saveInSubfolder: "Salva nella sottocartella “Converted”",
+        saveInSubfolderFormat: "Salva nella sottocartella “%@”",
         moreOptions: "Altre opzioni",
         tooLarge: "Queste dimensioni sono troppo grandi per un’elaborazione sicura. Scegli una dimensione più piccola.",
         copySummary: "Copia riepilogo",
@@ -855,7 +861,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "白",
         backgroundBlack: "黒",
         preserveDate: "元の変更日を保持",
-        saveInSubfolder: "「Converted」サブフォルダに保存",
+        saveInSubfolderFormat: "「%@」サブフォルダに保存",
         moreOptions: "その他のオプション",
         tooLarge: "このサイズは安全に処理するには大きすぎます。小さいサイズを選んでください。",
         copySummary: "概要をコピー",
@@ -915,7 +921,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "흰색",
         backgroundBlack: "검은색",
         preserveDate: "원본 수정일 유지",
-        saveInSubfolder: "‘Converted’ 하위 폴더에 저장",
+        saveInSubfolderFormat: "‘%@’ 하위 폴더에 저장",
         moreOptions: "추가 옵션",
         tooLarge: "이 크기는 안전하게 처리하기에 너무 큽니다. 더 작은 크기를 선택하세요.",
         copySummary: "요약 복사",
@@ -975,7 +981,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "白色",
         backgroundBlack: "黑色",
         preserveDate: "保留原始修改日期",
-        saveInSubfolder: "存储到“Converted”子文件夹",
+        saveInSubfolderFormat: "存储到“%@”子文件夹",
         moreOptions: "更多选项",
         tooLarge: "这些尺寸太大，无法安全处理。请选择更小的尺寸。",
         copySummary: "拷贝摘要",
@@ -1035,7 +1041,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "白色",
         backgroundBlack: "黑色",
         preserveDate: "保留原始修改日期",
-        saveInSubfolder: "儲存到「Converted」子資料夾",
+        saveInSubfolderFormat: "儲存到「%@」子資料夾",
         moreOptions: "更多選項",
         tooLarge: "這些尺寸太大，無法安全處理。請選擇較小的尺寸。",
         copySummary: "複製摘要",
@@ -1095,7 +1101,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "白色",
         backgroundBlack: "黑色",
         preserveDate: "保留原本修改日期",
-        saveInSubfolder: "儲存到「Converted」子資料夾",
+        saveInSubfolderFormat: "儲存到「%@」子資料夾",
         moreOptions: "更多選項",
         tooLarge: "這些尺寸太大，無法安全處理。請選擇較小的尺寸。",
         copySummary: "複製摘要",
@@ -1106,6 +1112,67 @@ extension MediaImageConverterStrings {
         batchSummaryHeaderFormat: "已儲存 %d 張，%d 張失敗",
         batchSummaryItemFormat: "%@ -> %@"
     )
+
+    static let be = MediaImageConverterStrings(
+        filesSelectedFormat: "Выбрана файлаў: %d",
+        profile: "Профіль",
+        noProfile: "Няма профілю",
+        profileName: "Назва профілю",
+        saveAsNew: "Захаваць новы",
+        updateProfile: "Абнавіць",
+        deleteProfile: "Выдаліць профіль",
+        profileModified: "Зменена",
+        profileDefaultNameFormat: "Профіль %d",
+        presetWeb: "Вэб",
+        presetSocial: "Сацыяльны",
+        presetDocs: "Дакументы",
+        resize: "Змяніць памер",
+        resizeNone: "Без змен",
+        resizeMax: "Макс бок",
+        resizeWidth: "Шырыня",
+        resizeHeight: "Вышыня",
+        resizeExact: "Адвольны памер",
+        exactStretch: "Расцягнуць",
+        exactFit: "Упісаць",
+        exactFill: "Запоўніць",
+        height: "Вышыня",
+        watermark: "Вадзяны знак",
+        watermarkOff: "Выключана",
+        watermarkText: "Тэкст",
+        watermarkLogo: "Логатып",
+        watermarkBoth: "Тэкст + лагатып",
+        watermarkTextPlaceholder: "Тэкст вадзянога знака",
+        noLogo: "Без лагатыпа",
+        chooseLogo: "Выберыце лагатып",
+        position: "Пазіцыя",
+        topLeft: "Уверсе злева",
+        topRight: "Уверсе справа",
+        center: "Цэнтр",
+        bottomLeft: "Унізе злева",
+        bottomRight: "Унізе справа",
+        opacity: "Непразрыстасць",
+        margin: "Водступ",
+        scale: "Маштаб",
+        rename: "Перайменаваць",
+        preview: "Папярэдні прагляд",
+        outputName: "Вынік",
+        background: "Фон",
+        backgroundTransparent: "Празрысты",
+        backgroundWhite: "Белы",
+        backgroundBlack: "Чорны",
+        preserveDate: "Захаваць зыходную дату змянення",
+        saveInSubfolderFormat: "Захаваць у падтэчцы «%@»",
+        moreOptions: "Больш варыянтаў",
+        tooLarge: "Гэтыя памеры занадта вялікія для бяспечнай апрацоўкі. Выберыце меншы памер.",
+        copySummary: "Скапіяваць зводку",
+        savedBytesFormat: "Зэканомлена: %@",
+        grewBytesFormat: "Памер павялічыўся на %@",
+        batchSavedFormat: "Захавана выяў: %d",
+        batchPartialFormat: "Захавана: %d, памылак: %d",
+        batchSummaryHeaderFormat: "Захавана: %d, памылак: %d",
+        batchSummaryItemFormat: "%@ -> %@"
+    )
+
     static let uk = MediaImageConverterStrings(
         filesSelectedFormat: "Вибрано файлів: %d",
         profile: "Профіль",
@@ -1154,7 +1221,7 @@ extension MediaImageConverterStrings {
         backgroundWhite: "Білий",
         backgroundBlack: "Чорний",
         preserveDate: "Зберегти оригінальну дату зміни",
-        saveInSubfolder: "Зберігати до підпапки «Converted»",
+        saveInSubfolderFormat: "Зберігати до підпапки «%@»",
         moreOptions: "Більше опцій",
         tooLarge: "Ці розміри завеликі для безпечної обробки. Виберіть менший розмір.",
         copySummary: "Скопіювати підсумок",

@@ -84,6 +84,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -989,6 +990,60 @@ extension BrightnessFeatureStrings {
         speakersMaximum: "最高音量",
         speakersMaximumCaption: "調高音量時會停在這裡。"
     )
+
+    static let be = BrightnessFeatureStrings(
+        pageTitle: "Экраны",
+        hubDescription: "Кнопкі рэгулявання яркасці і гучнасці для кожнага дысплея",
+        enable: "Кантроль дысплеяў",
+        enableCaption: "Рэгулятары яркасці і ўключэння/выключэння для ўбудаваных і знешніх дысплеяў, тут і ў панэлі меню.",
+        externalCaption: "Знешнія дысплеі наладжваюцца па тым жа пратаколе, што і іх уласныя кнопкі. Калі сувязь не дазваляе гэтага, як у выпадку з адаптарамі HDMI, слайдар замест гэтага прыглушае выяву, таму кантроль яркасці працуе ў любым выпадку.",
+        noDisplays: "Не знойдзена ніводнага дысплея.",
+        displayOff: "Выключана",
+        turnOffDisplay: "Выключыць дысплей",
+        turnOnDisplay: "Уключыць дысплей",
+        lastDisplayCaption: "Прынамсі адзін дысплей павінен заставацца ўключаным.",
+        switchUnavailable: "Пераключэнне дысплеяў на гэтым Mac немагчыма.",
+        switchFailed: "Не ўдалося змяніць гэты дысплей.",
+        openLidToEnable: "Адкрыйце вечка, каб уключыць убудаваны дысплей.",
+        keysToggle: "Клавішы яркасці сочаць за курсорам",
+        keysCaption: "Клавішы яркасці клавіятуры змяняюць адлюстраванне пад курсорам.",
+        keyStep: "Ключавыя крокі яркасці",
+        keyStepCaption: "Большыя крокі рэгулявання яркасці пры кожным націсканні клавіш і ярлыкоў яркасці экрана.",
+        keyStepStandard: "Стандартны",
+        keyStepHalf: "Паўкрокі",
+        keyStepQuarter: "Чвэрці крокаў",
+        osdToggle: "Паказваць яркасць пры рэгуляванні",
+        osdCaption: "Паказвае працэнт яркасці пры выкарыстанні клавіш або слайдараў яркасці.",
+        displayBrightnessShortcuts: "Выкарыстоўвайце скрайнікі яркасці дысплея",
+        displayBrightnessShortcutCaption: "Спалучэнні клавіш наладжваюць асноўны дысплей або дысплей пад курсорам, калі ўключана адсочванне курсора.",
+        displayBrightnessDecrease: "Зменшыць яркасць дысплея",
+        displayBrightnessIncrease: "Павялічыць яркасць экрана",
+        keyboardLight: "Святло клавіятуры",
+        keyboardLightCaption: "Уключае або выключае падсветку клавіятуры.",
+        volumeToggle: "Маніторныя калонкі",
+        volumeCaption: "Маніторы з убудаванымі дынамікамі маюць тут слідар гучнасці, размешчаны на тым жа канале, які выкарыстоўваюць іх кнопкі. Экраны без дынамікаў яго ніколі не паказваюць.",
+        volumeLabel: "Гучнасць",
+        mute: "Выключыць гук",
+        unmute: "Зняць маўчанне",
+        mutedState: "Заглушаны",
+        volumeKeysToggle: "Кнопкі гучнасці дастаюць да дынамікаў манітора",
+        volumeKeysCaption: "Пакуль гук ідзе з манітора, клавішы гучнасці на клавіятуры рэгулююць менавіта яго, а ўзровень гучнасці macOS нельга змяніць.",
+        keyboardBrightnessShortcuts: "Выкарыстоўвайце спалучэнні клавіш для рэгулявання яркасці",
+        keyboardBrightnessDecrease: "Зменшыць яркасць клавіятуры",
+        keyboardBrightnessIncrease: "Павялічыць яркасць клавіятуры",
+        softwareDimming: "Зацямніць выяву",
+        extendedDimming: "Дадатковае зацямненне",
+        islandPromptTitle: "Паказаць яркасць на Dynamic Island?",
+        islandPromptMessage: "Dynamic Island паказвае змены яркасці толькі тады, калі ў наладах дысплеяў уключана «Кіраванне дысплеямі».",
+        islandPromptKeepOff: "Не чапай",
+        speakersStep: "Крок аб’ёму",
+        speakersStepStandard: "Стандартны (6,25%)",
+        speakersMinimum: "Мінімальны аб’ём",
+        speakersMinimumCaption: "Тут заканчваецца функцыя клавішы зніжэння гучнасці. Клавіша выключэння гуку працуе толькі на маніторах з адпаведным рэгулятарам.",
+        speakersMaximum: "Максімальны аб’ём",
+        speakersMaximumCaption: "Тут спыняецца павелічэнне аб’ёму."
+    )
+
     static let uk = BrightnessFeatureStrings(
         pageTitle: "Дисплеї",
         hubDescription: "Керування яскравістю та живленням для кожного дисплея",

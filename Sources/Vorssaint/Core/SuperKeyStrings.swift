@@ -61,6 +61,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -495,6 +496,32 @@ extension SuperKeyStrings {
         keyboardTapRefused: "macOS 唔俾 Vorssaint 監聽鍵盤。",
         keyboardTapRetry: "請喺系統設定 › 隱私權與安全性 › 輔助使用入面關閉再開啟 Vorssaint，然後重新開啟呢個功能。"
     )
+
+    static let be = SuperKeyStrings(
+        pageTitle: "Суперклавіша",
+        hubDescription: "Ператварае адзін ключ у камбінацыю мадыфікатараў на ваш выбар.",
+        enableToggle: "Выкарыстоўвайце гэтую клавішу як super key",
+        enableCaption: "Трымайце і націсніце любую клавішу. Выберыце адзін ці некалькі мадыфікатараў ніжэй.",
+        modifierKeysNote: "Захавайце гэтае клавішнае спалучэнне з яго стандартным дзеяннем у Наладах сістэмы › Клавіятура › Дадатковыя клавішы.",
+        sourceKey: "Ключ трымаць",
+        capsLockKey: "Блакіроўка вялікіх літар",
+        rightKeyFormat: "Права %@",
+        holdHint: "Трымаць",
+        soloSection: "Кран сам па сабе",
+        soloCaption: "Што робіць хуткае пацісканне, калі не націснута ніводнай іншай клавішы.",
+        soloNothing: "Нічога",
+        soloCapsLock: "Уключыць/выключыць вялікія літары",
+        soloEscape: "Націсніце Escape",
+        activeNow: "Цяпер працую",
+        panelCaptionFormat: "%1$@ трымае %2$@.",
+        manageButton: "Наладзіць…",
+        soloInputSource: "Змяніць крыніцу ўваходу; ўтрымлівайце для Caps Lock",
+        mappingForeignMapping: "У іншага дадатка мапаванне клавіш выкарыстоўвае выбраную клавішу. Выдаліце яе ў гэтым дадатку: проста закрыць яго недастаткова.",
+        mappingSystemRefused: "macOS адмовілася ад мапы клавіш. Пераключыце клавіятуру або перазапусціце Mac, затым зноў уключыце гэтую функцыю.",
+        keyboardTapRefused: "macOS не дазволіў Vorssaint глядзець на клавіятуру.",
+        keyboardTapRetry: " Уключыце/выключыце Vorssaint у Наладах сістэмы › Канфідэнцыяльнасць і бяспека › Даступнасць, а затым зноў яго ўключыце."
+    )
+
     static let uk = SuperKeyStrings(
         pageTitle: "Супер-клавіша",
         hubDescription: "Перетворює одну клавішу на обране вами поєднання модифікаторів.",

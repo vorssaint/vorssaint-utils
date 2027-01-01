@@ -33,6 +33,7 @@ extension FeatureStrings {
         case .ja: return .ja
         case .ko: return .ko
         case .uk: return .uk
+        case .be: return .be
         case .zhHans: return .zhHans
         case .zhTW, .zhHK: return .zhTW
         }
@@ -191,6 +192,18 @@ extension CPUCoreFeatureStrings {
         efficiencyCores: "효율",
         apps: "CPU를 사용하는 앱",
         perCore: "코어별"
+    )
+
+
+    static let be = CPUCoreFeatureStrings(
+        title: "Лагічныя ядры CPU",
+        coreFormat: "Ядро %d",
+        hint: "Кожная палоска адпавядае аднаму лагічнаму ядру. Вышыня запаўнення паказвае загрузку ядра.",
+        superCores: "Супер",
+        performanceCores: "Выніковасць",
+        efficiencyCores: "Эфектыўнасць",
+        apps: "Праграмы, якія выкарыстоўваюць CPU",
+        perCore: "На ядро"
     )
 
     static let uk = CPUCoreFeatureStrings(

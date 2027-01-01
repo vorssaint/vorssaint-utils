@@ -56,6 +56,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -604,6 +605,39 @@ extension FeedbackStrings {
         commandSubtitle: "傳送意見",
         diagnosticsChannelLabel: "更新頻道"
     )
+
+    static let be = FeedbackStrings(
+        sectionTitle: "Зваротная сувязь",
+        sectionCaption: "Дасылайце паведамленне пра памылку або прапанову аб новай функцыі наўпрост чалавеку, які падтрымлівае Vorssaint.",
+        openButton: "Даслаць водгук",
+        windowTitle: "Даслаць водгук",
+        bugTitle: "Памылка",
+        featureTitle: "Ідэя функцыі",
+        messageLabel: "Што б вы хацелі падзяліцца?",
+        bugPlaceholder: "Раскажы мне, што здарылася і чаго ты чакаў.",
+        featurePlaceholder: "Апішыце ідэю і як яна дапамагла б.",
+        charactersFormat: "%d з 2000 сімвалаў",
+        includeDiagnostics: "Уключыць тэхнічныя дэталі",
+        includeDiagnosticsCaption: "Дадае толькі тэхнічныя дэталі, паказаныя ніжэй. Лагі не ўключаны.",
+        whatSentTitle: "Што будзе адпраўлена",
+        whatSentBasic: "Выбраная вамі катэгорыя і тэкст вышэй.",
+        whatSentDiagnostics: "Тэхнічныя дэталі прыведзены ніжэй.",
+        privacyNote: "Не ўключаюцца імя, уліковы запіс, адрас электроннай пошты, ідэнтыфікатар прылады, логі, скрыншоты, файлы або змесціва буфера абмену. Ваш публічны IP-адрас часова апрацоўваецца для абароны ад злоўжыванняў і не прыкладаецца да зваротнай сувязі.",
+        retentionNote: "Пасля дастаўкі тэкст застаецца ў прыватных каналах падтрымкі, пакуль уладальнік сэрвісу яго не выдаліць. Недастаўленая копія выдаляецца назаўсёды праз 7 дзён.",
+        sendButton: "Даслаць водгук",
+        sending: "Адпраўляецца…",
+        sentTitle: "Зваротная сувязь адпраўлена",
+        sentCaption: "Дзякуй. Кантактная інфармацыя не была адпраўлена, таму вы не атрымаеце прамога адказу.",
+        unavailableError: "Злучэнне не ўсталявана. Праверце падключэнне да інтэрнэту і паспрабуйце зноў.",
+        rateLimitError: "Занадта шмат адпраўленняў з гэтай сеткі. Калі ласка, паспрабуйце зноў пазней.",
+        genericError: "Зараз нельга адправіць водгук.",
+        done: "Гатова",
+        commandBug: "Паведаміць пра памылку",
+        commandFeature: "Прапанаваць функцыю",
+        commandSubtitle: "Даслаць водгук",
+        diagnosticsChannelLabel: "Абнавіць канал"
+    )
+
     static let uk = FeedbackStrings(
         sectionTitle: "Відгук",
         sectionCaption: "Надішліть звіт про помилку або ідею функції безпосередньо розробнику Vorssaint.",

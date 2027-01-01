@@ -30,6 +30,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -136,6 +137,13 @@ extension ShortcutSettingsStrings {
         inactive: "未啟用",
         superKeyAlternativeFormat: "或 %@"
     )
+
+    static let be = ShortcutSettingsStrings(
+        active: "Актыўны",
+        inactive: "Неактыўны",
+        superKeyAlternativeFormat: "або %@"
+    )
+
     static let uk = ShortcutSettingsStrings(
         active: "Активно",
         inactive: "Неактивно",

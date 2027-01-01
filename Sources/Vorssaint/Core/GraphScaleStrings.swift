@@ -21,6 +21,7 @@ struct GraphScaleStrings {
         case .ja: return .init(title: "グラフの上限を表示")
         case .ko: return .init(title: "그래프 상한 표시")
         case .uk: return .init(title: "Показувати шкалу графіків")
+        case .be: return .init(title: "Паказаць маштаб графіка")
         case .zhHans: return .init(title: "显示图表上限")
         case .zhTW: return .init(title: "顯示圖表上限")
         case .zhHK: return .init(title: "顯示圖表上限")

@@ -29,6 +29,7 @@ enum FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 
@@ -52,6 +53,7 @@ enum FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 
@@ -75,6 +77,7 @@ enum FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 
@@ -98,6 +101,7 @@ enum FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 
@@ -121,6 +125,7 @@ enum FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 
@@ -3972,6 +3977,16 @@ struct MonitorAlertFeatureStrings {
 }
 
 extension SettingsCategoryStrings {
+
+    static let be = SettingsCategoryStrings(
+        essentials: "Асноўнае",
+        windowsControls: "Кіраванне вокнамі",
+        files: "Файлы",
+        utilities: "Утыліты",
+        app: "Праграма",
+        appManagement: "Кіраванне праграмамі"
+    )
+
     static let uk = SettingsCategoryStrings(
         essentials: "Основне",
         windowsControls: "Керування вікнами",
@@ -3983,6 +3998,81 @@ extension SettingsCategoryStrings {
 }
 
 extension ClipboardFeatureStrings {
+
+    static let be = ClipboardFeatureStrings(
+        title: "Буфер абмену",
+        enable: "Захоўваць гісторыю буфера абмену",
+        caption: "Захоўвае скапіраваны тэкст, каб вы маглі выкарыстаць яго пазней. Усё захоўваецца на гэтым Mac, і гісторыю можна ачысціць у любы час.",
+        localNote: "Усё застаецца на гэтым Mac. Вельмі вялікія элементы ігнаруюцца.",
+        skipSensitive: "Прапусціць тэкст, які выглядае адчувальным",
+        skipSensitiveCaption: "Можа прапускаць звычайны тэкст, які падобны на паролі або токены. Змест, пазначаны крынічнай праграмай як канфідэнцыйны, заўсёды выключаецца.",
+        limit: "Абмежаванне",
+        limitUnlimited: "Без абмежавання",
+        showInPanel: "Паказваць у панэлі",
+        shortcut: "Спалучэнне клавіш для гісторыі",
+        shortcutCaption: "Адкрывае акно з пошукам і замацаванымі элементамі. Спалучэнні ⌘1–⌘9 устаўляюць элементы ў папярэднюю праграму.",
+        shortcutHint: "Націсніце на радок, каб уставіць яго ў папярэднюю праграму. Націскайце з клавішай ⌘, каб выбраць некалькі радкоў. ⌘C капіруе іх без устаўкі.",
+        clickRowShortcut: "Націсніце радок",
+        commandClickShortcut: "⌘ Націсніце",
+        pinned: "Замацаваныя",
+        recent: "Нядаўнія",
+        pin: "Замацаваць",
+        unpin: "Адмацаваць",
+        clearRecent: "Ачысціць незамацаваныя",
+        clearRecentKeywords: "Ачысціць нядаўнія",
+        empty: "Тэксту не захавана",
+        disabled: "Дазволіць захоўванне гісторыі скапіраванага тэксту.",
+        search: "Пошук у скапіраваным тэксце",
+        copy: "Скапіраваць",
+        copied: "Скапіравана",
+        delete: "Выдаліць элемент",
+        selectMultiple: "Дадаць у стос",
+        unselectMultiple: "Выняць з кучы",
+        selectShortcutAction: "Выбраць",
+        pasteSelectedFormat: "Уставіць %d",
+        copySelectedFormat: "Скапіраваць %d",
+        clearSelection: "Зняць вылучэнне",
+        moveUp: "Падняцца",
+        moveDown: "Перайсці ўніз",
+        noResults: "Ніякіх вынікаў",
+        active: "Захоўванне новага тэксту",
+        includeImagesFiles: "Таксама захоўваць скапіраваныя выявы і файлы",
+        includeImagesFilesCaption: "Выявы далучаюцца да гісторыі, а файлы запамінаюцца як спасылкі на іх месцазнаходжанне. Прышпільвайце і ўстаўляйце іх, як любы тэкставы элемент.",
+        imageEntryLabel: "Выява",
+        cardKindText: "Тэкст",
+        cardKindLink: "Спасылка",
+        cardKindColor: "Колер",
+        cardKindFile: "Файл",
+        cardCharacterCountFormat: "Знакаў: %d",
+        fileCountFormat: "Файлаў: %d",
+        pasteImageAsFile: "Уставіць скапіраваныя выявы як файлы",
+        pasteImageAsFileCaption: "Калі Finder актыўны, ⌘V захоўвае скапіраваную выяву як PNG у бягучай папцы.",
+        previewLabel: "Папярэдні прагляд",
+        edit: "Рэдагаваць",
+        cancel: "Скасаваць",
+        save: "Захаваць",
+        autoClearEnable: "Аўтаматычна ачысціць буфер абмену праз",
+        autoClearSecondsSuffix: "секунды",
+        autoClearOnSleep: "Ачышчаць буфер абмену, калі Mac пераходзіць у сон",
+        autoClearOnDisplaySleep: "Ачышчаць буфер абмену, калі экран пераходзіць у сон",
+        autoClearOnScreenLock: "Ачышчаць буфер абмену пры блакіроўцы экрана",
+        autoClearCaption: "Вычышчаецца толькі сістэмны буфер абмену. Элементы, ужо захаваныя, застаюцца ў гісторыі.",
+        deleteSelectedFormat: "Выдаліць %d",
+        menuBarPreview: "Паказваць апошні скапіраваны элемент у радку меню",
+        menuBarPreviewCaption: "Паказвае частку апошняга скапіраванага элемента побач са значком. Націсніце на яе, каб адкрыць гісторыю.",
+        menuBarPreviewLength: "Даўжыня папярэдняга прагляду",
+        menuBarPreviewLengthSuffix: "знакаў",
+        clearRecentConfirmFormat: "Ачысціць незамацаваныя элементы (%d)?",
+        clearRecentConfirmMessage: "Замацаваныя элементы застаюцца, як і ўсё, што будзе скапіравана пасля гэтага. Гэтага нельга адмяніць.",
+        historyLayout: "Выгляд гісторыі",
+        historyLayoutCards: "Карткі",
+        historyLayoutList: "Спіс",
+        showSourceAppIconsInList: "Паказваць значкі крынічных праграм у спісе",
+        addNote: "Дадаць апісанне…",
+        editNote: "Рэдагаваць апісанне…",
+        noteTitle: "Апісанне"
+    )
+
     static let uk = ClipboardFeatureStrings(
         title: "Буфер обміну",
         enable: "Зберігати історію буфера обміну",
@@ -4059,6 +4149,100 @@ extension ClipboardFeatureStrings {
 }
 
 extension WindowLayoutFeatureStrings {
+
+    static let be = WindowLayoutFeatureStrings(
+        title: "Размеркаванне вокнаў",
+        caption: "Размяшчайце вокны ў секцыях сеткі або перамяшчайце і змяняйце іх памер з дапамогай трэкпада ці мышы.",
+        showInPanel: "Паказаць у панэлі",
+        gestureSection: "Перацягванне акна",
+        gestureEnable: "Перамясціць і змяніць памер, перацягваючы",
+        gestureCaption: "На сэнсарнай панэлі або мышы ўтрымлівайце паказаныя клавішы-мадэратары і перацягвайце ў любым месцы ўнутры акна.",
+        gestureModifiers: "Ключы для пераезду",
+        gestureMove: "Цягніце, каб перамясціць",
+        gestureResize: "Дадайце Shift і перацягніце, каб змяніць памер",
+        gestureResizeHint: "Пачатковая кропка выбірае найбліжэйшы край або вугал. Пры перацягванні правай кнопкай мышы таксама змяняецца памер.",
+        gestureRaiseWindow: "Вывесці перацягнутае акно на пярэдні план",
+        shortcuts: "Скароты",
+        shortcutsCaption: "Выкарыстоўвайце глабальныя спалучэнні клавіш, каб размясціць акно ў актыўнасці без адкрыцця панэлі.",
+        permissionCaption: "Выкарыстоўвае даступнасць толькі для перамяшчэння і змянення памеру вокнаў.",
+        noWindow: "Актыўнага акна не знойдзена.",
+        missingPermission: "Дазволіць перамяшчэнне вокнаў.",
+        failed: "Не ўдалося перамясціць гэтае акно.",
+        done: "Акно прыладжана.",
+        restored: "Акно адрэстаўравана.",
+        noRestore: "Няма папярэдняга макета для аднаўлення.",
+        target: "Актыўнае акно",
+        halves: "Палоўкі",
+        thirds: "Трэція",
+        quarterRows: "Чатырохрадковыя рады",
+        quarterColumns: "Чвэрцькалонкі",
+        sixths: "Шостыя",
+        corners: "Куты",
+        other: "Дзеянні",
+        leftHalf: "Злева",
+        rightHalf: "Права",
+        topHalf: "Верх",
+        bottomHalf: "Дно",
+        centerHalf: "Цэнтральны абаронца",
+        leftThird: "Злева 1/3",
+        centerThird: "Цэнтр 1/3",
+        rightThird: "Правы 1/3",
+        leftTwoThirds: "Злева 2/3",
+        rightTwoThirds: "Правільна 2/3",
+        centerTwoThirds: "Цэнтр 2/3",
+        topThird: "Верхняя 1/3",
+        middleThird: "Сярэдняя траціна",
+        bottomThird: "Ніжняя траціна",
+        topTwoThirds: "Верхнія 2/3",
+        bottomTwoThirds: "Дно 2/3",
+        topQuarter: "Верхняя 1/4",
+        upperMiddleQuarter: "Верхняя сярэдняя чвэрць",
+        lowerMiddleQuarter: "Ніжняя сярэдняя чвэрць",
+        bottomQuarter: "Ніжні чвэрць",
+        leftQuarter: "Злева 1/4",
+        leftMiddleQuarter: "Злева пасярэдзіне 1/4",
+        rightMiddleQuarter: "Правы сярэдні чвэрць",
+        rightQuarter: "Правы 1/4",
+        topLeftSixth: "Уверсе злева 1/6",
+        topCenterSixth: "Уверсе пасярэдзіне 1/6",
+        topRightSixth: "Уверсе справа 1/6",
+        bottomLeftSixth: "Унізе злева 1/6",
+        bottomCenterSixth: "Цэнтр ніжняй часткі 1/6",
+        bottomRightSixth: "Унізе справа 1/6",
+        topLeft: "Уверсе злева",
+        topRight: "Уверсе справа",
+        bottomLeft: "Унізе злева",
+        bottomRight: "Унізе справа",
+        maximize: "Максімізаваць",
+        center: "Цэнтр",
+        nextDisplay: "Наступны дысплей",
+        restore: "Аднавіць",
+        fullScreen: "Поўны экран",
+        previousDisplay: "Папярэдні выгляд",
+        edgeSnapEnable: "Зашпільваць вокны на краях экрана",
+        edgeSnapCaption: "Уключыце гэтую опцыю і перацягніце рамку акна ў выдзеленую вобласць ніжэй. Акно, перамяшчанае з заціснутымі клавішамі-мадэфікатарамі, таксама прычапляецца. Націсніце на вобласць, каб выбраць, куды паставіць акно.",
+        edgeSnapSystemConflict: "macOS выкарыстоўвае тыя ж краі. Выключыце пакрыццё вокнаў на працоўным стале і Dock, каб Vorssaint мог яго пераняць.",
+        edgeSnapOpenSystemSettings: "Адкрыць працоўны стол і Dock",
+        edgeSnapWaitingForSystem: "Уключана ў Vorssaint. Пачынае працаваць, як толькі ў macOS выключаецца плітка.",
+        edgeSnapUseCorner: "Выкарыстайце гэты куток",
+        edgeSnapUseEdge: "Выкарыстай гэты край",
+        edgeSnapAreasOnEdge: "Зоны на гэтым краі",
+        marginMaximize: "Максімізаваць з маржай",
+        marginPerEdge: "Маржа на край",
+        gapsSection: "Прабелы",
+        gapsCaption: "Прамежак паміж замацаванымі вокнамі і паміж вокнамі і краем сеткі.",
+        windowGap: "Зазор у акне",
+        screenGap: "Зазор экрана",
+        sideRepeatCycle: "Паўтарайце «Лева» або «Права», каб пераключаць памеры",
+        sideRepeatCycleCaption: "Палова, потым дзве траціны, потым адна траціна на адным і тым жа экране. Выключэнне: калі экранаў больш за адзін, перамяшчэнне паўтараецца на наступны экран з той жа боку.",
+        gapNone: "Няма",
+        gapTiny: "Дробны",
+        gapSmall: "Маленькі",
+        gapMedium: "Сярэдні",
+        gapLarge: "Вялікі",
+        gapExtraLarge: "Дадаткова вялікі"
+    )
+
     static let uk = WindowLayoutFeatureStrings(
         title: "Розкладка вікон",
         caption: "Розставляйте вікна у розділи екрана або переміщуйте та змінюйте їхній розмір трекпедом або мишею.",
@@ -4154,6 +4338,42 @@ extension WindowLayoutFeatureStrings {
 }
 
 extension MonitorAlertFeatureStrings {
+
+    static let be = MonitorAlertFeatureStrings(
+        section: "Паведамленні",
+        caption: "Абвесткі спрацоўваюць, калі дасягнуты выбраныя парогі. Абвесткі пра нагрузку і тэмпературу CPU ігнаруюць скачкі, карацейшыя за 12 секунд. Абвесткі для аднаго і таго ж тома дыска паўтараюцца праз 6 гадзін. Калі вольнага месца стане менш за палову выбранага парога, з’явіцца яшчэ адна абвестка. Для астатніх абвестак налада паўтарэння дзейнічае асобна.",
+        notificationsDenied: "Апавяшчэнні для Vorssaint адключаны ў наладах сістэмы, таму абвесткі не могуць з’яўляцца.",
+        cpu: "Высока CPU",
+        cpuTemperature: "Высокая тэмпература CPU",
+        memory: "Крытычны ціск на памяць",
+        disk: "Мала месца на дыску",
+        battery: "Нізкі зарад батарэі",
+        cpuThreshold: "CPU вышэй",
+        cpuTemperatureThreshold: "Тэмпература вышэй",
+        diskThreshold: "Свабодная прастора ніжэй",
+        batteryThreshold: "Батарэя ніжэй",
+        cooldown: "Паўтарыце тую ж абвестку пасля",
+        cooldown2: "2 хвіліны",
+        cooldown5: "5 хвілін",
+        cooldown15: "15 хвілін",
+        cooldown30: "30 хвілін",
+        cooldown60: "1 гадзіна",
+        cpuTitle: "Высока CPU",
+        cpuBodyFormat: "CPU заставаўся над %d%% на некалькі секунд.",
+        cpuTemperatureTitle: "Гарачае CPU",
+        cpuTemperatureBodyFormat: "CPU дасягнуў %@.",
+        memoryTitle: "Крытычная памяць",
+        memoryBody: "Ціск на памяць дасягнуў крытычнага ўзроўню.",
+        diskTitle: "Мала месца на дыску",
+        diskBodyFormat: "%@ мае менш, чым %@%% вольных.",
+        batteryTitle: "Нізкі зарад батарэі",
+        batteryBodyFormat: "Зарадка акумулятара на %d%%.",
+        batteryTemperature: "Высокая тэмпература акумулятара",
+        batteryTemperatureThreshold: "Тэмпература вышэй",
+        batteryTemperatureTitle: "Гарачая батарэя",
+        batteryTemperatureBodyFormat: "Акумулятар дасягнуў %@."
+    )
+
     static let uk = MonitorAlertFeatureStrings(
         section: "Сповіщення",
         caption: "Сповіщення спрацьовують, коли досягаються вибрані межі. Сповіщення про використання й температуру CPU ігнорують сплески коротші за 12 секунд. Сповіщення про вільне місце на тому самому томі повторюються через 6 годин. Якщо вільного місця залишиться менше половини вибраного порога, одне сповіщення з’явиться раніше. Налаштування повтору діє окремо для кожного іншого сповіщення.",
@@ -4191,6 +4411,9 @@ extension MonitorAlertFeatureStrings {
 }
 
 extension MixerFeatureStrings {
+
+    static let be = MixerFeatureStrings(hideInactiveApps: "Схаваць неактыўныя праграмы", pin: "Замацаваць уверсе", unpin: "Адмацаваць", moveUp: "Перамясціць уверх", moveDown: "Перамясціць уніз", pinFirst: "Замацаваць спераду", moveLeft: "Перамясціць улева", moveRight: "Перамясціць управа", arrange: "Утрымлівайце Command і перацягвайце, каб змяніць парадак", actions: "Дзеянні")
+
     static let uk = MixerFeatureStrings(
         hideInactiveApps: "Приховувати неактивні програми",
         pin: "Закріпити вгорі",

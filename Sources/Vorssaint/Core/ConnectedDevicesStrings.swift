@@ -38,6 +38,7 @@ extension FeatureStrings {
         case .ja: return .ja
         case .ko: return .ko
         case .uk: return .uk
+        case .be: return .be
         case .zhHans: return .zhHans
         case .zhHK: return .zhHK
         case .zhTW: return .zhTW
@@ -184,6 +185,17 @@ private extension ConnectedDevicesFeatureStrings {
         oneConnected: "기기 1개 연결됨",
         devicesConnectedFormat: "기기 %d개 연결됨"
     )
+
+    static let be = ConnectedDevicesFeatureStrings(
+        title: "Падлучаныя прылады",
+        hubDescription: "Падлічвае падлучаныя знешнія USB-прылады.",
+        noDevices: "Знешнія прылады не падлучаны",
+        unnamedDevice: "USB-прылада",
+        menuBarLabel: "USB",
+        oneConnected: "Падлучана 1 прылада",
+        devicesConnectedFormat: "Падлучаныя прылады: %d"
+    )
+
     static let uk = ConnectedDevicesFeatureStrings(
         title: "Підключені пристрої",
         hubDescription: "Підраховує підключені зовнішні USB-пристрої",

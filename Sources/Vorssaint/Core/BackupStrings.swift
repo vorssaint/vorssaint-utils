@@ -46,6 +46,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -108,6 +109,26 @@ extension BackupFeatureStrings {
         configFileConfirmFormat: "Your current settings are written to %@ as a complete snapshot, replacing that file if it exists. Vorssaint applies it at each launch, so save again after changing settings here.",
         configFileAction: "Save"
     )
+
+    static let be = BackupFeatureStrings(
+        title: "Рэзервовая копія",
+        description: "Каб перанесці налады, экспартуйце іх у файл і імпартуйце на іншым Mac. Нататкі з панэлі «Нататнік», гісторыя буфера абмену, элементы паліцы і сістэмныя дазволы застаюцца на гэтым Mac.",
+        exportButton: "Экспартаваць налады…",
+        importButton: "Імпартаваць налады…",
+        exported: "Рэзервовая копія захавана",
+        exportFailed: "Не ўдалося захаваць рэзервовую копію.",
+        importConfirmTitle: "Імпартаваць гэтыя налады?",
+        importConfirmBody: "Бягучыя налады будуць заменены наладамі з файла, і праграма перазапусціцца. Іншыя даныя на гэтым Mac застануцца без змен.",
+        importConfigFileNotice: "Пасля перазапуску налады ў файле XDG будуць мець прыярытэт над імпартаванымі.",
+        importMissingIslandBody: "У гэтай рэзервовай копіі няма налад Dynamic Island. Налады Dynamic Island на гэтым Mac будуць захаваны. Каб перанесці іх, зноў экспартуйце налады на іншым Mac у Vorssaint 3.4 або навейшай версіі. Астатнія налады будуць імпартаваны, і праграма перазапусціцца.",
+        importAction: "Імпартаваць і перазапусціць",
+        invalidFile: "Гэты файл не з’яўляецца сапраўднай рэзервовай копіяй Vorssaint.",
+        configFileButton: "Захаваць у файл налад…",
+        configFileConfirmTitle: "Захаваць у файл налад?",
+        configFileConfirmFormat: "Усе бягучыя налады будуць запісаны ў %@. Калі файл ужо існуе, ён будзе заменены. Vorssaint ужывае гэтыя налады пры кожным запуску. Пасля змены налад захавайце іх зноў.",
+        configFileAction: "Захаваць"
+    )
+
 
     static let nl = BackupFeatureStrings(
         title: "Reservekopie",

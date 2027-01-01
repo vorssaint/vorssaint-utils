@@ -6,7 +6,7 @@ import Foundation
 enum LocalizationTests {
     static let languages: [(AppLanguage, Strings)] = [
         (.enUS, .enUS), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
-        (.sk, .sk), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
+        (.sk, .sk), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk), (.be, .be),
         (.zhHans, .zhHans), (.zhTW, .zhTW), (.zhHK, .zhHK), (.ca, .ca),
     ]
 
@@ -67,6 +67,11 @@ enum LocalizationTests {
         suite.expect(month == "setembro", "month and weekday names stay in the app's language")
         suite.expect(AppLanguage.enUS.formattingLocale(system: Locale(identifier: "de_DE")).firstDayOfWeek == .monday,
                      "the first day of the week follows the region")
+        let belarusianMonth = late.formatted(Date.FormatStyle.dateTime.month(.wide)
+            .locale(AppLanguage.be.formattingLocale(system: Locale(identifier: "en_US"))))
+        suite.expect(belarusianMonth.hasPrefix("верас")
+                        && AppLanguage.be.formattingLocale(system: Locale(identifier: "de_DE")).firstDayOfWeek == .monday,
+                     "Belarusian keeps its month names and follows the system's first day of the week")
     }
 
     static func dutchOutputChecks(_ suite: TestSuite) {
@@ -82,8 +87,6 @@ enum LocalizationTests {
                      && strings.musicBlockCaption.contains("knop") && strings.musicBlockCaption.contains("opzet"),
                      "Dutch Music blocking describes the key, permission and wireless headphone exceptions")
         let image = MediaImageConverterStrings.localized(.nl)
-        suite.expect(image.saveInSubfolder.contains("Converted"),
-                     "Dutch names the actual Converted folder, got \(image.saveInSubfolder)")
         let saved = String(format: image.savedBytesFormat, "2 MB")
         suite.expect(saved == "2 MB bespaard" && String(format: image.grewBytesFormat, "2 MB") == "2 MB groter",
                      "Dutch distinguishes space saved from an increase, got \(saved)")
@@ -119,6 +122,8 @@ enum LocalizationTests {
             ("nl", .nl), ("nl-NL", .nl), ("nl-BE", .nl), ("NL_be", .nl),
             ("nla", .enUS), ("nla-NL", .enUS), ("en-NL", .enUS), ("", .enUS),
             ("pt-BR", .ptBR), ("PT_pt", .ptBR), ("de-AT", .de), ("sk", .sk),
+            ("be", .be), ("be-BY", .be), ("BE_by", .be),
+            ("bem", .enUS), ("en-BY", .enUS),
             ("zh", .zhHans), ("zh-Hans-CN", .zhHans), ("zh-HK", .zhHK),
             ("zh-Hant-HK", .zhHK), ("zh_Hant_HK", .zhHK), ("zh-TW", .zhTW), ("zh-Hant", .zhTW)
         ]
@@ -334,6 +339,7 @@ enum LocalizationTests {
             .zhTW: ("最高 ", "寬高減半，最小 \(minimum) 像素", "從編輯器匯出"),
             .zhHK: ("最高 ", "闊度和高度減半，最小 \(minimum) 像素", "從編輯器匯出"),
             .uk: ("до ", "½ ширини й висоти, від \(minimum) пікс.", "з редактора"),
+            .be: ("да ", "½ шырыні і вышыні, мін. \(minimum) пікс.", "з рэдактара"),
         ]
         let cap = RecorderSupport.exportFrameRate(captured: 60, quality: .fast)
         suite.expect(Set(hints.keys) == Set(AppLanguage.allCases), "check every recorder translation")
@@ -356,6 +362,8 @@ enum LocalizationTests {
         catalanChecks(suite)
         czechChecks(suite)
         dutchChecks(suite)
+        suite.expect(Strings.localized(.be).mediaStartText == "Распазнаць тэкст",
+                     "Belarusian labels the OCR action as recognition, not deletion")
         suite.expect(Set(languages.map { $0.0 }) == Set(AppLanguage.allCases)
                      && languages.count == AppLanguage.allCases.count,
                      "the base strings cover each app language exactly once")
@@ -368,6 +376,13 @@ enum LocalizationTests {
         suite.expect(diskEnglish == ["Disk display", "Used percentage", "Available space", "Used space"],
                      "disk picker uses a dedicated label and complete option names")
         for (language, strings) in languages {
+            let image = MediaImageConverterStrings.localized(language)
+            let folder = "100% Сям’я %@"
+            let original = image.saveInSubfolder(named: "Converted")
+            suite.expect(TestFormat.parse(image.saveInSubfolderFormat)?.conversions == ["@"]
+                         && original.contains("Converted")
+                         && image.saveInSubfolder(named: folder) == original.replacingOccurrences(of: "Converted", with: folder),
+                         "the output folder is inserted verbatim into the localized label in \(language.rawValue)")
             if language != .cs {
                 suite.expect(Strings.editMenuTitle(language) == strings.menuEdit,
                              "The Edit menu keeps its existing label in \(language.rawValue)")

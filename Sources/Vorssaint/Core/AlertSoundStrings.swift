@@ -104,6 +104,8 @@ enum AlertSoundStrings {
 
         // Apple's AlertSounds localization data keeps the English
         // display names for these locales.
+        case .be:
+            return belarusian
         case .ja, .ko, .zhHans, .zhTW, .zhHK:
             return english
         }
@@ -354,5 +356,24 @@ enum AlertSoundStrings {
         "Sosumi": "Повідомлення",
         "Submarine": "Занурення",
         "Tink": "Тиць",
+    ]
+
+    // MARK: - Belarusian
+
+    private static let belarusian: [String: String] = [
+        "Basso": "Меца",
+        "Blow": "Ветрык",
+        "Bottle": "Каменьчык",
+        "Frog": "Скачок",
+        "Funk": "Фанкі",
+        "Glass": "Крышталь",
+        "Hero": "Гераіня",
+        "Morse": "Понг",
+        "Ping": "Санар",
+        "Pop": "Бурбалка",
+        "Purr": "Шчыпок",
+        "Sosumi": "Апавяшчэнне",
+        "Submarine": "Апусканне",
+        "Tink": "Буп",
     ]
 }

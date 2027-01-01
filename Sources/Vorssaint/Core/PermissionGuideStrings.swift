@@ -60,6 +60,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -131,6 +132,29 @@ extension PermissionGuideStrings {
         diskHint: "If Vorssaint is missing, add it with +. When available, choose just the folders you need.",
         trashHint: "Opens the uninstaller when you move an app to the Trash in Finder. Requires access to the Trash."
     )
+
+    static let be = PermissionGuideStrings(
+        title: "Застаўся адзін крок",
+        stepOpen: "macOS адкрыла патрэбны раздзел Налад сістэмы.",
+        stepToggle: "Уключыце Vorssaint у гэтым спісе.",
+        stepReturn: "Вярніцеся сюды. Стан дазволу абновіцца аўтаматычна.",
+        waiting: "Чаканне дазволу…",
+        granted: "Дазвол атрыманы!",
+        closeHelp: "Закрыць",
+        staleHint: "Vorssaint ужо ўключаны ў спісе? Гэты запіс належыць папярэдняй копіі праграмы. Пачніце спачатку, каб яго замяніць.",
+        startOver: "Пачаць спачатку",
+        relaunch: "Перазапусціць для прымянення",
+        partial: "Частковы доступ",
+        privacy: "Прыватнасць і бяспека",
+        appControlTitle: "Кіраванне праграмамі",
+        appControl: "Абыход абароны сістэмы і праграм",
+        chooseApps: "Выберыце, якімі праграмамі можа кіраваць Vorssaint.",
+        diskScan: "Вы можаце ўключыць абароненыя папкі ў сканаванне.",
+        diskFailure: "Магчыма, вам спатрэбіцца дазволіць доступ да папак, якія змяшчаюць гэтыя элементы.",
+        diskHint: "Калі Vorssaint няма ў спісе, дадайце яго кнопкай +. Па магчымасці выбірайце толькі патрэбныя вам папкі.",
+        trashHint: "Адкрывае сродак выдалення праграм, калі вы перамяшчаеце праграму ў Кошык у Finder. Патрабуецца доступ да Кошыка."
+    )
+
 
     static let nl = PermissionGuideStrings(
         title: "Nog één stap",

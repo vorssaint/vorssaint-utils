@@ -68,6 +68,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 
@@ -91,6 +92,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -180,6 +182,12 @@ extension KeepAwakeDisplaySleepStrings {
         allowDisplaySleep: "允許顯示器進入睡眠",
         allowDisplaySleepCaption: "Mac 保持喚醒，顯示器仍會按正常時間關閉。"
     )
+
+    static let be = KeepAwakeDisplaySleepStrings(
+        allowDisplaySleep: "Дазволіць экрану перайсці ў спячы рэжым",
+        allowDisplaySleepCaption: "Не дае Mac заснуць, пакуль экран працуе па звычайным таймеры сну."
+    )
+
     static let uk = KeepAwakeDisplaySleepStrings(
         allowDisplaySleep: "Дозволити дисплею засинати",
         allowDisplaySleepCaption: "Не дає Mac заснути, поки дисплей слідує своєму звичайному таймеру сну."
@@ -594,6 +602,31 @@ extension KeepAwakeAutomationStrings {
         matchAll: "所有",
         automationCaptionAll: "只有當所有已選條件都符合時才啟動。"
     )
+
+    static let be = KeepAwakeAutomationStrings(
+        automationSection: "Аўтаматызацыя",
+        automationCaption: "Пачынаецца, калі любая выбраная ўмова актыўная.",
+        automationOff: "Выключана",
+        externalDisplayToggle: "Знешні дысплей",
+        externalDisplayActive: "Працуе, калі падключаны знешні дысплей",
+        powerToggle: "Улада",
+        powerActive: "Працуе падчас падключэння да сілкавання",
+        powerDisconnectDelay: "Затрымка пасля адключэння сілкавання",
+        waitingForPower: "Чакаю, пакуль вернецца святло…",
+        runningAppsToggle: "Прымяненні",
+        runningAppsActive: "Актыўна, пакуль выбраны дадатак працуе",
+        runningAppsListTitle: "Абраныя праграмы",
+        runningAppsAddButton: "Дадаць дадатак…",
+        runningAppsRemoveButton: "Выдаліць",
+        runningAppsListCaption: "«Не дазваляць засыпанне» пачынае працаваць, калі любая з гэтых праграм адкрыта, нават у фонавым рэжыме.",
+        automationActive: "Актыўны, бо выканана аўтаматычная ўмова",
+        pauseWhenLockedToggle: "Паўза падчас заблакіроўкі Mac",
+        pauseWhenLockedCaption: "Падчас заблакіроўкі прытрымліваецца звычайных правілаў сну і аднаўляе астатак сеансу пасля разблакіроўкі.",
+        matchAny: "Любы",
+        matchAll: "Усе",
+        automationCaptionAll: "Пачынае працу толькі калі кожнае выбранае ўмова актыўнае."
+    )
+
     static let uk = KeepAwakeAutomationStrings(
         automationSection: "Автоматизація",
         automationCaption: "Запускається, коли будь-яка обрана умова активна.",

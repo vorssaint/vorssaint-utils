@@ -49,6 +49,7 @@ extension FeatureStrings {
         case .ja: return .ja
         case .ko: return .ko
         case .uk: return .uk
+        case .be: return .be
         case .zhHans: return .zhHans
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
@@ -418,6 +419,33 @@ extension WallpaperFeatureStrings {
         previousPage: "이전",
         nextPage: "다음"
     )
+
+    static let be = WallpaperFeatureStrings(
+        pageTitle: "Шпалеры",
+        hubDescription: "Выберыце нерухомы шпалер без адкрыцця налад сістэмы",
+        panelDescription: "Выберыце шпалеры без адкрыцця налад сістэмы.",
+        filterAll: "Усе",
+        filterOwn: "Вашыя здымкі",
+        filterApple: "Яблык",
+        applyAllDisplays: "Паказаць на ўсіх прасторах",
+        addImage: "Дадаць выяву",
+        addFolder: "Дадаць папку",
+        removeAdded: "Выдаліць",
+        doneRemoving: "Гатова",
+        sourceUnavailable: "Недаступна",
+        addImagePrompt: "Выберыце выявы для захавання ў спісе шпалер Vorssaint",
+        addFolderPrompt: "Выберыце тэчку з выявамі для спіса шпалер Vorssaint",
+        openSystemSettings: "Адкрыць налады шпалер",
+        emptyAll: "Ніякіх шпалер не знойдзена",
+        emptyOwn: "Яшчэ не дададзена ніводнага фота",
+        emptyApple: "Не знойдзена ніводнага фота Apple",
+        downloading: "Спампоўка…",
+        downloadFailed: "Не ўдалося спампаваць шпалеры",
+        applyFailed: "Не ўдалося ўсталяваць шпалеры",
+        previousPage: "Папярэдні",
+        nextPage: "Наступны"
+    )
+
     static let uk = WallpaperFeatureStrings(
         pageTitle: "Шпалера",
         hubDescription: "Вибирайте статичну шпалеру, не відкриваючи Системні параметри",

@@ -73,6 +73,10 @@ extension FeatureStrings {
             return RecorderExportStrings(
                 speed: "Швидкість експорту", custom: "Власна швидкість", duration: "Тривалість експорту",
                 previewNote: "Застосовується до відео, GIF і спільних посилань. Попередній перегляд під час редагування залишається на швидкості 1×; оригінальний запис не змінюється.")
+        case .be:
+            return RecorderExportStrings(
+                speed: "Хуткасць экспарту", custom: "Наладжаная хуткасць", duration: "Працягласць экспарту",
+                previewNote: "Застосваецца да відэа, GIF і агульных спасылак. Папярэдні прагляд рэдагавання застаецца на 1×; арыгінальная запіс не змяняецца.")
         case .zhHans:
             return RecorderExportStrings(
                 speed: "导出速度", custom: "自定义速度", duration: "导出时长",

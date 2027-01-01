@@ -75,6 +75,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -673,6 +674,42 @@ extension QuitProtectionStrings {
         shiftKey: "Shift",
         optionKey: "Option",
         controlKey: "Control"
+    )
+
+
+    static let be = QuitProtectionStrings(
+        name: "Спыніць і закрыць абарону",
+        description: "Ахоўвае ⌘Q і ⌘W ад выпадковых націскаў",
+        intro: "Наладзьце кожную спасылку паасобку. Арыгінальнае дзеянне выконваецца толькі пасля выбранай пацвярджэння.",
+        enabled: "Абараніць гэтую спасылку",
+        enabledCaption: "Усе астатнія Command сціснутыя клавішы працягваюць працаваць нармальна.",
+        mode: "Рэжым пацвярджэння",
+        hold: "Трымаць для пацвярджэння",
+        doublePress: "Падвойны прэс",
+        extraModifier: "Патрабуецца дадатковы мадыфікатар",
+        holdDuration: "Працягласць трымання",
+        doublePressInterval: "Двайны ціск інтэрвалу",
+        modifier: "Дадатковая рэдакцыя",
+        appScope: "Прымяненні",
+        allApps: "Усе заяўкі",
+        selectedOnly: "Толькі абраныя заяўкі",
+        allExceptSelected: "Усе, за выключэннем выбраных праграм",
+        exceptions: "Выбраныя заяўкі",
+        noExceptions: "Ніводнага выбару не зроблены",
+        addApp: "Дадаць заяўку…",
+        feedback: "Паказаць візуальную зваротную сувязь",
+        accessibilityCaption: "Абарона выкарыстоўвае даступнасць, каб назіраць толькі за ⌘Q і ⌘W у глабальным рэжыме.",
+        holdQuitHUDFormat: "Націсніце і ўтрымлівайце %@, каб выйсці",
+        holdCloseHUDFormat: "Націсніце і ўтрымлівайце %@, каб закрыць",
+        doubleQuitHUDFormat: "Націсніце %@ яшчэ раз, каб выйсці",
+        doubleCloseHUDFormat: "Націсніце %@ яшчэ раз, каб закрыць.",
+        extraQuitHUDFormat: "Націсніце %@, каб выйсці",
+        extraCloseHUDFormat: "Націсніце %@, каб закрыць",
+        cancelHint: "Адмена ад’езду",
+        releaseHint: "Выпуск для пацвярджэння",
+        shiftKey: "Shift",
+        optionKey: "Option",
+        controlKey: "Кантроль"
     )
 
     static let uk = QuitProtectionStrings(

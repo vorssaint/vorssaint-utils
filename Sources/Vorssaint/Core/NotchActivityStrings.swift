@@ -588,6 +588,36 @@ extension FeatureStrings {
             lowBattery: "Низький заряд",
             keepAwakeActivity: "Показувати «Не давати Mac заснути» в закритому острівці",
             keepAwakeActivityHint: "Поточний сеанс з’являється біля камери із залишком часу або знаком ∞, якщо він не має завершення.")
+        case .be: return NotchActivityStrings(
+            timer: "Таймер",
+            timerDescription: "Таймеры, секундамер і сеансы засяроджанай працы ў Dynamic Island.",
+            pomodoro: "Pomodoro",
+            stopwatch: "Секундамер",
+            focus: "Засяроджанасць",
+            shortBreak: "Кароткі перапынак",
+            longBreak: "Доўгі перапынак",
+            pomodoroHint: "Пачынайце кожны этап, калі гатовыя. Цыкл скончыцца пасля апошняга сеанса працы.",
+            totalSessions: "Агульная колькасць сеансаў",
+            longBreakInterval: "Сеансы паміж доўгімі перапынкамі",
+            sessionProgress: "Сеанс %d з %d",
+            pomodoroFinished: "Цыкл Pomodoro завершаны",
+            minutes: "Хвіліны",
+            start: "Пачаць",
+            resume: "Працягнуць",
+            finished: "Час скончыўся",
+            soundEnabled: "Прайграваць гук, калі час скончыцца",
+            hideTimerCountdown: "Схаваць адлік таймера",
+            camera: "Люстэрка з камеры",
+            cameraUnavailable: "Камера не запусцілася. Паспрабуйце адкрыць яе зноў.",
+            cameraHint: "Глядзіце відэа з камеры ў рэальным часе. Калі закрыць гэты экран, камера выключаецца.",
+            startCamera: "Адкрыць камеру",
+            stopCamera: "Спыніць камеру",
+            accessories: "Абвесткі пра аксэсуары",
+            accessoryDescription: "Паказвае падлучаныя аксесуары і адзін раз папярэджвае, калі зарад батарэі зніжаецца да 20%.",
+            connected: "Падлучана",
+            lowBattery: "Нізкі зарад батарэі",
+            keepAwakeActivity: "Паказваць «Не даваць Mac заснуць» у згорнутым Dynamic Island",
+            keepAwakeActivityHint: "Актыўны сеанс паказваецца побач з камерай з астатнім часам або значком ∞, калі час не абмежаваны.")
         }
     }
 }

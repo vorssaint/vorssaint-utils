@@ -55,6 +55,7 @@ struct WhatsAppOrganizerStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -620,6 +621,40 @@ extension WhatsAppOrganizerStrings {
         notificationFormat: "已整理 %1$d 個檔案。處理了 %2$d 個重複下載。%3$d 個失敗。",
         privacyNote: "為辨識完全相同的重複檔案，檔案內容僅在本機計算加密摘要時被讀取。內容與聊天絕不會被儲存或上傳。"
     )
+
+    static let be = WhatsAppOrganizerStrings(
+        title: "Аўтаматычнае ўпарадкаванне",
+        experimental: "Эксперыментальны",
+        description: "Перамяшчае цалкам спампаваныя файлы WhatsApp у асобную папку і знаходзіць ідэнтычныя копіі.",
+        enabled: "Упарадкоўваць аўтаматычна",
+        enabledCaption: "WhatsApp можа спампаваць перамешчаны файл зноў. Vorssaint не можа прадухіліць сеткавае спампоўванне, але можа выявіць і адкінуць ідэнтычную дадатковую копію.",
+        destination: "Папка прызначэння",
+        chooseFolder: "Выбраць…",
+        useDefault: "Выкарыстоўваць «Спампоўкі/WhatsApp»",
+        invalidDestination: "Выберыце папку, акрамя самой «Спампоўкі».",
+        organization: "Структура тэчак",
+        flat: "Няма падпапак",
+        byType: "Па тыпе файла",
+        byMonth: "Па годзе і месяцы",
+        delay: "Затрымка перад перамяшчэннем",
+        minutesFormat: "%d хв",
+        duplicateAction: "Калі файл спампоўваецца паўторна",
+        trashDuplicate: "Перамясціць новую копію ў Кошык",
+        keepBoth: "Захаваць абедзве копіі",
+        replaceExisting: "Замяніць раней перамешчаную копію",
+        duplicateCaption: "Дублікаты пацвярджаюцца прыватным SHA-256-дыджэстам. Арганізаваная копія пераправяраецца перад тым, як другая копія будзе адкінута.",
+        organizeNow: "Упарадкаваць прыдатныя файлы зараз",
+        undo: "Скасаваць апошняе ўпарадкаванне",
+        waiting: "Назіранне за спампоўкамі",
+        working: "Упарадкаванне файлаў WhatsApp…",
+        resultFormat: "Перамешчана: %1$d · дублікатаў: %2$d · памылак: %3$d",
+        lastRunFormat: "Апошняе ўпарадкаванне %@ · перамешчана: %d · дублікатаў: %d · памылак: %d",
+        neverRun: "Упарадкаванне яшчэ не запускалася.",
+        notificationTitle: "Упарадкаванне спамповак WhatsApp",
+        notificationFormat: "Упарадкавана файлаў: %1$d. Апрацавана дублікатаў: %2$d. Памылак: %3$d.",
+        privacyNote: "Каб вызначаць дакладныя дублікаты, байты файлаў чытаюцца лакальна толькі падчас вылічэння крыптаграфічнага хэша. Змесціва і чаты ніколі не захоўваюцца і не загружаюцца."
+    )
+
     static let uk = WhatsAppOrganizerStrings(
         title: "Автоматичне впорядкування",
         experimental: "Експериментальне",

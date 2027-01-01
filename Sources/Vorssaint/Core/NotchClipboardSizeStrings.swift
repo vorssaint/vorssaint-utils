@@ -167,6 +167,11 @@ extension FeatureStrings {
             compact: "Компактний",
             comfortable: "Просторий",
             hint: "Компактні записи показують один-два рядки й розгортаються, якщо затримати на них вказівник.")
+        case .be: return NotchClipboardSizeStrings(
+            entrySize: "Памер элемента",
+            compact: "Кампактны",
+            comfortable: "Звычайны",
+            hint: "Кампактныя элементы займаюць адзін-два радкі і раскрываюцца пры навядзенні ўказальніка.")
         case .zhHans: return NotchClipboardSizeStrings(
             entrySize: "条目大小",
             compact: "紧凑",

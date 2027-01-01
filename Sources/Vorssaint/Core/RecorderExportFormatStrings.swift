@@ -110,6 +110,13 @@ extension FeatureStrings {
                 gifSize: "Розмір GIF",
                 customSize: "Власний розмір",
                 frameRate: "Частота кадрів")
+        case .be:
+            return RecorderExportFormatStrings(
+                format: "Экспартны фармат",
+                video: "Відэа",
+                gifSize: "GIF табе",
+                customSize: "Па меры",
+                frameRate: "Частата кадраў")
         case .zhHans:
             return RecorderExportFormatStrings(
                 format: "导出格式",

@@ -361,7 +361,7 @@ struct WhatsAppDownloadsSettings: View {
         case .idle, .waiting:
             if organizerLastRun > 0 {
                 Text(String(format: organizerText.lastRunFormat,
-                            Self.activityDate.string(from: Date(timeIntervalSince1970: organizerLastRun)),
+                            activityDate.string(from: Date(timeIntervalSince1970: organizerLastRun)),
                             organizerLastMoved, organizerLastDuplicates, organizerLastFailed))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -575,7 +575,7 @@ struct WhatsAppDownloadsSettings: View {
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text("\(categoryName(candidate.category)) · \(Self.shortDate.string(from: candidate.downloadedAt))")
+                Text("\(categoryName(candidate.category)) · \(shortDate.string(from: candidate.downloadedAt))")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
             }
@@ -623,7 +623,7 @@ struct WhatsAppDownloadsSettings: View {
         Section(text.activity) {
             if lastCleanup > 0 {
                 Text(String(format: text.lastRunFormat,
-                            Self.activityDate.string(from: Date(timeIntervalSince1970: lastCleanup)),
+                            activityDate.string(from: Date(timeIntervalSince1970: lastCleanup)),
                             lastCount, byteString(Int64(lastBytes)), lastFailed))
                     .font(.caption)
             } else {
@@ -632,7 +632,7 @@ struct WhatsAppDownloadsSettings: View {
                     .foregroundStyle(.secondary)
             }
             if automatic, let next = scheduler.nextFire {
-                Text(String(format: text.nextRunFormat, Self.activityDate.string(from: next)))
+                Text(String(format: text.nextRunFormat, activityDate.string(from: next)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -697,18 +697,11 @@ struct WhatsAppDownloadsSettings: View {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
-    private static let shortDate: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter
-    }()
+    private var shortDate: DateFormatter {
+        CleanupDateDisplay.formatter(language: l10n.language, relative: false)
+    }
 
-    private static let activityDate: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        formatter.doesRelativeDateFormatting = true
-        return formatter
-    }()
+    private var activityDate: DateFormatter {
+        CleanupDateDisplay.formatter(language: l10n.language, relative: true)
+    }
 }

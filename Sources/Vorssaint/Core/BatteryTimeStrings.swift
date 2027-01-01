@@ -30,6 +30,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -137,6 +138,13 @@ extension BatteryTimeFeatureStrings {
         systemEstimate: "系統估算",
         calculating: "正在計算…"
     )
+
+    static let be = BatteryTimeFeatureStrings(
+        title: "Застаўся час працы ад батарэі",
+        systemEstimate: "Ацэнка сістэмы",
+        calculating: "Разлічваецца…"
+    )
+
     static let uk = BatteryTimeFeatureStrings(
         title: "Залишок часу роботи від акумулятора",
         systemEstimate: "Системна оцінка",

@@ -56,6 +56,9 @@ struct SettingsNavigationStrings {
         case .uk:
             return Self(go: "Перейти", back: "Назад", forward: "Уперед",
                         showSidebar: "Показати бічну панель", hideSidebar: "Сховати бічну панель")
+        case .be:
+            return Self(go: "Пераход", back: "Назад", forward: "Наперад",
+                        showSidebar: "Паказаць бакавую панэль", hideSidebar: "Схаваць бакавую панэль")
         case .zhHans:
             return Self(go: "前往", back: "后退", forward: "前进",
                         showSidebar: "显示边栏", hideSidebar: "隐藏边栏")

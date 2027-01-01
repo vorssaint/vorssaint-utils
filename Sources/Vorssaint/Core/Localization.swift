@@ -8,7 +8,7 @@ import Foundation
 enum CountAgreement {
     /// One form for exactly one, another for every other count.
     case oneAndMany
-    /// Russian and Ukrainian: the number's last digits decide. 21 takes the
+    /// Russian, Ukrainian and Belarusian: the number's last digits decide. 21 takes the
     /// first form and 22 the middle one, while 11 through 14 fall back to the last.
     case byLastDigits
     /// Slovak and Czech use the whole number. Only 1 takes the first form
@@ -33,6 +33,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case ja = "ja"
     case ko = "ko"
     case uk = "uk"
+    case be = "be"
     case zhHans = "zh-Hans"
     case zhTW = "zh-TW"
     case zhHK = "zh-HK"
@@ -44,7 +45,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// Which numbers take that form depends on the language.
     var countAgreement: CountAgreement {
         switch self {
-        case .ru, .uk: return .byLastDigits
+        case .ru, .uk, .be: return .byLastDigits
         case .sk, .cs: return .byWholeNumber
         default: return .oneAndMany
         }
@@ -70,6 +71,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .zhHK: return "繁體中文（香港）"
         case .zhTW: return "繁體中文（台灣）"
         case .uk: return "Українська"
+        case .be: return "Беларуская (Belarusian)"
         case .ca: return "Català"
         }
     }
@@ -153,6 +155,7 @@ extension Strings {
         case .zhHK: return .zhHK
         case .zhTW: return .zhTW
         case .uk: return .uk
+        case .be: return .be
         case .ca: return .ca
         }
     }
@@ -785,24 +788,24 @@ struct Strings {
     let shelfSelectedFormat: String      // + count
     let shelfHint: String
     let shelfItemImage: String
-    // Three forms, not two: Russian and Ukrainian agree a noun with the number
-    // in front of it as one, as two through four, and as five or more. Every other
-    // language here needs only the first and the last, and repeats the last
-    // in the middle slot. A pile always holds two or more, so the items count
-    // has no singular of its own.
-    let shelfTooltipItemsFormat: String      // + count, five or more
-    let shelfTooltipItemsFew: String         // + count, two through four
-    let shelfTooltipImageSingular: String    // + count == 1
-    let shelfTooltipImageFew: String         // + count, two through four
+    // Russian, Ukrainian and Belarusian choose one, few or many by the
+    // count's last digits. Czech and Slovak use the whole count. Languages
+    // without a few form repeat the many form in that slot.
+    // A pile always holds at least two items and has no separate one label.
+    // Its general label must also fit counts such as 21.
+    let shelfTooltipItemsFormat: String      // + count, general label
+    let shelfTooltipItemsFew: String         // + count, few form
+    let shelfTooltipImageSingular: String    // + count, one form
+    let shelfTooltipImageFew: String         // + count, few form
     let shelfTooltipImagePlural: String      // + count
-    let shelfTooltipFileSingular: String     // + count == 1
-    let shelfTooltipFileFew: String          // + count, two through four
+    let shelfTooltipFileSingular: String     // + count, one form
+    let shelfTooltipFileFew: String          // + count, few form
     let shelfTooltipFilePlural: String       // + count
-    let shelfTooltipNoteSingular: String     // + count == 1
-    let shelfTooltipNoteFew: String          // + count, two through four
+    let shelfTooltipNoteSingular: String     // + count, one form
+    let shelfTooltipNoteFew: String          // + count, few form
     let shelfTooltipNotePlural: String       // + count
-    let shelfTooltipLinkSingular: String     // + count == 1
-    let shelfTooltipLinkFew: String          // + count, two through four
+    let shelfTooltipLinkSingular: String     // + count, one form
+    let shelfTooltipLinkFew: String          // + count, few form
     let shelfTooltipLinkPlural: String       // + count
     let shelfActionOpen: String
     let shelfActionOpenWith: String

@@ -37,6 +37,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -211,6 +212,17 @@ extension BluetoothSleepStrings {
         restoreCaption: "只在藍牙是由 Vorssaint 關閉時。",
         unsupported: "這部 Mac 沒有藍牙控制器。"
     )
+
+    static let be = BluetoothSleepStrings(
+        pageTitle: "Bluetooth у спячым рэжыме",
+        hubDescription: "Выключае Bluetooth падчас сну Mac, таму навушнікі ў сумцы перастаюць з ім злучацца.",
+        enable: "Выключыце Bluetooth, калі Mac спіць",
+        enableCaption: "Bluetooth ужо выключаны, калі сон спынены, і застаецца выключаным пасля абуджэння.",
+        restoreToggle: "Уключыце Bluetooth зноў, калі Mac прачнецца.",
+        restoreCaption: "Толькі калі Vorssaint быў тым, хто выключыў яго.",
+        unsupported: "Гэты Mac не мае кантролера Bluetooth."
+    )
+
     static let uk = BluetoothSleepStrings(
         pageTitle: "Bluetooth під час сну",
         hubDescription: "Вимикає Bluetooth, поки Mac спить, щоб навушники в сумці перестали з’єднуватися з ним.",

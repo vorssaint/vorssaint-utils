@@ -32,6 +32,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -172,6 +173,15 @@ extension MouseClickDebounceStrings {
         windowLabel: "過濾時段",
         windowCaption: "此時段內的重複點按會視為意外重複。"
     )
+
+    static let be = MouseClickDebounceStrings(
+        title: "Дадатковы фільтр клікаў",
+        caption: "Ігнаруе хуткія дадатковыя націсканні зношаных кнопак мышы без запаволення звычайных націсканняў.",
+        moreOptions: "Больш варыянтаў",
+        windowLabel: "Акно фільтра",
+        windowCaption: "Паўторнае націсканне ў гэтым інтэрвале разглядаецца як выпадковае дубліраванне."
+    )
+
     static let uk = MouseClickDebounceStrings(
         title: "Фільтр зайвих клаців",
         caption: "Ігнорує швидкі зайві клацання від зношених кнопок миші без уповільнення звичайних клаців.",

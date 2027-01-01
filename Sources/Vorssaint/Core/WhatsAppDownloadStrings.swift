@@ -65,6 +65,7 @@ struct WhatsAppDownloadStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -641,6 +642,13 @@ extension WhatsAppDownloadStrings {
             lastRunFormat: enUS.lastRunFormat, nextRunFormat: enUS.nextRunFormat,
             firstMessageFormat: enUS.firstMessageFormat, localNote: enUS.localNote,
             notificationFormat: enUS.notificationFormat, scanFailed: enUS.scanFailed, manageButton: enUS.manageButton)
+        case .be: return OperationalStrings(
+            automaticCaption: be.automaticCaption, retentionCaption: be.retentionCaption,
+            manualIntro: be.manualIntro, resultsFormat: be.resultsFormat,
+            selectRules: be.selectRules, cleanSelectedFormat: be.cleanSelectedFormat,
+            lastRunFormat: be.lastRunFormat, nextRunFormat: be.nextRunFormat,
+            firstMessageFormat: be.firstMessageFormat, localNote: be.localNote,
+            notificationFormat: be.notificationFormat, scanFailed: be.scanFailed, manageButton: be.manageButton)
         case .nl: return OperationalStrings(
             automaticCaption: nl.automaticCaption, retentionCaption: nl.retentionCaption,
             manualIntro: nl.manualIntro, resultsFormat: nl.resultsFormat,
@@ -714,6 +722,50 @@ extension WhatsAppDownloadStrings {
             localNote: value.localNote, notificationTitle: notificationTitle,
             notificationFormat: value.notificationFormat, scanFailed: value.scanFailed, manageButton: value.manageButton)
     }
+
+    static let be = WhatsAppDownloadStrings(
+        title: "Спампоўкі WhatsApp",
+        hubDescription: "Трымае пад кантролем файлы WhatsApp у папцы «Спампоўкі»",
+        intro: "Знайходзіць файлы, якія macOS пацвярджае, што паходзяць ад WhatsApp. Змест файлаў і перапіскі ніколі не чытаюцца.",
+        automatic: "Аўтаматычна прыбраць",
+        automaticCaption: "Раз на дзень правярае файлы і перамяшчае ў Кошык тыя, што адпавядаюць вашым правілам і захоўваюцца даўжэй за выбраны тэрмін.",
+        folder: "Назіраць за тэчкай",
+        accessReady: "Спампоўкі даступныя",
+        accessDenied: "Vorssaint не можа атрымаць доступ да «Спампоўкі». Дазвольце гэта ў раздзеле «Файлы і папкі».",
+        fileTypes: "Тыпы файлаў",
+        allTypes: "Усе",
+        image: "Выявы",
+        video: "Відэа",
+        audio: "Аўдыя- і галасавыя нататкі",
+        document: "Дакументы",
+        archive: "Архівы",
+        other: "Іншае",
+        retention: "Тэрмін захоўвання",
+        retentionCaption: "Нядаўна адрэдагаваныя файлы зноў чакаюць поўны перыяд.",
+        daysFormat: "%d дн.",
+        manualIntro: "Праглядаць у любы час. Першапачатковы адбор адпавядае вашым крытэрыям і ўзроставым абмежаванням; вы можаце прагледзець кожны зацверджаны файл.",
+        noFiles: "Ніводнага пацверджанага файла WhatsApp не знойдзена ў «Спампоўкі».",
+        resultsFormat: "Пацверджана файлаў: %1$d · %2$@",
+        selectRules: "Выбраць паводле маіх правілаў",
+        cleanSelectedFormat: "Перамясціць у Кошык: %1$d · %2$@",
+        keep: "Захаваць",
+        manageAgain: "Кіраваць зноў",
+        activity: "Актыўнасць",
+        neverRun: "Ачыстка яшчэ не запускалася.",
+        lastRunFormat: "Апошняя ачыстка %@ · файлаў: %d · %@ · памылак: %d",
+        nextRunFormat: "Наступная аўтаматычная праверка %@.",
+        firstTitle: "А што наконт існуючых файлаў?",
+        firstMessageFormat: "Файлаў, якія ўжо адпавядаюць вашым правілам: %d. Выберыце, ці ўключыць іх у аўтаматычную ачыстку, ці абмежавацца будучымі спампоўкамі.",
+        futureOnly: "Толькі будучыя спампоўкі",
+        includeExisting: "Уключыць існуючыя файлы",
+        trashNote: "Файлы перамяшчаюцца ў Кошык. Іх можна аднавіць, пакуль Кошык не ачышчаны.",
+        localNote: "Правяраюцца толькі метаданыя мясцовых файлаў. Vorssaint ніколі не чытае перапіскі і змесціва файлаў.",
+        notificationTitle: "Ачыстка спамповак WhatsApp",
+        notificationFormat: "У Кошык перамешчана файлаў: %1$d (%2$@). Памылак: %3$d.",
+        scanFailed: "Спампоўкі не ўдалося прасканаваць. Праверце файлы і папкі ў наладах сістэмы.",
+        manageButton: "Кіраваць…"
+    )
+
     static let uk = WhatsAppDownloadStrings(
         title: "Завантаження WhatsApp",
         hubDescription: "Тримає під контролем файли WhatsApp у папці «Викачане»",

@@ -95,6 +95,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .be: return .be
         }
     }
 }
@@ -304,6 +305,75 @@ extension SnippetFeatureStrings {
         soundPickerLabel: "Sound",
         soundUnavailable: "Sound unavailable"
     )
+
+    static let be = SnippetFeatureStrings(
+        pageTitle: "Урыўкі тэксту",
+        hubDescription: "Скарочаныя трыгеры разгортваюцца ў поўны тэкст",
+        enable: "Пашыраць урыўкі падчас набору",
+        enableCaption: "Набярыце трыгер у любым месцы, і ён стане яго тэкстам. Усё застаецца на гэтым Mac.",
+        addButton: "Дадаць урывак",
+        newTitle: "Новы ўрывак",
+        editTitle: "Рэдагаваць урывак",
+        nameLabel: "Імя",
+        namePlaceholder: "Асабісты электронны ліст",
+        triggerLabel: "Спускі",
+        triggerPlaceholder: ";электронная пошта",
+        replacementLabel: "Тэкст",
+        replacementPlaceholder: "myemail@example.com",
+        expansionLabel: "Пашырыць",
+        expansionImmediate: "Адразу",
+        expansionDelimiter: "Пасля прабелу, Tab або Return",
+        variablesHint: "Зменныя: {{date}}, {{time}}, {{datetime}}, {{clipboard}}",
+        variablesCaption: "Яны становяцца датай, часам і скапіраваным тэкстам у момант расшырэння.",
+        emptyList: "Пакуль няма ўрыўкаў. Дадайце першы.",
+        duplicateTrigger: "Яшчэ адзін урывак ужо выкарыстоўвае гэты трыгер.",
+        triggerTooShort: "Трыгер павінен утрымліваць як мінімум 2 сімвалы.",
+        deleteButton: "Выдаліць",
+        saveButton: "Захаваць",
+        manageButton: "Кіраваць урыўкамі",
+        ignoreCaseLabel: "Ігнараваць рэгістрацыю літар",
+        libraryTitle: "Хуткі выбар фрагментаў",
+        libraryToggle: "Адкрыць урыўкі з меню",
+        libraryCaption: "Скаротка адкрывае меню з магчымасцю пошуку. Выбар фрагмента ўводзіць яго менавіта туды, дзе знаходзіцца ваш курсор.",
+        librarySearchPlaceholder: "Пошукавыя вынікі",
+        libraryNoResults: "Ніводнага ўрыўка не адпавядае пошуку.",
+        libraryEmpty: "Пакуль паказваць няма чаго. Дадайце ўрыўкі або ўключыце «Паказваць у хуткім меню» для тых, якімі вы найбольш часта карыстаецеся.",
+        libraryFooterHint: "↩ устаўляе · esc закрывае",
+        folderLabel: "Падшэўка",
+        folderPlaceholder: "Праца",
+        showInLibraryLabel: "Паказаць у хуткім меню",
+        variablesFormatCaption: "Фармат пасля двухкроп’я вызначае іх выгляд, напрыклад {{date:yyyy-MM-dd}}. Частка -tz(...) задае часавы пояс, напрыклад {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        editorFormatCaption: "Фармат пасля двухкроп’я вызначае іх выгляд, напрыклад {{date:yyyy-MM-dd}}, або выкарыстоўвайце кнопку даты/часу вышэй. Частка -tz(...) задае часавы пояс, напрыклад {{date-tz(America/New_York):yyyy-MM-dd}}.",
+        dateTimeInsertButton: "Устаўце дату/час",
+        dateTimeEditButton: "Змяніць дату/час",
+        dateTimeTypeLabel: "Тып",
+        dateTimeKindDate: "Дата",
+        dateTimeKindTime: "Час",
+        dateTimeKindDateTime: "Дата і час",
+        dateTimeStyleLabel: "Стыль",
+        dateTimeStyleShort: "Кароткі",
+        dateTimeStyleMedium: "Сярэдні",
+        dateTimeStyleLong: "Доўгі",
+        dateTimeStyleFull: "Поўны",
+        dateTimeStyleISO8601: "Міжнародны стандарт ISO 8601",
+        dateTimeStyleCustom: "Наладжванне",
+        dateTimeStyleLocaleNote: "Названы стыль захоўвае фармат, які ў дадзены момант выкарыстоўвае рэгіён вашага Mac.",
+        dateTimeTimezoneLabel: "Часны пояс",
+        dateTimeTimezoneDeviceDefault: "Прылада па змаўчанні",
+        dateTimeTimezoneValid: "Дзейны часавы пояс",
+        dateTimeTimezoneInvalid: "Непрызнаная часавая палоса",
+        dateTimeTimezoneClear: "Выбраць часавы пояс",
+        dateTimeTimezoneSearchPlaceholder: "Пошук часавых паясоў",
+        dateTimePatternLabel: "Узор",
+        dateTimePreviewLabel: "Папярэдні прагляд",
+        dateTimeConfirmInsert: "Устаўка",
+        dateTimeConfirmUpdate: "Абнаўленне",
+        soundToggle: "Падчас пашырэння набранага трыгера прайграць гук",
+        soundCaption: "Кожны раз, калі распаўсюджваецца набраны трыгер, гучыць кароткі сістэмны гук.",
+        soundPickerLabel: "Гук",
+        soundUnavailable: "Гуку няма"
+    )
+
 
     static let nl = SnippetFeatureStrings(
         pageTitle: "Tekstfragmenten",
