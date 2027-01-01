@@ -342,7 +342,8 @@ enum ScreenshotScrollingCapture {
         let capture = ScreenshotSelectionController.Capture(
             image: image,
             scale: region.scale,
-            anchorRect: region.anchorRect)
+            anchorRect: region.anchorRect,
+            displayID: region.displayID)
         switch result {
         case .success: return .success(capture)
         case .partial: return .partial(capture)

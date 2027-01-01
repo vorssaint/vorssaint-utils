@@ -27,7 +27,7 @@ enum RecentCaptureStoreTests {
                 id: id, kind: .screenshot, createdAt: Date(timeIntervalSince1970: 1),
                 screenshotName: screenshot.lastPathComponent, recordingPath: nil,
                 thumbnailName: thumbnail.lastPathComponent, scale: 2,
-                anchorX: 0, anchorY: 0, anchorWidth: 1, anchorHeight: 1)
+                anchorX: 0, anchorY: 0, anchorWidth: 1, anchorHeight: 1, displayID: 12)
             fresh.entries = [entry]
             suite.expect(fresh.persist(), "a capture is committed before old files can be cleaned")
             let validIndex = try Data(contentsOf: index)
