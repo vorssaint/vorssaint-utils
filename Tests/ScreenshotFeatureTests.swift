@@ -3359,6 +3359,28 @@ enum ScreenshotFeatureTests {
                 && customScreenshotTools.count == 15
                 && Set(customScreenshotTools).count == 15,
                "a saved screenshot tool order drops invalid duplicates and appends missing tools")
+        typealias ToolKind = ScreenshotSupport.Tool
+        let hiddenRaw = "select,-arrow,pixelate,-select,-image"
+        suite.expect(ToolKind.hidden(from: hiddenRaw) == [.arrow]
+                && ToolKind.ordered(from: hiddenRaw).prefix(3) == [.select, .arrow, .pixelate]
+                && ToolKind.visible(from: hiddenRaw).prefix(2) == [.select, .pixelate]
+                && ToolKind.storage(order: ToolKind.ordered(from: nil), hidden: [])
+                    == ToolKind.defaultOrderStorage
+                && ToolKind.storage(order: ToolKind.ordered(from: hiddenRaw),
+                                    hidden: ToolKind.hidden(from: hiddenRaw))
+                    .hasPrefix("select,-arrow,pixelate"),
+               "hidden screenshot tools keep their slot, select stays visible and the default string is unchanged")
+        suite.expect(ToolKind.shortcutTool(number: 2, orderRaw: hiddenRaw, enabled: true) == .pixelate
+                && ToolKind.shortcutNumber(for: .arrow, orderRaw: hiddenRaw, enabled: true) == nil
+                && ToolKind.shortcutNumber(for: .pixelate, orderRaw: hiddenRaw, enabled: true) == 2,
+               "number keys count visible tools only")
+        let moved = ToolKind.assigningShortcut(1, to: .pixelate, orderRaw: hiddenRaw)
+        suite.expect(moved.first == .pixelate && moved.firstIndex(of: .arrow) == 1
+                && Set(moved).count == moved.count,
+               "assigning a number leaves hidden tools in their saved slot")
+        suite.expect(ToolKind.startingTool(remembered: "arrow", hidden: [.arrow]) == .select
+                && ToolKind.startingTool(remembered: "arrow", hidden: []) == .arrow,
+               "a hidden remembered tool falls back to select without a rewrite of the preference")
         suite.expect(ScreenshotSupport.Tool.shortcutTool(number: 1,
                                                    orderRaw: nil,
                                                    enabled: true) == .select

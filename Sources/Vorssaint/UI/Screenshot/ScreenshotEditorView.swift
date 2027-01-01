@@ -676,7 +676,7 @@ struct ScreenshotEditorView: View {
     // MARK: - Tool rail
 
     private var orderedTools: [ScreenshotSupport.Tool] {
-        ScreenshotSupport.Tool.ordered(from: toolOrderRaw)
+        ScreenshotSupport.Tool.visible(from: toolOrderRaw)
     }
 
     private var toolRail: some View {
