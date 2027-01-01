@@ -409,7 +409,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                 frameRate: frameRate,
                 composer: composer,
                 sourceSize: sourceSize,
-                outputSize: composer.canvasSize)
+                outputSize: composer.canvasSize,
+                forDisplay: true)
             guard !Task.isCancelled else { return }
             item.videoComposition = composition
         }
