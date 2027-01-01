@@ -269,6 +269,7 @@ enum SettingsDirectory {
         let batteryRest = state.hardware.battery && state.batteryRest
         let tintedBattery = batteryRest && state.on(DefaultsKey.notchLowBatteryTint)
         let islandTerms: [SettingsSearchTerms] = [
+            .init(["OpenRouter", FeatureStrings.openRouterBudget(language).budget], feature: .notchAgents, notch: .module(.agents)),
             .init([notchEditor.layout, notch.size, notch.translucentBackground, notch.showOutline], notch: .layout),
             .init([notch.restingGlass], notch: .layout),
             .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
