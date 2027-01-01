@@ -494,6 +494,8 @@ enum SettingsDirectory {
                                         (.windowMaximizer,
                                          [s.windowMaximizeName,
                                           FeatureStrings.windowMaximizerExclusions(language).listTitle]),
+                                        (.titleBarMaximize,
+                                         [WindowMaximizerTitleBarStrings.localized(language).title]),
                                       ]),
                 SettingsDirectoryItem(page: .autoQuit, title: s.autoQuitName, icon: "xmark.rectangle",
                                       keywords: [s.autoQuitEnable,

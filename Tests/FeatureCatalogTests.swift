@@ -418,11 +418,11 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
-            "switcher", "dockPreview", "dockClick", "windowMaximizer", "windowLayout", "autoQuit", "spacesOrder",
+            "switcher", "dockPreview", "dockClick", "windowMaximizer", "titleBarMaximize", "windowLayout", "autoQuit", "spacesOrder",
             "scrollInverter", "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "smoothScroll", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseNavigation", "mouseButtonShortcuts", "middleClick",
             "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection",
             "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "finderNewFile", "shelf", "urlCleaner",
@@ -2454,10 +2454,13 @@ enum FeatureCatalogTests {
                "Mixer, output switcher and audio priority have separate General controls")
         suite.expect(AppFeature.windowMaximizer.settingsDestination
                 == FeatureSettingsDestination(.windowLayout, sectionAnchor: .windowMaximizer)
+                && AppFeature.titleBarMaximize.settingsDestination
+                    == FeatureSettingsDestination(.windowLayout, sectionAnchor: .titleBarMaximize)
                 && pageVisible(.windowLayout, available: [.windowMaximizer])
+                && pageVisible(.windowLayout, available: [.titleBarMaximize])
                 && !pageVisible(.windowLayout,
-                                available: allFeatures.subtracting([.windowLayout, .windowMaximizer])),
-               "the green button override and its exception list keep the window layout page on their own")
+                                available: allFeatures.subtracting([.windowLayout, .windowMaximizer, .titleBarMaximize])),
+               "the green button override and title-bar double-click maximize each keep the window layout page on their own")
         suite.expect(AppFeature.cleaningMode.settingsDestination
                 == FeatureSettingsDestination(.quickTools, sectionAnchor: .cleaningMode),
                "cleaning mode lands on Quick Tools cleaning mode section")

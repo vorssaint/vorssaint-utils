@@ -6,9 +6,10 @@ import ApplicationServices
 import Combine
 import CoreGraphics
 
-/// Makes the green traffic-light button maximize in the current Space instead
-/// of entering macOS fullscreen. The event tap is installed only while the user
-/// has opted in and Accessibility is granted.
+/// Makes the green traffic-light button and/or title-bar double-clicks maximize
+/// in the current Space instead of entering macOS fullscreen or using the
+/// system title-bar action. The event tap is installed only while the user has
+/// opted in and Accessibility is granted.
 final class WindowMaximizer: ObservableObject {
     static let shared = WindowMaximizer()
 
@@ -30,9 +31,18 @@ final class WindowMaximizer: ObservableObject {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
     }
 
-    func syncWithPreferences() {
-        let wanted = AppFeature.windowMaximizer.isAvailable
+    private var greenButtonEnabled: Bool {
+        AppFeature.windowMaximizer.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowMaximizeEnabled)
+    }
+
+    private var titleBarDoubleClickEnabled: Bool {
+        AppFeature.titleBarMaximize.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.windowMaximizeTitleBarDoubleClick)
+    }
+
+    func syncWithPreferences() {
+        let wanted = greenButtonEnabled || titleBarDoubleClickEnabled
         if SessionActivitySupport.tapShouldRun(featureWanted: wanted,
                                                accessibilityGranted: AXIsProcessTrusted(),
                                                sessionIsActive: SessionActivity.shared.isActive) {
@@ -108,26 +118,38 @@ final class WindowMaximizer: ObservableObject {
 
         switch type {
         case .leftMouseDown:
-            guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty,
-                  let target = target(at: event.location)
-            else {
+            guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty else {
                 pendingClick = nil
                 return Unmanaged.passUnretained(event)
             }
-            pendingClick = target
-            return nil
+            if greenButtonEnabled, let target = target(at: event.location) {
+                pendingClick = target
+                return nil
+            }
+            if titleBarDoubleClickEnabled,
+               event.getIntegerValueField(.mouseEventClickState) == 2,
+               let target = titleBarTarget(at: event.location) {
+                pendingClick = target
+                return nil
+            }
+            pendingClick = nil
+            return Unmanaged.passUnretained(event)
 
         case .leftMouseUp:
             guard let target = pendingClick else { return Unmanaged.passUnretained(event) }
             pendingClick = nil
             if target.acceptsMouseUp(at: event.location, tolerance: clickTolerance) {
-                if let fresh = self.target(at: event.location),
-                   fresh.windowID == target.windowID {
-                    if !toggle(fresh) {
-                        pressNativeButtonIfSafe(fresh)
+                if target.button != nil {
+                    if let fresh = self.target(at: event.location),
+                       fresh.windowID == target.windowID {
+                        if !toggle(fresh) {
+                            pressNativeButtonIfSafe(fresh)
+                        }
+                    } else {
+                        pressNativeButtonIfSafe(target)
                     }
                 } else {
-                    pressNativeButtonIfSafe(target)
+                    _ = toggle(target)
                 }
             }
             return nil
@@ -154,8 +176,73 @@ final class WindowMaximizer: ObservableObject {
                            button: buttonFrame.button,
                            windowID: windowID,
                            frame: frame,
-                           buttonFrame: buttonFrame.frame,
+                           hitFrame: buttonFrame.frame,
                            allowsNativeFallback: buttonFrame.allowsNativeFallback)
+    }
+
+    private func titleBarTarget(at point: CGPoint) -> ClickTarget? {
+        guard let candidate = WindowServerTitleBarHitTest.candidate(at: point),
+              let element = elementAt(point: point),
+              let window = topLevelWindow(from: element),
+              isNamedWindow(window),
+              pid(of: window) == candidate.pid,
+              !boolAttribute(window, "AXFullScreen"),
+              canSetFrame(on: window),
+              let windowID = AXWindowResolver.windowID(for: window),
+              let windowFrame = frame(of: window)
+        else { return nil }
+
+        let titleElement = elementAttribute(window, kAXTitleUIElementAttribute as String)
+        let isTitleElement = titleElement.map { CFEqual(element, $0) } ?? false
+        let chain = ancestorChain(from: element, stoppingAt: window)
+        guard WindowMaximizerSupport.allowsTitleBarDoubleClick(roleChain: chain.roles,
+                                                               isWindowTitleElement: isTitleElement)
+        else { return nil }
+
+        let toolbarFrame = (chain.toolbar ?? elementAttribute(window, "AXToolbar")).flatMap(frame(of:))
+        let titleFrame = titleElement.flatMap(frame(of:))
+        let buttonFrames = [
+            kAXCloseButtonAttribute as String,
+            kAXMinimizeButtonAttribute as String,
+            kAXZoomButtonAttribute as String,
+            kAXFullScreenButtonAttribute as String,
+        ].compactMap { elementAttribute(window, $0).flatMap(frame(of:)) }
+        guard WindowMaximizerSupport.isTitleBarPoint(point,
+                                                     inWindowFrame: windowFrame.cgRect,
+                                                     toolbarFrame: toolbarFrame?.cgRect,
+                                                     titleFrame: titleFrame?.cgRect,
+                                                     buttonFrames: buttonFrames.map(\.cgRect))
+        else { return nil }
+
+        return ClickTarget(window: window,
+                           button: nil,
+                           windowID: windowID,
+                           frame: windowFrame,
+                           hitFrame: AXFrame(origin: point, size: .zero),
+                           allowsNativeFallback: false)
+    }
+
+    /// Collects Accessibility roles and any enclosing toolbar from `element`
+    /// upward until `window` (not including `window`), stopping before any
+    /// application element so Chromium renderers are never forced into full
+    /// accessibility mode (#953).
+    private func ancestorChain(from element: AXUIElement,
+                               stoppingAt window: AXUIElement) -> (roles: [String], toolbar: AXUIElement?) {
+        var roles: [String] = []
+        var toolbar: AXUIElement?
+        var current = element
+        for _ in 0..<8 {
+            if CFEqual(current, window) || isApplicationElement(current) { break }
+            if let currentRole = role(of: current) {
+                roles.append(currentRole)
+                if toolbar == nil, currentRole == (kAXToolbarRole as String) {
+                    toolbar = current
+                }
+            }
+            guard let parent = elementAttribute(current, kAXParentAttribute as String) else { break }
+            current = parent
+        }
+        return (roles, toolbar)
     }
 
     /// The list is read here rather than cached: this only runs for a press on
@@ -231,6 +318,14 @@ final class WindowMaximizer: ObservableObject {
         guard let start = frame(of: window),
               canSetFrame(on: window) else { return false }
         frameAnimations[windowID]?.invalidate()
+        frameAnimations[windowID] = nil
+
+        if !WindowMaximizerSupport.shouldAnimateFrame(
+            reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+            settleFrame(targetFrame, on: window, windowID: windowID,
+                        fallback: start, attempt: 0, completion: completion)
+            return true
+        }
 
         let startedAt = Date()
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
@@ -424,8 +519,8 @@ final class WindowMaximizer: ObservableObject {
     }
 
     private func pressNativeButtonIfSafe(_ target: ClickTarget) {
-        guard target.allowsNativeFallback else { return }
-        AXUIElementPerformAction(target.button, kAXPressAction as CFString)
+        guard target.allowsNativeFallback, let button = target.button else { return }
+        AXUIElementPerformAction(button, kAXPressAction as CFString)
     }
 
     private func setPosition(_ point: CGPoint, on element: AXUIElement) -> Bool {
@@ -534,14 +629,14 @@ final class WindowMaximizer: ObservableObject {
 
 private struct ClickTarget {
     let window: AXUIElement
-    let button: AXUIElement
+    let button: AXUIElement?
     let windowID: CGWindowID
     let frame: AXFrame
-    let buttonFrame: AXFrame
+    let hitFrame: AXFrame
     let allowsNativeFallback: Bool
 
     func acceptsMouseUp(at point: CGPoint, tolerance: CGFloat) -> Bool {
-        buttonFrame.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+        hitFrame.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
     }
 }
 
@@ -559,6 +654,7 @@ private struct AXFrame: Equatable {
     var minY: CGFloat { origin.y }
     var maxX: CGFloat { origin.x + size.width }
     var maxY: CGFloat { origin.y + size.height }
+    var cgRect: CGRect { CGRect(origin: origin, size: size) }
 
     func contains(_ point: CGPoint) -> Bool {
         point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY
