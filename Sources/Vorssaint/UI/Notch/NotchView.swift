@@ -60,6 +60,7 @@ struct NotchView: View {
             .environment(\.notchPresentation, true)
             .environment(\.notchGlassSurface, usesGlassSurface)
             .tint(.white)
+            .notchLyricsTranslationBridge()
             .accessibilityIdentifier("notch.surface")
     }
 

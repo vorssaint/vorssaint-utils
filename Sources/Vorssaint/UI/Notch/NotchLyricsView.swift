@@ -6,8 +6,16 @@ import SwiftUI
 struct NotchLyricsView: View {
     let playback: NotchPlayback
     @ObservedObject private var service = NotchLyricsService.shared
+    @ObservedObject private var translationService = NotchLyricsTranslationService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchLyricsOnline) private var online = false
+    @AppStorage(DefaultsKey.notchLyricsPinned) private var pinned = false
+    @AppStorage(DefaultsKey.notchLyricsLinesAbove) private var linesAbove = 0
+    @AppStorage(DefaultsKey.notchLyricsLinesBelow) private var linesBelow = 0
+    @AppStorage(DefaultsKey.notchLyricsSwipeUpAction) private var swipeUpAction = NotchCompactLyricsSwipeAction.unpin.rawValue
+    @AppStorage(DefaultsKey.notchLyricsTranslate) private var translate = false
+    @AppStorage(DefaultsKey.notchLyricsTranslateLanguage) private var translateLanguage = NotchLyricsTranslationLanguage.system
+    @State private var showingPinOptions = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchMusicExtrasStrings { FeatureStrings.notchMusicExtras(l10n.language) }
 
@@ -22,10 +30,18 @@ struct NotchLyricsView: View {
                     }
                 } else if !lyrics.lines.isEmpty, playback.hasPosition {
                     synced(lyrics)
+                    if translate, translationService.state == .downloadNeeded {
+                        downloadPackRow
+                    }
                     // Importing is a one-off; it shares the timing row as an
                     // icon instead of a row of its own under the verses.
                     HStack(spacing: 10) {
                         importButton
+                        pinButton
+                        if NotchLyricsTranslationLanguage.isPlatformSupported {
+                            translateButton
+                        }
+                        pinOptionsButton
                         Text(text.offset).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         // Hit the whole timing row height, not just the thin symbol.
@@ -50,12 +66,22 @@ struct NotchLyricsView: View {
                 } else {
                     if !playback.hasPosition { Text(text.noPosition).font(.caption).foregroundStyle(.secondary) }
                     ScrollView {
-                        Text(lyrics.plain.isEmpty ? lyrics.lines.map(\.text).joined(separator: "\n") : lyrics.plain)
-                            .font(.system(size: 15, weight: .medium)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        plainLyricsBody(lyrics)
                     }
                     .notchScrollEdgeFade()
-                    Button { service.importLyrics() } label: { Label(text.importLyrics, systemImage: "doc.badge.plus") }
+                    if translate, translationService.state == .downloadNeeded {
+                        downloadPackRow
+                    }
+                    HStack(spacing: 10) {
+                        Button { service.importLyrics() } label: { Label(text.importLyrics, systemImage: "doc.badge.plus") }
+                        if NotchLyricsTranslationLanguage.isPlatformSupported {
+                            translateButton
+                        }
+                        if pinned || NotchLyricsTranslationLanguage.isPlatformSupported {
+                            if pinned { pinButton }
+                            pinOptionsButton
+                        }
+                    }
                         .buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
                 }
             } else if service.state == .loading {
@@ -113,6 +139,192 @@ struct NotchLyricsView: View {
             .accessibilityLabel(text.importLyrics)
     }
 
+    private var pinButton: some View {
+        Button {
+            pinned.toggle()
+            NotchService.shared.syncLyricsPinPreference()
+        } label: {
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .foregroundStyle(pinned ? .white : .secondary)
+                .frame(width: 24, height: 18)
+                .background(.white.opacity(pinned ? 0.16 : 0), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(pinned ? text.unpinLyrics : text.pinLyrics)
+        .accessibilityLabel(pinned ? text.unpinLyrics : text.pinLyrics)
+        .accessibilityAddTraits(pinned ? .isSelected : [])
+    }
+
+    private var translateButton: some View {
+        Button {
+            translate.toggle()
+            translationService.syncWithPreferences(allowDownloadPrompt: translate)
+            NotchService.shared.syncLyricsPinPreference()
+        } label: {
+            Group {
+                if translate, translationService.state == .translating {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "translate")
+                }
+            }
+            .foregroundStyle(translate ? .white : .secondary)
+            .frame(width: 24, height: 18)
+            .background(.white.opacity(translate ? 0.16 : 0), in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(text.translateLyrics)
+        .accessibilityLabel(text.translateLyrics)
+        .accessibilityAddTraits(translate ? .isSelected : [])
+    }
+
+    private var downloadPackRow: some View {
+        Button { translationService.requestLanguagePackDownload() } label: {
+            Label(text.translateDownloadPack, systemImage: "arrow.down.circle")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(.white.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var pinOptionsButton: some View {
+        Button { showingPinOptions.toggle() } label: {
+            Image(systemName: "slider.horizontal.3")
+                .foregroundStyle(showingPinOptions ? .white : .secondary)
+                .frame(width: 24, height: 18)
+                .background(.white.opacity(showingPinOptions ? 0.16 : 0), in: Capsule())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(text.pinLyricsOptions)
+        .accessibilityLabel(text.pinLyricsOptions)
+        .popover(isPresented: $showingPinOptions, arrowEdge: .bottom) {
+            pinOptionsPopover
+        }
+    }
+
+    private var pinOptionsPopover: some View {
+        let range = NotchLyricsSupport.compactContextLineRange
+        let currentSwipe = NotchCompactLyricsSwipeAction(rawValue: swipeUpAction) ?? .unpin
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(text.pinLyricsOptions)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            lineCounterRow(title: text.linesAbove, value: Binding(
+                get: { NotchLyricsSupport.clampedCompactLineCount(linesAbove) },
+                set: {
+                    linesAbove = NotchLyricsSupport.clampedCompactLineCount($0)
+                    NotchService.shared.syncLyricsPinPreference()
+                }), range: range)
+            lineCounterRow(title: text.linesBelow, value: Binding(
+                get: { NotchLyricsSupport.clampedCompactLineCount(linesBelow) },
+                set: {
+                    linesBelow = NotchLyricsSupport.clampedCompactLineCount($0)
+                    NotchService.shared.syncLyricsPinPreference()
+                }), range: range)
+            Divider()
+            HStack(spacing: 8) {
+                Text(text.swipeUpAction)
+                    .font(.caption)
+                Spacer(minLength: 8)
+                Picker(text.swipeUpAction, selection: Binding(
+                    get: { currentSwipe },
+                    set: {
+                        swipeUpAction = $0.rawValue
+                        NotchService.shared.syncLyricsPinPreference()
+                    })) {
+                    Text(text.swipeUpUnpin).tag(NotchCompactLyricsSwipeAction.unpin)
+                    Text(text.swipeUpHideTrack).tag(NotchCompactLyricsSwipeAction.hideTrack)
+                }
+                .labelsHidden()
+                .controlSize(.small)
+            }
+            if NotchLyricsTranslationLanguage.isPlatformSupported {
+                Divider()
+                HStack(spacing: 8) {
+                    Text(text.translateLanguage)
+                        .font(.caption)
+                    Spacer(minLength: 8)
+                    Picker(text.translateLanguage, selection: Binding(
+                        get: { NotchLyricsTranslationLanguage.stored() },
+                        set: {
+                            translateLanguage = $0
+                            if translate {
+                                translationService.syncWithPreferences(allowDownloadPrompt: true)
+                            }
+                            NotchService.shared.syncLyricsPinPreference()
+                        })) {
+                        Text(text.translateSystemLanguage).tag(NotchLyricsTranslationLanguage.system)
+                        ForEach(NotchLyricsTranslationLanguage.choices, id: \.self) { code in
+                            Text(NotchLyricsTranslationLanguage.displayName(for: code, in: l10n.language)).tag(code)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 272)
+    }
+
+    private func lineCounterRow(title: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.caption)
+            Spacer(minLength: 8)
+            Button { value.wrappedValue = max(range.lowerBound, value.wrappedValue - 1) } label: {
+                Image(systemName: "minus")
+                    .frame(width: 22, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(value.wrappedValue <= range.lowerBound)
+            Text("\(value.wrappedValue)")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .frame(minWidth: 18)
+            Button { value.wrappedValue = min(range.upperBound, value.wrappedValue + 1) } label: {
+                Image(systemName: "plus")
+                    .frame(width: 22, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(value.wrappedValue >= range.upperBound)
+        }
+    }
+
+    @ViewBuilder
+    private func plainLyricsBody(_ lyrics: NotchLyrics) -> some View {
+        let rawText = lyrics.plain.isEmpty ? lyrics.lines.map(\.text).joined(separator: "\n") : lyrics.plain
+        if translate, !translationService.translations.isEmpty {
+            let plainLines = rawText.components(separatedBy: .newlines)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(plainLines.enumerated()), id: \.offset) { _, line in
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let translated = translationService.translation(for: line) {
+                            Text("(\(translated))")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.55))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        Text(line.isEmpty ? " " : line)
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .textSelection(.enabled)
+        } else {
+            Text(rawText)
+                .font(.system(size: 15, weight: .medium)).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private func synced(_ lyrics: NotchLyrics) -> some View {
         TimelineView(.explicit(lyrics.changeDates(for: playback, offset: service.offset, from: .now))) { context in
             let active = lyrics.activeIndex(at: playback.position(at: context.date), offset: service.offset)
@@ -125,13 +337,23 @@ struct NotchLyricsView: View {
                         // Every verse keeps one size, so the lines never
                         // rewrap as the song moves. The sung one lights up.
                         ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
-                            Text(line.text.isEmpty ? "♪" : line.text)
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(.white.opacity(index == active ? 1 : 0.35))
-                                .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: index == active)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .id(index)
+                            VStack(alignment: .leading, spacing: 2) {
+                                if translate, let translated = translationService.translation(for: line.text) {
+                                    Text("(\(translated))")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(.white.opacity(index == active ? 0.68 : 0.25))
+                                        .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: index == active)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Text(line.text.isEmpty ? "♪" : line.text)
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(.white.opacity(index == active ? 1 : 0.35))
+                                    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: index == active)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .id(index)
                         }
                     }.padding(.vertical, 6)
                 }
