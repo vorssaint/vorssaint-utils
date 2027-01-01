@@ -51,6 +51,7 @@ enum SelfUninstall {
                     return
                 }
                 removeSudoersRuleIfPresent { ruleRemoved in    // may show one admin prompt
+                    restoreMenuBarApps()
                     let tccReset = resetTCC()
                     let reset = finderReset && tccReset
                     DispatchQueue.main.async {
@@ -116,6 +117,7 @@ enum SelfUninstall {
                         stop(L10n.shared.s.advancedUninstallFailedBody, sleepRestored: true)
                         return
                     }
+                    restoreMenuBarApps()
                     let finderReset = FinderNewFileService.clearExtensionPermission()
                     let tccReset = resetTCC()
                     guard finderReset && tccReset else {
@@ -247,6 +249,15 @@ enum SelfUninstall {
         let verification = Shell.run("/usr/bin/pmset", ["-g"])
         return verification.status == 0
             && !SudoersSupport.sleepDisabled(inPmsetOutput: verification.output)
+    }
+
+    /// The list of hidden apps goes with the preferences, and the folder that
+    /// brings them back may go with the permissions. A failure does not stop
+    /// the removal: System Settings can still turn each app back on.
+    private static func restoreMenuBarApps() {
+        if !MenuBarAppController.restoreForRemoval() {
+            NSLog("Vorssaint could not turn every menu bar icon back on")
+        }
     }
 
     private static func removeSudoersRuleIfPresent(then: @escaping (Bool) -> Void) {

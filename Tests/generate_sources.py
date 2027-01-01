@@ -330,6 +330,27 @@ def main():
                         "    private static func boolAttribute(",
                         "    private static func appendUnique(", "    private static func contains("])
           + "}\n")
+    hider = "Sources/Vorssaint/Services/MenuBarHider/MenuBarHiderService.swift"
+    write("MenuBarHiderRuntime.swift", "import AppKit\nimport Foundation\nextension MenuBarHiderRuntimeTests {\n"
+          + "final class Host: Fixture {\n"
+          + "".join(declaration(hider, prefix).replace("private ", "", 1)
+                    .replace("UserDefaults.standard", "defaults")
+                    .replace("AppFeature.menuBarHider.isAvailable", "AppFeature.menuBarHider.isAvailable(in: defaults)")
+                    .replace("GlobalShortcut.saved(for: DefaultsKey.menuBarHiderShortcut,\n                                            fallback: .menuBarHiderDefault)",
+                             "GlobalShortcut(storageValue: defaults.string(forKey: DefaultsKey.menuBarHiderShortcut) ?? \"\") ?? .menuBarHiderDefault")
+                    .replace("for: shortcut, excluding: .menuBarHider, includeInactive: true)",
+                             "for: shortcut, excluding: .menuBarHider, isAvailable: { $0.isAvailable(in: self.defaults) }, includeInactive: true)")
+                    for prefix in [
+                        "    func syncWithPreferences()", "    func resetSeparatorPositions()",
+                        "    private func syncHotkey()", "    private func teardown()", "    private func setupScrollMonitor()",
+                        "    func toggle()", "    func expand(", "    func collapse()", "    func showAll(",
+                        "    private func applySeparatorOrder(", "    private func repairSeparatorOrder()", "    private func applyFallbackSeparatorOrder(", "    private func cancelPendingClick()", "    private func finishPendingClick(",
+                        "    private func handleToggleClick(", "    private func performSingleClickToggle()",
+                        "    func beginConfigurationMode()", "    func endConfigurationMode()",
+                        "    func revealForStatusItemRecovery()", "    private func persistCollapsedState()",
+                        "    private func restartAutoCollapseTimerIfNeeded()", "    private func autoCollapseIfCurrent(",
+                        "    private func stopAutoCollapseTimer()", "    private func setReorderingItems(_"])
+          + "}\n}\n")
     write("TransientPasteRuntime.swift", "import AppKit\nimport Carbon.HIToolbox\nimport CoreGraphics\n"
           + "extension TransientPasteTests {\n"
           + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "final class TransientPaste {")
@@ -3378,6 +3399,7 @@ def main():
             .replace("private static", "static", 1)
           + declaration(self_uninstall, "    static func clearPermissions(")
           + declaration(self_uninstall, "    static func uninstallCompletely(")
+          + declaration(self_uninstall, "    private static func restoreMenuBarApps()")
           + declaration(self_uninstall, "    private static func removeSudoersRuleIfPresent(")
           + declaration(self_uninstall, "    private static func resetTCC(")
             .replace("private static", "@discardableResult static", 1)

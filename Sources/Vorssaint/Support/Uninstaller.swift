@@ -8,7 +8,7 @@ import ServiceManagement
 /// before its bundle is removed. It unregisters the fan helper daemon and the
 /// login item — so no dead entry lingers in System Settings › General › Login
 /// Items — restores normal sleep if a closed-lid session left it disabled, and
-/// puts back the Space rearranging setting.
+/// puts back the Space rearranging setting and hidden menu bar icons.
 ///
 /// Used by `Tools/uninstall.sh`. Must run from the installed bundle, since
 /// `SMAppService.mainApp` is scoped to the running app's bundle identifier.
@@ -41,6 +41,9 @@ enum Uninstaller {
             print(SpacesOrderHold.restoreForRemoval()
                   ? "UNINSTALL: Space rearranging restored"
                   : "UNINSTALL: Space arrangement restoration could not be confirmed")
+        }
+        if !MenuBarAppController.restoreForRemoval() {
+            print("UNINSTALL: some menu bar icons are still off in System Settings > Menu Bar")
         }
         do {
             try SMAppService.mainApp.unregister()
