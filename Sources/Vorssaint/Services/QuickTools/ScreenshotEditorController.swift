@@ -227,12 +227,16 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
     /// The shape a drag is drawing, until it lands.
     @Published private(set) var draftID: UUID?
     private var moveOrigin: CGRect = .zero
+    /// The text mark as it was when a grip on it was pressed.
+    private var textResizeOrigin: ScreenshotSupport.Annotation?
     private var movePoints: [CGPoint] = []
     private var activeHandle: ScreenshotSupport.Handle?
     private var cropResizeOrigin: CGRect?
     private var cropMoveOrigin: CGRect?
     private var cropSelectionOrigin: CGRect?
     private var dragRegistered = false
+    /// Option was held at the press, so moving a mark leaves it behind and drags a copy.
+    private var duplicatesOnDrag = false
     private var editingSelectedAnnotation = false
     private var newTextID: UUID?
     /// System uptime of the last press, drag or release in the editor window.
@@ -769,7 +773,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
                 annotations[index].text,
                 at: annotations[index].rect.origin,
                 textSize: textSize,
-                scale: scale)
+                scale: scale,
+                wrapWidth: annotations[index].textWrapWidth)
         }
     }
 
@@ -826,9 +831,10 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
     // MARK: - Gestures (image-pixel coordinates)
 
-    func beginDrag(at point: CGPoint) {
+    func beginDrag(at point: CGPoint, duplicating: Bool) {
         dragStart = point
         dragRegistered = false
+        duplicatesOnDrag = duplicating
         editingSelectedAnnotation = false
         // A spotlight region claims only its handles and edge, so a drag
         // inside the one just drawn lights another region.
@@ -894,6 +900,11 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         if let selectedID,
            let selected = annotations.first(where: { $0.id == selectedID }) {
             let tolerance = 12 * scale
+            if let handle = selectedTextHandle(at: point) {
+                activeHandle = handle
+                textResizeOrigin = selected
+                return
+            }
             if selected.tool.resizesWithHandles,
                let handle = selected.tool == .image
                     ? ScreenshotCanvasSupport.imageHandle(at: point, rect: selected.rect, tolerance: tolerance)
@@ -980,14 +991,24 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             return
         }
         guard let selectedID,
-              let index = annotations.firstIndex(where: { $0.id == selectedID })
+              var index = annotations.firstIndex(where: { $0.id == selectedID })
         else { return }
         if !dragRegistered {
             registerUndo()
             dragRegistered = true
+            // The copy appears only once the mark moves, so an Option-click adds nothing.
+            if duplicatesOnDrag, activeHandle == nil {
+                let copy = annotations[index].duplicated()
+                annotations.append(copy)
+                annotations = ScreenshotSupport.renumberingCounters(annotations)
+                index = annotations.count - 1
+                self.selectedID = copy.id
+            }
         }
         if let handle = activeHandle {
-            if annotations[index].points.count >= 2 {
+            if annotations[index].tool == .text, let origin = textResizeOrigin {
+                resizeText(at: index, from: origin, dragging: handle, to: point)
+            } else if annotations[index].points.count >= 2 {
                 var points = movePoints
                 if handle == .topLeft { points[0] = point } else { points[1] = point }
                 annotations[index].points = points
@@ -1013,6 +1034,38 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         }
     }
 
+    /// A side sets the width the text wraps at; a corner scales the text and
+    /// any wrap width with it. The opposite side or corner stays in place.
+    private func resizeText(at index: Int,
+                            from origin: ScreenshotSupport.Annotation,
+                            dragging handle: ScreenshotSupport.Handle,
+                            to point: CGPoint) {
+        let rect = origin.rect
+        let fromLeft = [.left, .topLeft, .bottomLeft].contains(handle)
+        let fromTop = [.topLeft, .topRight].contains(handle)
+        let draggedWidth = fromLeft ? rect.maxX - point.x : point.x - rect.minX
+        var textSize = origin.textSize
+        var wrapWidth = origin.textWrapWidth
+        if handle == .left || handle == .right {
+            wrapWidth = max(ScreenshotRenderer.fontSize(for: textSize, scale: scale) + 4, draggedWidth)
+        } else {
+            // Whichever axis the pointer moved further along sets the scale.
+            let draggedHeight = fromTop ? rect.maxY - point.y : point.y - rect.minY
+            let factors = [draggedWidth / max(rect.width, 1), draggedHeight / max(rect.height, 1)]
+            let factor = factors.max { abs($0 - 1) < abs($1 - 1) } ?? 1
+            textSize = ScreenshotSupport.sanitizedTextSize(Int((CGFloat(origin.textSize) * factor).rounded()))
+            wrapWidth = origin.textWrapWidth.map { $0 * CGFloat(textSize) / CGFloat(origin.textSize) }
+        }
+        let size = ScreenshotRenderer.textBounds(origin.text, at: .zero, textSize: textSize, scale: scale,
+                                                 wrapWidth: wrapWidth).size
+        annotations[index].textSize = textSize
+        annotations[index].textWrapWidth = wrapWidth
+        annotations[index].rect = CGRect(x: fromLeft ? rect.maxX - size.width : rect.minX,
+                                         y: fromTop ? rect.maxY - size.height : rect.minY,
+                                         width: size.width, height: size.height)
+        if self.textSize != textSize { self.textSize = textSize }
+    }
+
     /// `isTap` is decided by the view in screen points, so a click stays a
     /// click at any zoom level; deciding it here in image pixels made taps
     /// on zoomed-out Retina captures read as drags (the text tool bug).
@@ -1025,6 +1078,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             cropSelectionOrigin = nil
             cropLoupePoint = nil
             dragRegistered = false
+            duplicatesOnDrag = false
             editingSelectedAnnotation = false
         }
         if editingSelectedAnnotation {
@@ -1038,7 +1092,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             var annotation = ScreenshotSupport.Annotation(
                 tool: .text, color: color, stroke: stroke, textSize: textSize)
             annotation.rect = ScreenshotRenderer.textBounds("", at: point, textSize: textSize,
-                                                            scale: scale)
+                                                            scale: scale, wrapWidth: nil)
             annotations.append(annotation)
             newTextID = annotation.id
             selectedID = annotation.id
@@ -1109,6 +1163,9 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
               let selected = annotations.first(where: { $0.id == selectedID })
         else { return false }
         let tolerance = 12 * scale
+        if selectedTextHandle(at: point) != nil {
+            return true
+        }
         if selected.tool.resizesWithHandles,
            (selected.tool == .image
                 ? ScreenshotCanvasSupport.imageHandle(at: point, rect: selected.rect, tolerance: tolerance)
@@ -1121,6 +1178,15 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             return true
         }
         return hitTest(point, includeShapeInteriors: includingInterior) == selectedID
+    }
+
+    /// The grip under `point` on the selected text: a corner scales it, a side wraps it.
+    func selectedTextHandle(at point: CGPoint) -> ScreenshotSupport.Handle? {
+        guard let selectedID,
+              let selected = annotations.first(where: { $0.id == selectedID }),
+              selected.tool == .text
+        else { return nil }
+        return ScreenshotSupport.textHandle(at: point, rect: selected.rect, tolerance: 12 * scale)
     }
 
     private func finishSelectDrag(at point: CGPoint, isTap: Bool) {
@@ -1306,7 +1372,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
             trimmed,
             at: annotations[index].rect.origin,
             textSize: annotations[index].textSize,
-            scale: scale)
+            scale: scale,
+            wrapWidth: annotations[index].textWrapWidth)
         newTextID = nil
     }
 
