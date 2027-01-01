@@ -761,6 +761,21 @@ enum MediaSupport {
         ] as CFDictionary)
     }
 
+    /// The source metadata for an image that was already decoded upright. The
+    /// TIFF dictionary repeats the orientation, and Image I/O writes that copy
+    /// back as the file's own, so both have to go or viewers turn it again.
+    static func sanitizedImageProperties(_ properties: [CFString: Any], image: CGImage) -> [CFString: Any] {
+        var clean = properties
+        clean.removeValue(forKey: kCGImagePropertyOrientation)
+        if var tiff = clean[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            tiff.removeValue(forKey: kCGImagePropertyTIFFOrientation)
+            clean[kCGImagePropertyTIFFDictionary] = tiff
+        }
+        clean[kCGImagePropertyPixelWidth] = image.width
+        clean[kCGImagePropertyPixelHeight] = image.height
+        return clean
+    }
+
     static func imageDisplaySize(properties: [CFString: Any]) -> CGSize? {
         guard let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
