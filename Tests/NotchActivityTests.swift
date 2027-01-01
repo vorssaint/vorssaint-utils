@@ -356,6 +356,22 @@ enum NotchActivityTests {
         suite.expect(!request.isCancelled, "a new camera request can configure the shared capture session")
         request.cancel(); request.cancel()
         suite.expect(request.isCancelled, "closing a mirror cancels queued configuration idempotently")
+        cameraPlacementContracts(suite)
+    }
+
+    /// The floating mirror reopens where the user left it, never off screen.
+    private static func cameraPlacementContracts(_ suite: TestSuite) {
+        let main = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let side = CGRect(x: 1440, y: 200, width: 1920, height: 1055)
+        let moved = CGRect(x: 2000, y: 600, width: 480, height: 360)
+        let saved = NSStringFromRect(moved)
+        suite.expect(CameraPreviewLayout.savedFrame(saved, screens: [main, side]) == moved,
+               "a mirror left on a second display reopens there at the same size")
+        suite.expect(CameraPreviewLayout.savedFrame(saved, screens: [main]) == nil,
+               "a mirror left on a display that is gone opens at its default spot")
+        suite.expect(CameraPreviewLayout.savedFrame(nil, screens: [main]) == nil
+                && CameraPreviewLayout.savedFrame("garbage", screens: [main]) == nil,
+               "without a readable saved frame the mirror opens at its default spot")
     }
 
     private static func pomodoroContracts(_ suite: TestSuite) {

@@ -40,6 +40,8 @@ final class CameraPreviewService: ObservableObject {
     private var outsideClickMonitor: Any?
     private var activationObserver: NSObjectProtocol?
     private var deviceObservers: [NSObjectProtocol] = []
+    /// The frame the panel opened with; only a change from it is the user's.
+    private var placedFrame: NSRect?
     /// When the permission dialog resolves, the app that was frontmost
     /// before it reactivates a beat later; that activation must not count
     /// as the user clicking away from a mirror they just allowed.
@@ -142,6 +144,11 @@ final class CameraPreviewService: ObservableObject {
         removeMonitors()
         removeDeviceObservers()
         stopSession()
+        // A mirror the user dragged or resized opens there again next time;
+        // one left untouched keeps following the pointer's screen.
+        if let panel, panel.isVisible, panel.frame != placedFrame {
+            UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: DefaultsKey.cameraPreviewFrame)
+        }
         panel?.orderOut(nil)
         state = .idle
         devices = []
@@ -359,40 +366,49 @@ final class CameraPreviewService: ObservableObject {
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
         let panel = KeyablePreviewPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
-                                        styleMask: [.borderless, .nonactivatingPanel],
+                                        styleMask: [.borderless, .nonactivatingPanel, .resizable],
                                         backing: .buffered,
                                         defer: false)
         panel.title = "Vorssaint"
         panel.isReleasedWhenClosed = false
-        // A mirror is something the user drags next to the meeting window.
+        // A mirror is something the user drags next to the meeting window
+        // and sizes to taste, always in the camera's 4:3.
         panel.isMovableByWindowBackground = true
+        panel.contentAspectRatio = NSSize(width: 4, height: 3)
+        panel.contentMinSize = NSSize(width: 200, height: 150)
+        panel.contentMaxSize = NSSize(width: 960, height: 720)
         panel.hidesOnDeactivate = false
         panel.level = .floating
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingController(rootView: CameraPreviewView())
-        host.sizingOptions = .preferredContentSize
+        // The panel's frame sizes the image, so a resize reaches the video.
+        let host = NSHostingController(rootView: GeometryReader { CameraPreviewView(size: $0.size) })
+        host.sizingOptions = []
         panel.contentViewController = host
         self.panel = panel
         return panel
     }
 
-    /// Near the top center of the screen with the mouse, where the camera
-    /// sits, so the eyes stay close to the lens while checking the image.
+    /// Where the user last left it, or near the top center of the screen
+    /// with the mouse, where the camera sits, so the eyes stay close to the
+    /// lens while checking the image.
     private func position(_ panel: NSPanel) {
-        panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: 320, height: 240)
+        let saved = CameraPreviewLayout.savedFrame(
+            UserDefaults.standard.string(forKey: DefaultsKey.cameraPreviewFrame),
+            screens: NSScreen.screens.map(\.visibleFrame))
+        let size = NSSize(width: 320, height: 240)
         let screen = NSScreen.pointerVisibleFrame
         let x = screen.midX - size.width / 2
         let y = screen.maxY - size.height - 48
-        panel.setFrame(NSRect(x: max(screen.minX + 16, min(x, screen.maxX - size.width - 16)),
-                              y: max(screen.minY + 16, y),
-                              width: size.width,
-                              height: size.height),
+        panel.setFrame(saved ?? NSRect(x: max(screen.minX + 16, min(x, screen.maxX - size.width - 16)),
+                                       y: max(screen.minY + 16, y),
+                                       width: size.width,
+                                       height: size.height),
                        display: true,
                        animate: false)
+        placedFrame = panel.frame
     }
 
     // MARK: - Monitors
