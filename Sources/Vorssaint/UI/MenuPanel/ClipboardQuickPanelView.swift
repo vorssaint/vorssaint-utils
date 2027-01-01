@@ -1331,7 +1331,11 @@ enum ClipboardCardAppearance {
         guard let bundleID = entry.sourceBundleID else { return nil }
         if let cached = sourceApps[bundleID] { return cached }
         let app = InstalledApps.url(for: bundleID).map {
-            (name: InstalledApps.name(for: bundleID), icon: NSWorkspace.shared.icon(forFile: $0.path))
+            let full = NSWorkspace.shared.icon(forFile: $0.path)
+            // Cards now draw source icons at 44 points, so retain enough pixels
+            // for those as well as the smaller list icons.
+            let small = ImageThumbnailer.thumbnail(for: full, pointSize: 48) ?? full
+            return (name: InstalledApps.name(for: bundleID), icon: small)
         }
         if let app { sourceApps[bundleID] = app }
         return app

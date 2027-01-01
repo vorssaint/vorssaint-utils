@@ -50,7 +50,8 @@ enum BackdropPickerAssets {
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         else { return nil }
         let image = NSImage(cgImage: cgImage, size: .zero)
-        BackdropPickerAssets.thumbnailCache.setObject(image, forKey: key)
+        BackdropPickerAssets.thumbnailCache.setObject(image, forKey: key,
+                                                     cost: cgImage.bytesPerRow * cgImage.height)
         return image
     }
 
@@ -68,6 +69,7 @@ enum BackdropPickerAssets {
     static let thumbnailCache: NSCache<NSString, NSImage> = {
         let cache = NSCache<NSString, NSImage>()
         cache.countLimit = 24
+        cache.totalCostLimit = 2 * 1024 * 1024
         return cache
     }()
 }
