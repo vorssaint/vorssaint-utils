@@ -18,12 +18,14 @@ enum NotchMissionControlPollingTests {
         init(collectionBehavior: Int) {}
         func serverAnimatesFrames(level: Int, screen: CGRect) -> Bool { Self.animates }
     }
+    enum NotchOverviewEvents { static var observing = false }
     class State {
         final class Panel { var isVisible = true }
         let panel = Panel()
         var missionControlTimer: Timer?
         var concealedForMissionControl = false
         var overviewWasVisible = false
+        var overviewExpectedUntil: TimeInterval = -.infinity
         var lastMissionControlCheck: TimeInterval = -.infinity
         var lastMissionControlProbe: TimeInterval = -.infinity
         var currentGeometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
@@ -72,6 +74,7 @@ enum NotchMissionControlPollingTests {
         ProcessInfo.processInfo.systemUptime = 100
         NotchFrameProbe.visible = false
         NotchFrameProbe.reads = 0
+        NotchOverviewEvents.observing = false
         let host = Host()
         defer { host.missionControlTimer?.invalidate() }
         host.syncMissionControlMonitoring()
@@ -110,7 +113,63 @@ enum NotchMissionControlPollingTests {
         host.syncMissionControlMonitoring()
         suite.expect(host.missionControlTimer == nil && !restoredTimer.isValid,
                      "an ordinary hidden island stops polling completely")
+        dockEvents(suite)
         fileDropHold(suite)
+    }
+
+    /// With the Dock's overview notifications observed, a resting island
+    /// reads the window list only when one arrives.
+    private static func dockEvents(_ suite: TestSuite) {
+        ProcessInfo.processInfo.systemUptime = 300
+        NotchFrameProbe.visible = false
+        NotchOverviewEvents.observing = true
+        defer { NotchOverviewEvents.observing = false; NotchFrameProbe.visible = false }
+        let host = Host()
+        defer { host.missionControlTimer?.invalidate() }
+        host.syncMissionControlMonitoring()
+        suite.expect(host.missionControlTimer == nil,
+                     "a resting island with Dock events keeps no polling timer")
+        let reads = NotchFrameProbe.reads
+        ProcessInfo.processInfo.systemUptime += 5
+        host.refreshMissionControlState()
+        suite.expect(host.missionControlTimer == nil && NotchFrameProbe.reads == reads + 1,
+                     "an incidental check reads once and leaves no timer behind")
+
+        host.overviewEventArrived()
+        let early = host.missionControlTimer
+        suite.expect(early?.timeInterval == 0.08 && host.frameReads == 0,
+                     "an event that precedes the overview window keeps fast checks running")
+        ProcessInfo.processInfo.systemUptime += 0.1
+        NotchFrameProbe.visible = true
+        host.refreshMissionControlState()
+        suite.expect(host.frameReads == 1 && host.missionControlTimer === early,
+                     "the overview window that follows its event is detected by the fast checks")
+
+        host.concealedForMissionControl = true
+        NotchFrameProbe.visible = false
+        host.overviewEventArrived()
+        ProcessInfo.processInfo.systemUptime += 2
+        host.refreshMissionControlState()
+        suite.expect(host.missionControlTimer?.timeInterval == 0.08,
+                     "a concealed island keeps fast restoration after the exit event")
+        host.concealedForMissionControl = false
+        ProcessInfo.processInfo.systemUptime += 0.3
+        host.refreshMissionControlState()
+        suite.expect(host.missionControlTimer == nil,
+                     "a restored island drops its timer at the next idle check")
+
+        host.overviewEventArrived()
+        ProcessInfo.processInfo.systemUptime += 1.1
+        host.refreshMissionControlState()
+        suite.expect(host.missionControlTimer == nil,
+                     "an event with no overview behind it stops polling after a second")
+
+        NotchOverviewEvents.observing = false
+        host.overviewEventArrived()
+        ProcessInfo.processInfo.systemUptime += 1.1
+        host.refreshMissionControlState()
+        suite.expect(host.missionControlTimer?.timeInterval == 0.25,
+                     "losing the Dock events returns a resting island to the idle cadence")
     }
 
     /// Pushing a dragged file against the top of the screen opens Mission
