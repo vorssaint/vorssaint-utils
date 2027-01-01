@@ -14,6 +14,7 @@ struct MouseClickDebounceStrings {
 extension FeatureStrings {
     static func mouseClickDebounce(_ language: AppLanguage) -> MouseClickDebounceStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -37,6 +38,14 @@ extension FeatureStrings {
 }
 
 extension MouseClickDebounceStrings {
+    static let sv = MouseClickDebounceStrings(
+        title: "Extra klickfilter",
+        caption: "Ignorerar snabba extra klick från slitna musknappar utan att sakta ner normala klick.",
+        moreOptions: "Fler alternativ",
+        windowLabel: "Filterfönster",
+        windowCaption: "Ett upprepat klick inom detta intervall behandlas som en oavsiktlig kopia."
+    )
+
     static let enUS = MouseClickDebounceStrings(
         title: "Extra click filter",
         caption: "Ignores rapid extra clicks from worn mouse buttons without slowing normal clicks.",

@@ -19,6 +19,7 @@ struct CameraPreviewFeatureStrings {
 extension FeatureStrings {
     static func cameraPreview(_ language: AppLanguage) -> CameraPreviewFeatureStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -42,6 +43,18 @@ extension FeatureStrings {
 }
 
 extension CameraPreviewFeatureStrings {
+    static let sv = CameraPreviewFeatureStrings(
+        pageTitle: "Kameraförhandsvisning",
+        hubDescription: "Öppnar en flytande spegel med din kamera",
+        panelCaption: "Kontrollera hur du ser ut före ett samtal",
+        openButton: "Öppna förhandsgranskning",
+        cameraMenuLabel: "Kamera",
+        deniedMessage: "Kameraåtkomst för Vorssaint är avstängd i Systeminställningar.",
+        noCameraMessage: "Ingen kamera upptäckt",
+        permName: "Kamera",
+        permExplain: "Visar din kamera endast i förhandsgranskningsfönstret, så att du kan kontrollera hur du ser ut före ett samtal. Ingenting spelas in eller lämnar din Mac."
+    )
+
     static let enUS = CameraPreviewFeatureStrings(
         pageTitle: "Camera preview",
         hubDescription: "Opens a floating mirror with your camera",

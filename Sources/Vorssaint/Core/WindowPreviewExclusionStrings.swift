@@ -15,6 +15,7 @@ struct WindowPreviewExclusionStrings {
 extension FeatureStrings {
     static func windowPreviewExclusions(_ language: AppLanguage) -> WindowPreviewExclusionStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -38,6 +39,15 @@ extension FeatureStrings {
 }
 
 extension WindowPreviewExclusionStrings {
+    static let sv = WindowPreviewExclusionStrings(
+        dockAppScopeCaption: "Den här listan styr vilka Dock-symboler som visar fönsterförhandsvisningar vid hovring.",
+        sectionTitle: "Fönsterminiatyrer",
+        listTitle: "Pausa i dessa appar",
+        addButton: "Lägg till en app...",
+        removeButton: "Ta bort",
+        caption: "Fönsterminiatyrer stannar medan en av dessa appar är framför."
+    )
+
     static let enUS = WindowPreviewExclusionStrings(
         dockAppScopeCaption: "This list controls which Dock icons show window previews on hover.",
         sectionTitle: "Window thumbnails",

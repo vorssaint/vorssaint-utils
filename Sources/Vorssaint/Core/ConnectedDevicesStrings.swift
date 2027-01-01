@@ -23,6 +23,7 @@ struct ConnectedDevicesFeatureStrings {
 extension FeatureStrings {
     static func connectedDevices(_ language: AppLanguage) -> ConnectedDevicesFeatureStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -46,6 +47,16 @@ extension FeatureStrings {
 }
 
 private extension ConnectedDevicesFeatureStrings {
+    static let sv = ConnectedDevicesFeatureStrings(
+        title: "Anslutna enheter",
+        hubDescription: "Räkna anslutna externa USB-enheter",
+        noDevices: "Inga externa enheter anslutna",
+        unnamedDevice: "USB-enhet",
+        menuBarLabel: "USB",
+        oneConnected: "1 enhet ansluten",
+        devicesConnectedFormat: "%d enheter anslutna"
+    )
+
     static let enUS = ConnectedDevicesFeatureStrings(
         title: "Connected Devices",
         hubDescription: "Count connected external USB peripherals",

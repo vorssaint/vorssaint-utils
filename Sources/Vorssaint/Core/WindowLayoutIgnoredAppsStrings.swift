@@ -14,6 +14,7 @@ struct WindowLayoutIgnoredAppsStrings {
 extension FeatureStrings {
     static func windowLayoutIgnoredApps(_ language: AppLanguage) -> WindowLayoutIgnoredAppsStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -37,6 +38,8 @@ extension FeatureStrings {
 }
 
 extension WindowLayoutIgnoredAppsStrings {
+    static let sv = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignorera appar", listTitle: "Pausa i dessa appar", addButton: "Lägg till en app...", removeButton: "Ta bort", caption: "Fönsterlayout använder inte mus- eller tangentbordsinmatning medan en av dessa appar är fokuserad.")
+
     static let enUS = WindowLayoutIgnoredAppsStrings(sectionTitle: "Ignore apps", listTitle: "Pause in these apps", addButton: "Add an app…", removeButton: "Remove", caption: "Window Layout does not use mouse or keyboard input while one of these apps is focused.")
 
     static let nl = WindowLayoutIgnoredAppsStrings(sectionTitle: "Negeer apps", listTitle: "Pauzeer in deze apps", addButton: "Voeg een app toe…", removeButton: "Verwijder", caption: "Vensterindeling gebruikt geen muis- of toetsenbordinvoer zolang een van deze apps focus heeft.")

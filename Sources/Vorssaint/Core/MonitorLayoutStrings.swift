@@ -14,6 +14,7 @@ struct MonitorLayoutFeatureStrings {
 extension FeatureStrings {
     static func monitorLayout(_ language: AppLanguage) -> MonitorLayoutFeatureStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -37,6 +38,11 @@ extension FeatureStrings {
 }
 
 extension MonitorLayoutFeatureStrings {
+    static let sv = MonitorLayoutFeatureStrings(
+        shared: "Avläsningar och varningar",
+        networkSpeedUnit: "Enhet för nätverkshastighet"
+    )
+
     static let enUS = MonitorLayoutFeatureStrings(
         shared: "Readings and alerts",
         networkSpeedUnit: "Network speed unit"

@@ -5,7 +5,7 @@ import Foundation
 
 enum LocalizationTests {
     static let languages: [(AppLanguage, Strings)] = [
-        (.enUS, .enUS), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
+        (.enUS, .enUS), (.sv, .sv), (.nl, .nl), (.ptBR, .ptBR), (.tr, .tr), (.ru, .ru), (.es, .es),
         (.sk, .sk), (.cs, .cs), (.de, .de), (.fr, .fr), (.it, .it), (.ja, .ja), (.ko, .ko), (.uk, .uk),
         (.zhHans, .zhHans), (.zhTW, .zhTW), (.zhHK, .zhHK), (.ca, .ca),
     ]

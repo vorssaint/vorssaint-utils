@@ -6,6 +6,7 @@ struct GraphScaleStrings {
 
     static func localized(_ language: AppLanguage) -> GraphScaleStrings {
         switch language {
+        case .sv: return .init(title: "Visa diagramskala")
         case .enUS: return .init(title: "Show graph scale")
         case .nl: return .init(title: "Toon grafiekschaal")
         case .ptBR: return .init(title: "Mostrar escala dos gráficos")

@@ -12,6 +12,7 @@ struct ShortcutSettingsStrings {
 extension FeatureStrings {
     static func shortcuts(_ language: AppLanguage) -> ShortcutSettingsStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -35,6 +36,12 @@ extension FeatureStrings {
 }
 
 extension ShortcutSettingsStrings {
+    static let sv = ShortcutSettingsStrings(
+        active: "Aktiv",
+        inactive: "Inaktiv",
+        superKeyAlternativeFormat: "eller %@"
+    )
+
     static let enUS = ShortcutSettingsStrings(
         active: "Active",
         inactive: "Inactive",

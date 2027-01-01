@@ -20,6 +20,7 @@ enum CountAgreement {
 /// language; the onboarding and Settings let the user override it at any time.
 enum AppLanguage: String, CaseIterable, Identifiable {
     case enUS = "en-US"
+    case sv = "sv"
     case nl = "nl"
     case ptBR = "pt-BR"
     case tr = "tr"
@@ -54,6 +55,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .enUS: return "English (US)"
+        case .sv: return "Svenska"
         case .nl: return "Nederlands"
         case .ptBR: return "Português (Brasil)"
         case .tr: return "Türkçe"
@@ -137,6 +139,7 @@ extension Strings {
     static func localized(_ language: AppLanguage) -> Strings {
         switch language {
         case .enUS: return .enUS
+        case .sv: return .sv
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr

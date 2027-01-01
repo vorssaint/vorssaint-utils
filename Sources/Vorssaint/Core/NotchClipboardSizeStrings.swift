@@ -92,6 +92,11 @@ enum NotchClipboardCardSize: String, CaseIterable, Identifiable {
 extension FeatureStrings {
     static func notchClipboardSize(_ language: AppLanguage) -> NotchClipboardSizeStrings {
         switch language {
+        case .sv: return NotchClipboardSizeStrings(
+            entrySize: "Objektstorlek",
+            compact: "Kompakt",
+            comfortable: "Rymlig",
+            hint: "Kompakta objekt visar en eller två rader och öppnas när muspekaren vilar över dem.")
         case .enUS: return NotchClipboardSizeStrings(
             entrySize: "Entry size",
             compact: "Compact",

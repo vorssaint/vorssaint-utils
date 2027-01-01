@@ -36,6 +36,7 @@ struct MouseExceptionStrings {
 extension FeatureStrings {
     static func mouseExceptions(_ language: AppLanguage) -> MouseExceptionStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -59,6 +60,22 @@ extension FeatureStrings {
 }
 
 extension MouseExceptionStrings {
+    static let sv = MouseExceptionStrings(
+        listTitle: "Appar att lämna i fred",
+        addButton: "Lägg till en app…",
+        removeButton: "Ta bort",
+        captionSmoothScroll: "Rullhjulet behåller sina vanliga steg i de här apparna, för appar som tolkar det på sitt eget sätt, till exempel 3D- och designverktyg.",
+        captionLinearScroll: "Rullhjulet behåller den takt som macOS ger det i de här apparna, för spel och 3D-verktyg som själva räknar hacken.",
+        captionScrollSpeed: "Rullhjulet behåller sin normala hastighet i de här apparna medan hastighetstangenten hålls ned.",
+        captionScrollDirection: "Rullhjulet behåller den riktning som macOS ger det i de här apparna.",
+        captionNavigation: "Sidoknapparna fortsätter göra det de redan gör i de här apparna.",
+        captionButtonShortcuts: "Dina extra musknappar är inaktiva i de här apparna och knapptryckningen når dem i stället.",
+        captionMiddleClick: "Ett klick med tre fingrar förblir ett vanligt klick i de här apparna.",
+        captionFocusFollowsMouse: "Att hålla muspekaren över fönstret ändrar inte fokus eller lyfter fram ett fönster i de här apparna.",
+        captionSuperKey: "När någon av de här apparna är öppen, även i bakgrunden, pausas Super Key och den valda tangenten fungerar normalt.",
+        pausedSuperKey: "Pausad medan en vald app är öppen"
+    )
+
     static let enUS = MouseExceptionStrings(
         listTitle: "Apps to leave alone",
         addButton: "Add an app…",

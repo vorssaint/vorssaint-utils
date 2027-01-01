@@ -42,6 +42,7 @@ struct PermissionGuideStrings {
 extension FeatureStrings {
     static func permissionGuide(_ language: AppLanguage) -> PermissionGuideStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -110,6 +111,28 @@ extension PermissionGuideStrings {
 }
 
 extension PermissionGuideStrings {
+    static let sv = PermissionGuideStrings(
+        title: "Ett steg kvar",
+        stepOpen: "macOS öppnade Systeminställningar i den högra listan.",
+        stepToggle: "Slå på Vorssaint i den listan.",
+        stepReturn: "Kom tillbaka. Det här kortet märker av sig självt.",
+        waiting: "Väntar på tillståndet...",
+        granted: "Tillstånd beviljat!",
+        closeHelp: "Stäng",
+        staleHint: "Redan med i den listan? Det inlägget tillhör en tidigare kopia av appen. Börja om för att byta ut den.",
+        startOver: "Börja om",
+        relaunch: "Starta om för att ansöka",
+        partial: "Delvis åtkomst",
+        privacy: "Integritet och säkerhet",
+        appControlTitle: "Appstyrning",
+        appControl: "Åsidosätt system- och appskydd",
+        chooseApps: "Välj vilka appar Vorssaint får styra.",
+        diskScan: "Du kan ta med skyddade mappar i genomsökningen.",
+        diskFailure: "Du kan behöva tillåta åtkomst till mapparna som innehåller objekten.",
+        diskHint: "Om Vorssaint saknas lägger du till appen med +. Välj sedan bara de mappar du behöver.",
+        trashHint: "Öppnar avinstalleraren när du flyttar en app till papperskorgen i Finder. Kräver åtkomst till papperskorgen."
+    )
+
     static let enUS = PermissionGuideStrings(
         title: "One step left",
         stepOpen: "macOS opened System Settings on the right list.",

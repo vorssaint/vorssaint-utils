@@ -14,6 +14,7 @@ struct AppearanceStrings {
 extension FeatureStrings {
     static func appearance(_ language: AppLanguage) -> AppearanceStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -37,6 +38,14 @@ extension FeatureStrings {
 }
 
 extension AppearanceStrings {
+    static let sv = AppearanceStrings(
+        label: "Utseende",
+        system: "System",
+        light: "Ljust",
+        dark: "Mörkt",
+        liquidGlass: "Flytande glas"
+    )
+
     static let enUS = AppearanceStrings(
         label: "Appearance",
         system: "System",

@@ -2144,6 +2144,7 @@ enum FeatureCatalogTests {
             let strings: Strings = {
                 switch language {
                 case .enUS: return .enUS
+                case .sv: return .sv
                 case .nl: return .nl
                 case .ptBR: return .ptBR
                 case .tr: return .tr

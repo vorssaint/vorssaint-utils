@@ -7,6 +7,7 @@ struct PointerDisplayStrings {
 
     static func localized(_ language: AppLanguage) -> PointerDisplayStrings {
         switch language {
+        case .sv: return .init(title: "Flytta pekaren till nästa bildskärm", caption: "Placerar pekaren mitt på nästa bildskärm.")
         case .enUS: return .init(title: "Move pointer to next display", caption: "Puts the pointer in the center of the next display.")
         case .nl: return .init(title: "Verplaats aanwijzer naar volgend beeldscherm", caption: "Plaatst de aanwijzer in het midden van het volgende beeldscherm.")
         case .ptBR: return .init(title: "Mover ponteiro para o próximo display", caption: "Coloca o ponteiro no centro do próximo display.")

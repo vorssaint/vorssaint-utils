@@ -15,6 +15,7 @@ struct DiskExclusionStrings {
 extension FeatureStrings {
     static func diskExclusions(_ language: AppLanguage) -> DiskExclusionStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -38,6 +39,15 @@ extension FeatureStrings {
 }
 
 extension DiskExclusionStrings {
+    static let sv = DiskExclusionStrings(
+        listTitle: "Undantagna enheter",
+        addButton: "Lägg till enhet…",
+        otherDrive: "Annat enhetsnamn…",
+        removeButton: "Ta bort",
+        customPlaceholder: "Namn på enhet eller volym",
+        caption: "Enheter i den här listan matas aldrig ut när du använder Mata ut alla diskar."
+    )
+
     static let enUS = DiskExclusionStrings(
         listTitle: "Excluded drives",
         addButton: "Add drive…",

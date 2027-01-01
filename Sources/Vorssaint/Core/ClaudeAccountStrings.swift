@@ -17,6 +17,13 @@ struct ClaudeAccountStrings {
 extension FeatureStrings {
     static func claudeAccount(_ language: AppLanguage) -> ClaudeAccountStrings {
         switch language {
+        case .sv: return ClaudeAccountStrings(
+            title: "Claude-konto", defaultAccount: "Standardkonto", chooseFolder: "Välj kontomapp…",
+            explanation: "Välj en profil som redan är inloggad i Claude Code. Användningen hämtas från profilens sessioner och Claude Code kontrollerar kontots gränser. Valet ändrar inte kontot i dina andra appar.",
+            invalidFolder: "Välj en befintlig Claude Code-profilmapp som tillhör dig och innehåller en egen .claude.json-fil. Andra får inte kunna skriva till mappen och filen får inte vara en länk.",
+            unknownAccount: "Inget konto identifierades i profilen.",
+            noLimits: "Claude Code har inte hämtat gränser för det här kontot ännu.",
+            signInHelp: "Så loggar du in på ett annat Claude-konto")
         case .enUS: return ClaudeAccountStrings(
             title: "Claude account", defaultAccount: "Default account", chooseFolder: "Choose account folder…",
             explanation: "Choose a profile already signed in to Claude Code. Usage comes from that profile’s sessions, and Claude Code checks its account’s limits. Changing this selection does not change the account in your other apps.",

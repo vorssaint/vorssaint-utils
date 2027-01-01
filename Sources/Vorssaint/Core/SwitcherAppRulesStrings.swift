@@ -17,6 +17,7 @@ struct SwitcherAppRulesStrings {
 extension FeatureStrings {
     static func switcherAppRules(_ language: AppLanguage) -> SwitcherAppRulesStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -40,6 +41,17 @@ extension FeatureStrings {
 }
 
 extension SwitcherAppRulesStrings {
+    static let sv = SwitcherAppRulesStrings(
+        listTitle: "Regler per app",
+        addButton: "Lägg till en app...",
+        removeButton: "Ta bort",
+        behaviorLabel: "Beteende i växlaren",
+        showWithoutWindows: "Visa utan fönster",
+        windowsOnly: "Endast fönster",
+        hidden: "Visa aldrig",
+        caption: "Välj hur varje app visas. Appar utan regel använder valet ovan."
+    )
+
     static let enUS = SwitcherAppRulesStrings(
         listTitle: "Rules by app",
         addButton: "Add an app…",

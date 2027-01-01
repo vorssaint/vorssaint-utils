@@ -7,6 +7,7 @@ struct WindowStageManagerStrings {
 
     static func localized(_ language: AppLanguage) -> WindowStageManagerStrings {
         switch language {
+        case .sv: return .init(title: "Reservera utrymme för Stage Manager", caption: "Håller de senaste apparna synliga när du maximerar eller ordnar fönster, medan Stage Manager och Visa senaste appar är på.")
         case .enUS: return .init(title: "Reserve space for Stage Manager", caption: "Keep recent apps visible when maximizing or arranging windows, while Stage Manager and Show recent apps are on.")
         case .nl: return .init(title: "Reserveer ruimte voor Stage Manager", caption: "Houd recente apps zichtbaar bij maximaliseren of ordenen van vensters zolang Stage Manager en ‘Toon recente apps’ aanstaan.")
         case .ptBR: return .init(title: "Reservar espaço para o Organizador Visual", caption: "Mantenha os apps recentes visíveis ao maximizar ou organizar janelas, quando o Organizador Visual e Mostrar apps recentes estiverem ativados.")

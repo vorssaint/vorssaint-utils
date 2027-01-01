@@ -13,6 +13,7 @@ struct ClipboardIgnoredAppsStrings {
 extension FeatureStrings {
     static func clipboardIgnoredApps(_ language: AppLanguage) -> ClipboardIgnoredAppsStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -36,6 +37,13 @@ extension FeatureStrings {
 }
 
 extension ClipboardIgnoredAppsStrings {
+    static let sv = ClipboardIgnoredAppsStrings(
+        listTitle: "Appar att hoppa över",
+        addButton: "Lägg till en app...",
+        removeButton: "Ta bort",
+        caption: "Inget du kopierar i de här apparna sparas i historiken."
+    )
+
     static let enUS = ClipboardIgnoredAppsStrings(
         listTitle: "Apps to skip",
         addButton: "Add an app…",

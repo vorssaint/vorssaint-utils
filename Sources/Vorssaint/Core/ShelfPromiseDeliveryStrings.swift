@@ -12,6 +12,13 @@ struct ShelfPromiseDeliveryStrings {
 
     static func localized(_ language: AppLanguage) -> ShelfPromiseDeliveryStrings {
         switch language {
+        case .sv:
+            return .init(
+                failedTitle: "Kunde inte lägga till bilagan",
+                failedBody: "Filen blev aldrig färdigsparad på hyllan.",
+                fullTitle: "Shelf is full",
+                fullBody: "Bilagan sparades färdigt men det finns inget utrymme kvar på hyllan.",
+                okButton: "OK")
         case .enUS:
             return .init(
                 failedTitle: "Couldn’t add attachment",
@@ -138,6 +145,7 @@ struct ShelfPromiseDeliveryStrings {
 enum ShelfReplacementStrings {
     static func question(_ language: AppLanguage) -> String {
         switch language {
+        case .sv: return "En annan fil finns här. Öppna den och uppdatera hyllan?"
         case .enUS: return "A different file is here. Open it and update the Shelf?"
         case .nl: return "Hier staat een ander bestand. Openen en de bestandsplank bijwerken?"
         case .ptBR: return "Há outro arquivo neste local. Abrir e atualizar a prateleira?"

@@ -3095,6 +3095,7 @@ struct KeepAwakeCard: View {
 
     private func batteryNote(_ percent: Int) -> String {
         switch l10n.language {
+        case .sv: return "Batteriet är på \(percent) %. Anslut ström eller sänk batterigränsen för att starta"
         case .enUS: return "Battery at \(percent)%. Plug in or lower the battery limit to start"
         case .nl: return "Batterij op \(percent)%. Sluit de netvoeding aan of verlaag de batterijlimiet om te starten"
         case .ptBR: return "Bateria em \(percent)%. Conecte o carregador ou reduza o limite de bateria para iniciar"
@@ -3117,6 +3118,7 @@ struct KeepAwakeCard: View {
 
     private var chipHint: String {
         switch l10n.language {
+        case .sv: return "Klicka på en knapp för att starta. Klicka på den igen för att stoppa"
         case .enUS: return "Click a chip to start. Click it again to stop"
         case .nl: return "Klik op een knop om te starten. Klik opnieuw om te stoppen"
         case .ptBR: return "Clique em um chip para iniciar. Clique de novo para parar"

@@ -19,6 +19,7 @@ struct MenuBarAppearanceStrings {
 extension FeatureStrings {
     static func menuBarAppearance(_ language: AppLanguage) -> MenuBarAppearanceStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -42,6 +43,19 @@ extension FeatureStrings {
 }
 
 extension MenuBarAppearanceStrings {
+    static let sv = MenuBarAppearanceStrings(
+        label: "Visning av användning",
+        values: "Värden",
+        bars: "Staplar",
+        caption: "Staplar gäller användning av CPU, GPU, minne och disk. Övriga avläsningar förblir numeriska.",
+        customize: "Stapelfärger och gränser",
+        normalColor: "Normal färg",
+        mediumColor: "Mellanläge",
+        highColor: "Hög färg",
+        mediumFrom: "Mellanläge från",
+        highFrom: "Högt från"
+    )
+
     static let enUS = MenuBarAppearanceStrings(
         label: "Usage display",
         values: "Values",

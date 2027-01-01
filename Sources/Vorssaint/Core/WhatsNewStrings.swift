@@ -27,6 +27,20 @@ struct WhatsNewStrings {
 extension FeatureStrings {
     static func whatsNew(_ language: AppLanguage) -> WhatsNewStrings {
         switch language {
+        case .sv:
+            return WhatsNewStrings(
+                updatedFromFormat: "Uppdaterad från %@",
+                newFeatures: "Nya funktioner",
+                yourFeatures: "Dina funktioner",
+                notInstalled: "Inte installerad",
+                kindNew: "Ny",
+                kindChanged: "Ändrad",
+                kindFixed: "Åtgärdad",
+                updated: "Uppdaterad",
+                chooseFeatureHint: "Välj en funktion för att se vad som har ändrats.",
+                skipPreviewCheckbox: "Visa inte nyheter före uppdateringen",
+                showPreviewToggle: "Visa nyheter före uppdateringen",
+                showPreviewCaption: "Ändringar i dina funktioner visas fortfarande efter varje uppdatering.")
         case .enUS:
             return WhatsNewStrings(
                 updatedFromFormat: "Updated from %@",

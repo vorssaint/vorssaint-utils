@@ -7,6 +7,7 @@ struct WindowDirectionalStrings {
 
     static func localized(_ language: AppLanguage) -> WindowDirectionalStrings {
         switch language {
+        case .sv: return .init(title: "Kortkommando + pekarlayout", caption: "Håll ned kortkommandot, flytta pekaren mot en kant eller ett hörn och släpp för att placera det aktiva fönstret.")
         case .enUS: return .init(title: "Shortcut + pointer layout", caption: "Hold the shortcut, move the pointer toward an edge or corner, then release to place the active window.")
         case .nl: return .init(title: "Vensterindeling met sneltoets en aanwijzer", caption: "Houd de sneltoets ingedrukt, beweeg de aanwijzer naar een rand of hoek en laat los om het actieve venster te plaatsen.")
         case .ptBR: return .init(title: "Atalho + ponteiro", caption: "Segure o atalho, mova o ponteiro para uma borda ou canto e solte para posicionar a janela ativa.")

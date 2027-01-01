@@ -26,6 +26,7 @@ struct PortManagerFeatureStrings {
 extension FeatureStrings {
     static func portManager(_ language: AppLanguage) -> PortManagerFeatureStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -62,6 +63,8 @@ extension PortManagerFeatureStrings {
         allInterfaces: "Усі інтерфейси",
         allInterfacesHelp: "Очікує з’єднань на всіх мережевих інтерфейсах, тож інші пристрої в мережі, можливо, зможуть підключитися."
     )
+
+    static let sv = PortManagerFeatureStrings(title: "Porthanterare", filter: "Filtrera efter port, process eller PID", openFormat: "%d öppna", empty: "Inga lyssnande portar hittades", emptyHint: "Försök uppdatera eller ändra sökningen.", listeningCaption: "Dina lyssnande portar", kill: "Avsluta", forceKill: "Tvångsavsluta", loadFailed: "Det gick inte att läsa lyssnande portar. Försök uppdatera.", refresh: "Uppdatera", copyPort: "Kopiera port", copyAddress: "Kopiera adress:port", terminateFormat: "Avsluta %@?", terminateMessageFormat: "Det här stänger port %d genom att avsluta PID %d.", hubDescription: "Visa aktiva lyssnande portar och avsluta processerna som använder dem när Avsluta process är installerad", allInterfaces: "Alla gränssnitt", allInterfacesHelp: "Lyssnar på alla nätverksgränssnitt, så andra enheter i nätverket kan kanske ansluta.")
 
     static let enUS = PortManagerFeatureStrings(title: "Port Manager", filter: "Filter by port, process, or PID", openFormat: "%d open", empty: "No listening ports found", emptyHint: "Try refreshing or changing your search.", listeningCaption: "Your listening ports", kill: "Kill", forceKill: "Force Kill", loadFailed: "Could not read listening ports. Try refreshing.", refresh: "Refresh", copyPort: "Copy port", copyAddress: "Copy address:port", terminateFormat: "Terminate %@?", terminateMessageFormat: "This closes port %d by terminating PID %d.", hubDescription: "View active listening ports and, with Kill Process installed, terminate the processes using them", allInterfaces: "All interfaces", allInterfacesHelp: "Listening on every network interface, so other devices on the network may be able to connect.")
 

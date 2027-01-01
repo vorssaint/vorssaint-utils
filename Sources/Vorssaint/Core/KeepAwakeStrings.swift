@@ -50,6 +50,7 @@ struct KeepAwakeDisplaySleepStrings {
 extension FeatureStrings {
     static func keepAwakeAutomation(_ language: AppLanguage) -> KeepAwakeAutomationStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -73,6 +74,7 @@ extension FeatureStrings {
 
     static func keepAwakeDisplaySleep(_ language: AppLanguage) -> KeepAwakeDisplaySleepStrings {
         switch language {
+        case .sv: return .sv
         case .enUS: return .enUS
         case .nl: return .nl
         case .ptBR: return .ptBR
@@ -96,6 +98,11 @@ extension FeatureStrings {
 }
 
 extension KeepAwakeDisplaySleepStrings {
+    static let sv = KeepAwakeDisplaySleepStrings(
+        allowDisplaySleep: "Låt displayen vila",
+        allowDisplaySleepCaption: "Håller Mac: n vaken medan displayen följer sin normala sömntimer."
+    )
+
     static let enUS = KeepAwakeDisplaySleepStrings(
         allowDisplaySleep: "Allow the display to sleep",
         allowDisplaySleepCaption: "Keeps the Mac awake while the display follows its normal sleep timer."
@@ -187,6 +194,30 @@ extension KeepAwakeDisplaySleepStrings {
 }
 
 extension KeepAwakeAutomationStrings {
+    static let sv = KeepAwakeAutomationStrings(
+        automationSection: "Automatisering",
+        automationCaption: "Startar när något valt villkor är aktivt.",
+        automationOff: "AV",
+        externalDisplayToggle: "Extern bildskärm",
+        externalDisplayActive: "Aktiv medan en extern skärm är ansluten",
+        powerToggle: "Effekt",
+        powerActive: "Aktiv när den är ansluten till ström",
+        powerDisconnectDelay: "Fördröjning efter frånkoppling av ström",
+        waitingForPower: "Väntar på att strömmen ska återkomma…",
+        runningAppsToggle: "Applikationer",
+        runningAppsActive: "Aktiv medan en vald app körs",
+        runningAppsListTitle: "Valda appar",
+        runningAppsAddButton: "Lägg till en app...",
+        runningAppsRemoveButton: "Ta bort",
+        runningAppsListCaption: "Håll dig vaken startar medan någon av dessa appar är öppen, även i bakgrunden.",
+        automationActive: "Aktiv eftersom ett automatiskt villkor är uppfyllt",
+        pauseWhenLockedToggle: "Pausa medan Mac är låst",
+        pauseWhenLockedCaption: "Följer normala sömnregler medan du är låst och återupptar den återstående sessionen efter att du låst upp.",
+        matchAny: "Alla",
+        matchAll: "Alla",
+        automationCaptionAll: "Startar endast när varje valt villkor är aktivt."
+    )
+
     static let enUS = KeepAwakeAutomationStrings(
         automationSection: "Automation",
         automationCaption: "Starts when any selected condition is active.",
