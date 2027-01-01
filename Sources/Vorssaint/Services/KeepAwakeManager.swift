@@ -30,6 +30,7 @@ final class KeepAwakeManager: ObservableObject {
         didSet {
             guard clamshellActive != oldValue else { return }
             syncLidDimmingObserver()
+            syncLidLock()
         }
     }
     @Published private(set) var passwordlessClamshell = false
@@ -66,6 +67,16 @@ final class KeepAwakeManager: ObservableObject {
             UserDefaults.standard.set(dimScreenOnLidClose, forKey: DefaultsKey.dimScreenOnLidClose)
             if !dimScreenOnLidClose { applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness)) }
             syncLidDimmingObserver()
+        }
+    }
+
+    /// Persistent preference: locks the Mac when the lid closes while the
+    /// closed-lid mode is in effect, and leaves the session running.
+    @Published var lockOnLidClose: Bool {
+        didSet {
+            guard lockOnLidClose != oldValue else { return }
+            UserDefaults.standard.set(lockOnLidClose, forKey: DefaultsKey.lockOnLidClose)
+            syncLidLock()
         }
     }
 
@@ -108,6 +119,8 @@ final class KeepAwakeManager: ObservableObject {
     private var lidDimmingNotification: io_object_t = 0
     private var lidClosedForDimming: Bool?
     private var savedDisplayBrightness: Double?
+    private let lidLock = KeepAwakeLidLock(environment: KeepAwakeManager.lidLockEnvironment)
+    private var lidLockMonitor: LidLockMonitor?
     private static let screenLockNotification = Notification.Name("com.apple.screenIsLocked")
     private static let screenUnlockNotification = Notification.Name("com.apple.screenIsUnlocked")
     /// Guards the closed-lid setup against an infinite retry loop: if `pmset
@@ -121,6 +134,7 @@ final class KeepAwakeManager: ObservableObject {
     private init() {
         clamshellPreferred = UserDefaults.standard.bool(forKey: DefaultsKey.clamshellPreferred)
         dimScreenOnLidClose = UserDefaults.standard.bool(forKey: DefaultsKey.dimScreenOnLidClose)
+        lockOnLidClose = UserDefaults.standard.bool(forKey: DefaultsKey.lockOnLidClose)
         refreshPasswordlessStatus()
         // Every settings write announces itself, including the ones made from
         // inside this class, so a burst folds into a single reply on the next
@@ -282,8 +296,7 @@ final class KeepAwakeManager: ObservableObject {
         endTimer?.invalidate()
         endTimer = nil
         syncScreenLockMonitoring()
-        sessionPausedForScreenLock = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        sessionPausedForScreenLock = screenLockPausesSession
         guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason,
                                                             automationMatched: trigger == .automation ? true : nil)
         else { return }
@@ -450,6 +463,8 @@ final class KeepAwakeManager: ObservableObject {
             screenLocked = KeepAwakeAutomationSupport.isScreenLocked(
                 sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any]
             )
+            // An unlock is only heard while this watches.
+            if !screenLocked { lidLock.screenUnlocked() }
             syncSessionWithScreenLock()
         } else {
             guard !screenLockObservers.isEmpty else { return }
@@ -463,15 +478,21 @@ final class KeepAwakeManager: ObservableObject {
     private func screenLockStateDidChange(locked: Bool) {
         guard screenLocked != locked else { return }
         screenLocked = locked
+        if !locked { lidLock.screenUnlocked() }
         syncSessionWithScreenLock()
         evaluateAutomation()
+    }
+
+    /// The lock the closing lid asked for leaves the session running.
+    private var screenLockPausesSession: Bool {
+        screenLocked && !lidLock.keepsSession
+            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
     }
 
     private func syncSessionWithScreenLock() {
         // Pause immediately. The next evaluation decides whether to resume
         // before reacquiring assertions or enabling closed-lid mode.
-        guard isActive, !sessionPausedForScreenLock, screenLocked,
-              UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) else { return }
+        guard isActive, !sessionPausedForScreenLock, screenLockPausesSession else { return }
         sessionPausedForScreenLock = true
         releaseAssertions()
         if clamshellNeedsRestore { disableClamshell(synchronous: false) }
@@ -564,7 +585,7 @@ final class KeepAwakeManager: ObservableObject {
 
     private func evaluateAutomation() {
         guard recoveryCompleted, !isTerminating else { return }
-        let paused = screenLocked && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let paused = screenLockPausesSession
         let resuming = sessionPausedForScreenLock && !paused
         if resuming {
             sessionPausedForScreenLock = false
@@ -1156,6 +1177,34 @@ final class KeepAwakeManager: ObservableObject {
         savedDisplayBrightness = saved
         applyDimmingAction(.restore(saved))
         syncLidDimmingObserver()
+    }
+
+    // MARK: - Closed-lid lock
+
+    private static let lidLockEnvironment = KeepAwakeLidLock.Environment(
+        lidClosed: { BrightnessService.lidClosed() },
+        externalDisplayConnected: { hasExternalDisplay() },
+        requestLock: { _ = QuickTogglesService.lockScreenFunction?() },
+        isScreenLocked: {
+            KeepAwakeAutomationSupport.isScreenLocked(
+                sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any])
+        },
+        after: { delay, work in DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) },
+        reportFailure: {
+            log.error("the lid closed but the screen did not lock")
+            QuickToolHUD.show(icon: "lock.open", message: FeatureStrings.keepAwakeLidLock(L10n.shared.language).failed,
+                              showsFullMessage: true)
+        })
+
+    /// Runs whenever the closed-lid mode or the lock preference changes.
+    private func syncLidLock() {
+        let armed = clamshellActive && lockOnLidClose
+        if !armed {
+            lidLockMonitor = nil
+        } else if lidLockMonitor == nil {
+            lidLockMonitor = LidLockMonitor { [weak self] in self?.lidLock.lidOrDisplaysChanged() }
+        }
+        lidLock.setArmed(armed)
     }
 
     // MARK: - Closed-lid screen dimming

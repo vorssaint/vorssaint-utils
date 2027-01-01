@@ -493,7 +493,7 @@ final class QuickTogglesService: ObservableObject {
 
     /// SACLockScreenImmediate from the login framework, resolved once and
     /// guarded: a missing symbol just means the screen saver fallback.
-    private static let lockScreenFunction: (@convention(c) () -> Int32)? = {
+    static let lockScreenFunction: (@convention(c) () -> Int32)? = {
         let path = "/System/Library/PrivateFrameworks/login.framework/login"
         guard let handle = dlopen(path, RTLD_LAZY),
               let symbol = dlsym(handle, "SACLockScreenImmediate") else { return nil }

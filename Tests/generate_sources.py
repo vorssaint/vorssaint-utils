@@ -3234,7 +3234,9 @@ def main():
         "    private func scheduleEnd(",
         "    private func continueAutomaticallyAfterTimerIfNeeded(",
         "    private func screenLockStateDidChange(",
+        "    private var screenLockPausesSession:",
         "    private func syncSessionWithScreenLock(",
+        "    private func syncLidLock(",
         "    private func setPowerMonitoringEnabled(",
         "    private func scheduleAutomationEvaluation(",
         "    private func evaluateAutomation(",
@@ -3315,7 +3317,9 @@ def main():
                 .replace("@Published private(set) ", "", 1)
           + declaration(keep_awake, "    @Published var clamshellPreferred:").replace("@Published ", "", 1)
           + declaration(keep_awake, "    @Published var dimScreenOnLidClose: Bool {").replace("@Published ", "", 1)
-          + "init() { clamshellPreferred = true; dimScreenOnLidClose = false }\n"
+          + declaration(keep_awake, "    @Published var lockOnLidClose: Bool {").replace("@Published ", "", 1)
+          + "let lidLock = KeepAwakeLidLock(environment: LidLock.environment)\nvar lidLockMonitor: LidLockMonitor?\n"
+          + "init() { clamshellPreferred = true; dimScreenOnLidClose = false; lockOnLidClose = false }\n"
           + "func syncScreenLockMonitoring() {}\nfunc syncAutomationMonitoring() {}\n"
           + "func syncMouseJiggleTimer() {}\n"
           + "func stopMouseJiggleTimer() {}\nfunc stopAutomationMonitoring() {}\n"

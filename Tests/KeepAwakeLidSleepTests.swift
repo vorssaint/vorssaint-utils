@@ -297,6 +297,7 @@ enum KeepAwakeLidSleepTests {
         expiredSessionAtUnlock(expect: expect)
         KeepAwakeClamshellTests.run(expect: expect)
         KeepAwakeDimmingTests.run(expect: expect)
+        KeepAwakeLidLockTests.run(expect: expect)
         powerNotifications(expect: expect)
         powerSnapshots(expect: expect)
         powerAtUnlock(expect: expect)
