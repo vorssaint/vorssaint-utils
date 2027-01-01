@@ -386,6 +386,7 @@ private struct NotchMixerOptions: View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 6) {
                     row(l10n.s.mixerSystemOutputTitle, symbol: "speaker.wave.2") { NotchOutputDeviceMenu(width: 200) }
+                    MixerOutputLevels(editingVolumeID: $editingVolumeID, inNotch: true)
                     if outputDevices.isEmpty {
                         message(l10n.s.mixerSystemOutputNoDevices, systemImage: "speaker.slash")
                     }

@@ -9,9 +9,16 @@ import Foundation
 /// planning and confirmation methods run unchanged. No real output device,
 /// volume, mute state or event tap is touched.
 enum MixerOutputAdjustmentContract {
+    struct MixerOutputDevice: Equatable {
+        let uid: String
+        let audioObjectID: AudioObjectID
+        var isDefault = false
+    }
+
     final class Queue {
         var jobs: [() -> Void] = []
         func async(execute work: @escaping () -> Void) { jobs.append(work) }
+        func async(execute work: DispatchWorkItem) { jobs.append { work.perform() } }
         func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) { jobs.append(work) }
         func runOne() { precondition(!jobs.isEmpty); jobs.removeFirst()() }
     }
@@ -27,6 +34,8 @@ enum MixerOutputAdjustmentContract {
             let muted: Bool?
         }
         static var device: AudioObjectID = 1
+        static var uids: [AudioObjectID: String] = [:]
+        static var fixed: Set<AudioObjectID> = []
         static var writes: [Write] = []
         static var succeeds = true
         static var afterVolumeWrite: (() -> Void)?
@@ -49,6 +58,8 @@ enum MixerOutputAdjustmentContract {
 
         static func reset() {
             device = 1
+            uids = [:]
+            fixed = []
             writes = []
             succeeds = true
             afterVolumeWrite = nil
@@ -602,6 +613,80 @@ enum MixerOutputAdjustmentContract {
                                             .init(device: 1, volume: nil, muted: false)]
                      && mixer.systemOutputMuted == false,
                      "the panel's slider at the first level the labels show as 1% keeps the output audible")
+
+        mixer = make()
+        let usb = MixerOutputDevice(uid: "usb", audioObjectID: 1, isDefault: true)
+        let builtIn = MixerOutputDevice(uid: "built-in", audioObjectID: 2)
+        let hdmi = MixerOutputDevice(uid: "display", audioObjectID: 3)
+        Hardware.uids = [1: usb.uid, 2: builtIn.uid, 3: hdmi.uid]
+        Hardware.fixed = [3]
+        Hardware.volume = 0.5
+        mixer.outputDevices = [usb, builtIn, hdmi, MixerOutputDevice(uid: "picker", audioObjectID: 0)]
+        mixer.showAdditionalOutputs(true)
+        mixer.showAdditionalOutputs(true)
+        finish(mixer)
+        suite.expect(mixer.additionalOutputLevels == [builtIn.uid: .init(volume: 0.5, muted: false)],
+                     "only the writable non-default output gets an extra slider")
+        mixer.setAdditionalOutputVolume(.nan, for: builtIn)
+        mixer.setAdditionalOutputVolume(0.7, for: usb)
+        mixer.setAdditionalOutputVolume(0.7, for: hdmi)
+        finish(mixer)
+        suite.expect(Hardware.writes.isEmpty, "invalid levels, default and fixed outputs cannot use an extra slider")
+        mixer.showAdditionalOutputs(false)
+        Hardware.volume = 0.75
+        Hardware.muted = true
+        mixer.outputControlsChanged(for: 2)
+        finish(mixer)
+        suite.expect(mixer.additionalOutputLevels[builtIn.uid] == .init(volume: 0.75, muted: true),
+                     "hardware volume and mute changes reach the remaining visible panel")
+
+        mixer.outputControlsChanged(for: 2)
+        DispatchQueue.main.runOne()
+        mixer.halQueue.runOne()
+        mixer.setAdditionalOutputVolume(0.3, for: builtIn)
+        mixer.setAdditionalOutputVolume(0.4, for: builtIn)
+        mixer.setAdditionalOutputVolume(0, for: builtIn)
+        DispatchQueue.main.runOne()
+        suite.expect(mixer.additionalOutputLevels[builtIn.uid]?.volume == 0,
+                     "a read started before a drag cannot overwrite its new level")
+        finish(mixer)
+        suite.expect(Hardware.writes == [.init(device: 2, volume: 0, muted: nil),
+                                         .init(device: 2, volume: nil, muted: true)]
+                     && mixer.systemOutputVolume == 0.2 && mixer.systemOutputMuted == false,
+                     "a drag to silence mutes only the built-in speakers and leaves USB alone")
+        Hardware.writes = []
+        mixer.setAdditionalOutputVolume(1.5, for: builtIn)
+        finish(mixer)
+        suite.expect(Hardware.writes == [.init(device: 2, volume: 1, muted: nil),
+                                         .init(device: 2, volume: nil, muted: false)],
+                     "raising a secondary level clamps it to 100% and unmutes that device")
+        Hardware.writes = []
+        mixer.setAdditionalOutputVolume(0.5, for: builtIn)
+        Hardware.succeeds = false
+        finish(mixer)
+        suite.expect(Hardware.writes == [.init(device: 2, volume: 0.5, muted: nil)]
+                     && mixer.additionalOutputLevels[builtIn.uid]?.volume == 1,
+                     "a rejected change reads back the hardware level without touching mute")
+        Hardware.writes = []
+        Hardware.succeeds = true
+        mixer.setAdditionalOutputVolume(0.5, for: builtIn)
+        Hardware.device = 2
+        finish(mixer)
+        suite.expect(Hardware.writes.isEmpty, "a queued extra slider never takes over the new default")
+        Hardware.device = 1
+        mixer.setAdditionalOutputVolume(0.5, for: builtIn)
+        Hardware.uids[2] = "reused"
+        finish(mixer)
+        suite.expect(Hardware.writes.isEmpty && mixer.additionalOutputLevels.isEmpty,
+                     "a reused audio object ID cannot redirect a queued write")
+        Hardware.uids[2] = builtIn.uid
+        mixer.outputControlsChanged(for: 2)
+        DispatchQueue.main.runOne()
+        mixer.halQueue.runOne()
+        mixer.outputDevices = [usb]
+        finish(mixer)
+        suite.expect(mixer.additionalOutputLevels.isEmpty, "late readback cannot resurrect an unplugged output")
+        mixer.showAdditionalOutputs(false)
 
         mixer = make()
         suite.expect(Mixer.setSystemOutputVolume(0)

@@ -1530,7 +1530,7 @@ def main():
           + declaration(mixer, "    private struct OutputAdjustment {")
           + declaration(mixer, "    private struct OutputStep {")
           + "private var queuedOutputSteps: [OutputStep] = []\nvar outputStepReadInFlight = false\nvar outputStepReadGeneration = 0\n"
-          + "static func hasSettableOutputVolume(for device: AudioObjectID) -> Bool { true }\n"
+          + "static func hasSettableOutputVolume(for device: AudioObjectID) -> Bool { !Hardware.fixed.contains(device) }\n"
           + "static func outputVolume(for device: AudioObjectID) -> Float32? {\n"
           + "Hardware.volumeReads += 1; if let read = Hardware.readVolume { return read() }; return Hardware.volume\n}\n"
           + "static func outputMuted(for device: AudioObjectID) -> Bool? {\n"
@@ -1579,10 +1579,23 @@ def main():
           + declaration(mixer, "    private func scheduleOutputControlRefresh(")
             .replace("guard listenerInstalled,", "controlRefreshes.append(device)\n        guard listenerInstalled,", 1)
           + declaration(mixer, "    private func subscribeToOutputControls(")
+          + declaration(mixer, "    private static func muteElements(")
+          + declaration(mixer, "    private func addOutputListeners(")
             .replace("guard AudioObjectHasProperty(device, &address) else { continue }", "")
             .replace("AudioObjectAddPropertyListener(", "addControlListener(")
           + declaration(mixer, "    private func removeOutputControlListeners(")
+          + declaration(mixer, "    private func removeOutputListeners(")
             .replace("AudioObjectRemovePropertyListener(", "removeControlListener(")
+          + "var processMonitoringEnabled = true\nprivate var additionalOutputViews = 0\n"
+          + "private var additionalOutputs: [AudioObjectID: AdditionalOutput] = [:]\n"
+          + "var additionalOutputLevels: [String: OutputLevel] = [:]\n"
+          + "static func outputDeviceUID(for id: AudioObjectID) -> String? { Hardware.uids[id] }\n"
+          + declaration(mixer, "    @Published private(set) var outputDevices:").replace("@Published private(set) ", "")
+          + declaration(mixer, "    private func outputControlsChanged(").replace("private func", "func", 1)
+          + "".join(declaration(mixer, prefix) for prefix in [
+              "    struct OutputLevel:", "    private final class AdditionalOutput {", "    func showAdditionalOutputs(",
+              "    private func syncAdditionalOutputs(", "    private func refreshAdditionalOutput(",
+              "    private static func additionalOutputLevel(", "    func setAdditionalOutputVolume("])
           + "func selectOutput(_ device: AudioObjectID?, volume: Double?, muted: Bool?, uid: String = UUID().uuidString) {\n"
           + "currentOutputDeviceUID = device == nil ? nil : uid\n"
           + "applyOutputControlSnapshot(device: device, nativeVolumeSteps: Self.volumeStepsNeedNativeKeys(for: device),\n"
