@@ -748,11 +748,12 @@ final class DockClickService {
     /// "advance from the focused one" degenerates into flipping between the
     /// two frontmost windows and the rest are never visited. Raising the true
     /// rearmost window walks every window in round-robin order.
-    private static func cycleWindows(pid: pid_t, windows: [AXUIElement]) {
+    @discardableResult
+    private static func cycleWindows(pid: pid_t, windows: [AXUIElement]) -> Bool {
         let candidates = cycleCandidates(pid: pid, windows: windows)
         // More than one only fails here when a window closed between the press
         // and the release; the click was decided on the same list.
-        guard candidates.count > 1, let rearWindow = candidates.last else { return }
+        guard candidates.count > 1, let rearWindow = candidates.last else { return false }
 
         AXUIElementPerformAction(rearWindow, kAXRaiseAction as CFString)
         let app = AXUIElementCreateApplication(pid)
@@ -761,6 +762,17 @@ final class DockClickService {
         // frozen behind it.
         AXUIElementSetMessagingTimeout(app, 0.35)
         AXUIElementSetAttributeValue(app, kAXFocusedWindowAttribute as CFString, rearWindow)
+        return true
+    }
+
+    /// The same rotation for a key press instead of a click, so an app's own
+    /// shortcut can walk its windows the way its Dock icon does. Returns
+    /// false when there is nothing to rotate: one window on this Space, or a
+    /// full-screen one, which owns its Space alone.
+    static func cycleWindows(ofApp pid: pid_t) -> Bool {
+        let windows = standardWindows(pid: pid)
+        guard !windows.hasFullscreen else { return false }
+        return cycleWindows(pid: pid, windows: windows.unminimized)
     }
 
     /// The passed windows that the WindowServer currently lists on screen,

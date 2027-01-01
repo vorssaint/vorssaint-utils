@@ -20,6 +20,7 @@ struct CommandBarSettings: View {
     @AppStorage(DefaultsKey.commandBarHidden) private var hiddenRaw = ""
     @AppStorage(DefaultsKey.commandBarLinks) private var linksData = Data()
     @AppStorage(DefaultsKey.commandBarRowShortcuts) private var rowShortcutsRaw = ""
+    @AppStorage(DefaultsKey.commandBarAppShortcutCyclesWindows) private var appShortcutCyclesWindows = false
     @AppStorage(DefaultsKey.commandBarFileScopes) private var fileScopesRaw = ""
     @AppStorage(DefaultsKey.commandBarFileIgnores) private var fileIgnoresRaw = ""
     @State private var editing: CommandBarLink?
@@ -237,6 +238,15 @@ struct CommandBarSettings: View {
                     Label(text.appCenterTitle, systemImage: "app.badge")
                 }
                 Text(text.appCenterCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                // Read on every press, so there is no live state to sync. The
+                // windows are read through Accessibility, so ask for it here.
+                Toggle(text.appShortcutCycleWindows, isOn: $appShortcutCyclesWindows)
+                    .onChange(of: appShortcutCyclesWindows) { _, on in
+                        if on, !Permissions.shared.accessibility { Permissions.shared.requestAccessibility() }
+                    }
+                Text(text.appShortcutCycleWindowsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
