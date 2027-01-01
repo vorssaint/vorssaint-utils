@@ -57,6 +57,10 @@ enum MiddleClickAutoscrollSupport {
     static func surface(path: [Element]) -> Surface {
         var isControl = false
         for element in path {
+            // An iPhone or iPad app shows Accessibility only one group for its
+            // whole window, so nothing tells where it scrolls or what a click
+            // would press there. A drag scrolls; a click stays the app's.
+            if element.subrole == "iOSContentGroup" { return .control }
             if element.role == "AXWebArea" || (element.role == "AXScrollArea" && element.hasScrollBar) {
                 return isControl ? .control : .content
             }

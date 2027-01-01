@@ -89,6 +89,10 @@ enum MiddleClickAutoscrollTests {
         suite.expect(surface("AXGroup", "AXScrollArea", "AXWindow") == .unknown,
                      "a scroll area with no scroll bar has nothing to scroll")
         suite.expect(surface() == .unknown, "an app that answers nothing keeps its press")
+        suite.expect(Support.surface(path: [
+            Support.Element(role: "AXGroup", subrole: "iOSContentGroup"),
+            Support.Element(role: "AXWindow", subrole: "AXStandardWindow"), Support.Element(role: "AXApplication"),
+        ]) == .control, "an iPad app scrolls for a drag and keeps its click")
 
         func verdict(_ samples: Support.Surface..., clickStarts: Bool) -> Support.Surface? {
             Support.verdict(samples, clickStarts: clickStarts)
