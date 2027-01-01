@@ -6,7 +6,8 @@ import Foundation
 /// A kind of result the bar can offer. Raw values are storage ids for the
 /// list of sources the person switched off, so they never change.
 enum CommandBarSource: String, CaseIterable, Identifiable {
-    /// What Vorssaint itself can do. Always on: it is what the bar is for.
+    /// What Vorssaint itself can do. Switching it off keeps the actions the
+    /// person pinned or named, so their own picks stay reachable.
     case actions
     case apps
     case menus
@@ -35,10 +36,6 @@ enum CommandBarSource: String, CaseIterable, Identifiable {
     case killProcess
 
     var id: String { rawValue }
-
-    /// The one source that cannot be switched off, because switching it off
-    /// would leave an empty bar and no way back.
-    var isAlwaysOn: Bool { self == .actions }
 
     var symbolName: String {
         switch self {
@@ -109,13 +106,12 @@ enum CommandBarPreferences {
     static func disabledSources(from raw: String) -> Set<CommandBarSource> {
         Set(raw.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .compactMap(CommandBarSource.init(rawValue:))
-            .filter { !$0.isAlwaysOn })
+            .compactMap(CommandBarSource.init(rawValue:)))
     }
 
     /// Sorted so the same set always writes the same string.
     static func storageValue(for sources: Set<CommandBarSource>) -> String {
-        sources.filter { !$0.isAlwaysOn }.map(\.rawValue).sorted().joined(separator: ",")
+        sources.map(\.rawValue).sorted().joined(separator: ",")
     }
 
     static func emojiRowID(identity: String) -> String {
@@ -141,7 +137,17 @@ enum CommandBarPreferences {
     /// The same rule the empty bar and the search pool apply, over a set the
     /// caller already holds rather than a string it would have to parse again.
     static func isEnabled(_ source: CommandBarSource, disabled: Set<CommandBarSource>) -> Bool {
-        source.isAlwaysOn || !disabled.contains(source)
+        !disabled.contains(source)
+    }
+
+    /// Whether the empty bar and search may offer a row. With the app's own
+    /// actions switched off, the ones the person pinned or named stay: they
+    /// picked those themselves.
+    static func isOffered(_ source: CommandBarSource, stableKey: String,
+                          disabled: Set<CommandBarSource>,
+                          pinned: Set<String>, named: [String: String]) -> Bool {
+        isEnabled(source, disabled: disabled)
+            || (source == .actions && (pinned.contains(stableKey) || named[stableKey] != nil))
     }
 
     /// The source a row belongs to, decided by its id. Rows with no prefix of

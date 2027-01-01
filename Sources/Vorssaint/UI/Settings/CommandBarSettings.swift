@@ -246,7 +246,6 @@ struct CommandBarSettings: View {
                     Toggle(isOn: binding(for: source)) {
                         Label(title(for: source), systemImage: source.symbolName)
                     }
-                    .disabled(source.isAlwaysOn)
                 }
             } header: {
                 Text(text.sourcesTitle)

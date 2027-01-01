@@ -1233,7 +1233,12 @@ final class CommandBarService: ObservableObject {
     }
 
     func isEnabled(_ source: CommandBarSource) -> Bool {
-        source.isAlwaysOn || !disabledCache.contains(source)
+        !disabledCache.contains(source)
+    }
+
+    private func isOffered(_ entry: CommandBarEntry, source: CommandBarSource) -> Bool {
+        CommandBarPreferences.isOffered(source, stableKey: entry.stableKey, disabled: disabledCache,
+                                        pinned: pinCache, named: aliasCache)
     }
 
     /// What the person pinned and what they bound, kept in memory. Both are
@@ -1723,6 +1728,7 @@ final class CommandBarService: ObservableObject {
         guard !text.isEmpty else { return false }
         return catalog.contains { entry in
             entry.numericRange != nil
+                && isOffered(entry, source: CommandBarPreferences.source(ofRowID: entry.id))
                 && CommandBarSearch.matches(title: entry.title,
                                             keywords: entry.keywords,
                                             query: text)
@@ -1733,7 +1739,7 @@ final class CommandBarService: ObservableObject {
         let bar = FeatureStrings.commandBar(L10n.shared.language)
         let hidden = hiddenCache
         func allowed(_ entry: CommandBarEntry) -> Bool {
-            isEnabled(CommandBarPreferences.source(ofRowID: entry.id))
+            isOffered(entry, source: CommandBarPreferences.source(ofRowID: entry.id))
         }
         var rows: [CommandBarEntry] = []
         var titles: [Int: String] = [:]
@@ -1974,7 +1980,9 @@ final class CommandBarService: ObservableObject {
         let answer = CommandBarCatalog.answerEntry(for: trimmed, bar: bar, enabled: isEnabled(.calculator))
         // A web address typed into the bar is opened, not searched: the row
         // leads so Return opens it at once, the way a sum's answer does.
+        // It is one of the app's own actions, so the actions switch covers it.
         let openURL = CommandBarCatalog.openURLEntry(for: trimmed, bar: bar)
+            .flatMap { isOffered($0, source: .actions) ? $0 : nil }
 
         // A saved script answers the same way a sum does, once it has run:
         // the row leads, and Return copies what it printed. Same as any
@@ -2078,7 +2086,7 @@ final class CommandBarService: ObservableObject {
         sources.reserveCapacity(pool.count)
         for entry in pool where !hidden.contains(entry.stableKey) {
             let source = CommandBarPreferences.source(ofRowID: entry.id)
-            guard isEnabled(source) else { continue }
+            guard isOffered(entry, source: source) else { continue }
             kept.append(entry)
             sources.append(source)
         }
