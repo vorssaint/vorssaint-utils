@@ -1951,6 +1951,16 @@ def main():
           + declaration(shelf_tiles, "    private func updateIcon(").replace("private func", "func", 1)
           + declaration(shelf_tiles, "    private func addStackBackplates(")
           + "}\n")
+    write("ShelfTooltip.swift", "import AppKit\n\nextension ShelfTooltipTests {\n"
+          + declaration("Sources/Vorssaint/UI/Shelf/ShelfTooltipPopover.swift", "final class ShelfTooltipPopover")
+              .replace("showDelay: TimeInterval = 1.0", "showDelay: TimeInterval = 0")
+              .replace("private var panel:", "var panel:")
+              .replace("NSScreen.pointerVisibleFrame", "ShelfTooltipTests.screen")
+          + "final class Tile: TileState {\n"
+          + declaration(shelf_tiles, "    override func mouseEntered(")
+          + declaration(shelf_tiles, "    override func mouseExited(")
+          + declaration(shelf_tiles, "    override func viewDidMoveToWindow(")
+          + "}\n}\n")
     notch = "Sources/Vorssaint/Services/Notch/NotchService.swift"
     write("NotchFullscreen.swift", "import CoreGraphics\nimport Foundation\nextension NotchFullscreenTests {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift", "    struct Topology {")
