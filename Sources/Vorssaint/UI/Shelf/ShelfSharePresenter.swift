@@ -11,21 +11,19 @@ import AppKit
 final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
     private var picker: NSSharingServicePicker?
     private var completion: ((Bool) -> Void)?
+    private let origin: ShelfShareOrigin
 
-    /// The system's own share menu: AirDrop alongside every other place the
-    /// Mac can send files to, kept current by macOS rather than by a list
-    /// written here.
-    func shareMenuItem(for urls: [NSURL], title: String) -> NSMenuItem {
-        let item = makePicker(for: urls).standardShareMenuItem
-        item.title = title
-        return item
+    /// `origin` says whether a send chosen here keeps the island open.
+    init(origin: ShelfShareOrigin = .elsewhere) {
+        self.origin = origin
+        super.init()
     }
 
     /// `completion` reports whether a target was chosen once the sheet
     /// closes. It never runs when there was no window to show the sheet
     /// from, which the result reports as false.
     @discardableResult
-    func present(for urls: [URL], from view: NSView, completion: ((Bool) -> Void)? = nil) -> Bool {
+    func present(for urls: [Any], from view: NSView, completion: ((Bool) -> Void)? = nil) -> Bool {
         guard view.window != nil else { return false }
         let picker = makePicker(for: urls)
         self.completion = completion
@@ -43,6 +41,21 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
         self.completion = nil
         if service != nil { NSApp.activate(ignoringOtherApps: true) }
         completion?(service != nil)
+    }
+
+    /// Gives an AirDrop send chosen on the island's Files page its own
+    /// delegate, so it reports when it has sent or was cancelled. Every other
+    /// service, and AirDrop chosen anywhere else, gets no delegate from here,
+    /// as before.
+    func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker,
+                              delegateFor sharingService: NSSharingService) -> NSSharingServiceDelegate? {
+        guard Self.isAirDrop(sharingService) else { return nil }
+        let send = ShelfAirDropSend(origin: origin)
+        return ShelfShareSends.shared.begin(send) ? send : nil
+    }
+
+    private static func isAirDrop(_ service: NSSharingService) -> Bool {
+        service.title == NSSharingService(named: .sendViaAirDrop)?.title
     }
 
     private func makePicker(for urls: [Any]) -> NSSharingServicePicker {
