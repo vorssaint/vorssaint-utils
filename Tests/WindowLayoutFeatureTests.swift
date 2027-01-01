@@ -1540,6 +1540,41 @@ enum WindowLayoutFeatureTests {
                                                     previousAction: .topHalf,
                                                     sideRepeatCyclesThirds: true) == .maximize,
                "window layout top twice still maximizes while the side cycle is on")
+        suite.expect(WindowLayoutGeometry.effectiveAction(for: .maximize,
+                                                    current: currentWindow,
+                                                    visibleFrame: visibleFrame,
+                                                    previousAction: .maximize,
+                                                    sideRepeatCyclesThirds: true) == .centerThird
+                && WindowLayoutGeometry.effectiveAction(for: .maximize,
+                                                        current: currentWindow,
+                                                        visibleFrame: visibleFrame,
+                                                        previousAction: .centerThird,
+                                                        sideRepeatCyclesThirds: true) == .maximize,
+               "window layout repeated maximize alternates with the center third while its cycle resumes")
+        suite.expect(WindowLayoutGeometry.effectiveAction(for: .maximize,
+                                                    current: currentWindow,
+                                                    visibleFrame: visibleFrame,
+                                                    previousAction: .maximize) == .maximize
+                && WindowLayoutGeometry.effectiveAction(for: .maximize,
+                                                        current: currentWindow,
+                                                        visibleFrame: visibleFrame,
+                                                        previousAction: .leftHalf,
+                                                        sideRepeatCyclesThirds: true) == .maximize,
+               "window layout maximize stays maximized unless its cycle resumes from maximize or the center third")
+        suite.expect(WindowLayoutGeometry.sideCyclePress(for: .maximize,
+                                                         cyclesThirds: true) == nil
+                && WindowLayoutGeometry.sideCyclePress(for: .maximize,
+                                                       cyclesThirds: false,
+                                                       maximizeCyclesCenterThird: true) == .maximize
+                && WindowLayoutGeometry.sideCyclePress(for: .leftHalf,
+                                                       cyclesThirds: false,
+                                                       maximizeCyclesCenterThird: true) == nil
+                && WindowLayoutGeometry.sideCyclePress(for: .leftHalf,
+                                                       cyclesThirds: true,
+                                                       maximizeCyclesCenterThird: true) == .leftHalf,
+               "window layout records a maximize press only while the maximize cycle is on, independent of the side cycle")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.windowLayoutMaximizeRepeatCentersThird] as? Bool == false,
+               "window layout maximize repeat cycling stays off by default")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.windowLayoutSideRepeatCyclesThirds] as? Bool == false,
                "window layout side repeat cycling stays off by default")
         let sideRepeatSettingsSource = (try? String(
@@ -1552,6 +1587,9 @@ enum WindowLayoutFeatureTests {
                 && sideRepeatSettingsCode.contains("text.sideRepeatCycle")
                 && sideRepeatSettingsCode.contains("text.sideRepeatCycleCaption"),
                "window layout settings expose the side repeat cycle toggle with its caption")
+        suite.expect(sideRepeatSettingsCode.contains("DefaultsKey.windowLayoutMaximizeRepeatCentersThird")
+                && sideRepeatSettingsCode.contains("text.maximizeRepeatCenterThird"),
+               "window layout settings expose the maximize repeat toggle")
         let sideRepeatServiceSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/WindowLayout/WindowLayoutService.swift",
             encoding: .utf8)) ?? ""
