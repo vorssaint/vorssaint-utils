@@ -58,7 +58,7 @@ struct NotchMusicStrip: View {
 
     private var title: String { playback?.track.title ?? FeatureStrings.radialMenu(l10n.language).mediaNowPlaying }
     private var artist: String? {
-        guard let artist = playback?.track.artist?.trimmingCharacters(in: .whitespaces), !artist.isEmpty else { return nil }
+        guard let artist = playback?.track.displayArtist?.trimmingCharacters(in: .whitespaces), !artist.isEmpty else { return nil }
         return artist
     }
     /// A simulated camera has room for the track even when its wings disappear.
@@ -111,7 +111,7 @@ struct NotchMusicStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel([title, playback?.track.artist].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([title, playback?.track.displayArtist].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
         .accessibilityAction(named: Text(FeatureStrings.radialMenu(l10n.language).mediaPlayPause)) {
             if !service.toggleMusicStripSong() { service.openActivity(.music) }

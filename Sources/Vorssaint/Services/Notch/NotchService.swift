@@ -2619,7 +2619,7 @@ final class NotchService: ObservableObject {
             guard !self.expanded, !self.peeking, !self.dragPlaceholder, self.captureControls == nil,
                   let playback = NotchMusicService.shared.playback, playback.isPlaying,
                   let title = playback.track.title, !title.isEmpty else { return }
-            self.show(NotchNotice(event: .track, title: title, detail: playback.track.artist ?? "",
+            self.show(NotchNotice(event: .track, title: title, detail: playback.track.displayArtist ?? "",
                                   symbol: "music.note"))
         }
         trackWork = work
@@ -3291,7 +3291,7 @@ final class NotchService: ObservableObject {
         // The song the strip shows, which may still be the one a skip left.
         let live = NotchMusicService.shared.playback
         let track = (heldMusic ?? musicStripStandIn(for: live))?.playback.track ?? live?.track
-        return NotchMusicStripLayout.namedWings(title: track?.title, artist: track?.artist, geometry: compactActivityGeometry,
+        return NotchMusicStripLayout.namedWings(title: track?.title, artist: track?.displayArtist, geometry: compactActivityGeometry,
                                                 room: geometry.compactSideRoom ?? 0)
     }
 
@@ -4846,7 +4846,7 @@ final class NotchService: ObservableObject {
                 }.store(in: &subscriptions)
             // A strip naming its song fits the next song's name in place, or
             // its cover and bars when the next reading names nothing.
-            music.$playback.map { [$0?.track.title, $0?.track.artist] }.removeDuplicates()
+            music.$playback.map { [$0?.track.title, $0?.track.displayArtist] }.removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.fitNamedMusicStrip() }
                 .store(in: &subscriptions)

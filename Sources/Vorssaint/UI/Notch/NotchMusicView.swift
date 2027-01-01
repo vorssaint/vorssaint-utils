@@ -282,7 +282,7 @@ struct NotchMusicView: View {
                         .lineLimit(1)
                         .help(playback.track.title ?? text.mediaNowPlaying)
                     Text(service.commandFailed ? FeatureStrings.notchMusicExtras(l10n.language).playbackFailed
-                         : playback.track.artist ?? playback.track.album ?? text.mediaNowPlaying)
+                         : playback.track.displayArtist ?? playback.track.album ?? text.mediaNowPlaying)
                         .font(.system(size: 13))
                         .foregroundStyle(service.commandFailed ? .orange : .secondary)
                         .lineLimit(1)
@@ -792,7 +792,7 @@ struct NotchMusicControlsView: View {
                     .font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 if artist {
                     Text(music.commandFailed ? FeatureStrings.notchMusicExtras(l10n.language).playbackFailed
-                         : music.playback?.track.artist ?? music.playback?.track.album
+                         : music.playback?.track.displayArtist ?? music.playback?.track.album
                             ?? (music.awaitingPlayback ? "" : FeatureStrings.notch(l10n.language).musicHint))
                         .font(.system(size: 11))
                         .foregroundStyle(music.commandFailed ? .orange : .secondary)

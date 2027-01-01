@@ -165,7 +165,7 @@ private struct RadialNowPlayingCard: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                    if let artist = snapshot.artist {
+                    if let artist = snapshot.displayArtist {
                         Text(artist)
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
