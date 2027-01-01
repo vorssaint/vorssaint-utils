@@ -35,6 +35,7 @@ enum CursorAgentTests {
         reconciledCoverage(suite)
         timestamps(suite)
         CursorAgentDiscoveryTests.run(suite)
+        GrokAgentTests.run(suite)
         CursorTranscriptReadTests.run(suite)
     }
 
