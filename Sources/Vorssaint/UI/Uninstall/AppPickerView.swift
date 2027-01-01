@@ -15,6 +15,7 @@ struct AppPickerView: View {
     /// Whether the picker is on screen, so a list that finishes loading after
     /// it was closed does not start measuring for nobody.
     @State private var isOnScreen = false
+    @FocusState private var searchFocused: Bool
 
     var compact = false
     var canBrowseApplications = false
@@ -71,6 +72,7 @@ struct AppPickerView: View {
             TextField(l10n.s.uninstallerPickerSearch, text: $query)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: compact ? 11 : 13))
+                .focused($searchFocused)
             if showsUsage {
                 Picker("", selection: $sortOrder) {
                     Text(l10n.s.uninstallerSortName).tag(AppListSort.name)
@@ -87,6 +89,7 @@ struct AppPickerView: View {
         .frame(width: compact ? nil : 520, height: compact ? nil : 560)
         .onAppear {
             isOnScreen = true
+            searchFocused = true
             loadAppsIfNeeded()
         }
         .onDisappear {
