@@ -69,6 +69,16 @@ final class KeepAwakeManager: ObservableObject {
         }
     }
 
+    /// Persistent preference: locks the Mac immediately whenever the lid
+    /// transitions from closed to open while the screen is unlocked.
+    @Published var lockScreenOnLidOpen: Bool {
+        didSet {
+            guard lockScreenOnLidOpen != oldValue else { return }
+            UserDefaults.standard.set(lockScreenOnLidOpen, forKey: DefaultsKey.lockScreenOnLidOpen)
+            syncLidLockObserver()
+        }
+    }
+
     var onSessionEnded: ((EndReason) -> Void)?
 
     private var systemAssertion = IOPMAssertionID(0)
@@ -108,6 +118,9 @@ final class KeepAwakeManager: ObservableObject {
     private var lidDimmingNotification: io_object_t = 0
     private var lidClosedForDimming: Bool?
     private var savedDisplayBrightness: Double?
+    private var lidLockNotificationPort: IONotificationPortRef?
+    private var lidLockNotification: io_object_t = 0
+    private var lidClosedForLock: Bool?
     private static let screenLockNotification = Notification.Name("com.apple.screenIsLocked")
     private static let screenUnlockNotification = Notification.Name("com.apple.screenIsUnlocked")
     /// Guards the closed-lid setup against an infinite retry loop: if `pmset
@@ -121,6 +134,7 @@ final class KeepAwakeManager: ObservableObject {
     private init() {
         clamshellPreferred = UserDefaults.standard.bool(forKey: DefaultsKey.clamshellPreferred)
         dimScreenOnLidClose = UserDefaults.standard.bool(forKey: DefaultsKey.dimScreenOnLidClose)
+        lockScreenOnLidOpen = UserDefaults.standard.bool(forKey: DefaultsKey.lockScreenOnLidOpen)
         refreshPasswordlessStatus()
         // Every settings write announces itself, including the ones made from
         // inside this class, so a burst folds into a single reply on the next
@@ -214,6 +228,7 @@ final class KeepAwakeManager: ObservableObject {
         guard AppFeature.keepAwake.isAvailable else {
             launchActivationPending = false
             stopAutomationMonitoring()
+            syncLidLockObserver()
             if isActive {
                 deactivate(reason: .manual)
             } else {
@@ -228,6 +243,7 @@ final class KeepAwakeManager: ObservableObject {
     func syncWithPreferences() {
         guard !isTerminating else { return }
         syncAutomationMonitoring()
+        syncLidLockObserver()
         if isActive, !sessionPausedForScreenLock, !applyAssertions() { return }
         syncMouseJiggleTimer()
     }
@@ -379,6 +395,7 @@ final class KeepAwakeManager: ObservableObject {
             clamshellSetupID = nil
             clamshellSetupInProgress = false
             stopAutomationMonitoring()
+            syncLidLockObserver()
         }
         endTimer?.invalidate()
         endTimer = nil
@@ -1260,6 +1277,55 @@ final class KeepAwakeManager: ObservableObject {
         UserDefaults.standard.removeObject(forKey: DefaultsKey.dimmedDisplaySavedBrightness)
         Self.log.log("restored the built-in display to \(value)")
         syncLidDimmingObserver()
+    }
+
+    // MARK: - Lid-open screen lock
+
+    /// Watches `IOPMrootDomain` general-interest notifications independently of
+    /// closed-lid dimming so locking on lid open works both during a closed-lid
+    /// keep-awake session and in normal macOS clamshell/wake flows.
+    private func syncLidLockObserver() {
+        let armed = !isTerminating && AppFeature.keepAwake.isAvailable && lockScreenOnLidOpen
+        guard armed else {
+            if lidLockNotification != 0 { IOObjectRelease(lidLockNotification) }
+            lidLockNotification = 0
+            if let lidLockNotificationPort { IONotificationPortDestroy(lidLockNotificationPort) }
+            lidLockNotificationPort = nil
+            lidClosedForLock = nil
+            return
+        }
+        guard lidLockNotificationPort == nil else { return }
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard root != 0 else { return }
+        defer { IOObjectRelease(root) }
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        let result = IOServiceAddInterestNotification(
+            port, root, kIOGeneralInterest, { context, _, _, _ in
+                guard let context else { return }
+                let manager = Unmanaged<KeepAwakeManager>.fromOpaque(context).takeUnretainedValue()
+                DispatchQueue.main.async { [weak manager] in manager?.lidStateMayHaveChangedForLock() }
+            }, Unmanaged.passUnretained(self).toOpaque(), &lidLockNotification)
+        guard result == KERN_SUCCESS else {
+            IONotificationPortDestroy(port)
+            return
+        }
+        lidLockNotificationPort = port
+        IONotificationPortSetDispatchQueue(port, DispatchQueue.main)
+        lidClosedForLock = BrightnessService.lidClosed()
+    }
+
+    private func lidStateMayHaveChangedForLock() {
+        guard !isTerminating, AppFeature.keepAwake.isAvailable, lockScreenOnLidOpen else { return }
+        guard let closed = BrightnessService.lidClosed() else { return }
+        let previous = lidClosedForLock
+        guard closed != previous else { return }
+        lidClosedForLock = closed
+        if LidScreenLockSupport.shouldLock(previousClosed: previous,
+                                           isClosed: closed,
+                                           screenLocked: LidScreenLocker.isScreenLocked()) {
+            LidScreenLocker.lockScreen()
+            Self.log.log("lid opened: locked the screen")
+        }
     }
 
     // MARK: - Battery protection

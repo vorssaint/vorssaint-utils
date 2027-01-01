@@ -139,5 +139,84 @@ enum KeepAwakeDimmingTests {
         expect(C.LidDisplayDimmer.written == [0, 0.6] && exhausted.savedDisplayBrightness == nil
                && C.DimmingObserver.destroyedPorts == 1,
                "the lid actually opening finishes the owed restore and only then releases the observer")
+
+        // MARK: - Lid-open screen lock
+
+        let lockArmedOpen = C.reset()
+        C.BrightnessService.lid = false
+        lockArmedOpen.lockScreenOnLidOpen = true
+        expect(C.LidScreenLocker.lockCalls == 0 && C.DimmingObserver.registrations == 1,
+               "enabling lock-on-lid-open while the lid is already open arms the observer without locking")
+
+        C.BrightnessService.lid = true
+        C.DimmingObserver.callback?()
+        C.drain()
+        expect(C.LidScreenLocker.lockCalls == 0,
+               "closing the lid records the closed state without locking")
+
+        C.BrightnessService.lid = false
+        C.DimmingObserver.callback?()
+        C.drain()
+        expect(C.LidScreenLocker.lockCalls == 1,
+               "opening the lid after it was closed locks the screen immediately")
+
+        // A repeat IOKit notification while the lid remains open does not re-lock.
+        C.LidScreenLocker.locked = false
+        C.DimmingObserver.callback?()
+        C.drain()
+        expect(C.LidScreenLocker.lockCalls == 1,
+               "repeated general-interest callbacks while the lid stays open do not lock again")
+
+        // Opening the lid when the screen is already locked skips a redundant lock call.
+        C.BrightnessService.lid = true
+        C.DimmingObserver.callback?()
+        C.drain()
+        C.LidScreenLocker.locked = true
+        C.BrightnessService.lid = false
+        C.DimmingObserver.callback?()
+        C.drain()
+        expect(C.LidScreenLocker.lockCalls == 1,
+               "opening the lid when the screen is already locked does not call lockScreen again")
+
+        // Enabling while the lid is already closed (external display) locks once the lid opens.
+        let lockArmedClosed = C.reset()
+        C.BrightnessService.lid = true
+        lockArmedClosed.lockScreenOnLidOpen = true
+        expect(C.LidScreenLocker.lockCalls == 0,
+               "enabling lock-on-lid-open while the lid is closed waits for the lid to open")
+        C.BrightnessService.lid = false
+        C.DimmingObserver.callback?()
+        C.drain()
+        expect(C.LidScreenLocker.lockCalls == 1,
+               "opening a lid that was already closed when the option was enabled locks the screen")
+
+        // Turning the option off tears down the observer and ignores stale callbacks.
+        let lockToggledOff = C.reset()
+        C.BrightnessService.lid = true
+        lockToggledOff.lockScreenOnLidOpen = true
+        let staleLockCallback = C.DimmingObserver.callback
+        lockToggledOff.lockScreenOnLidOpen = false
+        C.BrightnessService.lid = false
+        staleLockCallback?()
+        C.drain()
+        expect(C.DimmingObserver.destroyedPorts == 1 && C.LidScreenLocker.lockCalls == 0,
+               "turning lock-on-lid-open off releases the observer and ignores stale callbacks")
+
+        // Disabling Keep Awake in Features tears down the observer.
+        let featureDisabled = C.reset()
+        C.BrightnessService.lid = true
+        featureDisabled.lockScreenOnLidOpen = true
+        C.AppFeature.keepAwake.isAvailable = false
+        featureDisabled.syncWithFeatures()
+        expect(C.DimmingObserver.destroyedPorts == 1,
+               "disabling Keep Awake releases the lid-lock observer")
+
+        // Quitting the app tears down the observer.
+        let quitting = C.reset()
+        C.BrightnessService.lid = true
+        quitting.lockScreenOnLidOpen = true
+        quitting.deactivate(reason: .quit)
+        expect(C.DimmingObserver.destroyedPorts == 1,
+               "quitting the app releases the lid-lock observer")
     }
 }

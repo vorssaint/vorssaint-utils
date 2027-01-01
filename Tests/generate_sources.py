@@ -3264,6 +3264,8 @@ def main():
         "    private func lidStateMayHaveChangedForDimming(",
         "    private func applyDimmingAction(",
         "    private func attemptDisplayRestore(",
+        "    private func syncLidLockObserver(",
+        "    private func lidStateMayHaveChangedForLock(",
     ]
     # Supply only the native samples. The production matcher still decides
     # whether an incomplete source description counts as connected power.
@@ -3311,11 +3313,14 @@ def main():
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
           + "var lidClosedForDimming: Bool?\nvar savedDisplayBrightness: Double?\n"
+          + "var lidLockNotificationPort: IONotificationPortRef?\nvar lidLockNotification: io_object_t = 0\n"
+          + "var lidClosedForLock: Bool?\n"
           + declaration(keep_awake, "    @Published private(set) var clamshellActive = false {")
                 .replace("@Published private(set) ", "", 1)
           + declaration(keep_awake, "    @Published var clamshellPreferred:").replace("@Published ", "", 1)
           + declaration(keep_awake, "    @Published var dimScreenOnLidClose: Bool {").replace("@Published ", "", 1)
-          + "init() { clamshellPreferred = true; dimScreenOnLidClose = false }\n"
+          + declaration(keep_awake, "    @Published var lockScreenOnLidOpen: Bool {").replace("@Published ", "", 1)
+          + "init() { clamshellPreferred = true; dimScreenOnLidClose = false; lockScreenOnLidOpen = false }\n"
           + "func syncScreenLockMonitoring() {}\nfunc syncAutomationMonitoring() {}\n"
           + "func syncMouseJiggleTimer() {}\n"
           + "func stopMouseJiggleTimer() {}\nfunc stopAutomationMonitoring() {}\n"
