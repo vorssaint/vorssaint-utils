@@ -24,6 +24,7 @@ extension FeatureStrings {
     static func connectedDevices(_ language: AppLanguage) -> ConnectedDevicesFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -54,6 +55,15 @@ private extension ConnectedDevicesFeatureStrings {
         menuBarLabel: "USB",
         oneConnected: "1 device connected",
         devicesConnectedFormat: "%d devices connected"
+    )
+    static let pl = ConnectedDevicesFeatureStrings(
+        title: "Podłączone urządzenia",
+        hubDescription: "Licz podłączone zewnętrzne urządzenia USB",
+        noDevices: "Brak podłączonych urządzeń zewnętrznych",
+        unnamedDevice: "Urządzenie USB",
+        menuBarLabel: "USB",
+        oneConnected: "Połączono 1 urządzenie",
+        devicesConnectedFormat: "Połączone urządzenia: %d"
     )
 
     static let nl = ConnectedDevicesFeatureStrings(

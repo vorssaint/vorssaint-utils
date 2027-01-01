@@ -12,6 +12,7 @@ enum FeatureStrings {
     static func settingsCategories(_ language: AppLanguage) -> SettingsCategoryStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -35,6 +36,7 @@ enum FeatureStrings {
     static func clipboard(_ language: AppLanguage) -> ClipboardFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -58,6 +60,7 @@ enum FeatureStrings {
     static func windowLayout(_ language: AppLanguage) -> WindowLayoutFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -81,6 +84,7 @@ enum FeatureStrings {
     static func monitorAlerts(_ language: AppLanguage) -> MonitorAlertFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -104,6 +108,7 @@ enum FeatureStrings {
     static func mixer(_ language: AppLanguage) -> MixerFeatureStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -143,6 +148,7 @@ struct MixerFeatureStrings {
     let actions: String
 
     static let enUS = MixerFeatureStrings(hideInactiveApps: "Hide inactive apps", pin: "Pin to Top", unpin: "Unpin", moveUp: "Move Up", moveDown: "Move Down", pinFirst: "Pin to Front", moveLeft: "Move Left", moveRight: "Move Right", arrange: "Hold Command and drag to reorder", actions: "Actions")
+    static let pl = MixerFeatureStrings(hideInactiveApps: "Ukryj nieaktywne aplikacje", pin: "Przypnij na górze", unpin: "Odepnij", moveUp: "Przenieś w górę", moveDown: "Przenieś w dół", pinFirst: "Przypnij na początku", moveLeft: "Przenieś w lewo", moveRight: "Przenieś w prawo", arrange: "Przytrzymaj Command i przeciągnij, aby zmienić kolejność", actions: "Czynności")
 
     static let nl = MixerFeatureStrings(hideInactiveApps: "Verberg inactieve apps", pin: "Maak bovenaan vast", unpin: "Maak los", moveUp: "Verplaats omhoog", moveDown: "Verplaats omlaag", pinFirst: "Maak vooraan vast", moveLeft: "Verplaats naar links", moveRight: "Verplaats naar rechts", arrange: "Houd Command ingedrukt en sleep om de volgorde te wijzigen", actions: "Acties")
     static let ptBR = MixerFeatureStrings(hideInactiveApps: "Ocultar apps inativos", pin: "Fixar no topo", unpin: "Desafixar", moveUp: "Mover para cima", moveDown: "Mover para baixo", pinFirst: "Fixar no início", moveLeft: "Mover para a esquerda", moveRight: "Mover para a direita", arrange: "Segure Command e arraste para reorganizar", actions: "Ações")
@@ -397,6 +403,14 @@ struct SettingsCategoryStrings {
         utilities: "Utilities",
         app: "App",
         appManagement: "App management"
+    )
+    static let pl = SettingsCategoryStrings(
+        essentials: "Podstawowe",
+        windowsControls: "Sterowanie oknami",
+        files: "Pliki",
+        utilities: "Narzędzia",
+        app: "Aplikacja",
+        appManagement: "Zarządzanie aplikacjami"
     )
 
     static let nl = SettingsCategoryStrings(
@@ -680,6 +694,79 @@ struct ClipboardFeatureStrings {
         addNote: "Add Description…",
         editNote: "Edit Description…",
         noteTitle: "Description"
+    )
+    static let pl = ClipboardFeatureStrings(
+        title: "Schowek",
+        enable: "Zachowuj historię schowka",
+        caption: "Zachowuje skopiowany tekst do ponownego użycia. Dane pozostają na Macu i możesz je w każdej chwili usunąć.",
+        localNote: "Wszystkie dane zostają na tym Macu. Bardzo duże rzeczy są pomijane.",
+        skipSensitive: "Pomijaj tekst mogący zawierać poufne dane",
+        skipSensitiveCaption: "Może pomijać zwykły tekst przypominający hasła lub tokeny. Zawsze pomija treści oznaczone przez aplikację źródłową jako poufne.",
+        limit: "Limit",
+        limitUnlimited: "Bez limitu",
+        showInPanel: "Pokaż w panelu",
+        shortcut: "Skrót historii",
+        shortcutCaption: "Otwiera okno z wyszukiwarką, przypiętymi rzeczami i skrótami od ⌘1 do ⌘9 do wklejania w poprzedniej aplikacji.",
+        shortcutHint: "Kliknij wiersz, aby wkleić zawartość w poprzedniej aplikacji. Klikaj z ⌘, aby zaznaczyć kilka wierszy. ⌘C kopiuje bez wklejania.",
+        clickRowShortcut: "Kliknięcie wiersza",
+        commandClickShortcut: "Kliknięcie z ⌘",
+        pinned: "Przypięte",
+        recent: "Ostatnie",
+        pin: "Przypnij",
+        unpin: "Odepnij",
+        clearRecent: "Usuń nieprzypięte",
+        clearRecentKeywords: "Wyczyść ostatnie",
+        empty: "Brak zapisanego tekstu",
+        disabled: "Włącz historię, aby zapisywać kopiowany tekst.",
+        search: "Szukaj w skopiowanym tekście",
+        copy: "Kopiuj",
+        copied: "Skopiowano",
+        delete: "Usuń rzecz",
+        selectMultiple: "Dodaj do stosu",
+        unselectMultiple: "Usuń ze stosu",
+        selectShortcutAction: "Zaznacz",
+        pasteSelectedFormat: "Wklej %d",
+        copySelectedFormat: "Kopiuj %d",
+        clearSelection: "Usuń zaznaczenie",
+        moveUp: "Przenieś w górę",
+        moveDown: "Przenieś w dół",
+        noResults: "Brak wyników",
+        active: "Zapisywanie nowego tekstu",
+        includeImagesFiles: "Zachowuj też skopiowane obrazy i pliki",
+        includeImagesFilesCaption: "Obrazy trafiają do historii, a pliki są zapamiętywane jako łącza do ich położenia. Możesz je przypinać i wklejać tak jak tekst.",
+        imageEntryLabel: "Obraz",
+        cardKindText: "Tekst",
+        cardKindLink: "Łącze",
+        cardKindColor: "Kolor",
+        cardKindFile: "Plik",
+        cardCharacterCountFormat: "Liczba znaków: %d",
+        fileCountFormat: "Liczba plików: %d",
+        pasteImageAsFile: "Wklejaj skopiowane obrazy jako pliki",
+        pasteImageAsFileCaption: "Gdy Finder jest aktywny, ⌘V zapisuje skopiowany obraz jako PNG w bieżącym folderze.",
+        previewLabel: "Podgląd",
+        edit: "Edytuj",
+        cancel: "Anuluj",
+        save: "Zachowaj",
+        autoClearEnable: "Automatycznie czyść schowek po upływie",
+        autoClearSecondsSuffix: "s",
+        autoClearOnSleep: "Czyść schowek przy usypianiu Maca",
+        autoClearOnDisplaySleep: "Czyść schowek przy usypianiu ekranu",
+        autoClearOnScreenLock: "Czyść schowek przy blokowaniu ekranu",
+        autoClearCaption: "Czyści tylko schowek systemowy. Zapisane rzeczy pozostają w historii.",
+        deleteSelectedFormat: "Usuń %d",
+        menuBarPreview: "Pokaż ostatnią kopię na pasku menu",
+        menuBarPreviewCaption: "Pokazuje skrócony podgląd ostatniej kopii obok ikony. Kliknij go, aby otworzyć historię.",
+        menuBarPreviewLength: "Długość podglądu",
+        menuBarPreviewLengthSuffix: "znaków",
+        clearRecentConfirmFormat: "Usunąć nieprzypięte rzeczy (%d)?",
+        clearRecentConfirmMessage: "Przypięte rzeczy i późniejsze kopie pozostaną w historii. Tej czynności nie można cofnąć.",
+        historyLayout: "Układ historii",
+        historyLayoutCards: "Karty",
+        historyLayoutList: "Lista",
+        showSourceAppIconsInList: "Pokaż ikony aplikacji źródłowych w widoku listy",
+        addNote: "Dodaj opis…",
+        editNote: "Edytuj opis…",
+        noteTitle: "Opis"
     )
 
     static let nl = ClipboardFeatureStrings(
@@ -1976,6 +2063,98 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Medium",
         gapLarge: "Large",
         gapExtraLarge: "Extra large"
+    )
+    static let pl = WindowLayoutFeatureStrings(
+        title: "Układ okien",
+        caption: "Układaj okna w częściach ekranu lub przesuwaj je i zmieniaj ich rozmiar gładzikiem albo myszą.",
+        showInPanel: "Pokaż w panelu",
+        gestureSection: "Przeciąganie okien",
+        gestureEnable: "Przeciągaj, aby przesuwać i zmieniać rozmiar",
+        gestureCaption: "Przytrzymaj wskazane klawisze modyfikujące i przeciągnij gładzikiem lub myszą w dowolnym miejscu okna.",
+        gestureModifiers: "Klawisze przesuwania",
+        gestureMove: "Przeciągnij, aby przesunąć",
+        gestureResize: "Przeciągnij z klawiszem Shift, aby zmienić rozmiar",
+        gestureResizeHint: "Punkt początkowy wyznacza najbliższą krawędź lub narożnik. Rozmiar można też zmienić, przeciągając prawym przyciskiem myszy.",
+        gestureRaiseWindow: "Przenieś przeciągane okno na wierzch",
+        shortcuts: "Skróty",
+        shortcutsCaption: "Rozmieszczaj aktywne okno skrótami globalnymi bez otwierania panelu.",
+        permissionCaption: "Używa funkcji dostępności tylko do przesuwania okien i zmiany ich rozmiaru.",
+        noWindow: "Nie znaleziono aktywnego okna.",
+        missingPermission: "Przyznaj dostęp do funkcji dostępności, aby przesuwać okna.",
+        failed: "Nie udało się przesunąć okna.",
+        done: "Ustawiono okno.",
+        restored: "Przywrócono okno.",
+        noRestore: "Brak poprzedniego układu do przywrócenia.",
+        target: "Aktywne okno",
+        halves: "Połówki",
+        thirds: "Trzecie części",
+        quarterRows: "Cztery wiersze",
+        quarterColumns: "Cztery kolumny",
+        sixths: "Szóste części",
+        corners: "Narożniki",
+        other: "Czynności",
+        leftHalf: "Lewa",
+        rightHalf: "Prawa",
+        topHalf: "Góra",
+        bottomHalf: "Dół",
+        centerHalf: "Środkowa połowa",
+        leftThird: "Lewa 1/3",
+        centerThird: "Środkowa 1/3",
+        rightThird: "Prawa 1/3",
+        leftTwoThirds: "Lewe 2/3",
+        rightTwoThirds: "Prawe 2/3",
+        centerTwoThirds: "Środkowe 2/3",
+        topThird: "Górna 1/3",
+        middleThird: "Środkowa 1/3",
+        bottomThird: "Dolna 1/3",
+        topTwoThirds: "Górne 2/3",
+        bottomTwoThirds: "Dolne 2/3",
+        topQuarter: "Górna 1/4",
+        upperMiddleQuarter: "Środkowa górna 1/4",
+        lowerMiddleQuarter: "Środkowa dolna 1/4",
+        bottomQuarter: "Dolna 1/4",
+        leftQuarter: "Lewa 1/4",
+        leftMiddleQuarter: "Środkowa lewa 1/4",
+        rightMiddleQuarter: "Środkowa prawa 1/4",
+        rightQuarter: "Prawa 1/4",
+        topLeftSixth: "Górna lewa 1/6",
+        topCenterSixth: "Górna środkowa 1/6",
+        topRightSixth: "Górna prawa 1/6",
+        bottomLeftSixth: "Dolna lewa 1/6",
+        bottomCenterSixth: "Dolna środkowa 1/6",
+        bottomRightSixth: "Dolna prawa 1/6",
+        topLeft: "Lewy górny",
+        topRight: "Prawy górny",
+        bottomLeft: "Lewy dolny",
+        bottomRight: "Prawy dolny",
+        maximize: "Maksymalizuj",
+        center: "Wyśrodkuj",
+        nextDisplay: "Następny monitor",
+        restore: "Przywróć",
+        fullScreen: "Pełny ekran",
+        previousDisplay: "Poprzedni monitor",
+        edgeSnapEnable: "Przyciągaj okna do krawędzi ekranu",
+        edgeSnapCaption: "Włącz tę opcję i przeciągnij pasek tytułu okna do jednego z wyróżnionych obszarów poniżej. Przyciąganie działa też przy przesuwaniu z modyfikatorami. Kliknij obszar, aby ustalić położenie okna.",
+        edgeSnapSystemConflict: "macOS używa tych samych krawędzi. Wyłącz rozmieszczanie okien w sekcji Biurko i Dock, aby przekazać obsługę Vorssaint.",
+        edgeSnapOpenSystemSettings: "Otwórz Biurko i Dock",
+        edgeSnapWaitingForSystem: "Włączono w Vorssaint. Funkcja zacznie działać po wyłączeniu rozmieszczania okien w macOS.",
+        edgeSnapUseCorner: "Używaj tego narożnika",
+        edgeSnapUseEdge: "Używaj tej krawędzi",
+        edgeSnapAreasOnEdge: "Obszary na krawędzi",
+        marginMaximize: "Maksymalizuj z marginesem",
+        marginPerEdge: "Margines przy każdej krawędzi",
+        gapsSection: "Odstępy",
+        gapsCaption: "Odległość między przyciągniętymi oknami oraz między oknami a krawędzią ekranu.",
+        windowGap: "Odstęp między oknami",
+        screenGap: "Odstęp od krawędzi ekranu",
+        sideRepeatCycle: "Powtarzaj ruch w lewo lub w prawo, aby zmieniać rozmiar",
+        sideRepeatCycleCaption: "Kolejno połowa, dwie trzecie i jedna trzecia tego samego ekranu. Po wyłączeniu tej opcji ponowienie przenosi okno na sąsiedni monitor po wybranej stronie.",
+        gapNone: "Brak",
+        gapTiny: "Bardzo mały",
+        gapSmall: "Mały",
+        gapMedium: "Średni",
+        gapLarge: "Duży",
+        gapExtraLarge: "Bardzo duży"
     )
 
     static let nl = WindowLayoutFeatureStrings(
@@ -3442,6 +3621,40 @@ struct MonitorAlertFeatureStrings {
         batteryTemperatureThreshold: "Temperature above",
         batteryTemperatureTitle: "Hot battery",
         batteryTemperatureBodyFormat: "Battery reached %@."
+    )
+    static let pl = MonitorAlertFeatureStrings(
+        section: "Ostrzeżenia",
+        caption: "Ostrzeżenia pojawiają się po osiągnięciu progów. Skoki użycia i temperatury CPU krótsze niż około 12 sekund są pomijane. Ostrzeżenia dla tego samego woluminu powtarzają się po 6 godzinach, z jednym wcześniejszym ostrzeżeniem, jeśli wolne miejsce spadnie poniżej połowy progu. Dla pozostałych ostrzeżeń odstęp jest liczony osobno.",
+        notificationsDenied: "Powiadomienia Vorssaint są wyłączone w Ustawieniach systemowych, więc ostrzeżenia nie będą widoczne.",
+        cpu: "Duże użycie CPU",
+        cpuTemperature: "Wysoka temperatura CPU",
+        memory: "Krytyczne obciążenie pamięci",
+        disk: "Mało miejsca na dysku",
+        battery: "Niski poziom baterii",
+        cpuThreshold: "Użycie CPU powyżej",
+        cpuTemperatureThreshold: "Temperatura powyżej",
+        diskThreshold: "Wolne miejsce poniżej",
+        batteryThreshold: "Poziom baterii poniżej",
+        cooldown: "Powtórz ostrzeżenie po",
+        cooldown2: "2 min",
+        cooldown5: "5 min",
+        cooldown15: "15 min",
+        cooldown30: "30 min",
+        cooldown60: "1 godz.",
+        cpuTitle: "Duże użycie CPU",
+        cpuBodyFormat: "Użycie CPU przekraczało %d%% przez kilka sekund.",
+        cpuTemperatureTitle: "Wysoka temperatura CPU",
+        cpuTemperatureBodyFormat: "Temperatura CPU osiągnęła %@.",
+        memoryTitle: "Krytyczne obciążenie pamięci",
+        memoryBody: "Obciążenie pamięci osiągnęło poziom krytyczny.",
+        diskTitle: "Mało miejsca na dysku",
+        diskBodyFormat: "Na dysku %@ pozostało mniej niż %@%% wolnego miejsca.",
+        batteryTitle: "Niski poziom baterii",
+        batteryBodyFormat: "Poziom baterii wynosi %d%%.",
+        batteryTemperature: "Wysoka temperatura baterii",
+        batteryTemperatureThreshold: "Temperatura powyżej",
+        batteryTemperatureTitle: "Gorąca bateria",
+        batteryTemperatureBodyFormat: "Temperatura baterii osiągnęła %@."
     )
 
     static let nl = MonitorAlertFeatureStrings(

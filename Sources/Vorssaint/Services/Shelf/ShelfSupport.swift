@@ -1181,6 +1181,10 @@ struct ShelfTooltipStrings {
         case .byWholeNumber:
             if magnitude == 1 { return .one }
             return (2...4).contains(magnitude) ? .few : .many
+        case .polish:
+            if magnitude == 1 { return .one }
+            let few = (2...4).contains(magnitude % 10) && !(12...14).contains(magnitude % 100)
+            return few ? .few : .many
         case .byLastDigits:
             if (11...14).contains(magnitude % 100) { return .many }
             switch magnitude % 10 {

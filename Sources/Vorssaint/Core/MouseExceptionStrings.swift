@@ -37,6 +37,7 @@ extension FeatureStrings {
     static func mouseExceptions(_ language: AppLanguage) -> MouseExceptionStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -73,6 +74,21 @@ extension MouseExceptionStrings {
         captionFocusFollowsMouse: "Hovering does not change focus or raise a window in these apps.",
         captionSuperKey: "While any of these apps is open, even in the background, Super Key pauses and the chosen key works normally.",
         pausedSuperKey: "Paused while a selected app is open"
+    )
+    static let pl = MouseExceptionStrings(
+        listTitle: "Pomijane aplikacje",
+        addButton: "Dodaj aplikację…",
+        removeButton: "Usuń",
+        captionSmoothScroll: "W tych aplikacjach kółko zachowuje zwykłe skoki. Przydatne w programach 3D i graficznych z własną obsługą kółka.",
+        captionLinearScroll: "W tych aplikacjach kółko zachowuje tempo macOS. Przydatne w grach i programach 3D samodzielnie liczących skoki.",
+        captionScrollSpeed: "W tych aplikacjach kółko zachowuje zwykłą szybkość także przy wciśniętym modyfikatorze.",
+        captionScrollDirection: "W tych aplikacjach kółko zachowuje kierunek ustawiony w macOS.",
+        captionNavigation: "Te aplikacje zachowują własną obsługę przycisków bocznych.",
+        captionButtonShortcuts: "Dodatkowe przyciski myszy trafiają bezpośrednio do tych aplikacji bez wywoływania skrótów.",
+        captionMiddleClick: "Kliknięcie trzema palcami pozostaje w tych aplikacjach zwykłym kliknięciem.",
+        captionFocusFollowsMouse: "Wskazanie okna w tych aplikacjach nie aktywuje go ani nie przenosi na wierzch.",
+        captionSuperKey: "Gdy choć jedna z tych aplikacji jest otwarta, nawet w tle, funkcja Super jest wstrzymana, a wybrany klawisz działa normalnie.",
+        pausedSuperKey: "Wstrzymano na czas działania wybranej aplikacji"
     )
 
     static let nl = MouseExceptionStrings(

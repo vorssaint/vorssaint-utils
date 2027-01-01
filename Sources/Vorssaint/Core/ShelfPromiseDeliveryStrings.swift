@@ -19,6 +19,13 @@ struct ShelfPromiseDeliveryStrings {
                 fullTitle: "Shelf is full",
                 fullBody: "The attachment finished saving but there is no room left on the shelf.",
                 okButton: "OK")
+        case .pl:
+            return .init(
+                failedTitle: "Nie udało się dodać załącznika",
+                failedBody: "Nie ukończono zapisywania pliku na półce.",
+                fullTitle: "Półka jest pełna",
+                fullBody: "Zapisywanie załącznika zakończone, ale na półce zabrakło miejsca.",
+                okButton: "OK")
         case .nl:
             return .init(
                 failedTitle: "Bijlage toevoegen mislukt",
@@ -139,6 +146,7 @@ enum ShelfReplacementStrings {
     static func question(_ language: AppLanguage) -> String {
         switch language {
         case .enUS: return "A different file is here. Open it and update the Shelf?"
+        case .pl: return "W tym miejscu jest inny plik. Otworzyć go i uaktualnić półkę?"
         case .nl: return "Hier staat een ander bestand. Openen en de bestandsplank bijwerken?"
         case .ptBR: return "Há outro arquivo neste local. Abrir e atualizar a prateleira?"
         case .tr: return "Burada başka bir dosya var. Açılsın ve raf güncellensin mi?"

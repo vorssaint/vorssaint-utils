@@ -14,6 +14,7 @@ extension FeatureStrings {
     static func windowMaximizerExclusions(_ language: AppLanguage) -> WindowMaximizerExclusionStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -41,6 +42,12 @@ extension WindowMaximizerExclusionStrings {
         addButton: "Add an app…",
         removeButton: "Remove",
         caption: "The green button keeps its macOS behavior in these apps, so games, emulators and video players can still enter full screen."
+    )
+    static let pl = WindowMaximizerExclusionStrings(
+        listTitle: "Zachowaj pełny ekran w tych aplikacjach",
+        addButton: "Dodaj aplikację…",
+        removeButton: "Usuń",
+        caption: "W tych aplikacjach zielony przycisk działa jak w macOS, więc gry, emulatory i odtwarzacze wideo mogą nadal przechodzić na pełny ekran."
     )
 
     static let nl = WindowMaximizerExclusionStrings(

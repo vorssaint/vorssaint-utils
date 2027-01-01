@@ -65,6 +65,7 @@ struct MediaImageConverterStrings {
     static func localized(_ language: AppLanguage) -> MediaImageConverterStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -145,6 +146,65 @@ extension MediaImageConverterStrings {
         batchPartialFormat: "%d saved, %d failed",
         batchSummaryHeaderFormat: "%d saved, %d failed",
         batchSummaryItemFormat: "%@ -> %@"
+    )
+    static let pl = MediaImageConverterStrings(
+        filesSelectedFormat: "Zaznaczone pliki: %d",
+        profile: "Profil",
+        noProfile: "Bez profilu",
+        profileName: "Nazwa profilu",
+        saveAsNew: "Zachowaj nowy",
+        updateProfile: "Uaktualnij",
+        deleteProfile: "Usuń profil",
+        profileModified: "Zmieniono",
+        profileDefaultNameFormat: "Profil %d",
+        presetWeb: "Internet",
+        presetSocial: "Media społecznościowe",
+        presetDocs: "Dokumenty",
+        resize: "Zmień rozmiar",
+        resizeNone: "Bez zmian",
+        resizeMax: "Dłuższy bok",
+        resizeWidth: "Szerokość",
+        resizeHeight: "Wysokość",
+        resizeExact: "Własne",
+        exactStretch: "Rozciągnij",
+        exactFit: "Dopasuj",
+        exactFill: "Wypełnij",
+        height: "Wysokość",
+        watermark: "Znak wodny",
+        watermarkOff: "Wył.",
+        watermarkText: "Tekst",
+        watermarkLogo: "Logo",
+        watermarkBoth: "Tekst i logo",
+        watermarkTextPlaceholder: "Tekst znaku wodnego",
+        noLogo: "Bez logo",
+        chooseLogo: "Wybierz logo",
+        position: "Położenie",
+        topLeft: "Lewy górny",
+        topRight: "Prawy górny",
+        center: "Wyśrodkuj",
+        bottomLeft: "Lewy dolny",
+        bottomRight: "Prawy dolny",
+        opacity: "Krycie",
+        margin: "Margines",
+        scale: "Skala",
+        rename: "Zmień nazwę",
+        preview: "Podgląd",
+        outputName: "Wynik",
+        background: "Tło",
+        backgroundTransparent: "Przezroczyste",
+        backgroundWhite: "Białe",
+        backgroundBlack: "Czarne",
+        preserveDate: "Zachowaj oryginalną datę modyfikacji",
+        saveInSubfolder: "Zapisz w podfolderze „Converted”",
+        moreOptions: "Więcej opcji",
+        tooLarge: "Wymiary są zbyt duże, aby bezpiecznie przetworzyć obraz. Wybierz mniejszy rozmiar.",
+        copySummary: "Kopiuj podsumowanie",
+        savedBytesFormat: "Zaoszczędzono %@",
+        grewBytesFormat: "Więcej o %@",
+        batchSavedFormat: "Zapisane obrazy: %d",
+        batchPartialFormat: "Zapisano: %d, błędy: %d",
+        batchSummaryHeaderFormat: "Zapisano: %d, błędy: %d",
+        batchSummaryItemFormat: "%@ → %@"
     )
 
     static let nl = MediaImageConverterStrings(

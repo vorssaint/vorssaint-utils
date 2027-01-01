@@ -20,6 +20,7 @@ extension FeatureStrings {
     static func menuBarAppearance(_ language: AppLanguage) -> MenuBarAppearanceStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -53,6 +54,18 @@ extension MenuBarAppearanceStrings {
         highColor: "High color",
         mediumFrom: "Medium from",
         highFrom: "High from"
+    )
+    static let pl = MenuBarAppearanceStrings(
+        label: "Sposób wyświetlania użycia",
+        values: "Wartości",
+        bars: "Słupki",
+        caption: "Słupki pokazują użycie CPU, GPU, pamięci i dysku. Pozostałe odczyty są liczbowe.",
+        customize: "Kolory i progi słupków",
+        normalColor: "Kolor normalnego poziomu",
+        mediumColor: "Kolor średniego poziomu",
+        highColor: "Kolor wysokiego poziomu",
+        mediumFrom: "Średni od",
+        highFrom: "Wysoki od"
     )
 
     static let nl = MenuBarAppearanceStrings(

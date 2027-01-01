@@ -23,6 +23,7 @@ extension FeatureStrings {
     static func clipboardRetention(_ language: AppLanguage) -> ClipboardRetentionStrings {
         switch language {
         case .enUS: return .enUS
+        case .pl: return .pl
         case .nl: return .nl
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -51,6 +52,13 @@ extension ClipboardRetentionStrings {
         oneDay: "1 day",
         daysFormat: "%d days",
         caption: "Older items are removed even below the limit. Pinned items are always kept."
+    )
+    static let pl = ClipboardRetentionStrings(
+        title: "Przechowuj przez",
+        forever: "Bezterminowo",
+        oneDay: "1 dzień",
+        daysFormat: "%d dni",
+        caption: "Starsze rzeczy są usuwane nawet przed osiągnięciem limitu. Przypięte rzeczy zawsze zostają."
     )
 
     static let nl = ClipboardRetentionStrings(
