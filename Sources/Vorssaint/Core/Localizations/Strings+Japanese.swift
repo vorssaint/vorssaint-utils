@@ -271,6 +271,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "プレビューが開いている間は自動非表示を一時停止し、離れると元に戻します。ウインドウのサイズが変わる場合があります。アプリが中断した場合は、再度開いてDockの設定を復元してください。",
         dockPreviewOrderByCreation: "ウインドウを作成順に並べる",
         dockPreviewOrderByCreationCaption: "最近使ったものではなく、古いウインドウから順に表示します。",
+        dockPreviewMaxRows: "最大行数／列数",
+        dockPreviewMaxRowsCaption: "空きが足りない場合に指定した行数まで折り返します。左右の Dock では列が増えます。1 は折り返しなしです。",
         dockClickMinimize: "Dock クリックでしまう",
         dockClickMinimizeCaption: "手前のアプリの Dock アイコンをクリックするとウインドウをしまいます。もう一度クリックすると戻ります。",
         dockClickCycleWindows: "Dock クリックでウインドウを切り替え",
