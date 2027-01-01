@@ -488,6 +488,7 @@ enum DefaultsKey {
     static let monitorGraphGPU = "monitorGraphGPU"
     static let monitorGraphMemory = "monitorGraphMemory"
     static let monitorGraphNetwork = "monitorGraphNetwork"
+    static let monitorGraphDiskUsage = "monitorGraphDiskUsage"
     static let monitorGraphDisk = "monitorGraphDisk"
     static let monitorGraphPower = "monitorGraphPower"
     static let monitorGraphBattery = "monitorGraphBattery"
@@ -1804,6 +1805,7 @@ enum Defaults {
         DefaultsKey.monitorGraphGPU: true,
         DefaultsKey.monitorGraphMemory: true,
         DefaultsKey.monitorGraphNetwork: true,
+        DefaultsKey.monitorGraphDiskUsage: false,
         DefaultsKey.monitorGraphDisk: true,
         DefaultsKey.monitorGraphPower: true,
         DefaultsKey.monitorGraphBattery: true,

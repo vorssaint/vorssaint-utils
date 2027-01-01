@@ -79,6 +79,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 ### Know what your Mac is doing
 
 - **System monitor.** CPU, GPU, memory, temperatures, battery health and power use, with history graphs and a view of energy-hungry apps.
+- **Disk usage.** In Settings → Monitor → In the panel, open Disk usage and enable Graphs to see how full a volume has been over the last hour, 24 hours, 7 days or 30 days. Hover over a sample for its time and used percentage. The graph records only while the monitor reads the disk. To keep recording with the panel closed, pin disk usage or activity to the menu bar or enable a low disk space alert.
 - **Fan Control (beta).** Set manual fan speeds or temperature curves and monitor live RPM.
 - **Menu bar readouts.** Put your chosen readings, usage bars, battery time or fan speed directly in the menu bar.
 - **Network.** See live traffic, session totals and your local IP address, or run a speed test.
