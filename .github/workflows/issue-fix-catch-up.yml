@@ -1,0 +1,189 @@
+name: Issue fix catch-up
+
+# Run once, by hand, then delete this file.
+#
+# GitHub blocked issue-fix-status.yml on merged pull requests from 2 December
+# 2026, so the issues they reference never got a status label and their reporters
+# were told nothing. This catches each one up to where it would be by now:
+#
+#   the fix is in a stable release            ->  `please confirm close`
+#   the fix is merged but not released yet    ->  `fixed (pending release)`
+#
+# Each also gets the comment issue-fix-status.yml would have posted, reworded
+# only where it has to say that it is late and why. That workflow takes over from there:
+# the two weeks run from the comment posted here, and the next stable release
+# asks whoever is still waiting for one.
+#
+# The comments link to a discussion that explains the delay to reporters.
+#
+# `apply` is on by default. Untick it to change nothing and list what it would
+# do. An issue whose state is not plain is listed for a human and left alone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Label and comment. Untick to only list the issues.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+# The daily job's group, so the two never read and write labels at once.
+concurrency:
+  group: issue-fix-status-daily
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  PENDING_LABEL: fixed (pending release)
+  CONFIRM_LABEL: please confirm close
+  # Where the comments send people who want to know more.
+  DETAILS_URL: https://github.com/vorssaint/vorssaint-utils/discussions/5477
+  # The last merge the bot saw was before this.
+  SINCE: '2026-12-02T21:12:00Z'
+
+jobs:
+  catch-up:
+    name: Label the issues the block left out
+    if: github.repository == 'vorssaint/vorssaint-utils'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # No checkout, and descriptions are only searched, as in issue-fix-status.yml.
+      - name: Label the missed issues
+        env:
+          APPLY: ${{ inputs.apply }}
+        run: |
+          set -euo pipefail
+
+          # Stable releases since the block, oldest first, so the first one that
+          # contains a fix is the one that brought it.
+          gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+            --json tagName,publishedAt \
+            | jq -r --arg since "$SINCE" \
+                'map(select(.publishedAt > $since)) | sort_by(.publishedAt)[] | "\(.tagName) \(.publishedAt)"' \
+            > releases.txt
+          if [ ! -s releases.txt ]; then
+            echo "::error::No stable release since $SINCE"
+            exit 1
+          fi
+
+          gh pr list --state merged --base main --search "merged:>=$SINCE" --limit 1000 \
+            --json number,mergedAt,mergeCommit,body > merged.json
+          if [ "$(jq length merged.json)" -ge 1000 ]; then
+            echo "::error::More merged pull requests than one search returns"
+            exit 1
+          fi
+          gh issue list --state open --limit 10000 --json number,labels,author > open.json
+
+          # One line per open issue that no status label covers, with the newest
+          # pull request that references it. The pattern is the merge job's.
+          jq -r --slurpfile open open.json --arg pending "$PENDING_LABEL" --arg confirm "$CONFIRM_LABEL" '
+            ($open[0] | map({key: (.number | tostring), value: {login: .author.login, labels: [.labels[].name]}}) | from_entries) as $issues
+            | [ .[] | . as $pr
+                | (.body // "")
+                | [scan("(?i)(?:refs?|references?|related to|fixes|fixed|closes?|resolves?)\\s*:?\\s*#([0-9]+)")[0]]
+                | unique[]
+                | {issue: ., pr: $pr.number, at: $pr.mergedAt, sha: $pr.mergeCommit.oid} ]
+            | group_by(.issue)[] | max_by(.at)
+            | ($issues[.issue] // empty) as $i | $i.labels as $l
+            | select(any($l[]; . == $pending or . == $confirm or . == "summary") | not)
+            | "\(.issue) \(.pr) \(.at) \(.sha) \($i.login) \(any($l[]; . == "half"))"
+          ' merged.json | sort -n > missed.txt
+
+          mode=$([ "$APPLY" = true ] && echo "Labels and comments added" || echo "Preview only, nothing was changed")
+          {
+            echo "### $mode"
+            echo
+            echo "| Issue | Pull request | Result |"
+            echo "|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while read -r number pr at sha login half; do
+            why= tag= published=
+
+            # `behind` or `identical`: that release already contains the commit.
+            while read -r name date; do
+              state=$(gh api "repos/$GH_REPO/compare/$name...$sha" --jq '.status' </dev/null)
+              if [ "$state" = behind ] || [ "$state" = identical ]; then
+                tag=$name published=$date
+                break
+              fi
+            done < releases.txt
+            version=${tag#v}
+            label=$PENDING_LABEL
+            [ -z "$tag" ] || label=$CONFIRM_LABEL
+
+            handled=$(gh api --paginate "repos/$GH_REPO/issues/$number/events" \
+                        --jq '[.[] | select(.event == "labeled") | {name: .label.name, created_at}]' \
+                      | jq -s --arg at "$at" --arg pending "$PENDING_LABEL" --arg confirm "$CONFIRM_LABEL" \
+                          'add // [] | any(.[]; (.name == $pending or .name == $confirm) and .created_at > $at)')
+            if [ "$handled" = true ]; then
+              why="a status label was added after the merge and taken off again"
+            elif [ "$half" = true ]; then
+              why="only part of it was fixed"
+            elif [ -n "$tag" ]; then
+              replies=$(gh api --paginate "repos/$GH_REPO/issues/$number/comments" \
+                          --jq '[.[] | {created_at, type: .user.type}]' \
+                        | jq -s --arg t "$published" \
+                            'add // [] | [.[] | select(.type != "Bot" and .created_at > $t)] | length')
+              [ "$replies" -eq 0 ] || why="someone has commented since $version came out"
+            fi
+
+            if [ -n "$why" ]; then
+              echo "#$number (#$pr): left for a human, $why"
+              echo "| #$number | #$pr | Left for a human: $why |" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            # The comments issue-fix-status.yml posts, markers included, since its
+            # other jobs read those. Expanded heredocs: keep
+            # the text free of backticks and `$`.
+            if [ -n "$tag" ]; then
+              cat > comment.md <<COMMENT
+          The fix for this came out in **$version**. It was added in #$pr.
+
+          > [!IMPORTANT]
+          > This message is late. We should have asked you when $version came out, but a change at GitHub stopped these automatic messages on 2 December 2026. Your two weeks to answer start today, not on the day of the release. [Why it was late and what to do]($DETAILS_URL)
+
+          @$login, could you update to $version or a newer version, if you have not already,
+          and say whether it fixed things on your Mac? We cannot tell from here — yours is the
+          setup that found this.
+
+          Please say **how much of it is fixed**, not only whether it is. If part of what you
+          reported still happens, or something related turned up, say so here and the issue goes
+          back for another look — this is not a last call.
+
+          If nothing arrives in two weeks from today the issue will be closed as it stands, and a
+          comment reopens it at any point after that.
+
+          <!-- vorssaint-fix-status confirm=$tag -->
+          COMMENT
+            else
+              cat > comment.md <<COMMENT
+          A fix for this was added in #$pr and will be included in a future release.
+
+          > [!NOTE]
+          > This message is late. We should have told you when the fix was added, but a change at GitHub stopped these automatic messages on 2 December 2026. You have not missed a release: the fix is not in one yet. [Why it was late]($DETAILS_URL)
+
+          Nothing has changed on your Mac yet, and your issue is not considered fixed. When the release is available, you'll get a comment on this issue with the version to install. After that, you'll have two weeks to let us know if it solved the problem.
+
+          If it only fixes part of the issue, tell us what still doesn't work. A report can include multiple problems, and we need to know which ones remain.
+
+          <!-- vorssaint-fix-status sha=$sha pr=$pr -->
+          COMMENT
+            fi
+
+            if [ "$APPLY" = true ]; then
+              gh api "repos/$GH_REPO/issues/$number/labels" -f "labels[]=$label" --silent </dev/null
+              gh issue comment "$number" --body-file comment.md </dev/null
+              sleep 2   # GitHub asks for a pause between writes
+            fi
+            echo "#$number (#$pr): $label${version:+, fixed in $version}"
+            echo "| #$number | #$pr | \`$label\`${version:+, fixed in $version} |" >> "$GITHUB_STEP_SUMMARY"
+          done < missed.txt
