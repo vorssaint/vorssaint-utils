@@ -108,6 +108,7 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .vibe: return DefaultsKey.notchAgentsVibe
         }
     }
 
@@ -332,7 +333,8 @@ enum NotchAgentSupport {
                 ? [NotchAgentTile(card: .resets, provider: .codex, namesDefaultAccount: !codexAccounts.isEmpty)] : []
             case .live:
                 let working = snapshot.live.contains { providers.contains($0.provider) }
-                return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : providers.count)]
+                let idle = working ? 0 : providers.filter(\.reportsLiveSessions).count
+                return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: idle)]
             default: return [NotchAgentTile(card: card, provider: nil)]
             }
         }
