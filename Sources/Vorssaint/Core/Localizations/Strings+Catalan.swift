@@ -824,6 +824,7 @@ extension Strings {
         networkSection: "Xarxa",
         networkIPAddresses: "Adreces IP",
         networkLocalIP: "IPv4 local",
+        networkSessionLeft: "Temps de sessió restant",
         networkDownload: "Descàrrega",
         networkUpload: "Pujada",
         networkThisSession: "Aquesta sessió",

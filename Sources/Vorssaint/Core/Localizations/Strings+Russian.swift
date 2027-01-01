@@ -786,6 +786,7 @@ extension Strings {
         networkSection: "Сеть",
         networkIPAddresses: "IP-адреса",
         networkLocalIP: "Локальный IPv4",
+        networkSessionLeft: "Осталось времени сеанса",
         networkDownload: "Загрузка",
         networkUpload: "Отдача",
         networkThisSession: "Этот сеанс",

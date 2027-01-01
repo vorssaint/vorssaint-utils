@@ -784,6 +784,7 @@ extension Strings {
         networkSection: "Síť",
         networkIPAddresses: "IP adresy",
         networkLocalIP: "Místní IPv4",
+        networkSessionLeft: "Zbývající čas relace",
         networkDownload: "Stahování",
         networkUpload: "Odesílání",
         networkThisSession: "Tato relace",

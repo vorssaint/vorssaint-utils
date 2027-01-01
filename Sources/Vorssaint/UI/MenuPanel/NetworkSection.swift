@@ -10,14 +10,19 @@ struct NetworkSection: View {
     @ObservedObject private var monitor = SystemMonitor.shared
     @ObservedObject private var speed = SpeedTest.shared
     @StateObject private var addresses = NetworkAddressService()
+    @ObservedObject private var session = CaptivePortalSessionService.shared
     @Environment(\.colorScheme) private var colorScheme
     var collapsible = true
+    /// Whether the panel is on screen. The popover keeps its views after it
+    /// closes, so being instantiated says nothing about being seen.
+    var isSeen = true
     @AppStorage(DefaultsKey.monitorGraphNetwork) private var showGraph = true
     @AppStorage(DefaultsKey.monitorNetSpeed) private var netSpeed = true
     @AppStorage(DefaultsKey.monitorNetApps) private var netApps = true
     @AppStorage(DefaultsKey.monitorNetTotals) private var netTotals = true
     @AppStorage(DefaultsKey.monitorNetTest) private var netTest = true
     @AppStorage(DefaultsKey.monitorNetAddresses) private var netAddresses = true
+    @AppStorage(DefaultsKey.monitorNetSession) private var netSession = false
     @AppStorage(DefaultsKey.panelNetworkOrder) private var networkOrderRaw = ""
     @AppStorage(DefaultsKey.networkSpeedUnit) private var speedUnit = NetworkSpeedUnit.bytes
     @State private var draggingBlock: Block?
@@ -50,6 +55,15 @@ struct NetworkSection: View {
                 }
             }
             .panelCard()
+            // Asked only while the card is open, the panel is on screen and the
+            // line is switched on: a collapsed card or a closed panel sends
+            // nothing to the venue, and stops a request still on its way.
+            .onAppear { if asksVenue { session.refresh() } }
+            .onReceive(monitor.$snapshot) { _ in if asksVenue { session.refresh() } }
+            .onChange(of: asksVenue) { _, on in
+                if on { session.refresh() } else { session.cancel() }
+            }
+            .onDisappear { session.cancel() }
         }
         .onAppear {
             if netApps {
@@ -79,7 +93,9 @@ struct NetworkSection: View {
         }
     }
 
-    private enum Block: String, PanelOrderItem { case speed, apps, totals, addresses, test }
+    private var asksVenue: Bool { netSession && isSeen }
+
+    private enum Block: String, PanelOrderItem { case speed, apps, totals, addresses, session, test }
 
     private var visibleBlocks: [Block] {
         orderedBlocks.filter(isVisible)
@@ -108,6 +124,8 @@ struct NetworkSection: View {
         case .apps: return netApps
         case .totals: return netTotals
         case .addresses: return netAddresses
+        // Only while this network reports a session: elsewhere the line takes no room.
+        case .session: return netSession && session.reading != nil
         case .test: return netTest
         }
     }
@@ -119,6 +137,7 @@ struct NetworkSection: View {
         netApps = true
         netTotals = true
         netAddresses = true
+        netSession = false
         netTest = true
     }
 
@@ -129,6 +148,7 @@ struct NetworkSection: View {
         case .apps: appUsageBlock(editing: editing)
         case .totals: totalsRow(editing: editing)
         case .addresses: NetworkAddressBlock(service: addresses, isVisible: $netAddresses, editing: editing)
+        case .session: NetworkSessionBlock(service: session, isVisible: $netSession, editing: editing)
         case .test: speedTestRow(editing: editing)
         }
     }
@@ -435,6 +455,44 @@ private struct NetworkAddressBlock: View {
             .onAppear { service.refreshLocalAddresses() }
             .onReceive(SystemMonitor.shared.$snapshot) { _ in service.refreshLocalAddresses() }
             .onDisappear { service.cancel() }
+        }
+    }
+}
+
+/// The time left on this network's session, as the network itself reports it.
+/// Off by default, because it asks the address the network advertised.
+private struct NetworkSessionBlock: View {
+    @ObservedObject var service: CaptivePortalSessionService
+    @Binding var isVisible: Bool
+    var editing: Bool
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        if !isVisible {
+            PanelHiddenItemRow(title: l10n.s.networkSessionLeft,
+                               systemImage: "hourglass", isVisible: $isVisible)
+        } else {
+            HStack(alignment: .top, spacing: 6) {
+                Text(l10n.s.networkSessionLeft)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                // A network that reports nothing leaves the value out, as the
+                // address block does with nothing connected.
+                if let reading = service.reading {
+                    // The timeline only says when to redraw; the time left is read
+                    // from the continuous clock, which a clock change cannot move.
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in
+                        Text(CaptivePortalSupport.remainingText(
+                            CaptivePortalSupport.remaining(reading, at: .now),
+                            locale: l10n.language.formattingLocale()))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if editing { PanelInlineHideButton(isVisible: $isVisible) }
+            }
         }
     }
 }

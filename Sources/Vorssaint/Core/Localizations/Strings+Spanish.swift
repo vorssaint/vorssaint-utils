@@ -785,6 +785,7 @@ extension Strings {
         networkSection: "Red",
         networkIPAddresses: "Direcciones IP",
         networkLocalIP: "IPv4 local",
+        networkSessionLeft: "Tiempo de sesión restante",
         networkDownload: "Descarga",
         networkUpload: "Subida",
         networkThisSession: "En esta sesión",

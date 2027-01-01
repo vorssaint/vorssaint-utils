@@ -3685,6 +3685,9 @@ enum SwitcherModelFeatureTests {
                "network app usage block is shown by default")
         suite.expect(registeredDefaults[DefaultsKey.monitorNetAddresses] as? Bool == true,
                "local address block is shown by default and travels in backups")
+        suite.expect(registeredDefaults[DefaultsKey.monitorNetSession] as? Bool == false
+                     && SettingsBackupSupport.exportKeys().contains(DefaultsKey.monitorNetSession),
+               "the session time line is off by default, because it asks the venue's portal, and travels in backups")
         suite.expect(registeredDefaults[DefaultsKey.monitorDiskUsage] as? Bool == true,
                "disk usage block is shown by default")
         suite.expect(registeredDefaults[DefaultsKey.monitorDiskActivity] as? Bool == true,

@@ -786,6 +786,7 @@ extension Strings {
         networkSection: "네트워크",
         networkIPAddresses: "IP 주소",
         networkLocalIP: "로컬 IPv4",
+        networkSessionLeft: "남은 세션 시간",
         networkDownload: "다운로드",
         networkUpload: "업로드",
         networkThisSession: "이 세션",
