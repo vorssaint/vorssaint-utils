@@ -118,6 +118,7 @@ enum NotchMusicVisibilityTests {
         var sectionRow = 0
         var hoverState = NotchHoverState()
         var hoverEmphasized = false
+        var statusItemOverlap = false
         var hoverWork: DispatchWorkItem?
         var windowHost: Host?
         var panel: Panel? = Panel()
@@ -184,6 +185,31 @@ enum NotchMusicVisibilityTests {
         suite.expect(!SystemMonitor.shared.detailNeeds.connectedDevices,
                      "releasing the island stops its connected device sampling demand")
 
+        let idleIsland = Service()
+        idleIsland.geometry = NotchGeometry(screen: idleIsland.geometry.screen, safeAreaTop: 32, cameraWidth: 185)
+        defaults.set(NotchIdleContent.none.rawValue, forKey: DefaultsKey.notchIdleContent)
+        for room: CGFloat? in [nil, 0, 100] {
+            idleIsland.geometry.compactSideRoom = room
+            let idle = idleIsland.surfaceSize
+            idleIsland.hoverEmphasized = true
+            let pulse = idleIsland.surfaceSize
+            let outline = NotchShape.island(height: pulse.height, geometry: idleIsland.geometry)
+                .path(in: CGRect(origin: .zero, size: pulse))
+            let edge = (pulse.width - idle.width) / 2
+            let motion = NotchMotion.frames(from: idle, to: pulse)
+            suite.expect(motion.sizes.contains { $0.width > idle.width && $0.width < pulse.width && $0.height > idle.height },
+                         "the hover animation grows in width and height together")
+            suite.expect(idle.width == idleIsland.geometry.restingCutoutWidth && pulse.height == 37 && edge == 10
+                         && [edge - 1, pulse.width - edge + 1].allSatisfy {
+                             outline.contains(CGPoint(x: $0, y: 16))
+                         }, "the bare notch grows visibly on both sides with or without menu measurements")
+            idleIsland.statusItemOverlap = true
+            idleIsland.geometry.compactSideRoom = nil
+            suite.expect(idleIsland.surfaceSize == idle, "a menu item under the pointer retracts the hover pulse")
+            idleIsland.statusItemOverlap = false
+            idleIsland.hoverEmphasized = false
+        }
+
         let persistentCapture = Service()
         var persistentCloseCount = 0
         persistentCapture.expanded = true
@@ -217,6 +243,7 @@ enum NotchMusicVisibilityTests {
                                             safeAreaTop: physical ? 32 : 0, cameraWidth: physical ? 180 : 0,
                                             menuBarHeight: 32, compactSideRoom: 100)
             let closed = service.geometry.restingSize(showsContent: false)
+            let cutout = service.geometry.bareCutout
             defaults.set(NotchIdleContent.music.rawValue, forKey: DefaultsKey.notchIdleContent)
             defaults.set(true, forKey: DefaultsKey.notchShowPlayingMusic)
             reader.playback = .init(isPlaying: true)
@@ -226,13 +253,13 @@ enum NotchMusicVisibilityTests {
 
             service.hiddenInFullscreen = true
             service.syncVisibleConsumers()
-            suite.expect(!reader.running && service.surfaceSize == closed,
+            suite.expect(!reader.running && service.surfaceSize == cutout,
                          "fullscreen keeps a black cutout and stops the automatic playback reader")
             let plain = service.geometry
             service.geometry = NotchGeometry(screen: plain.screen, safeAreaTop: physical ? 32 : 0,
                                              cameraWidth: physical ? 180 : 0, menuBarHeight: 32,
                                              compactSideRoom: 100, outline: true)
-            suite.expect(service.surfaceSize == closed,
+            suite.expect(service.surfaceSize == cutout,
                          "fullscreen draws no outline, so its cutout keeps to the camera without the outline's room")
             service.geometry = plain
             service.showsCopies = true
@@ -247,7 +274,7 @@ enum NotchMusicVisibilityTests {
             suite.expect(reader.running && service.surfaceSize == service.expandedSize,
                          "manually opening Music in fullscreen starts its reader")
             service.collapse()
-            suite.expect(!reader.running && service.surfaceSize == closed,
+            suite.expect(!reader.running && service.surfaceSize == cutout,
                          "closing Music in fullscreen stops its reader and restores the black cutout")
             service.hiddenInFullscreen = false
             service.syncVisibleConsumers()

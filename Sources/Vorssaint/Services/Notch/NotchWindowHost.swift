@@ -98,7 +98,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
         canvas.fileDropEnded = { [weak self] in self?.fileDropDidEnd() }
-        canvas.setFloatingGap(geometry.floatingGap)
+        canvas.setSurfaceGeometry(geometry)
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
@@ -289,7 +289,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
                  reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
-        canvas.setFloatingGap(geometry.floatingGap)
+        canvas.setSurfaceGeometry(geometry)
         hidesWhenSettled = hideWhenSettled
         if relocationHidden { panel.holdsWave = !hideWhenSettled }
         if hideWhenSettled {
@@ -1250,6 +1250,7 @@ private final class NotchCanvas: NSView {
     private let edgeMask = CALayer()
     private var restingGlass = false
     /// Nil hangs the island from the top edge; a capsule floats this far inside it.
+    private var minimumBodyWidth: CGFloat = 0
     private(set) var floatingGap: CGFloat?
     /// The size the silhouette's model path was drawn for.
     private var silhouetteSize = CGSize.zero
@@ -1365,8 +1366,10 @@ private final class NotchCanvas: NSView {
     /// Switching between the capsule and the hanging outline redraws the
     /// resting island at once. A capsule's outline goes all the way round:
     /// it floats clear of the screen's edge.
-    func setFloatingGap(_ gap: CGFloat?) {
-        guard floatingGap != gap else { return }
+    func setSurfaceGeometry(_ geometry: NotchGeometry) {
+        let gap = geometry.floatingGap
+        guard floatingGap != gap || minimumBodyWidth != geometry.minimumBodyWidth else { return }
+        minimumBodyWidth = geometry.minimumBodyWidth
         floatingGap = gap
         stopMotion()
         CATransaction.begin()
@@ -1572,7 +1575,7 @@ private final class NotchCanvas: NSView {
     func silhouettePath(for size: CGSize, offset: CGFloat = 0) -> CGPath {
         var translation = CGAffineTransform(translationX: islandX(size) + offset - silhouette.frame.minX, y: 0)
         let path = NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: size.height),
-                              floatingGap: floatingGap)
+                              floatingGap: floatingGap, minimumBodyWidth: minimumBodyWidth)
             .path(in: CGRect(origin: .zero, size: size)).cgPath
         return path.copy(using: &translation) ?? path
     }

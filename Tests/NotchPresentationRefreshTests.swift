@@ -309,7 +309,7 @@ enum NotchPresentationRefreshContract {
         var compactActivityGeometry: NotchGeometry { geometry.compactTimerGeometry(showsDownloads: false) }
         var showsIdleContent = true
         var surfaceSize: CGSize {
-            if fullscreenCompact { return geometry.restingSize(showsContent: false) }
+            if fullscreenCompact { return geometry.bareCutout }
             if captureControls != nil { return captureControlsCollapsed ? geometry.collapsed : geometry.peek }
             if !expanded, compactActivityIsVisible { return compactActivityGeometry.compactActivitySize }
             if !expanded { return geometry.restingSize(showsContent: showsIdleContent) }
@@ -396,7 +396,7 @@ enum NotchPresentationRefreshContract {
         let cameraLevel: Int
         if #available(macOS 27, *) { cameraLevel = NotchPanel.normalLevel }
         else { cameraLevel = NotchPanel.restingLevel }
-        suite.expect(host.panel.frame == bare.physicalCamera && host.panel.level == cameraLevel && !host.panel.ignoresMouseEvents,
+        suite.expect(host.panel.frame == bare.restingCamera && host.panel.level == cameraLevel && !host.panel.ignoresMouseEvents,
                      "a camera-sized island receives hover above a hosted bar, keeping the old order on earlier systems")
         service.hoverOpeningEnabled = false
         service.syncRestingMousePolicy()
@@ -988,8 +988,8 @@ enum NotchPresentationRefreshContract {
         fullscreen.refreshPresentation()
         suite.expect(fullscreen.panel?.isVisible == true && !fullscreen.acceptsSystemFeedback
                      && fullscreen.acceptsUserInteraction && fullscreen.panel?.level == NotchPanel.normalLevel
-                     && fullscreen.edgeClicksEnabled && fullscreen.windowHost?.targetSize == fullscreen.geometry.restingSize(showsContent: false)
-                     && fullscreen.windowHost?.activationRect.size == fullscreen.geometry.restingSize(showsContent: false),
+                     && fullscreen.edgeClicksEnabled && fullscreen.windowHost?.targetSize == fullscreen.geometry.bareCutout
+                     && fullscreen.windowHost?.activationRect.size == fullscreen.geometry.bareCutout,
                      "fullscreen keeps a black, clickable cutout without automatic feedback or activity wings")
         fullscreen.windowHost?.activate?()
         fullscreen.refreshPresentation()
@@ -999,7 +999,7 @@ enum NotchPresentationRefreshContract {
                      "clicking the fullscreen cutout opens the island")
         fullscreen.collapse()
         fullscreen.refreshPresentation()
-        suite.expect(fullscreen.panel?.isVisible == true && fullscreen.windowHost?.targetSize == fullscreen.geometry.restingSize(showsContent: false),
+        suite.expect(fullscreen.panel?.isVisible == true && fullscreen.windowHost?.targetSize == fullscreen.geometry.bareCutout,
                      "closing in fullscreen returns to the clickable black cutout")
         fullscreen.hiddenInFullscreen = false
         fullscreen.refreshPresentation()

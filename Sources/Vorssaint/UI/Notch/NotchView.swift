@@ -761,6 +761,7 @@ struct NotchShape: Shape {
     /// A capsule floating this far inside the top and bottom of the rect,
     /// with its own corners, instead of the outline hanging from the edge.
     var floatingGap: CGFloat? = nil
+    var minimumBodyWidth: CGFloat = 0
     var animatableData: CGFloat {
         get { radius }
         set { radius = newValue }
@@ -768,33 +769,46 @@ struct NotchShape: Shape {
 
     /// The island's outline at a surface of `height`, as its display draws it.
     static func island(height: CGFloat, geometry: NotchGeometry) -> NotchShape {
-        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height), floatingGap: geometry.floatingGap)
+        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height),
+                   floatingGap: geometry.floatingGap, minimumBodyWidth: geometry.minimumBodyWidth)
     }
+
+    /// The built-in display's notch outline as macOS reports it: each curve in
+    /// fractions of its own size, the lower corner reaching this far per radius.
+    private static let shoulderHandle: CGFloat = 0.776
+    private static let cornerExtent: CGFloat = 1.3269
+    private static let cornerProfile: (CGFloat, CGFloat, CGFloat) = (0.31572, 0.56805, 0.20905)
 
     func path(in rect: CGRect) -> Path {
         guard attached else { return Path(roundedRect: rect, cornerRadius: radius) }
         if let floatingGap { return Path(NotchLayout.capsulePath(in: rect, gap: floatingGap)) }
-        let shoulder = NotchLayout.shoulder(height: rect.height)
-        let bottom = min(radius, rect.height / 2, (rect.width - shoulder * 2) / 2)
-        let tangent: CGFloat = 0.55228475
+        let shoulder = NotchLayout.shoulder(in: rect.size, minimumBodyWidth: minimumBodyWidth)
+        let corner = min(radius * Self.cornerExtent, rect.height / 2, (rect.width - shoulder * 2) / 2)
+        let (w, h) = (rect.width, rect.height)
+        let s = Self.shoulderHandle
+        let (a, c, m) = Self.cornerProfile
+        func right(_ inward: CGFloat, _ down: CGFloat) -> CGPoint {
+            CGPoint(x: w - shoulder - inward * corner, y: h - corner + down * corner)
+        }
+        func left(_ inward: CGFloat, _ down: CGFloat) -> CGPoint {
+            CGPoint(x: shoulder + inward * corner, y: h - corner + down * corner)
+        }
         var path = Path()
         path.move(to: CGPoint(x: 0, y: 0))
-        path.addLine(to: CGPoint(x: rect.width, y: 0))
-        path.addCurve(to: CGPoint(x: rect.width - shoulder, y: shoulder),
-                      control1: CGPoint(x: rect.width - shoulder * tangent, y: 0),
-                      control2: CGPoint(x: rect.width - shoulder, y: shoulder * (1 - tangent)))
-        path.addLine(to: CGPoint(x: rect.width - shoulder, y: rect.height - bottom))
-        path.addCurve(to: CGPoint(x: rect.width - shoulder - bottom, y: rect.height),
-                      control1: CGPoint(x: rect.width - shoulder, y: rect.height - bottom * (1 - tangent)),
-                      control2: CGPoint(x: rect.width - shoulder - bottom * (1 - tangent), y: rect.height))
-        path.addLine(to: CGPoint(x: shoulder + bottom, y: rect.height))
-        path.addCurve(to: CGPoint(x: shoulder, y: rect.height - bottom),
-                      control1: CGPoint(x: shoulder + bottom * (1 - tangent), y: rect.height),
-                      control2: CGPoint(x: shoulder, y: rect.height - bottom * (1 - tangent)))
+        path.addLine(to: CGPoint(x: w, y: 0))
+        path.addCurve(to: CGPoint(x: w - shoulder, y: shoulder),
+                      control1: CGPoint(x: w - shoulder * s, y: 0),
+                      control2: CGPoint(x: w - shoulder, y: shoulder * (1 - s)))
+        path.addLine(to: right(0, 0))
+        path.addCurve(to: right(m, 1 - m), control1: right(0, a), control2: right(0, c))
+        path.addCurve(to: right(1, 1), control1: right(1 - c, 1), control2: right(1 - a, 1))
+        path.addLine(to: left(1, 1))
+        path.addCurve(to: left(m, 1 - m), control1: left(1 - a, 1), control2: left(1 - c, 1))
+        path.addCurve(to: left(0, 0), control1: left(0, c), control2: left(0, a))
         path.addLine(to: CGPoint(x: shoulder, y: shoulder))
         path.addCurve(to: .zero,
-                      control1: CGPoint(x: shoulder, y: shoulder * (1 - tangent)),
-                      control2: CGPoint(x: shoulder * tangent, y: 0))
+                      control1: CGPoint(x: shoulder, y: shoulder * (1 - s)),
+                      control2: CGPoint(x: shoulder * s, y: 0))
         path.closeSubpath()
         return path
     }

@@ -391,7 +391,13 @@ enum NotchLayout {
     /// frames of a collapse sit inside the notch instead of outlining a
     /// rounder one; the open island reaches the full radius and shoulder.
     static func surfaceRadius(height: CGFloat) -> CGFloat { min(28, height * 0.34) }
-    static func shoulder(height: CGFloat) -> CGFloat { min(shoulder, height * 0.19) }
+    static func shoulder(height: CGFloat) -> CGFloat { min(shoulder, height * 0.2129) }
+    static func shoulder(in size: CGSize, minimumBodyWidth: CGFloat) -> CGFloat {
+        let natural = shoulder(height: size.height)
+        guard minimumBodyWidth > 0 else { return natural }
+        let extraPerSide = max(0, (size.width - minimumBodyWidth) / 2)
+        return min(natural, extraPerSide)
+    }
     /// The optional outline's stroke. Only its inner half, inside the island, shows.
     static let outlineWidth: CGFloat = 2
 
@@ -745,11 +751,12 @@ struct NotchHoverState {
 enum NotchHoverEmphasis {
     /// `reach` is how much further than half the width one side goes, as a
     /// strip naming its song does on its cover's side.
-    static func size(from resting: CGSize, geometry: NotchGeometry, reach: CGFloat = 0) -> CGSize {
-        // Keep the pulse inside the measured free menu-bar space on each side.
+    static func size(from resting: CGSize, geometry: NotchGeometry, reach: CGFloat = 0,
+                     overCamera: Bool = false) -> CGSize {
         let occupiedWing = max(0, (resting.width - geometry.cameraWidth) / 2) + reach
         let freeSide = max(0, (geometry.compactSideRoom ?? 0) - occupiedWing)
-        let growth = min(10, freeSide)
+        let belowCamera = geometry.isNotched && resting.height > geometry.cameraHeight
+        let growth = belowCamera || overCamera ? 10 : min(10, freeSide)
         // A capsule stretches along the bar and stays inside it.
         return CGSize(width: resting.width + growth * 2, height: resting.height + (geometry.floats ? 0 : 5))
     }
@@ -2447,6 +2454,16 @@ struct NotchGeometry: Equatable {
         return CGRect(x: (size.width - width) / 2, y: 0, width: width, height: height)
     }
 
+    var minimumBodyWidth: CGFloat { isNotched ? cameraWidth : 0 }
+    /// The camera's width plus the shoulders that flare where it meets the screen's edge.
+    var restingCutoutWidth: CGFloat { isNotched ? cameraWidth + NotchLayout.shoulder(height: cameraHeight) * 2 : cameraWidth }
+    /// The physical camera with its shoulders, where the bare island rests.
+    var restingCamera: CGRect? {
+        guard let physicalCamera, frame(for: CGSize(width: cameraWidth, height: cameraHeight)) == physicalCamera else {
+            return physicalCamera
+        }
+        return frame(for: CGSize(width: restingCutoutWidth, height: cameraHeight))
+    }
     var restingWingWidth: CGFloat {
         let available = min(44, max(0, compactSideRoom ?? 0)).rounded(.down)
         return available >= 44 ? available : 0
@@ -2459,7 +2476,7 @@ struct NotchGeometry: Equatable {
         // Bare, a capsule is shorter than the gap between an activity's
         // wings, closer to the phone's proportions, and on whole points,
         // as the window around it is.
-        guard floats else { return CGSize(width: cameraWidth, height: cameraHeight) }
+        guard floats else { return CGSize(width: restingCutoutWidth, height: cameraHeight) }
         let shoulders = NotchLayout.shoulder(height: stripHeight) * 2
         let capsule = max(NotchLayout.capsuleRestingAspect * stripBodyHeight + capsuleWidthFit, stripBodyHeight * 2)
         return CGSize(width: min(cameraWidth, (capsule + shoulders).rounded()), height: cameraHeight)
@@ -2479,7 +2496,8 @@ struct NotchGeometry: Equatable {
     /// the chosen menu-bar coverage and manual fit.
     var bareCutout: CGSize {
         let resting = restingSize(showsContent: false)
-        return CGSize(width: max(0, resting.width - outlineRoom * 2), height: max(0, resting.height - outlineRoom))
+        let shoulders = restingCutoutWidth - cameraWidth
+        return CGSize(width: max(0, resting.width - shoulders - outlineRoom * 2), height: max(0, resting.height - outlineRoom))
     }
     /// Music remains one row high, with the physical camera between its wings.
     /// Insufficient menu space hides the wings instead of growing below the camera.
@@ -2648,7 +2666,7 @@ struct NotchGeometry: Equatable {
     }
     /// Where the silhouette's straight edge sits, once its shoulder has flared.
     var compactActivityShoulder: CGFloat {
-        NotchLayout.shoulder(height: compactActivitySize.height)
+        compactActivityUsesFooter ? 0 : NotchLayout.shoulder(height: compactActivitySize.height)
     }
     /// Inset that keeps a vertically centred box of `boxHeight`, itself rounded
     /// by `radius`, an even `gap` away from the strip's silhouette.
