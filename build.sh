@@ -290,6 +290,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/MenuBarHiderStrings.swift
         Sources/Vorssaint/Core/MenuBarByAppStrings.swift
         Sources/Vorssaint/Services/MenuBarHider/MenuBarHiderSupport.swift
+        Sources/Vorssaint/Services/MenuBarHider/MenuBarAppGuard.swift
         Sources/Vorssaint/Services/MenuBarHider/MenuBarAppVisibility.swift
         Sources/Vorssaint/Services/MenuBarHider/MenuBarSystemIcons.swift
         Sources/Vorssaint/Core/NotchStrings.swift

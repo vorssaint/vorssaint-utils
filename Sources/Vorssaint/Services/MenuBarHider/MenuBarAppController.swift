@@ -9,7 +9,8 @@ import Combine
 /// wide separators the classic layout depends on.
 ///
 /// The switches outlive this process, so every app switched off is journaled
-/// first and switched back on when the bar opens, on quit, or at next launch.
+/// first and switched back on when the bar opens or the app quits. A guard
+/// process does it after a crash, and the next launch covers a power loss.
 final class MenuBarAppController: ObservableObject {
     static let shared = MenuBarAppController()
     static var supported: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
@@ -60,6 +61,8 @@ final class MenuBarAppController: ObservableObject {
     private var lastTarget: Set<String>?
     private var lastState = MenuBarHiderSupport.DisplayState.showAll
     private var stopped = false
+    /// Confined to the queue. Once started it waits for as long as the app runs.
+    private var recoveryGuard: MenuBarAppGuard?
 
     private init() {
         selection = UserDefaults.standard.dictionary(forKey: DefaultsKey.menuBarHiderApps) as? [String: String] ?? [:]
@@ -156,6 +159,7 @@ final class MenuBarAppController: ObservableObject {
         queue.async { [weak self] in
             // Leave the folder alone unless there is something to do in it.
             guard Self.isPending || (MenuBarAppAccess.isGranted && (force || !target.isEmpty)) else { return }
+            if !target.isEmpty, self?.recoveryGuard?.isWaiting != true { self?.recoveryGuard = MenuBarAppGuard() }
             // Each half runs even when the other one fails.
             let icons = Result { try Self.applySystem(target) }
             let listed = (try? icons.get()).map { Self.listed($0, chosen: chosen) }
@@ -254,6 +258,22 @@ final class MenuBarAppController: ObservableObject {
     /// waits for the change. False when some switches may still be off.
     static func restoreForRemoval() -> Bool {
         shared.queue.sync { (try? restoreAndConfirm()) != nil }
+    }
+
+    /// The guard's own process, once the app that started it is gone. An app
+    /// opened since then has the journal and decides for itself.
+    static func runCleanupIfRequestedAndExit() {
+        guard CommandLine.arguments.contains(MenuBarAppGuard.cleanupArgument) else { return }
+        guard let parent = MenuBarAppGuard.parent(in: CommandLine.arguments),
+              let bundle = Bundle.main.bundleIdentifier else { exit(EXIT_FAILURE) }
+        for _ in 0..<4 {
+            let reopened = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
+                .contains { ![parent, getpid()].contains($0.processIdentifier) }
+            // Look again after a change or a failure, as the app itself does.
+            if reopened || (try? restore()) == false { exit(EXIT_SUCCESS) }
+            Thread.sleep(forTimeInterval: 2)
+        }
+        exit(isPending ? EXIT_FAILURE : EXIT_SUCCESS)
     }
 
     /// For paths with no later launch to undo a stale value.

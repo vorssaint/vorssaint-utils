@@ -56,6 +56,7 @@ enum MenuBarAppTests {
         do {
             try format(suite)
             try owners(suite)
+            try guardProcess(suite)
             try recovery(suite)
             try failures(suite)
             try systemIcons(suite)
@@ -135,6 +136,32 @@ enum MenuBarAppTests {
             let unsafe = try Store([key("org.editor"), record([member])])
             suite.expect(unsafe.switches.isEmpty, "a switch that carries our own toggle is never offered")
         }
+    }
+
+    /// The real guard, with a script standing in for the app's cleanup mode.
+    private static func guardProcess(_ suite: TestSuite) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("clean up"), log = folder.appendingPathComponent("log")
+        try "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/log\"\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        var waiting = MenuBarAppGuard(executable: script)
+        Thread.sleep(forTimeInterval: 0.3)
+        suite.expect(waiting?.isWaiting == true && !FileManager.default.fileExists(atPath: log.path),
+                     "the guard leaves the icons alone while the app is there")
+        waiting = nil
+        var ran: String?
+        for _ in 0..<50 where ran?.hasSuffix("\n") != true {
+            Thread.sleep(forTimeInterval: 0.1)
+            ran = try? String(contentsOf: log, encoding: .utf8)
+        }
+        let arguments = (ran ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
+        suite.expect(MenuBarAppGuard.parent(in: arguments) == getpid(), "losing the app runs its cleanup")
+        suite.expect(MenuBarAppGuard.parent(in: ["Vorssaint"]) == nil
+                     && MenuBarAppGuard.parent(in: ["Vorssaint", MenuBarAppGuard.cleanupArgument]) == nil,
+                     "an ordinary launch is not a cleanup")
     }
 
     private static func recovery(_ suite: TestSuite) throws {
