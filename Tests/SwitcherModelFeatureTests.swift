@@ -5575,6 +5575,17 @@ enum SwitcherModelFeatureTests {
                "current-desktop app stepping lands on the app's window here")
         suite.expect(SwitcherSupport.appGroups(items: currentDesktopItems).map(\.representativeIndex) == [0, 1],
                "all-desktop icon row keeps the app's most recent window as its entry")
+        let fullscreenVideo = SwitcherItem.window(id: 8, title: "", appName: "Alpha", pid: 101,
+                                                  isOnScreen: false, isFullscreen: true, frame: .zero)
+            .withHiddenSpaceState(true)
+        let videoItems = [groupedSwitcherItems[2], groupedSwitcherItems[0], fullscreenVideo]
+        suite.expect(SwitcherSupport.appGroups(items: videoItems).map(\.representativeIndex) == [0, 2],
+               "icon row returns to a full-screen video over the browser window it left on the desktop")
+        suite.expect(SwitcherSupport.appGroups(items: videoItems, currentSpaceOnly: true).map(\.representativeIndex) == [0, 1],
+               "current-desktop icon row still keeps the app's window here over a full-screen video")
+        suite.expect(SwitcherSupport.appGroups(items: [groupedSwitcherItems[0], fullscreenVideo.withHiddenSpaceState(false)])
+                       .map(\.representativeIndex) == [0],
+               "an untitled screen-sized window on this desktop does not replace the app's most recent window")
         suite.expect(SwitcherSupport.appGroups(items: [groupedSwitcherItems[2], fullscreenElsewhere],
                                                currentSpaceOnly: true).map(\.representativeIndex) == [0, 1],
                "a fullscreen window on another desktop still stands in for an app with no window here")
