@@ -56,6 +56,7 @@ struct MetricsTests {
             ("linear-scroll", { LinearScrollTapTests.run(suite) }),
             ("preferences", {
                 PreferencesFeatureTests.run(suite)
+                CommandQuitTests.run(suite)
                 DefaultsChangeObserverTests.run(suite)
             }),
             ("app-management", {
