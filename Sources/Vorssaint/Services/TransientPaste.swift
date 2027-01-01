@@ -27,18 +27,18 @@ final class TransientPaste {
         limits: .init(start: historyPatience, startAfterStall: historyPatience, run: historyPatience)
     )
 
-    /// A history pick never takes over another paste's pending restore. Wait
-    /// with the user's clipboard intact, then use the panel's directed keys.
+    /// History and dictation share one directed, local-only paste. Never take
+    /// over another paste's restore. Report success only after both keys go out.
     func pasteHistoryText(_ text: String, targetPID: pid_t, expectedChangeCount: Int,
                           request: ClipboardHistoryPasteRequest,
-                          isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
+                          didPost: @escaping () -> Void = {}, isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
         guard Thread.isMainThread, !text.isEmpty, targetPID > 0, !isPerforming,
               pendingRestore == nil, request.isValid
         else { didFail(); return }
         if Self.modifiersHeld {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
                 self.pasteHistoryText(text, targetPID: targetPID, expectedChangeCount: expectedChangeCount,
-                                      request: request, isCurrent: isCurrent, didFail: didFail)
+                                      request: request, didPost: didPost, isCurrent: isCurrent, didFail: didFail)
             }
             return
         }
@@ -59,7 +59,7 @@ final class TransientPaste {
                 return
             }
             self.deliverHistoryText(text, targetPID: targetPID, expected: expectedChangeCount,
-                                    snapshot: snapshot, request: request, isCurrent: isCurrent, didFail: didFail)
+                                    snapshot: snapshot, request: request, didPost: didPost, isCurrent: isCurrent, didFail: didFail)
         })
     }
 
@@ -68,7 +68,7 @@ final class TransientPaste {
     /// directly behind the write. Only the pasteboard queue touches owned.
     private func deliverHistoryText(_ text: String, targetPID: pid_t, expected: Int,
                                     snapshot: [NSPasteboardItem], request: ClipboardHistoryPasteRequest,
-                                    isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
+                                    didPost: @escaping () -> Void, isCurrent: @escaping () -> Bool, didFail: @escaping () -> Void) {
         var owned: Int?
         historyRestores.enter()
         request.onCancel = {
@@ -91,6 +91,7 @@ final class TransientPaste {
             Self.postHistoryShortcut(to: targetPID, changeCount: result.changeCount,
                                      request: request, isCurrent: isCurrent) { sent in
                 guard sent else { request.cancel(); didFail(); return }
+                didPost()
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreDelay) { request.cancel() }
             }
         }

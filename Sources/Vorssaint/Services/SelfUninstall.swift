@@ -197,6 +197,7 @@ enum SelfUninstall {
         // with a silent input and no indicator anywhere.
         MicMuteService.shared.unmuteForTeardown()
         MicMuteService.shared.suspend()
+        MainActor.assumeIsolated { DictationController.shared.tearDown() }
         return mouseAccelerationRestored
     }
 
@@ -269,6 +270,7 @@ enum SelfUninstall {
     private static func removePreferences() {
         let id = bundleID
         UserDefaults.standard.removePersistentDomain(forName: id)
+        KeychainCloudAICredentialStore.removeAllForUninstall(bundleID: id)
         FinderNewFileExchange.removeSnapshot()
         let home = NSHomeDirectory()
         try? FileManager.default.removeItem(atPath: "\(home)/Library/Preferences/\(id).plist")

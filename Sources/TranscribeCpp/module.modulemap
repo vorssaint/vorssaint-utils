@@ -1,0 +1,8 @@
+module TranscribeCpp {
+    header "include/TranscribeCppBridge.h"
+    link "c++"
+    link framework "Accelerate"
+    link framework "Foundation"
+    link framework "Metal"
+    export *
+}

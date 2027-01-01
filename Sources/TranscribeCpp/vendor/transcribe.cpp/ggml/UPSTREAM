@@ -1,0 +1,14 @@
+repo: git@github.com:ggml-org/ggml.git
+sha:  2ca32666e16586ff4e8008b8c92f2e534b8e4f51
+patches:
+  patches/ggml/0001-fix-threadpool-oversubscription.patch
+  patches/ggml/0002-backend-reg-filter.patch
+  patches/ggml/0003-metal-mapped-buffer-null.patch
+  patches/ggml/0004-cpu-x86-score-os-xsave-check.patch
+  patches/ggml/0005-vulkan-keep-physical-devices.patch
+  patches/ggml/0006-dev-props-device-uuid.patch
+
+This directory is generated from the upstream ggml tree at the SHA above, minus
+.github/, with the listed downstream patches applied in order. Do not edit it by
+hand. Run scripts/sync-ggml.sh <ref> from the repo root to reproduce or upgrade
+it; the script rewrites this file.

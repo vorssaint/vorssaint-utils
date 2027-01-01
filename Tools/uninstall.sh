@@ -158,6 +158,7 @@ finder_extension_ready_for_removal() {
 echo "▸ Quitting…"
 pkill -x Vorssaint 2>/dev/null || true
 pkill -x VorssaintUtils 2>/dev/null || true
+pkill -x vorssaint-llm 2>/dev/null || true
 sleep 0.5
 
 # Detach from the system from inside whichever bundle still exists: unregisters
@@ -246,6 +247,12 @@ rm -rf "$HOME/Library/Caches/$BUNDLE"
 # Written by URLSession on the app's behalf, so they exist without the app ever
 # naming the path; `defaults delete` does not reach them either.
 rm -rf "$HOME/Library/HTTPStorages/$BUNDLE" "$HOME/Library/HTTPStorages/$BUNDLE.binarycookies"
+# Remove any Cloud AI API keys stored in the login Keychain for this bundle.
+for keychain_service in "$BUNDLE.cloud-ai" "$BUNDLE.dictation.cloud"; do
+    for _ in {1..16}; do
+        /usr/bin/security delete-generic-password -s "$keychain_service" >/dev/null 2>&1 || break
+    done
+done
 # `defaults delete` does not reach ByHost. The (N) qualifier is load-bearing:
 # without it zsh aborts the command on an unmatched pattern, which is the
 # ordinary case, and prints an error over a successful uninstall.

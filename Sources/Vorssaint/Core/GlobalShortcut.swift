@@ -107,7 +107,22 @@ struct GlobalShortcut: Equatable, Hashable {
             }
         }
         self.init(keyCode: keyCode, modifiers: modifiers)
-        guard requiringModifier ? isValid : hasPrintableKey else { return nil }
+        guard requiringModifier ? isValid || isModifierKeyTrigger : hasPrintableKey else { return nil }
+    }
+
+    /// A right-hand modifier pressed on its own, which only dictation records
+    /// (`GlobalShortcutRole.allowsModifierKeyTrigger`). It is heard, never
+    /// registered, so the same key keeps working in every other combination.
+    var isModifierKeyTrigger: Bool {
+        modifiers.isEmpty && ModifierKeyTrigger.supports(keyCode)
+    }
+
+    /// "Right ⌘" and so on, in the Super key's own words for these keys.
+    private var modifierKeyTriggerLabel: String? {
+        guard isModifierKeyTrigger,
+              let source = SuperKeySource.allCases.first(where: { $0 != .capsLock && $0.keyCode == keyCode })
+        else { return nil }
+        return FeatureStrings.superKey(L10n.shared.language).sourceLabel(source)
     }
 
     /// Delete on its own means "take the shortcut off" while a shortcut field
@@ -257,6 +272,12 @@ struct GlobalShortcut: Equatable, Hashable {
     // takes it over keeps the muscle memory and only the grid changes.
     static let commandBarEmojiDefault = GlobalShortcut(keyCode: Int64(kVK_Space),
                                                        modifiers: [.control, .command])
+    // Dictation is held while speaking, so its key sits under the left index
+    // finger beside the modifiers: F on the free control-option-command
+    // layer, which macOS leaves unassigned. It only registers once the
+    // feature is installed and switched on.
+    static let dictationDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_F),
+                                                 modifiers: [.control, .option, .command])
 
     static func saved(for key: String, fallback: GlobalShortcut) -> GlobalShortcut {
         if let raw = UserDefaults.standard.string(forKey: key),
@@ -286,6 +307,7 @@ struct GlobalShortcut: Equatable, Hashable {
     }
 
     var displayString: String {
+        if let label = modifierKeyTriggerLabel { return label }
         let label = keyLabel ?? "Key \(keyCode)"
         let needsSeparator = label.count == 1
             && label.rangeOfCharacter(from: .alphanumerics) == nil
@@ -293,7 +315,8 @@ struct GlobalShortcut: Equatable, Hashable {
     }
 
     var keyCaps: [String] {
-        modifiers.keyCaps + [keyLabel ?? "Key \(keyCode)"]
+        if let label = modifierKeyTriggerLabel { return [label] }
+        return modifiers.keyCaps + [keyLabel ?? "Key \(keyCode)"]
     }
 
     /// The shorter way to press a shortcut matching the configured Super key.
@@ -772,6 +795,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case keyboardBrightnessIncrease
     case pointerNextDisplay
     case notch
+    case dictation
 
     var id: String { storageKey }
 
@@ -813,6 +837,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .pointerNextDisplay: return DefaultsKey.pointerDisplayShortcut
         case .notch: return DefaultsKey.notchShortcut
+        case .dictation: return DefaultsKey.dictationShortcut
         }
     }
 
@@ -854,6 +879,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .pointerNextDisplay: return .pointerNextDisplayDefault
         case .notch: return .notchDefault
+        case .dictation: return .dictationDefault
         }
     }
 
@@ -865,11 +891,21 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     var supportsClearing: Bool { self == .keepAwake || self == .snippetLibrary }
 
+    /// Dictation listens beside the app's other shortcuts instead of claiming
+    /// a key: it may record a modifier on its own, and a combination another
+    /// shortcut already uses is saved with a warning instead of refused.
+    var allowsModifierKeyTrigger: Bool { self == .dictation }
+    var allowsSharedShortcut: Bool { self == .dictation }
+
     func assignedShortcut(storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) })
         -> GlobalShortcut? {
         let raw = storedValue(storageKey)
         if supportsClearing && raw == Self.clearedShortcutStorageValue { return nil }
-        return raw.flatMap(GlobalShortcut.init(storageValue:)) ?? defaultShortcut
+        if let parsed = raw.flatMap(GlobalShortcut.init(storageValue:)),
+           allowsModifierKeyTrigger || !parsed.isModifierKeyTrigger {
+            return parsed
+        }
+        return defaultShortcut
     }
 
     /// The switcher's event tap can handle its native combinations without
@@ -944,6 +980,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessIncrease
         case .pointerNextDisplay: return PointerDisplayStrings.localized(L10n.shared.language).title
         case .notch: return FeatureStrings.notch(L10n.shared.language).title
+        case .dictation: return FeatureStrings.dictation(L10n.shared.language).pageTitle
         }
     }
 
@@ -1010,6 +1047,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .pointerNextDisplay: return [DefaultsKey.pointerDisplayEnabled]
         case .notch: return [DefaultsKey.notchEnabled, DefaultsKey.notchShortcutEnabled]
+        case .dictation: return [DefaultsKey.dictationEnabled]
         }
     }
 
@@ -1044,6 +1082,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
         case .notch: return .notch
+        case .dictation: return .dictation
         }
     }
 
@@ -1273,6 +1312,59 @@ struct ModifierShortcutRecording {
         // pressed at different times. Keep it while its keys are released.
         if modifiers.rawValue.nonzeroBitCount > candidate.rawValue.nonzeroBitCount {
             candidate = modifiers
+        }
+        return nil
+    }
+}
+
+/// The right-hand modifiers a trigger can be, read from an event's flags. The
+/// device bits say which side is down; the class bits say which modifiers are.
+enum ModifierKeyTrigger {
+    private static let masks: [Int64: (cls: UInt64, dev: UInt64)] = [
+        Int64(kVK_RightCommand): (0x100000, 0x10), Int64(kVK_RightOption): (0x80000, 0x40),
+        Int64(kVK_RightControl): (0x40000, 0x2000), Int64(kVK_RightShift): (0x20000, 0x4),
+    ]
+    /// Shift, Control, Option, Command and Fn.
+    private static let anyClass: UInt64 = 0x20000 | 0x40000 | 0x80000 | 0x100000 | 0x800000
+    /// Both sides of Shift, Control, Option and Command.
+    private static let anyDevice: UInt64 = 0x207F
+
+    static func supports(_ keyCode: Int64) -> Bool { masks[keyCode] != nil }
+
+    static func isHeld(_ keyCode: Int64, flags: UInt64) -> Bool {
+        masks[keyCode].map { flags & $0.dev != 0 } ?? false
+    }
+
+    /// The key is down and no other modifier is.
+    static func isHeldAlone(_ keyCode: Int64, flags: UInt64) -> Bool {
+        masks[keyCode].map { flags & anyDevice == $0.dev && flags & anyClass == $0.cls } ?? false
+    }
+
+    static func anyHeld(_ flags: UInt64) -> Bool { flags & anyClass != 0 }
+}
+
+/// Recording a lone modifier: it counts only if it went down and came back up
+/// with nothing else pressed meanwhile.
+struct ModifierKeyRecording {
+    private var candidate: Int64?
+    private var spoiled = false
+
+    mutating func keyPressed() {
+        candidate = nil
+        spoiled = true
+    }
+
+    mutating func flagsChanged(keyCode: Int64, flags: UInt64) -> Int64? {
+        guard ModifierKeyTrigger.anyHeld(flags) else {
+            defer { candidate = nil; spoiled = false }
+            return spoiled ? nil : candidate
+        }
+        if let candidate, ModifierKeyTrigger.isHeldAlone(candidate, flags: flags) { return nil }
+        if !spoiled, candidate == nil, ModifierKeyTrigger.isHeldAlone(keyCode, flags: flags) {
+            candidate = keyCode
+        } else {
+            candidate = nil
+            spoiled = true
         }
         return nil
     }

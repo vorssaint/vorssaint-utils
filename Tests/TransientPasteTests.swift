@@ -223,6 +223,7 @@ enum TransientPasteTests {
             let request = newRequest()
             CGEvent.rejectCreation = scenario == "key failure"
             var current = true
+            var delivered = 0
             var failed = 0
             func copy() {
                 pasteboard.clearContents()
@@ -249,7 +250,7 @@ enum TransientPasteTests {
                 if scenario == "last instant copy" { copy() }
             }
             host.pasteHistoryText(text, targetPID: pid, expectedChangeCount: count, request: request,
-                                  isCurrent: { Thread.isMainThread && current }, didFail: { failed += 1 })
+                                  didPost: { delivered += 1 }, isCurrent: { Thread.isMainThread && current }, didFail: { failed += 1 })
             if scenario == "early copy" { copy() }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.04))
             if scenario == "later copy" { copy() }
@@ -266,6 +267,7 @@ enum TransientPasteTests {
             refuseWrite = false
             if scenario == "after paste copy" { copy() }
             let posted = successes.contains(scenario)
+            suite.expect(delivered == (posted ? 1 : 0), "directed paste reports delivery exactly once on success for \(scenario)")
             if posted {
                 suite.expect(failed == 0 && CGEvent.inserted == [text] && CGEvent.commands
                              && CGEvent.destinations == [pid, pid] && CGEvent.keyUps == 1

@@ -8,7 +8,10 @@
 "NSBluetoothAlwaysUsageDescription" = "Vorssaint, Bluetooth'u yalnızca bağlı çevre birimlerinin pil düzeyini okumak için kullanır. Hiçbir veri Mac'inden çıkmaz.";
 
 /* macOS Microphone permission prompt. */
-"NSMicrophoneUsageDescription" = "Vorssaint, mikrofonu yalnızca ses kaydı veya ekran kaydı için açtığınızda kullanır. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz. Geçici bir bağlantı oluşturduğunuzda video, içinde bıraktığınız sesle birlikte yüklenir.";
+"NSMicrophoneUsageDescription" = "Vorssaint, mikrofonu yalnızca dikte ederken ya da ses kaydı veya ekran kaydı için açtığınızda kullanır. Dikte bu Mac’te yazıya dönüştürülür. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz. Geçici bir bağlantı oluşturduğunuzda video, içinde bıraktığınız sesle birlikte yüklenir.";
+
+/* macOS Speech Recognition permission prompt (on-device dictation before macOS 26). */
+"NSSpeechRecognitionUsageDescription" = "Vorssaint, cihaz üzerinde konuşma tanımayı yalnızca dikte ettiklerinizi metne dönüştürmek için kullanır. Sesiniz ve metin Mac’inizden asla çıkmaz.";
 
 /* macOS Camera permission prompt. */
 "NSCameraUsageDescription" = "Vorssaint, kameranızı yalnızca açtığınız önizleme penceresinde gösterir; böylece aramadan önce nasıl göründüğünüzü kontrol edebilirsiniz. Hiçbir şey kaydedilmez veya Mac'inizden çıkmaz.";

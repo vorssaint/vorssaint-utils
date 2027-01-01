@@ -139,6 +139,7 @@ enum ShortcutClearingTests {
     enum ClipboardHistoryService { static let shared = Suspension() }
     enum SoundOutputSwitcher { static let shared = Suspension() }
     enum WindowLayoutService { static let shared = Suspension() }
+    enum DictationController { static let shared = Suspension() }
     final class FeatureRuntime {
         static let shared = FeatureRuntime()
         var lastSynced: [AppFeature] = []

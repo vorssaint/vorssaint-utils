@@ -28,7 +28,7 @@ enum AppFeature: String, CaseIterable {
     // Tools
     case quickLauncher, quickToggles, quitApps, colorPicker, screenOCR, cleaningMode, mediaTools,
          cleaner, uninstaller, homebrew, appUpdates, screenshot, cameraPreview, radialMenu, scratchpad,
-         commandBar, screenRecorder, wallpaper, killProcess, portManager
+         commandBar, screenRecorder, wallpaper, killProcess, portManager, dictation
     // Dynamic Island, then its extensions
     case notch, notchCalendar, notchNotifications, notchGestures, notchTimer, notchAccessories, notchLyrics,
          notchQueue, notchLiveEqualizer, notchDownloads, notchAgents, notchWatch, notchMascot
@@ -45,7 +45,8 @@ enum FeatureGroup: String, CaseIterable {
 /// System permissions surfaced by the hub's transparency portal.
 enum AppPermission: String, CaseIterable {
     case accessibility, screenRecording, fullDiskAccess, filesAndFolders, notifications,
-         automationFinder, automationPlayback, audioCapture, microphone, camera, appManagement, calendar
+         automationFinder, automationPlayback, audioCapture, microphone, speechRecognition,
+         camera, appManagement, calendar
 }
 
 enum PermissionPollingSupport {
@@ -82,8 +83,10 @@ extension AppFeature {
                     ).isEmpty)
         // Watch asks when an area is chosen and checks on every reading. The
         // companion uses no permission at all.
+        // Dictation checks the microphone and Accessibility each time the
+        // shortcut starts a recording, so an idle shortcut polls nothing.
         case .screenOCR, .cleaningMode, .screenshot, .commandBar, .screenRecorder, .wallpaper, .notchWatch,
-             .notchMascot, .finderNewFile:
+             .notchMascot, .finderNewFile, .dictation:
             return false
         default:
             return true
@@ -115,7 +118,7 @@ extension AppFeature {
             return .energyDisplay
         case .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .screenshot, .cameraPreview, .radialMenu,
-             .scratchpad, .commandBar, .screenRecorder, .wallpaper, .killProcess, .portManager:
+             .scratchpad, .commandBar, .screenRecorder, .wallpaper, .killProcess, .portManager, .dictation:
             return .tools
         case .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories,
              .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchWatch,
@@ -205,6 +208,7 @@ extension AppFeature {
         case .commandBar: return "command"
         case .killProcess: return "xmark.octagon"
         case .portManager: return "network"
+        case .dictation: return "waveform.and.mic"
         case .monitorCPU: return "cpu"
         case .monitorGPU: return "rectangle.connected.to.line.below"
         case .monitorMemory: return "memorychip"
@@ -292,6 +296,7 @@ extension AppFeature {
         case .brightness: return [DefaultsKey.brightnessControlEnabled]
         case .extraBrightness: return [DefaultsKey.extraBrightnessEnabled]
         case .bluetoothSleep: return [DefaultsKey.bluetoothSleepEnabled]
+        case .dictation: return [DefaultsKey.dictationEnabled]
         case .windowLayout, .diskImageInstaller, .mixer, .micMute, .keepAwake,
              .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .screenshot, .cameraPreview, .scratchpad,
@@ -380,6 +385,11 @@ extension AppFeature {
         // Microphone access stays contextual, and Accessibility only keeps
         // typing timing.
         case .screenRecorder: return [.screenRecording, .accessibility, .audioCapture, .microphone]
+        // The voice is recorded through the microphone, and the transcript
+        // reaches the app in front through the synthetic paste Accessibility
+        // allows. Speech recognition is used by Apple's legacy recognizer on
+        // macOS 14/15 and for fallback languages on later versions.
+        case .dictation: return [.microphone, .accessibility, .speechRecognition]
         case .cameraPreview: return [.camera]
         case .keepAwake: return [.accessibility]
         case .brightness: return [.accessibility]
@@ -402,18 +412,30 @@ extension AppFeature {
         }
     }
 
-    /// Broad grants worth explaining during first run. Permissions used only
-    /// by an optional sub-feature stay contextual, at the moment that control
-    /// is actually used.
+    /// Core permissions worth requesting during first run when the user chooses
+    /// this feature. Permissions used only by an optional sub-feature stay
+    /// contextual, at the moment that control is actually used.
     var onboardingPermissions: [AppPermission] {
         switch self {
         case .keepAwake, .brightness, .radialMenu, .quickToggles, .cleaner,
              .uninstaller, .homebrew, .appUpdates, .mixer, .cameraPreview,
              .micMute, .musicBlock, .notchWatch:
             return []
+        case .dictation:
+            if AppleSpeechEngine.supportsAnalyzerAPI {
+                return [.microphone, .accessibility]
+            }
+            return [.microphone, .speechRecognition, .accessibility]
         default:
             return permissions.filter { $0 == .accessibility || $0 == .screenRecording }
         }
+    }
+
+    /// Deduplicated onboarding permissions for a selection of features, in
+    /// canonical `AppPermission.allCases` display order.
+    static func onboardingPermissions(for features: Set<AppFeature>) -> [AppPermission] {
+        let needed = Set(features.flatMap(\.onboardingPermissions))
+        return AppPermission.allCases.filter { needed.contains($0) }
     }
 
     static func features(in group: FeatureGroup) -> [AppFeature] {
@@ -496,7 +518,8 @@ extension AppFeature {
              .connectedDevices:
             return true
         case .focusFollowsMouse, .scrollHorizontal, .scrollZoom, .linearScroll, .scrollSpeed, .diskImageInstaller, .audioPriority,
-             .wallpaper, .killProcess, .portManager, .fanControl, .notchMascot, .spacesOrder, .quitApps, .finderNewFile:
+             .wallpaper, .killProcess, .portManager, .fanControl, .notchMascot, .spacesOrder, .quitApps, .finderNewFile,
+             .dictation:
             return false
         }
     }
@@ -590,6 +613,14 @@ extension AppFeature {
                 return boolFor(DefaultsKey.recorderSystemAudio)
             case (.screenRecorder, .microphone):
                 return boolFor(DefaultsKey.recorderMicrophone)
+            case (.dictation, .speechRecognition):
+                let engine = DictationEngineKind.sanitized(stringFor(DefaultsKey.dictationEngine) ?? "")
+                guard engine == .apple else { return false }
+                let language = DictationLanguage(storageValue: stringFor(DefaultsKey.dictationLanguage))
+                if let route = AppleSpeechEngine.knownRoute(for: language) {
+                    return route.backend.requiresSpeechRecognitionPermission
+                }
+                return !AppleSpeechEngine.supportsAnalyzerAPI
             default:
                 return true
             }
@@ -637,6 +668,7 @@ extension AppPermission {
         case .automationFinder, .automationPlayback: return "gearshape.2"
         case .audioCapture: return "waveform"
         case .microphone: return "mic"
+        case .speechRecognition: return "waveform.and.mic"
         case .calendar: return "calendar"
         case .camera: return "camera"
         case .appManagement: return "app.badge"
