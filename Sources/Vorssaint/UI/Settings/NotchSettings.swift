@@ -572,6 +572,10 @@ struct NotchSettings: View {
 
     private var activityPage: some View {
         VStack(alignment: .leading, spacing: 20) {
+            if features.isAvailable(.notchWater) {
+                SettingsCard { WaterReminderSettings() }
+                    .disabled(!AppFeature.notch.isAvailable || !enabled)
+            }
             SettingsCard(title: editor.resting) {
                 HStack(alignment: .top, spacing: 10) {
                     // With the companion on, the island rests with it when it

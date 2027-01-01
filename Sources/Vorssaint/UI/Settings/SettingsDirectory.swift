@@ -32,7 +32,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchHideInFullscreen, DefaultsKey.notchHoverInFullscreen, DefaultsKey.notchOpenOnHover,
             DefaultsKey.notchCloseOnPointerExit,
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
-            DefaultsKey.notchRestingGlass,
+            DefaultsKey.notchRestingGlass, DefaultsKey.notchWaterEnabled,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
@@ -253,6 +253,7 @@ enum SettingsDirectory {
         let notchCalendar = FeatureStrings.notchCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
+        let water = WaterReminderStrings.localized(language)
         var liquidGlass: [String] = []
 #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
@@ -288,7 +289,11 @@ enum SettingsDirectory {
                    notchCalendar.joinButton, notchCalendar.joinMeeting, notchCalendar.weekNumbers],
                   feature: .notchCalendar, notch: .module(.calendar)),
             .init([FeatureStrings.notchNotifications(language).hideSystemBanner], feature: .notchNotifications, notch: .module(.notifications)),
-            .init([activities.soundEnabled, activities.hideTimerCountdown], feature: .notchTimer, notch: .module(.timer)),
+            .init([activities.soundEnabled, activities.hideTimerCountdown],
+                  feature: .notchTimer, notch: .module(.timer)),
+            .init([water.title, "hydration", "water"], feature: .notchWater, notch: .activity),
+            .init([water.interval, water.fullscreen, water.quietHours, water.microphone, water.sound, "water"],
+                  feature: .notchWater, notch: .activity, when: state.on(DefaultsKey.notchWaterEnabled)),
             .init([notch.dragReveal], feature: .shelf, notch: .module(.files), when: state.on(DefaultsKey.notchShelf)),
             .init([notch.clipboardActivity, "clipboard"], feature: .clipboardHistory, notch: .module(.clipboard)),
             .init([FeatureStrings.notchClipboardSize(language).entrySize], feature: .clipboardHistory,

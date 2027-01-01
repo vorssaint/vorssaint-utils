@@ -1269,6 +1269,9 @@ final class NotchService: ObservableObject {
         }
         syncShortcut()
         if !NotchTimerSupport.isEnabled() { NotchTimerService.shared.stop() }
+        if AppFeature.notchWater.isAvailable && !WaterReminderSchedule.enabled() {
+            WaterReminderService.shared.stop()
+        }
         // A watch keeps reading while the island is away, as on the lock
         // screen, and says so with a notification if it cannot show itself.
         NotchWatchService.shared.syncWithPreferences()
@@ -1303,6 +1306,7 @@ final class NotchService: ObservableObject {
         syncPointerFollowing()
         syncGestures()
         NotchTimerService.shared.syncWithPreferences()
+        if AppFeature.notchWater.isAvailable { WaterReminderService.shared.syncWithPreferences() }
         NotchAccessoryService.shared.syncWithPreferences()
         let signature = NotchEvent.allCases.map { String(NotchSupport.routes($0)) }.joined()
             + NotchSupport.idleContent().rawValue + String(NotchSupport.watchesMusicActivity())
@@ -1388,6 +1392,7 @@ final class NotchService: ObservableObject {
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
+        if AppFeature.notchWater.isAvailable { WaterReminderService.shared.stop() }
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
         let cancelCapture = captureControlsCancel
@@ -1407,6 +1412,7 @@ final class NotchService: ObservableObject {
     }
 
     private func tearDownPresentation() {
+        if AppFeature.notchWater.isAvailable { WaterReminderService.shared.suspend() }
         cancelRelocation()
         screenRefreshWork?.cancel(); screenRefreshWork = nil
         stopAppFullscreenMonitoring()

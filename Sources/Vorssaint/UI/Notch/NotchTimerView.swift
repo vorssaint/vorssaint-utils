@@ -61,6 +61,7 @@ struct NotchTimerView: View {
             HStack(spacing: 12) {
                 switch mode {
                 case .timer:
+                    if WaterReminderSchedule.enabled() { WaterReminderMenu() }
                     NotchTimerRuler(minutes: timerMinutes, label: text.timer, locale: locale)
                         .frame(height: rulerHeight)
                 case .pomodoro:
@@ -340,6 +341,31 @@ struct NotchTimerView: View {
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 26))
         .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
+/// Quick controls beside the ruler. The droplet only takes space after opt-in.
+private struct WaterReminderMenu: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var service = WaterReminderService.shared
+
+    var body: some View {
+        let text = WaterReminderStrings.localized(l10n.language)
+        let paused = service.schedule.snoozedUntil != nil
+        let time = service.schedule.due?.formatted(date: .omitted, time: .shortened) ?? ""
+        let title = [text.title, time].joined(separator: " · ")
+        NotchMenuButton(title: title, items: [
+            NotchMenuItem(title: title, symbol: "drop.fill", enabled: false),
+            .separator,
+            NotchMenuItem(title: text.snooze) { service.snooze(hours: 1) },
+            NotchMenuItem(title: text.snoozeLong) { service.snooze(hours: 3) },
+            NotchMenuItem(title: FeatureStrings.notchActivities(l10n.language).resume,
+                          enabled: paused, action: service.resume)
+        ]) {
+            Image(systemName: paused ? "moon.zzz.fill" : "drop.fill")
+                .foregroundStyle(.cyan).frame(width: 24, height: 28)
+        }
         .help(title)
     }
 }

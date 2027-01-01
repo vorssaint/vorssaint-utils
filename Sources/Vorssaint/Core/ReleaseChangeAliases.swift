@@ -151,6 +151,7 @@ enum ReleaseChangeAliases {
         case .notchNotifications: return [.island("notifications"), .island("notification"), "notification banners",
             "system banner"]
         case .notchGestures: return ["dynamic island gestures", .island("gestures"), .island("gesture")]
+        case .notchWater: return ["take a sip", "water reminder"]
         case .notchTimer: return [.exact("Timer"), .exact("Timers"), .island("timer"), .island("timers"),
             "pomodoro", "stopwatch", "focus cycles"]
         case .notchAccessories: return ["accessory alerts", "accessory notices", .island("accessory")]

@@ -293,6 +293,8 @@ if (( TEST )); then
         Sources/Vorssaint/UI/Settings/NotchSettingsTabRow.swift
         Sources/Vorssaint/Core/NotchActivityStrings.swift
         Sources/Vorssaint/Services/Notch/NotchTimerSupport.swift
+        Sources/Vorssaint/Services/Notch/WaterReminderSchedule.swift
+        Sources/Vorssaint/Core/WaterReminderStrings.swift
         Sources/Vorssaint/Services/Notch/NotchAppFullscreen.swift
         Sources/Vorssaint/Services/Notch/NotchTimerAlert.swift
         Sources/Vorssaint/UI/Notch/NotchIslandAlert.swift
@@ -812,6 +814,12 @@ FAN_HELPER_VERSION="$(
     "$STAGE/Contents/Info.plist"
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 cp build/AppIcon.icns "$STAGE/Contents/Resources/AppIcon.icns"
+# Use built-in sounds in release builds. Private developer cues are optional.
+if (( DEV )); then
+    for cue in build/water-audio/Water-{Sip,Droplet,Bubbles,Pour}.wav; do
+        if [[ -f "$cue" ]]; then cp "$cue" "$STAGE/Contents/Resources/"; fi
+    done
+fi
 cp Sources/RecorderGIFCodec/vendor/cgif/LICENSE "$STAGE/Contents/Resources/cgif-LICENSE.txt"
 cp build/MenuBarIcon.png build/MenuBarIcon@2x.png build/BrandMark.png "$STAGE/Contents/Resources/"
 if [[ -f build/Assets.car ]]; then

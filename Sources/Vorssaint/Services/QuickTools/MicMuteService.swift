@@ -2024,6 +2024,9 @@ final class MicMuteService: ObservableObject {
         return uid.isEmpty ? nil : uid
     }
 
+    /// A one-time Core Audio status query. Does not start the mute service or capture audio.
+    static var otherAppUsesMicrophone: Bool { !devicesCapturedByOtherProcesses().isEmpty }
+
     /// Input devices some process other than this app is recording from right
     /// now. Needs the per-process audio objects; without them nothing is
     /// reported and the mute is simply held as it always was.
