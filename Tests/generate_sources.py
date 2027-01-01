@@ -977,12 +977,13 @@ def main():
     evaluate_disk = declaration(disk_alerts, "    private func evaluateDisk(").replace("private func", "func", 1)
     if evaluate_disk.count("now: Date()") != 2:
         raise ValueError("Expected clocks for disk evaluation and notification completion")
-    write("DiskCapacity.swift", "import Foundation\nextension DiskCapacityTests {\n"
+    write("DiskCapacity.swift", "import Darwin\nimport Foundation\nextension DiskCapacityTests {\n"
           + "final class Sampler: Fixture {\n"
           + "".join(declaration(disk_sampler, prefix).replace("    private ", "    ", 1)
                     for prefix in ["    private struct DiskMetadata {", "    private struct MountedVolume {",
                                    "    func sample(", "    private static func bestCounter(",
                                    "    private func metadata(", "    private func sortVolumes(",
+                                   "    private static func mountPoints(",
                                    "    private static func mountedVolumes(", "    private static func importantFree(",
                                    "    private static func positiveUInt(_ value: Int?)",
                                    "    private static func positiveUInt(_ value: Int64?)"])

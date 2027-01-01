@@ -146,6 +146,24 @@ final class DiskSampler {
         var fileSystemType: String?
     }
 
+    /// Foundation's volume enumeration can wait on a disconnected share before
+    /// we can check volumeIsLocal, stalling every metric on the monitor queue.
+    /// Filter cached mount records before constructing any volume URLs.
+    private static func mountPoints(where include: (UInt32) -> Bool) -> [URL] {
+        var buffer: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&buffer, MNT_NOWAIT)
+        guard count > 0, let buffer else { return [] }
+        defer { free(buffer) }
+        return UnsafeBufferPointer(start: buffer, count: Int(count)).compactMap { mount in
+            guard include(mount.f_flags) else { return nil }
+            return withUnsafeBytes(of: mount.f_mntonname) { name in
+                guard let base = name.baseAddress else { return nil }
+                return URL(fileURLWithFileSystemRepresentation: base.assumingMemoryBound(to: CChar.self),
+                           isDirectory: true, relativeTo: nil)
+            }
+        }
+    }
+
     private static func mountedVolumes() -> [MountedVolume] {
         let keys: Set<URLResourceKey> = [
             .volumeNameKey,
@@ -159,11 +177,10 @@ final class DiskSampler {
             .volumeIsLocalKey,
             .volumeUUIDStringKey,
         ]
-        guard let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys),
-                                                               options: [.skipHiddenVolumes]) else {
-            return []
-        }
 
+        let urls = mountPoints { flags in
+            flags & UInt32(MNT_LOCAL) != 0 && flags & UInt32(MNT_DONTBROWSE) == 0
+        }
         return urls.compactMap { url in
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.volumeIsLocal != false,

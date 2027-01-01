@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
 
-/// Runs the production volume reader, sampler and alert selector with scripted
-/// Foundation resource values. No disks are mounted and no notifications are sent.
+/// Run the production volume reader, sampler and alert selector with scripted
+/// mount records and resource values. No disks are mounted or notifications sent.
 enum DiskCapacityTests {
     struct ResourceValues {
         var volumeName: String? = "External"
@@ -21,11 +22,25 @@ enum DiskCapacityTests {
     }
 
     struct URL {
-        var path = "/Volumes/External"
+        var path: String
         var values = ResourceValues()
+        var mountFlags = UInt32(MNT_LOCAL)
         var lastPathComponent: String { (path as NSString).lastPathComponent }
 
+        init(path: String = "/Volumes/External") {
+            self.path = path
+        }
+
+        init(fileURLWithFileSystemRepresentation name: UnsafePointer<CChar>,
+             isDirectory: Bool, relativeTo base: Foundation.URL?) {
+            let path = Foundation.URL(fileURLWithFileSystemRepresentation: name,
+                                      isDirectory: isDirectory, relativeTo: base).path
+            Fixture.urlPaths.append(path)
+            self = Fixture.volumes.first { $0.path == path } ?? URL(path: path)
+        }
+
         func resourceValues(forKeys keys: Set<URLResourceKey>) throws -> ResourceValues {
+            Fixture.resourceReads.insert(path)
             if keys.contains(.volumeAvailableCapacityForImportantUsageKey) {
                 Fixture.importantReads.append(path)
             }
@@ -33,22 +48,34 @@ enum DiskCapacityTests {
         }
     }
 
-    struct FileManager {
-        static let `default` = FileManager()
-        func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey],
-                               options: Foundation.FileManager.VolumeEnumerationOptions) -> [URL]? {
-            Fixture.volumes
-        }
-    }
-
     class Fixture {
         static var volumes: [URL] = []
+        static var mountRequests: [Int32] = []
+        static var urlPaths: [String] = []
+        static var resourceReads: Set<String> = []
         static var importantReads: [String] = []
         static var metadataReads = 0
         static let metadataRefreshInterval: TimeInterval = 30
         static let backgroundMetadataRefreshInterval: TimeInterval = 3600
         var metadataCache: [String: (metadata: Sampler.DiskMetadata, updatedAt: TimeInterval, isFull: Bool)] = [:]
 
+        // Mirror Darwin's ownership contract. The sampler frees the returned buffer.
+        static func getmntinfo_r_np(_ buffer: inout UnsafeMutablePointer<statfs>?, _ flags: Int32) -> Int32 {
+            mountRequests.append(flags)
+            guard !volumes.isEmpty,
+                  let memory = calloc(volumes.count, MemoryLayout<statfs>.stride) else { return 0 }
+            let records = memory.bindMemory(to: statfs.self, capacity: volumes.count)
+            records.initialize(repeating: statfs(), count: volumes.count)
+            for (index, volume) in volumes.enumerated() {
+                records[index].f_flags = volume.mountFlags
+                withUnsafeMutableBytes(of: &records[index].f_mntonname) { name in
+                    precondition(volume.path.utf8.count < name.count)
+                    name.copyBytes(from: volume.path.utf8)
+                }
+            }
+            buffer = records
+            return Int32(volumes.count)
+        }
         static func diskutilInfo(for path: String) -> Sampler.DiskMetadata {
             metadataReads += 1
             return Sampler.DiskMetadata()
@@ -77,11 +104,14 @@ enum DiskCapacityTests {
     static func run(_ suite: TestSuite) {
         defer {
             Fixture.volumes = []
+            Fixture.mountRequests = []
+            Fixture.urlPaths = []
+            Fixture.resourceReads = []
             Fixture.importantReads = []
             Fixture.metadataReads = 0
         }
         let sampler = Sampler()
-        var external = URL()
+        var external = URL(path: "/Volumes/Дыск #2 100%")
         var now: TimeInterval = 0
 
         func sample(_ volumes: [URL]) -> DiskReading {
@@ -126,6 +156,7 @@ enum DiskCapacityTests {
         suite.expect(lowDisk(sample([external])) == "External", "an external volume below 10 percent still alerts")
 
         var internalVolume = URL(path: "/")
+        internalVolume.mountFlags |= UInt32(MNT_ROOTFS)
         internalVolume.values.volumeName = "Internal"
         internalVolume.values.volumeUUIDString = "internal-volume"
         internalVolume.values.volumeIsInternal = true
@@ -138,6 +169,32 @@ enum DiskCapacityTests {
                      && purgeable.devices.first?.purgeableBytes == 180_000_000_000,
                      "APFS retains reclaimable space without subtracting it from physical usage")
         suite.expect(lowDisk(purgeable) == nil, "reclaimable space still prevents a premature APFS alert")
+
+        var remote = URL(path: "/Volumes/Remote")
+        remote.mountFlags = UInt32(MNT_RDONLY)
+        remote.values.volumeIsLocal = false
+        var hidden = URL(path: "/System/Volumes/Hidden")
+        hidden.mountFlags |= UInt32(MNT_DONTBROWSE)
+        Fixture.mountRequests = []
+        Fixture.urlPaths = []
+        Fixture.resourceReads = []
+        let mounted = sample([remote, internalVolume, hidden, external])
+        suite.expect(Fixture.mountRequests == [MNT_NOWAIT],
+                     "the disk sampler requests cached mount records without waiting for servers")
+        suite.expect(Fixture.urlPaths == [internalVolume.path, external.path],
+                     "only visible local mounts become URLs, preserving spaces and Unicode")
+        suite.expect(Fixture.resourceReads == [internalVolume.path, external.path],
+                     "a remote or hidden mount must never receive a resource query on the monitor queue")
+        suite.expect(mounted.devices.map(\.mountPath) == [internalVolume.path, external.path],
+                     "the startup disk and visible local external disks still report capacity")
+
+        var changed = remote
+        changed.mountFlags = UInt32(MNT_LOCAL)
+        Fixture.resourceReads = []
+        Fixture.importantReads = []
+        suite.expect(sample([changed]).isEmpty && Fixture.resourceReads == [changed.path]
+                     && Fixture.importantReads.isEmpty,
+                     "a mount now reported as remote is skipped before querying reclaimable space")
 
         let mixed = sample([external, internalVolume])
         suite.expect(mixed.devices.first?.name == "Internal" && lowDisk(mixed) == "External",
