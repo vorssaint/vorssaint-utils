@@ -6,7 +6,7 @@ import Foundation
 /// The coding agents whose session logs the island reads. Their names are
 /// product names and stay untranslated.
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, opencode, copilot, cursor
+    case claude, codex, opencode, copilot, cursor, muse
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
         case .cursor: return "Cursor"
+        case .muse: return "Muse"
         }
     }
 
@@ -27,10 +28,14 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "terminal"
         case .copilot: return "infinity"
         case .cursor: return "cursorarrow"
+        case .muse: return "wand.and.sparkles"
         }
     }
 
-    /// Whether the provider records a plan allowance in its local logs.
+    /// Whether the provider gets a card of its own: its plan allowance where
+    /// the logs keep one, otherwise what today used. Copilot's tokens arrive
+    /// only when a session ends, so a day's reading would mislead. Cursor
+    /// keeps no plan allowance on this Mac.
     var reportsLimits: Bool { self != .copilot && self != .cursor }
 }
 
