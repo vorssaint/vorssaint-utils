@@ -667,6 +667,26 @@ enum UtilitiesFeatureTests {
         suite.expect(TextSnippetSupport.decode(TextSnippetSupport.encode(storedSnippets)) == storedSnippets,
                "snippets round-trip through persistence")
         suite.expect(TextSnippetSupport.decode(nil).isEmpty, "no stored data means no snippets")
+
+        // One entry a newer build wrote must not cost the others, nor be lost
+        // when this build saves the list.
+        if let whole = TextSnippetSupport.encode(storedSnippets),
+           var raw = (try? JSONSerialization.jsonObject(with: whole)) as? [[String: Any]] {
+            raw[1]["expansion"] = "future"
+            let mixed = try? JSONSerialization.data(withJSONObject: raw)
+            suite.expect(TextSnippetSupport.decode(mixed) == [email, caseless],
+                   "an unreadable snippet leaves the readable ones in place")
+            let saved = TextSnippetSupport.encode([caseless], replacing: mixed)
+            let savedRaw = saved.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]
+            suite.expect(TextSnippetSupport.decode(saved) == [caseless] && savedRaw?.count == 2
+                    && savedRaw?.last.map { NSDictionary(dictionary: $0) == NSDictionary(dictionary: raw[1]) } == true,
+                   "saving drops the deleted snippet and carries the unreadable one over unchanged")
+            suite.expect(TextSnippetSupport.decode(TextSnippetSupport.encode([], replacing: whole)).isEmpty,
+                   "deleting every readable snippet brings none back")
+            let restored = SettingsBackupSupport.configOverrides(from: [DefaultsKey.textSnippets: mixed as Any])
+            suite.expect(restored[DefaultsKey.textSnippets] as? Data == mixed,
+                   "a settings file holding one unreadable snippet still applies the list")
+        } else { suite.expect(false, "stored snippets are a JSON list") }
         let legacySnippetJSON = """
         [{"id":"1B6E2F0A-1111-4222-8333-444455556666","name":"Old","trigger":";old",\
         "replacement":"x","expansion":"afterDelimiter","enabled":true}]

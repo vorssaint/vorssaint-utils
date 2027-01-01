@@ -171,7 +171,8 @@ struct TextSnippetsSettings: View {
     }
 
     private func persist() {
-        UserDefaults.standard.set(TextSnippetSupport.encode(snippets),
+        let stored = UserDefaults.standard.data(forKey: DefaultsKey.textSnippets)
+        UserDefaults.standard.set(TextSnippetSupport.encode(snippets, replacing: stored),
                                   forKey: DefaultsKey.textSnippets)
         TextSnippetService.shared.syncWithPreferences()
         SnippetLibraryService.shared.syncWithPreferences()

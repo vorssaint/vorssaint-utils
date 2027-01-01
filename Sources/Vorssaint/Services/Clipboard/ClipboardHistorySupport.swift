@@ -448,6 +448,30 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     }
 }
 
+/// A saved entry this build cannot read. It stays in the history file, and
+/// its image on disk, until a build that can read it opens the history or the
+/// person clears it.
+struct ClipboardUnreadableEntry {
+    let data: Data
+    let imageFile: String?
+    let isPinned: Bool
+
+    /// `retentionDays` applies here too: an unpinned entry past it is dropped.
+    static func entries(in history: Data, retentionDays: Int, now: Date = Date()) -> [Self] {
+        SavedList.unreadable(ClipboardHistoryEntry.self, in: history).compactMap { raw in
+            guard let fields = raw as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: fields) else { return nil }
+            let isPinned = fields["pinnedAt"] is Double
+            if retentionDays > 0, !isPinned {
+                guard let copiedAt = fields["copiedAt"] as? Double,
+                      now.timeIntervalSinceReferenceDate - copiedAt <= Double(retentionDays) * 86_400
+                else { return nil }
+            }
+            return Self(data: data, imageFile: fields["imageFile"] as? String, isPinned: isPinned)
+        }
+    }
+}
+
 enum ClipboardHistoryEditing {
     /// A copied document should stay available, while a pathological
     /// pasteboard payload still has a firm in-memory and on-disk bound.
@@ -600,7 +624,9 @@ enum ClipboardHistoryEditing {
     /// launch would reject. JSON escaping can make stored data much larger
     /// than the raw UTF-8 text budget, so the encoded bound must be enforced
     /// on the actual bytes rather than estimated from the strings.
+    /// `unreadable` entries follow the readable ones, in whatever room is left.
     static func encodedHistory(_ entries: [ClipboardHistoryEntry],
+                               unreadable: [ClipboardUnreadableEntry] = [],
                                byteLimit: Int = maxEncodedHistoryBytes) -> EncodedHistory? {
         guard byteLimit >= 2 else { return nil }
         let encoder = JSONEncoder()
@@ -614,6 +640,9 @@ enum ClipboardHistoryEditing {
             guard budget.reserve(encoded.count) else { continue }
             retained.append(entry)
             encodedEntries.append(encoded)
+        }
+        for entry in unreadable where budget.reserve(entry.data.count) {
+            encodedEntries.append(entry.data)
         }
 
         var data = Data(capacity: budget.size)

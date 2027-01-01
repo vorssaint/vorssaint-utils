@@ -895,6 +895,15 @@ def main():
               "    private func insertPromoted("])
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
           + "}\n}\n")
+    write("ClipboardUnreadableHistory.swift", "import Foundation\nextension ClipboardUnreadableHistoryTests {\n"
+          + "final class Service: Fixture {\n"
+          + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
+              "    func clearRecent(", "    private static func storedHistoryData(",
+              "    private static var unreadableStoreURL:", "    private static func setAsideUnreadableStore(",
+              "    private static func expireUnreadableStore(", "    private func discardUnreadableHistory(",
+              "    private func sweepImages(", "    private func load()", "    private func save()",
+              "    private func persist()"])
+          + "}\n}\n")
     write("ClipboardCommandBarUpdates.swift", "import Combine\nimport Foundation\nextension ClipboardPreviewContract {\n"
           + "final class CommandSearch: CommandSearchFixture {\n"
           + "".join(declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift", prefix)
