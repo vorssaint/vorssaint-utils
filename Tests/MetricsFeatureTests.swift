@@ -1099,6 +1099,11 @@ enum MetricsFeatureTests {
         suite.expect(CPUCoreTopology.groups(levels: twoLevels, cores: registryCores,
                                             slots: [6, 0, 7, 1, 8, 2, 9, 3, 4, 5]).first?.indices == [0, 2, 4, 6],
                "group indices address the sampler's processor order")
+        let superAndPerformance = [(name: "Super", count: 6), (name: "Performance", count: 12)]
+        let m5ProCores = (0..<18).map { (id: $0, type: $0 % 3 == 0 ? "P" : "M") }
+        suite.expect(CPUCoreTopology.groups(levels: superAndPerformance, cores: m5ProCores, slots: Array(0..<18))
+                .map(\.name) == ["Super", "Performance"],
+               "an M5 Pro's \"P\" and \"M\" clusters are its Super and Performance cores")
         for broken in [Array(registryCores.dropLast()), registryCores + [registryCores[0]],
                        registryCores.map { (id: $0.id, type: "?") }] {
             suite.expect(CPUCoreTopology.groups(levels: twoLevels, cores: broken, slots: Array(0..<10)).map(\.name) == ["CPU"],
