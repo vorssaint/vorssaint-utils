@@ -326,6 +326,7 @@ struct EnergySettings: View {
                         }
                     }
                 }
+                MainDisplayPicker()
                 if let failure = brightness.displayControlFailure {
                     Text(displayControlFailureText(failure, strings: strings))
                         .font(.caption)
