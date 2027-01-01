@@ -331,6 +331,7 @@ final class NotchService: ObservableObject {
     private var awaitingStatusItemMove = false
     private var appFullscreenTimer: Timer?
     private var appFullscreenDisplays: Set<CGDirectDisplayID> = []
+    private var decorativeSpaceFullscreenDisplays: Set<CGDirectDisplayID> = []
     /// Whether a full-screen Space, not an app's own full screen, hides the island.
     private var hiddenByFullscreenSpace = false
     /// Set while an app's own full screen ends, so the hidden island returns with motion.
@@ -3519,6 +3520,8 @@ final class NotchService: ObservableObject {
             let (strip, size) = mirrorSurface(on: base, activity: activity)
             let mirror = mirrors[id] ?? makeMirror(geometry: base, size: size)
             mirrors[id] = mirror
+            mirror.host.panel.pausesDecorativeMotion = appFullscreenDisplays.contains(id)
+                || decorativeSpaceFullscreenDisplays.contains(id)
             mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
             defer {
                 if activity == nil {
@@ -4305,6 +4308,7 @@ final class NotchService: ObservableObject {
                 update: { [weak self] in self?.updateFileDrop(at: $0) == true }))
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
+        syncDecorativeMotionPause()
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
     }
 
@@ -4385,13 +4389,16 @@ final class NotchService: ObservableObject {
 
     /// A game can enter or leave its own full screen while it stays
     /// frontmost, with no Space or app change to announce it. A light poll
-    /// follows that only while the island hides in full screen.
+    /// follows that while the island runs so decorative clocks pause over
+    /// full-screen apps even when the island stays visible.
     private func syncAppFullscreenMonitoring() {
-        guard running, !suspended, UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen) else {
+        guard running, !suspended else {
             stopAppFullscreenMonitoring()
             return
         }
         appFullscreenDisplays = NotchAppFullscreen.coveredDisplays()
+        decorativeSpaceFullscreenDisplays = currentSpaceFullscreenDisplays()
+        syncDecorativeMotionPause()
         guard appFullscreenTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readAppFullscreen() }
         timer.tolerance = 0.3
@@ -4403,14 +4410,45 @@ final class NotchService: ObservableObject {
         appFullscreenTimer?.invalidate()
         appFullscreenTimer = nil
         appFullscreenDisplays = []
+        decorativeSpaceFullscreenDisplays = []
+        syncDecorativeMotionPause()
+    }
+
+    private func currentSpaceFullscreenDisplays() -> Set<CGDirectDisplayID> {
+        guard let topology = SpaceWindowBridge.topology() else { return [] }
+        let separate = NSScreen.screensHaveSeparateSpaces
+        return Set(NSScreen.screens.map(\.notchDisplayID).filter {
+            topology.isFullscreen(on: $0, separateSpaces: separate)
+        })
+    }
+
+    private func syncDecorativeMotionPause() {
+        let paused = appFullscreenDisplays.union(decorativeSpaceFullscreenDisplays)
+        let mainPaused = displayID.map { paused.contains($0) } ?? false
+        panel?.pausesDecorativeMotion = mainPaused
+        for (id, mirror) in mirrors {
+            mirror.host.panel.pausesDecorativeMotion = paused.contains(id)
+        }
+    }
+
+    @discardableResult
+    private func refreshAppFullscreenDisplays(includeSpaces: Bool = false) -> Bool {
+        guard running, !suspended else { return false }
+        let covered = NotchAppFullscreen.coveredDisplays()
+        let spaces = includeSpaces ? currentSpaceFullscreenDisplays() : decorativeSpaceFullscreenDisplays
+        let appChanged = covered != appFullscreenDisplays
+        let spacesChanged = spaces != decorativeSpaceFullscreenDisplays
+        guard appChanged || spacesChanged else { return false }
+        appFullscreenDisplays = covered
+        decorativeSpaceFullscreenDisplays = spaces
+        syncDecorativeMotionPause()
+        return appChanged
     }
 
     /// Only a change reevaluates the island, so a steady game costs one
     /// window list read per second.
     private func readAppFullscreen() {
-        let covered = NotchAppFullscreen.coveredDisplays()
-        guard covered != appFullscreenDisplays else { return }
-        appFullscreenDisplays = covered
+        guard refreshAppFullscreenDisplays() else { return }
         fullscreenEnvironmentDidChange()
     }
 
@@ -4447,6 +4485,7 @@ final class NotchService: ObservableObject {
         }
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in
             self?.screenEdgePress = nil
+            self?.refreshAppFullscreenDisplays(includeSpaces: true)
             self?.fullscreenEnvironmentDidChange()
         }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -4510,6 +4549,7 @@ final class NotchService: ObservableObject {
 
     private func applicationDidActivate() {
         guard !suspended else { return }
+        refreshAppFullscreenDisplays(includeSpaces: true)
         fullscreenEnvironmentDidChange()
         invalidateMenuSpace()
         let identifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier

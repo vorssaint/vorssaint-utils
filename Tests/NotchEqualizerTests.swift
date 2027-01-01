@@ -7,10 +7,16 @@ import QuartzCore
 enum NotchEqualizerTests {
     /// Real native views and layers, with visibility supplied by a window
     /// that is never ordered onscreen. No player or user preference is touched.
-    private final class Window: NSWindow, NotchWaveHold {
+    private final class Window: NSWindow, NotchWaveHold, NotchDecorativeMotionPause {
         var shown = true
         var exposed = true
         var holdsWave = false
+        var pausesDecorativeMotion = false {
+            didSet {
+                guard pausesDecorativeMotion != oldValue else { return }
+                NotificationCenter.default.post(name: NotchDecorativeClock.pauseChangedNotification, object: self)
+            }
+        }
         override var isVisible: Bool { shown }
         override var occlusionState: NSWindow.OcclusionState { exposed ? [.visible] : [] }
         func notifyVisibility() {
@@ -73,6 +79,20 @@ enum NotchEqualizerTests {
         expect(isStopped(), "ordered-out islands stay stopped across metadata updates")
         window.shown = true
         window.notifyVisibility()
+        window.pausesDecorativeMotion = true
+        expect(isStopped(), "a full-screen app covering the display stops music bars and rests them as dots")
+        view.configure(animates: true, bars: 7, barWidth: 2, height: 20, tint: .white,
+                       levels: [1, 1, 1, 1, 1, 1, 1])
+        expect(isStopped(), "live audio levels stay stopped while a full-screen app covers the display")
+        window.holdsWave = true
+        expect(isStopped(), "a wave hold does not keep bars moving while paused for full screen")
+        window.holdsWave = false
+        window.pausesDecorativeMotion = false
+        expect(!view.isMoving && layers().allSatisfy { abs($0.bounds.height - 20) < 0.001 },
+               "leaving full screen resumes live audio bars")
+        configure()
+        expect(view.isMoving && view.motionStart == started,
+               "leaving full screen resumes music bars in the shared wave phase")
         container.isHidden = true
         expect(isStopped(), "hiding an ancestor stops music animation")
         container.isHidden = false

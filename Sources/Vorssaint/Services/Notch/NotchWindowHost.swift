@@ -1047,7 +1047,7 @@ private final class NotchFrameProbe {
     func close() { window.orderOut(nil) }
 }
 
-final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
+final class NotchPanel: NSPanel, NotchWaveHold, NotchDecorativeMotionPause, ShelfPresentationWindow {
     static let overlayCollectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle
     ]
@@ -1072,6 +1072,14 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
             // that policy without briefly turning the arriving wave into dots.
             guard holdsWave || !isVisible else { return }
             NotificationCenter.default.post(name: NotchEqualizerView.holdWaveNotification, object: self)
+        }
+    }
+    /// Set while an app's own full screen covers this panel's display.
+    /// Decorative clocks rest instead of driving the window server at 30 Hz.
+    var pausesDecorativeMotion = false {
+        didSet {
+            guard pausesDecorativeMotion != oldValue else { return }
+            NotificationCenter.default.post(name: NotchDecorativeClock.pauseChangedNotification, object: self)
         }
     }
     override var canBecomeKey: Bool { acceptsKeyFocus }

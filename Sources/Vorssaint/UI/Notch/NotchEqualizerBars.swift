@@ -142,7 +142,8 @@ final class NotchEqualizerView: NSView {
         visibilityObservers.forEach(NotificationCenter.default.removeObserver)
         visibilityObservers = []
         if let window {
-            let names = [NSWindow.didChangeOcclusionStateNotification, Self.holdWaveNotification]
+            let names = [NSWindow.didChangeOcclusionStateNotification, Self.holdWaveNotification,
+                         NotchDecorativeClock.pauseChangedNotification]
             visibilityObservers = names.map { name in
                 NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
                     self?.updateBars()
@@ -159,11 +160,13 @@ final class NotchEqualizerView: NSView {
     var isMoving: Bool { clock.isRunning }
 
     private func updateBars() {
+        let paused = (window as? NotchDecorativeMotionPause)?.pausesDecorativeMotion == true
         let exposed = !isHiddenOrHasHiddenAncestor
             && window?.isVisible == true && window?.occlusionState.contains(.visible) == true
+            && !paused
         // Offscreen only to change displays: keep the pose. Dropping to dots
         // and rising again is the blink while music plays.
-        let held = (window as? NotchWaveHold)?.holdsWave == true
+        let held = (window as? NotchWaveHold)?.holdsWave == true && !paused
         let moving = animates && (exposed || held)
         let live = moving ? levels.flatMap { $0.isEmpty ? nil : $0 } : nil
         let center = Double(bars.count - 1) / 2

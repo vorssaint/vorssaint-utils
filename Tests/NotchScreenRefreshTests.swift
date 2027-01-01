@@ -242,6 +242,7 @@ enum NotchScreenRefreshContract {
         var mirrorSyncHook: (() -> Void)?
         var waveMatchHook: (() -> Void)?
         func syncMirrors() { mirrorSyncs += 1; mirrorSyncHook?() }
+        @discardableResult func refreshAppFullscreenDisplays(includeSpaces: Bool = false) -> Bool { false }
         func syncScreenEdgeClicks() { edgeClickSyncs += 1 }
         func holdMusicWave(on id: CGDirectDisplayID) { waveHolds.append(id) }
         func matchMusicWave() { waveMatches += 1; waveMatchHook?() }
