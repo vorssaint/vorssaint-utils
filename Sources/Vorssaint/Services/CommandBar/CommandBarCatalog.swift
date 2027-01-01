@@ -376,15 +376,54 @@ enum CommandBarCatalog {
         }
         if AppFeature.screenRecorder.isAvailable {
             let recorder = FeatureStrings.recorder(language)
-            let running = ScreenRecorderService.shared.isRecording
+            let videoTakeID = ScreenRecorderService.shared.activeVideoTakeID
+            let pendingVideoStart = ScreenRecorderService.shared.pendingVideoStart
+            let videoBusy = ScreenRecorderService.shared.hasActiveCapture && videoTakeID == nil && pendingVideoStart == nil
+            let videoTrouble: CommandBarEntry.Trouble? = videoBusy ? .warning(recorder.recorderBusy)
+                : videoTakeID != nil || pendingVideoStart != nil || Permissions.shared.screenRecording ? nil : .needsPermission
             entries.append(CommandBarEntry(
                 id: "action.screenRecorder",
-                title: running ? recorder.stopButton : recorder.pageTitle,
+                title: videoTakeID != nil ? recorder.stopButton : recorder.pageTitle,
                 subtitle: area(.screenRecorder, under: recorder.pageTitle),
-                icon: .symbol(running ? "stop.circle" : "record.circle"),
+                icon: .symbol(videoTakeID != nil ? "stop.circle" : "record.circle"),
                 shortcut: roleShortcut(.screenRecorder),
-                trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
-                run: { _ in afterBeat { ScreenRecorderService.shared.toggle() } }))
+                trouble: videoTrouble,
+                run: { _ in afterBeat {
+                    ScreenRecorderService.shared.runVideoCommand(takeID: videoTakeID, pendingStart: pendingVideoStart)
+                } }))
+            let audio = RecorderSelectionAudioOptions()
+            let audioTakeID = ScreenRecorderService.shared.activeAudioTakeID
+            let recordingAudio = audioTakeID != nil
+            let audioTrouble: CommandBarEntry.Trouble?
+            if recordingAudio {
+                audioTrouble = nil
+            } else if ScreenRecorderService.shared.hasActiveCapture || !ScreenCaptureService.shared.canStartAudioCapture {
+                audioTrouble = .warning(recorder.recorderBusy)
+            } else if !audio.hasSource {
+                audioTrouble = .warning(recorder.audioSourcesRequired)
+            } else if (audio.systemAudio && !Permissions.shared.screenRecording)
+                        || (audio.microphone && Permissions.shared.microphone != .granted) {
+                audioTrouble = .needsPermission
+            } else {
+                audioTrouble = nil
+            }
+            let audioShortcutFailed = ScreenCaptureService.shared.toolShortcutRegistrationFailures.contains(.audioRecording)
+            entries.append(CommandBarEntry(
+                id: "action.audioRecorder",
+                title: recordingAudio ? recorder.stopButton : recorder.audioRecordButton,
+                subtitle: area(.screenRecorder),
+                keywords: recorder.audioRecordButton,
+                icon: .symbol(recordingAudio ? "stop.circle" : "waveform"),
+                shortcut: audioShortcutFailed ? nil : roleShortcut(.audioRecorder),
+                isActive: recordingAudio,
+                trouble: audioTrouble,
+                run: { _ in afterBeat {
+                    if let audioTakeID {
+                        ScreenRecorderService.shared.stopAudioRecording(takeID: audioTakeID)
+                    } else {
+                        ScreenRecorderService.shared.toggleAudioRecording(allowsStarting: true, allowsStopping: false)
+                    }
+                } }))
         }
         if AppFeature.screenshot.isAvailable || AppFeature.screenRecorder.isAvailable {
             let recent = FeatureStrings.recentCaptures(language)

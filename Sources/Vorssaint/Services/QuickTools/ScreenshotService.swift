@@ -112,6 +112,12 @@ final class ScreenshotService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        ScreenCaptureService.updateConflictingShortcuts {
+            syncScreenshotShortcuts()
+        }
+    }
+
+    private func syncScreenshotShortcuts() {
         guard AppFeature.screenshot.isAvailable else {
             fullScreenShortcutRegistrationFailed = false
             lastCaptureShortcutRegistrationFailed = false

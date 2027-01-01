@@ -208,6 +208,10 @@ enum CommandBarRowShortcuts {
 
     /// Whether a combination is worth registering at all. A bare letter would
     /// take that letter away from every app on the Mac.
+    static func reserves(_ shortcut: GlobalShortcut, in bindings: [String: GlobalShortcut]) -> Bool {
+        bindings.values.contains { $0 == shortcut && isUsable($0) }
+    }
+
     static func isUsable(_ shortcut: GlobalShortcut) -> Bool {
         !shortcut.modifiers.isEmpty
     }

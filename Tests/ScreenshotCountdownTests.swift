@@ -12,8 +12,11 @@ enum ScreenshotCountdownTests {
         var countdownGeneration = 0
         var selection: Bool?
         var selections: [ScreenCaptureTool] = []
+        var allowsAudioKeyboardStart = true
         func beginSelection(tools: [ScreenCaptureTool], selected: ScreenCaptureTool,
-                            showsCaptureMenu: Bool, dedicatedTextCapture: Bool) {
+                            showsCaptureMenu: Bool, dedicatedTextCapture: Bool,
+                            allowsAudioKeyboardStart: Bool) {
+            self.allowsAudioKeyboardStart = allowsAudioKeyboardStart
             selections.append(selected)
         }
     }
@@ -32,12 +35,15 @@ enum ScreenshotCountdownTests {
     final class ScreenRecorderService {
         static let shared = ScreenRecorderService()
         var hasActiveCapture = false
+        var audioToggles = 0
+        func toggleAudioRecording() { audioToggles += 1 }
         func stopOrCancelActiveCapture() -> Bool { false }
         func prepareForSelection() -> Bool { true }
     }
     final class Permissions {
         static let shared = Permissions()
-        let screenRecording = true
+        var screenRecording = true
+        var accessibility = true
         func requestScreenRecording() {}
     }
     final class ColorSamplerService {
@@ -91,8 +97,16 @@ enum ScreenshotCountdownTests {
         suite.expect(QuickToolHUD.ticks == [3, 3] && chooser.countdown == nil
                      && chooser.selections.isEmpty && screenshot.captures == 0,
                      "full-screen and scrolling actions cancel each other's countdown in either order")
+        suite.expect(chooser.canStartAudioCapture, "audio can start before a screenshot countdown")
         screenshot.captureScrolling()
+        suite.expect(!chooser.canStartAudioCapture, "audio admission closes when a real screenshot countdown starts")
         for _ in 0..<3 { Clock.main.advance() }
+        suite.expect(chooser.canStartAudioCapture, "audio admission reopens when the countdown completes")
+        screenshot.captureFullScreen()
+        suite.expect(!chooser.canStartAudioCapture && chooser.cancelCountdownIfActive()
+                     && chooser.canStartAudioCapture,
+                     "cancelling an active screenshot countdown immediately reopens audio admission")
+        Clock.main.advance()
         screenshot.captureFullScreen()
         for _ in 0..<3 { Clock.main.advance() }
         suite.expect(chooser.selections == [.scrolling] && screenshot.captures == 1
@@ -153,6 +167,27 @@ enum ScreenshotCountdownTests {
 
         recorder.hasActiveCapture = false
         checkPanel(suite)
+
+        let previousSelectionCount = chooser.selections.count
+        let previousAudioToggles = recorder.audioToggles
+        Permissions.shared.screenRecording = false
+        defer {
+            Permissions.shared.screenRecording = true
+            Permissions.shared.accessibility = true
+        }
+        defaults.set(0, forKey: DefaultsKey.screenshotDelay)
+        chooser.capture(initial: .screenshot)
+        suite.expect(chooser.selections.last == .audioRecording && !chooser.allowsAudioKeyboardStart,
+                     "the visible menu offers audio without Screen Recording access but Return cannot start it")
+        Permissions.shared.screenRecording = true
+        Permissions.shared.accessibility = false
+        chooser.capture(initial: .recording)
+        suite.expect(chooser.selections.last == .audioRecording && !chooser.allowsAudioKeyboardStart,
+                     "the visible menu offers audio without Accessibility but Return cannot start it")
+        chooser.capture(initial: .audioRecording, fromShortcut: true)
+        suite.expect(recorder.audioToggles == previousAudioToggles + 1
+                     && chooser.selections.count == previousSelectionCount + 2,
+                     "the audio shortcut routes directly to the audio recorder without the chooser")
     }
 
     static var screen = CGRect(x: -20000, y: -20000, width: 1200, height: 900)

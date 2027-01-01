@@ -5,17 +5,22 @@ import AVFoundation
 import AppKit
 import CoreMedia
 
-/// The two choices shown while the area is being picked. They write through to
+/// The two audio choices shared by both recorder modes. They write through to
 /// preferences immediately, so the selection and Settings always start alike.
 final class RecorderSelectionAudioOptions: ObservableObject {
+    private let defaults: UserDefaults
+
     @Published var systemAudio: Bool {
-        didSet { UserDefaults.standard.set(systemAudio, forKey: DefaultsKey.recorderSystemAudio) }
+        didSet { defaults.set(systemAudio, forKey: DefaultsKey.recorderSystemAudio) }
     }
     @Published var microphone: Bool {
-        didSet { UserDefaults.standard.set(microphone, forKey: DefaultsKey.recorderMicrophone) }
+        didSet { defaults.set(microphone, forKey: DefaultsKey.recorderMicrophone) }
     }
 
+    var hasSource: Bool { RecorderSupport.hasAudioSource(systemAudio: systemAudio, microphone: microphone) }
+
     init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         systemAudio = defaults.bool(forKey: DefaultsKey.recorderSystemAudio)
         microphone = defaults.bool(forKey: DefaultsKey.recorderMicrophone)
     }
@@ -447,9 +452,75 @@ final class ScreenRecorderService: ObservableObject {
         ScreenCaptureService.shared.capture(initial: .recording)
     }
 
+    var isRecordingAudio: Bool {
+        isRecording && session?.isAudioOnly == true && !isFinishing
+    }
+
+    var activeAudioTakeID: UUID? {
+        isRecordingAudio ? session?.take.id : nil
+    }
+
+    func stopAudioRecording(takeID: UUID) {
+        guard activeAudioTakeID == takeID, !isTerminating else { return }
+        stop()
+    }
+
+    var activeVideoTakeID: UUID? {
+        guard !isFinishing, session?.isAudioOnly == false else { return nil }
+        return session?.take.id
+    }
+
+    var pendingVideoStart: Int? {
+        countdownIsPending || (isPreparingRecording && !isPendingAudioStart) ? pendingStartGeneration : nil
+    }
+
+    func runVideoCommand(takeID: UUID?, pendingStart: Int?) {
+        guard !isTerminating else { return }
+        if let takeID {
+            guard activeVideoTakeID == takeID else { return }
+            stop()
+        } else if let pendingStart {
+            guard pendingVideoStart == pendingStart else { return }
+            _ = stopOrCancelActiveCapture()
+        } else {
+            guard !hasActiveCapture else { return }
+            toggle()
+        }
+    }
+
+    func toggleAudioRecording(allowsStarting: Bool = true, allowsStopping: Bool = true) {
+        guard AppFeature.screenRecorder.isAvailable, !isTerminating else { return }
+        if allowsStarting, !hasActiveCapture, !checkAudioCaptureAvailability() { return }
+        let audio = RecorderSelectionAudioOptions()
+        switch RecorderSupport.audioShortcutAction(isActive: hasActiveCapture,
+                                                    isRecordingAudio: isRecordingAudio,
+                                                    hasSource: audio.hasSource) {
+        case .start:
+            guard allowsStarting else { return }
+            recordAudio(systemAudio: audio.systemAudio, microphone: audio.microphone)
+        case .stop:
+            if allowsStopping { stop() }
+        case .ignore:
+            break
+        case .needsSource:
+            guard allowsStarting else { return }
+            QuickToolHUD.show(icon: "waveform", message: strings.audioSourcesRequired)
+        }
+    }
+
+    private func checkAudioCaptureAvailability() -> Bool {
+        guard ScreenCaptureService.shared.canStartAudioCapture else {
+            // Keep the current chooser or countdown visible.
+            NSSound.beep()
+            return false
+        }
+        return true
+    }
+
     func recordAudio(systemAudio: Bool, microphone: Bool) {
         guard !isTerminating, AppFeature.screenRecorder.isAvailable, !hasActiveCapture,
-              systemAudio || microphone else { return }
+              RecorderSupport.hasAudioSource(systemAudio: systemAudio, microphone: microphone) else { return }
+        guard checkAudioCaptureAvailability() else { return }
         guard RecorderSupport.canStart(freeBytes: RecorderTakeStore.shared.freeBytes()) else {
             reportNoSpace()
             return
@@ -871,17 +942,19 @@ final class ScreenRecorderService: ObservableObject {
             isFinishing = false
         }
         if session.isAudioOnly { releaseSession() }
+        let discardStartup = RecorderSupport.shouldDiscardCancelledAudioStartup(
+            cancelled: cancelsAudioStartup, written: written, noMedia: session.finalizationFailure == .noMedia)
         if isTerminating, session.isAudioOnly {
             // A session may have received samples before its start callback
             // reached the UI. Keep the finalized private master for recovery.
-            if !written, cancelsAudioStartup, session.finalizationFailure == .noMedia {
+            if discardStartup {
                 RecorderTakeStore.shared.delete(session.take)
             } else {
                 RecorderTakeStore.shared.finishAudioCapture(session.take, written: written)
             }
             return
         }
-        if cancelsAudioStartup {
+        if discardStartup {
             RecorderTakeStore.shared.delete(session.take)
         } else if written {
             if session.isAudioOnly { RecorderTakeStore.shared.finishAudioCapture(session.take, written: true) }

@@ -163,6 +163,8 @@ enum ScreenshotSelectionRefreshContract {
             var onSelectionProgressChange: ((Bool) -> Void)?
             var availableTools = ScreenCaptureTool.allCases
             var onSelect: ((ScreenCaptureTool) -> Void)?
+            var onStartAudio: (() -> Void)?
+            var allowsAudioKeyboardStart = true
             func select(_ tool: ScreenCaptureTool) { onSelect?(tool) }
         }
         let supportsScrollingCapture = true
@@ -337,6 +339,19 @@ enum ScreenshotSelectionRefreshContract {
                 expect(false, "keyboard confirmation returns the existing capture result for \(tool)")
             }
         }
+        let audio = Chooser(.audioRecording)
+        var audioStarts = 0
+        audio.screenCaptureOptions?.onStartAudio = { audioStarts += 1 }
+        audio.screenCaptureOptions?.allowsAudioKeyboardStart = false
+        audio.confirmSelectionWithKeyboard()
+        expect(audioStarts == 0, "Return after permission fallback does not start audio")
+        audio.screenCaptureOptions?.allowsAudioKeyboardStart = true
+        audio.confirmSelectionWithKeyboard()
+        expect(audioStarts == 1 && audio.outcome == nil && !audio.acceptsCaptureInput,
+               "Return starts audio without selecting a display and region input is disabled")
+        audio.finished = true
+        audio.confirmSelectionWithKeyboard()
+        expect(audioStarts == 1, "a closed audio chooser ignores trailing Return events")
         for restricted in ["dragged region", "scrolling"] {
             let c = Chooser(.screenshot)
             c.requiresDraggedRegion = restricted == "dragged region"
@@ -349,12 +364,12 @@ enum ScreenshotSelectionRefreshContract {
                 let c = Chooser(tool)
                 Chooser.lastRegion = display.map { ($0, CGRect(x: 0, y: 0, width: 20, height: 20)) }
                 let available = display == 1 || display == 2
-                expect(c.offersRepeatLastRegion == (available && tool != .color),
+                expect(c.offersRepeatLastRegion == (available && tool != .color && tool.requiresScreenSelection),
                        "repeat is offered only for a stored display and a tool that accepts regions")
                 expect(c.repeatTargetPanel?.displayID == (available ? display : nil),
                        "repeat targets its stored display even when the pointer is on another display")
                 c.repeatLastRegion()
-                expect((c.outcome != nil) == (available && tool != .color),
+                expect((c.outcome != nil) == (available && tool != .color && tool.requiresScreenSelection),
                        "the repeat hint agrees with the production confirmation path")
             }
         }

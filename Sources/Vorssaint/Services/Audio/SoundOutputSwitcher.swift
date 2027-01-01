@@ -21,6 +21,7 @@ final class SoundOutputSwitcher: ObservableObject {
     func syncWithPreferences() {
         AppFeature.soundOutputSwitcher.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.soundOutputSwitcherEnabled)
+            && !ShortcutCapture.isCapturing
             ? registerHotkey()
             : unregisterHotkey()
     }
@@ -77,6 +78,7 @@ final class SoundOutputSwitcher: ObservableObject {
         }
         let id = EventHotKeyID(signature: 0x5655_534F, id: 4) // 'VUSO'
         var ref: EventHotKeyRef?
+        ScreenCaptureService.yieldAudioShortcut(to: shortcut, storageKey: DefaultsKey.soundOutputSwitcherShortcut)
         let status = RegisterEventHotKey(shortcut.carbonKeyCode,
                                          shortcut.carbonModifiers,
                                          id,
