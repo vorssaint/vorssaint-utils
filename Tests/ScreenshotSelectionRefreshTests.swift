@@ -150,6 +150,7 @@ enum ScreenshotSelectionRefreshContract {
             let image: CGImage
             let scale: CGFloat
             let anchorRect: CGRect
+            var quickCopy: Bool = false
         }
         enum Outcome {
             case captured(Capture), region(RecorderSupport.Region), scrollingRegion(
@@ -226,8 +227,9 @@ enum ScreenshotSelectionRefreshContract {
             finished = true
         }
         func captureLive(
-            displayID: CGDirectDisplayID, pixelRect: CGRect?, scale: CGFloat, anchorRect: CGRect
-        ) { finish(.captured(Capture(image: CGImage(excluded: []), scale: scale, anchorRect: anchorRect))) }
+            displayID: CGDirectDisplayID, pixelRect: CGRect?, scale: CGFloat, anchorRect: CGRect,
+            quickCopy: Bool = false
+        ) { finish(.captured(Capture(image: CGImage(excluded: []), scale: scale, anchorRect: anchorRect, quickCopy: quickCopy))) }
     }
 
     enum QuickToolsSupport {

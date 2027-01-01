@@ -387,10 +387,11 @@ enum ScreenshotSupport {
     static func quickPreviewPresentation(defaultAction: ScreenshotDefaultAction,
                                          saved: Bool,
                                          copied: Bool,
+                                         quickCopy: Bool = false,
                                          defaults: UserDefaults) -> QuickPreviewPresentation {
         guard shouldShowQuickPreview(
             defaultAction: defaultAction, saved: saved, copied: copied,
-            confirmationEnabled: defaults.bool(forKey: DefaultsKey.screenshotPreviewEnabled))
+            confirmationEnabled: !quickCopy && defaults.bool(forKey: DefaultsKey.screenshotPreviewEnabled))
         else { return .hidden }
         guard automaticActionSucceeded(defaultAction, saved: saved, copied: copied) else {
             return .shown(dismissInterval: recoveryPreviewDismissInterval)

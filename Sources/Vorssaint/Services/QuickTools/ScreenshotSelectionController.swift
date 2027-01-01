@@ -23,6 +23,8 @@ final class ScreenshotSelectionController {
         /// The captured area in Cocoa global coordinates.
         let anchorRect: CGRect
         var sourceFormat: MediaImageFormat = .png
+        /// Holding Control at confirmation copies directly without the confirmation preview.
+        var quickCopy: Bool = false
     }
 
     /// What the caller wants out of the same gesture. The screenshot tool
@@ -440,7 +442,7 @@ final class ScreenshotSelectionController {
             case kVK_Escape:
                 self.finish(.cancelled)
             case kVK_Return, kVK_ANSI_KeypadEnter:
-                self.confirmSelectionWithKeyboard()
+                self.confirmSelectionWithKeyboard(quickCopy: event.modifierFlags.contains(.control))
             case kVK_Space:
                 if let panel = self.panelUnderMouse(), panel.overlayView.isDragging {
                     // Holding Space moves the in-progress selection.
@@ -619,7 +621,7 @@ final class ScreenshotSelectionController {
 
     // MARK: - Confirmations (called by the views)
 
-    private func confirmSelectionWithKeyboard() {
+    private func confirmSelectionWithKeyboard(quickCopy: Bool = false) {
         if isPickingColor {
             guard acceptsCaptureInput, !panels.contains(where: { $0.overlayView.isDragging }),
                   let panel = panelUnderMouse() else { return }
@@ -628,7 +630,7 @@ final class ScreenshotSelectionController {
                                 y: panel.screenFrame.maxY - location.y)
             confirmColor(at: point, on: panel)
         } else if acceptsWindowClick {
-            captureFullDisplayUnderMouse()
+            captureFullDisplayUnderMouse(quickCopy: quickCopy)
         }
     }
 
@@ -665,7 +667,8 @@ final class ScreenshotSelectionController {
             scale: scale)
     }
 
-    fileprivate func confirmRegion(_ viewRect: CGRect, on panel: ScreenshotOverlayPanel) {
+    fileprivate func confirmRegion(_ viewRect: CGRect, on panel: ScreenshotOverlayPanel,
+                                   quickCopy: Bool = false) {
         guard acceptsCaptureInput, activeMode != .color,
               viewRect.width >= 1, viewRect.height >= 1 else { return }
         markCapturePending()
@@ -679,7 +682,7 @@ final class ScreenshotSelectionController {
             return
         }
         if panel.frozenImage != nil {
-            finishFrozenCrop(at: viewRect, on: panel)
+            finishFrozenCrop(at: viewRect, on: panel, quickCopy: quickCopy)
         } else {
             captureLive(displayID: panel.displayID,
                         pixelRect: ScreenshotSupport.imagePixelRect(
@@ -689,12 +692,14 @@ final class ScreenshotSelectionController {
                         scale: panel.pixelScale,
                         anchorRect: ScreenshotSupport.cocoaRect(
                             fromFlippedView: viewRect,
-                            screenFrame: panel.screenFrame))
+                            screenFrame: panel.screenFrame),
+                        quickCopy: quickCopy)
         }
     }
 
     /// A dragged rectangle selects everything visible in that part of the still.
-    private func finishFrozenCrop(at viewRect: CGRect, on panel: ScreenshotOverlayPanel) {
+    private func finishFrozenCrop(at viewRect: CGRect, on panel: ScreenshotOverlayPanel,
+                                  quickCopy: Bool = false) {
         guard let frozen = panel.frozenImage,
               let cropped = frozen.cropping(to: ScreenshotSupport.imagePixelRect(
                   fromView: viewRect,
@@ -708,12 +713,14 @@ final class ScreenshotSelectionController {
             scale: panel.pixelScale,
             anchorRect: ScreenshotSupport.cocoaRect(
                 fromFlippedView: viewRect,
-                screenFrame: panel.screenFrame))))
+                screenFrame: panel.screenFrame),
+            quickCopy: quickCopy)))
     }
 
     fileprivate func confirmWindow(_ windowID: CGWindowID,
                                    frame: CGRect,
-                                   on panel: ScreenshotOverlayPanel) {
+                                   on panel: ScreenshotOverlayPanel,
+                                   quickCopy: Bool = false) {
         guard acceptsCaptureInput, activeMode != .color else { return }
         markCapturePending()
         if scrollingCaptureEnabled {
@@ -743,22 +750,24 @@ final class ScreenshotSelectionController {
                 scale: capture.scale,
                 anchorRect: ScreenshotSupport.cocoaRect(
                     fromFlippedView: frame,
-                    screenFrame: panel.screenFrame))))
+                    screenFrame: panel.screenFrame),
+                quickCopy: quickCopy)))
         }
     }
 
-    private func captureFullDisplayUnderMouse() {
+    private func captureFullDisplayUnderMouse(quickCopy: Bool = false) {
         guard acceptsCaptureInput, activeMode != .color else { return }
         guard let panel = panelUnderMouse() else { return }
-        captureFullDisplay(on: panel)
+        captureFullDisplay(on: panel, quickCopy: quickCopy)
     }
 
-    fileprivate func captureFullScreenFromControl(on panel: ScreenshotOverlayPanel) {
+    fileprivate func captureFullScreenFromControl(on panel: ScreenshotOverlayPanel,
+                                                  quickCopy: Bool = false) {
         guard offersFullScreenCapture else { return }
-        captureFullDisplay(on: panel)
+        captureFullDisplay(on: panel, quickCopy: quickCopy)
     }
 
-    private func captureFullDisplay(on panel: ScreenshotOverlayPanel) {
+    private func captureFullDisplay(on panel: ScreenshotOverlayPanel, quickCopy: Bool = false) {
         markCapturePending()
         if activeMode == .geometry {
             let whole = CGRect(origin: .zero, size: panel.screenFrame.size)
@@ -769,12 +778,14 @@ final class ScreenshotSelectionController {
         if let frozen = panel.frozenImage {
             finish(.captured(Capture(image: frozen,
                                      scale: panel.pixelScale,
-                                     anchorRect: panel.screenFrame)))
+                                     anchorRect: panel.screenFrame,
+                                     quickCopy: quickCopy)))
         } else {
             captureLive(displayID: panel.displayID,
                         pixelRect: nil,
                         scale: panel.pixelScale,
-                        anchorRect: panel.screenFrame)
+                        anchorRect: panel.screenFrame,
+                        quickCopy: quickCopy)
         }
     }
 
@@ -810,7 +821,8 @@ final class ScreenshotSelectionController {
     private func captureLive(displayID: CGDirectDisplayID,
                              pixelRect: CGRect?,
                              scale: CGFloat,
-                             anchorRect: CGRect) {
+                             anchorRect: CGRect,
+                             quickCopy: Bool = false) {
         retirePanels()
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -836,7 +848,8 @@ final class ScreenshotSelectionController {
             }
             self.finish(.captured(Capture(image: image,
                                           scale: scale,
-                                          anchorRect: anchorRect)))
+                                          anchorRect: anchorRect,
+                                          quickCopy: quickCopy)))
         }
     }
 
@@ -1151,7 +1164,8 @@ private final class ScreenshotOverlayView: NSView {
         let fullScreen = PassThroughHostingView(interactiveRootView: FullScreenCaptureButton(
             action: { [weak controller, weak panel] in
                 guard let controller, let panel else { return }
-                controller.captureFullScreenFromControl(on: panel)
+                let quickCopy = NSApp.currentEvent?.modifierFlags.contains(.control) == true
+                controller.captureFullScreenFromControl(on: panel, quickCopy: quickCopy)
             },
             hoverChanged: { hoverRelay.update($0) }))
         fullScreenHost = fullScreen
@@ -1386,11 +1400,13 @@ private final class ScreenshotOverlayView: NSView {
             return
         }
 
+        let quickCopy = event.modifierFlags.contains(.control)
         let clicked = ScreenshotSupport.isClick(from: origin, to: point)
         if clicked {
             if controller.acceptsWindowClick,
                let target = ScreenshotSupport.window(at: point, in: windows) {
-                controller.confirmWindow(target.windowID, frame: target.frame, on: panel)
+                controller.confirmWindow(target.windowID, frame: target.frame, on: panel,
+                                         quickCopy: quickCopy)
             }
             selection = .zero
             needsDisplay = true
@@ -1403,7 +1419,7 @@ private final class ScreenshotOverlayView: NSView {
             needsDisplay = true
             return
         }
-        controller.confirmRegion(selection, on: panel)
+        controller.confirmRegion(selection, on: panel, quickCopy: quickCopy)
     }
 
     func refreshGuideVisibility() {

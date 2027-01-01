@@ -2921,8 +2921,8 @@ def main():
         "    private func applySource(",
         "    private func loadLiveLoupeImages()",
         "    private func markCapturePending()",
-        "    private func confirmSelectionWithKeyboard()",
-        "    private func captureFullDisplayUnderMouse()",
+        "    private func confirmSelectionWithKeyboard(",
+        "    private func captureFullDisplayUnderMouse(",
         "    fileprivate func captureFullScreenFromControl(",
         "    private func captureFullDisplay(",
         "    private func repeatLastRegion()",
@@ -2982,7 +2982,7 @@ def main():
           + "var isPickingColor = false\nvar acceptsCaptureInput = true\n"
           + "var panels: [ScreenshotOverlayPanel] = []\nvar currentPointerLocation: CGPoint?\n"
           + 'func finish(_ outcome: Outcome) { actions.append("cancel") }\n'
-          + 'func captureFullDisplayUnderMouse() { actions.append("fullDisplay") }\n'
+          + 'func captureFullDisplayUnderMouse(quickCopy: Bool = false) { actions.append(quickCopy ? "fullDisplay:quickCopy" : "fullDisplay") }\n'
           + 'func confirmColor(at point: CGPoint, on panel: ScreenshotOverlayPanel) { actions.append("color") }\n'
           + "func panelUnderMouse() -> ScreenshotOverlayPanel? { draggingPanel }\n"
           + 'func repeatLastRegion() { actions.append("repeat") }\n'
@@ -2995,7 +2995,7 @@ def main():
           + "func nudgePointer(keyCode: Int, fast: Bool) {}\nfunc attach() { installKeyMonitor() }\n"
           + declaration(selection, "    private static func isRepeatRegionKey(")
           + declaration(selection, "    private static func matchesShortcutKey(")
-          + declaration(selection, "    private func confirmSelectionWithKeyboard()")
+          + declaration(selection, "    private func confirmSelectionWithKeyboard(")
           + declaration(selection, "    private func installKeyMonitor()")
           + "}\n}\n")
     hop = "Sources/Vorssaint/Services/Switcher/SpaceHop.swift"
