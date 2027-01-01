@@ -49,6 +49,13 @@ final class NotchTimerAlert {
         }
     }
 
+    /// Only a natural deadline opens an alarm window. Finishing a Pomodoro
+    /// manually must stay quiet even after a wake or preference change.
+    func resume(enabled: Bool) {
+        guard deadline != nil else { return }
+        start(enabled: enabled)
+    }
+
     func suspend() {
         task?.cancel(); task = nil
         stopSound()

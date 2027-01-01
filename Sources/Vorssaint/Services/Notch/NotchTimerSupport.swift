@@ -112,7 +112,7 @@ struct NotchTimerSession: Equatable {
     var hasSession: Bool { isRunning || isPaused || completed }
     var deadline: TimeInterval? { countsUp ? nil : anchor }
     var cycleFinished: Bool { mode == .pomodoro && completed && completedFocuses >= configuration.totalSessions }
-    var canStartNext: Bool { mode == .pomodoro && completed && !cycleFinished }
+    var canAdvance: Bool { mode == .pomodoro && hasSession && !cycleFinished }
     var sessionNumber: Int {
         min(configuration.totalSessions, completedFocuses + (phase == .focus && !completed ? 1 : 0))
     }
@@ -147,11 +147,15 @@ struct NotchTimerSession: Equatable {
 
     @discardableResult mutating func finishIfDue(at now: TimeInterval) -> Bool {
         guard let deadline, now.isFinite, now >= deadline else { return false }
+        finishPhase()
+        return true
+    }
+
+    private mutating func finishPhase() {
         anchor = nil
         pausedReading = nil
         completed = true
         if phase == .focus { completedFocuses += 1 }
-        return true
     }
 
     mutating func pause(at now: TimeInterval) {
@@ -167,14 +171,20 @@ struct NotchTimerSession: Equatable {
         anchor = countsUp ? now - reading : now + reading
     }
 
-    var nextPhase: NotchTimerPhase {
-        phase == .focus ? (completedFocuses.isMultiple(of: configuration.longBreakInterval) ? .longBreak : .shortBreak) : .focus
+    /// The button previews the same break before and after the focus deadline.
+    var nextPhase: NotchTimerPhase? {
+        guard canAdvance else { return nil }
+        guard phase == .focus else { return .focus }
+        guard sessionNumber < configuration.totalSessions else { return nil }
+        return sessionNumber.isMultiple(of: configuration.longBreakInterval) ? .longBreak : .shortBreak
     }
 
     /// A new phase always starts by an explicit action. Returning from a long
     /// sleep cannot silently complete work/break cycles the user never took.
-    mutating func startNext(at now: TimeInterval) {
-        guard canStartNext, now.isFinite else { return }
+    mutating func advance(at now: TimeInterval) {
+        guard canAdvance, now.isFinite else { return }
+        if !completed { finishPhase() }
+        guard let nextPhase else { return }
         phase = nextPhase
         duration = Double(phase == .focus ? configuration.focusMinutes
             : phase == .longBreak ? configuration.longBreakMinutes : configuration.shortBreakMinutes) * 60

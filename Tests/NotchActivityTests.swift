@@ -11,6 +11,7 @@ enum NotchActivityTests {
         alertContracts(suite)
         lowBatteryContracts(suite)
         pomodoroContracts(suite)
+        pomodoroAdvanceContracts(suite)
         stopwatchContracts(suite)
         modePickerContracts(suite)
         rulerContracts(suite)
@@ -196,7 +197,7 @@ enum NotchActivityTests {
         alert.start(enabled: false)
         settle()
         suite.expect(sounds == 0, "a timer completed with sound disabled stays silent")
-        alert.start(enabled: true)
+        alert.resume(enabled: true)
         suite.expect(sounds == 1, "an enabled sound alarm alerts immediately")
         alert.start(enabled: true)
         suite.expect(sounds == 1, "preference synchronization does not duplicate a pending alarm")
@@ -230,8 +231,9 @@ enum NotchActivityTests {
         suite.expect(sounds == expiredSounds + 1, "a new timer phase gets a fresh alert budget")
         alert.stop()
         let cancelledSounds = sounds
+        alert.resume(enabled: true)
         settle()
-        suite.expect(sounds == cancelledSounds, "dismissal prevents delayed playback")
+        suite.expect(sounds == cancelledSounds, "preference sync cannot start an alarm after a manual advance")
     }
 
     private static func timerContracts(_ suite: TestSuite) {
@@ -341,13 +343,13 @@ enum NotchActivityTests {
             suite.expect(session.finishIfDue(at: now), "each focus deadline completes")
             suite.expect(session.completedFocuses == round && !session.isRunning, "focus completion waits for explicit continuation")
             suite.expect(session.nextPhase == (round == 4 ? .longBreak : .shortBreak), "the fourth completed focus schedules a long break")
-            session.startNext(at: now)
+            session.advance(at: now)
             let breakDuration: TimeInterval = round == 4 ? 900 : 300
             suite.expect(session.duration == breakDuration, "break durations distinguish the short and long phases")
             now += breakDuration
             _ = session.finishIfDue(at: now)
             suite.expect(session.nextPhase == .focus, "a completed break returns to focus")
-            session.startNext(at: now)
+            session.advance(at: now)
         }
         now += 100_000
         suite.expect(session.finishIfDue(at: now) && session.completedFocuses == 5 && session.completed,
@@ -358,13 +360,60 @@ enum NotchActivityTests {
         suite.expect(request.isCancelled, "closing a mirror cancels queued configuration idempotently")
     }
 
+    private static func pomodoroAdvanceContracts(_ suite: TestSuite) {
+        var session = NotchTimerSession()
+        func expectUnchanged(_ reason: String) {
+            let before = session
+            session.advance(at: 50)
+            suite.expect(!session.canAdvance && session == before, reason)
+        }
+        expectUnchanged("Next is unavailable before starting")
+        for mode in [NotchTimerMode.timer, .stopwatch] {
+            session.start(mode: mode, minutes: 1, now: 0)
+            expectUnchanged("Next leaves a running \(mode) alone")
+            session.pause(at: 10)
+            expectUnchanged("Next leaves a paused \(mode) alone")
+            session.cancel()
+        }
+
+        let config = NotchPomodoroConfiguration(focusMinutes: 10, shortBreakMinutes: 2,
+                                               longBreakMinutes: 7, longBreakInterval: 2, totalSessions: 3)
+        session.start(mode: .pomodoro, minutes: 1, now: 0, configuration: config)
+        let initial = session
+        session.advance(at: .nan)
+        suite.expect(session == initial && session.nextPhase == .shortBreak,
+                     "the first focus previews a short break and rejects invalid times")
+        session.advance(at: 30)
+        suite.expect(session.phase == .shortBreak && session.completedFocuses == 1 && session.deadline == 150,
+                     "Next starts the full short break immediately and advances the focus count once")
+        session.pause(at: 40)
+        session.advance(at: 100)
+        suite.expect(session.phase == .focus && session.sessionNumber == 2 && session.deadline == 700
+                     && !session.isPaused && !session.finishIfDue(at: 150),
+                     "a paused break gives way to a running focus that ignores the old deadline")
+        session.pause(at: 160)
+        suite.expect(session.nextPhase == .longBreak, "the paused second focus previews its scheduled long break")
+        session.advance(at: 200)
+        suite.expect(session.phase == .longBreak && session.completedFocuses == 2 && session.deadline == 620
+                     && !session.isPaused && !session.finishIfDue(at: 600),
+                     "advancing a paused focus starts the configured long break with a fresh deadline")
+        session.advance(at: 610)
+        suite.expect(session.phase == .focus && session.sessionNumber == 3 && session.deadline == 1_210
+                     && session.nextPhase == nil && session.canAdvance,
+                     "Next during a long break starts the last focus, which offers Finish")
+        session.advance(at: 620)
+        suite.expect(session.cycleFinished && session.completedFocuses == 3 && session.deadline == nil,
+                     "finishing early ends the cycle without another break")
+        expectUnchanged("the final focus cannot be counted twice")
+    }
+
     private static func pomodoroContracts(_ suite: TestSuite) {
         let config = NotchPomodoroConfiguration(focusMinutes: 10, shortBreakMinutes: 2,
                                               longBreakMinutes: 7, longBreakInterval: 2, totalSessions: 3)
         var session = NotchTimerSession()
         session.start(mode: .pomodoro, minutes: 1, now: 0, configuration: config)
-        suite.expect(session.duration == 600 && session.sessionNumber == 1 && !session.canStartNext,
-               "custom focus duration starts the first session and cannot be skipped while active")
+        suite.expect(session.duration == 600 && session.sessionNumber == 1 && session.canAdvance,
+               "custom focus duration starts the first session with Next available")
         session.pause(at: 100)
         session.resume(at: 1_000)
         suite.expect(session.deadline == 1_500 && session.configuration == config,
@@ -376,29 +425,29 @@ enum NotchActivityTests {
             suite.expect(session.sessionNumber == round && !session.finishIfDue(at: now + 1),
                    "completed phases retain their progress and reject duplicate completion")
             if round == 3 { break }
-            suite.expect(session.canStartNext && !session.cycleFinished, "unfinished cycles offer explicit continuation")
-            session.startNext(at: now)
+            suite.expect(session.canAdvance && !session.cycleFinished, "unfinished cycles offer explicit continuation")
+            session.advance(at: now)
             let expectedBreak = round == 1 ? 120.0 : 420.0
             suite.expect(session.duration == expectedBreak && session.phase == (round == 1 ? .shortBreak : .longBreak),
                    "configured interval chooses the correct short or long break duration")
             now += expectedBreak
             _ = session.finishIfDue(at: now)
             suite.expect(session.completedFocuses == round, "breaks do not count toward the focus-session goal")
-            session.startNext(at: now)
+            session.advance(at: now)
             suite.expect(session.phase == .focus && session.duration == 600 && session.sessionNumber == round + 1,
                    "each new focus uses the same configuration and advances visible progress")
             now += 600
         }
-        suite.expect(session.cycleFinished && !session.canStartNext && !session.isRunning,
+        suite.expect(session.cycleFinished && !session.canAdvance && !session.isRunning,
                "the final focus ends the cycle without an extra break")
         let finished = session
-        session.startNext(at: now + 1)
+        session.advance(at: now + 1)
         suite.expect(session == finished, "continuation cannot restart a finished cycle")
         session.cancel()
         session.start(mode: .pomodoro, minutes: 1, now: 0,
                       configuration: NotchPomodoroConfiguration(longBreakInterval: 1, totalSessions: 1))
         _ = session.finishIfDue(at: 100_000)
-        suite.expect(session.cycleFinished && session.completedFocuses == 1 && !session.canStartNext,
+        suite.expect(session.cycleFinished && session.completedFocuses == 1 && !session.canAdvance,
                "a one-session goal ends at focus completion even when a long break would otherwise be due")
         let bounded = NotchPomodoroConfiguration(focusMinutes: Int.max, shortBreakMinutes: Int.min,
             longBreakMinutes: Int.max, longBreakInterval: 0, totalSessions: Int.max)
@@ -1044,13 +1093,13 @@ enum NotchActivityTests {
         session.pause(at: 60)
         suite.expect(!NotchTimerSupport.showsActivity(session, in: defaults), "a paused countdown stays hidden")
         session.resume(at: 60)
-        suite.expect(session.isRunning && session.finishIfDue(at: 25 * 60) && session.canStartNext,
+        suite.expect(session.isRunning && session.finishIfDue(at: 25 * 60) && session.canAdvance,
                "a hidden Pomodoro still completes and offers its next phase")
         suite.expect(NotchSupport.compactActivities(
             timer: NotchTimerSupport.showsActivity(session, in: defaults),
             downloads: false, agents: false, calendar: false, music: true) == [.timer, .music],
                "a finished timer shows in the closed island while its countdown is hidden")
-        session.startNext(at: 25 * 60)
+        session.advance(at: 25 * 60)
         suite.expect(!NotchTimerSupport.showsActivity(session, in: defaults), "the next phase counts down hidden again")
         defaults.set(false, forKey: DefaultsKey.notchHideTimerCountdown)
         suite.expect(NotchTimerSupport.showsActivity(session, in: defaults),
