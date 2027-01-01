@@ -368,6 +368,7 @@ final class AppVolumeMixer: ObservableObject {
         var volumeTolerance: Double = 0.0001
         let muted: Bool?
         let volumeWritten: Bool
+        var volumeSettled = false
         var muteWritten = false
     }
     private var queuedOutputSteps: [OutputStep] = []
@@ -1161,6 +1162,17 @@ final class AppVolumeMixer: ObservableObject {
         var actualMuted = Self.outputMuted(for: device)
         if let muted = write.muted, actualMuted != muted {
             if !write.muteWritten {
+                // A virtual device may answer the new level by writing back
+                // its old mute state, as eqMac 1.9.2 does within 50 ms. Let
+                // that pass first, or it undoes the unmute.
+                if !muted, write.volumeWritten, !write.volumeSettled,
+                   Self.requiresQuantizedOutputKeys(for: device), Self.belongsToThirdPartyPlugIn(device) {
+                    write.volumeSettled = true
+                    halQueue.asyncAfter(deadline: .now() + 0.1) { [weak self, write] in
+                        self?.confirmOutputKeyAdjustment(write, remainingReads: remainingReads)
+                    }
+                    return
+                }
                 // In particular, never unmute a stale, higher stored volume
                 // before the requested low volume has been read back.
                 guard isCurrentOutputKey(adjustment), Self.defaultOutputDeviceID() == device else {
@@ -1198,7 +1210,8 @@ final class AppVolumeMixer: ObservableObject {
 
     /// Some USB drivers expose plateaus through scalar/dB conversion. Use
     /// those only as a target hint, with mandatory readback after the write.
-    /// Continuous or missing USB conversions go native before any write;
+    /// Continuous or missing USB conversions go native before any write,
+    /// except a missing one on another vendor's virtual device. That and
     /// regular outputs keep their ordinary scalar request and balance.
     private static func outputKeyVolumeTarget(for device: AudioObjectID, from volume: Double,
                                               muted: Bool?, level: (Double) -> Double)
@@ -1227,14 +1240,28 @@ final class AppVolumeMixer: ObservableObject {
         }
         let deadline = ProcessInfo.processInfo.systemUptime + 0.05
         var queries = 0
+        var conversionFailed = false
         func converted(_ target: Double) -> Double? {
             guard queries < 11, ProcessInfo.processInfo.systemUptime <= deadline else { return nil }
             queries += 1
-            guard let value = quantizedOutputVolume(target, for: device), value.isFinite,
-                  (0...1).contains(value), ProcessInfo.processInfo.systemUptime <= deadline else { return nil }
+            guard let value = quantizedOutputVolume(target, for: device) else {
+                conversionFailed = true
+                return nil
+            }
+            guard value.isFinite, (0...1).contains(value),
+                  ProcessInfo.processInfo.systemUptime <= deadline else { return nil }
             return value
         }
-        guard let baseline = converted(volume), abs(baseline - volume) < 0.0001 else { return nil }
+        guard let baseline = converted(volume) else {
+            // A virtual device can report USB transport and still fail every
+            // decibel conversion, as eqMac 1.9.2 does. Vendor plug-ins take
+            // the ordinary path here, as they do on any other transport;
+            // USB hardware on Apple's driver keeps going to macOS.
+            guard conversionFailed, ProcessInfo.processInfo.systemUptime <= deadline,
+                  belongsToThirdPartyPlugIn(device) else { return nil }
+            return (first, muted == nil ? nil : MixerRoutingSupport.mutesOutput(atVolume: first), false)
+        }
+        guard abs(baseline - volume) < 0.0001 else { return nil }
         // Equivalence alone does not promise a hardware step. Require an
         // observed plateau, not just a successful continuous round trip.
         let probe = volume >= 1.0 / 1024 ? volume - 1.0 / 1024 : volume + 1.0 / 1024
@@ -1275,6 +1302,30 @@ final class AppVolumeMixer: ObservableObject {
         var transport: UInt32 = 0
         guard read(device, kAudioDevicePropertyTransportType, &transport) else { return ifTransportUnknown }
         return transport == kAudioDeviceTransportTypeUSB
+    }
+
+    /// Whether an audio plug-in from outside macOS publishes the device. USB
+    /// hardware on Apple's driver belongs to an Apple plug-in instead.
+    private static func belongsToThirdPartyPlugIn(_ device: AudioObjectID) -> Bool {
+        func objects(_ owner: AudioObjectID, _ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var size: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(owner, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+            var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+            guard AudioObjectGetPropertyData(owner, &address, 0, nil, &size, &list) == noErr else { return [] }
+            return list
+        }
+        guard let plugIn = objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyPlugInList)
+            .first(where: { objects($0, kAudioPlugInPropertyDeviceList).contains(device) }) else { return false }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioPlugInPropertyBundleID,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var bundleID: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(plugIn, &address, 0, nil, &size, &bundleID) == noErr,
+              let identifier = bundleID?.takeRetainedValue() as String?, !identifier.isEmpty else { return false }
+        return !identifier.hasPrefix("com.apple.")
     }
 
     private static func volumeStepsNeedNativeKeys(for device: AudioObjectID?) -> Bool {
