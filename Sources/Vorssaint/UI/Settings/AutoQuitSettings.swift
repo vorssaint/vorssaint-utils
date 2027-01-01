@@ -7,6 +7,8 @@ struct AutoQuitSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = AutoQuitService.shared
+    @ObservedObject private var maximizer = WindowMaximizer.shared
+    @AppStorage(DefaultsKey.autoQuitHideInstead) private var hideInstead = false
     @AppStorage(DefaultsKey.autoQuitEnabled) private var enabled = false
     @State private var showingAppPicker = false
     @State private var showingDockAppPicker = false
@@ -15,38 +17,56 @@ struct AutoQuitSettings: View {
         FeatureStrings.autoQuitDockApps(l10n.language)
     }
 
+    private var text: HideOnCloseStrings { HideOnCloseStrings.localized(l10n.language) }
+
     var body: some View {
         Form {
             Section {
-                Toggle(l10n.s.autoQuitEnable, isOn: $enabled)
+                Toggle(text.featureTitle, isOn: $enabled)
                     .onChange(of: enabled) { _, _ in
                         AutoQuitService.shared.syncWithPreferences()
                     }
-                Text(l10n.s.autoQuitEnableCaption)
+                Picker(text.modeLabel, selection: $hideInstead) {
+                    Text(l10n.s.autoQuitName).tag(false)
+                    Text(text.title).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(!enabled)
+                .onChange(of: hideInstead) { _, _ in
+                    AutoQuitService.shared.syncWithPreferences()
+                }
+                Text(hideInstead ? text.caption : l10n.s.autoQuitEnableCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if enabled, service.isRunning {
+                if enabled, hideInstead ? (permissions.accessibility && maximizer.isRunning) : service.isRunning {
                     Label(l10n.s.autoQuitActiveNow, systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.green)
                 }
             }
 
-            Section(l10n.s.autoQuitHowTitle) {
-                bullet("rectangle.badge.xmark", l10n.s.autoQuitStep1)
-                bullet("bolt.fill", l10n.s.autoQuitStep2)
-                Text(l10n.s.autoQuitPredictableNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Label(l10n.s.autoQuitOngoingWorkNote, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if hideInstead {
+                Section(l10n.s.autoQuitHowTitle) {
+                    bullet("rectangle.badge.xmark", text.closeStep)
+                    bullet("eye.slash", text.hideStep)
+                    Text(text.keyboardNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Section(l10n.s.autoQuitHowTitle) {
+                    bullet("rectangle.badge.xmark", l10n.s.autoQuitStep1)
+                    bullet("bolt.fill", l10n.s.autoQuitStep2)
+                    Text(l10n.s.autoQuitPredictableNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Label(l10n.s.autoQuitOngoingWorkNote, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            // The exception list has one reader, the window check, and that only
-            // runs while the feature does. With the switch off every edit here
-            // is a no-op, so the list follows it.
             Section(l10n.s.autoQuitExceptionsTitle) {
                 if sortedExceptions.isEmpty {
                     Text(l10n.s.autoQuitExceptionsEmpty)
@@ -83,40 +103,42 @@ struct AutoQuitSettings: View {
                 }
                 .disabled(!enabled)
 
-                Text(l10n.s.autoQuitExceptionsCaption)
+                Text(hideInstead ? text.exceptionCaption : l10n.s.autoQuitExceptionsCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section(dockAppsText.listTitle) {
-                ForEach(sortedDockApps, id: \.self) { bundleID in
-                    HStack(spacing: 9) {
-                        Image(nsImage: InstalledApps.icon(for: bundleID))
-                            .resizable().frame(width: 20, height: 20)
-                        Text(InstalledApps.name(for: bundleID))
-                        Spacer()
-                        Button {
-                            service.removeDockApp(bundleID)
-                        } label: {
-                            Image(systemName: "minus.circle.fill")
-                                .foregroundStyle(.secondary)
+            if !hideInstead {
+                Section(dockAppsText.listTitle) {
+                    ForEach(sortedDockApps, id: \.self) { bundleID in
+                        HStack(spacing: 9) {
+                            Image(nsImage: InstalledApps.icon(for: bundleID))
+                                .resizable().frame(width: 20, height: 20)
+                            Text(InstalledApps.name(for: bundleID))
+                            Spacer()
+                            Button {
+                                service.removeDockApp(bundleID)
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(dockAppsText.removeButton)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(dockAppsText.removeButton)
                     }
-                }
-                .disabled(!enabled)
+                    .disabled(!enabled)
 
-                Button {
-                    showingDockAppPicker = true
-                } label: {
-                    Label(dockAppsText.addButton, systemImage: "plus")
-                }
-                .disabled(!enabled)
+                    Button {
+                        showingDockAppPicker = true
+                    } label: {
+                        Label(dockAppsText.addButton, systemImage: "plus")
+                    }
+                    .disabled(!enabled)
 
-                Text(dockAppsText.caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(dockAppsText.caption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             if enabled, !permissions.accessibility {
